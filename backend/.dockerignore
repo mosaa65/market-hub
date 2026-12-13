@@ -1,0 +1,8 @@
+# Backend/Dockerfile copies only these manifests, compiler configs, and sources.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!nest-cli.json
+!src/
+!src/**

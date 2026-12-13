@@ -35,6 +35,7 @@ export interface EmployeeRow {
   bank_account: string | null;
   iban: string | null;
   salary_secret: boolean;
+  basic_salary?: number | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -99,11 +100,19 @@ const EMPLOYEE_SELECT = `
          e.position_id, p.title_ar AS position_name,
          e.user_id, e.hire_date, e.termination_date, e.status::text AS status,
          e.bank_name, e.bank_account, e.iban, e.salary_secret, e.notes,
+         ac.basic_salary::float8 AS basic_salary,
          e.created_at, e.updated_at
     FROM public.hr_employees e
     LEFT JOIN public.warehouses w ON w.id = e.branch_id
     LEFT JOIN public.hr_departments d ON d.id = e.department_id
     LEFT JOIN public.hr_positions p ON p.id = e.position_id
+    LEFT JOIN LATERAL (
+      SELECT c.basic_salary
+        FROM public.hr_employee_contracts c
+       WHERE c.employee_id = e.id AND c.status = 'ACTIVE'::public.hr_contract_status
+       ORDER BY c.start_date DESC
+       LIMIT 1
+    ) ac ON true
 `;
 
 @Injectable()
@@ -577,6 +586,7 @@ export interface EmployeePayload {
   bank_account: string | null;
   iban: string | null;
   salary_secret: boolean;
+  basic_salary?: number | null;
   notes: string | null;
 }
 

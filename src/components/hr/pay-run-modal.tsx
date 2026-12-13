@@ -19,7 +19,7 @@ import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import { tafqit } from "@/lib/treasury/vouchers";
-import { buildUnifiedContext, buildWhatsAppLink, renderMessage } from "@/lib/communication";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import type { UnifiedDocumentData } from "@/lib/templates";
 import { toast } from "@/components/ui/sonner";
 
@@ -208,8 +208,10 @@ export function PayRunModal({
       language: isRtl ? "ar" : "en",
     });
     const rendered = renderMessage(ctx);
-    const link = rendered.whatsAppUrl || buildWhatsAppLink("", rendered.text);
-    if (link) window.open(link, "_blank", "noopener,noreferrer");
+    // لا تجاوز للإعدادات: يُفتح الرابط فقط عندما تسمح القناة والحدث.
+    if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+    }
   }
 
   return (

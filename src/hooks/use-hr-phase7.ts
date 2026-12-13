@@ -23,8 +23,6 @@ export const p7Keys = {
   documents: (filters: Record<string, unknown>) => [...hrKeys.all, "documents", filters] as const,
   assets: (filters: Record<string, unknown>) => [...hrKeys.all, "assets", filters] as const,
   dashboard: () => [...hrKeys.all, "dashboard"] as const,
-  report: (path: string, filters: Record<string, unknown>) =>
-    [...hrKeys.all, "report", path, filters] as const,
 };
 
 /* ------------------------------ القروض ------------------------------ */
@@ -264,19 +262,6 @@ export function useHrDashboard() {
     queryKey: p7Keys.dashboard(),
     queryFn: () => nestApi.hr.getHrDashboard(),
     select: (d) => d.dashboard,
-    staleTime: 30_000,
-  });
-}
-
-export function useHrReport<T>(
-  path: string,
-  filters: Record<string, unknown> = {},
-  enabled = true,
-) {
-  return useQuery({
-    queryKey: p7Keys.report(path, filters),
-    queryFn: () => nestApi.hr.hrReport<T>(path, filters as never),
-    enabled,
     staleTime: 30_000,
   });
 }

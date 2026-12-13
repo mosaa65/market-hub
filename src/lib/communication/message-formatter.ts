@@ -9,6 +9,7 @@ import type {
   UnifiedCommunicationContext,
 } from "./types";
 import type { CommunicationSettings } from "./settings";
+import { resolveEventStyle } from "./template-engine";
 
 const SEPARATOR_LINE = "━━━━━━━━━━━━━━━";
 
@@ -327,8 +328,9 @@ function resolveEffectiveStyle(
     case "debt_reminder":
     case "payment_due_reminder":
     case "statement_share":
-    case "general_customer_notice":
       return settings.moduleStyles.debts_statements || settings.defaultStyle;
+    case "general_customer_notice":
+      return settings.moduleStyles.general_notices || settings.defaultStyle;
     case "purchase_invoice_share":
     case "supplier_notice":
     case "supplier_payment_voucher":
@@ -1302,7 +1304,8 @@ export function formatConfiguredMessage(
 ): string {
   const ar = language === "ar";
   const { fields } = settings;
-  const style = resolveEffectiveStyle(context, settings, forcedStyle);
+  // النمط الفعلي: إعداد الحدث V2 أولاً ثم fallback القديم.
+  const style = resolveEventStyle(context, settings, forcedStyle);
   const data = extractMessageData(context, language, settings);
   const company = fields.showCompanyName ? companyName(context, language) : "";
   const phone = fields.showCompanyPhone ? companyPhone(context) : "";

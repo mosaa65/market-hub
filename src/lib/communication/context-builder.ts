@@ -39,7 +39,13 @@ export interface BuildContextOptions {
   language?: MessageLanguage;
   style?: MessageStyle;
   moduleKey?:
-    "pos_sales" | "collections" | "milling_custody" | "debts_statements" | "purchases" | string;
+    | "pos_sales"
+    | "collections"
+    | "milling_custody"
+    | "debts_statements"
+    | "purchases"
+    | "general_notices"
+    | string;
 }
 
 export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommunicationContext {

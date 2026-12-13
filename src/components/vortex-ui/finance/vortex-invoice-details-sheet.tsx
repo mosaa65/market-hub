@@ -1,7 +1,7 @@
 "use client";
 
-import * as React from "react";
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Receipt,
   Printer,
@@ -16,27 +16,17 @@ import {
   Banknote,
   Split,
   Clock,
-  ArrowUpRight,
-  ArrowDownLeft,
-  X,
   Phone,
   FileText,
-  AlertCircle,
   Package,
-  Sparkles,
-  ShieldCheck,
   RefreshCw,
   Truck,
   Pencil,
   History,
+  RotateCcw,
+  ExternalLink,
 } from "lucide-react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { VortexDateBadge } from "../display/vortex-date-badge";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -45,12 +35,24 @@ import {
   toSystemDigits,
   formatSystemNumber,
   formatRevisionVersion,
+  formatFormalDate,
 } from "@/lib/format-preferences";
 import {
   CATALOG_BY_LEGACY_VALUE,
   isPaymentMethodValue,
   paymentMethodLabel,
 } from "@/lib/payments/payment-methods";
+import {
+  formatReturnSummaryLine,
+  normalizeLinkedReturns,
+  resolveInvoiceStatusBreakdown,
+  type InvoiceReturnQuantitiesSummary,
+  type LinkedReturnSummaryRow,
+} from "@/lib/invoices/invoice-status";
+import {
+  InvoiceDocumentStatusBadge,
+  InvoicePaymentStatusBadge,
+} from "@/components/invoices/invoice-status-badges";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -76,11 +78,14 @@ export interface VortexInvoiceDetailsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   type?: "sale" | "purchase";
+  /** "invoice" for standard invoice details (including return breakdown), "return" for standalone direct return documents without a source invoice */
+  documentMode?: "invoice" | "return";
   invoice: {
     id: string;
     invoice_number: string;
     created_at: string;
     status: string;
+    payment_status?: string | null;
     subtotal: number | string;
     discount: number | string;
     tax: number | string;
@@ -93,14 +98,23 @@ export interface VortexInvoiceDetailsSheetProps {
     revision_count?: number | null;
     last_edited_at?: string | null;
     last_edit_reason?: string | null;
+    returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   } | null;
   party: VortexInvoiceParty;
   items: VortexInvoiceItem[];
   loadingItems?: boolean;
   hasMultiWarehouse?: boolean;
+  returnSummary?: InvoiceReturnQuantitiesSummary | null;
+  /** Optional active return ID/number when details sheet is opened from a Returns Register row */
+  activeReturnId?: string | null;
+  activeReturnNumber?: string | null;
+  /** Optional link back to original invoice when opened from Returns Register */
+  onNavigateToSourceInvoice?: (invoiceId: string) => void;
+  /** Optional custom navigation handler to Returns Register */
+  onNavigateToReturns?: (returnId?: string) => void;
   pmLabel?: (method: string, note?: string | null) => string;
   statusLabel?: (status: string) => string;
-  statusBadge?: (status: string) => React.ReactNode;
+  statusBadge?: (status: string) => ReactNode;
   onPrint?: () => void;
   onWhatsApp?: () => void;
   onSms?: () => void;
@@ -110,6 +124,7 @@ export interface VortexInvoiceDetailsSheetProps {
   copiedInvoiceId?: string | null;
   onAddLandedCosts?: () => void;
   onEditInvoice?: () => void;
+  onReturnInvoice?: () => void;
   onViewRevisions?: () => void;
 }
 
@@ -117,14 +132,17 @@ export function VortexInvoiceDetailsSheet({
   open,
   onOpenChange,
   type = "sale",
+  documentMode = "invoice",
   invoice,
   party,
   items,
   loadingItems = false,
-  hasMultiWarehouse = false,
+  returnSummary = null,
+  activeReturnId = null,
+  activeReturnNumber = null,
+  onNavigateToSourceInvoice,
+  onNavigateToReturns,
   pmLabel,
-  statusLabel,
-  statusBadge,
   onPrint,
   onWhatsApp,
   onSms,
@@ -134,16 +152,14 @@ export function VortexInvoiceDetailsSheet({
   copiedInvoiceId,
   onAddLandedCosts,
   onEditInvoice,
+  onReturnInvoice,
   onViewRevisions,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
+  const resolvedLang: "ar" | "en" = isRtl ? "ar" : "en";
   const { currencySymbol } = useCompanyCurrency();
 
-  /**
-   * كل زر إجراء ينفذ عمله ثم يغلق النافذة — الإجراء يفتح شاشته أو نافذته
-   * الخاصة، فلا معنى لبقاء التفاصيل معلقة خلفه. النسخ وحده لا يغلق.
-   */
   const closeAfter = (fn?: () => void | Promise<void>) => () => {
     if (!fn) return;
     void fn();
@@ -160,12 +176,36 @@ export function VortexInvoiceDetailsSheet({
   if (!invoice) return null;
 
   const isSale = type === "sale";
-  const total = Number(invoice.total) || 0;
-  const paid = Number(invoice.paid) || 0;
+  const isStandaloneReturn = documentMode === "return";
   const subtotal = Number(invoice.subtotal) || 0;
   const discount = Number(invoice.discount) || 0;
   const tax = Number(invoice.tax) || 0;
-  const remaining = Math.max(0, total - paid);
+
+  const linkedReturns = normalizeLinkedReturns(invoice.returns);
+  const breakdown = resolveInvoiceStatusBreakdown({
+    status: invoice.status,
+    payment_status: invoice.payment_status,
+    total: invoice.total,
+    paid: invoice.paid,
+    returns: linkedReturns,
+    returnsTotal: returnSummary ? returnSummary.returnsTotal : undefined,
+    returnsCount: returnSummary ? returnSummary.returnsCount : undefined,
+    exactQuantities: returnSummary,
+  });
+
+  const { financials } = breakdown;
+  const returnsRegisterRoute = isSale ? "/sales-returns" : "/purchase-returns";
+  const sourceInvoiceRoute = isSale ? "/sales" : "/purchases";
+
+  const returnSummaryText = !isStandaloneReturn
+    ? formatReturnSummaryLine({
+        documentStatus: breakdown.documentStatus,
+        summary: returnSummary,
+        lang: resolvedLang,
+        formatNumber: (n) => toSystemDigits(formatSystemNumber(n)),
+        formatAmount: (n) => `${toSystemDigits(formatSystemNumber(n))} ${currencySymbol}`.trim(),
+      })
+    : null;
 
   const handleCopyInvoiceNumber = () => {
     if (copyInvoiceNumber) {
@@ -188,14 +228,6 @@ export function VortexInvoiceDetailsSheet({
 
   const isCopied = copiedInvoiceId ? copiedInvoiceId === invoice.id : localCopied;
 
-  /**
-   * وصف طريقة السداد — من الكتالوج، لا سلسلة شروط محلية.
-   *
-   * النسخة السابقة كانت تكتب أسماءها الخاصة («نقدي (كاش)»، «شبكة / بطاقة»)
-   * وتُطابق نصوصًا عربية مخزّنة، وتُسقط كل طريقة لا تعرفها إلى النص الخام.
-   * الآن: الأيقونة من `iconKey`، والاسم من الكتالوج، والانقسام يُعرض عبر
-   * `pmLabel` الذي يعرف تفاصيل تفريعات الدفع.
-   */
   const getPaymentMethodInfo = () => {
     const raw = (invoice.payment_method || "").trim().toLowerCase();
     const label = pmLabel ? pmLabel(invoice.payment_method, invoice.note) : null;
@@ -228,7 +260,7 @@ export function VortexInvoiceDetailsSheet({
               : "text-blue-500";
       return {
         icon: <Icon className={`size-4 shrink-0 ${tone}`} />,
-        label: label || paymentMethodLabel(raw, isRtl ? "ar" : "en"),
+        label: label || paymentMethodLabel(raw, resolvedLang),
       };
     }
 
@@ -239,46 +271,18 @@ export function VortexInvoiceDetailsSheet({
   };
 
   const pmInfo = getPaymentMethodInfo();
-
-  const renderStatusBadge = () => {
-    if (statusBadge) return statusBadge(invoice.status);
-
-    const st = (invoice.status || "").toLowerCase();
-    if (st === "paid" || st === "completed" || st === "مكتملة" || st === "مدفوعة") {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-          <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          {statusLabel ? statusLabel(invoice.status) : isRtl ? "مدفوعة بالكامل" : "Paid"}
-        </span>
-      );
-    }
-    if (st === "partial" || st === "جزئي" || st === "مدفوعة جزئياً") {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
-          <span className="size-1.5 rounded-full bg-amber-500" />
-          {statusLabel ? statusLabel(invoice.status) : isRtl ? "مسددة جزئياً" : "Partially Paid"}
-        </span>
-      );
-    }
-    if (st === "cancelled" || st === "ملغاة") {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground border border-border">
-          <span className="size-1.5 rounded-full bg-muted-foreground" />
-          {statusLabel ? statusLabel(invoice.status) : isRtl ? "ملغاة" : "Cancelled"}
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2.5 py-0.5 text-xs font-bold text-rose-600 dark:text-rose-400 border border-rose-500/25">
-        <span className="size-1.5 rounded-full bg-rose-500 animate-pulse" />
-        {statusLabel ? statusLabel(invoice.status) : isRtl ? "غير مسددة (آجلة)" : "Unpaid"}
-      </span>
-    );
-  };
-
   const defaultRoleLabel = isSale ? (isRtl ? "العميل" : "Customer") : isRtl ? "المورد" : "Supplier";
   const partyRole = party.roleLabel || defaultRoleLabel;
   const partyPhone = party.phone?.trim() || null;
+
+  const showDualStatuses =
+    breakdown.documentStatus !== "draft" && breakdown.documentStatus !== "cancelled";
+
+  const canEdit = Boolean(onEditInvoice) && breakdown.canEdit && !isStandaloneReturn;
+  const canReturn = Boolean(onReturnInvoice) && breakdown.canReturn && !isStandaloneReturn;
+  const canCollect = Boolean(onQuickCollect) && breakdown.canCollect && !isStandaloneReturn;
+
+  const targetReturnId = activeReturnId || linkedReturns[0]?.id;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -287,22 +291,27 @@ export function VortexInvoiceDetailsSheet({
         className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
         dir={isRtl ? "rtl" : "ltr"}
       >
-        {/* Ambient top glow matching Customer & Audit styles */}
         <div className="absolute -top-12 -right-12 size-48 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
 
-        {/* ─── Header: Matching Customer & Audit Details ─── */}
+        {/* ─── Header ─── */}
         <div className="shrink-0 p-5 sm:p-6 border-b border-border/60 bg-muted/20">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
                 className={cn(
                   "grid size-12 shrink-0 place-items-center rounded-2xl border shadow-xs",
-                  isSale
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                    : "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400",
+                  isStandaloneReturn
+                    ? "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                    : isSale
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400",
                 )}
               >
-                <Receipt className="size-6 stroke-[2.2]" />
+                {isStandaloneReturn ? (
+                  <RotateCcw className="size-6 stroke-[2.2]" />
+                ) : (
+                  <Receipt className="size-6 stroke-[2.2]" />
+                )}
               </div>
 
               <div className="min-w-0">
@@ -310,6 +319,12 @@ export function VortexInvoiceDetailsSheet({
                   <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight font-mono">
                     {invoice.invoice_number}
                   </SheetTitle>
+                  {activeReturnNumber && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                      <RotateCcw className="size-3" />
+                      {activeReturnNumber}
+                    </span>
+                  )}
                   {(invoice.revision_count ?? 1) > 1 && (
                     <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
                       <History className="size-3" />
@@ -323,7 +338,7 @@ export function VortexInvoiceDetailsSheet({
                     size="sm"
                     onClick={handleCopyInvoiceNumber}
                     className="h-7 px-2 gap-1 text-[11px] rounded-lg"
-                    title={isRtl ? "نسخ رقم الفاتورة" : "Copy invoice number"}
+                    title={isRtl ? "نسخ الرقم" : "Copy number"}
                   >
                     {isCopied ? (
                       <>
@@ -343,13 +358,21 @@ export function VortexInvoiceDetailsSheet({
 
                 <SheetDescription className="text-xs text-muted-foreground flex items-center gap-2 mt-1 flex-wrap">
                   <span className="font-semibold text-foreground">
-                    {isSale
-                      ? isRtl
-                        ? "فاتورة مبيعات"
-                        : "Sales Invoice"
-                      : isRtl
-                        ? "فاتورة مشتريات"
-                        : "Purchase Invoice"}
+                    {isStandaloneReturn
+                      ? isSale
+                        ? isRtl
+                          ? "إشعار مرتجع مبيعات مباشر"
+                          : "Direct Sales Return Notice"
+                        : isRtl
+                          ? "إشعار مرتجع مشتريات مباشر"
+                          : "Direct Purchase Return Notice"
+                      : isSale
+                        ? isRtl
+                          ? "فاتورة مبيعات"
+                          : "Sales Invoice"
+                        : isRtl
+                          ? "فاتورة مشتريات"
+                          : "Purchase Invoice"}
                   </span>
                   <span>•</span>
                   <VortexDateBadge date={invoice.created_at} variant="formal" showTime />
@@ -361,23 +384,223 @@ export function VortexInvoiceDetailsSheet({
 
         {/* ─── Scrollable Body ─── */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 custom-scrollbar">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>{renderStatusBadge()}</div>
-            {(invoice.revision_count ?? 1) > 1 && onViewRevisions && (
-              <button
-                type="button"
-                onClick={closeAfter(onViewRevisions)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-              >
-                <History className="size-3.5" />
+          {/* Independent Dual Statuses Bar */}
+          {!isStandaloneReturn ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {isRtl ? "حالة الفاتورة / المرتجع:" : "Invoice / Return:"}
+                  </span>
+                  <InvoiceDocumentStatusBadge
+                    status={breakdown.documentStatus}
+                    lang={resolvedLang}
+                    size="md"
+                  />
+                </div>
+                {showDualStatuses && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      {isRtl ? "حالة السداد:" : "Payment:"}
+                    </span>
+                    <InvoicePaymentStatusBadge
+                      status={breakdown.paymentStatus}
+                      lang={resolvedLang}
+                      size="md"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {activeReturnId &&
+                  (onNavigateToSourceInvoice ? (
+                    <button
+                      type="button"
+                      onClick={closeAfter(() => onNavigateToSourceInvoice(invoice.id))}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition"
+                    >
+                      <ExternalLink className="size-3.5" />
+                      <span>{isRtl ? "فتح الفاتورة الأصلية" : "Open Original Invoice"}</span>
+                    </button>
+                  ) : (
+                    <Link
+                      to={sourceInvoiceRoute}
+                      search={{ invoiceId: invoice.id } as any}
+                      onClick={() => onOpenChange(false)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition"
+                    >
+                      <ExternalLink className="size-3.5" />
+                      <span>{isRtl ? "فتح الفاتورة الأصلية" : "Open Original Invoice"}</span>
+                    </Link>
+                  ))}
+
+                {(invoice.revision_count ?? 1) > 1 && onViewRevisions && (
+                  <button
+                    type="button"
+                    onClick={closeAfter(onViewRevisions)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                  >
+                    <History className="size-3.5" />
+                    <span>
+                      {isRtl
+                        ? `سجل التعديلات (${toSystemDigits((invoice.revision_count ?? 1) - 1)})`
+                        : `Revisions (${(invoice.revision_count ?? 1) - 1})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-500/30 bg-violet-500/10 px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-violet-700 dark:text-violet-300">
+                <RotateCcw className="size-4" />
                 <span>
                   {isRtl
-                    ? `عرض سجل التعديلات (${toSystemDigits((invoice.revision_count ?? 1) - 1)})`
-                    : `View Revisions (${(invoice.revision_count ?? 1) - 1})`}
+                    ? "مرتجع مستقل بدون فاتورة أصلية مرتبطة"
+                    : "Direct return without linked original invoice"}
                 </span>
-              </button>
+              </div>
+            </div>
+          )}
+
+          {/* Return Summary Banner + Link to Returns Register (Strict Non-Guessing) */}
+          {!isStandaloneReturn &&
+            (breakdown.documentStatus === "partial_return" ||
+              breakdown.documentStatus === "fully_returned") && (
+              <div
+                className={cn(
+                  "rounded-2xl border p-3.5 space-y-2.5",
+                  breakdown.documentStatus === "fully_returned"
+                    ? "border-violet-500/35 bg-violet-500/10"
+                    : "border-orange-500/35 bg-orange-500/10",
+                )}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <RotateCcw
+                      className={cn(
+                        "size-4 shrink-0 mt-0.5",
+                        breakdown.documentStatus === "fully_returned"
+                          ? "text-violet-600 dark:text-violet-300"
+                          : "text-orange-600 dark:text-orange-300",
+                      )}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-foreground leading-relaxed">
+                        {returnSummaryText}
+                      </p>
+                      {breakdown.documentStatus === "fully_returned" && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {isRtl
+                            ? "أُرجعت كل كميات الأصناف القابلة للإرجاع؛ وتظل التسوية المالية للفاتورة مستقلة ضمن الملخص أدناه."
+                            : "All returnable quantities have been returned; financial settlement remains independently visible below."}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {!activeReturnId &&
+                    (onNavigateToReturns ? (
+                      <button
+                        type="button"
+                        onClick={closeAfter(() => onNavigateToReturns(targetReturnId))}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-primary/35 bg-background/90 px-3 py-1.5 text-xs font-bold text-primary shadow-xs hover:bg-primary hover:text-primary-foreground transition"
+                      >
+                        <span>
+                          {isRtl ? "الانتقال إلى سجل المرتجعات" : "Open Returns Register"}
+                        </span>
+                        <ExternalLink className="size-3.5" />
+                      </button>
+                    ) : (
+                      <Link
+                        to={returnsRegisterRoute}
+                        search={
+                          {
+                            invoiceId: invoice.id,
+                            ...(targetReturnId ? { returnId: targetReturnId } : {}),
+                          } as any
+                        }
+                        onClick={() => onOpenChange(false)}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-primary/35 bg-background/90 px-3 py-1.5 text-xs font-bold text-primary shadow-xs hover:bg-primary hover:text-primary-foreground transition"
+                      >
+                        <span>
+                          {isRtl ? "الانتقال إلى سجل المرتجعات" : "Open Returns Register"}
+                        </span>
+                        <ExternalLink className="size-3.5" />
+                      </Link>
+                    ))}
+                </div>
+
+                {linkedReturns.length > 0 && (
+                  <div className="space-y-1.5 border-t border-border/50 pt-2">
+                    <span className="text-[11px] font-bold text-muted-foreground block">
+                      {isRtl
+                        ? `سجلات المرتجع المرتبطة (${toSystemDigits(linkedReturns.length)}):`
+                        : `Linked Returns (${linkedReturns.length}):`}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {linkedReturns.map((ret) => {
+                        const isActiveRow = activeReturnId === ret.id;
+                        const content = (
+                          <div
+                            className={cn(
+                              "flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition",
+                              isActiveRow
+                                ? "border-primary bg-primary/15 text-foreground shadow-xs"
+                                : "border-border/70 bg-background/80 hover:border-primary/40 hover:bg-background",
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <span className="font-mono font-bold text-foreground block truncate">
+                                {ret.return_number || ret.id.slice(0, 8)}
+                              </span>
+                              {ret.created_at && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  {formatFormalDate(ret.created_at, { isRtl })}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono font-bold text-foreground">
+                                {toSystemDigits(formatSystemNumber(Number(ret.total) || 0))}{" "}
+                                {currencySymbol}
+                              </span>
+                              {!isActiveRow && <ExternalLink className="size-3 text-primary" />}
+                            </div>
+                          </div>
+                        );
+
+                        if (onNavigateToReturns) {
+                          return (
+                            <button
+                              key={ret.id}
+                              type="button"
+                              onClick={closeAfter(() => onNavigateToReturns(ret.id))}
+                              className="text-start"
+                            >
+                              {content}
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <Link
+                            key={ret.id}
+                            to={returnsRegisterRoute}
+                            search={{ invoiceId: invoice.id, returnId: ret.id } as any}
+                            onClick={() => onOpenChange(false)}
+                          >
+                            {content}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
-          </div>
+
           {(invoice.revision_count ?? 1) > 1 && invoice.last_edit_reason && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1">
               <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-600 dark:text-amber-400">
@@ -397,78 +620,200 @@ export function VortexInvoiceDetailsSheet({
               <p className="text-foreground/90">{invoice.last_edit_reason}</p>
             </div>
           )}
-          {/* 1. Financial Overview Cards (MiniStats style) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
-                {isRtl ? "صافي الإجمالي" : "Total Amount"}
-              </span>
-              <p className="font-mono text-lg sm:text-xl font-black text-foreground">
-                {toSystemDigits(formatSystemNumber(total))} {currencySymbol}
-              </p>
-            </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
-                {isRtl ? "المدفوع نقداً" : "Amount Paid"}
-              </span>
-              <p className="font-mono text-lg sm:text-xl font-black text-emerald-500">
-                {toSystemDigits(formatSystemNumber(paid))} {currencySymbol}
-              </p>
-            </div>
+          {/* 1. Unified Accounting Overview Cards */}
+          {!isStandaloneReturn && breakdown.hasReturns ? (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-0.5">
+                  <span className="text-[11px] font-bold text-muted-foreground block">
+                    {isRtl ? "إجمالي الفاتورة" : "Invoice Total"}
+                  </span>
+                  <p className="font-mono text-base sm:text-lg font-black text-foreground">
+                    {toSystemDigits(formatSystemNumber(financials.originalTotal))} {currencySymbol}
+                  </p>
+                </div>
 
-            <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
-                {isRtl ? "المتبقي المستحق" : "Remaining Due"}
-              </span>
-              <p
-                className={cn(
-                  "font-mono text-lg sm:text-xl font-black",
-                  remaining > 0 ? "text-amber-500" : "text-muted-foreground",
-                )}
-              >
-                {toSystemDigits(formatSystemNumber(remaining))} {currencySymbol}
-              </p>
+                <div className="rounded-2xl border border-orange-500/30 bg-orange-500/5 p-3 space-y-0.5">
+                  <span className="text-[11px] font-bold text-orange-700 dark:text-orange-300 block">
+                    {isRtl ? "مبلغ المرتجعات" : "Returns Amount"}
+                  </span>
+                  <p className="font-mono text-base sm:text-lg font-black text-orange-600 dark:text-orange-400">
+                    -{toSystemDigits(formatSystemNumber(financials.returnsTotal))} {currencySymbol}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-0.5">
+                  <span className="text-[11px] font-bold text-muted-foreground block">
+                    {isRtl ? "الصافي بعد المرتجع" : "Net After Return"}
+                  </span>
+                  <p className="font-mono text-base sm:text-lg font-black text-foreground">
+                    {toSystemDigits(formatSystemNumber(financials.netAfterReturn))} {currencySymbol}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-0.5">
+                  {financials.remainingDue > 0.005 &&
+                  breakdown.documentStatus !== "fully_returned" ? (
+                    <>
+                      <span className="text-[11px] font-bold text-muted-foreground block">
+                        {isRtl ? "المبلغ المستحق" : "Remaining Due"}
+                      </span>
+                      <p className="font-mono text-base sm:text-lg font-black text-amber-500">
+                        {toSystemDigits(formatSystemNumber(financials.remainingDue))}{" "}
+                        {currencySymbol}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-bold text-muted-foreground block">
+                        {breakdown.documentStatus === "fully_returned"
+                          ? isRtl
+                            ? "صافي المستحق"
+                            : "Remaining Due"
+                          : isRtl
+                            ? "صافي المسدد"
+                            : "Net Settled"}
+                      </span>
+                      <p
+                        className={cn(
+                          "font-mono text-base sm:text-lg font-black",
+                          breakdown.documentStatus === "fully_returned"
+                            ? "text-violet-600 dark:text-violet-400"
+                            : "text-emerald-500",
+                        )}
+                      >
+                        {toSystemDigits(
+                          formatSystemNumber(
+                            breakdown.documentStatus === "fully_returned"
+                              ? financials.remainingDue
+                              : financials.netSettled,
+                          ),
+                        )}{" "}
+                        {currencySymbol}
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-[11px] text-muted-foreground">
+                <span>
+                  {isRtl ? "صافي المسدد على الفاتورة:" : "Net Settled:"}{" "}
+                  <strong className="font-mono text-foreground">
+                    {toSystemDigits(formatSystemNumber(financials.netSettled))} {currencySymbol}
+                  </strong>
+                </span>
+                <span>
+                  {isRtl
+                    ? "إجمالي التسوية المسجلة (دفعات + تخفيض مرتجع):"
+                    : "Gross Ledger Settled:"}{" "}
+                  <strong className="font-mono text-foreground">
+                    {toSystemDigits(formatSystemNumber(financials.grossSettled))} {currencySymbol}
+                  </strong>
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                <span className="text-[11px] font-bold text-muted-foreground block">
+                  {isStandaloneReturn
+                    ? isRtl
+                      ? "إجمالي المرتجع"
+                      : "Return Total"
+                    : isRtl
+                      ? "إجمالي الفاتورة"
+                      : "Total Amount"}
+                </span>
+                <p className="font-mono text-lg sm:text-xl font-black text-foreground">
+                  {toSystemDigits(formatSystemNumber(financials.originalTotal))} {currencySymbol}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                <span className="text-[11px] font-bold text-muted-foreground block">
+                  {isStandaloneReturn
+                    ? isRtl
+                      ? "الضريبة"
+                      : "Tax"
+                    : isRtl
+                      ? "المبلغ المسدد"
+                      : "Amount Paid"}
+                </span>
+                <p className="font-mono text-lg sm:text-xl font-black text-emerald-500">
+                  {toSystemDigits(
+                    formatSystemNumber(isStandaloneReturn ? tax : financials.grossSettled),
+                  )}{" "}
+                  {currencySymbol}
+                </p>
+              </div>
+
+              <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                <span className="text-[11px] font-bold text-muted-foreground block">
+                  {isStandaloneReturn
+                    ? isRtl
+                      ? "المجموع الفرعي"
+                      : "Subtotal"
+                    : isRtl
+                      ? "المتبقي المستحق"
+                      : "Remaining Due"}
+                </span>
+                <p
+                  className={cn(
+                    "font-mono text-lg sm:text-xl font-black",
+                    !isStandaloneReturn && financials.remainingDue > 0
+                      ? "text-amber-500"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {toSystemDigits(
+                    formatSystemNumber(isStandaloneReturn ? subtotal : financials.remainingDue),
+                  )}{" "}
+                  {currencySymbol}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Subtotal / Discount / Tax breakdown */}
-          <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-muted/30 border border-border/60 text-xs text-center">
-            <div>
-              <span className="text-[10px] text-muted-foreground block font-medium">
-                {isRtl ? "المجموع الفرعي" : "Subtotal"}
-              </span>
-              <span className="font-mono font-bold text-foreground">
-                {toSystemDigits(formatSystemNumber(subtotal))} {currencySymbol}
-              </span>
+          {!isStandaloneReturn && (
+            <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-muted/30 border border-border/60 text-xs text-center">
+              <div>
+                <span className="text-[10px] text-muted-foreground block font-medium">
+                  {isRtl ? "المجموع الفرعي" : "Subtotal"}
+                </span>
+                <span className="font-mono font-bold text-foreground">
+                  {toSystemDigits(formatSystemNumber(subtotal))} {currencySymbol}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-muted-foreground block font-medium">
+                  {isRtl ? "الخصم" : "Discount"}
+                </span>
+                <span
+                  className={cn(
+                    "font-mono font-bold",
+                    discount > 0 ? "text-emerald-500" : "text-muted-foreground",
+                  )}
+                >
+                  {discount > 0 ? `-${toSystemDigits(formatSystemNumber(discount))}` : "٠"}{" "}
+                  {currencySymbol}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-muted-foreground block font-medium">
+                  {isRtl ? "الضريبة" : "Tax"}
+                </span>
+                <span className="font-mono font-bold text-foreground">
+                  {toSystemDigits(formatSystemNumber(tax))} {currencySymbol}
+                </span>
+              </div>
             </div>
-            <div>
-              <span className="text-[10px] text-muted-foreground block font-medium">
-                {isRtl ? "الخصم" : "Discount"}
-              </span>
-              <span
-                className={cn(
-                  "font-mono font-bold",
-                  discount > 0 ? "text-emerald-500" : "text-muted-foreground",
-                )}
-              >
-                {discount > 0 ? `-${toSystemDigits(formatSystemNumber(discount))}` : "٠"}{" "}
-                {currencySymbol}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-muted-foreground block font-medium">
-                {isRtl ? "الضريبة" : "Tax"}
-              </span>
-              <span className="font-mono font-bold text-foreground">
-                {toSystemDigits(formatSystemNumber(tax))} {currencySymbol}
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* 2. Party & Logistics Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Party Card */}
             <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
@@ -527,12 +872,17 @@ export function VortexInvoiceDetailsSheet({
               )}
             </div>
 
-            {/* Payment & Warehouse Card */}
             <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                   <CreditCard className="size-4 text-primary" />
-                  {isRtl ? "الدفع والمستودع" : "Payment & Branch"}
+                  {isStandaloneReturn
+                    ? isRtl
+                      ? "الاسترداد والمستودع"
+                      : "Refund & Branch"
+                    : isRtl
+                      ? "الدفع والمستودع"
+                      : "Payment & Branch"}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -556,12 +906,11 @@ export function VortexInvoiceDetailsSheet({
             </div>
           </div>
 
-          {/* Notes Card */}
           {invoice.note && (
             <div className="p-3.5 rounded-2xl bg-card border border-border/70 text-xs space-y-1">
               <span className="font-bold text-foreground flex items-center gap-1.5">
                 <FileText className="size-3.5 text-primary" />
-                {isRtl ? "ملاحظات الفاتورة:" : "Notes:"}
+                {isRtl ? "ملاحظات:" : "Notes:"}
               </span>
               <p className="text-muted-foreground ps-5 whitespace-pre-line leading-relaxed">
                 {invoice.note}
@@ -574,11 +923,17 @@ export function VortexInvoiceDetailsSheet({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Package className="size-4 text-primary" />
-                {isRtl ? "أصناف الفاتورة" : "Invoice Items"}
+                {isStandaloneReturn
+                  ? isRtl
+                    ? "أصناف المرتجع"
+                    : "Return Items"
+                  : isRtl
+                    ? "أصناف الفاتورة"
+                    : "Invoice Items"}
               </span>
               <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
                 {toSystemDigits(items.length)} {isRtl ? "أصناف" : "items"} •{" "}
-                {toSystemDigits(totalQuantity)} {isRtl ? "قطعة" : "units"}
+                {toSystemDigits(totalQuantity)} {isRtl ? "وحدة" : "units"}
               </span>
             </div>
 
@@ -607,7 +962,7 @@ export function VortexInvoiceDetailsSheet({
                       <tr>
                         <td colSpan={5} className="py-8 text-center text-muted-foreground">
                           <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
-                          <span>{isRtl ? "جاري جلب بنود الفاتورة..." : "Loading items..."}</span>
+                          <span>{isRtl ? "جاري جلب البنود..." : "Loading items..."}</span>
                         </td>
                       </tr>
                     ) : items.length === 0 ? (
@@ -666,10 +1021,9 @@ export function VortexInvoiceDetailsSheet({
           </div>
         </div>
 
-        {/* ─── Adaptive Action Footer: Consistent & Responsive ─── */}
+        {/* ─── Adaptive Action Footer ─── */}
         <div className="shrink-0 p-4 border-t border-border/60 bg-muted/20">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            {/* Communication & Document Export */}
             <div className="grid grid-cols-3 sm:flex items-center gap-2">
               {onWhatsApp && (
                 <Button
@@ -710,9 +1064,8 @@ export function VortexInvoiceDetailsSheet({
               )}
             </div>
 
-            {/* Primary Actions: Edit, Revisions, Collect, Print, Landed Costs, Close */}
             <div className="flex flex-wrap items-center gap-2 justify-end">
-              {onEditInvoice && invoice.status !== "draft" && invoice.status !== "cancelled" && (
+              {canEdit && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -721,6 +1074,18 @@ export function VortexInvoiceDetailsSheet({
                 >
                   <Pencil className="size-3.5 shrink-0" />
                   <span>{isRtl ? "تعديل الفاتورة" : "Edit Invoice"}</span>
+                </Button>
+              )}
+
+              {canReturn && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={closeAfter(onReturnInvoice)}
+                  className="rounded-xl h-9 gap-1.5 text-xs font-bold border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                >
+                  <RotateCcw className="size-3.5 shrink-0" />
+                  <span>{isRtl ? "مرتجع" : "Return"}</span>
                 </Button>
               )}
 
@@ -736,7 +1101,7 @@ export function VortexInvoiceDetailsSheet({
                 </Button>
               )}
 
-              {onQuickCollect && remaining > 0 && invoice.status !== "cancelled" && (
+              {canCollect && (
                 <Button
                   size="sm"
                   onClick={closeAfter(onQuickCollect)}
@@ -758,7 +1123,7 @@ export function VortexInvoiceDetailsSheet({
                 </Button>
               )}
 
-              {onAddLandedCosts && (
+              {onAddLandedCosts && !isStandaloneReturn && (
                 <Button
                   size="sm"
                   variant="outline"

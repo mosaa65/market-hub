@@ -802,8 +802,8 @@ export function ExpenseFormDialog({
                 onValueChange={(value) => updateAmount(value == null ? "" : String(value))}
                 placeholder="0.00"
                 aria-label={ar ? "مبلغ المصروف المطلوب صرفه" : "Expense amount"}
-                wordsClassName="text-xs"
-                containerClassName="[&_input]:h-12 sm:[&_input]:h-14 [&_input]:rounded-xl [&_input]:px-3 sm:[&_input]:px-4 [&_input]:text-xl sm:[&_input]:text-2xl [&_input]:font-black"
+                wordsClassName="text-xs justify-center"
+                containerClassName="[&_input]:h-12 sm:[&_input]:h-14 [&_input]:rounded-xl [&_input]:px-3 sm:[&_input]:px-4 [&_input]:text-xl sm:[&_input]:text-2xl [&_input]:font-black [&_input]:text-center"
               />
               <span className="absolute end-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
                 {ar ? "ريال" : "YER"}

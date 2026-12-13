@@ -189,6 +189,16 @@ export async function fetchOpeningDocuments(): Promise<OpeningSummary[]> {
   );
 }
 
+export async function fetchOpeningDocumentById(documentId: string): Promise<OpeningSummary | null> {
+  const { data, error } = await db
+    .from("opening_balance_summary")
+    .select("*")
+    .eq("id", documentId)
+    .maybeSingle();
+  if (error) throw new Error(`تعذّر تحميل بيانات القيد الافتتاحي: ${error.message}`);
+  return (data as OpeningSummary | null) ?? null;
+}
+
 export async function fetchOpeningLines(documentId: string): Promise<OpeningLine[]> {
   return unwrap(
     await db.from("opening_balance_lines").select("*").eq("document_id", documentId),
@@ -204,8 +214,10 @@ export interface StockableItem {
   name_ar: string | null;
   cost_price?: number | null;
   sale_price?: number | null;
+  unit_id?: string | null;
   item_class?: string | null;
   item_nature?: string | null;
+  inventory_policy?: string | null;
   unit?: { name: string; name_ar: string | null; short_name: string | null } | null;
 }
 
@@ -214,7 +226,7 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
     await db
       .from("products")
       .select(
-        "id, sku, barcode, name, name_ar, cost_price, sale_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
+        "id, sku, barcode, name, name_ar, cost_price, sale_price, unit_id, item_class, item_nature, inventory_policy, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
       )
       .eq("inventory_policy", "TRACKED")
       .eq("is_custody_item", false)
@@ -222,7 +234,7 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
       .order("name_ar"),
     "تعذّر تحميل أصناف المخزون",
   );
-  return rows as any[];
+  return rows as StockableItem[];
 }
 
 export interface StockWarehouseOption {
@@ -242,7 +254,7 @@ export async function fetchStockWarehouses(): Promise<StockWarehouseOption[]> {
       .order("name_ar"),
     "تعذّر تحميل المستودعات",
   );
-  return rows as any[];
+  return rows as StockWarehouseOption[];
 }
 
 export interface CustomerParty {
@@ -288,6 +300,8 @@ export interface CashboxItem {
   name_ar: string;
   name_en?: string | null;
   code: string;
+  account_id?: string | null;
+  warehouse_id?: string | null;
   is_default: boolean;
   is_active: boolean;
 }
@@ -296,7 +310,7 @@ export async function fetchCashboxes(): Promise<CashboxItem[]> {
   return unwrap(
     await db
       .from("cashboxes")
-      .select("id, name_ar, name_en, code, is_default, is_active")
+      .select("id, name_ar, name_en, code, account_id, warehouse_id, is_default, is_active")
       .eq("is_active", true)
       .order("is_default", { ascending: false }),
     "تعذّر تحميل الصناديق",
@@ -309,6 +323,7 @@ export interface BankAccountItem {
   kind: string;
   bank_name: string;
   account_number?: string | null;
+  account_id?: string | null;
   is_default: boolean;
   is_active: boolean;
 }
@@ -317,7 +332,7 @@ export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
   return unwrap(
     await db
       .from("company_bank_accounts")
-      .select("id, name_ar, kind, bank_name, account_number, is_default, is_active")
+      .select("id, name_ar, kind, bank_name, account_number, account_id, is_default, is_active")
       .eq("is_active", true)
       .order("is_default", { ascending: false }),
     "تعذّر تحميل الحسابات البنكية والمحافظ",

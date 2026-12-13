@@ -1,4 +1,4 @@
-﻿import {
+﻿﻿import {
   VortexMetricCard,
   VortexCollectionSheet,
   VortexDrawerDialog,
@@ -519,6 +519,7 @@ function DebtsPage() {
               </Button>
               <WhatsAppButton
                 phone={r.phone}
+                eventKey="debt_reminder"
                 message={debtReminderMessage({
                   name: r.name,
                   balance: money(r.ledgerBalance),
@@ -608,6 +609,7 @@ function DebtsPage() {
             </Button>
             <WhatsAppButton
               phone={r.phone}
+              eventKey="debt_reminder"
               message={debtReminderMessage({
                 name: r.name,
                 balance: money(r.ledgerBalance),
@@ -728,6 +730,7 @@ function DebtsPage() {
               </Button>
               <WhatsAppButton
                 phone={r.phone}
+                eventKey="debt_reminder"
                 message={debtReminderMessage({
                   name: r.name,
                   balance: money(r.ledgerBalance),
@@ -958,6 +961,7 @@ function DebtsPage() {
                 {selectedLedgerBalance > 0 && (
                   <WhatsAppButton
                     phone={selected.phone}
+                    eventKey="debt_reminder"
                     label={isAr ? "تذكير واتساب" : "WhatsApp reminder"}
                     message={debtReminderMessage({
                       name: selected.name,

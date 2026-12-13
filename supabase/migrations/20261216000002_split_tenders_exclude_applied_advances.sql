@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration: 20261216000001_split_tenders_exclude_applied_advances.sql
+-- Migration: 20261216000002_split_tenders_exclude_applied_advances.sql
 -- Description:
 --   Compare split tender rows with cash paid, excluding supplier/customer
 --   advances already applied to the document. The document's paid field

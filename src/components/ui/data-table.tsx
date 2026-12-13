@@ -652,40 +652,46 @@ export function DataTable<T>({
                         })}
                       </tr>
                     ))
-                  : displayRows.map((row, index) => (
-                      <tr
-                        key={rowKey(row)}
-                        className={cn(
-                          "border-b border-border/60 transition-colors duration-150 hover:bg-accent/40",
-                          onRowClick && "cursor-pointer",
-                        )}
-                        onClick={onRowClick ? () => onRowClick(row) : undefined}
-                        {...(rowProps ? rowProps(row) : {})}
-                      >
-                        {visibleColumns.map((col) => {
-                          const stickyCol = col.sticky ?? (pinFirst && col === visibleColumns[0]);
-                          return (
-                            <td
-                              key={col.key}
-                              className={cn(
-                                "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
-                                !col.wrap ? "whitespace-nowrap" : "break-words",
-                                col.align === "end"
-                                  ? "text-right tabular-nums"
-                                  : col.align === "center"
-                                    ? "text-center"
-                                    : "text-start",
-                                col.className,
-                                col.hideBelow && HIDE_BELOW[col.hideBelow],
-                                stickyCol && "sticky start-0 z-10 bg-surface",
-                              )}
-                            >
-                              {col.cell(row, index)}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                  : displayRows.map((row, index) => {
+                      const extraRowProps = rowProps ? rowProps(row) : undefined;
+                      const { className: extraRowClassName, ...restExtraRowProps } =
+                        extraRowProps ?? {};
+                      return (
+                        <tr
+                          key={rowKey(row)}
+                          className={cn(
+                            "border-b border-border/60 transition-colors duration-150 hover:bg-accent/40",
+                            onRowClick && "cursor-pointer",
+                            extraRowClassName,
+                          )}
+                          onClick={onRowClick ? () => onRowClick(row) : undefined}
+                          {...restExtraRowProps}
+                        >
+                          {visibleColumns.map((col) => {
+                            const stickyCol = col.sticky ?? (pinFirst && col === visibleColumns[0]);
+                            return (
+                              <td
+                                key={col.key}
+                                className={cn(
+                                  "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
+                                  !col.wrap ? "whitespace-nowrap" : "break-words",
+                                  col.align === "end"
+                                    ? "text-right tabular-nums"
+                                    : col.align === "center"
+                                      ? "text-center"
+                                      : "text-start",
+                                  col.className,
+                                  col.hideBelow && HIDE_BELOW[col.hideBelow],
+                                  stickyCol && "sticky start-0 z-10 bg-surface",
+                                )}
+                              >
+                                {col.cell(row, index)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
               </tbody>
             </table>
 

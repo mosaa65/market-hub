@@ -1,34 +1,41 @@
 /**
- * Expense register — the list.
+ * Expense register & approval queue — unified records surface.
  *
- * The toolbar is the whole interaction model: search, filter, quick status
- * chips, and New. Everything below it is one `DataTable` fed by the paginated
- * `list_expenses` RPC, so adding a column never means adding a query.
- *
- * Keyboard behaviour is deliberate: F2 edits, F3 records a payment, Enter opens
- * the detail, Escape closes. This screen is used dozens of times a day by the
- * same people, and reaching for the mouse each time is the difference between a
- * system that is tolerated and one that is used.
+ * Uses the system-wide RecordsToolbar + RecordsSortPanel + ExpenseFilterSheet +
+ * RecordsView architecture so approvals and the expense register match Sales,
+ * Products, and Inventory across table, list, and card views.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
 import { moneyCell } from "@/lib/format";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
-import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { IconButton } from "@/components/ui/icon-button";
+import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
+import { RecordsSortPanel } from "@/components/ui/records-panels";
+import { RecordsView } from "@/components/ui/records-view";
+import type { SortOption } from "@/components/ui/table-toolbar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
+import { useBreakpoint } from "@/design/breakpoints";
 import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { PageHeader } from "@/components/page-header";
-import { formatFormalDate } from "@/lib/format-preferences";
 import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
 import { ExpenseFilterSheet } from "./expense-filter-sheet";
-import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
+import { ExpenseStatusBadge } from "./expense-status-badge";
 import {
   activeExpenseFilterCount,
   isOverdue,
@@ -36,18 +43,16 @@ import {
   EMPTY_EXPENSE_FILTERS,
   type ExpenseListFilters,
 } from "@/lib/expenses/query-keys";
-import type { ExpenseListRow, ExpenseSummary } from "@/lib/expenses/types";
+import type { ExpenseListRow, ExpenseStatus, ExpenseSummary } from "@/lib/expenses/types";
 import {
-  AlertTriangle,
   ArrowDownToLine,
   Check,
-  CircleDollarSign,
   Copy,
-  Filter,
+  Eye,
   Plus,
   Receipt,
   RefreshCw,
-  Search,
+  Wallet,
   X,
 } from "lucide-react";
 import { useToastMessage } from "@/hooks/use-toast-message";
@@ -56,7 +61,7 @@ export interface ExpenseRegisterProps {
   rows: ExpenseListRow[];
   summary: ExpenseSummary | undefined;
   summaryError?: Error | null;
-  lookups: React.ComponentProps<typeof ExpenseFilterSheet>["lookups"];
+  lookups: ComponentProps<typeof ExpenseFilterSheet>["lookups"];
   filters: ExpenseListFilters;
   onFiltersChange: (next: ExpenseListFilters) => void;
   onRefresh: () => void;
@@ -70,6 +75,9 @@ export interface ExpenseRegisterProps {
   onOpen: (row: ExpenseListRow) => void;
   onEdit: (row: ExpenseListRow) => void;
   onPay: (row: ExpenseListRow) => void;
+  onApprove?: (row: ExpenseListRow) => void;
+  onReject?: (row: ExpenseListRow) => void;
+  actionBusyId?: string | null;
   title?: string;
   subtitle?: string;
   showSummary?: boolean;
@@ -77,8 +85,60 @@ export interface ExpenseRegisterProps {
   mode?: "approvals" | "archive";
 }
 
+function isDefaultApprovalsStatus(status: ExpenseStatus[]): boolean {
+  return status.length === 1 && status[0] === "SUBMITTED";
+}
+
+function getStatusLabel(status: ExpenseStatus, ar: boolean): string {
+  switch (status) {
+    case "DRAFT":
+      return ar ? "مسودة" : "Draft";
+    case "SUBMITTED":
+      return ar ? "بانتظار الاعتماد" : "Pending approval";
+    case "APPROVED":
+      return ar ? "معتمد" : "Approved";
+    case "REJECTED":
+      return ar ? "مرفوض" : "Rejected";
+    case "POSTED":
+      return ar ? "مرحّل" : "Posted";
+    case "PARTIALLY_PAID":
+      return ar ? "مسدد جزئياً" : "Partially paid";
+    case "PAID":
+      return ar ? "مسدد" : "Paid";
+    case "CLOSED":
+      return ar ? "مقفل" : "Closed";
+    case "CANCELLED":
+      return ar ? "ملغى" : "Cancelled";
+    case "REVERSED":
+      return ar ? "معكوس" : "Reversed";
+    default:
+      return status;
+  }
+}
+
+function statusBarColor(row: ExpenseListRow): string {
+  const paid = Number(row.paid_amount);
+  const total = Number(row.total_amount);
+  if (isOverdue(row.due_date, Number(row.remaining_amount), row.status)) {
+    return "bg-rose-500";
+  }
+  if (row.status === "PAID" || row.status === "CLOSED" || (total > 0 && paid >= total - 0.005)) {
+    return "bg-emerald-500";
+  }
+  if (row.status === "REJECTED" || row.status === "CANCELLED" || row.status === "REVERSED") {
+    return "bg-rose-500";
+  }
+  if (row.status === "SUBMITTED" || row.status === "PARTIALLY_PAID") {
+    return "bg-amber-500";
+  }
+  if (row.status === "APPROVED" || row.status === "POSTED") {
+    return "bg-primary";
+  }
+  return "bg-muted-foreground/40";
+}
+
 export function ExpenseRegister({
-  mode,
+  mode = "archive",
   rows,
   summary,
   summaryError,
@@ -96,13 +156,20 @@ export function ExpenseRegister({
   onOpen,
   onEdit,
   onPay,
+  onApprove,
+  onReject,
+  actionBusyId = null,
   title,
   subtitle,
   showSummary = true,
   totalCount,
 }: ExpenseRegisterProps) {
   const { t, lang } = useI18n();
+  const { hasRole } = useAuth();
   const ar = lang === "ar";
+  const isApprovals = mode === "approvals";
+  const approvalRank = hasRole("owner") ? 50 : hasRole("manager") ? 40 : 0;
+
   useToastMessage(
     showSummary && summaryError
       ? ar
@@ -114,12 +181,21 @@ export function ExpenseRegister({
   );
 
   const [filterOpen, setFilterOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<string>("date_desc");
   const [searchText, setSearchText] = useState(filters.search);
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  /* Unified records vocabulary: cards | list | table — persisted per screen (المحور 4). */
-  const [viewMode, setViewMode] = usePersistedViewMode("expenses", "table");
+  const [viewMode, setViewMode] = usePersistedViewMode(
+    isApprovals ? "expense-approvals" : "expenses",
+    "table",
+  );
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const breakpoint = useBreakpoint();
+  const tableUsesHorizontalScroll =
+    breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
 
   const copyReference = useCallback(
     (row: ExpenseListRow) => {
@@ -139,28 +215,57 @@ export function ExpenseRegister({
   );
 
   /* -------------------------------------------------- debounced search */
-  // 300 ms: long enough that typing "electricity" is one request, short enough
-  // that the list feels like it is following the keystrokes.
-  useEffect(() => {
-    if (searchText === filters.search) return;
-    const handle = setTimeout(() => {
-      onFiltersChange({ ...filters, search: searchText });
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [searchText, filters, onFiltersChange]);
+  // Keep latest filters/callback in refs so filter changes never cancel or
+  // re-fire a search debounce with stale values.
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const onFiltersChangeRef = useRef(onFiltersChange);
+  onFiltersChangeRef.current = onFiltersChange;
 
-  // Keep the local box in sync when the filters are changed from elsewhere
-  // (a summary card click, a reset) without fighting the user mid-typing.
+  useEffect(() => {
+    if (searchText === filtersRef.current.search) return;
+    const handle = window.setTimeout(() => {
+      onFiltersChangeRef.current({ ...filtersRef.current, search: searchText });
+    }, 300);
+    return () => window.clearTimeout(handle);
+  }, [searchText]);
+
   useEffect(() => {
     setSearchText((current) => (current === filters.search ? current : filters.search));
   }, [filters.search]);
 
   /* -------------------------------------------------- quick filters */
-  /* Unified QuickFilterBar items (المحور 8): tone-tinted chips, always visible in
-   * all view modes. `value` is derived from the current filters so the bar stays
-   * a radio group rather than five independent toggles. */
-  const quickFilterItems = useMemo<QuickFilterItem[]>(
-    () => [
+  const quickFilterItems = useMemo<QuickFilterItem[]>(() => {
+    if (isApprovals) {
+      return [
+        {
+          id: "submitted",
+          label: ar ? "بانتظار الاعتماد" : "Awaiting approval",
+          tone: "warning",
+        },
+        {
+          id: "approved",
+          label: ar ? "معتمد بانتظار الصرف" : "Approved",
+          tone: "info",
+        },
+        {
+          id: "rejected",
+          label: ar ? "مرفوض" : "Rejected",
+          tone: "danger",
+        },
+        {
+          id: "drafts",
+          label: ar ? "مسودات" : "Drafts",
+        },
+        {
+          id: "queue_all",
+          label: ar ? "كل الطلبات" : "All requests",
+          tone: "primary",
+        },
+      ];
+    }
+
+    return [
       {
         id: "all",
         label: t("common.all"),
@@ -175,7 +280,7 @@ export function ExpenseRegister({
       {
         id: "unpaid",
         label: ar ? "مستحق غير مسدّد" : "Outstanding",
-        count: summary?.unpaid_count ?? 0,
+        count: (summary?.unpaid_count ?? 0) + (summary?.partial_count ?? 0),
         tone: "danger",
       },
       {
@@ -185,58 +290,180 @@ export function ExpenseRegister({
         tone: "danger",
       },
       {
+        id: "paid",
+        label: ar ? "مسدّد" : "Settled",
+        count: summary?.paid_count ?? 0,
+        tone: "success",
+      },
+      {
         id: "drafts",
         label: ar ? "مسودات" : "Drafts",
         count: summary?.draft_count ?? 0,
         tone: "info",
       },
-    ],
-    [summary, ar, t],
-  );
+    ];
+  }, [isApprovals, summary, ar, t]);
 
   const quickFilterValue = useMemo<string>(() => {
+    if (isApprovals) {
+      if (filters.status.length === 1 && filters.status[0] === "SUBMITTED") return "submitted";
+      if (filters.status.length === 1 && filters.status[0] === "APPROVED") return "approved";
+      if (filters.status.length === 1 && filters.status[0] === "REJECTED") return "rejected";
+      if (filters.status.length === 1 && filters.status[0] === "DRAFT") return "drafts";
+      return "queue_all";
+    }
+
+    if (onlyOverdue) return "overdue";
     if (filters.status.length === 1 && filters.status[0] === "SUBMITTED") return "pending";
-    if (filters.status.length === 1 && filters.status[0] === "DRAFT") return "drafts";
-    if (filters.paymentState === "unpaid" && filters.dateTo !== null && filters.dateTo <= today())
-      return "overdue";
+    if (
+      filters.status.length === 2 &&
+      filters.status.includes("POSTED") &&
+      filters.status.includes("PARTIALLY_PAID")
+    ) {
+      return "unpaid";
+    }
+    if (
+      filters.status.length === 2 &&
+      filters.status.includes("PAID") &&
+      filters.status.includes("CLOSED")
+    ) {
+      return "paid";
+    }
+    if (filters.status.includes("DRAFT") && !filters.status.includes("POSTED")) return "drafts";
     if (filters.paymentState === "unpaid" || filters.paymentState === "partial") return "unpaid";
+    if (filters.paymentState === "paid") return "paid";
     return "all";
-  }, [filters]);
+  }, [isApprovals, filters, onlyOverdue]);
 
   const applyQuickFilter = useCallback(
     (id: string) => {
+      if (isApprovals) {
+        setOnlyOverdue(false);
+        if (id === "submitted") {
+          onFiltersChange({ ...filters, status: ["SUBMITTED"], paymentState: null });
+        } else if (id === "approved") {
+          onFiltersChange({ ...filters, status: ["APPROVED"], paymentState: null });
+        } else if (id === "rejected") {
+          onFiltersChange({ ...filters, status: ["REJECTED"], paymentState: null });
+        } else if (id === "drafts") {
+          onFiltersChange({ ...filters, status: ["DRAFT"], paymentState: null });
+        } else {
+          onFiltersChange({
+            ...filters,
+            status: ["SUBMITTED", "APPROVED", "REJECTED", "DRAFT"],
+            paymentState: null,
+          });
+        }
+        return;
+      }
+
+      if (id === "overdue") {
+        setOnlyOverdue(true);
+        onFiltersChange({
+          ...filters,
+          status: ["POSTED", "PARTIALLY_PAID"],
+          paymentState: null,
+        });
+        return;
+      }
+
+      setOnlyOverdue(false);
       if (id === "all") {
-        onFiltersChange({ ...filters, status: [], paymentState: null, dateTo: null });
+        onFiltersChange({ ...filters, status: [], paymentState: null });
       } else if (id === "pending") {
         onFiltersChange({ ...filters, status: ["SUBMITTED"], paymentState: null });
       } else if (id === "unpaid") {
-        onFiltersChange({ ...filters, status: [], paymentState: "unpaid" });
-      } else if (id === "overdue") {
         onFiltersChange({
           ...filters,
-          paymentState: "unpaid",
-          status: [],
-          // Anything due after today cannot be overdue, so the upper bound is
-          // today and the lower bound is left open.
-          dateTo: today(),
+          status: ["POSTED", "PARTIALLY_PAID"],
+          paymentState: null,
         });
+      } else if (id === "paid") {
+        onFiltersChange({ ...filters, status: ["PAID", "CLOSED"], paymentState: null });
       } else if (id === "drafts") {
-        onFiltersChange({ ...filters, status: ["DRAFT"], paymentState: null });
+        onFiltersChange({ ...filters, status: ["DRAFT", "REJECTED"], paymentState: null });
       }
     },
-    [filters, onFiltersChange],
+    [isApprovals, filters, onFiltersChange],
   );
+
+  /* -------------------------------------------------- sorting */
+  const expenseSortOptions = useMemo<SortOption[]>(
+    () => [
+      { value: "date_desc", label: ar ? "الأحدث تاريخاً" : "Newest Date" },
+      { value: "date_asc", label: ar ? "الأقدم تاريخاً" : "Oldest Date" },
+      { value: "total_desc", label: ar ? "الأعلى قيمة (المبلغ)" : "Highest Amount" },
+      { value: "total_asc", label: ar ? "الأقل قيمة (المبلغ)" : "Lowest Amount" },
+      { value: "remaining_desc", label: ar ? "الأعلى متبقي" : "Highest Remaining" },
+      { value: "reference_asc", label: ar ? "رقم المصروف" : "Expense No." },
+    ],
+    [ar],
+  );
+
+  const displayRows = useMemo(() => {
+    const filtered = onlyOverdue
+      ? rows.filter((row) => isOverdue(row.due_date, Number(row.remaining_amount), row.status))
+      : rows;
+
+    return [...filtered].sort((a, b) => {
+      if (sort) {
+        const dir = sort.direction === "asc" ? 1 : -1;
+        switch (sort.key) {
+          case "reference":
+            return (
+              `${a.expense_date} ${a.created_at ?? ""} ${a.reference}`.localeCompare(
+                `${b.expense_date} ${b.created_at ?? ""} ${b.reference}`,
+              ) * dir
+            );
+          case "description": {
+            const aDesc = a.description || a.primary_category_ar || a.primary_category || "";
+            const bDesc = b.description || b.primary_category_ar || b.primary_category || "";
+            return aDesc.localeCompare(bDesc, ar ? "ar" : "en") * dir;
+          }
+          case "status":
+            return a.status.localeCompare(b.status) * dir;
+          case "total":
+            return (Number(a.total_amount) - Number(b.total_amount)) * dir;
+          case "paid":
+            return (Number(a.paid_amount) - Number(b.paid_amount)) * dir;
+          case "remaining":
+            return (Number(a.remaining_amount) - Number(b.remaining_amount)) * dir;
+          default:
+            break;
+        }
+      }
+
+      switch (sortKey) {
+        case "date_asc":
+          return `${a.expense_date} ${a.created_at ?? ""}`.localeCompare(
+            `${b.expense_date} ${b.created_at ?? ""}`,
+          );
+        case "total_desc":
+          return Number(b.total_amount) - Number(a.total_amount);
+        case "total_asc":
+          return Number(a.total_amount) - Number(b.total_amount);
+        case "remaining_desc":
+          return Number(b.remaining_amount) - Number(a.remaining_amount);
+        case "reference_asc":
+          return a.reference.localeCompare(b.reference);
+        case "date_desc":
+        default:
+          return `${b.expense_date} ${b.created_at ?? ""}`.localeCompare(
+            `${a.expense_date} ${a.created_at ?? ""}`,
+          );
+      }
+    });
+  }, [rows, onlyOverdue, sort, sortKey, ar]);
 
   /* -------------------------------------------------- keyboard */
   const focusedRow = useMemo(
-    () => rows.find((row) => row.id === hoveredId) ?? null,
-    [rows, hoveredId],
+    () => displayRows.find((row) => row.id === hoveredId) ?? null,
+    [displayRows, hoveredId],
   );
 
   useEffect(() => {
     function handler(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      // Never hijack a key while the operator is typing.
       if (
         target &&
         (target.tagName === "INPUT" ||
@@ -289,6 +516,75 @@ export function ExpenseRegister({
     return () => window.removeEventListener("keydown", handler);
   }, [focusedRow, onEdit, onPay, onOpen, ar, t]);
 
+  /* -------------------------------------------------- row actions renderer */
+  const renderRowActions = useCallback(
+    (row: ExpenseListRow) => {
+      const canApproveThis =
+        isApprovals && row.status === "SUBMITTED" && approvalRank >= 40 && Boolean(onApprove);
+      const canPay =
+        (row.status === "APPROVED" || row.status === "POSTED" || row.status === "PARTIALLY_PAID") &&
+        Number(row.remaining_amount) > 0;
+      const busy = actionBusyId === row.id;
+
+      return (
+        <div
+          className="inline-flex items-center justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {canApproveThis ? (
+            <>
+              <IconButton
+                size="sm"
+                round
+                tooltip
+                variant="outline"
+                loading={busy}
+                ariaLabel={t("expenses.approve")}
+                icon={<Check />}
+                className="border-emerald-500/35 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+                onClick={() => onApprove?.(row)}
+              />
+              {onReject ? (
+                <IconButton
+                  size="sm"
+                  round
+                  tooltip
+                  variant="danger"
+                  disabled={busy}
+                  ariaLabel={t("expenses.reject")}
+                  icon={<X />}
+                  onClick={() => onReject(row)}
+                />
+              ) : null}
+            </>
+          ) : null}
+          {canPay ? (
+            <IconButton
+              size="sm"
+              round
+              tooltip
+              variant="outline"
+              ariaLabel={ar ? "سداد المصروف" : "Pay expense"}
+              icon={<Wallet />}
+              className="border-emerald-500/35 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+              onClick={() => onPay(row)}
+            />
+          ) : null}
+          <IconButton
+            size="sm"
+            round
+            tooltip
+            variant="ghost"
+            ariaLabel={ar ? "عرض التفاصيل" : "View details"}
+            icon={<Eye />}
+            onClick={() => onOpen(row)}
+          />
+        </div>
+      );
+    },
+    [isApprovals, approvalRank, onApprove, onReject, onPay, onOpen, actionBusyId, ar, t],
+  );
+
   /* -------------------------------------------------- columns */
   const columns = useMemo<DataTableColumn<ExpenseListRow>[]>(
     () => [
@@ -336,9 +632,12 @@ export function ExpenseRegister({
       {
         key: "description",
         header: ar ? "البيان / التصنيف" : "Details",
+        sortable: true,
+        sortValue: (row) =>
+          row.description || row.primary_category_ar || row.primary_category || "",
         cell: (row) => (
-          <div className="flex flex-col">
-            <span className="truncate text-[13px] text-foreground">
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-[13px] font-medium text-foreground">
               {row.description || row.primary_category_ar || row.primary_category || "—"}
             </span>
             <span className="truncate text-[11px] text-muted-foreground">
@@ -346,6 +645,7 @@ export function ExpenseRegister({
                 ar
                   ? row.primary_category_ar || row.primary_category
                   : row.primary_category || row.primary_category_ar,
+                row.warehouse_name,
                 row.cost_center_name,
               ]
                 .filter(Boolean)
@@ -355,24 +655,29 @@ export function ExpenseRegister({
         ),
       },
       {
-        key: "payee",
-        header: ar ? "الجهة" : "Payee",
-        hideBelow: "md",
+        key: "status",
+        header: t("common.status"),
+        width: "w-[140px]",
+        sortable: true,
+        sortValue: (row) => row.status,
         cell: (row) => (
-          <span className="text-[12px] text-muted-foreground">
-            {row.supplier_name ?? row.employee_name ?? row.payee_name ?? "—"}
-          </span>
+          <ExpenseStatusBadge
+            status={row.status}
+            paid={Number(row.paid_amount)}
+            total={Number(row.total_amount)}
+            showLock
+          />
         ),
       },
       {
         key: "total",
         header: ar ? "المبلغ" : "Total",
         align: "end",
-        width: "w-[120px]",
+        width: "w-[125px]",
         sortable: true,
         sortValue: (row) => Number(row.total_amount),
         cell: (row) => (
-          <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+          <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
             {moneyCell(row.total_amount)}
           </span>
         ),
@@ -381,12 +686,12 @@ export function ExpenseRegister({
         key: "paid",
         header: ar ? "المدفوع" : "Paid",
         align: "end",
-        width: "w-[110px]",
+        width: "w-[115px]",
         hideBelow: "lg",
         sortable: true,
         sortValue: (row) => Number(row.paid_amount),
         cell: (row) => (
-          <span className="font-mono text-[12px] tabular-nums text-emerald-600 dark:text-emerald-400">
+          <span className="font-mono text-[12px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
             {moneyCell(row.paid_amount)}
           </span>
         ),
@@ -395,7 +700,7 @@ export function ExpenseRegister({
         key: "remaining",
         header: ar ? "المتبقي" : "Remaining",
         align: "end",
-        width: "w-[110px]",
+        width: "w-[115px]",
         hideBelow: "sm",
         sortable: true,
         sortValue: (row) => Number(row.remaining_amount),
@@ -414,62 +719,146 @@ export function ExpenseRegister({
         },
       },
       {
-        key: "status",
-        header: ar ? "الحالة" : "Status",
-        width: "w-[150px]",
-        cell: (row) => (
-          <ExpenseStatusBadge
-            status={row.status}
-            paid={Number(row.paid_amount)}
-            total={Number(row.total_amount)}
-            showLock
-          />
-        ),
-      },
-      {
         key: "actions",
-        header: "",
+        header: t("common.actions"),
         align: "end",
-        width: "w-[100px]",
-        cell: (row) => {
-          const canPay =
-            (row.status === "APPROVED" ||
-              row.status === "POSTED" ||
-              row.status === "PARTIALLY_PAID") &&
-            Number(row.remaining_amount) > 0;
-          return (
-            <div
-              className="flex items-center justify-end gap-1"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {canPay ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 px-2 text-xs font-medium text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400"
-                  onClick={() => onPay(row)}
-                  title={ar ? "سداد المصروف" : "Pay"}
-                >
-                  <CircleDollarSign className="me-1 size-3.5" />
-                  <span>{ar ? "سداد" : "Pay"}</span>
-                </Button>
-              ) : null}
-            </div>
-          );
-        },
+        width: isApprovals ? "w-[152px]" : "w-[116px]",
+        cell: (row) => renderRowActions(row),
       },
     ],
-    [t, ar, copiedId, copyReference],
+    [t, ar, copiedId, copyReference, isApprovals, renderRowActions],
   );
 
-  const activeCount = activeExpenseFilterCount(filters);
+  /* -------------------------------------------------- filter counts & chips */
+  const activeCount = useMemo(() => {
+    const base = activeExpenseFilterCount(filters, {
+      defaultStatuses: isApprovals ? ["SUBMITTED"] : undefined,
+    });
+    return base + (onlyOverdue ? 1 : 0);
+  }, [filters, isApprovals, onlyOverdue]);
+
+  const clearAllFilters = useCallback(() => {
+    setOnlyOverdue(false);
+    setSearchText("");
+    onFiltersChange({
+      ...EMPTY_EXPENSE_FILTERS,
+      status: isApprovals ? ["SUBMITTED"] : [],
+    });
+  }, [isApprovals, onFiltersChange]);
+
+  const filterChips = useMemo<ReactNode>(() => {
+    const chips: { key: string; label: string; value: string; onRemove: () => void }[] = [];
+
+    if (onlyOverdue) {
+      chips.push({
+        key: "overdue",
+        label: ar ? "الحالة" : "Status",
+        value: ar ? "متأخر عن السداد" : "Overdue",
+        onRemove: () => {
+          setOnlyOverdue(false);
+          onFiltersChange({ ...filters, status: [], paymentState: null });
+        },
+      });
+    } else if (
+      filters.status.length > 0 &&
+      !(isApprovals && isDefaultApprovalsStatus(filters.status))
+    ) {
+      chips.push({
+        key: "status",
+        label: t("common.status"),
+        value: filters.status.map((s) => getStatusLabel(s, ar)).join("، "),
+        onRemove: () =>
+          onFiltersChange({
+            ...filters,
+            status: isApprovals ? ["SUBMITTED"] : [],
+          }),
+      });
+    }
+
+    if (filters.paymentState) {
+      const paymentLabel =
+        filters.paymentState === "unpaid"
+          ? ar
+            ? "غير مسدد"
+            : "Unpaid"
+          : filters.paymentState === "partial"
+            ? ar
+              ? "مسدد جزئياً"
+              : "Partially paid"
+            : ar
+              ? "مسدد بالكامل"
+              : "Paid";
+      chips.push({
+        key: "paymentState",
+        label: ar ? "السداد" : "Settlement",
+        value: paymentLabel,
+        onRemove: () => onFiltersChange({ ...filters, paymentState: null }),
+      });
+    }
+
+    if (filters.categoryId) {
+      const cat = lookups?.categories.find((c) => c.id === filters.categoryId);
+      chips.push({
+        key: "categoryId",
+        label: t("expenses.field.category"),
+        value: cat ? (ar ? cat.name_ar || cat.name : cat.name) : filters.categoryId,
+        onRemove: () => onFiltersChange({ ...filters, categoryId: null }),
+      });
+    }
+
+    if (filters.warehouseId) {
+      const wh = lookups?.warehouses.find((w) => w.id === filters.warehouseId);
+      chips.push({
+        key: "warehouseId",
+        label: t("expenses.field.warehouse"),
+        value: wh ? (ar ? wh.name_ar || wh.name : wh.name) : filters.warehouseId,
+        onRemove: () => onFiltersChange({ ...filters, warehouseId: null }),
+      });
+    }
+
+    if (filters.dateFrom || filters.dateTo) {
+      const fromFmt = filters.dateFrom
+        ? formatFormalDate(filters.dateFrom, { isRtl: ar })
+        : ar
+          ? "البداية"
+          : "Start";
+      const toFmt = filters.dateTo
+        ? formatFormalDate(filters.dateTo, { isRtl: ar })
+        : ar
+          ? "الآن"
+          : "Now";
+      chips.push({
+        key: "dateRange",
+        label: t("common.date"),
+        value: `${fromFmt} → ${toFmt}`,
+        onRemove: () => onFiltersChange({ ...filters, dateFrom: null, dateTo: null }),
+      });
+    }
+
+    if (chips.length === 0) return null;
+
+    return chips.map((chip) => (
+      <span
+        key={chip.key}
+        className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface-2/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground"
+      >
+        <span className="text-muted-foreground">{chip.label}:</span>
+        <span className="max-w-[180px] truncate">{chip.value}</span>
+        <button
+          type="button"
+          onClick={chip.onRemove}
+          aria-label={ar ? `إزالة ${chip.label}` : `Remove ${chip.label}`}
+          className="ms-0.5 grid size-3.5 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground"
+        >
+          <X className="size-2.5" aria-hidden />
+        </button>
+      </span>
+    ));
+  }, [onlyOverdue, filters, isApprovals, lookups, ar, t, onFiltersChange]);
 
   /* -------------------------------------------------- export */
-  // Export is bounded to what is loaded, and says so. A "download everything"
-  // button against a million-row register is a denial-of-service you inflict on
-  // yourself, and the honest alternative is a server-side export job.
   const exportCsv = useCallback(() => {
-    if (!rows.length) {
+    if (!displayRows.length) {
       toast.info(t("common.no_data"));
       return;
     }
@@ -477,7 +866,7 @@ export function ExpenseRegister({
     const header = [
       ar ? "رقم المصروف" : "Expense No.",
       ar ? "التاريخ" : "Date",
-      ar ? "الجهة" : "Payee",
+      ar ? "البيان" : "Description",
       ar ? "التصنيف" : "Category",
       ar ? "الحالة" : "Status",
       ar ? "الإجمالي" : "Total",
@@ -485,18 +874,17 @@ export function ExpenseRegister({
       ar ? "المتبقي" : "Remaining",
     ];
 
-    const body = rows.map((row) => [
+    const body = displayRows.map((row) => [
       row.reference,
       row.expense_date,
-      row.supplier_name ?? row.employee_name ?? row.payee_name ?? "",
-      row.primary_category ?? "",
-      row.status,
+      row.description ?? "",
+      (ar ? row.primary_category_ar || row.primary_category : row.primary_category) ?? "",
+      getStatusLabel(row.status, ar),
       Number(row.total_amount).toFixed(2),
       Number(row.paid_amount).toFixed(2),
       Number(row.remaining_amount).toFixed(2),
     ]);
 
-    // BOM first: without it Excel renders Arabic columns as mojibake.
     const csv = [header, ...body]
       .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
       .join("\r\n");
@@ -516,7 +904,9 @@ export function ExpenseRegister({
           : "Exported the loaded rows only — widen the period or narrow the filters for a full export",
       );
     }
-  }, [rows, ar, t, hasNextPage]);
+  }, [displayRows, ar, t, hasNextPage]);
+
+  const sortActive = Boolean(sort || sortKey !== "date_desc");
 
   return (
     <>
@@ -525,7 +915,7 @@ export function ExpenseRegister({
         subtitle={subtitle ?? t("expenses.subtitle")}
         actions={
           <div className="flex items-center gap-2">
-            {mode === "approvals" ? (
+            {isApprovals ? (
               <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
                 <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
                 <span className="hidden sm:inline">{ar ? "تحديث الصندوق" : "Refresh"}</span>
@@ -552,14 +942,17 @@ export function ExpenseRegister({
             summary={summary}
             loading={isLoading && !summary}
             onSelect={(key) => {
-              // The cards double as the fastest filter, so a click narrows the
-              // register rather than doing nothing.
+              setOnlyOverdue(false);
               if (key === "pending_total") {
                 onFiltersChange({ ...filters, status: ["SUBMITTED"], paymentState: null });
               } else if (key === "outstanding_total") {
-                onFiltersChange({ ...filters, status: [], paymentState: "unpaid" });
+                onFiltersChange({
+                  ...filters,
+                  status: ["POSTED", "PARTIALLY_PAID"],
+                  paymentState: null,
+                });
               } else if (key === "paid_total") {
-                onFiltersChange({ ...filters, status: [], paymentState: "paid" });
+                onFiltersChange({ ...filters, status: ["PAID", "CLOSED"], paymentState: null });
               } else if (key === "period_total") {
                 onFiltersChange({ ...filters, status: [], paymentState: null });
               }
@@ -574,9 +967,15 @@ export function ExpenseRegister({
               searchValue={searchText}
               onSearchChange={setSearchText}
               searchPlaceholder={t("expenses.search_placeholder")}
-              resultCount={rows.length}
+              resultCount={displayRows.length}
+              searchLoading={isFetching && !isLoading}
               activeFilterCount={activeCount}
               onFilterOpen={() => setFilterOpen(true)}
+              filterChips={filterChips}
+              onClearFilters={activeCount > 0 ? clearAllFilters : undefined}
+              onSortOpen={() => setSortOpen(true)}
+              sortActive={sortActive}
+              sortLabel={ar ? "ترتيب" : "Sort"}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               viewModes={["table", "list", "cards"]}
@@ -590,157 +989,258 @@ export function ExpenseRegister({
               />
             </RecordsToolbar>
           }
-          rows={rows}
+          rows={displayRows}
           getRowId={(row) => row.id}
           viewMode={viewMode}
-          loading={isLoading && rows.length === 0}
+          loading={isLoading && displayRows.length === 0}
           refreshing={isFetching && !isLoading && !isFetchingNextPage}
           error={error}
           onRetry={onRefresh}
           infinite={viewMode === "table"}
+          cardsInfinite={viewMode !== "table"}
           hasMore={Boolean(hasNextPage)}
           onLoadMore={onLoadMore}
           loadingMore={isFetchingNextPage}
           totalCount={totalCount ?? summary?.total_count}
           columns={columns}
-          minWidth={980}
+          minWidth={isApprovals ? 860 : 880}
+          horizontalScroll={tableUsesHorizontalScroll}
           sort={sort}
           onSortChange={setSort}
           onRowClick={(row) => onOpen(row)}
           tableRowProps={(row) => ({
             onMouseEnter: () => setHoveredId(row.id),
           })}
-          empty={{
-            icon: <Receipt />,
-            title: t("expenses.empty"),
-            description: t("expenses.empty_hint"),
-            action: (
-              <Button size="sm" onClick={onCreate}>
-                <Plus className="size-4" />
-                {t("expenses.new")}
-              </Button>
-            ),
-          }}
+          empty={
+            isApprovals
+              ? {
+                  icon: <Receipt />,
+                  title: ar ? "لا توجد طلبات اعتماد مطابقة" : "No matching approval requests",
+                  description: ar
+                    ? "ستظهر هنا المصروفات المرسلة للمراجعة والاعتماد."
+                    : "Submitted expenses awaiting review will appear here.",
+                  action:
+                    activeCount > 0 || searchText ? (
+                      <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                        {t("records.filters.clear_all")}
+                      </Button>
+                    ) : undefined,
+                }
+              : {
+                  icon: <Receipt />,
+                  title: t("expenses.empty"),
+                  description: t("expenses.empty_hint"),
+                  action:
+                    activeCount > 0 || searchText ? (
+                      <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                        {t("records.filters.clear_all")}
+                      </Button>
+                    ) : (
+                      <Button size="sm" onClick={onCreate}>
+                        <Plus className="size-4" />
+                        {t("expenses.new")}
+                      </Button>
+                    ),
+                }
+          }
           renderCard={(row) => {
-            /* تصميم بطاقات المنتجات الموحد (card-mullak): شريط جانبي ملوّن حسب
-             * حالة السداد + شارات أعلى + عنوان + صف إجمالي سفلي. */
             const paid = Number(row.paid_amount);
             const total = Number(row.total_amount);
-            const isSettled = row.status === "PAID" || paid >= total;
-            const overdue = isOverdue(row.due_date, Number(row.remaining_amount), row.status);
-            const accent = overdue
-              ? "border-r-rose-500 hover:border-rose-500/60 shadow-rose-500/5"
-              : isSettled
-                ? "border-r-emerald-500 hover:border-emerald-500/60 shadow-emerald-500/5"
-                : row.status === "DRAFT"
-                  ? "border-r-muted-foreground/40"
-                  : "border-r-amber-500 hover:border-amber-500/60 shadow-amber-500/5";
+            const remaining = Number(row.remaining_amount);
+            const overdue = isOverdue(row.due_date, remaining, row.status);
+            const catName = ar
+              ? row.primary_category_ar || row.primary_category
+              : row.primary_category || row.primary_category_ar;
+
             return (
-              <button
-                type="button"
-                onClick={() => onOpen(row)}
-                className={cn(
-                  "card-mullak group relative flex w-full flex-col rounded-2xl border border-r-4 p-3.5 text-start transition-all duration-200 hover:shadow-md",
-                  accent,
-                )}
+              <div
+                onMouseEnter={() => setHoveredId(row.id)}
+                className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3.5 transition-all duration-200 hover:shadow-md sm:p-4"
               >
-                {/* شارات أعلى: المرجع + الحالة */}
-                <div className="mb-2 flex items-center justify-between gap-1.5">
-                  <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                    {row.reference}
-                  </span>
-                  <ExpenseStatusBadge status={row.status} paid={paid} total={total} showLock />
+                <div>
+                  {/* Header: reference, copy, date, status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                          {row.reference}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            copyReference(row);
+                          }}
+                          className="grid size-6 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                          aria-label={ar ? "نسخ رقم المصروف" : "Copy expense number"}
+                        >
+                          {copiedId === row.id ? (
+                            <Check className="size-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="size-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <VoucherDateStamp
+                          businessDate={row.expense_date}
+                          createdAt={row.created_at}
+                          size="sm"
+                        />
+                        <ExpenseStatusBadge
+                          status={row.status}
+                          paid={paid}
+                          total={total}
+                          showLock
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Description & category */}
+                  <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
+                    <h4 className="line-clamp-2 text-xs font-bold leading-snug text-foreground sm:text-sm">
+                      {row.description || catName || "—"}
+                    </h4>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                      {catName ? (
+                        <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5 font-medium">
+                          {catName}
+                        </span>
+                      ) : null}
+                      {row.warehouse_name ? (
+                        <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5">
+                          {row.warehouse_name}
+                        </span>
+                      ) : null}
+                      {row.created_by_name ? (
+                        <span className="truncate text-[10px] text-muted-foreground/80">
+                          · {row.created_by_name}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Financial summary box (Sales card style) */}
+                  <div className="mt-3 space-y-1.5 rounded-xl border border-border/60 bg-surface-2/40 p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {ar ? "إجمالي المصروف" : "Total"}
+                      </span>
+                      <span className="truncate font-mono text-sm font-bold text-foreground">
+                        {moneyCell(total)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{ar ? "المدفوع" : "Paid"}</span>
+                      <span className="truncate font-mono font-medium text-emerald-500">
+                        {moneyCell(paid)}
+                      </span>
+                    </div>
+                    {remaining > 0 ? (
+                      <div
+                        className={cn(
+                          "flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 font-semibold",
+                          overdue ? "text-rose-500" : "text-amber-600 dark:text-amber-400",
+                        )}
+                      >
+                        <span>{ar ? "المتبقي" : "Remaining"}</span>
+                        <span className="truncate font-mono">{moneyCell(remaining)}</span>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
 
-                {/* العنوان: البيان */}
-                <h4
-                  className="mb-1.5 line-clamp-2 text-xs font-bold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-sm"
-                  dir="rtl"
+                {/* Bottom actions */}
+                <div
+                  className="mt-3 flex items-center justify-end gap-1.5 border-t border-border/60 pt-2.5"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  {row.description || row.primary_category_ar || row.primary_category || "—"}
-                </h4>
-
-                {/* حبيبات: التصنيف والجهة والتاريخ */}
-                <div className="mb-2.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                  {(row.primary_category_ar || row.primary_category) && (
-                    <span className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.2">
-                      {ar ? row.primary_category_ar || row.primary_category : row.primary_category}
-                    </span>
-                  )}
-                  {(row.supplier_name ?? row.employee_name ?? row.payee_name) && (
-                    <span className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.2">
-                      {row.supplier_name ?? row.employee_name ?? row.payee_name}
-                    </span>
-                  )}
-                  <VoucherDateStamp
-                    businessDate={row.expense_date}
-                    createdAt={row.created_at}
-                    size="sm"
-                    className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 text-[10px]"
-                  />
+                  {renderRowActions(row)}
                 </div>
-
-                {/* صف الإجماليات السفلي */}
-                <div className="mt-auto flex items-center justify-between gap-1.5 border-t border-border/60 pt-2">
-                  <div className="min-w-0">
-                    <p className="text-[9px] font-medium text-muted-foreground sm:text-[10px]">
-                      {ar ? "المتبقي" : "Remaining"}
-                    </p>
-                    <p
-                      className={cn(
-                        "font-mono text-[11px] font-semibold tabular-nums sm:text-xs",
-                        overdue ? "text-destructive" : "text-muted-foreground",
-                      )}
-                    >
-                      {moneyCell(row.remaining_amount)}
-                    </p>
-                  </div>
-                  <div className="text-end">
-                    <p className="text-[9px] font-medium text-muted-foreground sm:text-[10px]">
-                      {ar ? "الإجمالي" : "Total"}
-                    </p>
-                    <p className="font-mono text-xs font-black tabular-nums text-foreground sm:text-sm">
-                      {moneyCell(row.total_amount)}
-                    </p>
-                  </div>
-                </div>
-              </button>
+              </div>
             );
           }}
-          renderListRow={(row) => (
-            <button
-              type="button"
-              onClick={() => onOpen(row)}
-              onMouseEnter={() => setHoveredId(row.id)}
-              className="flex w-full items-center gap-3 rounded-2xl border border-border/50 bg-surface px-3.5 py-3 text-start transition hover:border-border"
-            >
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[13px] font-semibold text-foreground">
-                  {row.description || row.primary_category_ar || row.primary_category || "—"}
-                </span>
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="font-mono text-[11px] font-semibold text-primary">
-                    {row.reference}
-                  </span>
-                  <VoucherDateStamp
-                    businessDate={row.expense_date}
-                    createdAt={row.created_at}
-                    size="sm"
+          renderListRow={(row) => {
+            const paid = Number(row.paid_amount);
+            const total = Number(row.total_amount);
+            const remaining = Number(row.remaining_amount);
+            const overdue = isOverdue(row.due_date, remaining, row.status);
+            const catName = ar
+              ? row.primary_category_ar || row.primary_category
+              : row.primary_category || row.primary_category_ar;
+
+            return (
+              <div
+                onMouseEnter={() => setHoveredId(row.id)}
+                className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    aria-hidden
+                    className={cn("h-11 w-1.5 shrink-0 rounded-full sm:h-12", statusBarColor(row))}
                   />
-                </span>
+                  <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
+                    <Receipt className="size-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary">
+                        {row.reference}
+                      </span>
+                      <ExpenseStatusBadge status={row.status} paid={paid} total={total} showLock />
+                      {catName ? (
+                        <span className="truncate rounded-md border border-border/60 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                          {catName}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs font-semibold text-foreground/90">
+                      {row.description || catName || "—"}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <VoucherDateStamp
+                        businessDate={row.expense_date}
+                        createdAt={row.created_at}
+                        size="sm"
+                      />
+                      {row.warehouse_name ? <span>• {row.warehouse_name}</span> : null}
+                      {row.created_by_name ? <span>• {row.created_by_name}</span> : null}
+                      {row.due_date ? (
+                        <span className={overdue ? "font-semibold text-rose-500" : undefined}>
+                          • {ar ? "يستحق" : "due"}{" "}
+                          {toSystemDigits(formatFormalDate(row.due_date, { isRtl: ar }))}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/50 pt-2 sm:border-t-0 sm:pt-0">
+                  <div className="text-start sm:text-end">
+                    <div className="font-mono text-sm font-black tabular-nums text-foreground">
+                      {moneyCell(total)}
+                    </div>
+                    {remaining > 0 ? (
+                      <div
+                        className={cn(
+                          "font-mono text-[11px] font-semibold tabular-nums",
+                          overdue ? "text-rose-500" : "text-amber-600 dark:text-amber-400",
+                        )}
+                      >
+                        {ar ? "المتبقي:" : "Due:"} {moneyCell(remaining)}
+                      </div>
+                    ) : (
+                      <div className="font-mono text-[11px] text-emerald-500">
+                        {ar ? "المدفوع:" : "Paid:"} {moneyCell(paid)}
+                      </div>
+                    )}
+                  </div>
+                  {renderRowActions(row)}
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <ExpenseStatusBadge
-                  status={row.status}
-                  paid={Number(row.paid_amount)}
-                  total={Number(row.total_amount)}
-                />
-                <span className="font-mono text-[12px] font-semibold tabular-nums text-foreground">
-                  {moneyCell(row.total_amount)}
-                </span>
-              </div>
-            </button>
-          )}
+            );
+          }}
         />
       </div>
 
@@ -748,8 +1248,23 @@ export function ExpenseRegister({
         open={filterOpen}
         onOpenChange={setFilterOpen}
         filters={filters}
-        onApply={onFiltersChange}
+        onApply={(next) => {
+          setOnlyOverdue(false);
+          onFiltersChange(next);
+        }}
         lookups={lookups}
+        mode={mode}
+      />
+
+      <RecordsSortPanel
+        open={sortOpen}
+        onClose={() => setSortOpen(false)}
+        options={expenseSortOptions}
+        value={sortKey}
+        onSubmit={(next) => {
+          setSort(null);
+          setSortKey(next || "date_desc");
+        }}
       />
     </>
   );

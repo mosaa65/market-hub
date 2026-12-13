@@ -276,7 +276,7 @@ export async function fetchInvoiceReturnItems(
 ): Promise<{ items: ReturnItemOption[]; discountFactor: number }> {
   const priceColumn = kind === "sales" ? "unit_price" : "unit_cost";
   const enteredPriceColumn = kind === "sales" ? "entered_unit_price" : "entered_unit_cost";
-  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar))`;
+  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar,dimension_code))`;
   const response =
     kind === "sales"
       ? await (supabase as any)

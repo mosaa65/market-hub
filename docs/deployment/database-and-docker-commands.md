@@ -7,7 +7,7 @@
 | الاستخدام | ملف الإعداد | العناوين | نطاق البيانات |
 |---|---|---|---|
 | تطوير التطبيق | `.env` في جذر المشروع، الهدف `cloud` | التطبيق `localhost:3000` | مشروع Supabase السحابي المحدد في `.env` |
-| إنتاج التطبيق المحلي | `deploy/.env.local-production`، الهدف `docker` | التطبيق `localhost:3001` | قاعدة Docker المحلية |
+| إنتاج التطبيق المحلي | `deploy/.env.local-production`، الهدف `docker` | الواجهة `localhost:3000`؛ الباكند `localhost:3001` | قاعدة Docker المحلية |
 | خدمات Supabase المحلية | `deploy/supabase-stack/.env` وCompose الخاص بها | API `localhost:8000`، PostgreSQL `127.0.0.1:5433` | قاعدة الإنتاج المحلية على هذا الجهاز |
 | Supabase Cloud | إعداد المشروع في `.env` ولوحة Supabase | عنوان `*.supabase.co` | قاعدة السحابة، مستقلة عن Docker المحلي |
 
@@ -215,7 +215,7 @@ docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
   -f deploy/compose.local-production.override.yaml ps
 
-Invoke-WebRequest http://localhost:3001
+Invoke-WebRequest http://localhost:3000
 ```
 
 ## 8. تغييرات Supabase Cloud

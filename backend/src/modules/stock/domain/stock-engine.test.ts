@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import type { PoolClient } from "pg";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
+import { StockEngine } from "./stock-engine";
+import type {
+  InsertMovementArgs,
+  StockKeys,
+  StockRepository,
+} from "../infrastructure/stock.repository";
+
+interface SimState {
+  allowNegativeSales: boolean;
+  inventoryQty: number;
+  layerQty: number;
+  layerVal: number;
+  productCost: number;
+  movements: Array<InsertMovementArgs & { id: string; totalCost?: number }>;
+  costTxs: any[];
+  audits: any[];
+  stockEngineGucHistory: boolean[];
+}
+
+function createFixture(initial: Partial<SimState> = {}) {
+  const state: SimState = {
+    allowNegativeSales: false,
+    inventoryQty: 0,
+    layerQty: 0,
+    layerVal: 0,
+    productCost: 10,
+    movements: [],
+    costTxs: [],
+    audits: [],
+    stockEngineGucHistory: [],
+    ...initial,
+  };
+
+  const repo = {
+    async companyCostingMethod() {
+      return "MOVING_AVERAGE";
+    },
+    async companyAllowsNegativeSales() {
+      return state.allowNegativeSales;
+    },
+    async itemNatureAndPolicy() {
+      return { nature: "GOOD", policy: "TRACKED" };
+    },
+    async lockInventoryQty(_tx: PoolClient, _k: StockKeys) {
+      return state.inventoryQty;
+    },
+    async upsertInventory(_tx: PoolClient, _k: StockKeys, qty: number) {
+      state.inventoryQty = qty;
+    },
+    async lockCostLayer() {
+      return { qty: state.layerQty, value: state.layerVal };
+    },
+    async costLayerValue() {
+      return state.layerVal;
+    },
+    async upsertCostLayer(
+      _tx: PoolClient,
+      _k: StockKeys,
+      data: { qty1: number; val1: number; method: string; lastUnitCost: number },
+    ) {
+      state.layerQty = data.qty1;
+      state.layerVal = data.val1;
+    },
+    async productCostPrice() {
+      return state.productCost;
+    },
+    async setStockEngine(_tx: PoolClient, on: boolean) {
+      state.stockEngineGucHistory.push(on);
+    },
+    async insertStockMovement(_tx: PoolClient, args: InsertMovementArgs) {
+      const id = `mov-${state.movements.length + 1}`;
+      state.movements.push({ ...args, id });
+      return id;
+    },
+    async updateMovementCosts(_tx: PoolClient, movementId: string, totalCost: number) {
+      const mov = state.movements.find((m) => m.id === movementId);
+      if (mov) mov.totalCost = totalCost;
+    },
+    async insertCostTransaction(_tx: PoolClient, t: any) {
+      state.costTxs.push(t);
+    },
+    async insertCostAudit(_tx: PoolClient, a: any) {
+      state.audits.push(a);
+    },
+  } as unknown as StockRepository;
+
+  const tx = {
+    async query(sql: string) {
+      if (sql.includes("FROM public.item_cost_layers")) {
+        return {
+          rows: [
+            {
+              avg_cost:
+                state.layerQty > 0
+                  ? String(Math.round((state.layerVal / state.layerQty) * 10000) / 10000)
+                  : null,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  return { engine: new StockEngine(repo), state, tx };
+}
+
+const PRODUCT_ID = "11111111-1111-4111-8111-111111111111";
+const WAREHOUSE_ID = "22222222-2222-4222-8222-222222222222";
+const ACTOR_ID = "33333333-3333-4333-8333-333333333333";
+
+async function main() {
+  // 1. مرتجع مبيعات (+52) على رصيد سالب سابق (-85) -> يجب أن ينجح ويصبح الرصيد -33
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: false,
+      inventoryQty: -85,
+      layerQty: -85,
+      layerVal: -850,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: 52,
+      unitCost: 10,
+      movementKind: "RECEIPT",
+      sourceType: "sales_return",
+      sourceId: "44444444-4444-4444-8444-444444444444",
+      note: "مرتجع مبيعات",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, -33);
+    assert.equal(state.layerQty, -33);
+    assert.equal(state.layerVal, -330);
+    assert.equal(state.movements.length, 1);
+    assert.equal(state.movements[0].movementType, "sale_return");
+    assert.equal(state.movements[0].totalCost, 520);
+    assert.deepEqual(state.stockEngineGucHistory, [true, false]);
+  }
+
+  // 2. فاتورة شراء (+52) أو عكس تعديل فاتورة بيع (+52) على رصيد سالب (-85) -> يجب أن ينجح
+  for (const sourceType of ["purchase_invoice", "sales_invoice_edit_reversal"]) {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: false,
+      inventoryQty: -85,
+      layerQty: -85,
+      layerVal: -850,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: 52,
+      unitCost: 10,
+      movementKind: "RECEIPT",
+      sourceType,
+      sourceId: "44444444-4444-4444-8444-444444444444",
+      note: sourceType,
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, -33);
+  }
+
+  // 3. حركة صرف غير مصرح بها (-5) على رصيد سالب (-85) حتى مع تفعيل البيع بالسالب -> تظل مرفوضة
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: true,
+      inventoryQty: -85,
+      layerQty: -85,
+      layerVal: -850,
+    });
+    await assert.rejects(
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -5,
+          unitCost: null,
+          movementKind: "ISSUE",
+          sourceType: "production_material",
+          sourceId: "44444444-4444-4444-8444-444444444444",
+          note: "إنتاج",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
+      (err: unknown) =>
+        err instanceof BusinessRuleError &&
+        /Insufficient stock.*available -85\.000, requested 5/.test(err.message),
+    );
+    assert.equal(state.inventoryQty, -85);
+    assert.equal(state.movements.length, 0);
+  }
+
+  // 4. بيع بالسالب (-5 على رصيد 2): مرفوض عند التعطيل ومسموح عند التفعيل
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: false,
+      inventoryQty: 2,
+      layerQty: 2,
+      layerVal: 20,
+    });
+    await assert.rejects(
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -5,
+          unitCost: null,
+          movementKind: "ISSUE",
+          sourceType: "sales_invoice",
+          sourceId: "44444444-4444-4444-8444-444444444444",
+          note: "بيع",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
+      BusinessRuleError,
+    );
+    state.allowNegativeSales = true;
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -5,
+      unitCost: null,
+      movementKind: "ISSUE",
+      sourceType: "sales_invoice",
+      sourceId: "44444444-4444-4444-8444-444444444444",
+      note: "بيع",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, -3);
+  }
+
+  // 5. مرتجع يتجاوز الرصيد السالب ويعبر إلى الموجب (-20 + 35 = +15)
+  {
+    const { engine, state, tx } = createFixture({
+      inventoryQty: -20,
+      layerQty: -20,
+      layerVal: -200,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: 35,
+      unitCost: 12,
+      movementKind: "RECEIPT",
+      sourceType: "sales_return",
+      sourceId: "44444444-4444-4444-8444-444444444444",
+      note: "مرتجع",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, 15);
+    assert.equal(state.layerQty, 15);
+    assert.equal(state.layerVal, 180);
+    assert.equal(state.movements[0].totalCost, 380);
+  }
+
+  console.log("All StockEngine negative-balance & return tests passed!");
+}
+
+void main();

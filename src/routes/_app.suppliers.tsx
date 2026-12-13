@@ -31,6 +31,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
+import { getCommunicationSettings } from "@/lib/communication/settings";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
@@ -436,6 +437,8 @@ function SuppliersPage() {
       lang,
     });
 
+  const supplierNoticesDisabled = getCommunicationSettings().events.supplier_notice === false;
+
   const goPayment = useCallback(
     (supplier: Supplier) => {
       if (isSystemCashSupplierName(supplier.name)) {
@@ -566,11 +569,22 @@ function SuppliersPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  const settings = getCommunicationSettings();
+                  if (!settings.channels.whatsapp || settings.events.supplier_notice === false)
+                    return;
                   const waPhone = normalizeWhatsAppPhone(r.phone);
                   if (waPhone) openWhatsApp(waPhone, whatsAppFor(r));
                 }}
                 className="shrink-0 rounded-full p-1 text-emerald-400 transition hover:bg-emerald-500/10 hover:text-emerald-300"
-                title={lang === "ar" ? "مراسلة واتساب" : "WhatsApp"}
+                title={
+                  lang === "ar"
+                    ? supplierNoticesDisabled
+                      ? "تم إيقاف إشعارات الموردين من إعدادات المراسلات"
+                      : "مراسلة واتساب"
+                    : supplierNoticesDisabled
+                      ? "Supplier notices are disabled in settings"
+                      : "WhatsApp"
+                }
               >
                 <WhatsAppIcon className="size-3.5" />
               </button>

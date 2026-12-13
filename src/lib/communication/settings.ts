@@ -1,4 +1,6 @@
 import { COMMUNICATION_EVENT_TYPES, type CommunicationEventType, type MessageStyle } from "./types";
+import type { CommunicationEventKey, CommunicationFieldKey } from "./event-registry";
+import type { EventCommunicationConfig } from "./settings-v2";
 
 export const COMMUNICATION_SETTINGS_STORAGE_KEY = "market-hub.communication-settings.v1";
 export const COMMUNICATION_SETTINGS_EVENT = "market-hub:communication-settings-changed";
@@ -9,6 +11,7 @@ export interface ModuleStyleSettings {
   milling_custody: MessageStyle; // المطحنة وإدارة الحبوب والمنتجات
   debts_statements: MessageStyle; // الديون وكشوفات الحساب
   purchases: MessageStyle; // المشتريات وفواتير الموردين
+  general_notices: MessageStyle; // الرسائل العامة للعملاء والموظفين
 }
 
 export interface CommunicationSettings {
@@ -42,6 +45,11 @@ export interface CommunicationSettings {
     showClosing: boolean;
   };
   events: Record<CommunicationEventType, boolean>;
+  /**
+   * إعدادات V2 المستقلة لكل حدث — تُحفظ مع النموذج حتى تبقى تعديلات
+   * الحقول والنمط والنصوص الخاصة بكل حدث دائمة عبر الجولات.
+   */
+  v2Events?: Partial<Record<CommunicationEventKey, EventCommunicationConfig>>;
 }
 
 export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
@@ -54,6 +62,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     milling_custody: "detailed",
     debts_statements: "detailed",
     purchases: "detailed",
+    general_notices: "detailed",
   },
   customGreeting: "السلام عليكم ورحمة الله وبركاته،",
   customClosing: "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨",
@@ -94,6 +103,12 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     milling_intake: true,
     milling_processing: true,
     milling_delivery: true,
+    sales_invoice_created: true,
+    sales_invoice_share: true,
+    customer_payment_received: true,
+    customer_statement_share: true,
+    payroll_payment: true,
+    employee_payment: true,
   },
 };
 
@@ -129,6 +144,7 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
     milling_custody: normalizeStyle(rawModuleStyles.milling_custody, defaultStyle),
     debts_statements: normalizeStyle(rawModuleStyles.debts_statements, defaultStyle),
     purchases: normalizeStyle(rawModuleStyles.purchases, defaultStyle),
+    general_notices: normalizeStyle(rawModuleStyles.general_notices, defaultStyle),
   };
 
   return {
@@ -230,6 +246,10 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
         booleanValue(candidate.events?.[event], DEFAULT_COMMUNICATION_SETTINGS.events[event]),
       ]),
     ) as CommunicationSettings["events"],
+    v2Events:
+      candidate.v2Events && typeof candidate.v2Events === "object"
+        ? (candidate.v2Events as CommunicationSettings["v2Events"])
+        : undefined,
   };
 }
 

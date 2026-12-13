@@ -6,7 +6,7 @@
 
 | الجزء | العنوان على هذا الجهاز | الغرض |
 |---|---|---|
-| تطبيق Vortex | `http://localhost:3001` | صورة `vortex-erp:local-production` والحاوية `vortex-erp-local-production` |
+| تطبيق Vortex | `http://localhost:3000` | صورة `vortex-erp:local-production` والحاوية `vortex-erp-premium-app` |
 | Supabase API | `http://localhost:8000` | Auth وREST وStorage والدوال |
 | PostgreSQL | `127.0.0.1:5433` | قاعدة الإنتاج المحلية؛ اتصال من الجهاز نفسه فقط |
 | تطوير التطبيق | `http://localhost:3000` | يستخدم إعداد `.env` المنفصل؛ أوامر التطوير في المرجع المركزي |

@@ -26,6 +26,7 @@ export default defineConfig({
       "src/domains/*/realtime/*.test.ts",
       "src/lib/treasury/__tests__/*.test.ts",
       "src/lib/payment-reminders/__tests__/*.test.ts",
+      "src/lib/communication/__tests__/settings-v2.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },
