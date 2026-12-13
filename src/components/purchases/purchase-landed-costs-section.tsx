@@ -39,7 +39,10 @@ export interface LandedCostDraftItem {
   costTypeId: string;
   costTypeCode?: string;
   description: string;
-  /** فارغ يعني «المورد الرئيسي للفاتورة». */
+  /**
+   * لم يعد يُعرض في الشاشة: يُحفظ فقط لبنود قديمة سُجّلت آجلًا على مورد خدمة
+   * حتى لا يتغير قيدها المحاسبي عند تعديل الفاتورة.
+   */
   supplierId?: string;
   amount: number | string;
   taxRate: number;
@@ -58,9 +61,6 @@ export interface PurchaseLandedCostsSectionProps {
     name_ar: string;
     default_split_method?: string;
   }>;
-  suppliers: Array<{ id: string; name: string; phone?: string | null }>;
-  invoiceSupplierId: string;
-  invoiceSupplierName?: string;
   items: Array<{
     lineKey: string;
     product: { id: string; name: string; sku?: string | null; tracking?: string | null };
@@ -81,9 +81,6 @@ export interface PurchaseLandedCostsSectionProps {
 export function PurchaseLandedCostsSection({
   isRtl,
   costTypes,
-  suppliers,
-  invoiceSupplierId,
-  invoiceSupplierName,
   items,
   subtotal,
   costs,
@@ -335,7 +332,7 @@ export function PurchaseLandedCostsSection({
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
                   {/* نوع التكلفة */}
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "نوع التكلفة" : "Cost Type"}
                     </label>
@@ -378,7 +375,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* البيان / الوصف */}
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "البيان / الوصف" : "Description"}
                     </label>
@@ -392,48 +389,8 @@ export function PurchaseLandedCostsSection({
                     />
                   </div>
 
-                  {/* مورد الخدمة / المستحق (اختياري) */}
-                  <div className="sm:col-span-3">
-                    <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-                      {isRtl ? "مورد الخدمة (اختياري)" : "Service Supplier (optional)"}
-                    </label>
-                    <Select
-                      value={cost.supplierId ? cost.supplierId : "__none__"}
-                      onValueChange={(val) =>
-                        onUpdateCost(index, { supplierId: val === "__none__" ? "" : val })
-                      }
-                    >
-                      <SelectTrigger className="h-9 text-xs">
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Building2 className="size-3.5 text-muted-foreground shrink-0" />
-                          <SelectValue placeholder={isRtl ? "بدون مورد" : "No supplier"} />
-                        </div>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                          {isRtl
-                            ? "بدون مورد (نقل / جمرك / مصروف عام)"
-                            : "No supplier (freight / customs / general)"}
-                        </SelectItem>
-                        {invoiceSupplierId && (
-                          <SelectItem value={invoiceSupplierId} className="text-xs font-bold">
-                            {isRtl ? "مورد الفاتورة:" : "Invoice Supplier:"}{" "}
-                            {invoiceSupplierName || "—"}
-                          </SelectItem>
-                        )}
-                        {suppliers
-                          .filter((s) => s.id !== invoiceSupplierId)
-                          .map((s) => (
-                            <SelectItem key={s.id} value={s.id} className="text-xs">
-                              {s.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
                   {/* المبلغ وزر الحذف */}
-                  <div className="sm:col-span-3 flex items-end gap-2">
+                  <div className="sm:col-span-4 flex items-end gap-2">
                     <div className="flex-1 min-w-0">
                       <label className="mb-1 block text-[11px] font-bold text-amber-700 dark:text-amber-400">
                         {isRtl ? "المبلغ (ر.ي)" : "Amount"}

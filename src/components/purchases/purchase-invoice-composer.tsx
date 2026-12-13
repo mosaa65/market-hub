@@ -882,7 +882,6 @@ export function PurchaseInvoiceComposer({
           initial?.description ||
           (isRtl ? defaultType?.name_ar : defaultType?.name) ||
           (isRtl ? "شحن ونقل" : "Freight"),
-        supplierId: initial?.supplierId ?? "",
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
         paymentMethod: initial?.paymentMethod || "credit",
@@ -1801,9 +1800,6 @@ export function PurchaseInvoiceComposer({
                 <PurchaseLandedCostsSection
                   isRtl={isRtl}
                   costTypes={costTypes}
-                  suppliers={suppliers}
-                  invoiceSupplierId={supplierId}
-                  invoiceSupplierName={selectedSupplier?.name}
                   items={cart}
                   subtotal={subtotal}
                   costs={landedCosts}
