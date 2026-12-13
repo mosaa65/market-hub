@@ -1,4 +1,4 @@
-﻿/**
+/**
  * /opening-balances — سجل الأرصدة الافتتاحية (الشاشة الأولى).
  *
  * هذه الشاشة **سجل فقط**: القيود المحاسبية الافتتاحية بكل بنودها وتفاصيلها.
@@ -40,6 +40,7 @@ import {
   Coins,
   Plus,
   Loader2,
+  Package,
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -63,6 +64,8 @@ import {
   fetchAccounts,
   fetchCashboxes,
   fetchBankAccounts,
+  fetchStockableItems,
+  fetchStockWarehouses,
   postOpeningDocument,
   reverseOpeningDocument,
   yer,
@@ -84,7 +87,6 @@ import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { OPENING_BALANCES_COLUMNS } from "@/lib/records/registries";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { MillingEmpty, Pill, QueryErrorGuard } from "@/components/milling/milling-ui";
-import { OPENING_KIND_ENTRIES } from "@/lib/opening-balances/screens";
 
 export const Route = createFileRoute("/_app/opening-balances")({
   component: OpeningBalancesRoute,
@@ -92,11 +94,6 @@ export const Route = createFileRoute("/_app/opening-balances")({
 
 /**
  * جذر قسم الأرصدة الافتتاحية.
- *
- * بعد إضافة المسارات الفرعية (parties / treasury / equity) صار TanStack Router
- * يعامل هذا الملف كـ **layout**، ويلزمه إخراج `<Outlet />` وإلا لا تُرسم
- * الشاشة الفرعية إطلاقاً — وهذا هو سبب بقاء المستخدم في السجل عند الضغط على
- * «قيد جديد»: المسار يتغير ويُرسم السجل نفسه بدل الشاشة المطلوبة.
  *
  * عند /opening-balances بالضبط نعرض السجل، وأي مسار فرعي يُترك للـ Outlet.
  */
@@ -110,10 +107,11 @@ function OpeningBalancesRoute() {
 
 /** أقسام السجل (قيم فلترة بنود المستند). */
 type OpeningKindFilter =
-  "all" | "RECEIVABLE" | "PAYABLE" | "CASH" | "BANK" | "ASSET" | "LIABILITY" | "CAPITAL";
+  "all" | "STOCK" | "RECEIVABLE" | "PAYABLE" | "CASH" | "BANK" | "ASSET" | "LIABILITY" | "CAPITAL";
 
 const KIND_FILTERS: { id: OpeningKindFilter; label: string; icon: React.ReactNode }[] = [
   { id: "all", label: "كل القيود", icon: <Layers className="size-3.5" /> },
+  { id: "STOCK", label: "قيود المخزون", icon: <Package className="size-3.5" /> },
   { id: "RECEIVABLE", label: "قيود العملاء", icon: <Users className="size-3.5" /> },
   { id: "PAYABLE", label: "قيود الموردين", icon: <Truck className="size-3.5" /> },
   { id: "CASH", label: "قيود الصندوق", icon: <Wallet className="size-3.5" /> },
@@ -135,6 +133,7 @@ interface OpeningLogRow {
   notes: string | null;
   total_debits: number;
   total_credits: number;
+  stock_amount: number;
   receivable_amount: number;
   payable_amount: number;
   cash_amount: number;
@@ -150,6 +149,8 @@ interface OpeningLogRow {
 function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
   if (kind === "all") return true;
   switch (kind) {
+    case "STOCK":
+      return row.stock_amount > 0;
     case "RECEIVABLE":
       return row.receivable_amount > 0;
     case "PAYABLE":
@@ -169,14 +170,22 @@ function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
   }
 }
 
-/** الشاشة التي تنتمي إليها أقسام المستند — لاختيار شاشة التعديل المناسبة. */
-function rowEntryScreen(row: OpeningLogRow): string {
-  if (row.receivable_amount > 0 || row.payable_amount > 0) return "PARTIES";
-  if (row.cash_amount > 0 || row.bank_amount > 0) return "TREASURY";
-  return "EQUITY";
+/** وصف مختصر لمحتوى القيد في السجل والبطاقات. */
+function rowCategoryLabel(row: OpeningLogRow): string {
+  const parts: string[] = [];
+  if (row.stock_amount > 0) parts.push("المخزون");
+  if (row.receivable_amount > 0) parts.push("العملاء");
+  if (row.payable_amount > 0) parts.push("الموردين");
+  if (row.cash_amount > 0 || row.bank_amount > 0) parts.push("الصناديق والبنوك");
+  if (parts.length > 0) return parts.join(" · ");
+  if (row.asset_amount > 0 || row.liability_amount > 0 || row.capital_amount > 0) {
+    return "أصول والتزامات ورأس مال";
+  }
+  return "قيد افتتاحي";
 }
 
 const SECTION_AMOUNT_COLUMNS: { key: string; header: string }[] = [
+  { key: "stock_amount", header: "قيمة المخزون" },
   { key: "receivable_amount", header: "ذمم العملاء" },
   { key: "payable_amount", header: "ذمم الموردين" },
   { key: "cash_amount", header: "النقدية بالصندوق" },
@@ -231,6 +240,14 @@ export function OpeningBalancesPage() {
     queryKey: ["opening", "bankAccounts"],
     queryFn: fetchBankAccounts,
   });
+  const stockItems = useQuery({
+    queryKey: ["opening", "stock-items"],
+    queryFn: fetchStockableItems,
+  });
+  const warehouses = useQuery({
+    queryKey: ["opening", "warehouses"],
+    queryFn: fetchStockWarehouses,
+  });
 
   const selectedOpeningId = selectedKey?.startsWith("ob:") ? selectedKey.slice(3) : null;
   const lines = useQuery({
@@ -249,7 +266,6 @@ export function OpeningBalancesPage() {
     },
     onSuccess: () => {
       toast.success("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
-      toast.success("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
       setPostingId(null);
       void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
       void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
@@ -266,7 +282,6 @@ export function OpeningBalancesPage() {
       return reverseOpeningDocument(id, reason);
     },
     onSuccess: () => {
-      toast.success("تم عكس القيد الافتتاحي بنجاح");
       toast.success("تم عكس القيد الافتتاحي بنجاح");
       setTargetReverseRow(null);
       setReverseReason("");
@@ -301,6 +316,7 @@ export function OpeningBalancesPage() {
           notes: doc.notes,
           total_debits: Number(doc.total_debits || 0),
           total_credits: Number(doc.total_credits || 0),
+          stock_amount: Number(doc.stock_amount || 0),
           receivable_amount: Number(doc.receivable_amount || 0),
           payable_amount: Number(doc.payable_amount || 0),
           cash_amount: Number(doc.cash_amount || 0),
@@ -454,6 +470,8 @@ export function OpeningBalancesPage() {
     if (!selected) return;
     const lineRows = (lines.data ?? []).map((line) => {
       const isDebit = line.side === "DEBIT";
+      const product = stockItems.data?.find((x) => x.id === line.product_id);
+      const warehouse = warehouses.data?.find((x) => x.id === line.warehouse_id);
       const customer = customers.data?.find((x) => x.id === line.customer_id);
       const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
       const cashbox = cashboxes.data?.find((x) => x.id === line.cashbox_id || x.id === line.ref_id);
@@ -462,22 +480,29 @@ export function OpeningBalancesPage() {
       );
       const account = accounts.data?.find((x) => x.code === line.ledger_account_code);
 
-      const entity = customer
-        ? `عميل: ${customer.name}`
-        : supplier
-          ? `مورد: ${supplier.name}`
-          : cashbox
-            ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
-            : bank
-              ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
-              : "—";
+      const entity = product
+        ? `صنف: ${product.name_ar || product.name}${warehouse ? ` (${warehouse.name_ar || warehouse.name})` : ""}`
+        : customer
+          ? `عميل: ${customer.name}`
+          : supplier
+            ? `مورد: ${supplier.name}`
+            : cashbox
+              ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
+              : bank
+                ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
+                : "—";
+
+      const qtyNote =
+        line.section === "STOCK" && line.quantity
+          ? ` (${line.quantity} × ${yer(Number(line.unit_cost || 0))})`
+          : "";
 
       return {
         section: OPENING_SECTIONS.find((sec) => sec.value === line.section)?.label ?? line.section,
         side: isDebit ? "مدين" : "دائن",
-        account: `${line.ledger_account_code || "—"}${account ? ` — ${account.name_ar}` : ""}`,
+        account: `${line.ledger_account_code || (line.section === "STOCK" ? "تلقائي" : "—")}${account ? ` — ${account.name_ar}` : ""}`,
         party: entity,
-        desc: line.description || "",
+        desc: `${line.description || ""}${qtyNote}`,
         debit: isDebit ? yer(Number(line.amount)) : "—",
         credit: !isDebit ? yer(Number(line.amount)) : "—",
       };
@@ -557,12 +582,7 @@ export function OpeningBalancesPage() {
       key: "kind",
       header: "نوع القيد",
       sortable: true,
-      cell: (row) => (
-        <Pill tone="sky">
-          {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
-            "قيد محاسبي"}
-        </Pill>
-      ),
+      cell: (row) => <Pill tone="sky">{rowCategoryLabel(row)}</Pill>,
     },
     {
       key: "status",
@@ -879,10 +899,7 @@ export function OpeningBalancesPage() {
             </div>
 
             <div className="py-2">
-              <Pill tone="sky">
-                {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
-                  "قيد محاسبي"}
-              </Pill>
+              <Pill tone="sky">{rowCategoryLabel(row)}</Pill>
             </div>
 
             <div className="grid grid-cols-2 gap-2 py-2 text-xs">
@@ -926,7 +943,7 @@ export function OpeningBalancesPage() {
         empty={{
           title: "لا توجد قيود افتتاحية مسجلة",
           description:
-            "اختر نوع القيد من الأعلى ثم اضغط «قيد جديد» لتسجيل أول رصيد افتتاحي للمنشأة.",
+            "اضغط «إنشاء قيد افتتاحي جديد» لتسجيل أرصدة المخزون أو العملاء أو الموردين أو الصناديق والبنوك.",
           icon: <BookOpen className="size-6 text-primary" />,
         }}
       />
@@ -1023,6 +1040,8 @@ export function OpeningBalancesPage() {
                 <tbody className="divide-y divide-border/50">
                   {lines.data.map((line) => {
                     const isDebit = line.side === "DEBIT";
+                    const product = stockItems.data?.find((x) => x.id === line.product_id);
+                    const warehouse = warehouses.data?.find((x) => x.id === line.warehouse_id);
                     const customer = customers.data?.find((x) => x.id === line.customer_id);
                     const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
                     const cashbox = cashboxes.data?.find(
@@ -1032,15 +1051,17 @@ export function OpeningBalancesPage() {
                       (x) => x.id === line.bank_account_id || x.id === line.ref_id,
                     );
                     const account = accounts.data?.find((x) => x.code === line.ledger_account_code);
-                    const entity = customer
-                      ? `عميل: ${customer.name}`
-                      : supplier
-                        ? `مورد: ${supplier.name}`
-                        : cashbox
-                          ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
-                          : bank
-                            ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
-                            : null;
+                    const entity = product
+                      ? `${product.name_ar || product.name}${warehouse ? ` (${warehouse.name_ar || warehouse.name})` : ""}`
+                      : customer
+                        ? `عميل: ${customer.name}`
+                        : supplier
+                          ? `مورد: ${supplier.name}`
+                          : cashbox
+                            ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
+                            : bank
+                              ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
+                              : null;
 
                     return (
                       <tr key={line.id} className="transition hover:bg-muted/30">
@@ -1054,6 +1075,11 @@ export function OpeningBalancesPage() {
                               {entity}
                             </span>
                           )}
+                          {line.section === "STOCK" && line.quantity != null && (
+                            <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                              {line.quantity} × {yer(Number(line.unit_cost || 0))}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3">
                           <Pill tone={isDebit ? "emerald" : "rose"}>
@@ -1061,7 +1087,10 @@ export function OpeningBalancesPage() {
                           </Pill>
                         </td>
                         <td className="p-3 font-mono text-muted-foreground">
-                          <div>{line.ledger_account_code || "—"}</div>
+                          <div>
+                            {line.ledger_account_code ||
+                              (line.section === "STOCK" ? "حسب الصنف" : "—")}
+                          </div>
                           {account && (
                             <div className="max-w-[130px] truncate font-sans text-[10px] text-muted-foreground">
                               {account.name_ar}
