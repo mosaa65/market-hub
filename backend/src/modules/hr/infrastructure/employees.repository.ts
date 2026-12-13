@@ -108,8 +108,8 @@ const EMPLOYEE_SELECT = `
     LEFT JOIN public.hr_positions p ON p.id = e.position_id
     LEFT JOIN LATERAL (
       SELECT c.basic_salary
-        FROM public.hr_contracts c
-       WHERE c.employee_id = e.id AND c.status = 'ACTIVE'
+        FROM public.hr_employee_contracts c
+       WHERE c.employee_id = e.id AND c.status = 'ACTIVE'::public.hr_contract_status
        ORDER BY c.start_date DESC
        LIMIT 1
     ) ac ON true
