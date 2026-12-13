@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Plus, Layers } from "lucide-react";
 import {
   Dialog,
@@ -37,7 +37,10 @@ interface PaymentSplitCatalogDialogProps {
   defaultCashboxId?: string | null;
   defaultBankAccountId?: string | null;
   defaultWalletAccountId?: string | null;
+  disabled?: boolean;
+  navScopeRef?: RefObject<HTMLElement | null>;
   onConfirm: (lines: PaymentSplitTender[]) => void;
+  onEnterComplete?: () => void;
 }
 
 /** Split editor that keeps the tenant's configured method IDs and reference rules. */
@@ -51,7 +54,10 @@ export function PaymentSplitCatalogDialog({
   defaultCashboxId,
   defaultBankAccountId,
   defaultWalletAccountId,
+  disabled = false,
+  navScopeRef,
   onConfirm,
+  onEnterComplete,
 }: PaymentSplitCatalogDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -171,12 +177,15 @@ export function PaymentSplitCatalogDialog({
           methods={editorMethods}
           accountOptions={accountOptions}
           onChange={setLines}
+          navScopeRef={navScopeRef}
+          onEnterComplete={onEnterComplete}
+          disabled={disabled}
           lang={isAr ? "ar" : "en"}
         />
         <button
           type="button"
           onClick={addLine}
-          disabled={lines.length >= tenderMethods.length}
+          disabled={disabled || lines.length >= tenderMethods.length}
           className="inline-flex min-h-9 items-center gap-2 self-start rounded-lg border border-border px-3 text-xs font-semibold text-foreground disabled:opacity-50"
         >
           <Plus className="size-3.5" />
@@ -188,12 +197,17 @@ export function PaymentSplitCatalogDialog({
             : "Any unallocated balance remains due from the customer."}
         </p>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onOpenChange(false)}
+          >
             {isAr ? "إلغاء" : "Cancel"}
           </Button>
           <Button
             type="button"
-            disabled={!canConfirm}
+            disabled={disabled || !canConfirm}
             onClick={() => {
               onConfirm(
                 lines.map((line) => {

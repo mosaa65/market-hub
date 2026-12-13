@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { Plus, Trash2, CheckCircle2, AlertCircle } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,8 @@ interface SplitPaymentEditorProps {
   methods: SplitPaymentMethodOption[];
   accountOptions?: SplitPaymentAccountOptions;
   onChange: (lines: SplitPaymentEditorLine[]) => void;
+  navScopeRef?: RefObject<HTMLElement | null>;
+  onEnterComplete?: () => void;
   lang?: "ar" | "en";
   disabled?: boolean;
   className?: string;
@@ -45,6 +48,8 @@ export function SplitPaymentEditor({
   methods,
   accountOptions,
   onChange,
+  navScopeRef,
+  onEnterComplete,
   lang = "ar",
   disabled,
   className,
@@ -138,6 +143,7 @@ export function SplitPaymentEditor({
                   });
                 }}
                 aria-label={isAr ? "طريقة الدفع" : "Payment method"}
+                data-form-nav={navScopeRef ? "" : undefined}
                 className="h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-xs font-semibold outline-none focus:border-primary"
               >
                 {choices.map((method) => (
@@ -155,8 +161,33 @@ export function SplitPaymentEditor({
                     autoAmount: false,
                   })
                 }
+                disabled={disabled}
+                decimals={2}
+                min={0}
                 invalid={overpaid}
                 placeholder="0.00"
+                data-form-nav={navScopeRef ? "" : undefined}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || !navScopeRef?.current) return;
+                  const root = navScopeRef.current;
+                  const fields = Array.from(
+                    root.querySelectorAll<HTMLElement>("[data-form-nav]"),
+                  ).filter(
+                    (field) =>
+                      !field.hasAttribute("disabled") &&
+                      field.getAttribute("aria-disabled") !== "true" &&
+                      field.offsetParent !== null,
+                  );
+                  const current = fields.indexOf(event.currentTarget);
+                  const next = fields[current + 1];
+                  event.preventDefault();
+                  if (!next) {
+                    onEnterComplete?.();
+                    return;
+                  }
+                  next.focus();
+                  if (next instanceof HTMLInputElement && next.type !== "number") next.select();
+                }}
                 className="h-10 rounded-lg"
               />
               <button
@@ -193,6 +224,7 @@ export function SplitPaymentEditor({
                           ? "Wallet"
                           : "Bank account"
                   }
+                  data-form-nav={navScopeRef ? "" : undefined}
                   className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
                 >
                   {accounts.map((account) => (
@@ -208,6 +240,7 @@ export function SplitPaymentEditor({
                   disabled={disabled}
                   onChange={(event) => update(row.key, { reference: event.target.value })}
                   placeholder={isAr ? "رقم المرجع / العملية" : "Reference number"}
+                  data-form-nav={navScopeRef ? "" : undefined}
                   className="h-9 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
                 />
               )}
