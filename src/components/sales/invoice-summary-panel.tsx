@@ -188,6 +188,7 @@ export function InvoiceSummaryPanel({
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const [splitOpen, setSplitOpen] = React.useState(false);
+  const splitConfirmedRef = React.useRef(false);
   const splitPaid = React.useMemo(
     () =>
       Math.round(
@@ -292,6 +293,7 @@ export function InvoiceSummaryPanel({
             onSettlementChange={onSettlementChange}
             includeCredit
             onChooseSplit={() => {
+              splitConfirmedRef.current = false;
               onPaymentMethodChange("split");
               setSplitOpen(true);
             }}
@@ -309,7 +311,10 @@ export function InvoiceSummaryPanel({
                 : `Allocated ${money(splitPaid)} · remaining ${money(Math.max(0, total - splitPaid))}`}
               <button
                 type="button"
-                onClick={() => setSplitOpen(true)}
+                onClick={() => {
+                  splitConfirmedRef.current = false;
+                  setSplitOpen(true);
+                }}
                 className="ms-2 underline underline-offset-2"
               >
                 {isRtl ? "تعديل التوزيع" : "Edit split"}
@@ -601,15 +606,26 @@ export function InvoiceSummaryPanel({
         open={splitOpen}
         onOpenChange={(open) => {
           setSplitOpen(open);
-          if (!open && splitMethodsCount === 0) onPaymentMethodChange("cash");
+          if (open) {
+            splitConfirmedRef.current = false;
+          } else {
+            if (!splitConfirmedRef.current && splitMethodsCount === 0) {
+              onPaymentMethodChange("cash");
+            }
+            splitConfirmedRef.current = false;
+          }
         }}
         total={total}
         context="sales"
         initialLines={paymentSplits}
         navScopeRef={splitNavScopeRef}
-        onEnterComplete={() => setSplitOpen(false)}
+        onEnterComplete={() => {
+          if (splitMethodsCount === 0) onPaymentMethodChange("cash");
+          setSplitOpen(false);
+        }}
         disabled={submitting}
         onConfirm={(splits: PaymentSplitTender[]) => {
+          splitConfirmedRef.current = true;
           const lines = splits.map((split, index) => ({
             key: `${split.payment_method_id}-${index}`,
             methodId: split.payment_method_id,

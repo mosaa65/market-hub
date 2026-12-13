@@ -137,8 +137,14 @@ export function PaymentSplitCatalogDialog({
   ]);
 
   const paid = lines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+  const distinctTenderCount = new Set(
+    lines
+      .map((line) => tenderMethods.find((method) => method.id === line.methodId)?.legacyValue)
+      .filter((method) => method !== undefined),
+  ).size;
   const invalid =
-    lines.length === 0 ||
+    lines.length < 2 ||
+    distinctTenderCount < 2 ||
     lines.some((line) => {
       const method = tenderMethods.find((candidate) => candidate.id === line.methodId);
       return (

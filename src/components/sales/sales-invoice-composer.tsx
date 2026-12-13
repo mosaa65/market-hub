@@ -273,7 +273,7 @@ export function SalesInvoiceComposer({
   >([]);
   const splitNavScopeRef = useRef<HTMLDivElement | null>(null);
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
-  const [splitWasConfirmed, setSplitWasConfirmed] = useState(false);
+  const splitWasConfirmedRef = useRef(false);
   const { activeCashboxes, defaultCashbox } = useCashboxes();
   const {
     banks: companyBanks,
@@ -559,6 +559,7 @@ export function SalesInvoiceComposer({
           bankAccountId: s.bank_account_id || null,
         })),
       );
+      splitWasConfirmedRef.current = false;
       setSplitEditorOpen(true);
       setSettlement({ method: "split", paymentMethodId: "split" });
       setPaymentReference("");
@@ -1963,15 +1964,21 @@ export function SalesInvoiceComposer({
           open={splitEditorOpen}
           onOpenChange={(open) => {
             setSplitEditorOpen(open);
-            if (!open && !splitWasConfirmed && paymentSplits.length === 0) setPaymentMethod("cash");
-            setSplitWasConfirmed(false);
+            if (open) {
+              splitWasConfirmedRef.current = false;
+            } else {
+              if (!splitWasConfirmedRef.current && paymentSplits.length === 0) {
+                setPaymentMethod("cash");
+              }
+              splitWasConfirmedRef.current = false;
+            }
           }}
           total={total}
           context="sales"
           initialLines={splitInitialLines}
           navScopeRef={splitNavScopeRef}
           onEnterComplete={() => {
-            setSplitWasConfirmed(true);
+            if (paymentSplits.length === 0) setPaymentMethod("cash");
             setSplitEditorOpen(false);
           }}
           disabled={submitting}
@@ -1984,6 +1991,7 @@ export function SalesInvoiceComposer({
           defaultBankAccountId={defaultBank?.id}
           defaultWalletAccountId={defaultWallet?.id}
           onConfirm={(splits) => {
+            splitWasConfirmedRef.current = true;
             const normalized = splits.map((split) => ({
               method: split.method,
               amount: split.amount,
@@ -1995,7 +2003,6 @@ export function SalesInvoiceComposer({
             setPaymentSplits(normalized);
             setPaymentMethod("split");
             setPaid(String(normalized.reduce((sum, split) => sum + split.amount, 0)));
-            setSplitWasConfirmed(true);
           }}
         />
 

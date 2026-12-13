@@ -78,10 +78,6 @@ import {
 import { PaymentPanel, usePaymentPanel } from "@/components/payments/payment-panel";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog, type PaymentSplitTender } from "@/components/ui/payment-method";
-import {
-  SplitPaymentEditor,
-  type SplitPaymentEditorLine,
-} from "@/components/payments/split-payment-editor";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -95,7 +91,6 @@ import {
 } from "@/lib/payments/payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
-import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { MillingDocumentWorkflow } from "@/components/milling/milling-document-workflow";
 import {
@@ -205,7 +200,7 @@ function MillingIntakePage() {
   const [paid, setPaid] = useState("");
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
   const [splitPayments, setSplitPayments] = useState<PaymentSplitTender[]>([]);
-  const [splitEditorLines, setSplitEditorLines] = useState<SplitPaymentEditorLine[]>([]);
+  const splitConfirmedRef = useRef(false);
   const millingSplitNavRef = useRef<HTMLDivElement | null>(null);
   /**
    * تعبئة تلقائية للمبلغ المستلم: يتبع صافي الفاتورة لحظياً حتى يعدّله المستخدم يدوياً،
@@ -244,23 +239,6 @@ function MillingIntakePage() {
   const [quickGrainDialogOpen, setQuickGrainDialogOpen] = useState(false);
 
   const { activeCashboxes, defaultCashbox } = useCashboxes();
-  const { methods: millingPaymentMethods } = usePaymentMethodsForContext("sales", {
-    includeCredit: false,
-  });
-  const splitPaymentMethods = useMemo(
-    () =>
-      millingPaymentMethods
-        .filter((method) => !method.isCreditTerm && method.legacyValue !== "split")
-        .map((method) => ({
-          id: method.id,
-          nameAr: method.nameAr,
-          nameEn: method.nameEn,
-          legacyValue: method.legacyValue,
-          requiresReference: method.requiresReference,
-          ledgerKind: method.ledgerKind,
-        })),
-    [millingPaymentMethods],
-  );
   const {
     banks: companyBanks,
     wallets: companyWallets,
@@ -1942,7 +1920,6 @@ function MillingIntakePage() {
                             setPaymentMethod(method);
                             if (method !== "split") {
                               setSplitPayments([]);
-                              setSplitEditorLines([]);
                               setSplitEditorOpen(false);
                             }
                             if (getPaymentMethodDefinition(method)?.isCreditTerm) {
@@ -1953,69 +1930,17 @@ function MillingIntakePage() {
                           className="min-w-0"
                           settlementClassName="w-full sm:w-[calc(150%+0.25rem)]"
                           onChooseSplit={() => {
+                            splitConfirmedRef.current = false;
                             setPaymentMethod("split");
                             setSplitEditorOpen(true);
                           }}
                           isSplitMode={paymentMethod === "split"}
                           splitSummary={
                             paymentMethod === "split"
-                              ? `${new Set(splitEditorLines.map((line) => line.methodId)).size} ${splitEditorLines.length === 1 ? "طريقة" : "طرق"}`
+                              ? `${splitPayments.length} ${splitPayments.length === 1 ? "طريقة" : "طرق"}`
                               : undefined
                           }
                         />
-                        {paymentMethod === "split" && (
-                          <div ref={millingSplitNavRef} data-form-nav-scope className="mt-2">
-                            <SplitPaymentEditor
-                              total={grandTotal}
-                              lines={splitEditorLines}
-                              methods={splitPaymentMethods}
-                              accountOptions={{
-                                cashboxes: activeCashboxes.map((box) => ({
-                                  id: box.id,
-                                  label: box.name_ar,
-                                })),
-                                banks: companyBanks.map((account) => ({
-                                  id: account.id,
-                                  label: account.name_ar,
-                                })),
-                                wallets: companyWallets.map((account) => ({
-                                  id: account.id,
-                                  label: account.name_ar,
-                                })),
-                              }}
-                              navScopeRef={millingSplitNavRef}
-                              disabled={submit.isPending || editMutation.isPending || isEditBlocked}
-                              onEnterComplete={handlePrimarySubmit}
-                              onChange={(lines) => {
-                                setSplitEditorLines(lines);
-                                setSplitPayments(
-                                  lines.map((line) => ({
-                                    method:
-                                      splitPaymentMethods.find(
-                                        (method) => method.id === line.methodId,
-                                      )?.legacyValue ?? "",
-                                    amount: Math.round((Number(line.amount) || 0) * 100) / 100,
-                                    payment_method_id: line.methodId,
-                                    reference: line.reference,
-                                    cashboxId: line.cashboxId,
-                                    bankAccountId: line.bankAccountId,
-                                    autoAmount: line.autoAmount,
-                                  })),
-                                );
-                                setPaid(
-                                  String(
-                                    lines.reduce(
-                                      (sum, line) => sum + (Number(line.amount) || 0),
-                                      0,
-                                    ),
-                                  ),
-                                );
-                                setPaidAuto(false);
-                              }}
-                              lang={lang === "ar" ? "ar" : "en"}
-                            />
-                          </div>
-                        )}
                       </div>
 
                       <div>
@@ -2369,13 +2294,23 @@ function MillingIntakePage() {
             open={splitEditorOpen}
             onOpenChange={(open) => {
               setSplitEditorOpen(open);
-              if (!open && splitPayments.length === 0) setPaymentMethod("cash");
+              if (open) {
+                splitConfirmedRef.current = false;
+              } else {
+                if (!splitConfirmedRef.current && splitPayments.length === 0) {
+                  setPaymentMethod("cash");
+                }
+                splitConfirmedRef.current = false;
+              }
             }}
             total={grandTotal}
             context="sales"
             initialLines={splitInitialLines}
             navScopeRef={millingSplitNavRef}
-            onEnterComplete={() => setSplitEditorOpen(false)}
+            onEnterComplete={() => {
+              if (splitPayments.length === 0) setPaymentMethod("cash");
+              setSplitEditorOpen(false);
+            }}
             disabled={submit.isPending || editMutation.isPending || isEditBlocked}
             accountOptions={{
               cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
@@ -2389,18 +2324,8 @@ function MillingIntakePage() {
             defaultBankAccountId={defaultBank?.id}
             defaultWalletAccountId={defaultWallet?.id}
             onConfirm={(splits) => {
+              splitConfirmedRef.current = true;
               setSplitPayments(splits);
-              setSplitEditorLines(
-                splits.map((split, index) => ({
-                  key: `${split.payment_method_id}-${index}`,
-                  methodId: split.payment_method_id,
-                  amount: String(split.amount),
-                  reference: split.reference,
-                  cashboxId: split.cashboxId,
-                  bankAccountId: split.bankAccountId,
-                  autoAmount: split.autoAmount,
-                })),
-              );
               setPaymentMethod(splits.length > 0 ? "split" : "credit");
               setPaid(String(splits.reduce((sum, line) => sum + line.amount, 0)));
               setPaidAuto(false);

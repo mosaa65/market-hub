@@ -379,6 +379,7 @@ function PurchasePOSPage() {
   const [paymentMethod, setPaymentMethod] = useState<string>("cash");
   const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
   const selectedPurchasePaymentMethod = purchasePaymentMethods.find(
     (method) => method.id === paymentMethod,
   );
@@ -2496,6 +2497,7 @@ function PurchasePOSPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      splitConfirmedRef.current = false;
                       setPaymentMethod("split");
                       setPaid("");
                       setSplitEditorOpen(true);
@@ -2690,6 +2692,7 @@ function PurchasePOSPage() {
                       setPaymentSelection((s) => ({ ...s, reference: next.reference ?? "" }));
                     }}
                     onChooseSplit={() => {
+                      splitConfirmedRef.current = false;
                       setPaymentMethod("split");
                       setPaid("");
                       setSplitEditorOpen(true);
@@ -2733,38 +2736,6 @@ function PurchasePOSPage() {
                   />
                 )}
               </div>
-
-              {paymentMethod === "split" && (
-                <SplitPaymentEditor
-                  total={total}
-                  lines={splitPaymentLines}
-                  methods={splitPaymentMethods}
-                  accountOptions={{
-                    cashboxes: activeCashboxes.map((box) => ({
-                      id: box.id,
-                      label: box.name_ar,
-                    })),
-                    banks: companyBanks.map((account) => ({
-                      id: account.id,
-                      label: account.name_ar,
-                    })),
-                    wallets: companyWallets.map((account) => ({
-                      id: account.id,
-                      label: account.name_ar,
-                    })),
-                  }}
-                  navScopeRef={purchaseFormScopeRef}
-                  disabled={loading}
-                  onEnterComplete={submitPurchase}
-                  onChange={(lines) => {
-                    setSplitPaymentLines(lines);
-                    setPaid(
-                      String(lines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0)),
-                    );
-                  }}
-                  lang={lang === "ar" ? "ar" : "en"}
-                />
-              )}
 
               <div>
                 <button
@@ -2939,7 +2910,19 @@ function PurchasePOSPage() {
         <div ref={purchaseFormScopeRef} data-form-nav-scope>
           <PaymentSplitCatalogDialog
             open={splitEditorOpen}
-            onOpenChange={setSplitEditorOpen}
+            onOpenChange={(open) => {
+              setSplitEditorOpen(open);
+              if (open) {
+                splitConfirmedRef.current = false;
+              } else {
+                if (!splitConfirmedRef.current && splitPaymentLines.length === 0) {
+                  setPaymentMethod("cash");
+                  setPaid("");
+                  setPaidManuallyEdited(false);
+                }
+                splitConfirmedRef.current = false;
+              }
+            }}
             total={total}
             context="purchases"
             initialLines={splitPaymentLines}
@@ -2956,6 +2939,7 @@ function PurchasePOSPage() {
             defaultWalletAccountId={defaultWallet?.id}
             disabled={loading}
             onConfirm={(tenders) => {
+              splitConfirmedRef.current = true;
               setSplitPaymentLines(
                 tenders.map((tender, index) => ({
                   key: `${tender.payment_method_id}-${index}`,
