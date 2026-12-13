@@ -21,6 +21,8 @@ export interface CustomerReceiptVoucherData {
   remainingBalance?: number | null;
   /** رقم المرجع / الحوالة (اختياري). */
   reference?: string | null;
+  /** رقم النسخة — يُطبع بجوار رقم السند عندما يكون أكبر من 1. */
+  revision?: number | null;
 }
 
 export interface SupplierPaymentVoucherData {
@@ -38,6 +40,8 @@ export interface SupplierPaymentVoucherData {
   remainingBalance?: number | null;
   /** رقم المرجع / الحوالة (اختياري). */
   reference?: string | null;
+  /** رقم النسخة — يُطبع بجوار رقم السند عندما يكون أكبر من 1. */
+  revision?: number | null;
 }
 
 /**
@@ -64,6 +68,7 @@ export function buildReceiptVoucherDocument(
     docType: "payment_receipt",
     title: "سند قبض مالي (Receipt Voucher)",
     number: data.receiptNumber,
+    revision: data.revision ?? null,
     relatedRef: data.invoiceNumber ? `فاتورة #${data.invoiceNumber}` : undefined,
     date: data.date ? new Date(data.date).toISOString() : new Date().toISOString(),
     partyLabel: "استلمنا من العميل:",
@@ -116,6 +121,7 @@ export function buildSupplierVoucherDocument(
     docType: "payment_receipt",
     title: "سند صرف مالي (Payment Voucher)",
     number: data.voucherNumber,
+    revision: data.revision ?? null,
     date: data.date ? new Date(data.date).toISOString() : new Date().toISOString(),
     partyLabel: "صرفنا إلى الأخ / المورد:",
     partyName: data.supplier.name,

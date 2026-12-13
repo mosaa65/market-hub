@@ -85,6 +85,8 @@ export interface UnifiedDocumentData {
   relatedRef?: string; // رقم الفاتورة أو العملية المرتبطة
   date: string;
   dueDate?: string;
+  /** رقم النسخة (revision_count) — يطبع بجوار رقم المستند عند > 1. */
+  revision?: number | null;
 
   // Party & Customer Details
   partyLabel?: string;
