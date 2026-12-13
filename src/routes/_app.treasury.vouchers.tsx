@@ -99,6 +99,7 @@ import {
   type TreasuryVoucher,
   type SaveVoucherInput,
 } from "@/lib/treasury/vouchers";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/treasury/vouchers")({
   head: () => ({
@@ -645,9 +646,7 @@ export function TreasuryVouchersPage() {
         sortValue: (v) => v.party_name,
         cell: (v) => (
           <div className="flex items-center gap-2 py-0.5">
-            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-              {v.party_name.slice(0, 1)}
-            </span>
+            <PartyAvatar name={v.party_name} className="size-7 text-[10px]" />
             <span className="block truncate text-xs font-medium text-foreground">
               {v.party_name}
             </span>
@@ -1655,9 +1654,7 @@ export function TreasuryVouchersPage() {
 
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                      {v.party_name.slice(0, 1)}
-                    </span>
+                    <PartyAvatar name={v.party_name} className="size-6 text-[10px]" />
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {v.party_name}

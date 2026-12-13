@@ -66,6 +66,7 @@ import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 const paymentVouchersSearchSchema = z.object({
   supplierId: z.string().optional(),
@@ -564,9 +565,7 @@ function SupplierPaymentVouchersPage() {
           const phone = v.suppliers?.phone;
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                {name.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={name} className="size-7 text-[10px]" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">{name}</span>
                 <span
@@ -874,9 +873,7 @@ function SupplierPaymentVouchersPage() {
                 {/* Supplier */}
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                      {name.slice(0, 1).toUpperCase()}
-                    </span>
+                    <PartyAvatar name={name} className="size-7 text-[10px]" />
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {name}
