@@ -170,8 +170,52 @@ export function computePurchaseSummary(
   };
 }
 
-export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoice>(
+export interface PreparedPurchaseInvoice<T extends PurchaseFilterableInvoice> {
+  row: T;
+  breakdown: InvoiceStatusBreakdown;
+  timeMs: number;
+  total: number;
+  paid: number;
+  supplierName: string;
+  /** Lower-cased, digit-normalized searchable text. */
+  searchNumber: string;
+  searchSupplier: string;
+  searchPhone: string;
+  searchNote: string;
+}
+
+/**
+ * Resolves every derived value of a purchase invoice exactly once.
+ *
+ * Mirrors `prepareSalesInvoices`: the screen used to call
+ * `resolvePurchaseStatusBreakdown` in each column's `sortValue`, then again in
+ * each cell, then a third time in `computePurchaseSummary` — thousands of
+ * redundant breakdowns per render on a 200-row list.
+ */
+export function preparePurchaseInvoices<T extends PurchaseFilterableInvoice>(
   rows: readonly T[],
+): PreparedPurchaseInvoice<T>[] {
+  const prepared: PreparedPurchaseInvoice<T>[] = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    prepared[i] = {
+      row: r,
+      breakdown: resolvePurchaseStatusBreakdown(r),
+      timeMs: Date.parse(r.created_at) || 0,
+      total: Number(r.total) || 0,
+      paid: Number(r.paid) || 0,
+      supplierName: r.suppliers?.name ?? "—",
+      searchNumber: (r.invoice_number ?? "").toLowerCase(),
+      searchSupplier: (r.suppliers?.name ?? "").toLowerCase(),
+      searchPhone: normalizeDigitsForSearch(r.suppliers?.phone ?? "").toLowerCase(),
+      searchNote: (r.note ?? "").toLowerCase(),
+    };
+  }
+  return prepared;
+}
+
+export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoice>(
+  rows: readonly T[] | readonly PreparedPurchaseInvoice<T>[],
   options: {
     statusTab: PurchaseStatusTab;
     filters: FilterValues;
@@ -190,16 +234,19 @@ export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoic
   const toMs = dateRange?.to ? (parseLocalDateEnd(dateRange.to)?.getTime() ?? null) : null;
   const q = normalizeDigitsForSearch(search).toLowerCase().trim();
 
-  const prepared: Array<{
-    row: T;
-    timeMs: number;
-    total: number;
-    paid: number;
-    breakdown: InvoiceStatusBreakdown;
-  }> = [];
+  const source: readonly PreparedPurchaseInvoice<T>[] =
+    rows.length === 0
+      ? []
+      : "breakdown" in (rows[0] as object)
+        ? (rows as readonly PreparedPurchaseInvoice<T>[])
+        : preparePurchaseInvoices(rows as readonly T[]);
 
-  for (const r of rows) {
-    const breakdown = resolvePurchaseStatusBreakdown(r);
+  const matched: PreparedPurchaseInvoice<T>[] = [];
+
+  for (let i = 0; i < source.length; i++) {
+    const p = source[i];
+    const breakdown = p.breakdown;
+
     if (effectiveStatus) {
       if (effectiveStatus === "partial_return") {
         if (breakdown.documentStatus !== "partial_return") continue;
@@ -210,46 +257,32 @@ export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoic
       }
     }
 
-    if (activePm && r.payment_method !== activePm) continue;
-
-    const timeMs = Date.parse(r.created_at) || 0;
-    if (fromMs !== null && timeMs < fromMs) continue;
-    if (toMs !== null && timeMs > toMs) continue;
+    if (activePm && p.row.payment_method !== activePm) continue;
+    if (fromMs !== null && p.timeMs < fromMs) continue;
+    if (toMs !== null && p.timeMs > toMs) continue;
 
     if (q) {
-      const invNum = (r.invoice_number ?? "").toLowerCase();
-      const supName = (r.suppliers?.name ?? "").toLowerCase();
-      const supPhone = normalizeDigitsForSearch(r.suppliers?.phone ?? "").toLowerCase();
-      const note = (r.note ?? "").toLowerCase();
       if (
-        !invNum.includes(q) &&
-        !supName.includes(q) &&
-        !supPhone.includes(q) &&
-        !note.includes(q)
+        !p.searchNumber.includes(q) &&
+        !p.searchSupplier.includes(q) &&
+        !p.searchPhone.includes(q) &&
+        !p.searchNote.includes(q)
       ) {
         continue;
       }
     }
 
-    prepared.push({
-      row: r,
-      timeMs,
-      total: Number(r.total) || 0,
-      paid: Number(r.paid) || 0,
-      breakdown,
-    });
+    matched.push(p);
   }
 
-  prepared.sort((a, b) => {
+  matched.sort((a, b) => {
     if (sort) {
       const dir = sort.direction === "asc" ? 1 : -1;
       switch (sort.key) {
         case "invoice_number":
           return a.row.invoice_number.localeCompare(b.row.invoice_number) * dir;
         case "supplier":
-          return (
-            (a.row.suppliers?.name ?? "").localeCompare(b.row.suppliers?.name ?? "", "ar") * dir
-          );
+          return a.supplierName.localeCompare(b.supplierName, "ar") * dir;
         case "payment_method":
           return (a.row.payment_method ?? "").localeCompare(b.row.payment_method ?? "") * dir;
         case "document_status":
@@ -280,5 +313,5 @@ export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoic
     }
   });
 
-  return prepared.map((p) => p.row);
+  return matched.map((p) => p.row);
 }

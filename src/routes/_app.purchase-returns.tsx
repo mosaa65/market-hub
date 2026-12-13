@@ -7,7 +7,7 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -54,7 +54,11 @@ import {
   normalizeLinkedInvoice,
   resolveReturnLinkedBreakdown,
   useReturnRegisterHighlight,
+  prepareReturns,
+  filterAndSortReturns,
   type LinkedInvoiceSnapshot,
+  type PreparedReturn,
+  type ReturnRegisterRowBase,
 } from "@/lib/invoices/return-register-helpers";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
@@ -121,6 +125,10 @@ function PurchaseReturnsPage() {
   } = useSearch({ from: "/_app/purchase-returns" });
 
   const [search, setSearch] = useState("");
+  // Search is local and synchronous; the deferred copy only drives the
+  // "settling" hint in the field, never the filter itself.
+  const deferredSearch = useDeferredValue(search);
+  const isFilterPending = search !== deferredSearch;
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
@@ -273,20 +281,24 @@ function PurchaseReturnsPage() {
     });
   }, []);
 
-  /* ---------------- search + filter ---------------- */
-  const searched = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return purchaseReturns;
-    return purchaseReturns.filter((r) => {
-      const linkedInv = normalizeLinkedInvoice(r.purchase_invoices);
-      return (
-        r.return_number.toLowerCase().includes(q) ||
-        (linkedInv?.invoice_number ?? "").toLowerCase().includes(q) ||
-        (r.suppliers?.name ?? "").toLowerCase().includes(q) ||
-        (r.note ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [purchaseReturns, search]);
+  /* ---------------- prepared rows + instant filter ---------------- */
+  /*
+   * `rowBreakdown` walks the linked invoice and its sibling returns, and it used
+   * to run in the filter, in every sortable column's `sortValue` and again in
+   * every cell. Preparing it once per row is what makes search instant.
+   */
+  const preparedRows = useMemo(
+    () =>
+      prepareReturns(purchaseReturns, {
+        breakdownOf: (r) => rowBreakdown(r),
+        partyId: (r) => r.supplier_id,
+        searchExtras: (r) => [
+          normalizeLinkedInvoice(r.purchase_invoices)?.invoice_number,
+          r.suppliers?.name,
+        ],
+      }) as PreparedReturn<PurchaseReturn>[],
+    [purchaseReturns, rowBreakdown],
+  );
 
   const filterDefinitions: FilterDefinition[] = useMemo(() => {
     const defs: FilterDefinition[] = [
@@ -355,34 +367,6 @@ function PurchaseReturnsPage() {
     return defs;
   }, [purchaseReturns, hasMultiWarehouse, isRtl, whName, refundLabel]);
 
-  const filtered = useMemo(() => {
-    return searched.filter((r) => {
-      if (filters.supplier_id && r.supplier_id !== filters.supplier_id) return false;
-      if (filters.warehouse_id && r.warehouse_id !== filters.warehouse_id) return false;
-      if (filters.refund_method && (r.refund_method ?? "cash") !== filters.refund_method)
-        return false;
-      if (filters.document_status) {
-        const bd = rowBreakdown(r);
-        if (filters.document_status === "standalone") {
-          if (bd !== null) return false;
-        } else if (!bd || bd.documentStatus !== filters.document_status) {
-          return false;
-        }
-      }
-      if (filters.created_at && typeof filters.created_at === "object") {
-        const rowTime = new Date(r.created_at).getTime();
-        if (filters.created_at.from && rowTime < new Date(filters.created_at.from).getTime())
-          return false;
-        if (filters.created_at.to) {
-          const to = new Date(filters.created_at.to);
-          to.setHours(23, 59, 59, 999);
-          if (rowTime > to.getTime()) return false;
-        }
-      }
-      return true;
-    });
-  }, [searched, filters, rowBreakdown]);
-
   /* ---------------- KPI ---------------- */
   const { totalValue, thisMonthCount, monthValue } = useMemo(() => {
     let value = 0;
@@ -414,52 +398,19 @@ function PurchaseReturnsPage() {
     [isRtl],
   );
 
-  const sortedRows = useMemo(() => {
-    const list = [...filtered];
-    if (sort) {
-      const dir = sort.direction === "asc" ? 1 : -1;
-      switch (sort.key) {
-        case "number":
-          return list.sort((a, b) => a.return_number.localeCompare(b.return_number) * dir);
-        case "total":
-          return list.sort((a, b) => (Number(a.total) - Number(b.total)) * dir);
-        case "document_status":
-          return list.sort((a, b) => {
-            const aKey = rowBreakdown(a)?.documentStatus ?? "standalone";
-            const bKey = rowBreakdown(b)?.documentStatus ?? "standalone";
-            return aKey.localeCompare(bKey) * dir;
-          });
-        case "payment_status":
-          return list.sort((a, b) => {
-            const aKey = rowBreakdown(a)?.paymentStatus ?? "standalone";
-            const bKey = rowBreakdown(b)?.paymentStatus ?? "standalone";
-            return aKey.localeCompare(bKey) * dir;
-          });
-        case "date":
-          return list.sort(
-            (a, b) => (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) * dir,
-          );
-        default:
-          break;
-      }
-    }
-    switch (sortKey) {
-      case "date_asc":
-        return list.sort(
-          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-        );
-      case "total_desc":
-        return list.sort((a, b) => Number(b.total) - Number(a.total));
-      case "total_asc":
-        return list.sort((a, b) => Number(a.total) - Number(b.total));
-      case "number_asc":
-        return list.sort((a, b) => a.return_number.localeCompare(b.return_number));
-      default:
-        return list.sort(
-          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-        );
-    }
-  }, [filtered, sort, sortKey, rowBreakdown]);
+  const sortedRows = useMemo(
+    () =>
+      filterAndSortReturns(preparedRows, {
+        search,
+        filters,
+        partyFilterKey: "supplier_id",
+        sortKey,
+        sort,
+      }),
+    [preparedRows, search, filters, sortKey, sort],
+  );
+
+  const filtered = sortedRows;
 
   /* ---------------- deep-link scroll & glow highlight ---------------- */
   const handleResetFiltersForDeepLink = useCallback(() => {
@@ -870,7 +821,7 @@ function PurchaseReturnsPage() {
                 ? "ابحث برقم المرتجع أو الفاتورة أو المورد أو الملاحظة..."
                 : "Search return #, invoice #, supplier or note…",
               resultCount: filtered.length,
-              loading: isFetching && !isLoading,
+              loading: isFilterPending || (isFetching && !isLoading),
             }}
             filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
             sort={{
@@ -897,7 +848,7 @@ function PurchaseReturnsPage() {
         getRowId={(r) => r.id}
         viewMode={viewMode}
         loading={isLoading}
-        refreshing={isFetching && !isLoading}
+        refreshing={isFilterPending || (isFetching && !isLoading)}
         error={error}
         onRetry={() => void refetch()}
         columns={columns}

@@ -4,7 +4,7 @@ import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import type { RecordsViewMode } from "@/components/ui/records-view";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -71,6 +71,7 @@ import {
   nextStatusTabOnFiltersChange,
   parseLocalDateEnd,
   parseLocalDateStart,
+  prepareSalesInvoices,
   resolveSalesDisplayStatus,
   resolveSalesStatusBreakdown,
   sanitizePostgrestSearch,
@@ -82,6 +83,7 @@ import {
   getDocumentStatusMeta,
   getPaymentStatusMeta,
   type InvoiceReturnQuantitiesSummary,
+  type InvoiceStatusBreakdown,
   type LinkedReturnSummaryRow,
 } from "@/lib/invoices/invoice-status";
 import { fetchInvoiceReturnsAndSummary } from "@/lib/invoices/fetch-invoice-returns-summary";
@@ -281,15 +283,53 @@ export function SalesPage() {
 
   const isRtl = lang === "ar";
 
+  /*
+   * Search has two channels, mirroring the products register.
+   *
+   *  - `search`  — what the operator types. It drives the *client-side* filter
+   *                immediately, on the rows already in memory, with no debounce
+   *                and no network. This is what makes the list react under the
+   *                keystroke.
+   *  - `deferredSearch` — the same value settling after a short pause. Only this
+   *                one reaches the query key, so the server refetch (for rows
+   *                not loaded yet) happens once the operator stops typing rather
+   *                than on every keystroke.
+   *
+   * Before, the search went straight into the query key: each keystroke both
+   * refetched the page and re-ran the summary, and the visible list did not
+   * change until the round-trip finished — which is the lag this screen showed.
+   */
+  const deferredSearch = useDeferredValue(search);
+  const isFilterPending = search !== deferredSearch;
+
+  /*
+   * One breakdown per row, shared by every column and by the card/list
+   * renderers.
+   *
+   * Each of those used to call `resolveSalesStatusBreakdown(inv)` on its own
+   * render — up to four breakdowns per row, with the same answer. Resolving it
+   * once here is what turns a filter keystroke from "recompute 50×4 status
+   * objects" into "read a Map."
+   */
+  const breakdownById = useMemo(() => {
+    const map = new Map<string, InvoiceStatusBreakdown>();
+    for (const inv of rows) map.set(inv.id, resolveSalesStatusBreakdown(inv));
+    return map;
+  }, [rows]);
+  const breakdownOf = useCallback(
+    (inv: { id: string }) => breakdownById.get(inv.id) ?? resolveSalesStatusBreakdown(inv),
+    [breakdownById],
+  );
+
   const canEditInvoiceRow = useCallback(
-    (inv: Invoice) => canEditInvoices && resolveSalesStatusBreakdown(inv).canEdit,
-    [canEditInvoices],
+    (inv: Invoice) => canEditInvoices && breakdownOf(inv).canEdit,
+    [canEditInvoices, breakdownOf],
   );
 
   // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
   const canReturnInvoiceRow = useCallback(
-    (inv: Invoice) => isModuleEnabled("returns") && resolveSalesStatusBreakdown(inv).canReturn,
-    [isModuleEnabled],
+    (inv: Invoice) => isModuleEnabled("returns") && breakdownOf(inv).canReturn,
+    [isModuleEnabled, breakdownOf],
   );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/sales-returns/new", search: { invoiceId: inv.id } });
@@ -372,7 +412,8 @@ export function SalesPage() {
     staleTime: 5 * 60_000,
   });
 
-  const cleanSearch = useMemo(() => sanitizePostgrestSearch(search), [search]);
+  /** Server-side search text: settles after typing stops, never per keystroke. */
+  const serverSearch = useMemo(() => sanitizePostgrestSearch(deferredSearch), [deferredSearch]);
   const activePmFilter = typeof filters.payment_method === "string" ? filters.payment_method : "";
   const activeWhFilter = typeof filters.warehouse_id === "string" ? filters.warehouse_id : "";
   const dateRangeFilter =
@@ -386,20 +427,20 @@ export function SalesPage() {
 
   // When searching by text, match customer names and phones on the server too (1 tiny indexed lookup)
   const { data: matchedSearchCustomerIds = [], isFetched: searchCustomersFetched } = useQuery({
-    queryKey: [...salesKeys.all, "search-customers", cleanSearch],
+    queryKey: [...salesKeys.all, "search-customers", serverSearch],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("customers")
         .select("id")
-        .or(`name.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%`)
+        .or(`name.ilike.%${serverSearch}%,phone.ilike.%${serverSearch}%`)
         .limit(50);
       if (error) throw error;
       return (data ?? []).map((c: { id: string }) => c.id);
     },
-    enabled: cleanSearch.length > 0,
+    enabled: serverSearch.length > 0,
     staleTime: 30_000,
   });
-  const searchLookupReady = cleanSearch.length === 0 || searchCustomersFetched;
+  const searchLookupReady = serverSearch.length === 0 || searchCustomersFetched;
 
   const applyBaseServerFilters = useCallback(
     <
@@ -436,8 +477,8 @@ export function SalesPage() {
           q = q.eq("payment_method", activePmFilter);
         }
       }
-      if (cleanSearch) {
-        const clauses = [`invoice_number.ilike.%${cleanSearch}%`, `note.ilike.%${cleanSearch}%`];
+      if (serverSearch) {
+        const clauses = [`invoice_number.ilike.%${serverSearch}%`, `note.ilike.%${serverSearch}%`];
         if (matchedSearchCustomerIds.length > 0) {
           clauses.push(`customer_id.in.(${matchedSearchCustomerIds.join(",")})`);
         }
@@ -458,7 +499,7 @@ export function SalesPage() {
       fromDateStr,
       toDateStr,
       activePmFilter,
-      cleanSearch,
+      serverSearch,
       matchedSearchCustomerIds,
       statusTab,
       cashCustomerIdsList,
@@ -476,8 +517,8 @@ export function SalesPage() {
       "summary",
       {
         customerId: searchCustomerId ?? null,
-        search: cleanSearch,
-        matchedCustomerIds: cleanSearch ? matchedSearchCustomerIds : [],
+        search: serverSearch,
+        matchedCustomerIds: serverSearch ? matchedSearchCustomerIds : [],
         pm: activePmFilter || null,
         wh: activeWhFilter || null,
         from: fromDateStr || null,
@@ -526,8 +567,8 @@ export function SalesPage() {
     () =>
       salesKeys.list({
         customerId: searchCustomerId ?? null,
-        search: cleanSearch,
-        matchedCustomerIds: cleanSearch ? matchedSearchCustomerIds : [],
+        search: serverSearch,
+        matchedCustomerIds: serverSearch ? matchedSearchCustomerIds : [],
         pm: activePmFilter || null,
         wh: activeWhFilter || null,
         from: fromDateStr || null,
@@ -548,7 +589,7 @@ export function SalesPage() {
       }),
     [
       searchCustomerId,
-      cleanSearch,
+      serverSearch,
       matchedSearchCustomerIds,
       activePmFilter,
       activeWhFilter,
@@ -1039,7 +1080,7 @@ export function SalesPage() {
 
   // Quick Collect trigger مع الحماية الصارمة من السداد المزدوج أو التحصيل على فاتورة مرتجعة بالكامل
   const triggerQuickCollect = (inv: Invoice) => {
-    const breakdown = resolveSalesStatusBreakdown(inv);
+    const breakdown = breakdownOf(inv);
     const remaining = breakdown.financials.remainingDue;
     if (!breakdown.canCollect) {
       toast.info(
@@ -1323,10 +1364,10 @@ export function SalesPage() {
         header: isRtl ? "حالة الفاتورة / المرتجع" : "Document / Return",
         sortable: true,
         width: "w-[155px]",
-        sortValue: (inv) => resolveSalesStatusBreakdown(inv).documentStatus,
+        sortValue: (inv) => breakdownOf(inv).documentStatus,
         cell: (inv) => (
           <InvoiceDocumentStatusBadge
-            status={resolveSalesStatusBreakdown(inv).documentStatus}
+            status={breakdownOf(inv).documentStatus}
             lang={isRtl ? "ar" : "en"}
             size="sm"
           />
@@ -1337,10 +1378,10 @@ export function SalesPage() {
         header: isRtl ? "حالة السداد" : "Payment Status",
         sortable: true,
         width: "w-[155px]",
-        sortValue: (inv) => resolveSalesStatusBreakdown(inv).paymentStatus,
+        sortValue: (inv) => breakdownOf(inv).paymentStatus,
         cell: (inv) => (
           <InvoicePaymentStatusBadge
-            status={resolveSalesStatusBreakdown(inv).paymentStatus}
+            status={breakdownOf(inv).paymentStatus}
             lang={isRtl ? "ar" : "en"}
             size="sm"
           />
@@ -1354,7 +1395,7 @@ export function SalesPage() {
         width: "w-[144px]",
         sortValue: (inv) => Number(inv.total) || 0,
         cell: (inv) => {
-          const bd = resolveSalesStatusBreakdown(inv);
+          const bd = breakdownOf(inv);
           return (
             <div className="flex flex-col py-0.5">
               <span className="font-mono text-xs font-bold tabular-nums text-foreground">
@@ -1378,7 +1419,7 @@ export function SalesPage() {
         width: "w-[146px]",
         sortValue: (inv) => Number(inv.paid) || 0,
         cell: (inv) => {
-          const bd = resolveSalesStatusBreakdown(inv);
+          const bd = breakdownOf(inv);
           const { netSettled, remainingDue } = bd.financials;
           return (
             <div className="flex flex-col py-0.5">
@@ -1408,7 +1449,7 @@ export function SalesPage() {
         align: "end",
         width: "w-[144px]",
         cell: (inv) => {
-          const bd = resolveSalesStatusBreakdown(inv);
+          const bd = breakdownOf(inv);
           return (
             <div className="inline-flex items-center gap-1.5 pe-2">
               {canEditInvoices && bd.canEdit && (
@@ -1473,14 +1514,29 @@ export function SalesPage() {
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel, canEditInvoices]);
+  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel, canEditInvoices, breakdownOf]);
+
+  // Every derived value the list needs (status breakdown, party, searchable
+  // text, timestamp) is resolved ONCE here. Changing the search text or the
+  // sort therefore never re-resolves a row — it only re-reads these records.
+  const preparedRows = useMemo(
+    () =>
+      prepareSalesInvoices(rows, {
+        lang: isRtl ? "ar" : "en",
+        cashCustomerIds,
+        walkInFallbackLabel: isRtl ? WALK_IN_FALLBACK.ar : WALK_IN_FALLBACK.en,
+      }),
+    [rows, isRtl, cashCustomerIds],
+  );
 
   // Single-pass refinement + precomputed-key sort on the already server-filtered page rows
   const filteredRows = useMemo(
     () =>
-      filterAndSortSalesInvoices(rows, {
+      filterAndSortSalesInvoices(preparedRows, {
         statusTab,
         filters,
+        // The local filter runs on the *typed* text, not the deferred one: it is
+        // pure and synchronous, so there is nothing to wait for.
         search,
         sortKey,
         sort,
@@ -1489,7 +1545,17 @@ export function SalesPage() {
         cashCustomerIds,
         walkInFallbackLabel: isRtl ? WALK_IN_FALLBACK.ar : WALK_IN_FALLBACK.en,
       }),
-    [rows, statusTab, filters, search, sortKey, sort, searchCustomerId, isRtl, cashCustomerIds],
+    [
+      preparedRows,
+      statusTab,
+      filters,
+      search,
+      sortKey,
+      sort,
+      searchCustomerId,
+      isRtl,
+      cashCustomerIds,
+    ],
   );
 
   const activeFiltersCount = useMemo(() => countActiveToolbarFilters(filters), [filters]);
@@ -1624,8 +1690,11 @@ export function SalesPage() {
               search={{
                 value: search,
                 onValueChange: setSearch,
-                debounceMs: 250,
-                loading: (listFetching || summaryFetching) && !isFetchingNextPage,
+                // No debounce on the field: the local filter is synchronous, so
+                // the list reacts under the keystroke. The server refetch is
+                // throttled separately through `deferredSearch`.
+                loading:
+                  isFilterPending || ((listFetching || summaryFetching) && !isFetchingNextPage),
                 placeholder: isRtl
                   ? "ابحث برقم الفاتورة، العميل، الهاتف... (/)"
                   : "Search invoice #, customer, phone... (/)",
@@ -1711,7 +1780,10 @@ export function SalesPage() {
           getRowId={(inv) => inv.id}
           viewMode={viewMode}
           loading={loading}
-          refreshing={(listFetching || summaryFetching) && !loading && !isFetchingNextPage}
+          refreshing={
+            isFilterPending ||
+            ((listFetching || summaryFetching) && !loading && !isFetchingNextPage)
+          }
           columns={columns}
           sort={sort}
           onSortChange={setSort}
@@ -1749,7 +1821,7 @@ export function SalesPage() {
             ),
           }}
           renderCard={(inv) => {
-            const bd = resolveSalesStatusBreakdown(inv);
+            const bd = breakdownOf(inv);
             const { originalTotal, returnsTotal, netAfterReturn, netSettled, remainingDue } =
               bd.financials;
             const { name: customerName, isCash } = party(inv);
@@ -2018,7 +2090,7 @@ export function SalesPage() {
             );
           }}
           renderListRow={(inv) => {
-            const bd = resolveSalesStatusBreakdown(inv);
+            const bd = breakdownOf(inv);
             const { originalTotal, returnsTotal, netAfterReturn, remainingDue } = bd.financials;
             const { name: customerName, isCash } = party(inv);
             const barKey =

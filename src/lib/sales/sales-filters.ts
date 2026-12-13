@@ -2,6 +2,7 @@ import type { DataTableSort } from "@/components/ui/data-table";
 import type { FilterValues } from "@/components/ui/table-toolbar";
 import {
   resolveInvoiceStatusBreakdown,
+  type InvoiceStatusBreakdown,
   type LinkedReturnSummaryRow,
 } from "@/lib/invoices/invoice-status";
 import { isSplitPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -360,12 +361,98 @@ export interface FilterAndSortSalesOptions {
 }
 
 /**
+ * Everything the sales list needs to know about one invoice, resolved once.
+ *
+ * `resolveInvoiceStatusBreakdown` is not free — it normalises the linked
+ * returns, sums them, decides the document status and the payment status. The
+ * screen used to call it again in each column's `sortValue` and in each cell
+ * (3–4× per row, per render). Here it runs exactly once per row and every
+ * consumer reads the stored answer.
+ */
+export interface PreparedSalesInvoice<T extends SalesFilterableInvoice> {
+  row: T;
+  breakdown: InvoiceStatusBreakdown;
+  timeMs: number;
+  total: number;
+  paid: number;
+  isCash: boolean;
+  partyName: string;
+  /** Already lower-cased, digit-normalized invoice number. */
+  searchNumber: string;
+  /** Already lower-cased party name. */
+  searchParty: string;
+  /** Already lower-cased + digit-normalized phone. */
+  searchPhone: string;
+  /** Already lower-cased note. */
+  searchNote: string;
+  /** Localized payment label — only computed when `lang`/`withPaymentLabel` asks for it. */
+  paymentLabel: string;
+  isSplit: boolean;
+}
+
+/**
+ * One linear pass that resolves the status breakdown, the party, the searchable
+ * text and the parsed timestamp of every row.
+ *
+ * Memoise the result in `useMemo([rows, lang, cashCustomerIds])` — rows are the
+ * only expensive input, and the returned array identity is what lets
+ * `applyFilterAndSort` skip recomputation on every keystroke.
+ */
+export function prepareSalesInvoices<T extends SalesFilterableInvoice>(
+  rows: readonly T[],
+  options: {
+    lang?: "ar" | "en";
+    cashCustomerIds?: ReadonlySet<string>;
+    walkInFallbackLabel?: string;
+    withPaymentLabel?: boolean;
+  } = {},
+): PreparedSalesInvoice<T>[] {
+  const { lang = "ar", cashCustomerIds, withPaymentLabel = true } = options;
+  const walkInFallbackLabel =
+    options.walkInFallbackLabel ?? (lang === "ar" ? "عميل نقدي" : "Walk-in");
+
+  const prepared: PreparedSalesInvoice<T>[] = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const isSplit = isSplitPaymentValue(r.payment_method, r.note);
+    prepared[i] = {
+      row: r,
+      breakdown: resolveInvoiceStatusBreakdown({
+        status: r.status,
+        payment_status: r.payment_status,
+        total: r.total,
+        paid: r.paid,
+        returns: r.sales_returns,
+      }),
+      timeMs: Date.parse(r.created_at) || 0,
+      total: Number(r.total) || 0,
+      paid: Number(r.paid) || 0,
+      isCash: isCashPartyInvoice(r, cashCustomerIds),
+      partyName: r.customers?.name ?? walkInFallbackLabel,
+      searchNumber: r.invoice_number.toLowerCase(),
+      searchParty: (r.customers?.name ?? walkInFallbackLabel).toLowerCase(),
+      searchPhone: normalizeDigitsForSearch(r.customers?.phone ?? "").toLowerCase(),
+      searchNote: (r.note ?? "").toLowerCase(),
+      paymentLabel: withPaymentLabel
+        ? paymentMethodLabel(isSplit ? "split" : r.payment_method, lang)
+        : "",
+      isSplit,
+    };
+  }
+  return prepared;
+}
+
+/**
  * Single-pass filtering + precomputed-key sorting (`Schwartzian transform`)
  * so `new Date()`, `paymentMethodLabel()`, and party names are never recomputed
  * inside O(N log N) comparator calls.
+ *
+ * Accepts either raw rows (it will prepare them itself) or rows already run
+ * through `prepareSalesInvoices` — the latter avoids re-resolving the status
+ * breakdown on every keystroke.
  */
 export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
-  rows: readonly T[],
+  rows: readonly T[] | readonly PreparedSalesInvoice<T>[],
   options: FilterAndSortSalesOptions,
 ): T[] {
   const {
@@ -384,6 +471,7 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
   const requireCashParty = statusTab === "cash";
   const activePm = typeof filters.payment_method === "string" ? filters.payment_method : "";
   const activeWh = typeof filters.warehouse_id === "string" ? filters.warehouse_id : "";
+  const needsPaymentLabel = sort?.key === "payment_method";
 
   const dateRange =
     filters.created_at && typeof filters.created_at === "object" ? filters.created_at : null;
@@ -392,45 +480,33 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
 
   const q = normalizeDigitsForSearch(search).toLowerCase().trim();
 
-  interface PreparedItem {
-    row: T;
-    timeMs: number;
-    total: number;
-    paid: number;
-    remaining: number;
-    isCash: boolean;
-    partyName: string;
-    displayStatus: SalesDisplayStatus;
-    documentStatus: string;
-    paymentStatus: string;
-    pmText: string;
-  }
+  const source: readonly PreparedSalesInvoice<T>[] =
+    rows.length === 0
+      ? []
+      : "breakdown" in (rows[0] as object)
+        ? (rows as readonly PreparedSalesInvoice<T>[])
+        : prepareSalesInvoices(rows as readonly T[], {
+            lang,
+            cashCustomerIds,
+            walkInFallbackLabel,
+            withPaymentLabel: needsPaymentLabel,
+          });
 
-  const prepared: PreparedItem[] = [];
+  const prepared: PreparedSalesInvoice<T>[] = [];
 
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
+  for (let i = 0; i < source.length; i++) {
+    const p = source[i];
+    const r = p.row;
 
     if (customerId && r.customer_id !== customerId) continue;
-
-    const isCash = isCashPartyInvoice(r, cashCustomerIds);
-    if (requireCashParty && !isCash) continue;
-
-    const breakdown = resolveInvoiceStatusBreakdown({
-      status: r.status,
-      payment_status: r.payment_status,
-      total: r.total,
-      paid: r.paid,
-      returns: r.sales_returns,
-    });
-    const displayStatus = breakdown.legacyDisplayStatus;
+    if (requireCashParty && !p.isCash) continue;
 
     if (effectiveStatus) {
       if (effectiveStatus === "partial_return") {
-        if (breakdown.documentStatus !== "partial_return") continue;
+        if (p.breakdown.documentStatus !== "partial_return") continue;
       } else if (effectiveStatus === "returned") {
-        if (breakdown.documentStatus !== "fully_returned") continue;
-      } else if (displayStatus !== effectiveStatus) {
+        if (p.breakdown.documentStatus !== "fully_returned") continue;
+      } else if (p.breakdown.legacyDisplayStatus !== effectiveStatus) {
         continue;
       }
     }
@@ -438,56 +514,28 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
     if (activeWh && r.warehouse_id !== activeWh) continue;
 
     if (activePm) {
-      const split = isSplitPaymentValue(r.payment_method, r.note);
       if (activePm === "split") {
-        if (!split) continue;
-      } else if (split || r.payment_method !== activePm) {
+        if (!p.isSplit) continue;
+      } else if (p.isSplit || r.payment_method !== activePm) {
         continue;
       }
     }
 
-    const timeMs = Date.parse(r.created_at) || 0;
-    if (fromMs !== null && timeMs < fromMs) continue;
-    if (toMs !== null && timeMs > toMs) continue;
-
-    const partyName = r.customers?.name ?? walkInFallbackLabel;
+    if (fromMs !== null && p.timeMs < fromMs) continue;
+    if (toMs !== null && p.timeMs > toMs) continue;
 
     if (q) {
-      const invNum = r.invoice_number.toLowerCase();
-      const custName = partyName.toLowerCase();
-      const custPhone = normalizeDigitsForSearch(r.customers?.phone ?? "").toLowerCase();
-      const note = (r.note ?? "").toLowerCase();
       if (
-        !invNum.includes(q) &&
-        !custName.includes(q) &&
-        !custPhone.includes(q) &&
-        !note.includes(q)
+        !p.searchNumber.includes(q) &&
+        !p.searchParty.includes(q) &&
+        !p.searchPhone.includes(q) &&
+        !p.searchNote.includes(q)
       ) {
         continue;
       }
     }
 
-    const total = Number(r.total) || 0;
-    const paid = Number(r.paid) || 0;
-    prepared.push({
-      row: r,
-      timeMs,
-      total,
-      paid,
-      remaining: breakdown.financials.remainingDue,
-      isCash,
-      partyName,
-      displayStatus,
-      documentStatus: breakdown.documentStatus,
-      paymentStatus: breakdown.paymentStatus,
-      pmText:
-        sort?.key === "payment_method"
-          ? paymentMethodLabel(
-              isSplitPaymentValue(r.payment_method, r.note) ? "split" : r.payment_method,
-              lang,
-            )
-          : "",
-    });
+    prepared.push(p);
   }
 
   if (prepared.length <= 1) {
@@ -503,13 +551,15 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
         case "customer":
           return a.partyName.localeCompare(b.partyName, "ar") * dir;
         case "payment_method":
-          return a.pmText.localeCompare(b.pmText, "ar") * dir;
+          return a.paymentLabel.localeCompare(b.paymentLabel, "ar") * dir;
         case "document_status":
-          return a.documentStatus.localeCompare(b.documentStatus) * dir;
+          return a.breakdown.documentStatus.localeCompare(b.breakdown.documentStatus) * dir;
         case "payment_status":
-          return a.paymentStatus.localeCompare(b.paymentStatus) * dir;
+          return a.breakdown.paymentStatus.localeCompare(b.breakdown.paymentStatus) * dir;
         case "status":
-          return a.displayStatus.localeCompare(b.displayStatus) * dir;
+          return (
+            a.breakdown.legacyDisplayStatus.localeCompare(b.breakdown.legacyDisplayStatus) * dir
+          );
         case "created_at":
           return (a.timeMs - b.timeMs) * dir;
         case "total":
@@ -525,9 +575,6 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
       case "cash_first":
         prepared.sort((a, b) => Number(b.isCash) - Number(a.isCash) || b.timeMs - a.timeMs);
         break;
-      case "date_desc":
-        prepared.sort((a, b) => b.timeMs - a.timeMs);
-        break;
       case "date_asc":
         prepared.sort((a, b) => a.timeMs - b.timeMs);
         break;
@@ -538,12 +585,18 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
         prepared.sort((a, b) => a.total - b.total || b.timeMs - a.timeMs);
         break;
       case "remaining_desc":
-        prepared.sort((a, b) => b.remaining - a.remaining || b.timeMs - a.timeMs);
+        prepared.sort(
+          (a, b) =>
+            b.breakdown.financials.remainingDue - a.breakdown.financials.remainingDue ||
+            b.timeMs - a.timeMs,
+        );
         break;
       case "number_asc":
         prepared.sort((a, b) => a.row.invoice_number.localeCompare(b.row.invoice_number));
         break;
+      case "date_desc":
       default:
+        prepared.sort((a, b) => b.timeMs - a.timeMs);
         break;
     }
   }

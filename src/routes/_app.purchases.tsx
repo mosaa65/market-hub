@@ -5,7 +5,7 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { createFileRoute, Link, useNavigate, useSearch, redirect } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, useDeferredValue } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingCart,
@@ -90,6 +90,7 @@ import {
   getDocumentStatusMeta,
   getPaymentStatusMeta,
   type InvoiceReturnQuantitiesSummary,
+  type InvoiceStatusBreakdown,
   type LinkedReturnSummaryRow,
 } from "@/lib/invoices/invoice-status";
 import {
@@ -98,6 +99,7 @@ import {
   getEffectivePurchaseStatus,
   nextPurchaseFiltersOnTabChange,
   nextPurchaseTabOnFiltersChange,
+  preparePurchaseInvoices,
   resolvePurchaseStatusBreakdown,
   type PurchaseStatusTab,
 } from "@/lib/invoices/purchase-filters";
@@ -275,15 +277,34 @@ function PurchasesPage() {
     number: string;
   } | null>(null);
 
+  /*
+   * One breakdown per invoice, shared by the KPI summary, every column's
+   * `sortValue`, every cell, and the card/list renderers.
+   *
+   * The screen previously called `resolvePurchaseStatusBreakdown` inside each
+   * of those places — roughly ten times per row per render, always with the same
+   * answer. Resolving it once here is what makes a filter click or a keystroke
+   * cheap instead of quadratic in the number of columns.
+   */
+  const breakdownById = useMemo(() => {
+    const map = new Map<string, InvoiceStatusBreakdown>();
+    for (const inv of rows) map.set(inv.id, resolvePurchaseStatusBreakdown(inv));
+    return map;
+  }, [rows]);
+  const breakdownOf = useCallback(
+    (inv: { id: string }) => breakdownById.get(inv.id) ?? resolvePurchaseStatusBreakdown(inv),
+    [breakdownById],
+  );
+
   const canEditInvoiceRow = useCallback(
-    (inv: Invoice) => canEditInvoices && resolvePurchaseStatusBreakdown(inv).canEdit,
-    [canEditInvoices],
+    (inv: Invoice) => canEditInvoices && breakdownOf(inv).canEdit,
+    [canEditInvoices, breakdownOf],
   );
 
   // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
   const canReturnInvoiceRow = useCallback(
-    (inv: Invoice) => isModuleEnabled("returns") && resolvePurchaseStatusBreakdown(inv).canReturn,
-    [isModuleEnabled],
+    (inv: Invoice) => isModuleEnabled("returns") && breakdownOf(inv).canReturn,
+    [isModuleEnabled, breakdownOf],
   );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/purchase-returns/new", search: { invoiceId: inv.id } });
@@ -304,6 +325,13 @@ function PurchasesPage() {
    * toolbar preset (`sortKey`).
    */
   const [sort, setSort] = useState<DataTableSort | null>(null);
+  /*
+   * Search is applied locally, instantly — the same pattern as the products
+   * register (and as `_app.sales.tsx`). Nothing about a keystroke touches the
+   * network: the rows already in memory are re-filtered synchronously.
+   */
+  const deferredSearch = useDeferredValue(search);
+  const isFilterPending = search !== deferredSearch;
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -673,16 +701,20 @@ function PurchasesPage() {
     [statusTab, filters.status],
   );
 
+  // Every derived value the list needs, resolved once per row.
+  const preparedRows = useMemo(() => preparePurchaseInvoices(rows), [rows]);
+
   const filtered = useMemo(
     () =>
-      filterAndSortPurchaseInvoices(rows, {
+      filterAndSortPurchaseInvoices(preparedRows, {
         statusTab,
         filters,
+        // Local filter reads the typed text: pure and synchronous, no debounce.
         search,
         sortKey,
         sort,
       }),
-    [rows, statusTab, filters, search, sortKey, sort],
+    [preparedRows, statusTab, filters, search, sortKey, sort],
   );
 
   const metrics = useMemo(() => computePurchaseSummary(rows), [rows]);
@@ -806,10 +838,10 @@ function PurchasesPage() {
         header: isRtl ? "حالة الفاتورة / المرتجع" : "Document / Return",
         sortable: true,
         width: "w-[155px]",
-        sortValue: (inv) => resolvePurchaseStatusBreakdown(inv).documentStatus,
+        sortValue: (inv) => breakdownOf(inv).documentStatus,
         cell: (inv) => (
           <InvoiceDocumentStatusBadge
-            status={resolvePurchaseStatusBreakdown(inv).documentStatus}
+            status={breakdownOf(inv).documentStatus}
             lang={isRtl ? "ar" : "en"}
             size="sm"
           />
@@ -820,10 +852,10 @@ function PurchasesPage() {
         header: isRtl ? "حالة السداد" : "Payment Status",
         sortable: true,
         width: "w-[155px]",
-        sortValue: (inv) => resolvePurchaseStatusBreakdown(inv).paymentStatus,
+        sortValue: (inv) => breakdownOf(inv).paymentStatus,
         cell: (inv) => (
           <InvoicePaymentStatusBadge
-            status={resolvePurchaseStatusBreakdown(inv).paymentStatus}
+            status={breakdownOf(inv).paymentStatus}
             lang={isRtl ? "ar" : "en"}
             size="sm"
           />
@@ -837,7 +869,7 @@ function PurchasesPage() {
         width: "w-[144px]",
         sortValue: (inv) => Number(inv.total) || 0,
         cell: (inv) => {
-          const bd = resolvePurchaseStatusBreakdown(inv);
+          const bd = breakdownOf(inv);
           return (
             <div className="flex flex-col py-0.5">
               <span className="font-mono text-xs font-bold tabular-nums text-foreground">
@@ -861,7 +893,7 @@ function PurchasesPage() {
         width: "w-[146px]",
         sortValue: (inv) => Number(inv.paid) || 0,
         cell: (inv) => {
-          const bd = resolvePurchaseStatusBreakdown(inv);
+          const bd = breakdownOf(inv);
           const { netSettled, remainingDue } = bd.financials;
           return (
             <div className="flex flex-col py-0.5">
@@ -966,7 +998,15 @@ function PurchasesPage() {
     );
 
     return cols;
-  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId, resolveInvoiceVessel, canEditInvoices]);
+  }, [
+    isRtl,
+    hasMultiWarehouse,
+    t,
+    copiedInvoiceId,
+    resolveInvoiceVessel,
+    canEditInvoices,
+    breakdownOf,
+  ]);
 
   return (
     <div className="flex items-start gap-4">
@@ -1099,6 +1139,9 @@ function PurchasesPage() {
               search={{
                 value: search,
                 onValueChange: setSearch,
+                // No debounce: the local filter is synchronous and instant, so
+                // the list reacts under the keystroke.
+                loading: isFilterPending,
                 placeholder: isRtl
                   ? "ابحث برقم الفاتورة، المورد، الهاتف..."
                   : "Search PO number, supplier, phone...",
@@ -1183,6 +1226,7 @@ function PurchasesPage() {
           columns={columns}
           sort={sort}
           onSortChange={setSort}
+          refreshing={isFilterPending || (isFetching && !loading)}
           minWidth={hasMultiWarehouse ? 1120 : 980}
           horizontalScroll={tableUsesHorizontalScroll}
           onRowClick={(inv) => void openInvoice(inv)}
@@ -1247,7 +1291,7 @@ function PurchasesPage() {
                   /* ─── The shared unified grid (2-up mobile, 3 md, 4 lg, 5 2xl) ─── */
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                     {filtered.map((inv) => {
-                      const bd = resolvePurchaseStatusBreakdown(inv);
+                      const bd = breakdownOf(inv);
                       const {
                         originalTotal,
                         returnsTotal,
@@ -1523,7 +1567,7 @@ function PurchasesPage() {
                   /* ─── Luxury Row-Cards View (List with Accent Strip) ─── */
                   <div className="space-y-2.5">
                     {filtered.map((inv) => {
-                      const bd = resolvePurchaseStatusBreakdown(inv);
+                      const bd = breakdownOf(inv);
                       const { originalTotal, returnsTotal, netAfterReturn, remainingDue } =
                         bd.financials;
                       const supplierName = inv.suppliers?.name ?? "—";
