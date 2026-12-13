@@ -3,9 +3,10 @@ import { supabase } from "@/integrations/supabase/client";
 type ReturnKind = "sales" | "purchase";
 
 export function quantityIncrementDecimals(increment: number) {
-  const value = String(increment);
-  const exponent = value.match(/e-(\d+)$/i);
-  const decimals = exponent ? Number(exponent[1]) : (value.split(".")[1]?.length ?? 0);
+  const value = Number(increment);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const text = value.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
+  const decimals = text.includes(".") ? text.split(".")[1].length : 0;
   return Math.min(6, decimals);
 }
 
@@ -23,6 +24,7 @@ export async function addReturnableQuantities<
     entered_quantity?: number | string | null;
     uom_conversion_factor?: number | string | null;
     uom_quantity_increment?: number | string | null;
+    uom?: { dimension_code?: string | null } | null;
   },
 >(kind: ReturnKind, invoiceId: string, sourceLines: T[]) {
   if (!sourceLines.length)
@@ -70,7 +72,11 @@ export async function addReturnableQuantities<
       (exactReturned.get(line.id) ?? 0) + (legacyReturnedByProduct.get(line.product_id) ?? 0);
     const remainingBase = Math.max(0, baseQuantity - alreadyReturned);
     const originalEntered = Number(line.entered_quantity ?? line.quantity) || 0;
-    const increment = Number(line.uom_quantity_increment) || 0.001;
+    const increment =
+      Number(line.uom_quantity_increment) ||
+      (["COUNT", "PACKAGING", "CUSTOM"].includes(String(line.uom?.dimension_code ?? "").toUpperCase())
+        ? 1
+        : 0.001);
     const possibleEntered = Math.min(originalEntered, remainingBase / factor);
     const remainingEntered = Math.floor((possibleEntered + 1e-9) / increment) * increment;
     const precision = quantityIncrementDecimals(increment);

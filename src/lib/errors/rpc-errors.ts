@@ -48,7 +48,7 @@ const RULES: Rule[] = [
     en: "The system cash supplier cannot carry a payable. Pick a real supplier or pay in full.",
   },
   {
-    test: /Insufficient stock for item ([0-9a-f-]+).*available ([\d.]+).*requested ([\d.]+)/i,
+    test: /Insufficient stock for item ([0-9a-f-]+).*available (-?[\d.]+).*requested ([\d.]+)/i,
     ar: (m) => `المخزون غير كافٍ: المتاح ${m[2]} والمطلوب ${m[3]}.`,
     en: "Insufficient stock.",
   },

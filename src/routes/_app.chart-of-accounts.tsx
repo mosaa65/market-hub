@@ -887,17 +887,19 @@ function ChartOfAccountsPage() {
                             {a.current_balance !== 0 ? money(a.current_balance) : "0.00"}
                           </TableCell>
                           <TableCell className="text-center">
-                            {a.is_postable && (
-                              <Link
-                                to="/general-ledger"
-                                search={{ accountCode: a.code } as any}
-                                className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                                title="عرض حركة الحساب في الأستاذ العام"
-                                aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
-                              >
-                                <FileText className="size-4" />
-                              </Link>
-                            )}
+                            <Link
+                              to="/general-ledger"
+                              search={{ accountCode: a.code } as any}
+                              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                              title={
+                                a.is_postable
+                                  ? "عرض حركة الحساب في الأستاذ العام"
+                                  : "عرض حركة الحساب التجميعي وكافة فروعه في الأستاذ العام"
+                              }
+                              aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
+                            >
+                              <FileText className="size-4" />
+                            </Link>
                           </TableCell>
                         </TableRow>
                       );

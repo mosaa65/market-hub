@@ -32,6 +32,7 @@ import {
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { AccountPicker, type AccountOption } from "@/components/ledger/account-picker";
+import { resolveAccountFilterScope } from "@/lib/accounting/account-hierarchy";
 import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
@@ -60,6 +61,9 @@ import { useToastSetter } from "@/hooks/use-toast-message";
  */
 
 export const Route = createFileRoute("/_app/general-ledger")({
+  validateSearch: (search: Record<string, unknown>): { accountCode?: string } => ({
+    accountCode: typeof search.accountCode === "string" ? search.accountCode : undefined,
+  }),
   head: () => ({ meta: [{ title: "دفتر الأستاذ العام — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="advanced_accounting">
@@ -161,6 +165,7 @@ function GeneralLedgerPage() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const currency = getCompanyCurrencySymbol();
+  const { accountCode: initialAccountCode } = Route.useSearch();
 
   const today = todayKey();
   const now = new Date();
@@ -168,8 +173,9 @@ function GeneralLedgerPage() {
 
   const [fromDate, setFromDate] = useState(firstOfMonth);
   const [toDate, setToDate] = useState(today);
-  const [accountCode, setAccountCode] = useState<string>("");
+  const [accountCode, setAccountCode] = useState<string>(initialAccountCode ?? "");
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [recon, setRecon] = useState<ReconcileRow[]>([]);
   const [notPosted, setNotPosted] = useState<InvoiceStatusRow[]>([]);
@@ -185,14 +191,26 @@ function GeneralLedgerPage() {
   const [sort, setSort] = useState<DataTableSort | null>({ key: "entry", direction: "asc" });
   const [viewMode, setViewMode] = usePersistedViewMode("general_ledger", "table");
 
+  const accountScope = useMemo(
+    () => resolveAccountFilterScope(accounts, accountCode),
+    [accounts, accountCode],
+  );
+
+  useEffect(() => {
+    if (initialAccountCode !== undefined) {
+      setAccountCode(initialAccountCode);
+    }
+  }, [initialAccountCode]);
+
   useEffect(() => {
     void loadAccounts();
   }, []);
 
   useEffect(() => {
+    if (accountCode && !accountsLoaded) return;
     void loadLedger();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadLedger يعتمد على الفترة/الحساب فقط
-  }, [fromDate, toDate, accountCode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadLedger يعتمد على الفترة ونطاق الحساب المحسوب
+  }, [fromDate, toDate, accountCode, accountsLoaded, accountScope]);
 
   useEffect(() => {
     void loadReconciliation();
@@ -202,7 +220,7 @@ function GeneralLedgerPage() {
     try {
       const { data, error: accErr } = await supabase
         .from("accounts" as never)
-        .select("code,name_ar,account_type,is_postable")
+        .select("id,code,name_ar,account_type,parent_id,is_postable")
         .eq("is_active", true)
         .order("code");
 
@@ -211,15 +229,22 @@ function GeneralLedgerPage() {
         return;
       }
 
+      const raw = (data ?? []) as any[];
+      const parentIds = new Set(raw.map((a) => a.parent_id).filter(Boolean));
       setAccounts(
-        ((data ?? []) as any[]).map((a) => ({
+        raw.map((a) => ({
+          id: a.id,
           code: a.code,
           name_ar: a.name_ar,
-          category: a.account_type,
+          parent_id: a.parent_id ?? null,
+          is_postable: a.is_postable,
+          is_group: a.is_postable === false || parentIds.has(a.id),
         })),
       );
     } catch (err) {
       console.error("Error loading accounts in general ledger:", err);
+    } finally {
+      setAccountsLoaded(true);
     }
   }
 
@@ -228,7 +253,7 @@ function GeneralLedgerPage() {
     setError(null);
 
     /* سطور القيود المرحّلة داخل الفترة، مع حسابها وبيانات القيد. */
-    const q = supabase
+    let q = supabase
       .from("journal_lines" as never)
       .select(
         "id,debit,credit,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
@@ -237,7 +262,12 @@ function GeneralLedgerPage() {
       .gte("journal_entries.entry_date", fromDate)
       .lte("journal_entries.entry_date", toDate);
 
-    // الترشيح بالحساب يجري بعد الجلب لأن الانضمام يجلب كود الحساب لا رقمه.
+    // عند اختيار حساب (تفصيلي أو تجميعي)، نمرر معرّفات الحساب وكافة فروعه لقاعدة البيانات
+    // لتفادي اقتطاع النتائج إذا تجاوزت حركات الفترة حدّ الصفوف الافتراضي.
+    if (accountCode && accountScope.ids.length > 0) {
+      q = q.in("account_id", accountScope.ids);
+    }
+
     const { data, error: qErr } = await q;
 
     if (qErr) {
@@ -261,7 +291,10 @@ function GeneralLedgerPage() {
       };
     }>;
 
-    const filtered = accountCode ? mapped.filter((l) => l.accounts?.code === accountCode) : mapped;
+    // عند الفلترة على حساب تجميعي (مثل النقدية وما في حكمها) نعرض حركاته وحركات كافة الحسابات التابعة له.
+    const filtered = accountCode
+      ? mapped.filter((l) => Boolean(l.accounts?.code && accountScope.codes.has(l.accounts.code)))
+      : mapped;
 
     filtered.sort((a, b) => {
       const da = new Date(a.journal_entries.entry_date).getTime();
@@ -679,6 +712,18 @@ function GeneralLedgerPage() {
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             {ar ? "تحديث" : "Refresh"}
           </Button>
+          {accountCode && accountScope.isSummary ? (
+            <div className="w-full flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-1.5 text-xs text-primary">
+              <Badge variant="secondary" className="text-[10px]">
+                {ar ? "حساب تجميعي" : "Group account"}
+              </Badge>
+              <span>
+                {ar
+                  ? `يعرض حركات الحساب التجميعي وكافة الحسابات الفرعية المنتمية إليه (${accountScope.childCount} حساب فرعي)`
+                  : `Showing entries for this summary account and all ${accountScope.childCount} sub-accounts`}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {/* Reconciliation panels */}
