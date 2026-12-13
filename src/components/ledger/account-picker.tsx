@@ -15,9 +15,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { money } from "@/lib/format";
 
 export interface AccountOption {
+  id?: string;
   code: string;
   name_ar: string;
   name_en?: string | null;
+  parent_id?: string | null;
+  is_postable?: boolean;
+  is_group?: boolean;
   category?: string;
   balance?: number;
   usage_count?: number;
@@ -109,8 +113,16 @@ export function AccountPicker({
 
   const renderAccountItem = (account: AccountOption) => {
     const active = value === account.code;
+    const isGroup = account.is_group || account.is_postable === false;
     const catLabel = account.category ?? accountCategoryLabel(account.code, lang);
-    const keywords = [account.name_ar, account.name_en ?? "", account.code, catLabel].join(" ");
+    const groupTag = isGroup ? (lang === "ar" ? "حساب تجميعي" : "Group") : "";
+    const keywords = [
+      account.name_ar,
+      account.name_en ?? "",
+      account.code,
+      catLabel,
+      groupTag,
+    ].join(" ");
 
     return (
       <CommandItem
@@ -141,7 +153,14 @@ export function AccountPicker({
             <AccountCodeChip code={account.code} />
           </span>
           <span className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[10px] text-muted-foreground">
-            <span className="truncate">{catLabel}</span>
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <span className="truncate">{catLabel}</span>
+              {isGroup ? (
+                <span className="shrink-0 rounded border border-primary/25 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary">
+                  {groupTag}
+                </span>
+              ) : null}
+            </span>
             {account.balance !== undefined ? (
               <span
                 className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-foreground/75"
