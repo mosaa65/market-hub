@@ -68,6 +68,11 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { toast } from "@/components/ui/sonner";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import {
+  PaymentSplitCatalogDialog,
+  type PaymentSplitTender,
+} from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -80,6 +85,7 @@ import {
 } from "@/lib/payments/payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-realtime";
@@ -2193,6 +2199,10 @@ function CreateDialog({
   onDone,
   hasMultiWarehouse,
 }: {
+  const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
+  const splitPreviousMethodRef = useRef(paymentMethod);
   onClose: () => void;
   onDone: () => void;
   hasMultiWarehouse?: boolean;
@@ -2200,6 +2210,19 @@ function CreateDialog({
   const { t, lang } = useI18n();
   const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
+  const { methods: purchaseMethods } = usePaymentMethodsForContext("purchases", {
+    includeCredit: false,
+  });
+  const splitPaymentMethods = purchaseMethods.filter(
+    (method) => !method.isCreditTerm && method.legacyValue !== "split",
+  );
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -2513,7 +2536,26 @@ function CreateDialog({
   const taxTotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity * (l.tax_rate / 100), 0);
   const discountN = Number(discount || 0);
   const total = Math.max(0, subtotal + taxTotal - discountN);
-  const paidN = Number(paid || 0);
+  const splitPaid =
+    Math.round(
+      splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
+    ) / 100;
+  const paidN = paymentMethod === "split" ? splitPaid : Number(paid || 0);
+  const purchaseSplits = splitPaymentLines
+    .map((line) => {
+      const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+      return method
+        ? {
+            method: method.legacyValue,
+            amount: Math.round((Number(line.amount) || 0) * 100) / 100,
+            paymentMethodId: method.id,
+            cashboxId: line.cashboxId ?? null,
+            bankAccountId: line.bankAccountId ?? null,
+            reference: line.reference?.trim() || null,
+          }
+        : null;
+    })
+    .filter((line): line is NonNullable<typeof line> => Boolean(line && line.amount > 0));
 
   async function submit() {
     if (loading) return;
@@ -2530,6 +2572,31 @@ function CreateDialog({
         ) > 1e-8 ||
         !Number.isFinite(line.unit_cost) ||
         line.unit_cost < 0 ||
+    if (paymentMethod === "split") {
+      if (
+        purchaseSplits.length < 2 ||
+        splitPaymentLines.some((line) => {
+          const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+          return (
+            !method ||
+            !Number.isFinite(Number(line.amount)) ||
+            Number(line.amount) <= 0 ||
+            (method.requiresReference && !line.reference?.trim())
+          );
+        })
+      ) {
+        return toast.error(
+          lang === "ar"
+            ? "أدخل طريقتين على الأقل ومبلغًا صحيحًا ومرجع الطرق التي تتطلبه"
+            : "Add at least two tenders with valid amounts and required references",
+        );
+      }
+      if (paidN > total) {
+        return toast.error(
+          lang === "ar" ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
+        );
+      }
+    }
         !Number.isFinite(line.tax_rate) ||
         line.tax_rate < 0,
     );
@@ -2560,11 +2627,13 @@ function CreateDialog({
           supplierId,
           // B5: تاريخ الفاتورة كما اختاره المستخدم — يُكتب في created_at.
           invoiceDate,
-          paymentMethod: toLegacyPaymentValue(paymentMethod),
-          cashboxId: paymentSelection.cashboxId || null,
-          bankAccountId: paymentSelection.bankAccountId || null,
-          paymentMethodId: paymentSelection.paymentMethodId || null,
-          paid: paymentMethod === "credit" ? 0 : paidN || total,
+          paymentMethod: paymentMethod === "split" ? "split" : toLegacyPaymentValue(paymentMethod),
+          cashboxId: paymentMethod === "split" ? null : paymentSelection.cashboxId || null,
+          bankAccountId: paymentMethod === "split" ? null : paymentSelection.bankAccountId || null,
+          paymentMethodId:
+            paymentMethod === "split" ? null : paymentSelection.paymentMethodId || null,
+          paid: paymentMethod === "credit" ? 0 : paymentMethod === "split" ? paidN : paidN || total,
+          paymentSplits: paymentMethod === "split" ? purchaseSplits : [],
           discount: discountN,
           note: (note || null) as never,
           items: cart.map((l) => ({
@@ -2961,12 +3030,28 @@ function CreateDialog({
                     )}
                   </div>
                 ))
+                if (method !== "split") {
+                  setSplitPaymentLines([]);
+                  setSplitEditorOpen(false);
+                }
               )}
             </div>
           </div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm">
+              onChooseSplit={() => {
+                splitPreviousMethodRef.current = paymentMethod;
+                splitConfirmedRef.current = false;
+                setPaymentMethod("split");
+                setSplitEditorOpen(true);
+              }}
+              isSplitMode={paymentMethod === "split"}
+              splitSummary={
+                paymentMethod === "split"
+                  ? `${splitPaymentLines.length} ${lang === "ar" ? "طرق" : "methods"}`
+                  : undefined
+              }
           <div className="space-y-2">
             {/*
               طريقة دفع المشتريات — المكوّن الموحّد.
@@ -2988,7 +3073,24 @@ function CreateDialog({
               onSettlementChange={setPaymentSelection}
               includeCredit={true}
             />
-            {!(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm ?? false) && (
+            {paymentMethod === "split" ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.04] px-3 py-2 text-xs font-semibold text-primary">
+                <span>
+                  {lang === "ar" ? "المدفوع المجزأ" : "Split paid"}: {money(splitPaid)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    splitPreviousMethodRef.current = paymentMethod;
+                    splitConfirmedRef.current = false;
+                    setSplitEditorOpen(true);
+                  }}
+                  className="underline underline-offset-2"
+                >
+                  {lang === "ar" ? "تعديل التوزيع" : "Edit split"}
+                </button>
+              </div>
+            ) : !(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm ?? false) ? (
               <AmountInput
                 min={0}
                 value={toNumberOrNull(paid)}
@@ -2996,7 +3098,7 @@ function CreateDialog({
                 placeholder={t("purchases.paid_default", total.toFixed(2))}
                 aria-label={t("common.paid")}
               />
-            )}
+            ) : null}
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -3019,6 +3121,48 @@ function CreateDialog({
               <AmountInput
                 min={0}
                 value={toNumberOrNull(discount)}
+        <PaymentSplitCatalogDialog
+          open={splitEditorOpen}
+          onOpenChange={(open) => {
+            setSplitEditorOpen(open);
+            if (open) {
+              splitConfirmedRef.current = false;
+            } else {
+              if (!splitConfirmedRef.current && splitPaymentLines.length === 0) {
+                setPaymentMethod(splitPreviousMethodRef.current);
+              }
+              splitConfirmedRef.current = false;
+            }
+          }}
+          total={total}
+          context="purchases"
+          initialLines={splitPaymentLines}
+          accountOptions={{
+            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+          }}
+          defaultCashboxId={defaultCashbox?.id}
+          defaultBankAccountId={defaultBank?.id}
+          defaultWalletAccountId={defaultWallet?.id}
+          disabled={loading}
+          onConfirm={(tenders: PaymentSplitTender[]) => {
+            splitConfirmedRef.current = true;
+            setSplitPaymentLines(
+              tenders.map((tender, index) => ({
+                key: `${tender.payment_method_id}-${index}`,
+                methodId: tender.payment_method_id,
+                amount: String(tender.amount),
+                reference: tender.reference,
+                cashboxId: tender.cashboxId,
+                bankAccountId: tender.bankAccountId,
+                autoAmount: tender.autoAmount,
+              })),
+            );
+            setPaymentMethod("split");
+            setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+          }}
+        />
                 onValueChange={(v) => setDiscount(v == null ? "" : String(v))}
                 placeholder="0"
                 aria-label={t("common.discount")}

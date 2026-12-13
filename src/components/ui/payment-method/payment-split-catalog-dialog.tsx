@@ -16,6 +16,7 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useI18n } from "@/lib/i18n";
 import type { PaymentContext } from "@/lib/payments/payment-methods";
 import { Button } from "@/components/ui/button";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 
 export interface PaymentSplitTender {
   method: string;
@@ -55,12 +56,11 @@ export function PaymentSplitCatalogDialog({
   defaultBankAccountId,
   defaultWalletAccountId,
   disabled = false,
-  navScopeRef,
   onConfirm,
-  onEnterComplete,
 }: PaymentSplitCatalogDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
+  const dialogScopeRef = useFormNavigationScope<HTMLDivElement>();
   const { methods } = usePaymentMethodsForContext(context, { includeCredit: false });
   const tenderMethods = useMemo(
     () =>
@@ -168,6 +168,8 @@ export function PaymentSplitCatalogDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={dialogScopeRef}
+        data-form-nav-scope
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
         dir={isAr ? "rtl" : "ltr"}
       >
@@ -183,8 +185,6 @@ export function PaymentSplitCatalogDialog({
           methods={editorMethods}
           accountOptions={accountOptions}
           onChange={setLines}
-          navScopeRef={navScopeRef}
-          onEnterComplete={onEnterComplete}
           disabled={disabled}
           lang={isAr ? "ar" : "en"}
         />
@@ -213,6 +213,7 @@ export function PaymentSplitCatalogDialog({
           </Button>
           <Button
             type="button"
+            data-form-nav
             disabled={disabled || !canConfirm}
             onClick={() => {
               onConfirm(
