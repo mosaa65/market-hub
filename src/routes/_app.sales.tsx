@@ -302,35 +302,6 @@ export function SalesPage() {
   const deferredSearch = useDeferredValue(search);
   const isFilterPending = search !== deferredSearch;
 
-  /*
-   * One breakdown per row, shared by every column and by the card/list
-   * renderers.
-   *
-   * Each of those used to call `resolveSalesStatusBreakdown(inv)` on its own
-   * render — up to four breakdowns per row, with the same answer. Resolving it
-   * once here is what turns a filter keystroke from "recompute 50×4 status
-   * objects" into "read a Map."
-   */
-  const breakdownById = useMemo(() => {
-    const map = new Map<string, InvoiceStatusBreakdown>();
-    for (const inv of rows) map.set(inv.id, resolveSalesStatusBreakdown(inv));
-    return map;
-  }, [rows]);
-  const breakdownOf = useCallback(
-    (inv: { id: string }) => breakdownById.get(inv.id) ?? resolveSalesStatusBreakdown(inv),
-    [breakdownById],
-  );
-
-  const canEditInvoiceRow = useCallback(
-    (inv: Invoice) => canEditInvoices && breakdownOf(inv).canEdit,
-    [canEditInvoices, breakdownOf],
-  );
-
-  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
-  const canReturnInvoiceRow = useCallback(
-    (inv: Invoice) => isModuleEnabled("returns") && breakdownOf(inv).canReturn,
-    [isModuleEnabled, breakdownOf],
-  );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/sales-returns/new", search: { invoiceId: inv.id } });
   };
@@ -760,6 +731,40 @@ export function SalesPage() {
   const rows = useMemo(
     () => invoicePages?.pages.flatMap((page) => page.rows) ?? [],
     [invoicePages],
+  );
+
+  /*
+   * One breakdown per row, shared by every column and by the card/list
+   * renderers.
+   *
+   * Each of those used to call `resolveSalesStatusBreakdown(inv)` on its own
+   * render — up to four breakdowns per row, with the same answer. Resolving it
+   * once here is what turns a filter keystroke from "recompute 50×4 status
+   * objects" into "read a Map."
+   *
+   * Must stay BELOW `rows`: it is read during render, and a `const` declared
+   * earlier would be in its temporal dead zone (`Cannot access 'rows' before
+   * initialization`).
+   */
+  const breakdownById = useMemo(() => {
+    const map = new Map<string, InvoiceStatusBreakdown>();
+    for (const inv of rows) map.set(inv.id, resolveSalesStatusBreakdown(inv));
+    return map;
+  }, [rows]);
+  const breakdownOf = useCallback(
+    (inv: Invoice) => breakdownById.get(inv.id) ?? resolveSalesStatusBreakdown(inv),
+    [breakdownById],
+  );
+
+  const canEditInvoiceRow = useCallback(
+    (inv: Invoice) => canEditInvoices && breakdownById.get(inv.id)?.canEdit === true,
+    [canEditInvoices, breakdownById],
+  );
+
+  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
+  const canReturnInvoiceRow = useCallback(
+    (inv: Invoice) => isModuleEnabled("returns") && breakdownById.get(inv.id)?.canReturn === true,
+    [isModuleEnabled, breakdownById],
   );
 
   // Centralized Sales Realtime subscription via RealtimeManager
@@ -1532,7 +1537,7 @@ export function SalesPage() {
   // Single-pass refinement + precomputed-key sort on the already server-filtered page rows
   const filteredRows = useMemo(
     () =>
-      filterAndSortSalesInvoices(preparedRows, {
+      filterAndSortSalesInvoices<Invoice>(preparedRows, {
         statusTab,
         filters,
         // The local filter runs on the *typed* text, not the deferred one: it is

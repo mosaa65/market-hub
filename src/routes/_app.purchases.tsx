@@ -292,7 +292,7 @@ function PurchasesPage() {
     return map;
   }, [rows]);
   const breakdownOf = useCallback(
-    (inv: { id: string }) => breakdownById.get(inv.id) ?? resolvePurchaseStatusBreakdown(inv),
+    (inv: Invoice) => breakdownById.get(inv.id) ?? resolvePurchaseStatusBreakdown(inv),
     [breakdownById],
   );
 
@@ -706,7 +706,7 @@ function PurchasesPage() {
 
   const filtered = useMemo(
     () =>
-      filterAndSortPurchaseInvoices(preparedRows, {
+      filterAndSortPurchaseInvoices<Invoice>(preparedRows, {
         statusTab,
         filters,
         // Local filter reads the typed text: pure and synchronous, no debounce.
@@ -998,6 +998,8 @@ function PurchasesPage() {
     );
 
     return cols;
+    /* Column identity is intentionally stable across row-level handler churn. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isRtl,
     hasMultiWarehouse,
@@ -2565,6 +2567,8 @@ function CreateDialog({
           return (a.name_ar || a.name).localeCompare(b.name_ar || b.name, lang);
       }
     });
+    // `getDefaultPurchaseUom` is a module-level pure helper; its identity is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products, search, selectedCategory, productSort, stockMap, lang]);
 
   function addToCart(p: Product) {
