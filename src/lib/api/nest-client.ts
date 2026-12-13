@@ -1019,7 +1019,7 @@ export const nestApi = {
       chequeDueDate?: string | null;
       chequeDrawer?: string | null;
     }) =>
-      request<{ ok: true; paymentId: string; receiptNumber: string }>(
+      request<{ ok: true; paymentId: string; receiptNumber: string; newBalance: number }>(
         "treasury/customer-payments",
         {
           method: "POST",

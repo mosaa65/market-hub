@@ -224,7 +224,7 @@ export class TreasuryService {
   async recordCustomerPayment(
     session: ServerSession,
     input: RecordCustomerPaymentDto,
-  ): Promise<{ paymentId: string; receiptNumber: string }> {
+  ): Promise<{ paymentId: string; receiptNumber: string; newBalance: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
@@ -301,7 +301,7 @@ export class TreasuryService {
         createdAt: paymentDate,
       });
 
-      await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      const newBalance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");
 
       // إنشاء القيد المحاسبي المتوازن (Dr النقدية أو أوراق القبض / Cr ذمم العملاء 1211)
@@ -329,7 +329,7 @@ export class TreasuryService {
         ],
       });
 
-      return { paymentId, receiptNumber };
+      return { paymentId, receiptNumber, newBalance };
     });
   }
 
