@@ -17,6 +17,7 @@ import { ExpenseSummaryCards } from "@/components/expenses/expense-summary-cards
 import {
   useExpenseList,
   useExpenseLookups,
+  useExpenseMutations,
   useExpenseRealtime,
   useExpenseReport,
   useExpenseSummary,
@@ -87,7 +88,7 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
           <Button asChild>
             <Link to={"/expenses/new" as any}>
               <FilePlus2 className="me-1.5 size-4" />
-              {isAr ? "تسجيل مصروف جديد" : "Record New Expense"}
+              {isAr ? "إنشاء مصروف جديد" : "Create New Expense"}
             </Link>
           </Button>
         }
@@ -217,16 +218,44 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
   }));
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [drawerAction, setDrawerAction] = useState<"pay" | "reject" | null>(null);
+  const [busyRowId, setBusyRowId] = useState<string | null>(null);
   /* لا فورم منبثق هنا: الإنشاء والتعديل من واجهتيهما المستقلتين (/expenses/new وتفاصيل المصروف). */
   const lookups = useExpenseLookups();
-  const summary = useExpenseSummary(filters.dateFrom, filters.dateTo, filters.warehouseId);
+  const mutations = useExpenseMutations();
+  const summary = useExpenseSummary(
+    filters.dateFrom,
+    filters.dateTo,
+    filters.warehouseId,
+    mode === "archive",
+  );
   const list = useExpenseList(filters);
   const realtime = useExpenseRealtime();
   const refresh = useCallback(() => {
-    void summary.refetch();
+    if (mode === "archive") void summary.refetch();
     void list.refetch();
     realtime.refresh();
-  }, [summary, list, realtime]);
+  }, [mode, summary, list, realtime]);
+
+  const handleQuickApprove = useCallback(
+    async (row: ExpenseListRow) => {
+      if (busyRowId) return;
+      setBusyRowId(row.id);
+      try {
+        await mutations.decide.mutateAsync({
+          id: row.id,
+          approve: true,
+          version: row.version,
+        });
+      } catch {
+        /* mutations hook handles error toast */
+      } finally {
+        setBusyRowId(null);
+      }
+    },
+    [busyRowId, mutations.decide],
+  );
+
   const pageTitle =
     mode === "approvals"
       ? isAr
@@ -269,24 +298,41 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
           void navigate({ to: "/expenses/new" as any });
         }}
         onOpen={(row: ExpenseListRow) => {
+          setDrawerAction(null);
           setOpenEntryId(row.id);
           setDetailOpen(true);
         }}
         onEdit={(row: ExpenseListRow) => {
+          setDrawerAction(null);
           setOpenEntryId(row.id);
           setDetailOpen(true);
         }}
         onPay={(row: ExpenseListRow) => {
+          setDrawerAction("pay");
           setOpenEntryId(row.id);
           setDetailOpen(true);
         }}
+        onApprove={(row: ExpenseListRow) => {
+          void handleQuickApprove(row);
+        }}
+        onReject={(row: ExpenseListRow) => {
+          setDrawerAction("reject");
+          setOpenEntryId(row.id);
+          setDetailOpen(true);
+        }}
+        actionBusyId={busyRowId}
       />
       <ExpenseDetailDrawer
         entryId={openEntryId}
         open={detailOpen}
+        initialAction={drawerAction}
+        onInitialActionHandled={() => setDrawerAction(null)}
         onOpenChange={(open) => {
           setDetailOpen(open);
-          if (!open) setOpenEntryId(null);
+          if (!open) {
+            setDrawerAction(null);
+            setOpenEntryId(null);
+          }
         }}
       />
     </div>
@@ -508,7 +554,7 @@ export function ExpenseServiceCostingPage() {
               search={{} as any}
               className="mt-4 inline-flex items-center text-sm font-semibold text-primary hover:underline"
             >
-              {isAr ? "تسجيل مصروف خدمة الطحن" : "Record a milling-service expense"}
+              {isAr ? "إنشاء مصروف خدمة الطحن" : "Create a milling-service expense"}
               <ArrowUpRight className="ms-1 size-4" />
             </Link>
           </div>

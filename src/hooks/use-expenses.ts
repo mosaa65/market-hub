@@ -216,6 +216,7 @@ export function useExpenseList(filters: ExpenseListFilters, enabled = true) {
     // value ends the sequence cleanly rather than firing a request with a null
     // cursor that would return page one again.
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+    placeholderData: (previousData) => previousData,
     enabled,
     staleTime: 20_000,
   });
