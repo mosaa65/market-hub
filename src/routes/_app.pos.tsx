@@ -318,13 +318,6 @@ function POSPage() {
   const { methods: posPaymentMethods } = usePaymentMethodsForContext("pos", {
     includeCredit: true,
   });
-  const { activeCashboxes, defaultCashbox } = useCashboxes();
-  const {
-    banks: companyBanks,
-    wallets: companyWallets,
-    defaultBank,
-    defaultWallet,
-  } = useCompanyBankAccounts();
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
@@ -410,6 +403,13 @@ function POSPage() {
   // arrows/Enter walk method → reference → paid → discount → note → pay without
   // ever touching the pointer. The product catalogue is deliberately outside it.
   const posFormScopeRef = useFormNavigationScope<HTMLDivElement>();
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
   const isTouchDevice = useMediaQuery("(pointer: coarse)");
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
 
@@ -1750,11 +1750,7 @@ function POSPage() {
 
   const supportedSplitMethods = useMemo(
     () =>
-      posPaymentMethods.filter(
-        (method) =>
-          !method.isCreditTerm &&
-          ["cash", "bank_transfer", "mobile_money"].includes(method.legacyValue),
-      ),
+      posPaymentMethods.filter((method) => !method.isCreditTerm && method.legacyValue !== "split"),
     [posPaymentMethods],
   );
   const splitRows = useMemo(
@@ -1957,11 +1953,9 @@ function POSPage() {
           : `Payment reference required: ${selectedSingleMethod.nameEn || selectedSingleMethod.nameAr}`,
       );
     }
-    if (isSplitPayment && splitMethodCount === 0) {
+    if (isSplitPayment && splitMethodCount < 2) {
       return toast.error(
-        lang === "ar"
-          ? "يرجى توزيع مبلغ الدفع على وسيلة واحدة على الأقل"
-          : "Please allocate the payment to at least one method",
+        lang === "ar" ? "يجب إضافة طريقتين للدفع على الأقل" : "Add at least two payment methods",
       );
     }
     if (hasInvalidSplitLine) {
@@ -1976,6 +1970,13 @@ function POSPage() {
         lang === "ar"
           ? "أدخل مرجع كل طريقة دفع تتطلب رقماً مرجعياً"
           : "Enter a reference for each payment method that requires one",
+      );
+    }
+    if (isSplitPayment && Math.abs(splitPaidTotal - cashTender) > 0.009) {
+      return toast.error(
+        lang === "ar"
+          ? "مجموع طرق الدفع لا يطابق إجمالي المبلغ المدفوع"
+          : "Tender total does not match the paid amount",
       );
     }
     if (splitDebtBlockReason) return toast.error(splitDebtBlockReason);
@@ -3454,6 +3455,7 @@ function POSPage() {
             <div
               ref={posFormScopeRef}
               data-form-nav-scope
+              data-form-nav-submit=""
               className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
             >
               {/* ─── Payment & Summary Section ─── */}
@@ -3744,6 +3746,7 @@ function POSPage() {
         total={total}
         context="pos"
         initialLines={splitPayments}
+        disabled={loading}
         accountOptions={{
           cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
           banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),

@@ -34,11 +34,12 @@ import {
   AlertCircle,
   Truck,
   Pencil,
-  History,
+  Layers,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
+import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -68,6 +69,11 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { toast } from "@/components/ui/sonner";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import {
+  PaymentSplitCatalogDialog,
+  type PaymentSplitTender,
+} from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -80,6 +86,7 @@ import {
 } from "@/lib/payments/payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-realtime";
@@ -741,11 +748,10 @@ function PurchasesPage() {
           <div className="flex flex-col py-0.5">
             <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
               <span>{inv.invoice_number}</span>
-              {(inv.revision_count ?? 1) > 1 && (
-                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0 font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
-                  v{toSystemDigits(inv.revision_count ?? 1)}
-                </span>
-              )}
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+              />
               <button
                 type="button"
                 onClick={(e) => {
@@ -944,16 +950,10 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
-            {(inv.revision_count ?? 1) > 1 && (
-              <button
-                type="button"
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                title={isRtl ? "سجل التعديلات" : "Revision history"}
-              >
-                <History className="h-4 w-4" />
-              </button>
-            )}
+            <VoucherRevisionBadge
+              revision={inv.revision_count}
+              onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+            />
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -1341,29 +1341,22 @@ function PurchasesPage() {
                                     size="sm"
                                     showTime
                                   />
+                                  <VoucherRevisionBadge
+                                    revision={inv.revision_count}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRevisionsTarget({
+                                        id: inv.id,
+                                        number: inv.invoice_number,
+                                      });
+                                    }}
+                                  />
                                   <InvoiceDualStatusBadges
                                     breakdown={bd}
                                     lang={isRtl ? "ar" : "en"}
                                     size="sm"
                                     showConfirmedDocumentBadge={false}
                                   />
-                                  {(inv.revision_count ?? 1) > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setRevisionsTarget({
-                                          id: inv.id,
-                                          number: inv.invoice_number,
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                                      title={isRtl ? "سجل التعديلات" : "View revisions"}
-                                    >
-                                      <History className="size-2.5" />
-                                      <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                                    </button>
-                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1605,28 +1598,22 @@ function PurchasesPage() {
                                 <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
                                   {inv.invoice_number}
                                 </span>
+                                <VoucherRevisionBadge
+                                  revision={inv.revision_count}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRevisionsTarget({
+                                      id: inv.id,
+                                      number: inv.invoice_number,
+                                    });
+                                  }}
+                                />
                                 <InvoiceDualStatusBadges
                                   breakdown={bd}
                                   lang={isRtl ? "ar" : "en"}
                                   size="sm"
                                   showConfirmedDocumentBadge={false}
                                 />
-                                {(inv.revision_count ?? 1) > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setRevisionsTarget({
-                                        id: inv.id,
-                                        number: inv.invoice_number,
-                                      });
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                                  >
-                                    <History className="size-2.5" />
-                                    <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                                  </button>
-                                )}
                                 <div className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                                   <span className="truncate">{pmLabel(inv.payment_method)}</span>
                                   {resolveInvoiceVessel(inv) && (
@@ -2368,6 +2355,10 @@ function CreateDialog({
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
+  const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
+  const splitPreviousMethodRef = useRef(paymentMethod);
   const [paymentSelection, setPaymentSelection] = useState<PaymentSettlementSelection>({
     method: "bank_transfer",
   });
@@ -2375,6 +2366,27 @@ function CreateDialog({
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
+  const { methods: purchaseMethods } = usePaymentMethodsForContext("purchases", {
+    includeCredit: false,
+  });
+  const splitPaymentMethods = purchaseMethods.filter(
+    (method) =>
+      !method.isCreditTerm &&
+      ["cash", "bank_transfer", "mobile_money"].includes(method.legacyValue),
+  );
+  const chooseSplitPayment = () => {
+    splitPreviousMethodRef.current = paymentMethod;
+    splitConfirmedRef.current = false;
+    setPaymentMethod("split");
+    setSplitEditorOpen(true);
+  };
   const productLabel = (p?: Pick<Product, "name" | "name_ar"> | null) =>
     !p ? "—" : lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar || "—";
   const lowStockSuggestions = useMemo(
@@ -2670,7 +2682,26 @@ function CreateDialog({
   const taxTotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity * (l.tax_rate / 100), 0);
   const discountN = Number(discount || 0);
   const total = Math.max(0, subtotal + taxTotal - discountN);
-  const paidN = Number(paid || 0);
+  const splitPaid =
+    Math.round(
+      splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
+    ) / 100;
+  const paidN = paymentMethod === "split" ? splitPaid : Number(paid || 0);
+  const purchaseSplits = splitPaymentLines
+    .map((line) => {
+      const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+      return method
+        ? {
+            method: method.legacyValue,
+            amount: Math.round((Number(line.amount) || 0) * 100) / 100,
+            paymentMethodId: method.id,
+            cashboxId: line.cashboxId ?? null,
+            bankAccountId: line.bankAccountId ?? null,
+            reference: line.reference?.trim() || null,
+          }
+        : null;
+    })
+    .filter((line): line is NonNullable<typeof line> => Boolean(line && line.amount > 0));
 
   async function submit() {
     if (loading) return;
@@ -2707,6 +2738,31 @@ function CreateDialog({
           : `Enter a batch number for: ${missingBatch.name}`,
       );
     }
+    if (paymentMethod === "split") {
+      if (
+        purchaseSplits.length < 2 ||
+        splitPaymentLines.some((line) => {
+          const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+          return (
+            !method ||
+            !Number.isFinite(Number(line.amount)) ||
+            Number(line.amount) <= 0 ||
+            (method.requiresReference && !line.reference?.trim())
+          );
+        })
+      ) {
+        return toast.error(
+          lang === "ar"
+            ? "أدخل طريقتين على الأقل ومبلغًا صحيحًا ومرجع الطرق التي تتطلبه"
+            : "Add at least two tenders with valid amounts and required references",
+        );
+      }
+      if (paidN > total) {
+        return toast.error(
+          lang === "ar" ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
+        );
+      }
+    }
 
     setLoading(true);
     try {
@@ -2717,11 +2773,13 @@ function CreateDialog({
           supplierId,
           // B5: تاريخ الفاتورة كما اختاره المستخدم — يُكتب في created_at.
           invoiceDate,
-          paymentMethod: toLegacyPaymentValue(paymentMethod),
-          cashboxId: paymentSelection.cashboxId || null,
-          bankAccountId: paymentSelection.bankAccountId || null,
-          paymentMethodId: paymentSelection.paymentMethodId || null,
-          paid: paymentMethod === "credit" ? 0 : paidN || total,
+          paymentMethod: paymentMethod === "split" ? "split" : toLegacyPaymentValue(paymentMethod),
+          cashboxId: paymentMethod === "split" ? null : paymentSelection.cashboxId || null,
+          bankAccountId: paymentMethod === "split" ? null : paymentSelection.bankAccountId || null,
+          paymentMethodId:
+            paymentMethod === "split" ? null : paymentSelection.paymentMethodId || null,
+          paid: paymentMethod === "credit" ? 0 : paymentMethod === "split" ? paidN : paidN || total,
+          paymentSplits: paymentMethod === "split" ? purchaseSplits : [],
           discount: discountN,
           note: (note || null) as never,
           items: cart.map((l) => ({
@@ -3138,14 +3196,53 @@ function CreateDialog({
               value={paymentMethod}
               onChange={(method) => {
                 setPaymentMethod(method);
+                if (method !== "split") {
+                  setSplitPaymentLines([]);
+                  setSplitEditorOpen(false);
+                }
                 const definition = getPaymentMethodDefinition(method);
                 if (definition?.isCreditTerm) setPaid("0");
               }}
               settlement={paymentSelection}
               onSettlementChange={setPaymentSelection}
               includeCredit={true}
+              onChooseSplit={chooseSplitPayment}
+              isSplitMode={paymentMethod === "split"}
+              splitSummary={
+                paymentMethod === "split"
+                  ? `${splitPaymentLines.length} ${lang === "ar" ? "طرق" : "methods"}`
+                  : undefined
+              }
             />
-            {!(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm ?? false) && (
+            {paymentMethod !== "split" && (
+              <button
+                type="button"
+                onClick={chooseSplitPayment}
+                disabled={splitPaymentMethods.length < 2}
+                className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.04] px-3 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Layers className="size-4" />
+                {lang === "ar" ? "الدفع بأكثر من طريقة (مجزأ)" : "Split payment"}
+              </button>
+            )}
+            {paymentMethod === "split" ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.04] px-3 py-2 text-xs font-semibold text-primary">
+                <span>
+                  {lang === "ar" ? "المدفوع المجزأ" : "Split paid"}: {money(splitPaid)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    splitPreviousMethodRef.current = paymentMethod;
+                    splitConfirmedRef.current = false;
+                    setSplitEditorOpen(true);
+                  }}
+                  className="underline underline-offset-2"
+                >
+                  {lang === "ar" ? "تعديل التوزيع" : "Edit split"}
+                </button>
+              </div>
+            ) : !(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm ?? false) ? (
               <AmountInput
                 min={0}
                 value={toNumberOrNull(paid)}
@@ -3153,7 +3250,7 @@ function CreateDialog({
                 placeholder={t("purchases.paid_default", total.toFixed(2))}
                 aria-label={t("common.paid")}
               />
-            )}
+            ) : null}
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -3196,6 +3293,48 @@ function CreateDialog({
           </div>
         </div>
 
+        <PaymentSplitCatalogDialog
+          open={splitEditorOpen}
+          onOpenChange={(open) => {
+            setSplitEditorOpen(open);
+            if (open) {
+              splitConfirmedRef.current = false;
+            } else {
+              if (!splitConfirmedRef.current && splitPaymentLines.length === 0) {
+                setPaymentMethod(splitPreviousMethodRef.current);
+              }
+              splitConfirmedRef.current = false;
+            }
+          }}
+          total={total}
+          context="purchases"
+          initialLines={splitPaymentLines}
+          accountOptions={{
+            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+          }}
+          defaultCashboxId={defaultCashbox?.id}
+          defaultBankAccountId={defaultBank?.id}
+          defaultWalletAccountId={defaultWallet?.id}
+          disabled={loading}
+          onConfirm={(tenders: PaymentSplitTender[]) => {
+            splitConfirmedRef.current = true;
+            setSplitPaymentLines(
+              tenders.map((tender, index) => ({
+                key: `${tender.payment_method_id}-${index}`,
+                methodId: tender.payment_method_id,
+                amount: String(tender.amount),
+                reference: tender.reference,
+                cashboxId: tender.cashboxId,
+                bankAccountId: tender.bankAccountId,
+                autoAmount: tender.autoAmount,
+              })),
+            );
+            setPaymentMethod("split");
+            setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+          }}
+        />
         {landedCostDialogOpen && (
           <LandedCostVoucherDialog
             open={landedCostDialogOpen}

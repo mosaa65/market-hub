@@ -98,6 +98,11 @@ import { useAuth } from "@/lib/auth";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
@@ -257,8 +262,50 @@ export function SalesInvoiceComposer({
   const [paid, setPaid] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
   const [paymentSplits, setPaymentSplits] = useState<
-    { method: string; amount: number; payment_method_id: string; reference?: string }[]
+    {
+      method: string;
+      amount: number;
+      payment_method_id: string;
+      reference?: string;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+    }[]
   >([]);
+  const splitNavScopeRef = useRef<HTMLDivElement | null>(null);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitWasConfirmedRef = useRef(false);
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
+  const { methods: salePaymentMethods } = usePaymentMethodsForContext("sales", {
+    includeCredit: false,
+  });
+  const splitMethodOptions = useMemo(
+    () =>
+      salePaymentMethods
+        .filter((method) => !method.isCreditTerm && method.legacyValue !== "split")
+        .map((method) => ({
+          id: method.id,
+          nameAr: method.nameAr,
+          nameEn: method.nameEn,
+          legacyValue: method.legacyValue,
+          requiresReference: method.requiresReference,
+          ledgerKind: method.ledgerKind,
+        })),
+    [salePaymentMethods],
+  );
+  const splitInitialLines: SplitPaymentEditorLine[] = paymentSplits.map((split, index) => ({
+    key: `${split.payment_method_id}-${index}`,
+    methodId: split.payment_method_id,
+    amount: String(split.amount),
+    reference: split.reference,
+    cashboxId: split.cashboxId,
+    bankAccountId: split.bankAccountId,
+  }));
 
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
@@ -508,8 +555,12 @@ export function SalesInvoiceComposer({
           amount: Number(s.amount || 0),
           payment_method_id: s.payment_method_id || s.method,
           reference: s.reference_no || undefined,
+          cashboxId: s.cashbox_id || null,
+          bankAccountId: s.bank_account_id || null,
         })),
       );
+      splitWasConfirmedRef.current = false;
+      setSplitEditorOpen(true);
       setSettlement({ method: "split", paymentMethodId: "split" });
       setPaymentReference("");
     } else {
@@ -997,9 +1048,20 @@ export function SalesInvoiceComposer({
     customers,
     editBaseline,
   });
-  const effectivePaid = payment.paid;
-  const cashPaid = Math.max(0, payment.paid - payment.advanceApplied);
-  const remaining = payment.remaining;
+  const splitPaidRaw = paymentSplits.reduce(
+    (sum, split) => sum + Math.max(0, Number(split.amount) || 0),
+    0,
+  );
+  const splitPayment = usePaymentPanel({
+    total,
+    state: { method: "split", paidRaw: String(splitPaidRaw), customerId: partyId },
+    customers,
+    editBaseline,
+  });
+  const activePayment = paymentMethod === "split" ? splitPayment : payment;
+  const effectivePaid = activePayment.paid;
+  const cashPaid = Math.max(0, activePayment.paid - activePayment.advanceApplied);
+  const remaining = activePayment.remaining;
 
   const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
     if (!editContext) return null;
@@ -1111,9 +1173,17 @@ export function SalesInvoiceComposer({
     }
     // The panel's rules (overpaid, debt on the cash customer, credit limit) are
     // the same ones the server enforces — fail here with the same sentence.
-    if (!payment.isPayable) {
+    const activePayment = paymentMethod === "split" ? splitPayment : payment;
+    if (paymentMethod === "split" && paymentSplits.length < 2) {
       return toast.error(
-        payment.blockingReason ?? (isRtl ? "بيانات دفع غير صالحة" : "Invalid payment"),
+        isRtl
+          ? "يجب توزيع الدفع على طريقتين على الأقل"
+          : "Split payment needs at least two methods",
+      );
+    }
+    if (!activePayment.isPayable) {
+      return toast.error(
+        activePayment.blockingReason ?? (isRtl ? "بيانات دفع غير صالحة" : "Invalid payment"),
       );
     }
 
@@ -1141,17 +1211,25 @@ export function SalesInvoiceComposer({
         // تاريخ المستند كما اختاره المستخدم — وليس "الآن" دائمًا.
         saleDate: invoiceDate,
         paymentMethod: toLegacyPaymentValue(
-          paymentSplits.length > 1 ? "split" : paymentMethod,
+          paymentMethod === "split" ? "split" : paymentMethod,
         ) as PaymentMethod,
         paid: cashPaid,
         discount: discountN,
-        paymentSplits: paymentSplits.length > 1 ? paymentSplits : null,
+        paymentSplits:
+          paymentMethod === "split"
+            ? paymentSplits.map((split) => ({
+                method: split.method,
+                amount: split.amount,
+                payment_method_id: split.payment_method_id,
+                reference: split.reference ?? null,
+              }))
+            : null,
         // The settlement trail (split allocation, transfer reference) belongs on
         // the document, not only in a screen state, so the receipt the customer
         // keeps can be re-read later.
         note:
           [
-            paymentSplits.length > 1
+            paymentMethod === "split"
               ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${paymentSplits
                   .map(
                     (line) =>
@@ -1169,7 +1247,7 @@ export function SalesInvoiceComposer({
         lines,
         cashboxId: settlement.cashboxId || null,
         bankAccountId: settlement.bankAccountId || null,
-        paymentMethodId: settlement.paymentMethodId || null,
+        paymentMethodId: paymentMethod === "split" ? null : settlement.paymentMethodId || null,
         paymentReference: settlement.reference || null,
         chequeNumber: settlement.chequeNumber || null,
         chequeBank: settlement.chequeBank || null,
@@ -1191,7 +1269,7 @@ export function SalesInvoiceComposer({
       const actualRemaining = Math.max(0, actualTotal - actualPaid);
 
       const resolvedPaymentLabel =
-        paymentSplits.length > 1
+        paymentMethod === "split"
           ? isRtl
             ? "دفع بأكثر من طريقة"
             : "Split payment"
@@ -1245,7 +1323,7 @@ export function SalesInvoiceComposer({
         number: result.invoiceNumber ?? "",
         total: actualTotal,
         paid: actualPaid,
-        paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
+        paymentMethod: paymentMethod === "split" ? "split" : paymentMethod,
         doc,
         customer: selectedCustomer
           ? {
@@ -1280,7 +1358,7 @@ export function SalesInvoiceComposer({
       setCart([]);
       setPaid("");
       setPaymentSplits([]);
-      if (paymentSplits.length > 1) {
+      if (paymentMethod === "split") {
         setPaymentMethod("cash");
         setSettlement({ method: "cash", paymentMethodId: "cash" });
       }
@@ -1313,8 +1391,7 @@ export function SalesInvoiceComposer({
 
     setSubmitting(true);
     try {
-      const effectiveSplits =
-        paymentMethod === "split" && paymentSplits.length > 1 ? paymentSplits : null;
+      const effectiveSplits = paymentMethod === "split" ? paymentSplits : null;
       const resolvedLegacyMethod = toLegacyPaymentValue(effectiveSplits ? "split" : paymentMethod);
 
       const composedNote =
@@ -1345,13 +1422,15 @@ export function SalesInvoiceComposer({
         note: composedNote,
         cashboxId: settlement.cashboxId || null,
         bankAccountId: settlement.bankAccountId || null,
-        paymentMethodId: settlement.paymentMethodId || (effectiveSplits ? "split" : paymentMethod),
+        paymentMethodId: effectiveSplits ? "split" : settlement.paymentMethodId || paymentMethod,
         paymentReference: settlement.reference || paymentReference || null,
         paymentSplits: effectiveSplits
           ? effectiveSplits.map((s) => ({
               method: s.method,
               amount: s.amount,
               paymentMethodId: s.payment_method_id,
+              cashboxId: s.cashboxId ?? null,
+              bankAccountId: s.bankAccountId ?? null,
               reference: s.reference ?? null,
             }))
           : null,
@@ -1780,8 +1859,24 @@ export function SalesInvoiceComposer({
                   customerId={customerId}
                   onCustomerChange={setCustomerId}
                   paymentMethod={paymentMethod}
+                  paymentSplits={splitInitialLines}
+                  onPaymentSplitsChange={(splits) => {
+                    const normalized = splits.map((line) => ({
+                      method:
+                        splitMethodOptions.find((method) => method.id === line.methodId)
+                          ?.legacyValue ?? "",
+                      amount: Number(line.amount) || 0,
+                      payment_method_id: line.methodId,
+                      reference: line.reference,
+                      cashboxId: line.cashboxId ?? null,
+                      bankAccountId: line.bankAccountId ?? null,
+                    }));
+                    setPaymentSplits(normalized);
+                    setPaid(String(normalized.reduce((sum, line) => sum + line.amount, 0)));
+                  }}
+                  splitNavScopeRef={splitNavScopeRef}
                   onPaymentMethodChange={(method) => {
-                    setPaymentSplits([]);
+                    if (method !== "split") setPaymentSplits([]);
                     setPaymentMethod(method);
                     if (getPaymentMethodDefinition(method)?.isCreditTerm) {
                       setPaid("0");
@@ -1798,9 +1893,9 @@ export function SalesInvoiceComposer({
                   onDiscountChange={setDiscount}
                   total={total}
                   effectivePaid={effectivePaid}
-                  advanceApplied={payment.advanceApplied}
+                  advanceApplied={activePayment.advanceApplied}
                   remaining={remaining}
-                  change={payment.change}
+                  change={activePayment.change}
                   date={invoiceDate}
                   onDateChange={setInvoiceDate}
                   warehouseLabel={
@@ -1809,17 +1904,21 @@ export function SalesInvoiceComposer({
                       (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
                   }
                   remainingError={
-                    remaining > 0
-                      ? payment.isPayable
-                        ? isCashParty
-                          ? isRtl
-                            ? "العميل النقدي لا يحمل ديناً — حصّل كامل المبلغ أو اختر عميلاً مسجلاً."
-                            : "The cash customer cannot carry a balance — collect in full or pick a registered customer."
-                          : isRtl
-                            ? "سيُسجَّل المتبقي ديناً على العميل المختار."
-                            : "The remainder will be recorded as customer debt."
-                        : (payment.blockingReason ?? null)
-                      : null
+                    paymentMethod === "split" && paymentSplits.length < 2
+                      ? isRtl
+                        ? "يجب توزيع الدفع على طريقتين على الأقل."
+                        : "Split payment needs at least two methods."
+                      : remaining > 0
+                        ? activePayment.isPayable
+                          ? isCashParty
+                            ? isRtl
+                              ? "العميل النقدي لا يحمل ديناً — حصّل كامل المبلغ أو اختر عميلاً مسجلاً."
+                              : "The cash customer cannot carry a balance — collect in full or pick a registered customer."
+                            : isRtl
+                              ? "سيُسجَّل المتبقي ديناً على العميل المختار."
+                              : "The remainder will be recorded as customer debt."
+                          : (activePayment.blockingReason ?? null)
+                        : null
                   }
                   dueReminderSlot={
                     isEditMode ? null : (
@@ -1827,7 +1926,12 @@ export function SalesInvoiceComposer({
                         value={dueReminder}
                         onChange={setDueReminder}
                         remaining={remaining}
-                        eligible={Boolean(selectedCustomer) && !isCashParty && payment.isPayable}
+                        eligible={
+                          Boolean(selectedCustomer) &&
+                          !isCashParty &&
+                          activePayment.isPayable &&
+                          (paymentMethod !== "split" || paymentSplits.length >= 2)
+                        }
                         customerName={selectedCustomer?.name}
                         isRtl={isRtl}
                         disabled={submitting}
@@ -1841,7 +1945,8 @@ export function SalesInvoiceComposer({
                   canSubmit={
                     lines.length > 0 &&
                     total > 0 &&
-                    payment.isPayable &&
+                    activePayment.isPayable &&
+                    (paymentMethod !== "split" || paymentSplits.length >= 2) &&
                     (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
                   }
                   onSubmit={() => void submit()}
@@ -1855,7 +1960,53 @@ export function SalesInvoiceComposer({
           </div>
         </div>
 
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+        <PaymentSplitCatalogDialog
+          open={splitEditorOpen}
+          onOpenChange={(open) => {
+            setSplitEditorOpen(open);
+            if (open) {
+              splitWasConfirmedRef.current = false;
+            } else {
+              if (!splitWasConfirmedRef.current && paymentSplits.length === 0) {
+                setPaymentMethod("cash");
+              }
+              splitWasConfirmedRef.current = false;
+            }
+          }}
+          total={total}
+          context="sales"
+          initialLines={splitInitialLines}
+          navScopeRef={splitNavScopeRef}
+          onEnterComplete={() => {
+            if (paymentSplits.length === 0) setPaymentMethod("cash");
+            setSplitEditorOpen(false);
+          }}
+          disabled={submitting}
+          accountOptions={{
+            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+          }}
+          defaultCashboxId={defaultCashbox?.id}
+          defaultBankAccountId={defaultBank?.id}
+          defaultWalletAccountId={defaultWallet?.id}
+          onConfirm={(splits) => {
+            splitWasConfirmedRef.current = true;
+            const normalized = splits.map((split) => ({
+              method: split.method,
+              amount: split.amount,
+              payment_method_id: split.payment_method_id,
+              reference: split.reference,
+              cashboxId: split.cashboxId,
+              bankAccountId: split.bankAccountId,
+            }));
+            setPaymentSplits(normalized);
+            setPaymentMethod("split");
+            setPaid(String(normalized.reduce((sum, split) => sum + split.amount, 0)));
+          }}
+        />
+
+        <div className="fixed inset-x-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
           <div className="min-w-0 flex-1">
             <span className="block text-[10px] text-muted-foreground">
               {isRtl ? "إجمالي الفاتورة" : "Invoice total"}
@@ -1872,7 +2023,8 @@ export function SalesInvoiceComposer({
             disabled={
               lines.length === 0 ||
               total <= 0 ||
-              !payment.isPayable ||
+              !activePayment.isPayable ||
+              (paymentMethod === "split" && paymentSplits.length < 2) ||
               submitting ||
               (isEditMode && (!editContext?.canEdit || !editHydrated))
             }

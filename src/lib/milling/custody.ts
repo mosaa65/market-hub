@@ -622,11 +622,17 @@ export async function createMillingServiceDocumentMulti(input: {
   if (input.feeQuantity <= 0 || Math.abs(expectedQuantity - input.feeQuantity) > 0.001) {
     return { ok: false, message: "كمية الفوترة لا تطابق كمية الاستلام حسب وحدة خدمة الطحن." };
   }
+  if (
+    input.paymentMethod === "split" &&
+    (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0).length < 2
+  ) {
+    return { ok: false, message: "الدفع المجزأ يتطلب وسيطين على الأقل." };
+  }
 
   const paymentSplits = (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
-  const resolvedMethod = paymentSplits.length > 1 ? "split" : input.paymentMethod;
+  const resolvedMethod = input.paymentMethod === "split" ? "split" : input.paymentMethod;
   const resolvedPaid =
-    paymentSplits.length > 1
+    input.paymentMethod === "split"
       ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
       : (input.paid ?? 0);
 
@@ -642,11 +648,11 @@ export async function createMillingServiceDocumentMulti(input: {
         paymentMethod: resolvedMethod,
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
-        paymentMethodId: input.paymentMethodId ?? null,
+        paymentMethodId: input.paymentMethodId ?? (resolvedMethod === "split" ? "split" : null),
         paymentReference: input.paymentReference ?? null,
         paid: resolvedPaid,
         paymentSplits:
-          paymentSplits.length > 1
+          input.paymentMethod === "split"
             ? paymentSplits.map((p) => ({
                 method: p.method,
                 amount: Number(p.amount),
@@ -1279,11 +1285,17 @@ export async function executeUpdateMillingIntake(
   if (!input.editReason || input.editReason.trim().length < 3) {
     return { ok: false, message: "سبب التعديل إلزامي (3 أحرف على الأقل)." };
   }
+  if (
+    input.paymentMethod === "split" &&
+    (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0).length < 2
+  ) {
+    return { ok: false, message: "الدفع المجزأ يتطلب وسيطين على الأقل." };
+  }
 
   const paymentSplits = (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
-  const resolvedMethod = paymentSplits.length > 1 ? "split" : input.paymentMethod;
+  const resolvedMethod = input.paymentMethod === "split" ? "split" : input.paymentMethod;
   const resolvedPaid =
-    paymentSplits.length > 1
+    input.paymentMethod === "split"
       ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
       : (input.paid ?? 0);
 
@@ -1298,11 +1310,11 @@ export async function executeUpdateMillingIntake(
       paymentMethod: resolvedMethod,
       cashboxId: input.cashboxId ?? null,
       bankAccountId: input.bankAccountId ?? null,
-      paymentMethodId: input.paymentMethodId ?? null,
+      paymentMethodId: input.paymentMethodId ?? (resolvedMethod === "split" ? "split" : null),
       paymentReference: input.paymentReference ?? null,
       paid: resolvedPaid,
       paymentSplits:
-        paymentSplits.length > 1
+        input.paymentMethod === "split"
           ? paymentSplits.map((p) => ({
               method: p.method,
               amount: Number(p.amount),

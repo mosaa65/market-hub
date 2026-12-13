@@ -218,6 +218,16 @@ export interface PaymentPanelProps {
   onReferenceChange?: (value: string) => void;
   /** Enable the shared multi-tender flow only when the caller can persist its rows. */
   onSplitChange?: (splits: PaymentSplitTender[]) => void;
+  /** Treasury accounts selected for each tender in the unified split editor. */
+  splitAccountOptions?: import("@/components/payments/split-payment-editor").SplitPaymentAccountOptions;
+  /** Form-navigation scope that contains the split dialog. */
+  navScopeRef?: React.RefObject<HTMLElement | null>;
+  /** Default settlement accounts for the shared split editor. */
+  splitDefaults?: {
+    cashboxId?: string | null;
+    bankAccountId?: string | null;
+    walletAccountId?: string | null;
+  };
   /** Hide the method picker when a screen already renders the shared settlement selector. */
   showMethodPicker?: boolean;
 }
@@ -244,6 +254,9 @@ export function PaymentPanel(props: PaymentPanelProps) {
     reference,
     onReferenceChange,
     onSplitChange,
+    splitAccountOptions,
+    navScopeRef,
+    splitDefaults,
     showMethodPicker = true,
   } = props;
 
@@ -453,6 +466,13 @@ export function PaymentPanel(props: PaymentPanelProps) {
           total={total}
           context={context}
           initialLines={splitLines}
+          accountOptions={splitAccountOptions}
+          navScopeRef={navScopeRef}
+          onEnterComplete={() => setSplitOpen(false)}
+          defaultCashboxId={splitDefaults?.cashboxId}
+          defaultBankAccountId={splitDefaults?.bankAccountId}
+          defaultWalletAccountId={splitDefaults?.walletAccountId}
+          disabled={disabled}
           onConfirm={(splits) => {
             setSplitLines(
               splits.map((line, index) => ({

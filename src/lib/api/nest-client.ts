@@ -2667,6 +2667,7 @@ export interface EditSupplierPaymentInput {
   expectedRevision?: number | null;
   editReason: string;
   supplierId?: string;
+  /** الفاتورة التي يُخصَّص لها السند (الحقل الاختياري الوحيد المفقود) */
   invoiceId?: string | null;
   amount?: number;
   paymentDate?: string;

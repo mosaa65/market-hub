@@ -42,6 +42,7 @@ import {
   renderInvoiceRightsFooter,
 } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
+import { formatRevisionVersion } from "@/lib/format-preferences";
 import type { PaperProfileId } from "./paper-profiles";
 
 export { formatPrintedDateTime };
@@ -734,6 +735,12 @@ function themeCss(
   `;
 }
 
+export function withRevisionSuffix(number: string, revision?: number | null): string {
+  const value = Math.floor(Number(revision));
+  if (!number || !Number.isFinite(value) || value <= 1) return number;
+  return `${number} (${formatRevisionVersion(value)})`;
+}
+
 export function renderUnifiedLayout(
   doc: UnifiedDocumentData,
   L: InvoiceLabels,
@@ -819,6 +826,13 @@ export function renderUnifiedLayout(
     opts.showBarcode !== false && doc.number ? generateBarcodeSvg(doc.number, isA5 ? 14 : 18) : "";
   const qrSvg = opts.showQrCode ? generateQrCodeSvg(qrPayload, isA5 ? 40 : 50) : "";
 
+  /*
+   * رقم النسخة يُلصق بكل ظهورات رقم المستند في القالب دفعة واحدة:
+   * السند المعدّل يطبع (v2)، (v3)… لتمييزه عن نسخته الأصلية، مع الحفاظ
+   * على رقم المستند المرجعي وأساس الباركود/QR دون تغيير.
+   */
+  const docNumber = doc.number ? withRevisionSuffix(doc.number, doc.revision) : doc.number;
+
   // لقطة المستند (بيانات المنشأة وقت الفاتورة) أولًا، ثم البروفايل —
   // البروفايل نفسه يحمل افتراضيات المنصة عند غياب بيانات المنشأة.
   const companyName =
@@ -877,7 +891,7 @@ export function renderUnifiedLayout(
 <html dir="${rtl ? "rtl" : "ltr"}" lang="${rtl ? "ar" : "en"}">
 <head>
   <meta charset="utf-8">
-  <title>${esc(doc.title || (rtl ? "فاتورة مبيعات" : "Sales Invoice"))} - ${esc(doc.number)}</title>
+  <title>${esc(doc.title || (rtl ? "فاتورة مبيعات" : "Sales Invoice"))} - ${esc(docNumber)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
@@ -928,7 +942,7 @@ export function renderUnifiedLayout(
     <section class="invoice-document-heading">
       <h2>${esc(doc.title || (rtl ? "فاتورة مبيعات نقدية" : "Cash Sales Invoice"))}</h2>
       <div class="invoice-document-meta">
-        ${opts.showDocNumberDate ? `<span class="invoice-document-number">${esc(doc.number)}</span>` : ""}
+        ${opts.showDocNumberDate ? `<span class="invoice-document-number">${esc(docNumber)}</span>` : ""}
         ${opts.showDocNumberDate ? `<span dir="ltr">${rtl ? "التاريخ والوقت:" : "Date &amp; time:"} ${esc(formatPrintedDateTime(doc.date))}</span>` : ""}
       </div>
     </section>
@@ -1012,7 +1026,7 @@ export function renderUnifiedLayout(
     <section class="invoice-document-heading">
       <h2>${esc(doc.title || (rtl ? "فاتورة مبيعات نقدية" : "Cash Sales Invoice"))}</h2>
       <div class="invoice-document-meta">
-        ${opts.showDocNumberDate ? `<span class="invoice-document-number">${esc(doc.number)}</span>` : ""}
+        ${opts.showDocNumberDate ? `<span class="invoice-document-number">${esc(docNumber)}</span>` : ""}
         ${opts.showDocNumberDate ? `<span dir="ltr">${rtl ? "التاريخ والوقت:" : "Date &amp; time:"} ${esc(formatPrintedDateTime(doc.date))}</span>` : ""}
       </div>
     </section>

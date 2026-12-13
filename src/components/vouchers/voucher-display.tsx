@@ -2,8 +2,56 @@
 
 import * as React from "react";
 import { Calendar, Clock, Loader2, X } from "lucide-react";
-import { formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDateTime, formatRevisionVersion } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
+
+export interface VoucherRevisionBadgeProps {
+  /** رقم المراجعة من المستند (revision_count) — 1 هو النسخة الأصلية. */
+  revision?: number | string | null;
+  /** عند التمرير يتحول الشارت إلى زر يفتح سجل التعديلات. */
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  size?: "sm" | "md";
+  className?: string;
+}
+
+/**
+ * شارة نسخة المستند (سند قبض/صرف/فاتورة): v1 للنسخة الأصلية ثم v2، v3…
+ * بعد كل عكس/تعديل. تُعرض دائماً حتى يرى المستخدم أن السند لم يُعدَّل بعد،
+ * ويستخدم نفس تسمية النسخة في سجل التعديلات وحوار الفتح.
+ */
+export function VoucherRevisionBadge({
+  revision,
+  onClick,
+  size = "sm",
+  className,
+}: VoucherRevisionBadgeProps) {
+  const label = formatRevisionVersion(revision);
+  const numeric = Number(revision);
+  const edited = Number.isFinite(numeric) && numeric > 1;
+  const classes = cn(
+    "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]",
+    size === "sm" ? "text-[10px]" : "text-[11px]",
+    edited
+      ? "border-amber-500/30 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+      : "border-border/70 bg-surface-2 text-muted-foreground/80",
+    onClick && "cursor-pointer transition",
+    className,
+  );
+  const title = edited ? `نسخة مُعدّلة — ${label}` : `النسخة الأصلية — ${label}`;
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={classes} title={title} aria-label={title}>
+        <span>{label}</span>
+      </button>
+    );
+  }
+  return (
+    <span className={classes} title={title} aria-label={title}>
+      {label}
+    </span>
+  );
+}
 
 export interface VoucherDateStampProps {
   businessDate?: string | null;

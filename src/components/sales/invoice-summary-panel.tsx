@@ -23,6 +23,11 @@ import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labe
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import {
+  PaymentSplitCatalogDialog,
+  type PaymentSplitTender,
+} from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PartyPicker } from "@/components/commerce/party-picker";
 
@@ -64,6 +69,9 @@ export interface InvoiceSummaryPanelProps {
   onCustomerChange: (id: string) => void;
   paymentMethod: string;
   onPaymentMethodChange: (methodId: string) => void;
+  paymentSplits: SplitPaymentEditorLine[];
+  onPaymentSplitsChange: (splits: SplitPaymentEditorLine[]) => void;
+  splitNavScopeRef: import("react").RefObject<HTMLElement | null>;
   settlement: PaymentSettlementSelection;
   onSettlementChange: (selection: PaymentSettlementSelection) => void;
   paid: string;
@@ -114,6 +122,9 @@ export function InvoiceSummaryPanel({
   onCustomerChange,
   paymentMethod,
   onPaymentMethodChange,
+  paymentSplits,
+  onPaymentSplitsChange,
+  splitNavScopeRef,
   settlement,
   onSettlementChange,
   paid,
@@ -176,6 +187,16 @@ export function InvoiceSummaryPanel({
   }, [onPaidChange, total]);
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const [splitOpen, setSplitOpen] = React.useState(false);
+  const splitConfirmedRef = React.useRef(false);
+  const splitPaid = React.useMemo(
+    () =>
+      Math.round(
+        paymentSplits.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
+      ) / 100,
+    [paymentSplits],
+  );
+  const splitMethodsCount = new Set(paymentSplits.map((line) => line.methodId)).size;
 
   return (
     <div
@@ -259,28 +280,46 @@ export function InvoiceSummaryPanel({
             </span>
             {isRtl ? "طريقة السداد" : "Payment method"}
           </span>
-          {paymentMethod !== "split" ? (
-            <DynamicPaymentSelector
-              context="sales"
-              value={paymentMethod}
-              onChange={onPaymentMethodChange}
-              settlement={settlement}
-              onSettlementChange={onSettlementChange}
-              includeCredit
-            />
-          ) : (
-            <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-              <span className="font-semibold text-amber-700 dark:text-amber-300">
-                {isRtl ? "دفع مقسم بأكثر من طريقة" : "Split payment"}
-              </span>
+          <DynamicPaymentSelector
+            context="sales"
+            value={paymentMethod}
+            onChange={(method) => {
+              if (method !== "split") {
+                onPaymentSplitsChange([]);
+                onPaymentMethodChange(method);
+              }
+            }}
+            settlement={settlement}
+            onSettlementChange={onSettlementChange}
+            includeCredit
+            onChooseSplit={() => {
+              splitConfirmedRef.current = false;
+              onPaymentMethodChange("split");
+              setSplitOpen(true);
+            }}
+            isSplitMode={paymentMethod === "split"}
+            splitSummary={
+              paymentMethod === "split"
+                ? `${splitMethodsCount} ${isRtl ? "طرق" : "methods"}`
+                : undefined
+            }
+          />
+          {paymentMethod === "split" && (
+            <p className="rounded-lg border border-primary/20 bg-primary/[0.04] px-2.5 py-1.5 text-[10px] font-semibold text-primary">
+              {isRtl
+                ? `الموزّع ${money(splitPaid)} · المتبقي ${money(Math.max(0, total - splitPaid))}`
+                : `Allocated ${money(splitPaid)} · remaining ${money(Math.max(0, total - splitPaid))}`}
               <button
                 type="button"
-                onClick={() => onPaymentMethodChange("cash")}
-                className="rounded-lg border border-border/70 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted transition"
+                onClick={() => {
+                  splitConfirmedRef.current = false;
+                  setSplitOpen(true);
+                }}
+                className="ms-2 underline underline-offset-2"
               >
-                {isRtl ? "تغيير" : "Change"}
+                {isRtl ? "تعديل التوزيع" : "Edit split"}
               </button>
-            </div>
+            </p>
           )}
         </div>
 
@@ -563,6 +602,43 @@ export function InvoiceSummaryPanel({
           </span>
         </p>
       </div>
+      <PaymentSplitCatalogDialog
+        open={splitOpen}
+        onOpenChange={(open) => {
+          setSplitOpen(open);
+          if (open) {
+            splitConfirmedRef.current = false;
+          } else {
+            if (!splitConfirmedRef.current && splitMethodsCount === 0) {
+              onPaymentMethodChange("cash");
+            }
+            splitConfirmedRef.current = false;
+          }
+        }}
+        total={total}
+        context="sales"
+        initialLines={paymentSplits}
+        navScopeRef={splitNavScopeRef}
+        onEnterComplete={() => {
+          if (splitMethodsCount === 0) onPaymentMethodChange("cash");
+          setSplitOpen(false);
+        }}
+        disabled={submitting}
+        onConfirm={(splits: PaymentSplitTender[]) => {
+          splitConfirmedRef.current = true;
+          const lines = splits.map((split, index) => ({
+            key: `${split.payment_method_id}-${index}`,
+            methodId: split.payment_method_id,
+            amount: String(split.amount),
+            reference: split.reference,
+            cashboxId: split.cashboxId,
+            bankAccountId: split.bankAccountId,
+          }));
+          onPaymentSplitsChange(lines);
+          onPaymentMethodChange("split");
+          onPaidChange(String(splits.reduce((sum, split) => sum + split.amount, 0)));
+        }}
+      />
     </div>
   );
 }
