@@ -45,6 +45,7 @@ import {
   type SortOption,
 } from "@/components/ui/table-toolbar";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
 import { RecordsColumnPicker } from "@/components/ui/records-column-picker";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
@@ -674,6 +675,22 @@ function SettlementsPage() {
     const canSeeCost = canManageSettlement;
     const cols: DataTableColumn<SettlementRow>[] = [
       {
+        /* عمود رقم المستند المعتمد — أول حقل في اليمين بنفس أسلوب رقم فاتورة المبيعات:
+           رقم المستند قابل للنسخ مع علامة النسخ + التاريخ والوقت تحته. */
+        key: "movement_ref",
+        header: isRtl ? "رقم المستند" : "Document No.",
+        sortable: true,
+        width: "w-[220px]",
+        sortValue: (row) => new Date(row.created_at).getTime(),
+        cell: (row) => (
+          <RecordIdentityCell
+            number={row.resolvedDocumentNumber ?? `#${row.id.slice(0, 8)}`}
+            timestamp={row.created_at}
+            isRtl={isRtl}
+          />
+        ),
+      },
+      {
         key: "product",
         header: isRtl ? "المنتج" : "Product",
         width: "w-[240px]",
@@ -710,22 +727,6 @@ function SettlementsPage() {
             </span>
           );
         },
-      },
-      {
-        /* عمود رقم الحركة بنفس أسلوب رقم فاتورة المبيعات: الرقم + التاريخ والوقت تحته. */
-        key: "movement_ref",
-        header: isRtl ? "رقم الحركة" : "Movement No.",
-        sortable: true,
-        width: "w-[220px]",
-        sortValue: (row) => new Date(row.created_at).getTime(),
-        cell: (row) => (
-          <div className="flex flex-col py-0.5">
-            <span className="truncate font-mono text-xs font-bold text-foreground">
-              {row.resolvedDocumentNumber ?? `#${row.id.slice(0, 8)}`}
-            </span>
-            <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
-          </div>
-        ),
       },
       {
         key: "source",
@@ -956,17 +957,6 @@ function SettlementsPage() {
               },
               label: isRtl ? "ترتيب" : "Sort",
             }}
-            action={
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<Plus className="size-3.5" />}
-                onClick={() => navigate({ to: "/stock-settlement" })}
-                className="h-8 gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-md shadow-primary/25"
-              >
-                {isRtl ? "تسوية مخزون" : "Stock adjustment"}
-              </Button>
-            }
             viewToggle={
               <>
                 <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
