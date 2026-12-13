@@ -1,4 +1,6 @@
 import { COMMUNICATION_EVENT_TYPES, type CommunicationEventType, type MessageStyle } from "./types";
+import type { CommunicationEventKey, CommunicationFieldKey } from "./event-registry";
+import type { EventCommunicationConfig } from "./settings-v2";
 
 export const COMMUNICATION_SETTINGS_STORAGE_KEY = "market-hub.communication-settings.v1";
 export const COMMUNICATION_SETTINGS_EVENT = "market-hub:communication-settings-changed";
@@ -43,6 +45,11 @@ export interface CommunicationSettings {
     showClosing: boolean;
   };
   events: Record<CommunicationEventType, boolean>;
+  /**
+   * إعدادات V2 المستقلة لكل حدث — تُحفظ مع النموذج حتى تبقى تعديلات
+   * الحقول والنمط والنصوص الخاصة بكل حدث دائمة عبر الجولات.
+   */
+  v2Events?: Partial<Record<CommunicationEventKey, EventCommunicationConfig>>;
 }
 
 export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
@@ -239,6 +246,10 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
         booleanValue(candidate.events?.[event], DEFAULT_COMMUNICATION_SETTINGS.events[event]),
       ]),
     ) as CommunicationSettings["events"],
+    v2Events:
+      candidate.v2Events && typeof candidate.v2Events === "object"
+        ? (candidate.v2Events as CommunicationSettings["v2Events"])
+        : undefined,
   };
 }
 

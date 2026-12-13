@@ -40,10 +40,18 @@ import type { CommunicationEventType, MessageStyle } from "@/lib/communication/t
 import { COMMUNICATION_PREVIEW_SCENARIOS } from "@/lib/communication/preview-scenarios";
 import {
   COMMUNICATION_EVENT_KEYS,
+  EVENT_DEFINITIONS,
   FIELD_LABELS,
   isFieldAllowed,
   type CommunicationEventKey,
 } from "@/lib/communication/event-registry";
+import {
+  defaultEventConfig,
+  eventFieldValue,
+  syncV1Mirrors,
+  type EventCommunicationConfig,
+} from "@/lib/communication/settings-v2";
+import { toSettingsV2 } from "@/lib/communication/migrations";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
 interface CommunicationSectionProps {
@@ -358,7 +366,7 @@ const EVENT_GROUPS: Array<{
   },
 ];
 
-const ALL_EVENT_KEYS = EVENT_GROUPS.flatMap((group) => group.events.map((event) => event.key));
+const ALL_EVENT_KEYS: CommunicationEventKey[] = [...COMMUNICATION_EVENT_KEYS];
 
 /* -------------------------------------------------------------------------- */
 /*                               Small primitives                             */
@@ -588,6 +596,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const [previewTab, setPreviewTab] = useState<PreviewScenario>("sales_invoice_share");
   const [previewStyle, setPreviewStyle] = useState<MessageStyle | "auto">("auto");
   const [previewChannel, setPreviewChannel] = useState<"whatsapp" | "sms">("whatsapp");
+  const [expandedEvent, setExpandedEvent] = useState<CommunicationEventKey | null>(null);
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -644,6 +653,31 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
     update({
       events: { ...draft.events, ...Object.fromEntries(keys.map((key) => [key, value])) },
     });
+
+  /**
+   * يحدّث إعداد حدث V2 مستقلًا (تفعيل/نمط/حقول) ويزامن مرايا V1
+   * (مفاتيح events ونمطات الوحدات) قبل الحفظ.
+   */
+  const updateEventConfig = (
+    eventKey: CommunicationEventKey,
+    patch: Partial<EventCommunicationConfig>,
+  ) => {
+    const current = draft.v2Events?.[eventKey] ?? defaultEventConfig(eventKey);
+    const nextConfig: EventCommunicationConfig = {
+      ...current,
+      ...patch,
+      fields: { ...current.fields, ...(patch.fields ?? {}) },
+      template: { ...current.template, ...(patch.template ?? {}) },
+    };
+    const nextV2Events = {
+      ...draft.v2Events,
+      [eventKey]: nextConfig,
+    };
+    void persist(syncV1Mirrors({ ...draft, v2Events: nextV2Events }));
+  };
+
+  /** نسخة V2 من المسودة — لحساب قيم الحقول الموروثة. */
+  const draftV2 = useMemo(() => toSettingsV2(draft), [draft]);
 
   const setModuleStyle = (key: keyof ModuleStyleSettings, style: MessageStyle) =>
     update({ moduleStyles: { ...draft.moduleStyles, [key]: style } });
@@ -1122,31 +1156,126 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               )}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {EVENT_GROUPS.map((group) => {
-                const Icon = group.icon;
-                const keys = group.events.map((event) => event.key);
-                const on = keys.filter((key) => draft.events[key]).length;
+              {COMMUNICATION_EVENT_KEYS.map((eventKey) => {
+                const def = EVENT_DEFINITIONS[eventKey];
+                const enabled = draft.events[eventKey] !== false;
+                const v2Config = draft.v2Events?.[eventKey];
+                const expanded = expandedEvent === eventKey;
                 return (
-                  <div key={group.en} className="rounded-lg border border-border/60 bg-muted/20">
-                    <div className="flex items-center gap-1.5 border-b border-border/50 px-2 py-1.5">
-                      <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                      <span className="flex-1 truncate text-[11.5px] font-semibold text-foreground">
-                        {t(group.ar, group.en)}
-                      </span>
-                      <CountPill value={on} total={keys.length} />
+                  <div
+                    key={eventKey}
+                    className={cn(
+                      "rounded-lg border bg-muted/20 transition-colors",
+                      expanded ? "border-primary/40 bg-card" : "border-border/60",
+                      !enabled && "opacity-75",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 px-2 py-1.5">
+                      <Switch
+                        id={`comm-event-${eventKey}`}
+                        checked={enabled}
+                        disabled={disabled}
+                        onCheckedChange={(value) => updateEventConfig(eventKey, { enabled: value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setExpandedEvent(expanded ? null : eventKey)}
+                        className="min-w-0 flex-1 text-start"
+                      >
+                        <span className="block truncate text-xs font-semibold text-foreground">
+                          {t(def.ar, def.en)}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {t(
+                            `${def.fields.length} حقل · نمط ${
+                              v2Config?.style === "inherit" || !v2Config
+                                ? "توريث"
+                                : v2Config.style === "detailed"
+                                  ? "مفصلة"
+                                  : v2Config.style === "standard"
+                                    ? "قياسية"
+                                    : "موجزة"
+                            }`,
+                            `${def.fields.length} fields · ${
+                              v2Config?.style === "inherit" || !v2Config
+                                ? "inherit style"
+                                : v2Config.style
+                            }`,
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewTab(eventKey)}
+                        title={t("معاينة هذا الحدث", "Preview this event")}
+                        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Eye className="size-3.5" />
+                      </button>
                     </div>
-                    <div className="p-1">
-                      {group.events.map((event) => (
-                        <SwitchRow
-                          key={event.key}
-                          id={`comm-event-${event.key}`}
-                          label={t(event.ar, event.en)}
-                          checked={draft.events[event.key]}
-                          disabled={disabled}
-                          onChange={(value) => setEvent(event.key, value)}
-                        />
-                      ))}
-                    </div>
+
+                    {expanded && (
+                      <div className="space-y-2 border-t border-border/50 p-2">
+                        {/* نمط الحدث */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground">
+                            {t("النمط", "Style")}
+                          </span>
+                          <div className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/50 p-0.5">
+                            {(
+                              [
+                                { key: "inherit", ar: "توريث", en: "Inherit" },
+                                { key: "detailed", ar: "مفصلة", en: "Full" },
+                                { key: "standard", ar: "قياسية", en: "Std" },
+                                { key: "compact", ar: "موجزة", en: "Short" },
+                              ] as const
+                            ).map((option) => (
+                              <button
+                                key={option.key}
+                                type="button"
+                                aria-pressed={(v2Config?.style ?? "inherit") === option.key}
+                                disabled={disabled}
+                                onClick={() => updateEventConfig(eventKey, { style: option.key })}
+                                className={cn(
+                                  "h-6 rounded-md px-1.5 text-[10.5px] font-medium transition-all disabled:opacity-50",
+                                  (v2Config?.style ?? "inherit") === option.key
+                                    ? "bg-card text-foreground shadow-sm ring-1 ring-border/60"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                {t(option.ar, option.en)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* حقول هذا الحدث فقط — من سجل الحدث */}
+                        <div className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2">
+                          {def.fields.map((fieldKey) => {
+                            const checked =
+                              v2Config?.fields?.[fieldKey] ??
+                              eventFieldValue(draftV2, eventKey, fieldKey);
+                            return (
+                              <SwitchRow
+                                key={fieldKey}
+                                id={`comm-field-${eventKey}-${fieldKey}`}
+                                label={t(FIELD_LABELS[fieldKey].ar, FIELD_LABELS[fieldKey].en)}
+                                checked={checked}
+                                disabled={disabled}
+                                onChange={(value) =>
+                                  updateEventConfig(eventKey, {
+                                    fields: {
+                                      ...v2Config?.fields,
+                                      [fieldKey]: value,
+                                    },
+                                  })
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}

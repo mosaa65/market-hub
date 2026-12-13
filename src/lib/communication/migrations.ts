@@ -8,7 +8,12 @@
  */
 
 import type { CommunicationSettings } from "./settings";
-import { migrateV1ToV2, normalizeSettingsV2, type CommunicationSettingsV2 } from "./settings-v2";
+import {
+  migrateV1ToV2,
+  normalizeEventConfig,
+  normalizeSettingsV2,
+  type CommunicationSettingsV2,
+} from "./settings-v2";
 
 /** يكتشف إصدار الإعدادات المخزّنة. */
 export function detectSettingsVersion(value: unknown): 1 | 2 {
@@ -25,7 +30,21 @@ export function detectSettingsVersion(value: unknown): 1 | 2 {
 export function toSettingsV2(value: unknown): CommunicationSettingsV2 {
   if (detectSettingsVersion(value) === 2) return normalizeSettingsV2(value);
   if (!value || typeof value !== "object") return normalizeSettingsV2(undefined);
-  return migrateV1ToV2(value as Record<string, unknown>);
+  const v1 = value as Record<string, unknown>;
+  const migrated = migrateV1ToV2(v1);
+  // إعدادات V2 المحفوظة صراحةً تُدمج فوق نتيجة الترحيل (تُغلب لأنها أحدث).
+  const storedV2 = v1.v2Events as Record<string, unknown> | undefined;
+  if (storedV2 && typeof storedV2 === "object") {
+    for (const [key, config] of Object.entries(storedV2)) {
+      if (key in migrated.events && config && typeof config === "object") {
+        migrated.events[key as keyof typeof migrated.events] = normalizeEventConfig(
+          config,
+          key as keyof typeof migrated.events,
+        );
+      }
+    }
+  }
+  return migrated;
 }
 
 /**

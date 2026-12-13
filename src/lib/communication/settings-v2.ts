@@ -6,6 +6,8 @@
  */
 
 import type { MessageStyle } from "./types";
+import type { CommunicationSettings } from "./settings";
+import { toSettingsV2 } from "./migrations";
 import {
   COMMUNICATION_EVENT_KEYS,
   DEFAULT_ENABLED_FIELDS,
@@ -325,3 +327,60 @@ export function eventChannelEnabled(
   if (config?.channelOverrides?.[channel] === false) return false;
   return settings.channels[channel];
 }
+
+/* ─────────────────────── V1 mirror sync on save ─────────────────────────── */
+
+/**
+ * يزامن مرايا V1 من إعدادات V2 المحفوظة حتى تبقى الشاشات القديمة
+ * (مفاتيح events وmoduleStyles وfields العامة) متسقة مع بطاقات الأحداث.
+ * تُستدعى قبل الحفظ في واجهة الإعدادات.
+ */
+export function syncV1Mirrors(settings: CommunicationSettings): CommunicationSettings {
+  const v2 = toSettingsV2(settings as unknown);
+  const events = { ...settings.events } as CommunicationSettings["events"];
+  const moduleStyles = { ...settings.moduleStyles };
+
+  // خريطة عكسية: مفتاح V2 → مفتاح V1 القديم إن وجد.
+  const reverseMigration = Object.fromEntries(
+    Object.entries(EVENT_KEY_MIGRATION).map(([v1Key, v2Key]) => [v2Key, v1Key]),
+  ) as Partial<Record<CommunicationEventKey, string>>;
+
+  for (const v2Key of Object.keys(v2.events) as CommunicationEventKey[]) {
+    const config = v2.events[v2Key];
+    // تفعيل الحدث: مفتاح V2 الجديد + مفتاح V1 القديم إن وجد.
+    events[v2Key as keyof typeof events] = config.enabled as never;
+    const v1Key = reverseMigration[v2Key];
+    if (v1Key && v1Key in events) {
+      events[v1Key as keyof typeof events] = config.enabled as never;
+    }
+    // نمط الحدث ← نمط وحدته (إن لم يكن توريثًا).
+    const moduleKey = MODULE_OF_EVENT[v2Key];
+    if (moduleKey && config.style !== "inherit") {
+      moduleStyles[moduleKey] = config.style;
+    }
+  }
+
+  return { ...settings, events, moduleStyles };
+}
+
+/** خريطة الحدث → وحدته في نموذج V1. */
+const MODULE_OF_EVENT: Partial<
+  Record<CommunicationEventKey, keyof CommunicationSettings["moduleStyles"]>
+> = {
+  sales_invoice_created: "pos_sales",
+  sales_invoice_share: "pos_sales",
+  customer_payment_received: "collections",
+  payment_request: "collections",
+  debt_reminder: "debts_statements",
+  payment_due_reminder: "collections",
+  customer_statement_share: "debts_statements",
+  general_customer_notice: "general_notices",
+  milling_intake: "milling_custody",
+  milling_processing: "milling_custody",
+  milling_delivery: "milling_custody",
+  milling_document_share: "milling_custody",
+  purchase_invoice_share: "purchases",
+  supplier_notice: "purchases",
+  supplier_payment_voucher: "purchases",
+  expense_voucher_share: "purchases",
+};

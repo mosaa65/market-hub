@@ -6,7 +6,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { getCommunicationSettings, DEFAULT_COMMUNICATION_SETTINGS } from "../settings";
+import {
+  getCommunicationSettings,
+  DEFAULT_COMMUNICATION_SETTINGS,
+  normalizeCommunicationSettings,
+} from "../settings";
 import type { CommunicationSettings } from "../settings";
 import {
   DEFAULT_ENABLED_FIELDS,
@@ -483,5 +487,72 @@ describe("V2 field access", () => {
         expect(config.fields[field]).toBe(expected);
       }
     }
+  });
+});
+
+/* ────────────── الحفظ عبر بطاقات الأحداث + المزامنة ────────────── */
+
+import { syncV1Mirrors } from "../settings-v2";
+
+describe("حفظ إعدادات الحدث المستقلة", () => {
+  it("v2Events المخزنة تتجاوز نتيجة الترحيل", () => {
+    const stored = {
+      version: 1,
+      channels: { whatsapp: true, sms: true },
+      defaultStyle: "detailed",
+      moduleStyles: {},
+      fields: {},
+      events: { payment_received: true },
+      v2Events: {
+        customer_payment_received: {
+          enabled: false,
+          style: "compact",
+          fields: { showPartyAccountBalance: false },
+          template: { greeting: "none", closing: "inherit" },
+        },
+      },
+    };
+    const v2 = toSettingsV2(stored);
+    expect(v2.events.customer_payment_received.enabled).toBe(false);
+    expect(v2.events.customer_payment_received.style).toBe("compact");
+    expect(v2.events.customer_payment_received.fields.showPartyAccountBalance).toBe(false);
+    // حدث آخر لم يُلمس يبقى من الترحيل الافتراضي:
+    expect(v2.events.supplier_notice.enabled).toBe(true);
+  });
+
+  it("syncV1Mirrors يعكس التفعيل والنمط في مرايا V1", () => {
+    const base = { ...DEFAULT_COMMUNICATION_SETTINGS } as CommunicationSettings;
+    base.v2Events = {
+      customer_payment_received: {
+        ...(base.v2Events?.customer_payment_received ?? {}),
+        enabled: false,
+        style: "compact",
+      } as never,
+    };
+    const synced = syncV1Mirrors(base);
+    // مفتاح V1 القديم انعكس:
+    expect(synced.events.payment_received).toBe(false);
+    // مفتاح V2 الجديد انعكس:
+    expect(synced.events.customer_payment_received).toBe(false);
+    // نمط الوحدة تزامن:
+    expect(synced.moduleStyles.collections).toBe("compact");
+    // حدث لم يُعدّل يبقى مفعّلًا:
+    expect(synced.events.supplier_notice).toBe(true);
+  });
+
+  it("normalizeCommunicationSettings يحافظ على v2Events عبر الجولات", () => {
+    const withV2 = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      v2Events: {
+        supplier_notice: {
+          enabled: false,
+          style: "inherit",
+          fields: {},
+          template: { greeting: "inherit", closing: "inherit" },
+        },
+      },
+    };
+    const normalized = normalizeCommunicationSettings(withV2);
+    expect(normalized.v2Events?.supplier_notice?.enabled).toBe(false);
   });
 });
