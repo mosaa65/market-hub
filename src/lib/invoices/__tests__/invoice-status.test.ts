@@ -7,6 +7,14 @@ import {
   getPaymentStatusMeta,
   resolveInvoiceStatusBreakdown,
 } from "../invoice-status";
+import {
+  computePurchaseSummary,
+  filterAndSortPurchaseInvoices,
+  nextPurchaseFiltersOnTabChange,
+  nextPurchaseTabOnFiltersChange,
+  type PurchaseFilterableInvoice,
+} from "../purchase-filters";
+import { normalizeLinkedInvoice, resolveReturnLinkedBreakdown } from "../return-register-helpers";
 
 // 1. Matrix coverage: No return -> confirmed + paid/partial/unpaid
 {
@@ -170,6 +178,129 @@ import {
   const cancelled = computeInvoiceFinancialBreakdown({ status: "cancelled", total: 400, paid: 0 });
   assert.equal(cancelled.remainingDue, 0);
   assert.equal(cancelled.originalTotal, 400);
+}
+
+// 6. Purchase filtering & summary separation (partial_return vs partial payment vs returned)
+{
+  const purchaseRows: PurchaseFilterableInvoice[] = [
+    {
+      id: "p-partial-return-unpaid",
+      invoice_number: "PINV-001",
+      status: "confirmed",
+      total: 1000,
+      paid: 250,
+      payment_method: "credit",
+      created_at: "2026-04-01T10:00:00Z",
+      purchase_returns: [{ id: "pr-1", total: 250 }],
+      suppliers: { name: "مورد الأمل" },
+    },
+    {
+      id: "p-partial-pay-no-return",
+      invoice_number: "PINV-002",
+      status: "confirmed",
+      total: 800,
+      paid: 300,
+      payment_method: "cash",
+      created_at: "2026-04-02T10:00:00Z",
+      purchase_returns: [],
+      suppliers: { name: "مورد النور" },
+    },
+    {
+      id: "p-returned",
+      invoice_number: "PINV-003",
+      status: "returned",
+      total: 600,
+      paid: 600,
+      payment_method: "cash",
+      created_at: "2026-04-03T10:00:00Z",
+      purchase_returns: [{ id: "pr-2", total: 600 }],
+      suppliers: { name: "مورد السلام" },
+    },
+  ];
+
+  const partialReturnOnly = filterAndSortPurchaseInvoices(purchaseRows, {
+    statusTab: "partial_return",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  });
+  assert.deepEqual(
+    partialReturnOnly.map((r) => r.id),
+    ["p-partial-return-unpaid"],
+  );
+
+  const partialPaymentOnly = filterAndSortPurchaseInvoices(purchaseRows, {
+    statusTab: "partial",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  });
+  assert.deepEqual(
+    partialPaymentOnly.map((r) => r.id),
+    ["p-partial-pay-no-return"],
+    "partial return must NOT leak into partial payment filter",
+  );
+
+  const returnedOnly = filterAndSortPurchaseInvoices(purchaseRows, {
+    statusTab: "returned",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  });
+  assert.deepEqual(
+    returnedOnly.map((r) => r.id),
+    ["p-returned"],
+  );
+
+  const summary = computePurchaseSummary(purchaseRows);
+  assert.equal(summary.partialReturnCount, 1);
+  assert.equal(summary.returnedCount, 1);
+  assert.equal(summary.partialCount, 1);
+  assert.equal(summary.unpaidCount, 1);
+  assert.equal(summary.totalReturns, 850);
+  assert.equal(summary.totalPending, 1250);
+
+  assert.equal(
+    nextPurchaseTabOnFiltersChange("all", { status: "partial_return" }),
+    "partial_return",
+  );
+  assert.equal(nextPurchaseTabOnFiltersChange("all", { status: "returned" }), "returned");
+  assert.deepEqual(nextPurchaseFiltersOnTabChange({ status: "returned", payment_method: "cash" }), {
+    payment_method: "cash",
+  });
+}
+
+// 7. Return register linked invoice normalization & breakdown helper
+{
+  assert.equal(normalizeLinkedInvoice(null), null);
+  const single = normalizeLinkedInvoice([
+    {
+      id: "inv-1",
+      invoice_number: "INV-100",
+      status: "confirmed",
+      total: 400,
+      paid: 100,
+      payment_method: "cash",
+      subtotal: 400,
+      discount: 0,
+      tax: 0,
+      created_at: "2026-04-01T00:00:00Z",
+    },
+  ]);
+  assert.equal(single?.id, "inv-1");
+
+  const linkedBreakdown = resolveReturnLinkedBreakdown({
+    invoice: single,
+    returns: [{ id: "ret-1", total: 100 }],
+  });
+  assert.equal(linkedBreakdown?.documentStatus, "partial_return");
+  assert.equal(linkedBreakdown?.paymentStatus, "unpaid");
+  assert.equal(linkedBreakdown?.financials.remainingDue, 300);
+
+  assert.equal(resolveReturnLinkedBreakdown({ invoice: null, returns: [] }), null);
 }
 
 console.log("invoice-status.test.ts: all assertions passed");
