@@ -12,8 +12,7 @@ import type { RecordsViewMode } from "@/components/ui/records-view";
  */
 
 /** The unified cards grid — matches `RecordsView`'s default. */
-export const UNIFIED_CARDS_GRID =
-  "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5";
+export const UNIFIED_CARDS_GRID = "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4";
 
 /* ------------------------------------------------------------------ */
 /*  Skeleton                                                           */
