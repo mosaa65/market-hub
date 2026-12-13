@@ -1,5 +1,5 @@
 import { formatQuantity, money } from "../format";
-import { formatFormalDateTime, setDigitPreference, toSystemDigits } from "../format-preferences";
+import { formatFormalDateTime, formatRevisionVersion, setDigitPreference, toSystemDigits } from "../format-preferences";
 
 const values = new Map<string, string>();
 
@@ -54,6 +54,17 @@ check(
 setDigitPreference("arabic");
 check("Arabic digits are applied only by the preference", toSystemDigits("1,234.5"), "١,٢٣٤.٥");
 check("Arabic quantity honours the preference", formatQuantity(1234.5), "١,٢٣٤.٥");
+
+// رقم النسخة: 1 هو الأصل، وكل تعديل/عكس يرفع الرقم ولا ينقص أبداً.
+setDigitPreference("latin");
+check("Original document version is v1", formatRevisionVersion(1), "v1");
+check("Missing revision counts as v1", formatRevisionVersion(undefined), "v1");
+check("Edited document shows v2", formatRevisionVersion(2), "v2");
+check("Higher revisions keep counting", formatRevisionVersion("7"), "v7");
+check("Invalid revision falls back to v1", formatRevisionVersion(0), "v1");
+
+setDigitPreference("arabic");
+check("Arabic digits apply to the version label", formatRevisionVersion(3), "v٣");
 
 if (failures > 0) process.exit(1);
 console.log("\n✅ format-preferences: all checks passed");

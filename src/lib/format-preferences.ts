@@ -24,6 +24,17 @@ export function toSystemDigits(input: number | string, forceStyle?: DigitStyle):
   return str.replace(/[0-9]/g, (w) => arabicDigits[+w]);
 }
 
+/**
+ * رقم نسخة المستند (سند/فاتورة) بصيغة v1، v2، v3…
+ * النسخة الأصلية دائماً 1، وكل تعديل (مالي أو وصفي) يرفعها بمرة واحدة،
+ * ولا تنقص أبداً. أي قيمة ناقصة أو غير رقمية تُقرأ كالنسخة الأصلية.
+ */
+export function formatRevisionVersion(revision: number | string | null | undefined): string {
+  const parsed = Math.floor(Number(revision));
+  const safe = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  return `v${toSystemDigits(safe)}`;
+}
+
 export function formatSystemNumber(
   value: number | string,
   options?: { decimals?: number; currency?: string },
