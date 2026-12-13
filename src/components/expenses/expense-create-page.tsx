@@ -51,10 +51,8 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
-  Hash,
   Landmark,
   Loader2,
-  NotebookPen,
   Plus,
   Receipt,
   Send,
@@ -159,7 +157,6 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
   /** المصدر الوحيد لطريقة الدفع: الاختيار الفعلي في `settlement`. */
   const effectiveMethod = settlement.paymentMethodId || settlement.method || paymentMethod;
   const idempotencyKeyRef = useRef(createRequestKey());
-  const descriptionTouchedRef = useRef(false);
 
   /* ─── التركيز ─── */
   const focusLineCategory = useCallback(
@@ -281,10 +278,6 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
 
   const updateCategory = (key: string, catId: string) => {
     updateLine(key, { category_id: catId });
-    // البيان العام يُقترح من أول تصنيف ما دام المستخدم لم يكتبه بنفسه.
-    if (!descriptionTouchedRef.current && lines[0]?.key === key) {
-      setHeaderField("description", categoryName(catId));
-    }
   };
 
   const addLine = useCallback(() => {
@@ -307,8 +300,13 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
     [focusLineCategory],
   );
 
-  /** Enter على مبلغ البند: البند التالي، أو بند جديد إن كان هذا آخر بند ومعبأ. */
-  const handleAmountEnter = (index: number) => {
+  /** Enter على المبلغ: ينتقل إلى خانة البيان في نفس البند. */
+  const handleAmountEnter = (key: string) => {
+    focusField(`[data-line-key="${key}"] [data-line-description]`);
+  };
+
+  /** Enter على بيان البند: البند التالي، أو بند جديد إن كان هذا آخر بند ومعبأ، أو زر الحفظ. */
+  const handleDescriptionEnter = (index: number) => {
     const line = lines[index];
     const next = lines[index + 1];
     if (next) {
@@ -319,7 +317,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
       addLine();
       return;
     }
-    focusField("#expense-description");
+    focusField("[data-expense-submit]");
   };
 
   /* ─── التحقق ─── */
@@ -334,11 +332,19 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
     if (activeLines.some((line) => !line.category_id)) {
       errors.category = ar ? "اختر تصنيفاً لكل بند له مبلغ" : "Select a category for every line";
     }
-    if (!header.description.trim() && !activeLines.some((line) => line.description.trim())) {
-      errors.description = ar ? "اكتب بياناً مختصراً للمصروف" : "A brief description is required";
-    }
     return { valid: Object.keys(errors).length === 0, errors };
-  }, [header.expense_date, header.description, enteredAmount, activeLines, ar]);
+  }, [header.expense_date, enteredAmount, activeLines, ar]);
+
+  const derivedDescription = useMemo(() => {
+    const lineDescriptions = Array.from(
+      new Set(activeLines.map((line) => line.description.trim()).filter(Boolean)),
+    );
+    if (lineDescriptions.length > 0) return lineDescriptions.join(" · ");
+    const catLabels = Array.from(
+      new Set(activeLines.map((line) => categoryName(line.category_id)).filter(Boolean)),
+    );
+    return catLabels.join(" · ");
+  }, [activeLines, categoryName]);
 
   const buildLinePayload = (): ExpenseLineInput[] =>
     lines
@@ -348,14 +354,14 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
         if (!qty.ok || !price.ok) return null;
         if (roundMoney(qty.value * price.value) <= 0) return null;
         return {
-          description: line.description.trim() || header.description.trim() || null,
+          description: line.description.trim() || categoryName(line.category_id) || null,
           category_id: line.category_id || null,
           quantity: qty.value,
           unit_price: price.value,
           tax_rate: 0,
           cost_center_id: header.cost_center_id || null,
           project_id: null,
-          note: line.note || header.note || null,
+          note: null,
         } as ExpenseLineInput;
       })
       .filter(Boolean) as ExpenseLineInput[];
@@ -407,8 +413,8 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
         warehouse_id: header.warehouse_id || null,
         cost_center_id: header.cost_center_id || null,
         project_id: null,
-        description: header.description.trim() || null,
-        note: header.note.trim() || null,
+        description: derivedDescription || null,
+        note: null,
         tax_mode: "NONE" as const,
         tax_recoverable: false,
         submit: isSubmitForApproval || isDirectPost,
@@ -523,7 +529,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
       className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-2 sm:p-3 lg:grid lg:grid-cols-[minmax(0,1fr)_370px] lg:gap-3 lg:overflow-hidden">
-        {/* ═════════ العمود الرئيسي: البنود + تفاصيل المستند ═════════ */}
+        {/* ═════════ العمود الرئيسي: بنود المصروف ═════════ */}
         <section className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:pe-1 custom-scrollbar">
           {/* ترويسة مدمجة */}
           <header className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card px-3 py-2.5 shadow-sm">
@@ -532,7 +538,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
             </div>
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-sm font-bold text-foreground sm:text-base">
-                {ar ? "مصروف جديد" : "New expense"}
+                {ar ? "إنشاء مصروف" : "Create expense"}
               </h1>
               <p className="truncate text-[11px] text-muted-foreground">
                 {ar
@@ -555,7 +561,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
             </Link>
           </header>
 
-          {/* بنود المصروف */}
+          {/* بنود المصروف: التصنيف | المبلغ (وسط) | البيان (يسار) */}
           <div className="rounded-2xl border border-border/80 bg-card shadow-sm">
             <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
               <div className="min-w-0">
@@ -564,8 +570,8 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                 </h2>
                 <p className="truncate text-[11px] text-muted-foreground">
                   {ar
-                    ? "سطر لكل بند: التصنيف، البيان، ثم المبلغ"
-                    : "One row per item: category, description, amount"}
+                    ? "سطر لكل بند: التصنيف، المبلغ، ثم البيان"
+                    : "One row per item: category, amount, description"}
                 </p>
               </div>
               <span className="shrink-0 rounded-full border border-border/70 bg-surface px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
@@ -574,11 +580,13 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
             </div>
 
             {/* ترويسة أعمدة للشاشات الكبيرة */}
-            <div className="hidden grid-cols-[28px_minmax(0,1.1fr)_minmax(0,1fr)_150px_36px] gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[10px] font-bold text-muted-foreground md:grid">
+            <div className="hidden grid-cols-[32px_minmax(0,1.15fr)_190px_minmax(0,1.15fr)_36px] gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[10px] font-bold text-muted-foreground md:grid">
               <span className="text-center">#</span>
               <span>{ar ? "التصنيف" : "Category"}</span>
+              <span className="text-center">
+                {ar ? `المبلغ (${currencySymbol})` : `Amount (${currencySymbol})`}
+              </span>
               <span>{ar ? "البيان" : "Description"}</span>
-              <span>{ar ? `المبلغ (${currencySymbol})` : `Amount (${currencySymbol})`}</span>
               <span />
             </div>
 
@@ -599,7 +607,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                       className="absolute inset-y-2 start-0 w-0.5 rounded-full bg-primary opacity-0 transition-opacity group-focus-within:opacity-100"
                       aria-hidden
                     />
-                    <div className="grid grid-cols-[28px_minmax(0,1fr)_36px] items-center gap-2 md:grid-cols-[28px_minmax(0,1.1fr)_minmax(0,1fr)_150px_36px]">
+                    <div className="grid grid-cols-[28px_minmax(0,1fr)_36px] items-center gap-2 md:grid-cols-[32px_minmax(0,1.15fr)_190px_minmax(0,1.15fr)_36px]">
                       <span className="grid size-7 place-items-center rounded-full bg-muted font-mono text-[11px] font-bold text-muted-foreground group-focus-within:bg-primary/10 group-focus-within:text-primary">
                         {toSystemDigits(index + 1)}
                       </span>
@@ -630,41 +638,59 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                         <Trash2 className="size-4" />
                       </button>
 
-                      <input
-                        value={line.description}
-                        onChange={(e) => updateLine(line.key, { description: e.target.value })}
-                        data-form-nav
-                        aria-label={ar ? "بيان البند" : "Line description"}
-                        placeholder={ar ? "بيان البند (اختياري)" : "Line note (optional)"}
-                        className={cn(
-                          POS_FIELD_CLASS,
-                          "col-span-2 col-start-2 h-10 w-full md:col-span-1 md:col-start-auto",
-                        )}
-                      />
-
+                      {/* المبلغ في الوسط (Centered) */}
                       <div
                         data-line-amount
                         data-form-nav-skip
-                        className="col-start-2 md:col-start-auto"
+                        className="col-span-2 col-start-2 md:col-span-1 md:col-start-auto"
                         onKeyDownCapture={(e) => {
                           if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
                             if (e.shiftKey) return;
-                            handleAmountEnter(index);
+                            handleAmountEnter(line.key);
                           }
                         }}
                       >
                         <AmountInput
                           label={ar ? "مبلغ البند" : "Line amount"}
-                          dir={ar ? "rtl" : "ltr"}
+                          dir="ltr"
                           value={line.unit_price}
                           onValueChange={(value) =>
                             updateLine(line.key, { unit_price: value, quantity: "1" })
                           }
                           data-form-nav
                           placeholder={`0 ${currencySymbol}`}
-                          className={cn(POS_FIELD_EMPHASIS_CLASS, "h-10 w-full text-sm font-bold")}
+                          className={cn(
+                            POS_FIELD_EMPHASIS_CLASS,
+                            "h-10 w-full text-center text-sm font-bold",
+                          )}
                         />
                       </div>
+
+                      {/* البيان على اليسار */}
+                      <input
+                        value={line.description}
+                        onChange={(e) => updateLine(line.key, { description: e.target.value })}
+                        data-line-description
+                        data-form-nav
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            !e.ctrlKey &&
+                            !e.metaKey &&
+                            !e.altKey &&
+                            !e.shiftKey
+                          ) {
+                            e.preventDefault();
+                            handleDescriptionEnter(index);
+                          }
+                        }}
+                        aria-label={ar ? "بيان البند" : "Line description"}
+                        placeholder={ar ? "بيان المصروف..." : "Expense description..."}
+                        className={cn(
+                          POS_FIELD_CLASS,
+                          "col-span-2 col-start-2 h-10 w-full md:col-span-1 md:col-start-auto",
+                        )}
+                      />
                     </div>
 
                     {line.category_id ? (
@@ -713,82 +739,6 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
               )}
             </div>
           </div>
-
-          {/* تفاصيل المستند */}
-          <div className="rounded-2xl border border-border/80 bg-card p-3 shadow-sm">
-            <h2 className="mb-2.5 text-sm font-bold text-foreground">
-              {ar ? "بيان المستند" : "Document details"}
-            </h2>
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <PosLabeledField
-                label={ar ? "البيان العام *" : "Description *"}
-                icon={<NotebookPen className="size-3" />}
-                htmlFor="expense-description"
-                className="sm:col-span-2"
-              >
-                <input
-                  id="expense-description"
-                  value={header.description}
-                  onChange={(e) => {
-                    descriptionTouchedRef.current = true;
-                    setHeaderField("description", e.target.value);
-                  }}
-                  data-form-nav
-                  placeholder={
-                    ar
-                      ? "مثال: فاتورة كهرباء المطحنة لشهر نوفمبر"
-                      : "e.g. Mill electricity bill for November"
-                  }
-                  className={cn(
-                    POS_FIELD_CLASS,
-                    "h-10 w-full",
-                    err("description") && "border-destructive focus:ring-destructive/15",
-                  )}
-                />
-                {err("description") && (
-                  <span className="text-[10px] font-semibold text-destructive">
-                    {err("description")}
-                  </span>
-                )}
-              </PosLabeledField>
-
-              <PosLabeledField
-                label={ar ? "رقم الإيصال / المرجع" : "Receipt / reference"}
-                icon={<Hash className="size-3" />}
-                htmlFor="expense-note"
-                className={warehouses.length > 1 ? undefined : "sm:col-span-2"}
-              >
-                <input
-                  id="expense-note"
-                  value={header.note}
-                  onChange={(e) => setHeaderField("note", e.target.value)}
-                  data-form-nav
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && warehouses.length <= 1) {
-                      e.preventDefault();
-                      focusField("[data-expense-submit]");
-                    }
-                  }}
-                  placeholder={ar ? "رقم الفاتورة الورقية أو ملاحظة (اختياري)" : "Optional"}
-                  className={cn(POS_FIELD_CLASS, "h-10 w-full")}
-                />
-              </PosLabeledField>
-
-              {warehouses.length > 1 ? (
-                <PosLabeledField label={ar ? "المستودع (اختياري)" : "Warehouse (optional)"}>
-                  <WarehousePicker
-                    options={warehouses}
-                    value={header.warehouse_id}
-                    onChange={(value) => setHeaderField("warehouse_id", value)}
-                    lang={lang}
-                    emptyLabel={ar ? "بدون مستودع" : "No warehouse"}
-                    dataFormNav
-                    className="h-10"
-                  />
-                </PosLabeledField>
-              ) : null}
-            </div>
-          </div>
         </section>
 
         {/* ═════════ اللوحة الجانبية الثابتة (يسار في العربية) ═════════ */}
@@ -807,6 +757,22 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                 {ar ? "مصروف مباشر" : "Direct expense"}
               </span>
             </div>
+
+            {warehouses.length > 1 ? (
+              <div className="border-b border-border/60 px-3 py-2">
+                <PosLabeledField label={ar ? "المستودع (اختياري)" : "Warehouse (optional)"}>
+                  <WarehousePicker
+                    options={warehouses}
+                    value={header.warehouse_id}
+                    onChange={(value) => setHeaderField("warehouse_id", value)}
+                    lang={lang}
+                    emptyLabel={ar ? "بدون مستودع" : "No warehouse"}
+                    dataFormNav
+                    className="h-9"
+                  />
+                </PosLabeledField>
+              </div>
+            ) : null}
 
             {/* ① مصدر الصرف */}
             <div className="space-y-1.5 px-3 py-2.5">

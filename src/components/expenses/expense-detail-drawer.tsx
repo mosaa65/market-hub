@@ -23,25 +23,21 @@ import { useI18n } from "@/lib/i18n";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
-import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDate, formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { VortexDateBadge, VortexDrawerDialog } from "@/components/vortex-ui";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { paymentMethodLabel, isPaymentMethodValue } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
-import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
+import { ExpenseStatusBadge } from "./expense-status-badge";
 import { useExpenseDetail, useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
-import {
-  isOverdue,
-  paymentProgress,
-  parseAmount,
-  roundMoney,
-  today,
-} from "@/lib/expenses/query-keys";
+import { isOverdue, parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
 import type { ExpenseApproval, ExpenseDetail } from "@/lib/expenses/types";
 import {
   AlertTriangle,
@@ -52,11 +48,13 @@ import {
   Copy,
   FileText,
   Lock,
+  Package,
   Printer,
   Receipt,
   RotateCcw,
   Send,
   Share2,
+  ShieldCheck,
   Undo2,
   Upload,
   User,
@@ -73,11 +71,15 @@ export function ExpenseDetailDrawer({
   open,
   onOpenChange,
   onEdit,
+  initialAction = null,
+  onInitialActionHandled,
 }: {
   entryId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit?: (detail: ExpenseDetail) => void;
+  initialAction?: "pay" | "reject" | null;
+  onInitialActionHandled?: () => void;
 }) {
   const { t, lang } = useI18n();
   const { hasRole } = useAuth();
@@ -106,6 +108,20 @@ export function ExpenseDetailDrawer({
     () => (entry ? isOverdue(entry.due_date, Number(entry.remaining_amount), entry.status) : false),
     [entry],
   );
+
+  useEffect(() => {
+    if (!open || !entry || !initialAction) return;
+    if (initialAction === "pay") {
+      const canPayNow = entry.status === "APPROVED" ? entry.can_post : entry.can_pay;
+      if (canPayNow) {
+        setPayAttemptKey(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+        setPayOpen(true);
+      }
+    } else if (initialAction === "reject" && entry.status === "SUBMITTED" && canApprove) {
+      setRejectOpen(true);
+    }
+    onInitialActionHandled?.();
+  }, [open, entry, initialAction, canApprove, onInitialActionHandled]);
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -188,12 +204,12 @@ export function ExpenseDetailDrawer({
                         <VortexDateBadge date={entry.expense_date} variant="formal" />
                       </>
                     )}
-                    {(entry?.supplier_name || entry?.employee_name || entry?.payee_name) && (
+                    {entry?.created_by_name && (
                       <>
                         <span>•</span>
-                        <span className="flex items-center gap-1 font-medium text-foreground/80">
+                        <span className="flex items-center gap-1 font-medium text-foreground/85">
                           <User className="size-3 text-muted-foreground" />
-                          {entry.supplier_name ?? entry.employee_name ?? entry.payee_name}
+                          {ar ? `أنشأه ${entry.created_by_name}` : `By ${entry.created_by_name}`}
                         </span>
                       </>
                     )}
@@ -277,13 +293,13 @@ export function ExpenseDetailDrawer({
                   </div>
                 ) : null}
 
-                {/* 1. Financial Overview Cards (Matching Production / Invoice Drawer) */}
-                <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-3">
-                  <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 space-y-0.5 min-w-0 col-span-2 lg:col-span-1">
-                    <span className="text-[11px] font-bold text-primary block truncate">
+                {/* 1. Financial Overview Cards (Matching VortexInvoiceDetailsSheet) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5 min-w-0 col-span-2 sm:col-span-1">
+                    <span className="text-[11px] font-bold text-muted-foreground block truncate">
                       {ar ? "إجمالي المصروف" : "Total Expense"}
                     </span>
-                    <p className="font-mono text-base sm:text-lg leading-tight font-black text-primary tabular-nums truncate">
+                    <p className="font-mono text-lg sm:text-xl font-black text-foreground tabular-nums truncate">
                       {moneyCell(entry.total_amount)}
                       <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
                         {entry.currency_symbol || currencySymbol}
@@ -291,111 +307,197 @@ export function ExpenseDetailDrawer({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-0.5 min-w-0">
-                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 block truncate">
-                      {t("common.paid")}
+                  <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5 min-w-0">
+                    <span className="text-[11px] font-bold text-muted-foreground block truncate">
+                      {ar ? "المدفوع نقداً" : "Amount Paid"}
                     </span>
-                    <p className="font-mono text-base sm:text-lg leading-tight font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
+                    <p className="font-mono text-lg sm:text-xl font-black text-emerald-500 tabular-nums truncate">
                       {moneyCell(entry.paid_amount)}
+                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                        {entry.currency_symbol || currencySymbol}
+                      </span>
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-0.5 min-w-0">
+                  <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5 min-w-0">
                     <span className="text-[11px] font-bold text-muted-foreground block truncate">
-                      {t("expenses.remaining")}
+                      {ar ? "المتبقي المستحق" : "Remaining Due"}
                     </span>
                     <p
                       className={cn(
-                        "font-mono text-base sm:text-lg leading-tight font-black tabular-nums truncate",
+                        "font-mono text-lg sm:text-xl font-black tabular-nums truncate",
                         Number(entry.remaining_amount) > 0
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-foreground",
+                          ? "text-amber-500"
+                          : "text-muted-foreground",
                       )}
                     >
                       {moneyCell(entry.remaining_amount)}
+                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                        {entry.currency_symbol || currencySymbol}
+                      </span>
                     </p>
                   </div>
                 </div>
 
-                {/* Settlement progress */}
-                {Number(entry.total_amount) > 0 &&
-                (entry.status === "POSTED" ||
-                  entry.status === "PARTIALLY_PAID" ||
-                  entry.status === "PAID") ? (
-                  <div className="rounded-2xl border border-border/60 bg-card/70 p-3.5 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-semibold">
-                      <span className="text-muted-foreground">
-                        {ar ? "نسبة السداد" : "Settlement Progress"}
-                      </span>
-                      <span className="font-mono text-foreground">
-                        {Math.round(
-                          paymentProgress(Number(entry.paid_amount), Number(entry.total_amount)),
-                        )}
-                        %
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-[width] duration-300",
-                          entry.status === "PAID" ? "bg-emerald-500" : "bg-primary",
-                        )}
-                        style={{
-                          width: `${paymentProgress(Number(entry.paid_amount), Number(entry.total_amount))}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                {entry.description ? (
-                  <div className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-3 text-xs text-foreground/90 leading-relaxed">
-                    <span className="text-[10px] font-bold text-muted-foreground block mb-1">
-                      {ar ? "البيان / الوصف" : "Description"}
-                    </span>
-                    {entry.description}
-                  </div>
-                ) : null}
-
-                {/* Dimensions */}
+                {/* 2. Description & Audit Cards (Matching VortexInvoiceDetailsSheet) */}
                 {(() => {
-                  const dims: { label: string; value: string | null | undefined }[] = [
-                    { label: t("expenses.field.warehouse"), value: entry.warehouse_name },
-                    { label: t("expenses.field.project"), value: entry.project_name },
-                    {
-                      label: ar ? "رقم فاتورة المورد" : "Supplier invoice",
-                      value: entry.supplier_invoice_number,
-                    },
-                  ];
-                  if (entry.tax_mode !== "NONE") {
-                    dims.push({
-                      label: ar ? "معالجة الضريبة" : "Tax treatment",
-                      value: entry.tax_recoverable
-                        ? ar
-                          ? "قابلة للاسترداد"
-                          : "Recoverable"
-                        : ar
-                          ? "ضمن تكلفة المصروف"
-                          : "Included in expense cost",
-                    });
-                  }
-                  if (entry.approval_required_rank >= 50) {
-                    dims.push({
-                      label: ar ? "مستوى الاعتماد" : "Approval level",
-                      value: ar ? "المالك" : "Owner",
-                    });
-                  }
-                  dims.push({ label: ar ? "أنشأه" : "Created by", value: entry.created_by_name });
-                  const visible = dims.filter((d) => d.value && String(d.value).trim() !== "");
-                  if (!visible.length) return null;
+                  const uniqueCategories = Array.from(
+                    new Set(
+                      (data?.lines ?? [])
+                        .map((l) => (ar ? l.category_name_ar || l.category_name : l.category_name))
+                        .filter((c): c is string => Boolean(c && c.trim())),
+                    ),
+                  );
+                  const displayDescription =
+                    entry.description?.trim() || uniqueCategories.join(" · ") || "—";
+                  const latestPayment = (data?.payments ?? []).find(
+                    (p) => !p.reversal_of && !p.reversed_by,
+                  );
+                  const methodDisplay = latestPayment
+                    ? isPaymentMethodValue(latestPayment.payment_method)
+                      ? paymentMethodLabel(latestPayment.payment_method, ar ? "ar" : "en")
+                      : latestPayment.payment_method
+                    : null;
+
                   return (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {visible.map((d) => (
-                        <Meta key={d.label} label={d.label} value={d.value} />
-                      ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Card 1: البيان والتصنيف */}
+                      <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2.5">
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                            <FileText className="size-4 text-primary" />
+                            {ar ? "البيان والتفاصيل" : "Description & Details"}
+                          </span>
+                          {uniqueCategories[0] && (
+                            <span className="text-[10px] rounded-md bg-primary/10 text-primary px-1.5 py-0.5 font-bold truncate max-w-[140px]">
+                              {uniqueCategories[0]}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-bold text-foreground leading-relaxed">
+                          {displayDescription}
+                        </p>
+                        <div className="space-y-1.5 pt-2 border-t border-border/40 text-xs">
+                          {entry.warehouse_name && (
+                            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                              <span>{t("expenses.field.warehouse")}:</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {entry.warehouse_name}
+                              </span>
+                            </div>
+                          )}
+                          {entry.project_name && (
+                            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                              <span>{t("expenses.field.project")}:</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {entry.project_name}
+                              </span>
+                            </div>
+                          )}
+                          {entry.cost_center_name && (
+                            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                              <span>{ar ? "مركز التكلفة:" : "Cost Center:"}</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {entry.cost_center_name}
+                              </span>
+                            </div>
+                          )}
+                          {entry.supplier_invoice_number && (
+                            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                              <span>{ar ? "رقم فاتورة المورد:" : "Supplier Inv #:"}</span>
+                              <span className="font-mono font-semibold text-foreground truncate">
+                                {entry.supplier_invoice_number}
+                              </span>
+                            </div>
+                          )}
+                          {entry.tax_mode !== "NONE" && (
+                            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                              <span>{ar ? "الضريبة:" : "Tax:"}</span>
+                              <span className="font-semibold text-foreground">
+                                {entry.tax_recoverable
+                                  ? ar
+                                    ? "قابلة للاسترداد"
+                                    : "Recoverable"
+                                  : ar
+                                    ? "ضمن التكلفة"
+                                    : "Included"}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Card 2: التوثيق والاعتماد */}
+                      <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2.5">
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                            <ShieldCheck className="size-4 text-primary" />
+                            {ar ? "التوثيق والاعتماد" : "Record & Approval"}
+                          </span>
+                          {entry.approval_required_rank >= 50 && (
+                            <span className="text-[10px] rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 px-1.5 py-0.5 font-bold">
+                              {ar ? "اعتماد المالك" : "Owner level"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                            <span>{ar ? "أنشأه:" : "Created by:"}</span>
+                            <span className="font-bold text-foreground truncate max-w-[160px]">
+                              {entry.created_by_name || "—"}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/40 text-muted-foreground">
+                            <span>{ar ? "تاريخ المستند:" : "Expense Date:"}</span>
+                            <span className="font-mono font-semibold text-foreground">
+                              {formatFormalDate(entry.expense_date, { isRtl: ar })}
+                            </span>
+                          </div>
+                          {entry.approved_by_name && (
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/40 text-muted-foreground">
+                              <span>{ar ? "اعتمده:" : "Approved by:"}</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {entry.approved_by_name}
+                              </span>
+                            </div>
+                          )}
+                          {entry.posted_by_name && (
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/40 text-muted-foreground">
+                              <span>{ar ? "رحّله:" : "Posted by:"}</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {entry.posted_by_name}
+                              </span>
+                            </div>
+                          )}
+                          {methodDisplay && (
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/40 text-muted-foreground">
+                              <span>{ar ? "طريقة السداد:" : "Payment method:"}</span>
+                              <span className="font-semibold text-foreground truncate max-w-[160px]">
+                                {methodDisplay}
+                                {latestPayment?.account_label
+                                  ? ` (${latestPayment.account_label})`
+                                  : ""}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   );
                 })()}
+
+                {/* Notes card (only when distinct note exists) */}
+                {entry.note && entry.note.trim() !== (entry.description ?? "").trim() ? (
+                  <div className="p-3.5 rounded-2xl bg-card border border-border/70 text-xs space-y-1">
+                    <span className="font-bold text-foreground flex items-center gap-1.5">
+                      <FileText className="size-3.5 text-primary" />
+                      {ar ? "ملاحظات:" : "Notes:"}
+                    </span>
+                    <p className="text-muted-foreground ps-5 whitespace-pre-line leading-relaxed">
+                      {entry.note}
+                    </p>
+                  </div>
+                ) : null}
 
                 {/* Pill Tabs */}
                 <div className="flex gap-1 rounded-xl bg-muted/50 p-1 border border-border/50 overflow-x-auto">
@@ -884,66 +986,99 @@ function LinesTab({ detail }: { detail: ExpenseDetail }) {
 
   if (!detail.lines.length) {
     return (
-      <p className="py-8 text-center text-sm text-muted-foreground">{t("expenses.lines_empty")}</p>
+      <div className="rounded-2xl border border-border/70 bg-card py-10 text-center text-muted-foreground">
+        <Package className="mx-auto size-6 mb-1.5 opacity-40" />
+        <p className="text-xs">{t("expenses.lines_empty")}</p>
+      </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border/70">
-      <table className="w-full text-sm">
-        <thead className="bg-surface-2/60 text-[11px] uppercase tracking-wider text-muted-foreground">
-          <tr>
-            <th className="px-3 py-2 text-start font-medium">{t("expenses.field.description")}</th>
-            <th className="px-3 py-2 text-start font-medium">{t("expenses.field.category")}</th>
-            <th className="hidden px-3 py-2 text-start font-medium sm:table-cell">
-              {t("expenses.field.project")}
-            </th>
-            <th className="hidden px-3 py-2 text-end font-medium md:table-cell">
-              {t("common.tax")}
-            </th>
-            <th className="px-3 py-2 text-end font-medium">{t("common.total")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {detail.lines.map((line) => (
-            <tr key={line.id} className="border-t border-border/60">
-              <td className="px-3 py-2">
-                <span className="block text-foreground">{line.description || "—"}</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {line.quantity} × {moneyCell(line.unit_price)}
-                </span>
-              </td>
-              <td className="px-3 py-2 text-muted-foreground">
-                {ar
-                  ? line.category_name_ar || line.category_name || "—"
-                  : line.category_name || "—"}
-              </td>
-              <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">
-                {line.project_name ?? "—"}
-              </td>
-              <td className="hidden px-3 py-2 text-end tabular-nums text-muted-foreground md:table-cell">
-                {Number(line.tax_amount) > 0 ? moneyCell(line.tax_amount) : "—"}
-              </td>
-              <td className="px-3 py-2 text-end font-mono tabular-nums text-foreground">
-                {moneyCell(line.gross_amount)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot className="border-t border-border bg-surface-2/40">
-          <tr>
-            <td
-              colSpan={4}
-              className="px-3 py-2 text-end text-[11px] uppercase tracking-wider text-muted-foreground"
-            >
-              {t("common.total")}
-            </td>
-            <td className="px-3 py-2 text-end font-mono font-semibold tabular-nums text-foreground">
-              {moneyCell(detail.entry.total_amount)}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+          <Package className="size-4 text-primary" />
+          {ar ? "بنود المصروف" : "Expense Lines"}
+        </span>
+        <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+          {toSystemDigits(detail.lines.length)} {ar ? "بند" : "lines"}
+        </span>
+      </div>
+
+      <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+              <tr>
+                <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                <th className="px-3.5 py-2.5 text-start font-semibold">
+                  {t("expenses.field.description")}
+                </th>
+                <th className="px-3.5 py-2.5 text-start font-semibold">
+                  {t("expenses.field.category")}
+                </th>
+                <th className="hidden px-3.5 py-2.5 text-end font-semibold md:table-cell">
+                  {t("common.tax")}
+                </th>
+                <th className="px-3.5 py-2.5 text-end font-semibold w-28">{t("common.total")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/40">
+              {detail.lines.map((line, idx) => (
+                <tr key={line.id} className="hover:bg-muted/20 transition-colors">
+                  <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                    {toSystemDigits(idx + 1)}
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <span className="font-bold text-foreground block">
+                      {line.description ||
+                        (ar ? line.category_name_ar || line.category_name : line.category_name) ||
+                        "—"}
+                    </span>
+                    {Number(line.quantity) !== 1 && (
+                      <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                        {toSystemDigits(line.quantity)} × {moneyCell(line.unit_price)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <span className="inline-flex rounded-md border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground/85">
+                      {ar
+                        ? line.category_name_ar || line.category_name || "—"
+                        : line.category_name || "—"}
+                    </span>
+                  </td>
+                  <td className="hidden px-3.5 py-2.5 text-end font-mono tabular-nums text-muted-foreground md:table-cell">
+                    {Number(line.tax_amount) > 0 ? moneyCell(line.tax_amount) : "—"}
+                  </td>
+                  <td className="px-3.5 py-2.5 text-end font-mono font-bold tabular-nums text-foreground">
+                    {moneyCell(line.gross_amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t border-border/70 bg-muted/30">
+              <tr>
+                <td
+                  colSpan={3}
+                  className="px-3.5 py-2.5 text-end text-[11px] font-bold text-muted-foreground md:hidden"
+                >
+                  {t("common.total")}
+                </td>
+                <td
+                  colSpan={4}
+                  className="hidden px-3.5 py-2.5 text-end text-[11px] font-bold text-muted-foreground md:table-cell"
+                >
+                  {t("common.total")}
+                </td>
+                <td className="px-3.5 py-2.5 text-end font-mono text-sm font-black tabular-nums text-foreground">
+                  {moneyCell(detail.entry.total_amount)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1217,7 +1352,7 @@ function PaymentModal({
       }
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
             <span className="text-[11px] font-medium text-muted-foreground">
               {t("common.amount")}
@@ -1229,12 +1364,14 @@ function PaymentModal({
               invalid={Boolean(error)}
             />
           </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("common.date")}
-            </span>
-            <FieldInput type="date" value={date} onValueChange={setDate} />
-          </label>
+          <PosDatePicker
+            value={date}
+            onChange={setDate}
+            lang={lang}
+            label={t("common.date")}
+            compactMobile={false}
+            className="w-full"
+          />
         </div>
 
         {/* One tap to settle the whole thing — the overwhelmingly common case. */}
@@ -1344,16 +1481,5 @@ function ReasonModal({
         />
       </label>
     </VortexDrawerDialog>
-  );
-}
-
-function Meta({ label, value }: { label: string; value: string | null | undefined }) {
-  return (
-    <div className="rounded-lg border border-border/60 bg-surface/40 px-2.5 py-2">
-      <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
-      <span className="mt-0.5 block truncate text-[12px] text-foreground">{value || "—"}</span>
-    </div>
   );
 }

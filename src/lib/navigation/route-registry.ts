@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Central Route Registry — سجل مركزي للواجهات.
  *
  * مصدر الحقيقة الوحيد لـ:
@@ -829,11 +829,18 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "expense-new",
     path: "/expenses/new",
-    titleAr: "تسجيل مصروف",
-    titleEn: "Record Expense",
-    descriptionAr: "تسجيل سند صرف فوري أو فاتورة مصروف آجل",
-    descriptionEn: "Record a payment voucher or accrued expense bill",
-    keywords: ["إضافة مصروف", "فاتورة مصروف", "سند صرف", "new expense", "expense form"],
+    titleAr: "إنشاء مصروف",
+    titleEn: "Create Expense",
+    descriptionAr: "إنشاء سند صرف فوري أو فاتورة مصروف آجل",
+    descriptionEn: "Create a payment voucher or accrued expense bill",
+    keywords: [
+      "إنشاء مصروف",
+      "إضافة مصروف",
+      "فاتورة مصروف",
+      "سند صرف",
+      "new expense",
+      "expense form",
+    ],
     category: "expenses",
     moduleId: "expenses",
     requiredRoles: ["owner", "manager", "accountant", "cashier"],
