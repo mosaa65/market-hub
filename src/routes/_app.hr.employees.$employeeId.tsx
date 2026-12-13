@@ -22,7 +22,7 @@ import { useI18n } from "@/lib/i18n";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { hrKeys } from "@/hooks/use-hr";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { buildWhatsAppLink } from "@/lib/communication";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -154,16 +154,34 @@ function EmployeeDetailPage() {
 
   const sendWhatsApp = (kind: "general" | "salary") => {
     if (!employee.phone) return;
-    const msg =
-      kind === "salary"
-        ? isAr
-          ? `مرحباً ${employee.full_name_ar}، نود إشعارك بتفاصيل الراتب والسلف المستحقة (السلف النشطة: ${money(stats.outstandingAdvances)} ${currencySymbol}).`
-          : `Hello ${employee.full_name_ar}, salary & advance update (Active advances: ${money(stats.outstandingAdvances)} ${currencySymbol}).`
-        : isAr
-          ? `مرحباً ${employee.full_name_ar}، تواصل معك إدارة الموارد البشرية.`
-          : `Hello ${employee.full_name_ar}, reaching out from HR.`;
-    const link = buildWhatsAppLink(employee.phone, msg);
-    if (link) window.open(link, "_blank", "noopener,noreferrer");
+    // عبر المحرك الموحد: يُلغي الرسالة إذا كانت القناة أو الحدث موقوفًا من الإعدادات.
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "general_customer_notice",
+        language: isAr ? "ar" : "en",
+        customer: {
+          id: employee.id,
+          name: employee.full_name_ar,
+          phone: employee.phone,
+          balance: 0,
+        },
+        payment: {
+          receiptNumber: "",
+          date: new Date().toISOString().slice(0, 10),
+          amount: 0,
+          method: "—",
+          notes:
+            kind === "salary"
+              ? isAr
+                ? `السلف النشطة: ${money(stats.outstandingAdvances)} ${currencySymbol}.`
+                : `Active advances: ${money(stats.outstandingAdvances)} ${currencySymbol}.`
+              : undefined,
+        },
+      }),
+    );
+    if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
   return (

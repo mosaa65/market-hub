@@ -327,8 +327,9 @@ function resolveEffectiveStyle(
     case "debt_reminder":
     case "payment_due_reminder":
     case "statement_share":
-    case "general_customer_notice":
       return settings.moduleStyles.debts_statements || settings.defaultStyle;
+    case "general_customer_notice":
+      return settings.moduleStyles.general_notices || settings.defaultStyle;
     case "purchase_invoice_share":
     case "supplier_notice":
     case "supplier_payment_voucher":

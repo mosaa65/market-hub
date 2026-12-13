@@ -9,6 +9,7 @@ export interface ModuleStyleSettings {
   milling_custody: MessageStyle; // المطحنة وإدارة الحبوب والمنتجات
   debts_statements: MessageStyle; // الديون وكشوفات الحساب
   purchases: MessageStyle; // المشتريات وفواتير الموردين
+  general_notices: MessageStyle; // الرسائل العامة للعملاء والموظفين
 }
 
 export interface CommunicationSettings {
@@ -54,6 +55,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     milling_custody: "detailed",
     debts_statements: "detailed",
     purchases: "detailed",
+    general_notices: "detailed",
   },
   customGreeting: "السلام عليكم ورحمة الله وبركاته،",
   customClosing: "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨",
@@ -129,6 +131,7 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
     milling_custody: normalizeStyle(rawModuleStyles.milling_custody, defaultStyle),
     debts_statements: normalizeStyle(rawModuleStyles.debts_statements, defaultStyle),
     purchases: normalizeStyle(rawModuleStyles.purchases, defaultStyle),
+    general_notices: normalizeStyle(rawModuleStyles.general_notices, defaultStyle),
   };
 
   return {

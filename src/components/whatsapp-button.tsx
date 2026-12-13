@@ -2,10 +2,15 @@ import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 import { useI18n } from "@/lib/i18n";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { getCommunicationSettings } from "@/lib/communication/settings";
+import type { CommunicationEventType } from "@/lib/communication/types";
 
 /**
  * زر «واتساب» موحّد — يفتح محادثة برسالة جاهزة.
  * يتعطّل تلقائيًا عندما لا يوجد رقم جوال صالح.
+ *
+ * عند تمرير `eventKey` يُفحص أيضًا مفتاح حدث الرسائل من الإعدادات
+ * (مثل debt_reminder أو supplier_notice)، فلا تُرسل رسالة الحدث
+ * المعطّل حتى لو كانت قناة واتساب نفسها مفعّلة.
  */
 export function WhatsAppButton({
   phone,
@@ -13,6 +18,7 @@ export function WhatsAppButton({
   label,
   className = "",
   stopPropagation = true,
+  eventKey,
 }: {
   phone: string | null | undefined;
   message: string;
@@ -20,10 +26,17 @@ export function WhatsAppButton({
   label?: string;
   className?: string;
   stopPropagation?: boolean;
+  /** مفتاح حدث المراسلات في الإعدادات (اختياري لكنه مطلوب للرسائل التشغيلية) */
+  eventKey?: CommunicationEventType;
 }) {
   const { lang } = useI18n();
   const valid = normalizeWhatsAppPhone(phone) !== null;
-  const enabled = getCommunicationSettings().channels.whatsapp && Boolean(message.trim());
+  const settings = getCommunicationSettings();
+  const eventEnabled =
+    eventKey === undefined || eventKey === null
+      ? true
+      : (settings.events[eventKey] ?? true) !== false;
+  const enabled = settings.channels.whatsapp && eventEnabled && Boolean(message.trim());
   const title = !enabled
     ? lang === "ar"
       ? "تم إيقاف هذا النوع من الرسائل من الإعدادات"
@@ -43,7 +56,12 @@ export function WhatsAppButton({
       title={title}
       onClick={(e) => {
         if (stopPropagation) e.stopPropagation();
-        if (getCommunicationSettings().channels.whatsapp && message.trim()) {
+        const current = getCommunicationSettings();
+        const currentEventEnabled =
+          eventKey === undefined || eventKey === null
+            ? true
+            : (current.events[eventKey] ?? true) !== false;
+        if (current.channels.whatsapp && currentEventEnabled && message.trim()) {
           openWhatsApp(phone, message);
         }
       }}

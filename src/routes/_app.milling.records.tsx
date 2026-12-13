@@ -70,12 +70,7 @@ import {
   fetchMillingDocumentDetails,
 } from "@/lib/milling/custody";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
-import {
-  buildUnifiedContext,
-  buildWhatsAppLink,
-  isValidWhatsAppPhone,
-  renderMessage,
-} from "@/lib/communication";
+import { buildUnifiedContext, isValidWhatsAppPhone, renderMessage } from "@/lib/communication";
 
 export const Route = createFileRoute("/_app/milling/records")({
   validateSearch: (
@@ -842,9 +837,8 @@ export function MillingRecordsPage() {
     });
 
     const rendered = renderMessage(context);
-    const url =
-      rendered.whatsAppUrl ||
-      (record.customer_phone ? buildWhatsAppLink(record.customer_phone, rendered.text) : null);
+    // لا تجاوز للإعدادات: الرابط الموحد يُبنى فقط عندما تسمح القناة والحدث والرقم.
+    const url = rendered.canSendWhatsApp ? rendered.whatsAppUrl : null;
 
     if (url) {
       whatsappWindow.location.href = url;

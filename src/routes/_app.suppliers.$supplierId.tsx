@@ -201,9 +201,12 @@ function SupplierProfilePage() {
   }
 
   const isCashSupplier = Boolean(supplier.is_system) || isSystemCashSupplierName(supplier.name);
+  const commSettings = getCommunicationSettings();
+  const supplierNoticeEnabled = commSettings.events.supplier_notice !== false;
   const whatsappEnabled =
     normalizeWhatsAppPhone(supplier.phone) !== null &&
-    getCommunicationSettings().channels.whatsapp &&
+    commSettings.channels.whatsapp &&
+    supplierNoticeEnabled &&
     Boolean(whatsAppMsg.trim());
 
   const goStatement = () =>
@@ -237,7 +240,10 @@ function SupplierProfilePage() {
           balance={stats.balance}
           isCashSupplier={isCashSupplier}
           whatsappEnabled={whatsappEnabled}
-          onWhatsApp={() => openWhatsApp(supplier.phone, whatsAppMsg)}
+          onWhatsApp={() => {
+            if (!commSettings.channels.whatsapp || !supplierNoticeEnabled) return;
+            openWhatsApp(supplier.phone, whatsAppMsg);
+          }}
           onStatement={goStatement}
           onLedger={() => navigate({ to: "/supplier-ledger" })}
           onPay={() => setPaymentOpen(true)}

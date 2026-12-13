@@ -21,6 +21,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import { getCommunicationSettings } from "@/lib/communication/settings";
+import { toast } from "@/components/ui/sonner";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
 import { formatFormalDate, formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
@@ -677,6 +679,20 @@ export function ExpenseDetailDrawer({
                     variant="outline"
                     size="sm"
                     onClick={() => {
+                      // البوابة: لا مشاركة إذا كانت قناة واتساب أو حدث سندات
+                      // المصروفات موقوفًا من إعدادات المراسلات.
+                      const commSettings = getCommunicationSettings();
+                      if (
+                        !commSettings.channels.whatsapp ||
+                        commSettings.events.expense_voucher_share === false
+                      ) {
+                        toast.warning(
+                          ar
+                            ? "تم إيقاف سندات المصروفات أو قناة واتساب من إعدادات المراسلات."
+                            : "Expense vouchers or WhatsApp channel are disabled in settings.",
+                        );
+                        return;
+                      }
                       const rendered = renderMessage(
                         buildUnifiedContext({
                           event: "expense_voucher_share",

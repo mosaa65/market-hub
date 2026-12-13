@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   LoaderCircle,
   Lock,
+  MessageSquare,
   MessageSquareText,
   Package,
   Receipt,
@@ -139,6 +140,14 @@ const MODULE_PAGES: Array<{
     en: "Debts & Statements",
     descAr: "التذكير بالديون وملخص الكشف",
     descEn: "Debt reminders and statement summaries",
+  },
+  {
+    key: "general_notices",
+    icon: MessageSquare,
+    ar: "الرسائل العامة",
+    en: "General Notices",
+    descAr: "الرسائل العامة للعملاء والموظفين",
+    descEn: "General notices to customers and staff",
   },
   {
     key: "purchases",
@@ -332,8 +341,13 @@ const EVENT_GROUPS: Array<{
         ar: "سندات المطحنة (عام)",
         en: "Milling documents (master)",
       },
-      { key: "general_customer_notice", ar: "رسالة عامة للعميل", en: "General notice" },
     ],
+  },
+  {
+    icon: MessageSquare,
+    ar: "الرسائل العامة",
+    en: "General Notices",
+    events: [{ key: "general_customer_notice", ar: "رسالة عامة للعميل", en: "General notice" }],
   },
 ];
 

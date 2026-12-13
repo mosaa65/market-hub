@@ -32,7 +32,7 @@ import {
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { buildWhatsAppLink } from "@/lib/communication";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -137,11 +137,22 @@ function EmployeesPage() {
 
   const openWhatsApp = (row: HrEmployee) => {
     if (!row.phone) return;
-    const msg = isRtl
-      ? `مرحباً ${row.full_name_ar}، نود التواصل معك من إدارة الموارد البشرية.`
-      : `Hello ${row.full_name_ar}, reaching out from HR.`;
-    const link = buildWhatsAppLink(row.phone, msg);
-    if (link) window.open(link, "_blank", "noopener,noreferrer");
+    // عبر المحرك الموحد: تحترم قناة واتساب وحدث "رسالة عامة للعميل" من الإعدادات.
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "general_customer_notice",
+        language: isRtl ? "ar" : "en",
+        customer: {
+          id: row.id,
+          name: isRtl ? row.full_name_ar : row.full_name_ar,
+          phone: row.phone,
+          balance: 0,
+        },
+      }),
+    );
+    if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
   const filtered = useMemo(() => {

@@ -29,7 +29,7 @@ import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import { tafqit } from "@/lib/treasury/vouchers";
-import { buildWhatsAppLink } from "@/lib/communication";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import type { UnifiedDocumentData } from "@/lib/templates";
 
 export interface EmployeeAdvanceModalProps {
@@ -306,11 +306,34 @@ export function EmployeeAdvanceModal({
 
   function handleWhatsAppShare() {
     if (!receipt) return;
-    const msg = isRtl
-      ? `مرحباً ${receipt.employeeName}، تم صرف مبلغ ${money(receipt.amount)} ${currencySymbol} (${receipt.methodLabel}) بتاريخ ${receipt.date} — سند رقم ${receipt.reference || receipt.entryNumber || "—"}.`
-      : `Hello ${receipt.employeeName}, ${money(receipt.amount)} ${currencySymbol} disbursed on ${receipt.date}.`;
-    const link = buildWhatsAppLink(receipt.employeePhone ?? "", msg);
-    if (link) window.open(link, "_blank", "noopener,noreferrer");
+    // عبر المحرك الموحد: يُلغي المشاركة إذا كانت القناة أو حدث سند القبض موقوفًا.
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "payment_received",
+        language: isRtl ? "ar" : "en",
+        customer: {
+          id: "",
+          name: receipt.employeeName,
+          phone: receipt.employeePhone,
+          balance: 0,
+        },
+        payment: {
+          receiptNumber: receipt.reference || receipt.entryNumber || "",
+          date: receipt.date,
+          amount: receipt.amount,
+          method: receipt.methodLabel,
+          notes: receipt.notes ?? undefined,
+        },
+      }),
+    );
+    if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+    } else if (typeof navigator !== "undefined" && navigator.share && rendered.text) {
+      // لا رقم صالح: مشاركة النص فقط دون رابط واتساب مباشر — وبعد بوابة الإعدادات نفسها.
+      void navigator
+        .share({ title: receipt.reference ?? "", text: rendered.text })
+        .catch(() => undefined);
+    }
   }
 
   const handleClose = () => {

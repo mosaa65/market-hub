@@ -53,6 +53,8 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
+import { getCommunicationSettings } from "@/lib/communication/settings";
+import { toast } from "@/components/ui/sonner";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import type { SupplierMovement } from "@/lib/statements/adapters/supplier-movements";
 
@@ -179,6 +181,16 @@ export function VortexSupplierDetailsSheet({
   };
 
   const sendWhatsApp = (message: string) => {
+    // البوابة: احترم قناة واتساب وحدث "إشعار المورد" من إعدادات المراسلات.
+    const commSettings = getCommunicationSettings();
+    if (!commSettings.channels.whatsapp || commSettings.events.supplier_notice === false) {
+      toast.warning(
+        isAr
+          ? "تم إيقاف رسائل الموردين أو قناة واتساب من إعدادات المراسلات."
+          : "Supplier messages or WhatsApp channel are disabled in settings.",
+      );
+      return;
+    }
     if (!waPhone) return;
     openWhatsApp(waPhone, message);
     onOpenChange(false);
