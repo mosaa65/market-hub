@@ -96,6 +96,12 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     milling_intake: true,
     milling_processing: true,
     milling_delivery: true,
+    sales_invoice_created: true,
+    sales_invoice_share: true,
+    customer_payment_received: true,
+    customer_statement_share: true,
+    payroll_payment: true,
+    employee_payment: true,
   },
 };
 

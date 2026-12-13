@@ -29,6 +29,13 @@ export const COMMUNICATION_EVENT_TYPES = [
   "milling_intake",
   "milling_processing",
   "milling_delivery",
+  // مفاتيح V2 الرسمية (ترحيل مباشر من المفاتيح القديمة عبر EVENT_KEY_MIGRATION).
+  "sales_invoice_created",
+  "sales_invoice_share",
+  "customer_payment_received",
+  "customer_statement_share",
+  "payroll_payment",
+  "employee_payment",
 ] as const;
 
 export type CommunicationEventType = (typeof COMMUNICATION_EVENT_TYPES)[number];

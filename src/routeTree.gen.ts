@@ -80,7 +80,6 @@ import { Route as AppHrDocumentsRouteImport } from './routes/_app.hr.documents'
 import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
 import { Route as AppHrHolidaysRouteImport } from './routes/_app.hr.holidays'
 import { Route as AppHrLeavesRouteImport } from './routes/_app.hr.leaves'
-import { Route as AppHrLoansRouteImport } from './routes/_app.hr.loans'
 import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
 import { Route as AppHrPayrollRouteImport } from './routes/_app.hr.payroll'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
@@ -122,7 +121,6 @@ import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.pa
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
 import { Route as AppHrPayrollLedgerRouteImport } from './routes/_app.hr.payroll.ledger'
 import { Route as AppHrPayrollPayslipsRouteImport } from './routes/_app.hr.payroll.payslips'
-import { Route as AppHrPayrollRunsRunIdRouteImport } from './routes/_app.hr.payroll.runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -478,11 +476,6 @@ const AppHrLeavesRoute = AppHrLeavesRouteImport.update({
   path: '/leaves',
   getParentRoute: () => AppHrRoute,
 } as any)
-const AppHrLoansRoute = AppHrLoansRouteImport.update({
-  id: '/loans',
-  path: '/loans',
-  getParentRoute: () => AppHrRoute,
-} as any)
 const AppHrOvertimeRoute = AppHrOvertimeRouteImport.update({
   id: '/overtime',
   path: '/overtime',
@@ -697,11 +690,6 @@ const AppHrPayrollPayslipsRoute = AppHrPayrollPayslipsRouteImport.update({
   path: '/payslips',
   getParentRoute: () => AppHrPayrollRoute,
 } as any)
-const AppHrPayrollRunsRunIdRoute = AppHrPayrollRunsRunIdRouteImport.update({
-  id: '/runs/$runId',
-  path: '/runs/$runId',
-  getParentRoute: () => AppHrPayrollRoute,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -774,7 +762,6 @@ export interface FileRoutesByFullPath {
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/holidays': typeof AppHrHolidaysRoute
   '/hr/leaves': typeof AppHrLeavesRoute
-  '/hr/loans': typeof AppHrLoansRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
@@ -816,7 +803,6 @@ export interface FileRoutesByFullPath {
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
-  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -889,7 +875,6 @@ export interface FileRoutesByTo {
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/holidays': typeof AppHrHolidaysRoute
   '/hr/leaves': typeof AppHrLeavesRoute
-  '/hr/loans': typeof AppHrLoansRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
@@ -931,7 +916,6 @@ export interface FileRoutesByTo {
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
-  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1006,7 +990,6 @@ export interface FileRoutesById {
   '/_app/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/_app/hr/holidays': typeof AppHrHolidaysRoute
   '/_app/hr/leaves': typeof AppHrLeavesRoute
-  '/_app/hr/loans': typeof AppHrLoansRoute
   '/_app/hr/overtime': typeof AppHrOvertimeRoute
   '/_app/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/_app/hr/positions': typeof AppHrPositionsRoute
@@ -1048,7 +1031,6 @@ export interface FileRoutesById {
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/_app/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
-  '/_app/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1123,7 +1105,6 @@ export interface FileRouteTypes {
     | '/hr/employees'
     | '/hr/holidays'
     | '/hr/leaves'
-    | '/hr/loans'
     | '/hr/overtime'
     | '/hr/payroll'
     | '/hr/positions'
@@ -1165,7 +1146,6 @@ export interface FileRouteTypes {
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
     | '/hr/payroll/payslips'
-    | '/hr/payroll/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1238,7 +1218,6 @@ export interface FileRouteTypes {
     | '/hr/employees'
     | '/hr/holidays'
     | '/hr/leaves'
-    | '/hr/loans'
     | '/hr/overtime'
     | '/hr/payroll'
     | '/hr/positions'
@@ -1280,7 +1259,6 @@ export interface FileRouteTypes {
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
     | '/hr/payroll/payslips'
-    | '/hr/payroll/runs/$runId'
   id:
     | '__root__'
     | '/'
@@ -1354,7 +1332,6 @@ export interface FileRouteTypes {
     | '/_app/hr/employees'
     | '/_app/hr/holidays'
     | '/_app/hr/leaves'
-    | '/_app/hr/loans'
     | '/_app/hr/overtime'
     | '/_app/hr/payroll'
     | '/_app/hr/positions'
@@ -1396,7 +1373,6 @@ export interface FileRouteTypes {
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/ledger'
     | '/_app/hr/payroll/payslips'
-    | '/_app/hr/payroll/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1904,13 +1880,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrLeavesRouteImport
       parentRoute: typeof AppHrRoute
     }
-    '/_app/hr/loans': {
-      id: '/_app/hr/loans'
-      path: '/loans'
-      fullPath: '/hr/loans'
-      preLoaderRoute: typeof AppHrLoansRouteImport
-      parentRoute: typeof AppHrRoute
-    }
     '/_app/hr/overtime': {
       id: '/_app/hr/overtime'
       path: '/overtime'
@@ -2198,13 +2167,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrPayrollPayslipsRouteImport
       parentRoute: typeof AppHrPayrollRoute
     }
-    '/_app/hr/payroll/runs/$runId': {
-      id: '/_app/hr/payroll/runs/$runId'
-      path: '/runs/$runId'
-      fullPath: '/hr/payroll/runs/$runId'
-      preLoaderRoute: typeof AppHrPayrollRunsRunIdRouteImport
-      parentRoute: typeof AppHrPayrollRoute
-    }
   }
 }
 
@@ -2271,7 +2233,6 @@ interface AppHrPayrollRouteChildren {
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
   AppHrPayrollLedgerRoute: typeof AppHrPayrollLedgerRoute
   AppHrPayrollPayslipsRoute: typeof AppHrPayrollPayslipsRoute
-  AppHrPayrollRunsRunIdRoute: typeof AppHrPayrollRunsRunIdRoute
 }
 
 const AppHrPayrollRouteChildren: AppHrPayrollRouteChildren = {
@@ -2279,7 +2240,6 @@ const AppHrPayrollRouteChildren: AppHrPayrollRouteChildren = {
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
   AppHrPayrollLedgerRoute: AppHrPayrollLedgerRoute,
   AppHrPayrollPayslipsRoute: AppHrPayrollPayslipsRoute,
-  AppHrPayrollRunsRunIdRoute: AppHrPayrollRunsRunIdRoute,
 }
 
 const AppHrPayrollRouteWithChildren = AppHrPayrollRoute._addFileChildren(
@@ -2294,7 +2254,6 @@ interface AppHrRouteChildren {
   AppHrEmployeesRoute: typeof AppHrEmployeesRouteWithChildren
   AppHrHolidaysRoute: typeof AppHrHolidaysRoute
   AppHrLeavesRoute: typeof AppHrLeavesRoute
-  AppHrLoansRoute: typeof AppHrLoansRoute
   AppHrOvertimeRoute: typeof AppHrOvertimeRoute
   AppHrPayrollRoute: typeof AppHrPayrollRouteWithChildren
   AppHrPositionsRoute: typeof AppHrPositionsRoute
@@ -2311,7 +2270,6 @@ const AppHrRouteChildren: AppHrRouteChildren = {
   AppHrEmployeesRoute: AppHrEmployeesRouteWithChildren,
   AppHrHolidaysRoute: AppHrHolidaysRoute,
   AppHrLeavesRoute: AppHrLeavesRoute,
-  AppHrLoansRoute: AppHrLoansRoute,
   AppHrOvertimeRoute: AppHrOvertimeRoute,
   AppHrPayrollRoute: AppHrPayrollRouteWithChildren,
   AppHrPositionsRoute: AppHrPositionsRoute,

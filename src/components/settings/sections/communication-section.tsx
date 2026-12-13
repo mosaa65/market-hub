@@ -37,6 +37,13 @@ import {
 } from "@/lib/communication/settings";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import type { CommunicationEventType, MessageStyle } from "@/lib/communication/types";
+import { COMMUNICATION_PREVIEW_SCENARIOS } from "@/lib/communication/preview-scenarios";
+import {
+  COMMUNICATION_EVENT_KEYS,
+  FIELD_LABELS,
+  isFieldAllowed,
+  type CommunicationEventKey,
+} from "@/lib/communication/event-registry";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
 interface CommunicationSectionProps {
@@ -45,7 +52,7 @@ interface CommunicationSectionProps {
 }
 
 type FieldKey = keyof CommunicationSettings["fields"];
-type PreviewScenario = "custody" | "milling_intake" | "sales" | "collection" | "voucher";
+type PreviewScenario = CommunicationEventKey;
 
 /* -------------------------------------------------------------------------- */
 /*                                   Options                                  */
@@ -578,7 +585,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const paymentMethodOverrides = usePaymentMethodOverrides();
   const [draft, setDraft] = useState(settings);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [previewTab, setPreviewTab] = useState<PreviewScenario>("sales");
+  const [previewTab, setPreviewTab] = useState<PreviewScenario>("sales_invoice_share");
   const [previewStyle, setPreviewStyle] = useState<MessageStyle | "auto">("auto");
   const [previewChannel, setPreviewChannel] = useState<"whatsapp" | "sms">("whatsapp");
 
@@ -657,159 +664,11 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
         : previewChannel === "sms" && draft.smsPreferCompact
           ? "compact"
           : undefined;
-    const language = isArabic ? "ar" : "en";
-    const now = new Date().toISOString();
 
-    if (previewTab === "milling_intake") {
-      const context = buildUnifiedContext({
-        event: "milling_intake",
-        moduleKey: "milling_custody",
-        language,
-        style: forced,
-        paymentMethodOverrides,
-        customer: { id: "preview-intake", name: "فيصل الجماعي", phone: "771234567", balance: 4000 },
-        milling: {
-          stage: "intake",
-          ticketNumber: "REC-202611-0022",
-          invoiceNumber: "INV-MIL-0045",
-          date: now,
-          status: "received",
-          grainLines: [{ name: "بُر أحمر بلدي", bags: 10, bagSizeKg: 50, weightKg: 500 }],
-          serviceLines: [
-            { name: "أجور طحن بُر", quantity: 10, unit: "كيس", unitPrice: 800, total: 8000 },
-          ],
-          subtotal: 8000,
-          grandTotal: 8000,
-          paidAmount: 4000,
-          remainingAmount: 4000,
-          paymentMethod: "cash",
-        },
-        millingDocumentNumber: "REC-202611-0022",
-      });
-      return renderMessage(context, { settings: draft, forcedStyle: forced });
-    }
-
-    if (previewTab === "custody") {
-      const context = buildUnifiedContext({
-        event: "milling_delivery",
-        moduleKey: "milling_custody",
-        language,
-        style: forced,
-        paymentMethodOverrides,
-        customer: { id: "preview-cust", name: "فيصل الجماعي", phone: "771234567" },
-        milling: {
-          stage: "delivery",
-          ticketNumber: "CD-202611-0011",
-          date: now,
-          status: "delivered",
-          items: [
-            {
-              name: "دقيق بر فاخر",
-              bags: 10,
-              weightKg: 500,
-              remainingBags: 40,
-            },
-          ],
-          includeCustodyStatement: true,
-          fullRemainingBalances: [
-            {
-              name: "دقيق بر فاخر",
-              remainingBags: 40,
-              remainingWeightKg: 2000,
-              itemClass: "OUTPUT",
-            },
-            { name: "نخالة ناعمة", remainingBags: -2, remainingWeightKg: -80, itemClass: "OUTPUT" },
-          ],
-        },
-        millingDocumentNumber: "CD-202611-0011",
-      });
-      return renderMessage(context, { settings: draft, forcedStyle: forced });
-    }
-
-    if (previewTab === "voucher") {
-      const context = buildUnifiedContext({
-        event: "supplier_payment_voucher",
-        moduleKey: "purchases",
-        language,
-        style: forced,
-        paymentMethodOverrides,
-        customer: {
-          id: "preview-sup",
-          name: "شركة المطاحن الحديثة",
-          phone: "771234567",
-          balance: 45000,
-        },
-        payment: {
-          receiptNumber: "PV-202611-0031",
-          date: now,
-          amount: 25000,
-          method: Object.keys(paymentMethodOverrides)[0] || "cash",
-          methodId: Object.keys(paymentMethodOverrides)[0] || "cash",
-          notes: "دفعة من حساب توريد القمح",
-        },
-      });
-      return renderMessage(context, { settings: draft, forcedStyle: forced });
-    }
-
-    if (previewTab === "sales") {
-      const previewMethodId = Object.keys(paymentMethodOverrides)[0] || "cash";
-      const context = buildUnifiedContext({
-        event: "invoice_share",
-        moduleKey: "pos_sales",
-        language,
-        style: forced,
-        paymentMethodOverrides,
-        customer: {
-          id: "preview-sales",
-          name: "فيصل الجماعي",
-          phone: "771234567",
-          balance: 20000,
-        },
-        invoice: {
-          id: "inv-preview",
-          invoiceNumber: "INV-202611-0012",
-          date: now,
-          total: 50000,
-          paid: 30000,
-          remaining: 20000,
-          status: "partial",
-          lines: [
-            { name: "طحين فاخر", quantity: 2, unit: "كيس", total: 24000 },
-            { name: "زيت دوار الشمس", quantity: 1, unit: "عبوة", total: 26000 },
-          ],
-        },
-        payment: {
-          receiptNumber: "INV-202611-0012",
-          date: now,
-          amount: 30000,
-          method: previewMethodId,
-          methodId: previewMethodId,
-          remainingBalance: 20000,
-        },
-      });
-      return renderMessage(context, { settings: draft, forcedStyle: forced });
-    }
-
-    const context = buildUnifiedContext({
-      event: "payment_received",
-      moduleKey: "collections",
-      language,
-      style: forced,
-      paymentMethodOverrides,
-      customer: { id: "preview-coll", name: "فيصل الجماعي", phone: "771234567", balance: 5000 },
-      payment: {
-        receiptNumber: "REC-202611-0089",
-        date: now,
-        amount: 15000,
-        method: Object.keys(paymentMethodOverrides)[0] || "cash",
-        methodId: Object.keys(paymentMethodOverrides)[0] || "cash",
-        remainingBalance: 5000,
-        invoiceNumber: "INV-202611-0012",
-        notes: "دفعة نقدية من الحساب",
-      },
-    });
+    const scenario = COMMUNICATION_PREVIEW_SCENARIOS[previewTab];
+    const context = scenario.buildContext();
     return renderMessage(context, { settings: draft, forcedStyle: forced });
-  }, [draft, isArabic, paymentMethodOverrides, previewTab, previewStyle, previewChannel]);
+  }, [draft, previewTab, previewStyle, previewChannel]);
 
   const previewText = previewChannel === "sms" ? (preview.smsText ?? preview.text) : preview.text;
   const previewLines = previewText ? previewText.split("\n").length : 0;
@@ -1323,34 +1182,24 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             }
             bodyClassName="space-y-2"
           >
-            {/* Scenario */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
-              {(
-                [
-                  { key: "sales", icon: Receipt, ar: "فاتورة", en: "Invoice" },
-                  { key: "collection", icon: Wallet, ar: "سند قبض", en: "Receipt" },
-                  { key: "milling_intake", icon: Wheat, ar: "استلام وأجور", en: "Intake" },
-                  { key: "custody", icon: Package, ar: "تسليم نواتج", en: "Delivery" },
-                  { key: "voucher", icon: Truck, ar: "سند صرف", en: "Voucher" },
-                ] as const
-              ).map((scenario) => {
-                const Icon = scenario.icon;
-                const active = previewTab === scenario.key;
+            {/* Scenario — كل حدث له معاينة من سجل السيناريوهات */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-40 overflow-y-auto custom-scrollbar">
+              {Object.values(COMMUNICATION_PREVIEW_SCENARIOS).map((scenario) => {
+                const active = previewTab === scenario.event;
                 return (
                   <button
-                    key={scenario.key}
+                    key={scenario.event}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setPreviewTab(scenario.key)}
+                    onClick={() => setPreviewTab(scenario.event)}
                     className={cn(
-                      "flex h-8 items-center justify-center gap-1 rounded-lg border text-[11px] font-medium transition-all",
+                      "flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition-all truncate",
                       active
                         ? "border-primary/50 bg-primary/10 text-foreground"
                         : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     )}
                   >
-                    <Icon className="size-3.5" aria-hidden="true" />
-                    {t(scenario.ar, scenario.en)}
+                    {t(scenario.titleAr, scenario.titleEn)}
                   </button>
                 );
               })}

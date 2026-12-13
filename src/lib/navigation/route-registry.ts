@@ -1485,18 +1485,6 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     sidebarParentId: "hr-payroll",
   },
   {
-    id: "hr-loans",
-    path: "/hr/loans",
-    titleAr: "السلف والقروض",
-    titleEn: "Loans & Advances",
-    descriptionAr: "قروض الموظفين وجدولة الأقساط واستردادها من الرواتب",
-    descriptionEn: "Employee loans, installment schedules and payroll recovery",
-    keywords: ["قروض", "سلف", "أقساط", "loans", "advances"],
-    category: "hr",
-    moduleId: "hr",
-    requiredRoles: FINANCE,
-  },
-  {
     id: "hr-terminations",
     path: "/hr/terminations",
     titleAr: "إنهاء الخدمة",

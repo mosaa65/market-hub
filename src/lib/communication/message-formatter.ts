@@ -9,6 +9,7 @@ import type {
   UnifiedCommunicationContext,
 } from "./types";
 import type { CommunicationSettings } from "./settings";
+import { resolveEventStyle } from "./template-engine";
 
 const SEPARATOR_LINE = "━━━━━━━━━━━━━━━";
 
@@ -1303,7 +1304,8 @@ export function formatConfiguredMessage(
 ): string {
   const ar = language === "ar";
   const { fields } = settings;
-  const style = resolveEffectiveStyle(context, settings, forcedStyle);
+  // النمط الفعلي: إعداد الحدث V2 أولاً ثم fallback القديم.
+  const style = resolveEventStyle(context, settings, forcedStyle);
   const data = extractMessageData(context, language, settings);
   const company = fields.showCompanyName ? companyName(context, language) : "";
   const phone = fields.showCompanyPhone ? companyPhone(context) : "";
