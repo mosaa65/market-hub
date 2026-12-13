@@ -57,6 +57,7 @@ import {
   VoucherDateStamp,
   VoucherListRow,
   VoucherRevisionBadge,
+  CopyNumberButton,
 } from "@/components/vouchers/voucher-display";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { todayKey } from "@/lib/time/business-date";
@@ -632,6 +633,7 @@ export function TreasuryVouchersPage() {
               <span className="truncate font-mono text-xs font-bold text-primary">
                 #{toSystemDigits(v.voucher_number)}
               </span>
+              <CopyNumberButton value={v.voucher_number} />
               <VoucherRevisionBadge revision={v.revision_count} />
             </span>
             <VoucherDateStamp businessDate={v.voucher_date} createdAt={v.created_at} size="sm" />
@@ -1088,7 +1090,7 @@ export function TreasuryVouchersPage() {
               {postedEdit && (
                 <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
                   رقم السند ثابت — التعديل يرفع نسخته من
-                  <VoucherRevisionBadge revision={postedEdit.revision} />
+                  <VoucherRevisionBadge revision={postedEdit.revision} showOriginal />
                   إلى <VoucherRevisionBadge revision={postedEdit.revision + 1} />
                 </p>
               )}
@@ -1550,6 +1552,12 @@ export function TreasuryVouchersPage() {
             <VoucherListRow
               data-qa="treasury-voucher-row"
               number={toSystemDigits(v.voucher_number)}
+              numberAddon={
+                <span className="inline-flex items-center gap-0.5">
+                  <CopyNumberButton value={v.voucher_number} />
+                  <VoucherRevisionBadge revision={v.revision_count} />
+                </span>
+              }
               businessDate={v.voucher_date}
               createdAt={v.created_at}
               partyName={v.party_name}
@@ -1624,9 +1632,10 @@ export function TreasuryVouchersPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                      <span className="truncate font-mono text-sm font-bold text-primary">
                         #{toSystemDigits(v.voucher_number)}
                       </span>
+                      <CopyNumberButton value={v.voucher_number} size="md" />
                       <VoucherRevisionBadge revision={v.revision_count} size="md" />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">

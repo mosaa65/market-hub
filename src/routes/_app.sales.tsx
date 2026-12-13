@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { useI18n } from "@/lib/i18n";
@@ -1282,12 +1282,16 @@ export function SalesPage() {
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="truncate font-mono text-xs font-bold text-foreground">
+              <span className="truncate font-mono text-xs font-bold text-primary">
                 {inv.invoice_number}
               </span>
+              <CopyNumberButton value={inv.invoice_number} />
               <VoucherRevisionBadge
                 revision={inv.revision_count}
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
               />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
@@ -1479,13 +1483,6 @@ export function SalesPage() {
                   }}
                 />
               )}
-              <VoucherRevisionBadge
-                revision={inv.revision_count}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
-                }}
-              />
               {bd.canCollect && (
                 <IconButton
                   size="sm"
@@ -1842,7 +1839,7 @@ export function SalesPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                        <span className="truncate font-mono text-sm font-bold text-primary">
                           {inv.invoice_number}
                         </span>
                         <button
@@ -2106,8 +2103,11 @@ export function SalesPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                        {inv.invoice_number}
+                      <span className="inline-flex min-w-0 items-center gap-0.5">
+                        <span className="truncate font-mono text-sm font-bold text-primary sm:text-base">
+                          {inv.invoice_number}
+                        </span>
+                        <CopyNumberButton value={inv.invoice_number} />
                       </span>
                       <VoucherRevisionBadge
                         revision={inv.revision_count}

@@ -368,7 +368,7 @@ export function VoucherEditDialog({
               #{toSystemDigits(ctx.documentNumber)}
             </span>
           )}
-          {ctx && <VoucherRevisionBadge revision={ctx.revision} />}
+          {ctx && <VoucherRevisionBadge revision={ctx.revision} showOriginal />}
         </div>
       }
       subtitle={

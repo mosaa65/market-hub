@@ -39,7 +39,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -747,12 +747,8 @@ function PurchasesPage() {
         sortValue: (inv) => inv.invoice_number,
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
-            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+            <div className="flex items-center gap-1 font-mono text-xs font-bold text-primary">
               <span>{inv.invoice_number}</span>
-              <VoucherRevisionBadge
-                revision={inv.revision_count}
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-              />
               <button
                 type="button"
                 onClick={(e) => {
@@ -768,6 +764,13 @@ function PurchasesPage() {
                   <Copy className="h-3 w-3" />
                 )}
               </button>
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
+              />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" showTime />
           </div>
@@ -949,10 +952,6 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
-            <VoucherRevisionBadge
-              revision={inv.revision_count}
-              onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-            />
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -1314,7 +1313,7 @@ function PurchasesPage() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1">
-                                  <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                                  <span className="truncate font-mono text-sm font-bold text-primary">
                                     {inv.invoice_number}
                                   </span>
                                   <button
@@ -1592,8 +1591,11 @@ function PurchasesPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                                  {inv.invoice_number}
+                                <span className="inline-flex min-w-0 items-center gap-0.5">
+                                  <span className="truncate font-mono text-sm font-bold text-primary sm:text-base">
+                                    {inv.invoice_number}
+                                  </span>
+                                  <CopyNumberButton value={inv.invoice_number} />
                                 </span>
                                 <VoucherRevisionBadge
                                   revision={inv.revision_count}
