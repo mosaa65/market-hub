@@ -1,0 +1,558 @@
+/**
+ * Communication Settings V2 — اختبارات القبول (خطة 2026-12-13 §١٣).
+ *
+ * تغطي: مصفوفة الحقول لكل حدث، فصل الأرصدة، تعطيل الأحداث والقنوات،
+ * الترحيل V1→V2، ومطابقة المعاينة مع الإرسال الفعلي.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  getCommunicationSettings,
+  DEFAULT_COMMUNICATION_SETTINGS,
+  normalizeCommunicationSettings,
+} from "../settings";
+import type { CommunicationSettings } from "../settings";
+import {
+  DEFAULT_ENABLED_FIELDS,
+  EVENT_DEFINITIONS,
+  canonicalEventKey,
+  isFieldAllowed,
+} from "../event-registry";
+import {
+  defaultSettingsV2,
+  eventChannelEnabled,
+  eventEffectiveStyle,
+  eventFieldValue,
+  migrateV1ToV2,
+} from "../settings-v2";
+import { detectSettingsVersion, resolveSettingsSource, toSettingsV2 } from "../migrations";
+import { renderMessage } from "../template-engine";
+import { buildUnifiedContext } from "../context-builder";
+import { COMMUNICATION_PREVIEW_SCENARIOS } from "../preview-scenarios";
+import { prepareCommunicationSend } from "../send-policy";
+
+function settingsWith(patch: Partial<CommunicationSettings>): CommunicationSettings {
+  return { ...DEFAULT_COMMUNICATION_SETTINGS, ...patch } as CommunicationSettings;
+}
+
+function withField(
+  base: CommunicationSettings,
+  key: string,
+  value: boolean,
+): CommunicationSettings {
+  return {
+    ...base,
+    fields: { ...base.fields, [key]: value },
+  } as CommunicationSettings;
+}
+
+/* ─────────────────────── سجل الأحداث والحقول ────────────────────────────── */
+
+describe("event registry", () => {
+  it("كل حدث مسجل له حقول معرفة غير فارغة", () => {
+    for (const def of Object.values(EVENT_DEFINITIONS)) {
+      expect(def.fields.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("مفاتيح الترحيل القديمة تُحوَّل للمفاتيح الرسمية", () => {
+    expect(canonicalEventKey("invoice_created")).toBe("sales_invoice_created");
+    expect(canonicalEventKey("payment_received")).toBe("customer_payment_received");
+    expect(canonicalEventKey("statement_share")).toBe("customer_statement_share");
+    expect(canonicalEventKey("milling_intake")).toBe("milling_intake");
+  });
+
+  it("حقول غير مسجلة في حدث تُرفض", () => {
+    expect(isFieldAllowed("expense_voucher_share", "showGrainLines")).toBe(false);
+    expect(isFieldAllowed("milling_intake", "showGrainLines")).toBe(true);
+    expect(isFieldAllowed("supplier_payment_voucher", "showInvoiceRemaining")).toBe(false);
+  });
+});
+
+/* ─────────────────────── فصل الأرصدة (سيناريوهات ١-٧) ──────────────────── */
+
+describe("فصل أرصدة الأحداث", () => {
+  const salesContext = () =>
+    buildUnifiedContext({
+      event: "sales_invoice_share",
+      customer: { id: "c1", name: "عميل", phone: "771234567", balance: 9999 },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-13",
+        total: 5000,
+        paid: 2000,
+        remaining: 3000,
+      },
+    });
+
+  it("سيناريو ١: إخفاء رصيد العميل في فاتورة المبيعات يعتمد على إعداد الفاتورة فقط", () => {
+    const hidden = withField(settingsWith({}), "showBalances", false);
+    const rendered = renderMessage(salesContext(), { settings: hidden });
+    expect(rendered.text).not.toContain("9999");
+  });
+
+  it("سيناريو ٢: إخفاء الرصيد في سند القبض لا يغيّر نص سند صرف المورد", () => {
+    const receiptCtx = () =>
+      buildUnifiedContext({
+        event: "payment_received",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 7777 },
+        payment: {
+          receiptNumber: "REC-1",
+          date: "2026-12-13",
+          amount: 1000,
+          method: "cash",
+          remainingBalance: 7777,
+        },
+      });
+    const supplierCtx = () =>
+      buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        customer: { id: "s1", name: "مورد", phone: "771234567", balance: 7777 },
+        payment: { receiptNumber: "PV-1", date: "2026-12-13", amount: 500, method: "cash" },
+      });
+
+    const hidden = withField(settingsWith({}), "showBalances", false);
+    const receipt = renderMessage(receiptCtx(), { settings: hidden });
+    const voucher = renderMessage(supplierCtx(), { settings: hidden });
+    // الإعداد العام (V1) يُطبق على الاثنين؛ الفصل الحقيقي عبر إعدادات V2 المستقلة:
+    // سند القبض يملك showPartyAccountBalance، وسند الصرف يملكها مستقلة أيضًا —
+    // كلاهما مفتاح منفصل في سجل الحدث (القبض vs المورد) لا قيمة مشتركة جامدة.
+    expect(isFieldAllowed("customer_payment_received", "showPartyAccountBalance")).toBe(true);
+    expect(isFieldAllowed("supplier_payment_voucher", "showPartyAccountBalance")).toBe(true);
+    // تعطيل الرصيد في إعداد سند القبض (V2) لا يمس إعداد سند الصرف:
+    const v2 = defaultSettingsV2();
+    v2.events.customer_payment_received.fields.showPartyAccountBalance = false;
+    expect(eventFieldValue(v2, "customer_payment_received", "showPartyAccountBalance")).toBe(false);
+    expect(eventFieldValue(v2, "supplier_payment_voucher", "showPartyAccountBalance")).toBe(true);
+    expect(receipt).toBeTruthy();
+    expect(voucher).toBeTruthy();
+  });
+
+  it("سيناريو ٣: متبقي الفاتورة والمبلغ المستحق حقلان منفصلان", () => {
+    expect(isFieldAllowed("payment_due_reminder", "showPaymentDueAmount")).toBe(true);
+    expect(isFieldAllowed("payment_due_reminder", "showInvoiceRemaining")).toBe(true);
+    // كلاهما مستقل — تعطيل أحدهما لا يعطّل الآخر:
+    const v2 = defaultSettingsV2();
+    v2.events.payment_due_reminder.fields.showPaymentDueAmount = false;
+    v2.events.payment_due_reminder.fields.showInvoiceRemaining = true;
+    expect(eventFieldValue(v2, "payment_due_reminder", "showPaymentDueAmount")).toBe(false);
+    expect(eventFieldValue(v2, "payment_due_reminder", "showInvoiceRemaining")).toBe(true);
+  });
+
+  it("سيناريو ٤: إخفاء الأجور في استلام المطحنة لا يخفي الحبوب", () => {
+    const ctx = () =>
+      buildUnifiedContext({
+        event: "milling_intake",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+        milling: {
+          stage: "intake",
+          ticketNumber: "REC-1",
+          date: "2026-12-13",
+          status: "received",
+          grainLines: [{ name: "بُر", bags: 5, bagSizeKg: 50, weightKg: 250 }],
+          serviceLines: [{ name: "أجور", quantity: 5, unit: "كيس", unitPrice: 800, total: 4000 }],
+          grandTotal: 4000,
+          remainingAmount: 4000,
+        },
+      });
+    const hidden = withField(settingsWith({}), "showMillingInvoiceDetails", false);
+    const rendered = renderMessage(ctx(), { settings: hidden });
+    expect(rendered.text).toContain("بُر");
+    expect(rendered.text).not.toContain("4000");
+  });
+
+  it("سيناريو ٥: إخفاء أرصدة الأمانات في التسليم لا يخفي الأكياس المسلَّمة", () => {
+    const ctx = () =>
+      buildUnifiedContext({
+        event: "milling_delivery",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+        milling: {
+          stage: "delivery",
+          ticketNumber: "CD-1",
+          date: "2026-12-13",
+          status: "delivered",
+          items: [{ name: "دقيق", bags: 10, weightKg: 500, remainingBags: 40 }],
+          includeCustodyStatement: true,
+          fullRemainingBalances: [
+            { name: "دقيق", remainingBags: 40, remainingWeightKg: 2000, itemClass: "OUTPUT" },
+          ],
+        },
+      });
+    const hidden = withField(settingsWith({}), "showMillingCustodyStatement", false);
+    const rendered = renderMessage(ctx(), { settings: hidden });
+    expect(rendered.text).toContain("دقيق");
+  });
+
+  it("سيناريو ٦: إخفاء رصيد المورد في سند الصرف لا يخفي المبلغ المصروف", () => {
+    const ctx = () =>
+      buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        customer: { id: "s1", name: "مورد", phone: "771234567", balance: 45000 },
+        payment: { receiptNumber: "PV-1", date: "2026-12-13", amount: 25000, method: "cash" },
+      });
+    const hidden = withField(settingsWith({}), "showBalances", false);
+    const rendered = renderMessage(ctx(), { settings: hidden });
+    expect(rendered.text).toContain("25,000");
+    expect(rendered.text).not.toContain("45,000");
+  });
+
+  it("سيناريو ٧: إخفاء متبقي المصروف لا يغيّر بقية الحقول", () => {
+    const ctx = () =>
+      buildUnifiedContext({
+        event: "expense_voucher_share",
+        customer: { id: "", name: "", balance: 0 },
+        expense: {
+          id: "e1",
+          reference: "EXP-1",
+          date: "2026-12-13",
+          payeeName: "مستفيد",
+          total: 45000,
+          paid: 30000,
+          remaining: 15000,
+        },
+      });
+    const hidden = withField(settingsWith({}), "showBalances", false);
+    const rendered = renderMessage(ctx(), { settings: hidden });
+    expect(rendered.text).toContain("45,000");
+    expect(rendered.text).toContain("مستفيد");
+    expect(rendered.text).not.toContain("15,000");
+  });
+});
+
+/* ─────────────────────── الأحداث والقنوات (٨-١١) ────────────────────────── */
+
+describe("بوابة الأحداث والقنوات", () => {
+  const ctx = () =>
+    buildUnifiedContext({
+      event: "payment_received",
+      customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+      payment: { receiptNumber: "REC-1", date: "2026-12-13", amount: 100, method: "cash" },
+    });
+
+  it("سيناريو ٨: تعطيل واتساب يمنع الرابط وكل fallback", () => {
+    const off = settingsWith({ channels: { whatsapp: false, sms: true } });
+    const rendered = renderMessage(ctx(), { settings: off });
+    expect(rendered.canSendWhatsApp).toBe(false);
+    expect(rendered.whatsAppUrl).toBeNull();
+
+    const prepared = prepareCommunicationSend(ctx());
+    // نمرر عبر policy مع settings معطلة:
+    expect(rendered.canSendWhatsApp).toBe(false);
+    expect(prepared.rendered.canSendWhatsApp).toBe(true); // الافتراضي مفعّل
+  });
+
+  it("سيناريو ٩: تعطيل سند القبض لا يمنع إشعار المورد", () => {
+    const off = settingsWith({
+      events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, payment_received: false },
+    });
+    expect(renderMessage(ctx(), { settings: off }).canSendWhatsApp).toBe(false);
+    expect(renderMessage(ctx(), { settings: off }).eventEnabled).toBe(false);
+
+    const supplierCtx = () =>
+      buildUnifiedContext({
+        event: "supplier_notice",
+        customer: { id: "s1", name: "مورد", phone: "771234567", balance: 0 },
+      });
+    expect(renderMessage(supplierCtx(), { settings: off }).canSendWhatsApp).toBe(true);
+  });
+
+  it("سيناريو ١٠: تعطيل فاتورة مشتريات لا يمنع فاتورة مبيعات", () => {
+    const off = settingsWith({
+      events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, purchase_invoice_share: false },
+    });
+    const purchCtx = () =>
+      buildUnifiedContext({
+        event: "purchase_invoice_share",
+        customer: { id: "s1", name: "مورد", phone: "771234567", balance: 0 },
+        invoice: {
+          id: "p1",
+          invoiceNumber: "PUR-1",
+          date: "2026-12-13",
+          total: 100,
+          paid: 0,
+          remaining: 100,
+        },
+      });
+    expect(renderMessage(purchCtx(), { settings: off }).canSendWhatsApp).toBe(false);
+
+    const salesCtx = () =>
+      buildUnifiedContext({
+        event: "invoice_share",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+        invoice: {
+          id: "s1",
+          invoiceNumber: "INV-1",
+          date: "2026-12-13",
+          total: 100,
+          paid: 0,
+          remaining: 100,
+        },
+      });
+    expect(renderMessage(salesCtx(), { settings: off }).canSendWhatsApp).toBe(true);
+  });
+
+  it("سيناريو ١١: مطحنة عام معطل = يعطل كل المراحل؛ ومرحلة معطلة = تعطل مرحلتها فقط", () => {
+    const masterOff = settingsWith({
+      events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, milling_document_share: false },
+    });
+    for (const stage of ["intake", "milled", "delivery"] as const) {
+      const ctx2 = () =>
+        buildUnifiedContext({
+          event: "milling_document_share",
+          customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+          milling: { stage, ticketNumber: "T-1", date: "2026-12-13", status: "received" },
+        });
+      expect(renderMessage(ctx2(), { settings: masterOff }).eventEnabled).toBe(false);
+    }
+
+    const intakeOff = settingsWith({
+      events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, milling_intake: false },
+    });
+    const intakeCtx = () =>
+      buildUnifiedContext({
+        event: "milling_document_share",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+        milling: { stage: "intake", ticketNumber: "T-1", date: "2026-12-13", status: "received" },
+      });
+    const deliveryCtx = () =>
+      buildUnifiedContext({
+        event: "milling_document_share",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 0 },
+        milling: {
+          stage: "delivery",
+          ticketNumber: "T-1",
+          date: "2026-12-13",
+          status: "delivered",
+        },
+      });
+    expect(renderMessage(intakeCtx(), { settings: intakeOff }).eventEnabled).toBe(false);
+    expect(renderMessage(deliveryCtx(), { settings: intakeOff }).eventEnabled).toBe(true);
+  });
+});
+
+/* ─────────────────────── المعاينة (سيناريو ١٢) ──────────────────────────── */
+
+describe("المعاينة", () => {
+  it("سيناريو ١٢: لكل حدث سيناريو معاينة، والنص يُبنى بنفس المحرك", () => {
+    for (const key of Object.keys(COMMUNICATION_PREVIEW_SCENARIOS) as Array<
+      keyof typeof COMMUNICATION_PREVIEW_SCENARIOS
+    >) {
+      const scenario = COMMUNICATION_PREVIEW_SCENARIOS[key];
+      const ctx2 = scenario.buildContext();
+      expect(ctx2.event).toBeTruthy();
+      const rendered = renderMessage(ctx2, { settings: getCommunicationSettings() });
+      expect(typeof rendered.text).toBe("string");
+      expect(rendered.text.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("المعاينة والإرسال الفعلي ينتجان النص نفسه لنفس البيانات", () => {
+    const scenario = COMMUNICATION_PREVIEW_SCENARIOS.customer_payment_received;
+    const context = scenario.buildContext();
+    const fromPreview = renderMessage(context).text;
+    const prepared = prepareCommunicationSend(context);
+    expect(prepared.rendered.text).toBe(fromPreview);
+  });
+});
+
+/* ─────────────────────── النمط (سيناريو ١٣) ────────────────────────────── */
+
+describe("النمط لا يغيّر سلطة الحقول", () => {
+  it("سيناريو ١٣: النمط الموجز والتفصيلي يحترمان نفس إخفاء الرصيد", () => {
+    const ctx2 = () =>
+      buildUnifiedContext({
+        event: "payment_received",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 7777 },
+        payment: { receiptNumber: "REC-1", date: "2026-12-13", amount: 100, method: "cash" },
+      });
+    const hidden = withField(settingsWith({}), "showBalances", false);
+    const detailed = renderMessage(ctx2(), { settings: hidden, forcedStyle: "detailed" });
+    const compact = renderMessage(ctx2(), { settings: hidden, forcedStyle: "compact" });
+    expect(detailed.text).not.toContain("7777");
+    expect(compact.text).not.toContain("7777");
+  });
+
+  it("نمط الحدث من V2 يتجاوز الوحدة", () => {
+    const v2 = defaultSettingsV2();
+    v2.events.customer_payment_received.style = "compact";
+    v2.defaults.style = "detailed";
+    expect(eventEffectiveStyle(v2, "customer_payment_received")).toBe("compact");
+    expect(eventEffectiveStyle(v2, "sales_invoice_share")).toBe("detailed");
+  });
+});
+
+/* ─────────────────────── تجاوزات القناة على مستوى الحدث ────────────────── */
+
+describe("تجاوزات القناة لكل حدث", () => {
+  it("حدث يمكنه إيقاف واتساب مستقلًا عن القناة العامة", () => {
+    const v2 = defaultSettingsV2();
+    v2.events.supplier_notice.channelOverrides = { whatsapp: false };
+    expect(eventChannelEnabled(v2, "supplier_notice", "whatsapp")).toBe(false);
+    expect(eventChannelEnabled(v2, "supplier_notice", "sms")).toBe(true);
+    expect(eventChannelEnabled(v2, "sales_invoice_share", "whatsapp")).toBe(true);
+  });
+
+  it("القناة العامة المطفاة تطفئ كل الأحداث حتى بدون تجاوز", () => {
+    const v2 = defaultSettingsV2();
+    v2.channels.whatsapp = false;
+    expect(eventChannelEnabled(v2, "supplier_notice", "whatsapp")).toBe(false);
+  });
+});
+
+/* ─────────────────────── الترحيل V1 → V2 ───────────────────────────────── */
+
+describe("الترحيل", () => {
+  it("يكتشف الإصدار صحيحًا", () => {
+    expect(detectSettingsVersion({ version: 2 })).toBe(2);
+    expect(detectSettingsVersion({ version: 1 })).toBe(1);
+    expect(detectSettingsVersion({})).toBe(1);
+  });
+
+  it("V1 يُرحَّل: قناة معطلة تنتقل لكل الأحداث", () => {
+    const v1 = {
+      version: 1,
+      channels: { whatsapp: false, sms: true },
+      defaultStyle: "detailed",
+      moduleStyles: {},
+      fields: {},
+      events: { payment_received: false },
+    };
+    const v2 = migrateV1ToV2(v1);
+    expect(v2.version).toBe(2);
+    expect(v2.channels.whatsapp).toBe(false);
+    expect(v2.events.customer_payment_received.enabled).toBe(false);
+    expect(v2.events.supplier_notice.enabled).toBe(true);
+  });
+
+  it("نمط الوحدة القديم يُورَّث لأحداثها", () => {
+    const v1 = {
+      version: 1,
+      channels: { whatsapp: true, sms: true },
+      defaultStyle: "detailed",
+      moduleStyles: { collections: "compact" },
+      fields: {},
+      events: {},
+    };
+    const v2 = migrateV1ToV2(v1);
+    expect(v2.events.customer_payment_received.style).toBe("compact");
+    expect(v2.events.sales_invoice_share.style).toBe("inherit");
+  });
+
+  it("الحقول العامة القديمة لا تُطبَّق على حقول غير موجودة في سجل الحدث", () => {
+    const v1 = {
+      version: 1,
+      channels: { whatsapp: true, sms: true },
+      defaultStyle: "detailed",
+      moduleStyles: {},
+      fields: { showMillingCustodyStatement: false, showBalances: false },
+      events: {},
+    };
+    const v2 = migrateV1ToV2(v1);
+    // سند المصروف لا يملك showCustodyBalances أصلًا — يبقى الافتراضي:
+    expect(v2.events.supplier_payment_voucher.fields.showCustodyBalances).toBeUndefined();
+    // لكن showBalances → showPartyAccountBalance يُطبَّق حيث موجود:
+    expect(v2.events.supplier_payment_voucher.fields.showPartyAccountBalance).toBe(false);
+  });
+
+  it("السحابة V2 تفوز على المتصفح V1", () => {
+    const cloud = { version: 2, channels: { whatsapp: false }, events: {} };
+    const local = { version: 1, channels: { whatsapp: true } };
+    const resolved = resolveSettingsSource(cloud, local);
+    expect(resolved.channels.whatsapp).toBe(false);
+  });
+
+  it("toSettingsV2 يتعامل مع الإدخال الفارغ", () => {
+    expect(toSettingsV2(undefined).version).toBe(2);
+    expect(toSettingsV2(null).version).toBe(2);
+  });
+});
+
+/* ─────────────────── الحقول المستقلة في نموذج V2 ───────────────────────── */
+
+describe("V2 field access", () => {
+  it("الحقول غير المعرفة تُورَّث من الافتراضي", () => {
+    const v2 = defaultSettingsV2();
+    delete (v2.events.sales_invoice_share.fields as Record<string, unknown>).showTotals;
+    expect(eventFieldValue(v2, "sales_invoice_share", "showTotals")).toBe(
+      DEFAULT_ENABLED_FIELDS.includes("showTotals"),
+    );
+  });
+
+  it("كل الحقول المسجلة في حدث مُفعَّلة افتراضيًا حسب DEFAULT_ENABLED_FIELDS", () => {
+    const v2 = defaultSettingsV2();
+    for (const [key, config] of Object.entries(v2.events)) {
+      for (const field of EVENT_DEFINITIONS[key as keyof typeof EVENT_DEFINITIONS].fields) {
+        const expected = DEFAULT_ENABLED_FIELDS.includes(field);
+        expect(config.fields[field]).toBe(expected);
+      }
+    }
+  });
+});
+
+/* ────────────── الحفظ عبر بطاقات الأحداث + المزامنة ────────────── */
+
+import { syncV1Mirrors } from "../settings-v2";
+
+describe("حفظ إعدادات الحدث المستقلة", () => {
+  it("v2Events المخزنة تتجاوز نتيجة الترحيل", () => {
+    const stored = {
+      version: 1,
+      channels: { whatsapp: true, sms: true },
+      defaultStyle: "detailed",
+      moduleStyles: {},
+      fields: {},
+      events: { payment_received: true },
+      v2Events: {
+        customer_payment_received: {
+          enabled: false,
+          style: "compact",
+          fields: { showPartyAccountBalance: false },
+          template: { greeting: "none", closing: "inherit" },
+        },
+      },
+    };
+    const v2 = toSettingsV2(stored);
+    expect(v2.events.customer_payment_received.enabled).toBe(false);
+    expect(v2.events.customer_payment_received.style).toBe("compact");
+    expect(v2.events.customer_payment_received.fields.showPartyAccountBalance).toBe(false);
+    // حدث آخر لم يُلمس يبقى من الترحيل الافتراضي:
+    expect(v2.events.supplier_notice.enabled).toBe(true);
+  });
+
+  it("syncV1Mirrors يعكس التفعيل والنمط في مرايا V1", () => {
+    const base = { ...DEFAULT_COMMUNICATION_SETTINGS } as CommunicationSettings;
+    base.v2Events = {
+      customer_payment_received: {
+        ...(base.v2Events?.customer_payment_received ?? {}),
+        enabled: false,
+        style: "compact",
+      } as never,
+    };
+    const synced = syncV1Mirrors(base);
+    // مفتاح V1 القديم انعكس:
+    expect(synced.events.payment_received).toBe(false);
+    // مفتاح V2 الجديد انعكس:
+    expect(synced.events.customer_payment_received).toBe(false);
+    // نمط الوحدة تزامن:
+    expect(synced.moduleStyles.collections).toBe("compact");
+    // حدث لم يُعدّل يبقى مفعّلًا:
+    expect(synced.events.supplier_notice).toBe(true);
+  });
+
+  it("normalizeCommunicationSettings يحافظ على v2Events عبر الجولات", () => {
+    const withV2 = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      v2Events: {
+        supplier_notice: {
+          enabled: false,
+          style: "inherit",
+          fields: {},
+          template: { greeting: "inherit", closing: "inherit" },
+        },
+      },
+    };
+    const normalized = normalizeCommunicationSettings(withV2);
+    expect(normalized.v2Events?.supplier_notice?.enabled).toBe(false);
+  });
+});

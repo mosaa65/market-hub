@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useTransition } from "react";
+import { useCallback, useState, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "@tanstack/react-router";
 import {
   RotateCcw,
@@ -40,6 +40,58 @@ export interface DiagnosticResult {
   userExplanation: string;
   devRecommendation: string;
   technicalCode: string;
+}
+
+/**
+ * True when the failure is only slowness or a dropped connection (timeouts,
+ * aborted or failed fetches, gateway timeout, offline). These are not real
+ * errors: the request is simply retried in the background and the user never
+ * sees the diagnostic screen for them.
+ *
+ * Only the error's name, message and code are inspected — never the stack,
+ * whose file paths and line numbers ("…:504:12") caused false matches.
+ */
+export function isDelayError(error: any): boolean {
+  if (!error) return false;
+  const name = (error?.name || "").toString().toLowerCase();
+  const message = (error?.message || "").toString().toLowerCase();
+  const code = (error?.code ?? error?.status ?? "").toString().toLowerCase();
+  const text = `${name} ${message}`;
+
+  // A missing code chunk after a new deployment looks like a fetch failure,
+  // but retrying will not fix it — keep it a real error.
+  if (
+    text.includes("dynamically imported module") ||
+    text.includes("loading chunk") ||
+    text.includes("chunkloaderror") ||
+    text.includes("importing a module script failed")
+  ) {
+    return false;
+  }
+
+  if (name === "aborterror" || name === "timeouterror") return true;
+  if (["408", "504", "57014", "etimedout", "econnaborted", "econnreset"].includes(code)) {
+    return true;
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+
+  return [
+    "timeout",
+    "timed out",
+    "statement timeout",
+    "failed to fetch",
+    "networkerror",
+    "network error",
+    "network request failed",
+    "load failed",
+    "the operation was aborted",
+    "signal is aborted",
+    "request aborted",
+    "gateway timeout",
+    "err_network",
+    "err_internet_disconnected",
+    "offline",
+  ].some((needle) => text.includes(needle));
 }
 
 export function diagnoseSystemError(error: any): DiagnosticResult {
@@ -195,7 +247,7 @@ export function diagnoseSystemError(error: any): DiagnosticResult {
     badge: "نظام عام • General",
     badgeCls: "border-zinc-500/30 bg-zinc-500/10 text-muted-foreground",
     icon: Activity,
-    isTransient: true,
+    isTransient: false,
     userExplanation: "حدث استثناء غير متوقع أثناء معالجة العملية، وبياناتك وسجلاتك المالية بأمان.",
     devRecommendation:
       "فحص سجل التتبع (Stack Trace) بالأسفل لتحديد السطر والمكون المسبب للاستثناء.",
@@ -203,20 +255,90 @@ export function diagnoseSystemError(error: any): DiagnosticResult {
   };
 }
 
-/**
- * How long the diagnostic screen stays readable before a transient error is
- * retried silently. Three seconds was too short: on a momentary delay the screen
- * flashed and vanished before anyone could read it or copy the details.
- */
-const AUTO_RECOVERY_SECONDS = 8;
-
 export function VortexSmartError({ error, reset }: { error: any; reset: () => void }) {
+  // Slowness is not an error: retry quietly instead of showing the diagnostic
+  // screen, which made users think the system had frozen.
+  if (isDelayError(error)) {
+    return <SilentDelayRecovery error={error} reset={reset} />;
+  }
+  return <SmartErrorScreen error={error} reset={reset} />;
+}
+
+/** Retry delays (ms) for a slow/dropped request; the last one repeats. */
+const DELAY_RETRY_STEPS = [1500, 3000, 6000, 10000, 15000];
+/** After this many quiet retries a small hint and a retry button appear. */
+const DELAY_HINT_AFTER = 3;
+
+function SilentDelayRecovery({ error, reset }: { error: any; reset: () => void }) {
+  const router = useRouter();
+  const [attempt, setAttempt] = useState(0);
+  const recoverRef = useRef({ reset, router });
+  recoverRef.current = { reset, router };
+
+  const retryNow = useCallback(() => {
+    setAttempt((value) => value + 1);
+    try {
+      void recoverRef.current.router.invalidate();
+      recoverRef.current.reset();
+    } catch {
+      // The next scheduled attempt will try again.
+    }
+  }, []);
+
+  useEffect(() => {
+    const wait = DELAY_RETRY_STEPS[Math.min(attempt, DELAY_RETRY_STEPS.length - 1)];
+    const timer = window.setTimeout(retryNow, wait);
+    const onOnline = () => retryNow();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retryNow();
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [attempt, error, retryNow]);
+
+  const showHint = attempt >= DELAY_HINT_AFTER;
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+
+  return (
+    <div
+      className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 py-10 text-center"
+      dir="rtl"
+      role="status"
+      aria-live="polite"
+    >
+      <Loader2 className="size-6 animate-spin text-primary/70" />
+      <p className="text-sm font-medium text-muted-foreground">جارٍ تحميل البيانات…</p>
+      {showHint ? (
+        <div className="flex flex-col items-center gap-2">
+          <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
+            {offline
+              ? "لا يوجد اتصال بالإنترنت حالياً، سنكمل التحميل تلقائياً فور عودته."
+              : "الاتصال أبطأ من المعتاد، نواصل المحاولة تلقائياً."}
+          </p>
+          <button
+            type="button"
+            onClick={retryNow}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs font-semibold text-foreground transition hover:bg-surface-2 active:scale-95"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>إعادة المحاولة الآن</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SmartErrorScreen({ error, reset }: { error: any; reset: () => void }) {
   const router = useRouter();
   const [showDetails, setShowDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [autoRecovering, setAutoRecovering] = useState(false);
-  const [countdown, setCountdown] = useState(AUTO_RECOVERY_SECONDS);
   const [isPending, startTransition] = useTransition();
 
   const diagnostic = diagnoseSystemError(error);
@@ -229,38 +351,6 @@ export function VortexSmartError({ error, reset }: { error: any; reset: () => vo
       code: diagnostic.technicalCode,
     });
   }, [error, diagnostic]);
-
-  // Latest reset/router without restarting the countdown when their identity
-  // changes between renders (each tick re-renders this component).
-  const recoverRef = useRef({ reset, router });
-  recoverRef.current = { reset, router };
-
-  // Smart Auto-Recovery for Transient/Delay Errors
-  useEffect(() => {
-    if (diagnostic.isTransient) {
-      setCountdown(AUTO_RECOVERY_SECONDS);
-      setAutoRecovering(true);
-      const timer = setInterval(() => {
-        setCountdown((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            // Attempt silent recovery
-            try {
-              recoverRef.current.router.invalidate();
-              recoverRef.current.reset();
-            } catch (e) {
-              console.warn("Silent recovery attempt completed");
-            }
-            setAutoRecovering(false);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      return () => clearInterval(timer);
-    }
-  }, [diagnostic.isTransient, error]);
 
   const handleManualRetry = () => {
     setIsRetrying(true);
@@ -323,17 +413,6 @@ ${error?.stack || "لا يوجد"}`;
       <div className="relative max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-border/80 bg-card/90 dark:bg-zinc-950/90 backdrop-blur-2xl shadow-2xl space-y-6 text-center overflow-hidden">
         {/* Ambient Top Glow according to layer */}
         <div className="pointer-events-none absolute -top-20 inset-x-0 mx-auto size-60 rounded-full bg-amber-500/10 blur-3xl opacity-70" />
-
-        {/* Transient Auto-Recovery Banner */}
-        {autoRecovering && (
-          <div className="relative -mx-6 -mt-6 sm:-mx-8 sm:-mt-8 mb-4 px-4 py-2.5 bg-gradient-to-r from-amber-500/15 via-emerald-500/15 to-amber-500/15 border-b border-border/60 flex items-center justify-center gap-2 text-xs font-semibold text-foreground animate-pulse">
-            <Loader2 className="size-3.5 animate-spin text-amber-500" />
-            <span>
-              رُصد تأخر لحظي في استجابة البيانات • جاري المحاولة الذكية تلقائياً خلال ({countdown})
-              ثوانٍ...
-            </span>
-          </div>
-        )}
 
         {/* Dynamic Architectural Layer Icon Badge */}
         <div className="mx-auto relative">

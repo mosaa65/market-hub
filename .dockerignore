@@ -10,16 +10,17 @@ dist
 .env
 .env.*
 !.env.example
-deploy/.env.production
-deploy/supabase-stack/
-supabase/.temp
-supabase/.branches
-supabase/.linter
 coverage
 *.log
-backend/node_modules
-backend/dist
-deploy/supabase-stack
+# The root Dockerfile builds only the frontend; keep unrelated project areas out.
+backend/
+deploy/
+docs/
+scripts/
+supabase/
+screenshots/
+*.md
+.wrangler
 backups
 backup-before-repair
 .playwright-mcp

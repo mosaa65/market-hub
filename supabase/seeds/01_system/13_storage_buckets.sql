@@ -10,7 +10,7 @@ VALUES (
   'tenant-backups',
   false,
   104857600,
-  ARRAY['application/json']::text[]
+  ARRAY['application/json', 'application/octet-stream']::text[]
 )
 ON CONFLICT (id) DO UPDATE
 SET public = false,

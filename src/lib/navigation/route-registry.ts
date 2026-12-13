@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Central Route Registry — سجل مركزي للواجهات.
  *
  * مصدر الحقيقة الوحيد لـ:
@@ -829,11 +829,18 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "expense-new",
     path: "/expenses/new",
-    titleAr: "تسجيل مصروف",
-    titleEn: "Record Expense",
-    descriptionAr: "تسجيل سند صرف فوري أو فاتورة مصروف آجل",
-    descriptionEn: "Record a payment voucher or accrued expense bill",
-    keywords: ["إضافة مصروف", "فاتورة مصروف", "سند صرف", "new expense", "expense form"],
+    titleAr: "إنشاء مصروف",
+    titleEn: "Create Expense",
+    descriptionAr: "إنشاء سند صرف فوري أو فاتورة مصروف آجل",
+    descriptionEn: "Create a payment voucher or accrued expense bill",
+    keywords: [
+      "إنشاء مصروف",
+      "إضافة مصروف",
+      "فاتورة مصروف",
+      "سند صرف",
+      "new expense",
+      "expense form",
+    ],
     category: "expenses",
     moduleId: "expenses",
     requiredRoles: ["owner", "manager", "accountant", "cashier"],
@@ -1478,18 +1485,6 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     sidebarParentId: "hr-payroll",
   },
   {
-    id: "hr-loans",
-    path: "/hr/loans",
-    titleAr: "السلف والقروض",
-    titleEn: "Loans & Advances",
-    descriptionAr: "قروض الموظفين وجدولة الأقساط واستردادها من الرواتب",
-    descriptionEn: "Employee loans, installment schedules and payroll recovery",
-    keywords: ["قروض", "سلف", "أقساط", "loans", "advances"],
-    category: "hr",
-    moduleId: "hr",
-    requiredRoles: FINANCE,
-  },
-  {
     id: "hr-terminations",
     path: "/hr/terminations",
     titleAr: "إنهاء الخدمة",
@@ -1524,18 +1519,6 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     category: "hr",
     moduleId: "hr",
     requiredRoles: ["owner", "manager", "warehouse"],
-  },
-  {
-    id: "hr-reports",
-    path: "/hr/reports",
-    titleAr: "تقارير الموارد البشرية",
-    titleEn: "HR Reports",
-    descriptionAr: "سجل الرواتب، الحضور، القروض، الالتزامات والمطابقة",
-    descriptionEn: "Payroll register, attendance, loans, statutory and reconciliation",
-    keywords: ["تقارير", "رواتب", "حضور", "مطابقة", "reports"],
-    category: "hr",
-    moduleId: "hr",
-    requiredRoles: FINANCE,
   },
   {
     id: "hr-settings",

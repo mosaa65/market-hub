@@ -51,7 +51,6 @@ import type {
   HrEmployeeDocument,
   HrEmployeeAsset,
   HrDashboard,
-  HrReportsFilters,
 } from "@/lib/hr/types";
 
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i;
@@ -2606,14 +2605,6 @@ export const nestApi = {
 
     /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„طھظ‚ط§ط±ظٹط± ------------------------ */
     getHrDashboard: () => request<{ ok: true; dashboard: HrDashboard }>("hr/dashboard"),
-    hrReport: <T>(path: string, filters: HrReportsFilters = {}) => {
-      const qs = new URLSearchParams();
-      for (const [k, v] of Object.entries(filters)) {
-        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-      }
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      return request<{ ok: true } & T>(`hr/reports/${path}${suffix}`);
-    },
   },
 };
 

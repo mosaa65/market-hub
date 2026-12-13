@@ -1,54 +1,96 @@
 /**
- * useOpeningEntry — منطق شاشات إنشاء القيد الافتتاحي (المسودة، الحفظ، الخادم).
+ * useOpeningEntry — منطق إنشاء وتعديل وترحيل القيد الافتتاحي الموحّد.
  *
- * الشاشات الثلاث كانت ستكرر نفس الكود حرفياً: حالة مسودة، تاريخ، ملاحظات،
- * حفظ/ترحيل، وتحميل مسودة للتعديل. المنطق هنا مرة واحدة، وكل شاشة تبقى
- * مسؤولة عن العرض فقط.
- *
- * التعديل (`?edit=<id>`) متاح من سجل القيود: يُحمَّل المستند ثم تُعرض بنوده
- * في الشاشة المناسبة لتصنيفه، ويُحدَّث عبر `updateOpeningDocument` بدل إنشاء
- * مستند جديد — فالمسودة الواحدة تبقى مسودة واحدة.
+ * يدعم إضافة البنود وتعديلها في الصف مباشرة (`updateLine`)، إعادة الترتيب (`moveLine`)،
+ * وتحميل بيانات المسودة بالكامل عند التعديل (`?edit=<id>`).
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
   createOpeningDocument,
+  fetchOpeningDocumentById,
   fetchOpeningLines,
   postOpeningDocument,
   updateOpeningDocument,
   type OpeningLineDraft,
 } from "@/lib/opening-balances";
-import { useOpeningDraftTotals } from "./use-draft-totals";
 import { todayKey } from "@/lib/time/business-date";
+import { useOpeningDraftTotals } from "./use-draft-totals";
+
+export interface OpeningGridDraftLine extends OpeningLineDraft {
+  lineKey: string;
+}
+
+let openingLineSeq = 0;
+export function nextOpeningLineKey(): string {
+  openingLineSeq += 1;
+  return `ob-line-${Date.now()}-${openingLineSeq}`;
+}
 
 export function useOpeningEntry(editDocumentId?: string) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<OpeningLineDraft[]>([]);
-  const [effectiveDate, setEffectiveDate] = useState(todayKey());
+  const [draft, setDraft] = useState<OpeningGridDraftLine[]>([]);
+  const [effectiveDate, setEffectiveDate] = useState(todayKey);
   const [notes, setNotes] = useState("");
   const [editingId, setEditingId] = useState<string | null>(editDocumentId ?? null);
+  const [editDocumentNumber, setEditDocumentNumber] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(Boolean(editDocumentId));
+  const [editHydrated, setEditHydrated] = useState(!editDocumentId);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // تحميل المسودة المطلوب تعديلها مرة واحدة عند الدخول.
   useEffect(() => {
-    if (!editDocumentId || editingId !== editDocumentId) return;
+    setEditingId(editDocumentId ?? null);
+    if (!editDocumentId) {
+      setEditDocumentNumber(null);
+      setEditLoading(false);
+      setEditHydrated(true);
+      setEditLoadError(null);
+      return;
+    }
+
     let cancelled = false;
+    setEditLoading(true);
+    setEditHydrated(false);
+    setEditLoadError(null);
+
     void (async () => {
       try {
-        const lines = await fetchOpeningLines(editDocumentId);
+        const [doc, lines] = await Promise.all([
+          fetchOpeningDocumentById(editDocumentId),
+          fetchOpeningLines(editDocumentId),
+        ]);
         if (cancelled) return;
+        if (!doc) {
+          throw new Error("المستند الافتتاحي المطلوب غير موجود");
+        }
+        setEditDocumentNumber(doc.document_number);
+        setEffectiveDate(doc.effective_date || todayKey());
+        setNotes(doc.notes ?? "");
+        // السطر التلقائي لرأس المال (3111) المولد آلياً لا يُكرر داخل الشبكة إن كان غير مدخل يدوياً،
+        // لكن إذا كانت المسودة تحتوي سطراً مضافاً غير تلقائي أو سطر 3111 فقط نتركه فقط إذا لم تكن هناك بنود أخرى.
+        const filteredLines = lines.filter(
+          (line) =>
+            !(
+              line.section === "CAPITAL" &&
+              line.ledger_account_code === "3111" &&
+              line.description === "رأس المال الموازن للقيد الافتتاحي" &&
+              lines.some((other) => other.section !== "CAPITAL")
+            ),
+        );
         setDraft(
-          lines.map((line) => ({
+          filteredLines.map((line) => ({
+            lineKey: nextOpeningLineKey(),
             section: line.section,
             side: line.side,
             description: line.description,
             amount: Number(line.amount),
             product_id: line.product_id,
             warehouse_id: line.warehouse_id,
-            quantity: line.quantity ? Number(line.quantity) : null,
-            unit_cost: line.unit_cost ? Number(line.unit_cost) : null,
+            quantity: line.quantity != null ? Number(line.quantity) : null,
+            unit_cost: line.unit_cost != null ? Number(line.unit_cost) : null,
             customer_id: line.customer_id,
             supplier_id: line.supplier_id,
             cashbox_id: line.cashbox_id,
@@ -58,32 +100,48 @@ export function useOpeningEntry(editDocumentId?: string) {
             ledger_account_code: line.ledger_account_code,
           })),
         );
-        setNotice("تم تحميل المسودة للتعديل — الحفظ سيحدّثها");
+        setEditHydrated(true);
       } catch (cause) {
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "تعذّر تحميل المسودة للتعديل");
+          const msg = cause instanceof Error ? cause.message : "تعذّر تحميل المسودة للتعديل";
+          setEditLoadError(msg);
+          setError(msg);
         }
+      } finally {
+        if (!cancelled) setEditLoading(false);
       }
     })();
+
     return () => {
       cancelled = true;
     };
-  }, [editDocumentId, editingId]);
+  }, [editDocumentId]);
 
   const { totals, autoCapital } = useOpeningDraftTotals(draft);
 
   const save = useMutation({
     mutationFn: async (postImmediate: boolean) => {
       if (draft.length === 0) throw new Error("أضف بنداً واحداً على الأقل قبل الحفظ");
-      const payload = { effectiveDate, lines: draft, notes: notes || null };
-      // الموازنة برأس المال تُضاف في الخادم داخل المعاملة نفسها.
+      const cleanLines: OpeningLineDraft[] = draft.map(({ lineKey: _key, ...rest }) => rest);
+      const payload = {
+        effectiveDate,
+        lines: cleanLines,
+        notes: notes.trim() ? notes.trim() : null,
+      };
       const documentId = editingId
         ? await updateOpeningDocument({ documentId: editingId, ...payload })
         : await createOpeningDocument(payload);
       if (postImmediate) await postOpeningDocument(documentId);
-      return documentId;
+      const docSummary = await fetchOpeningDocumentById(documentId).catch(() => null);
+      return {
+        documentId,
+        documentNumber: docSummary?.document_number ?? editDocumentNumber ?? null,
+        postImmediate,
+        totalBalanced: Math.max(totals.debit, totals.credit),
+        lineCount: draft.length,
+      };
     },
-    onSuccess: (_, postImmediate) => {
+    onSuccess: ({ postImmediate }) => {
       setError(null);
       setNotice(
         postImmediate
@@ -93,13 +151,62 @@ export function useOpeningEntry(editDocumentId?: string) {
       setDraft([]);
       setNotes("");
       setEditingId(null);
+      setEditDocumentNumber(null);
       void qc.invalidateQueries({ queryKey: ["opening"] });
+      void qc.invalidateQueries({ queryKey: ["stock"] });
+      void qc.invalidateQueries({ queryKey: ["customers"] });
+      void qc.invalidateQueries({ queryKey: ["suppliers"] });
+      void qc.invalidateQueries({ queryKey: ["cashboxes"] });
+      void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (cause: Error) => {
       setNotice(null);
       setError(cause.message);
     },
   });
+
+  const addLine = useCallback((line: OpeningLineDraft, existingKey?: string) => {
+    const key = existingKey || nextOpeningLineKey();
+    setDraft((current) => [...current, { ...line, lineKey: key }]);
+    setError(null);
+    setNotice(null);
+    return key;
+  }, []);
+
+  const updateLine = useCallback((index: number, patch: Partial<OpeningGridDraftLine>) => {
+    setDraft((current) =>
+      current.map((line, i) => {
+        if (i !== index) return line;
+        const merged = { ...line, ...patch };
+        if (merged.section === "STOCK") {
+          const qty = Number(merged.quantity) || 0;
+          const unitCost = Number(merged.unit_cost) || 0;
+          if ("quantity" in patch || "unit_cost" in patch) {
+            merged.amount = Math.round(qty * unitCost * 100) / 100;
+          }
+        }
+        return merged;
+      }),
+    );
+    setError(null);
+  }, []);
+
+  const removeLine = useCallback((index: number) => {
+    setDraft((current) => current.filter((_, position) => position !== index));
+  }, []);
+
+  const moveLine = useCallback((index: number, direction: -1 | 1) => {
+    setDraft((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  }, []);
+
+  const removeAllLines = useCallback(() => setDraft([]), []);
 
   return {
     draft,
@@ -109,6 +216,10 @@ export function useOpeningEntry(editDocumentId?: string) {
     notes,
     setNotes,
     editingId,
+    editDocumentNumber,
+    editLoading,
+    editHydrated,
+    editLoadError,
     error,
     notice,
     setError,
@@ -116,13 +227,10 @@ export function useOpeningEntry(editDocumentId?: string) {
     totals,
     autoCapital,
     save,
-    addLine: (line: OpeningLineDraft) => {
-      setDraft((current) => [...current, line]);
-      setError(null);
-      setNotice(null);
-    },
-    removeLine: (index: number) =>
-      setDraft((current) => current.filter((_, position) => position !== index)),
-    removeAllLines: () => setDraft([]),
+    addLine,
+    updateLine,
+    removeLine,
+    moveLine,
+    removeAllLines,
   };
 }

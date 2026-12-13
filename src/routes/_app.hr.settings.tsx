@@ -27,6 +27,7 @@ import {
   type HrCapability,
   type HrSettings,
 } from "@/lib/hr/types";
+import { todayKey } from "@/lib/time/business-date";
 import { useHrComplexityMode } from "@/lib/hr/complexity-mode";
 
 export const Route = createFileRoute("/_app/hr/settings")({
@@ -49,12 +50,14 @@ const WEEK_DAYS = [
 ];
 
 function HrSettingsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isRtl = lang === "ar";
   const { data: settings, isLoading, error } = useHrSettings();
   const save = useHrSettingsMutation();
   const hrMode = useHrComplexityMode();
   const [tab, setTab] = useState<"general" | "capabilities">("general");
   const [draft, setDraft] = useState<HrSettings | null>(null);
+  const currentMonthCode = todayKey().slice(0, 7);
 
   useEffect(() => {
     if (settings) setDraft(settings);
@@ -99,14 +102,16 @@ function HrSettingsPage() {
         }
       />
 
-      <SegmentedTabs
-        value={tab}
-        onChange={(v) => setTab(v)}
-        items={[
-          { value: "general", label: t("hr.settings.title") },
-          { value: "capabilities", label: t("hr.settings.capabilities") },
-        ]}
-      />
+      {hrMode.isAdvanced && (
+        <SegmentedTabs
+          value={tab}
+          onChange={(v) => setTab(v)}
+          items={[
+            { value: "general", label: t("hr.settings.title") },
+            { value: "capabilities", label: t("hr.settings.capabilities") },
+          ]}
+        />
+      )}
 
       {/* وضع النظام: أساسي (رواتب شهرية فقط) أو متقدم (كل الوحدات) */}
       <Card>
@@ -145,106 +150,138 @@ function HrSettingsPage() {
         </CardContent>
       </Card>
 
-      {tab === "general" ? (
+      {tab === "general" || !hrMode.isAdvanced ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-section">{t("hr.settings.title")}</CardTitle>
+            <CardTitle className="text-section">
+              {hrMode.isAdvanced
+                ? t("hr.settings.title")
+                : isRtl
+                  ? "الإعدادات الأساسية للرواتب"
+                  : "Basic Payroll Settings"}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            <FormSection title={t("hr.settings.working_days")}>
-              <FormGrid cols={3}>
-                <FormField label={t("hr.settings.working_days")}>
-                  <QuantityInput
-                    value={draft.working_days}
-                    onValueChange={(v) => patch({ working_days: v ?? 0 })}
-                    decimals={1}
-                    min={1}
-                  />
-                </FormField>
-                <FormField label={t("hr.settings.overtime_multiplier")}>
-                  <QuantityInput
-                    value={draft.overtime_multiplier}
-                    onValueChange={(v) => patch({ overtime_multiplier: v ?? 1 })}
-                    decimals={2}
-                    min={1}
-                  />
-                </FormField>
-                <FormField label={t("hr.settings.holiday_overtime_multiplier")}>
-                  <QuantityInput
-                    value={draft.holiday_overtime_multiplier}
-                    onValueChange={(v) => patch({ holiday_overtime_multiplier: v ?? 1 })}
-                    decimals={2}
-                    min={1}
-                  />
-                </FormField>
-                <FormField label={t("hr.settings.proration")}>
-                  <select
-                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                    value={draft.proration_basis}
-                    onChange={(e) =>
-                      patch({ proration_basis: e.target.value as HrSettings["proration_basis"] })
-                    }
-                  >
-                    <option value="WORKING_DAYS">{t("hr.settings.proration_working")}</option>
-                    <option value="CALENDAR_DAYS">{t("hr.settings.proration_calendar")}</option>
-                  </select>
-                </FormField>
-                <FormField label={t("hr.settings.payslip_template")}>
-                  <Input
-                    value={draft.payslip_template ?? ""}
-                    onChange={(e) => patch({ payslip_template: e.target.value || null })}
-                    dir="ltr"
-                  />
-                </FormField>
-              </FormGrid>
-            </FormSection>
-
-            <FormSection title={t("hr.settings.weekend")}>
-              <div className="flex flex-wrap gap-2">
-                {WEEK_DAYS.map((d) => {
-                  const on = draft.weekend_days.includes(d.key);
-                  return (
-                    <button
-                      key={d.key}
-                      type="button"
-                      onClick={() => toggleWeekend(d.key)}
-                      className={
-                        on
-                          ? "rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-medium text-primary"
-                          : "rounded-full border border-border px-3 py-1 text-xs text-muted-foreground"
-                      }
-                    >
-                      {d.ar}
-                    </button>
-                  );
-                })}
-              </div>
-            </FormSection>
-
-            <FormSection title={t("common.status")}>
-              <FormGrid cols={2}>
+            {!hrMode.isAdvanced ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-foreground/90 space-y-1.5">
+                  <p className="font-bold text-primary">
+                    {isRtl
+                      ? "إعدادات تلقائية مرتبطة بالنظام الموحد:"
+                      : "Automatic System-Linked Settings:"}
+                  </p>
+                  <p>
+                    {isRtl
+                      ? `• العملة: تُؤخذ تلقائياً من عملة النظام الموحدة في إعدادات المنشأة.\n• الشهر وأيام العمل: تُحتسب تلقائياً حسب الشهر والتاريخ في النظام (الشهر الحالي: ${currentMonthCode}) وبداية كل شهر جديد تلقائياً.`
+                      : `• Currency: inherited automatically from System Settings.\n• Month & Working Days: derived automatically from the system calendar (Current: ${currentMonthCode}).`}
+                  </p>
+                </div>
                 <ToggleRow
                   label={t("hr.settings.owner_self_approval")}
                   checked={draft.allow_owner_self_approval}
                   onCheckedChange={(v) => patch({ allow_owner_self_approval: v })}
                 />
-                <ToggleRow
-                  label={t("hr.settings.audit_salary_views")}
-                  checked={draft.audit_salary_views}
-                  onCheckedChange={(v) => patch({ audit_salary_views: v })}
-                />
-                <ToggleRow
-                  label={t("hr.settings.enable_performance")}
-                  checked={draft.enable_performance}
-                  onCheckedChange={(v) => patch({ enable_performance: v })}
-                />
-                <ToggleRow
-                  label={t("hr.settings.enable_self_service")}
-                  checked={draft.enable_self_service}
-                  onCheckedChange={(v) => patch({ enable_self_service: v })}
-                />
-              </FormGrid>
-            </FormSection>
+              </div>
+            ) : (
+              <>
+                <FormSection title={t("hr.settings.working_days")}>
+                  <FormGrid cols={3}>
+                    <FormField label={t("hr.settings.working_days")}>
+                      <QuantityInput
+                        value={draft.working_days}
+                        onValueChange={(v) => patch({ working_days: v ?? 0 })}
+                        decimals={1}
+                        min={1}
+                      />
+                    </FormField>
+                    <FormField label={t("hr.settings.overtime_multiplier")}>
+                      <QuantityInput
+                        value={draft.overtime_multiplier}
+                        onValueChange={(v) => patch({ overtime_multiplier: v ?? 1 })}
+                        decimals={2}
+                        min={1}
+                      />
+                    </FormField>
+                    <FormField label={t("hr.settings.holiday_overtime_multiplier")}>
+                      <QuantityInput
+                        value={draft.holiday_overtime_multiplier}
+                        onValueChange={(v) => patch({ holiday_overtime_multiplier: v ?? 1 })}
+                        decimals={2}
+                        min={1}
+                      />
+                    </FormField>
+                    <FormField label={t("hr.settings.proration")}>
+                      <select
+                        className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                        value={draft.proration_basis}
+                        onChange={(e) =>
+                          patch({
+                            proration_basis: e.target.value as HrSettings["proration_basis"],
+                          })
+                        }
+                      >
+                        <option value="WORKING_DAYS">{t("hr.settings.proration_working")}</option>
+                        <option value="CALENDAR_DAYS">{t("hr.settings.proration_calendar")}</option>
+                      </select>
+                    </FormField>
+                    <FormField label={t("hr.settings.payslip_template")}>
+                      <Input
+                        value={draft.payslip_template ?? ""}
+                        onChange={(e) => patch({ payslip_template: e.target.value || null })}
+                        dir="ltr"
+                      />
+                    </FormField>
+                  </FormGrid>
+                </FormSection>
+
+                <FormSection title={t("hr.settings.weekend")}>
+                  <div className="flex flex-wrap gap-2">
+                    {WEEK_DAYS.map((d) => {
+                      const on = draft.weekend_days.includes(d.key);
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => toggleWeekend(d.key)}
+                          className={
+                            on
+                              ? "rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-medium text-primary"
+                              : "rounded-full border border-border px-3 py-1 text-xs text-muted-foreground"
+                          }
+                        >
+                          {d.ar}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </FormSection>
+
+                <FormSection title={t("common.status")}>
+                  <FormGrid cols={2}>
+                    <ToggleRow
+                      label={t("hr.settings.owner_self_approval")}
+                      checked={draft.allow_owner_self_approval}
+                      onCheckedChange={(v) => patch({ allow_owner_self_approval: v })}
+                    />
+                    <ToggleRow
+                      label={t("hr.settings.audit_salary_views")}
+                      checked={draft.audit_salary_views}
+                      onCheckedChange={(v) => patch({ audit_salary_views: v })}
+                    />
+                    <ToggleRow
+                      label={t("hr.settings.enable_performance")}
+                      checked={draft.enable_performance}
+                      onCheckedChange={(v) => patch({ enable_performance: v })}
+                    />
+                    <ToggleRow
+                      label={t("hr.settings.enable_self_service")}
+                      checked={draft.enable_self_service}
+                      onCheckedChange={(v) => patch({ enable_self_service: v })}
+                    />
+                  </FormGrid>
+                </FormSection>
+              </>
+            )}
 
             <FormActions
               cancel={null}
