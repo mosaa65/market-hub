@@ -39,7 +39,7 @@
  * خانات — الهوية / التعبئة / ملاحظات — حتى يرى المشغّل أين يقف قبل الحفظ.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Factory, Loader2, Package, Plus, Save, Tag, Wheat } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
@@ -48,6 +48,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
+import {
+  attachFormNavigation,
+  formFields,
+  moveFieldFocus,
+  navigationScope,
+} from "@/lib/keyboard/form-navigation";
 import {
   Dialog,
   DialogContent,
@@ -185,6 +191,8 @@ export function ProductFormDialog({
   const qc = useQueryClient();
   const classes = availableClasses ?? (mode === "custody" ? CUSTODY_CLASSES : RETAIL_CLASSES);
   const initialClass = defaultClass ?? classes[0];
+  const nameArRef = useRef<HTMLInputElement | null>(null);
+  const [dialogEl, setDialogEl] = useState<HTMLDivElement | null>(null);
 
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
@@ -201,6 +209,11 @@ export function ProductFormDialog({
   const [isActive, setIsActive] = useState(false);
   const [skuManual, setSkuManual] = useState(false);
   const [sku, setSku] = useState("");
+
+  useEffect(() => {
+    if (!open || !dialogEl) return;
+    return attachFormNavigation(dialogEl);
+  }, [open, dialogEl]);
 
   /* ── بيانات مرجعية (تُقرأ مرة واحدة وتُخزَّن بـ React Query) ── */
   const refs = useQuery({
@@ -370,9 +383,47 @@ export function ProductFormDialog({
   const categories = refs.data?.categories ?? [];
   const packaging = refs.data?.packaging ?? [];
 
+  const movePastGroup = (from: HTMLElement, groupName: string, direction: "next" | "previous") => {
+    const scope = navigationScope(from);
+    if (!scope) return;
+    const fields = formFields(scope);
+    const startIndex = fields.indexOf(from);
+    if (startIndex === -1) return;
+    const step = direction === "next" ? 1 : -1;
+    for (let i = startIndex + step; i >= 0 && i < fields.length; i += step) {
+      if (fields[i].getAttribute("data-nav-group") !== groupName) {
+        fields[i].focus();
+        if (fields[i] instanceof HTMLInputElement) (fields[i] as HTMLInputElement).select();
+        return;
+      }
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
+      <DialogContent
+        ref={setDialogEl}
+        data-form-nav-scope=""
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          requestAnimationFrame(() => {
+            nameArRef.current?.focus();
+            nameArRef.current?.select();
+          });
+        }}
+        onKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key === "Enter" &&
+            canSave &&
+            !save.isPending
+          ) {
+            event.preventDefault();
+            save.mutate();
+          }
+        }}
+        className="max-w-2xl gap-0 overflow-hidden p-0"
+      >
         {/* ── بطاقة الهوية الحيّة ── */}
         <div className="relative overflow-hidden border-b border-border/60 bg-gradient-to-br from-card via-card/95 to-primary/[0.035] px-5 pb-4 pt-5">
           <div className="flex items-start gap-3">
@@ -428,7 +479,11 @@ export function ProductFormDialog({
           {/* ── 1. النوع ── */}
           <section className="space-y-2">
             <SectionLabel step={1} title="نوع الصنف" />
-            <div className={cn("grid gap-2", classes.length >= 3 ? "grid-cols-3" : "grid-cols-2")}>
+            <div
+              role="radiogroup"
+              aria-label="نوع الصنف"
+              className={cn("grid gap-2", classes.length >= 3 ? "grid-cols-3" : "grid-cols-2")}
+            >
               {classes.map((value) => {
                 const meta = CLASS_META[value];
                 const Icon = meta.icon;
@@ -437,9 +492,29 @@ export function ProductFormDialog({
                   <button
                     key={value}
                     type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-form-nav=""
+                    data-nav-group="item-class"
                     onClick={() => {
                       setItemClass(value);
                       setSkuManual(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        setItemClass(value);
+                        setSkuManual(false);
+                        requestAnimationFrame(() =>
+                          movePastGroup(event.currentTarget, "item-class", "next"),
+                        );
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        movePastGroup(event.currentTarget, "item-class", "next");
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        movePastGroup(event.currentTarget, "item-class", "previous");
+                      }
                     }}
                     className={cn(
                       "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-start transition-all",
@@ -481,6 +556,7 @@ export function ProductFormDialog({
               <div className="space-y-1.5 sm:col-span-2">
                 <FieldLabel required>اسم الصنف بالعربي</FieldLabel>
                 <MillingInput
+                  ref={nameArRef}
                   value={nameAr}
                   onChange={(event) => setNameAr(event.target.value)}
                   enableVoice
@@ -659,9 +735,21 @@ export function ProductFormDialog({
             />
             <button
               type="button"
+              role="switch"
+              aria-checked={isActive}
+              data-form-nav=""
               onClick={() => setIsActive((v) => !v)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  moveFieldFocus(event.currentTarget, "next");
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  moveFieldFocus(event.currentTarget, "previous");
+                }
+              }}
               className={cn(
-                "inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition",
+                "inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                 isActive
                   ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                   : "bg-muted text-muted-foreground",
@@ -690,7 +778,14 @@ export function ProductFormDialog({
           <button
             type="submit"
             form="unified-product-form"
+            data-form-nav=""
             disabled={!canSave || save.isPending}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                moveFieldFocus(event.currentTarget, "previous");
+              }
+            }}
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-bold text-primary-foreground transition",
               "bg-primary shadow-sm hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50",
