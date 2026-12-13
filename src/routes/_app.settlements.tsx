@@ -1,5 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { PrimaryAction } from "@/components/ui/primary-action";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -7,6 +13,7 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { formatQuantity, money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { formatFormalDateTime } from "@/lib/format-preferences";
 import {
   Boxes,
@@ -47,6 +54,8 @@ import { RecordsColumnPicker } from "@/components/ui/records-column-picker";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { IconButton } from "@/components/ui/icon-button";
+import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 import { useBreakpoint } from "@/design/breakpoints";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useRealtimeTable } from "@/lib/realtime";
@@ -708,20 +717,18 @@ function SettlementsPage() {
         },
       },
       {
-        /* عمود موحد بأسلوب سجل فواتير المبيعات: التاريخ + الوقت + رقم المستند. */
-        key: "document",
-        header: isRtl ? "المستند والتاريخ" : "Document & date",
+        /* عمود رقم الحركة بنفس أسلوب رقم فاتورة المبيعات: الرقم + التاريخ والوقت تحته. */
+        key: "movement_ref",
+        header: isRtl ? "رقم الحركة" : "Movement No.",
         sortable: true,
         width: "w-[220px]",
         sortValue: (row) => new Date(row.created_at).getTime(),
         cell: (row) => (
           <div className="flex flex-col py-0.5">
-            <span className="font-mono text-xs font-semibold text-foreground">
-              {row.resolvedDocumentNumber ?? "—"}
+            <span className="truncate font-mono text-xs font-bold text-foreground">
+              {row.resolvedDocumentNumber ?? `#${row.id.slice(0, 8)}`}
             </span>
-            <span className="text-[10px] text-muted-foreground">
-              {formatFormalDateTime(row.created_at, { isRtl }).full}
-            </span>
+            <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
           </div>
         ),
       },
@@ -799,34 +806,23 @@ function SettlementsPage() {
         ),
       },
       {
-        key: "date",
-        header: isRtl ? "التاريخ/الوقت" : "Date & time",
-        sortable: true,
-        width: "w-[180px]",
-        sortValue: (row) => new Date(row.created_at).getTime(),
-        cell: (row) => (
-          <span className="text-muted-foreground">
-            {formatFormalDateTime(row.created_at, { isRtl }).full}
-          </span>
-        ),
-      },
-      {
         key: "actions",
-        header: isRtl ? "معاينة" : "View",
-        width: "w-[70px]",
+        header: isRtl ? "الإجراءات" : "Actions",
+        width: "w-[80px]",
         align: "center",
         cell: (row) => (
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            variant="ghost"
+            tooltip
+            round
+            ariaLabel={isRtl ? "عرض التفاصيل" : "View details"}
+            icon={<Eye />}
             onClick={(e) => {
               e.stopPropagation();
               setSelectedMovement(row);
             }}
-            className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface hover:bg-primary hover:border-primary hover:text-primary-foreground text-muted-foreground transition shadow-2xs mx-auto"
-            title="عرض تفاصيل الحركة"
-          >
-            <Eye className="size-3.5" />
-          </button>
+          />
         ),
       },
     ];
@@ -887,18 +883,18 @@ function SettlementsPage() {
             : "Complete log of all stock movements, receipts, issues, and adjustments"
         }
         guide={settlementGuideConfig}
-      />
-
-      {/* Kept above the KPIs and physically left in both RTL and LTR layouts. */}
-      <div className="flex justify-start" dir="ltr">
-        <div dir={isRtl ? "rtl" : "ltr"}>
-          <PrimaryAction
-            label={isRtl ? "تسوية مخزون" : "Stock adjustment"}
-            icon={<Plus />}
+        actions={
+          <Button
+            variant="primary"
+            size="lg"
+            icon={<Plus className="size-4" />}
             onClick={() => navigate({ to: "/stock-settlement" })}
-          />
-        </div>
-      </div>
+            className="rounded-full px-5 text-sm font-bold shadow-md shadow-primary/25"
+          >
+            {isRtl ? "تسوية مخزون" : "Stock adjustment"}
+          </Button>
+        }
+      />
 
       {/* ─── KPI cards ─── */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -965,6 +961,17 @@ function SettlementsPage() {
               },
               label: isRtl ? "ترتيب" : "Sort",
             }}
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus className="size-3.5" />}
+                onClick={() => navigate({ to: "/stock-settlement" })}
+                className="h-8 gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-md shadow-primary/25"
+              >
+                {isRtl ? "تسوية مخزون" : "Stock adjustment"}
+              </Button>
+            }
             viewToggle={
               <>
                 <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
@@ -1013,209 +1020,244 @@ function SettlementsPage() {
         }}
       />
 
-      {/* ─── نافذة تفاصيل حركة المخزون من اليمين (مستوحاة من شاشة العملاء) ─── */}
-      {selectedMovement && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-end bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
-          onClick={() => setSelectedMovement(null)}
+      {/* ─── نافذة تفاصيل حركة المخزون — Sheet موحدة بنفس تصميم تفاصيل فاتورة المبيعات ─── */}
+      <Sheet open={Boolean(selectedMovement)} onOpenChange={(open) => !open && setSelectedMovement(null)}>
+        <SheetContent
+          side="left"
+          dir={isRtl ? "rtl" : "ltr"}
+          className="w-full overflow-hidden border-r border-border/80 bg-background/95 p-0 backdrop-blur-xl sm:max-w-xl md:max-w-2xl"
         >
-          <div
-            className="relative h-full w-full max-w-lg border-s border-border/80 bg-background/95 backdrop-blur-md p-6 shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-200"
-            onClick={(e) => e.stopPropagation()}
-            dir="rtl"
-          >
-            {/* إضاءة جمالية في خلفية النافذة */}
-            <div className="absolute -top-10 -right-10 size-40 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
+          {selectedMovement && (
+            <>
+            {/* إضاءة جمالية علوية مثل نافذة الفاتورة */}
+            <div className="pointer-events-none absolute -top-12 -right-12 size-48 rounded-full bg-primary/15 blur-3xl" />
 
-            {/* ترويسة النافذة مع زر الإغلاق */}
-            <div className="flex items-start justify-between pb-4 border-b border-border/60">
-              <div className="flex items-center gap-3.5">
-                <div
-                  className={`grid size-14 place-items-center rounded-2xl border text-xl font-bold shadow-sm ${
-                    Number(selectedMovement.quantity) >= 0
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
-                      : "bg-rose-500/10 border-rose-500/30 text-rose-500"
-                  }`}
-                >
-                  {Number(selectedMovement.quantity) >= 0 ? (
-                    <TrendingUp className="size-6" />
-                  ) : (
-                    <TrendingDown className="size-6" />
-                  )}
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">
-                    {selectedMovement.products?.name_ar ||
-                      selectedMovement.products?.name ||
-                      "صنف مخزني"}
-                  </h3>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span
-                      className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                        Number(selectedMovement.quantity) >= 0
-                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                          : "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                      }`}
-                    >
-                      {getArabicMovementLabel(selectedMovement.movement_type)}
-                    </span>
+            {/* ─── الترويسة الفخمة المطابقة لتفاصيل الفاتورة ─── */}
+            <div className="shrink-0 border-b border-border/60 bg-muted/20 p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className={cn(
+                      "grid size-12 shrink-0 place-items-center rounded-2xl border shadow-xs",
+                      Number(selectedMovement.quantity) >= 0
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+                    )}
+                  >
+                    {Number(selectedMovement.quantity) >= 0 ? (
+                      <TrendingUp className="size-6 stroke-[2.2]" />
+                    ) : (
+                      <TrendingDown className="size-6 stroke-[2.2]" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0">
+                    <SheetTitle className="truncate font-mono text-lg font-black tracking-tight text-foreground sm:text-xl">
+                      {selectedMovement.resolvedDocumentNumber ??
+                        `#${selectedMovement.id.slice(0, 8)}`}
+                    </SheetTitle>
+                    <SheetDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">
+                        {selectedMovement.products?.name_ar ||
+                          selectedMovement.products?.name ||
+                          (isRtl ? "صنف مخزني" : "Stock item")}
+                      </span>
+                      <span>•</span>
+                      <VortexDateBadge
+                        date={selectedMovement.created_at}
+                        variant="formal"
+                        size="sm"
+                        showTime
+                      />
+                    </SheetDescription>
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedMovement(null)}
-                className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition"
-                title="إغلاق النافذة"
-              >
-                <X className="size-4" />
-              </button>
             </div>
 
-            {/* بطاقات المؤشرات السريعة */}
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-                <div className="text-xs text-muted-foreground font-medium">كمية الحركة</div>
-                <div
-                  className={`mt-1 font-mono text-xl font-bold ${
-                    Number(selectedMovement.quantity) >= 0 ? "text-emerald-500" : "text-rose-500"
-                  }`}
+            {/* ─── المحتوى القابل للتمرير ─── */}
+            <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+              {/* شريط الحالة */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold",
+                    Number(selectedMovement.quantity) >= 0
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+                  )}
                 >
-                  {Number(selectedMovement.quantity) >= 0
-                    ? `+${formatQuantity(selectedMovement.quantity)}`
-                    : formatQuantity(selectedMovement.quantity)}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-                <div className="text-xs text-muted-foreground font-medium">الأثر المخزني</div>
-                <div className="mt-1.5 text-xs font-bold text-foreground flex items-center gap-1.5">
                   <span
-                    className={`size-2 rounded-full ${
-                      Number(selectedMovement.quantity) >= 0 ? "bg-emerald-500" : "bg-rose-500"
-                    }`}
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      Number(selectedMovement.quantity) >= 0 ? "bg-emerald-500" : "bg-rose-500",
+                    )}
                   />
-                  <span>
-                    {Number(selectedMovement.quantity) >= 0
-                      ? "إضافة إلى رصيد المستودع"
-                      : "خصم من رصيد المستودع"}
-                  </span>
-                </div>
+                  {getArabicMovementLabel(selectedMovement.movement_type)}
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {sourceLabel(selectedMovement.reference_type)}
+                </span>
               </div>
 
-              {selectedMovement.unit_cost != null && (
-                <>
-                  <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-                    <div className="text-xs text-muted-foreground font-medium">
-                      سعر تكلفة الوحدة
-                    </div>
-                    <div className="mt-1 font-mono text-base font-bold text-foreground">
-                      {money(Number(selectedMovement.unit_cost))}
-                    </div>
-                  </div>
+              {/* بطاقات المؤشرات السريعة (مثل تفاصيل الفاتورة) */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className="col-span-2 space-y-0.5 rounded-2xl border border-border/70 bg-card p-3.5 sm:col-span-1">
+                  <span className="block text-[11px] font-bold text-muted-foreground">
+                    {isRtl ? "كمية الحركة" : "Quantity"}
+                  </span>
+                  <p
+                    className={cn(
+                      "font-mono text-lg font-black tabular-nums sm:text-xl",
+                      Number(selectedMovement.quantity) >= 0 ? "text-emerald-500" : "text-rose-500",
+                    )}
+                  >
+                    {Number(selectedMovement.quantity) >= 0 ? "+" : ""}
+                    {formatQuantity(selectedMovement.quantity)}
+                  </p>
+                </div>
 
-                  <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-                    <div className="text-xs text-muted-foreground font-medium">
-                      إجمالي قيمة الحركة
-                    </div>
-                    <div className="mt-1 font-mono text-base font-bold text-primary">
+                {selectedMovement.unit_cost != null && (
+                  <div className="space-y-0.5 rounded-2xl border border-border/70 bg-card p-3.5">
+                    <span className="block text-[11px] font-bold text-muted-foreground">
+                      {isRtl ? "تكلفة الوحدة" : "Unit Cost"}
+                    </span>
+                    <p className="font-mono text-lg font-black tabular-nums text-foreground sm:text-xl">
+                      {money(Number(selectedMovement.unit_cost))}
+                    </p>
+                  </div>
+                )}
+
+                {selectedMovement.unit_cost != null && (
+                  <div className="space-y-0.5 rounded-2xl border border-border/70 bg-card p-3.5">
+                    <span className="block text-[11px] font-bold text-muted-foreground">
+                      {isRtl ? "إجمالي القيمة" : "Total Value"}
+                    </span>
+                    <p className="font-mono text-lg font-black tabular-nums text-primary sm:text-xl">
                       {money(
                         Math.abs(
                           Number(selectedMovement.quantity) * Number(selectedMovement.unit_cost),
                         ),
                       )}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* تفاصيل السجل المخزني الكاملة باللغة العربية حصراً */}
-            <div className="mt-6 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                البيانات التفصيلية للحركة
-              </h4>
-
-              <div className="divide-y divide-border/60 rounded-2xl border border-border/70 bg-surface/50 text-xs overflow-hidden">
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">المستودع</span>
-                  <span className="font-semibold text-foreground">
-                    {selectedMovement.warehouses?.name_ar ||
-                      selectedMovement.warehouses?.name ||
-                      "غير محدد"}
-                    {selectedMovement.warehouses?.code && (
-                      <span className="ms-1.5 text-muted-foreground text-[11px] font-mono">
-                        ({selectedMovement.warehouses.code})
-                      </span>
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">نوع الحركة المخزنية</span>
-                  <span className="font-semibold text-foreground">
-                    {getArabicMovementLabel(selectedMovement.movement_type)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">المستند المصدر</span>
-                  <span className="font-semibold text-foreground">
-                    {getArabicSourceLabel(selectedMovement.reference_type)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">الرقم المرجعي / الفاتورة</span>
-                  <span className="font-mono text-foreground font-medium">
-                    {selectedMovement.resolvedDocumentNumber || "بدون مستند مرتبط"}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">الموظف المنفّذ</span>
-                  <span className="font-semibold text-foreground">
-                    {selectedMovement.profiles?.full_name || "النظام / مسؤول تلقائي"}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3">
-                  <span className="text-muted-foreground">تاريخ وتوقيت التسجيل</span>
-                  <span className="font-medium text-foreground">
-                    {formatFormalDateTime(selectedMovement.created_at, { isRtl }).full}
-                  </span>
-                </div>
-
-                {selectedMovement.note && (
-                  <div className="p-3 bg-muted/20">
-                    <div className="text-muted-foreground text-[11px] mb-1">
-                      البيان والسبب المسجل:
-                    </div>
-                    <div className="text-foreground font-medium leading-relaxed bg-surface/80 p-2.5 rounded-xl border border-border/50">
-                      {reasonLabel(selectedMovement)}
-                    </div>
+                    </p>
                   </div>
                 )}
               </div>
+
+              {/* بطاقة الأثر المخزني */}
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/30 p-3.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-foreground">
+                  <Boxes className="size-4 text-primary" />
+                  {isRtl ? "الأثر المخزني" : "Stock Impact"}
+                </span>
+                <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <span
+                    className={cn(
+                      "size-2 rounded-full",
+                      Number(selectedMovement.quantity) >= 0 ? "bg-emerald-500" : "bg-rose-500",
+                    )}
+                  />
+                  {Number(selectedMovement.quantity) >= 0
+                    ? isRtl
+                      ? "إضافة إلى رصيد المستودع"
+                      : "Adds to warehouse balance"
+                    : isRtl
+                      ? "خصم من رصيد المستودع"
+                      : "Deducts from warehouse balance"}
+                </span>
+              </div>
+
+              {/* بطاقات البيانات: المستودع والمستخدم | المستند والسبب */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-2 rounded-2xl border border-border/70 bg-card p-4">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <Warehouse className="size-4 text-primary" />
+                    {isRtl ? "المستودع والتنفيذ" : "Warehouse & Executor"}
+                  </span>
+                  <div className="space-y-1.5 pt-1 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                      <span>{isRtl ? "المستودع:" : "Warehouse:"}</span>
+                      <span className="max-w-[160px] truncate font-semibold text-foreground">
+                        {selectedMovement.warehouses?.name_ar ||
+                          selectedMovement.warehouses?.name ||
+                          "—"}
+                        {selectedMovement.warehouses?.code && (
+                          <span className="ms-1 font-mono text-[11px] text-muted-foreground">
+                            ({selectedMovement.warehouses.code})
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 text-muted-foreground">
+                      <span>{isRtl ? "الموظف المنفّذ:" : "Executed by:"}</span>
+                      <span className="max-w-[160px] truncate font-bold text-foreground">
+                        {selectedMovement.profiles?.full_name ||
+                          (isRtl ? "النظام / تلقائي" : "System / auto")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-border/70 bg-card p-4">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <FileText className="size-4 text-primary" />
+                    {isRtl ? "المستند والمرجع" : "Document & Reference"}
+                  </span>
+                  <div className="space-y-1.5 pt-1 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                      <span>{isRtl ? "المستند المصدر:" : "Source:"}</span>
+                      <span className="max-w-[160px] truncate font-semibold text-foreground">
+                        {getArabicSourceLabel(selectedMovement.reference_type)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 text-muted-foreground">
+                      <span>{isRtl ? "رقم المستند:" : "Document No."}</span>
+                      <span className="max-w-[160px] truncate font-mono font-semibold text-foreground">
+                        {selectedMovement.resolvedDocumentNumber ||
+                          (isRtl ? "بدون مستند مرتبط" : "No linked document")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* بطاقة البيان والسبب (مثل ملاحظات الفاتورة) */}
+              {selectedMovement.note && (
+                <div className="space-y-1 rounded-2xl border border-border/70 bg-card p-3.5 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-foreground">
+                    <FileText className="size-3.5 text-primary" />
+                    {isRtl ? "البيان والسبب المسجل:" : "Recorded reason:"}
+                  </span>
+                  <p className="whitespace-pre-line leading-relaxed text-muted-foreground">
+                    {reasonLabel(selectedMovement)}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {/* تذييل النافذة — رقم المستند الحقيقي بدل المعرّف الداخلي */}
-            <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between">
-              <span className="text-[11px] text-muted-foreground font-mono">
-                {selectedMovement.resolvedDocumentNumber
-                  ? `المستند: ${selectedMovement.resolvedDocumentNumber}`
-                  : sourceLabel(selectedMovement.reference_type)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedMovement(null)}
-                className="px-4 py-2 rounded-xl bg-surface border border-border text-foreground hover:bg-muted text-xs font-semibold transition"
-              >
-                إغلاق
-              </button>
+            {/* ─── تذييل بنفس نمط تفاصيل الفاتورة ─── */}
+            <div className="shrink-0 border-t border-border/60 bg-muted/20 p-4">
+              <div className="flex flex-col items-stretch justify-between gap-2.5 sm:flex-row sm:items-center">
+                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                  {selectedMovement.resolvedDocumentNumber
+                    ? `${isRtl ? "المستند" : "Document"}: ${selectedMovement.resolvedDocumentNumber}`
+                    : getArabicSourceLabel(selectedMovement.reference_type)}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedMovement(null)}
+                  className="h-9 gap-1.5 rounded-xl text-xs"
+                >
+                  <X className="size-3.5" />
+                  {isRtl ? "إغلاق" : "Close"}
+                </Button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -314,9 +314,9 @@ export const SETTLEMENTS_COLUMNS: ColumnRegistry = {
     { key: "warehouse", labelAr: "المستودع", labelEn: "Warehouse", defaultVisible: true },
     { key: "type", labelAr: "النوع", labelEn: "Type", defaultVisible: true },
     {
-      key: "document",
-      labelAr: "المستند والتاريخ",
-      labelEn: "Document & date",
+      key: "movement_ref",
+      labelAr: "رقم الحركة",
+      labelEn: "Movement No.",
       essential: true,
       defaultVisible: true,
     },
@@ -331,7 +331,6 @@ export const SETTLEMENTS_COLUMNS: ColumnRegistry = {
     { key: "total_cost", labelAr: "إجمالي التكلفة", labelEn: "Total cost", defaultVisible: true },
     { key: "reason", labelAr: "السبب", labelEn: "Reason", defaultVisible: true },
     { key: "user", labelAr: "المستخدم", labelEn: "User", defaultVisible: false },
-    { key: "date", labelAr: "التاريخ والوقت", labelEn: "Date & time", defaultVisible: false },
     {
       key: "actions",
       labelAr: "الإجراءات",

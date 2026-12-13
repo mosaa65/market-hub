@@ -144,6 +144,7 @@ export interface HrEmployee {
   bank_account?: string | null;
   iban?: string | null;
   salary_secret?: boolean;
+  basic_salary?: number | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

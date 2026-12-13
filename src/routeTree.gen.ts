@@ -84,7 +84,6 @@ import { Route as AppHrLoansRouteImport } from './routes/_app.hr.loans'
 import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
 import { Route as AppHrPayrollRouteImport } from './routes/_app.hr.payroll'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
-import { Route as AppHrReportsRouteImport } from './routes/_app.hr.reports'
 import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
 import { Route as AppHrShiftsRouteImport } from './routes/_app.hr.shifts'
 import { Route as AppHrTerminationsRouteImport } from './routes/_app.hr.terminations'
@@ -499,11 +498,6 @@ const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
   path: '/positions',
   getParentRoute: () => AppHrRoute,
 } as any)
-const AppHrReportsRoute = AppHrReportsRouteImport.update({
-  id: '/reports',
-  path: '/reports',
-  getParentRoute: () => AppHrRoute,
-} as any)
 const AppHrSettingsRoute = AppHrSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -784,7 +778,6 @@ export interface FileRoutesByFullPath {
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
-  '/hr/reports': typeof AppHrReportsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/hr/terminations': typeof AppHrTerminationsRoute
@@ -900,7 +893,6 @@ export interface FileRoutesByTo {
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
-  '/hr/reports': typeof AppHrReportsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/hr/terminations': typeof AppHrTerminationsRoute
@@ -1018,7 +1010,6 @@ export interface FileRoutesById {
   '/_app/hr/overtime': typeof AppHrOvertimeRoute
   '/_app/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/_app/hr/positions': typeof AppHrPositionsRoute
-  '/_app/hr/reports': typeof AppHrReportsRoute
   '/_app/hr/settings': typeof AppHrSettingsRoute
   '/_app/hr/shifts': typeof AppHrShiftsRoute
   '/_app/hr/terminations': typeof AppHrTerminationsRoute
@@ -1136,7 +1127,6 @@ export interface FileRouteTypes {
     | '/hr/overtime'
     | '/hr/payroll'
     | '/hr/positions'
-    | '/hr/reports'
     | '/hr/settings'
     | '/hr/shifts'
     | '/hr/terminations'
@@ -1252,7 +1242,6 @@ export interface FileRouteTypes {
     | '/hr/overtime'
     | '/hr/payroll'
     | '/hr/positions'
-    | '/hr/reports'
     | '/hr/settings'
     | '/hr/shifts'
     | '/hr/terminations'
@@ -1369,7 +1358,6 @@ export interface FileRouteTypes {
     | '/_app/hr/overtime'
     | '/_app/hr/payroll'
     | '/_app/hr/positions'
-    | '/_app/hr/reports'
     | '/_app/hr/settings'
     | '/_app/hr/shifts'
     | '/_app/hr/terminations'
@@ -1944,13 +1932,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrPositionsRouteImport
       parentRoute: typeof AppHrRoute
     }
-    '/_app/hr/reports': {
-      id: '/_app/hr/reports'
-      path: '/reports'
-      fullPath: '/hr/reports'
-      preLoaderRoute: typeof AppHrReportsRouteImport
-      parentRoute: typeof AppHrRoute
-    }
     '/_app/hr/settings': {
       id: '/_app/hr/settings'
       path: '/settings'
@@ -2317,7 +2298,6 @@ interface AppHrRouteChildren {
   AppHrOvertimeRoute: typeof AppHrOvertimeRoute
   AppHrPayrollRoute: typeof AppHrPayrollRouteWithChildren
   AppHrPositionsRoute: typeof AppHrPositionsRoute
-  AppHrReportsRoute: typeof AppHrReportsRoute
   AppHrSettingsRoute: typeof AppHrSettingsRoute
   AppHrShiftsRoute: typeof AppHrShiftsRoute
   AppHrTerminationsRoute: typeof AppHrTerminationsRoute
@@ -2335,7 +2315,6 @@ const AppHrRouteChildren: AppHrRouteChildren = {
   AppHrOvertimeRoute: AppHrOvertimeRoute,
   AppHrPayrollRoute: AppHrPayrollRouteWithChildren,
   AppHrPositionsRoute: AppHrPositionsRoute,
-  AppHrReportsRoute: AppHrReportsRoute,
   AppHrSettingsRoute: AppHrSettingsRoute,
   AppHrShiftsRoute: AppHrShiftsRoute,
   AppHrTerminationsRoute: AppHrTerminationsRoute,

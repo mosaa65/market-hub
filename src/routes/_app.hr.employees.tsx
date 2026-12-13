@@ -33,7 +33,9 @@ import { VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { buildWhatsAppLink } from "@/lib/communication";
+import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import type { EmploymentStatus, HrEmployee } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
@@ -102,6 +104,7 @@ function EmployeesPage() {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
   const navigate = useNavigate();
+  const { currencySymbol } = useCompanyCurrency();
 
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState<EmployeeQuickFilter>("all");
@@ -116,6 +119,7 @@ function EmployeesPage() {
 
   const { data, isLoading, error, refetch } = useHrEmployees({});
   const rows = useMemo(() => data?.employees ?? [], [data]);
+  const canViewSalary = data?.canViewSalary ?? false;
 
   const activeCount = useMemo(() => rows.filter((r) => r.status === "ACTIVE").length, [rows]);
   const onLeaveCount = useMemo(() => rows.filter((r) => r.status === "ON_LEAVE").length, [rows]);
@@ -163,6 +167,8 @@ function EmployeesPage() {
         if (sort.key === "name") return a.full_name_ar.localeCompare(b.full_name_ar) * dir;
         if (sort.key === "position")
           return (a.position_name ?? "").localeCompare(b.position_name ?? "") * dir;
+        if (sort.key === "salary")
+          return ((Number(a.basic_salary) || 0) - (Number(b.basic_salary) || 0)) * dir;
         if (sort.key === "status") return a.status.localeCompare(b.status) * dir;
         return (a.employee_code ?? "").localeCompare(b.employee_code ?? "") * dir;
       });
@@ -241,6 +247,21 @@ function EmployeesPage() {
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         ),
+    },
+    {
+      key: "salary",
+      header: isRtl ? "الراتب الشهري" : "Monthly Salary",
+      align: "end",
+      sortable: true,
+      cell: (row) => (
+        <span className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+          {!canViewSalary
+            ? "•••"
+            : row.basic_salary != null
+              ? `${toSystemDigits(money(Number(row.basic_salary)))} ${currencySymbol}`
+              : "—"}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -548,10 +569,14 @@ function EmployeesPage() {
               >
                 <div className="min-w-0">
                   <p className="text-[9px] font-medium text-muted-foreground sm:text-[10px]">
-                    {t("hr.employees.position")}
+                    {isRtl ? "الراتب الشهري" : "Monthly Salary"}
                   </p>
-                  <p className="truncate text-xs font-bold tracking-tight text-foreground sm:text-xs">
-                    {row.position_name ?? t("hr.common.none")}
+                  <p className="truncate font-mono text-xs font-bold tracking-tight text-emerald-600 dark:text-emerald-400 sm:text-xs">
+                    {!canViewSalary
+                      ? "•••"
+                      : row.basic_salary != null
+                        ? `${toSystemDigits(money(Number(row.basic_salary)))} ${currencySymbol}`
+                        : "—"}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

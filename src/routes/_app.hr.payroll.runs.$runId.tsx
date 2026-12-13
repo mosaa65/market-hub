@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+﻿import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
-  BookOpen,
   Calculator,
   CheckCircle2,
   Eye,
+  Pencil,
   RotateCcw,
   Upload,
   Wallet,
@@ -27,19 +27,15 @@ import { Input } from "@/components/ui/input";
 import { FormActions } from "@/components/ui/form-layout";
 import { formatFormalDate, formatSystemNumber } from "@/lib/format-preferences";
 import {
-  useHrPayrollJournal,
+  useHrPayrollAdjustmentMutations,
   useHrPayrollLineComponents,
   useHrPayrollRun,
   useHrPayrollRunActions,
 } from "@/hooks/use-hr-payroll";
+import { useHrSalaryComponents } from "@/hooks/use-hr-employees";
+import { AmountInput } from "@/components/ui/amount-input";
 import { PayRunModal } from "@/components/hr/pay-run-modal";
-import { PaymentsCard } from "@/components/hr/payments-card";
-import type {
-  HrJournalEntryView,
-  HrJournalLineView,
-  HrPayrollLine,
-  PayrollRunStatus,
-} from "@/lib/hr/types";
+import type { HrPayrollLine, PayrollRunStatus } from "@/lib/hr/types";
 
 export const Route = createFileRoute("/_app/hr/payroll/runs/$runId")({
   head: () => ({ meta: [{ title: "مسير رواتب — Vortex ERP" }] }),
@@ -76,12 +72,19 @@ function Kpi({ label, value }: { label: string; value: string }) {
 }
 
 function RunWorkspace() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isAr = lang === "ar";
   const { runId } = Route.useParams();
   const { data, isLoading, error } = useHrPayrollRun(runId);
   const { calculate, review, approve, cancel, post, reverse } = useHrPayrollRunActions();
+  const { save: saveAdjustment } = useHrPayrollAdjustmentMutations();
+  const { data: salaryComponents = [] } = useHrSalaryComponents();
 
   const [selectedLine, setSelectedLine] = useState<HrPayrollLine | null>(null);
+  const [editLine, setEditLine] = useState<HrPayrollLine | null>(null);
+  const [editComponentId, setEditComponentId] = useState("");
+  const [editAmount, setEditAmount] = useState<number | null>(null);
+  const [editReason, setEditReason] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [postOpen, setPostOpen] = useState(false);
@@ -164,10 +167,30 @@ function RunWorkspace() {
       header: t("common.actions"),
       align: "end",
       cell: (row) => (
-        <Button variant="ghost" size="sm" onClick={() => setSelectedLine(row)}>
-          <Eye className="size-4" />
-          {t("hr.payroll.details")}
-        </Button>
+        <div
+          className="inline-flex items-center justify-end gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {canCalculate ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setEditLine(row);
+                setEditComponentId(salaryComponents[0]?.id ?? "");
+                setEditAmount(null);
+                setEditReason("");
+              }}
+            >
+              <Pencil className="size-3.5" />
+              {t("common.edit")}
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => setSelectedLine(row)}>
+            <Eye className="size-4" />
+            {t("hr.payroll.details")}
+          </Button>
+        </div>
       ),
     },
   ];
@@ -179,8 +202,12 @@ function RunWorkspace() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`${run.run_number ?? "—"} · ${run.period_code ?? ""}`}
-        subtitle={`${t("hr.payroll.working_days")}: ${run.working_days} · ${t("hr.payroll.proration")}: ${run.proration_basis}`}
+        title={
+          isAr
+            ? `راتب شهر ${run.period_code ?? run.run_number ?? "—"}`
+            : `Payroll — ${run.period_code ?? run.run_number ?? "—"}`
+        }
+        subtitle={`${run.run_number ?? "—"} · ${t("hr.payroll.working_days")}: ${run.working_days}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline">
@@ -338,9 +365,81 @@ function RunWorkspace() {
         <LineDetailModal line={selectedLine} onClose={() => setSelectedLine(null)} />
       ) : null}
 
-      <JournalCard runId={run.id} journalEntryId={run.journal_entry_id} />
-
-      {canPay ? <PaymentsCard runId={run.id} /> : null}
+      <Modal
+        open={Boolean(editLine)}
+        onClose={() => setEditLine(null)}
+        title={
+          editLine
+            ? isAr
+              ? `تعديل راتب: ${editLine.employee_name}`
+              : `Adjust Salary: ${editLine.employee_name}`
+            : ""
+        }
+        size="sm"
+        footer={
+          <FormActions
+            cancel={
+              <Button variant="outline" onClick={() => setEditLine(null)}>
+                {t("common.cancel")}
+              </Button>
+            }
+            submit={
+              <Button
+                loading={saveAdjustment.isPending || calculate.isPending}
+                disabled={!editLine || !editComponentId || !editAmount || editAmount <= 0}
+                onClick={async () => {
+                  if (!editLine || !editComponentId || !editAmount) return;
+                  await saveAdjustment.mutateAsync({
+                    employee_id: editLine.employee_id,
+                    component_id: editComponentId,
+                    run_id: run.id,
+                    amount: editAmount,
+                    reason: editReason.trim() || (isAr ? "تعديل راتب الشهر" : "Monthly adjustment"),
+                  });
+                  setEditLine(null);
+                  calculate.mutate(run.id);
+                }}
+              >
+                {t("common.save")}
+              </Button>
+            }
+          />
+        }
+      >
+        <div className="space-y-4">
+          <FormField label={isAr ? "البند (مكافأة / خصم)" : "Component"} required>
+            <select
+              className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+              value={editComponentId}
+              onChange={(e) => setEditComponentId(e.target.value)}
+            >
+              {salaryComponents.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name_ar} (
+                  {c.type === "DEDUCTION"
+                    ? isAr
+                      ? "خصم"
+                      : "Deduction"
+                    : isAr
+                      ? "إضافة"
+                      : "Earning"}
+                  )
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label={t("hr.payroll.amount")} required>
+            <AmountInput value={editAmount} onValueChange={setEditAmount} min={0.01} autoFocus />
+          </FormField>
+          <FormField label={isAr ? "السبب / الملاحظة" : "Reason"}>
+            <Input
+              value={editReason}
+              onChange={(e) => setEditReason(e.target.value)}
+              placeholder={isAr ? "مثال: مكافأة أداء / خصم تأخير..." : "e.g., Bonus / Deduction..."}
+            />
+          </FormField>
+        </div>
+      </Modal>
 
       <PayRunModal open={payOpen} runId={run.id} onClose={() => setPayOpen(false)} />
 
@@ -603,146 +702,3 @@ function LineDetailModal({ line, onClose }: { line: HrPayrollLine; onClose: () =
   );
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
- * القيد المحاسبي لتشغيلة الرواتب (المرحلة 6)
- * ────────────────────────────────────────────────────────────────────────── */
-
-const ENTRY_TONE = {
-  DRAFT: "neutral",
-  POSTED: "success",
-  REVERSED: "danger",
-} as const;
-
-function JournalCard({ runId, journalEntryId }: { runId: string; journalEntryId: string | null }) {
-  const { t } = useI18n();
-  const { data, isLoading } = useHrPayrollJournal(journalEntryId ? runId : undefined);
-  const [view, setView] = useState<"accrual" | "reversal">("accrual");
-
-  const accrual = data?.accrual ?? null;
-  const reversal = data?.reversal ?? null;
-  const entry: HrJournalEntryView | null = view === "reversal" ? reversal : accrual;
-  const lines: HrJournalLineView[] =
-    view === "reversal" ? (data?.reversalLines ?? []) : (data?.accrualLines ?? []);
-
-  if (!journalEntryId) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-section">
-            <BookOpen className="size-4 text-muted-foreground" />
-            {t("hr.payroll.journal")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{t("hr.payroll.journal_not_posted")}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const columns: DataTableColumn<HrJournalLineView>[] = [
-    {
-      key: "account",
-      header: t("hr.payroll.account"),
-      cell: (row) => (
-        <div>
-          <p className="font-medium">
-            {row.account_code} — {row.account_name_ar}
-          </p>
-          <p className="text-caption text-muted-foreground">
-            {row.cost_center_name ?? "—"}
-            {row.partner_type === "EMPLOYEE" ? ` · ${t("hr.payroll.partner_employee")}` : ""}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: "memo",
-      header: t("hr.payroll.memo"),
-      hideBelow: "lg",
-      cell: (row) => <span className="text-muted-foreground">{row.memo ?? "—"}</span>,
-    },
-    {
-      key: "debit",
-      header: t("hr.payroll.debit"),
-      align: "end",
-      cell: (row) => (row.debit > 0 ? formatSystemNumber(row.debit) : "—"),
-    },
-    {
-      key: "credit",
-      header: t("hr.payroll.credit"),
-      align: "end",
-      cell: (row) => (row.credit > 0 ? formatSystemNumber(row.credit) : "—"),
-    },
-  ];
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-section">
-          <BookOpen className="size-4 text-muted-foreground" />
-          {t("hr.payroll.journal")}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {isLoading ? (
-          <div className="flex justify-center py-8">
-            <Spinner />
-          </div>
-        ) : !entry ? (
-          <p className="text-sm text-muted-foreground">{t("hr.payroll.journal_not_posted")}</p>
-        ) : (
-          <>
-            {reversal ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant={view === "accrual" ? "default" : "outline"}
-                  onClick={() => setView("accrual")}
-                >
-                  {t("hr.payroll.journal_accrual")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={view === "reversal" ? "default" : "outline"}
-                  onClick={() => setView("reversal")}
-                >
-                  {t("hr.payroll.journal_reversal")}
-                </Button>
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="font-medium">{entry.entry_number}</span>
-              <span className="text-muted-foreground">{formatFormalDate(entry.entry_date)}</span>
-              <StatusBadge tone={ENTRY_TONE[entry.status]}>
-                {t(`hr.payroll.entry_status_${entry.status.toLowerCase()}`)}
-              </StatusBadge>
-              <span className="text-muted-foreground">
-                {t("hr.payroll.debit")}: {formatSystemNumber(entry.total_debit)} ·{" "}
-                {t("hr.payroll.credit")}: {formatSystemNumber(entry.total_credit)}
-              </span>
-              {Math.abs(entry.total_debit - entry.total_credit) < 0.005 ? (
-                <span className="flex items-center gap-1 text-success">
-                  <CheckCircle2 className="size-3.5" />
-                  {t("hr.payroll.balanced")}
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-warning">
-                  <AlertTriangle className="size-3.5" />
-                  {t("hr.payroll.unbalanced")}
-                </span>
-              )}
-            </div>
-
-            <p className="text-sm text-muted-foreground">{entry.memo}</p>
-
-            <div className="panel-elevated -mx-1 sm:mx-0">
-              <DataTable columns={columns} rows={lines} rowKey={(r) => r.id} minWidth={560} />
-            </div>
-          </>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
