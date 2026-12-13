@@ -23,7 +23,7 @@ import { VortexDateBadge } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { tafqit } from "@/lib/treasury/vouchers";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ export function VortexPayrollDetailsSheet({
   if (!record) return null;
 
   const meta = PAYROLL_KIND_META[record.kind];
-  const st = payrollStatusLabel(record.status, isRtl);
+  const st = payrollStatusLabel(record.status, isRtl, record.kind);
   const phone = employeePhone?.trim() || null;
 
   const closeAfter = (fn?: () => void) => () => {
@@ -214,24 +214,45 @@ export function VortexPayrollDetailsSheet({
                   meta.amountClass,
                 )}
               >
-                {record.kind === "deduction" ? "−" : ""}
-                <Ltr>{money(record.amount)}</Ltr>
+                <HrMoney amount={record.amount} negative={record.kind === "deduction"} />
               </p>
             </div>
 
             <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
               <span className="text-[11px] font-bold text-muted-foreground block">
                 {record.kind === "advance"
-                  ? isRtl
-                    ? "المتبقي للاسترداد"
-                    : "Outstanding"
+                  ? record.remaining > 0 && record.remaining < record.amount
+                    ? isRtl
+                      ? "المتبقي للخصم"
+                      : "Remaining"
+                    : isRtl
+                      ? "التسوية"
+                      : "Settlement"
                   : isRtl
-                    ? "الاعتماد"
+                    ? "حالة الصرف"
                     : "Status"}
               </span>
-              <p className="font-mono text-lg sm:text-xl font-black tabular-nums text-foreground">
-                {record.kind === "advance" ? <Ltr>{money(record.remaining)}</Ltr> : st.label}
-              </p>
+              {record.kind === "advance" ? (
+                record.remaining > 0 && record.remaining < record.amount ? (
+                  <p className="font-mono text-lg sm:text-xl font-black tabular-nums text-amber-600 dark:text-amber-400">
+                    <HrMoney amount={record.remaining} />
+                  </p>
+                ) : record.remaining > 0 ? (
+                  <p className="text-sm sm:text-base font-bold text-sky-600 dark:text-sky-400">
+                    {isRtl
+                      ? `يُخصم عند إقفال ${toSystemDigits(record.periodLabel)}`
+                      : `Deducted on ${record.periodLabel} close`}
+                  </p>
+                ) : (
+                  <p className="text-sm sm:text-base font-bold text-emerald-600 dark:text-emerald-400">
+                    {isRtl ? "تم الخصم بالكامل" : "Fully settled"}
+                  </p>
+                )
+              ) : (
+                <p className="font-mono text-lg sm:text-xl font-black tabular-nums text-foreground">
+                  {st.label}
+                </p>
+              )}
             </div>
 
             <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
@@ -382,8 +403,7 @@ export function VortexPayrollDetailsSheet({
                     <td
                       className={cn("px-3.5 py-2.5 text-end font-mono font-bold", meta.amountClass)}
                     >
-                      {record.kind === "deduction" ? "−" : ""}
-                      <Ltr>{money(record.amount)}</Ltr>
+                      <HrMoney amount={record.amount} negative={record.kind === "deduction"} />
                     </td>
                   </tr>
                 </tbody>

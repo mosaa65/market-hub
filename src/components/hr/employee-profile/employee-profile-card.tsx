@@ -13,6 +13,7 @@ import {
   Calendar,
   Check,
   Copy,
+  FileText,
   Hash,
   Mail,
   MapPin,
@@ -23,7 +24,7 @@ import {
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import type { EmploymentStatus, HrEmployee } from "@/lib/hr/types";
@@ -33,6 +34,7 @@ interface EmployeeProfileCardProps {
   baseSalary: number;
   canViewSalary: boolean;
   activeAdvancesCount: number;
+  activeContractNumber?: string | null;
   isAr: boolean;
   statusLabel: string;
   onWhatsApp: () => void;
@@ -53,6 +55,7 @@ export function EmployeeProfileCard({
   baseSalary,
   canViewSalary,
   activeAdvancesCount,
+  activeContractNumber,
   isAr,
   statusLabel,
   onWhatsApp,
@@ -235,7 +238,7 @@ export function EmployeeProfileCard({
                 {isAr ? "الراتب الشهري" : "Monthly salary"}
               </span>
               <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                {canViewSalary ? <Ltr>{money(baseSalary)}</Ltr> : "•••"}
+                {canViewSalary ? <HrMoney amount={baseSalary} /> : "•••"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -247,6 +250,17 @@ export function EmployeeProfileCard({
                 <Ltr>{formatFormalDate(employee.hire_date, { isRtl: isAr })}</Ltr>
               </span>
             </div>
+            {activeContractNumber && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <FileText className="size-3.5 text-primary/80" />
+                  {isAr ? "العقد النشط" : "Active contract"}
+                </span>
+                <span className="font-mono font-semibold text-foreground" dir="ltr">
+                  {activeContractNumber}
+                </span>
+              </div>
+            )}
             {employee.employee_code && (
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-muted-foreground">

@@ -23,6 +23,7 @@ import { todayKey } from "@/lib/time/business-date";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import { tafqit } from "@/lib/treasury/vouchers";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import { HrMoney } from "@/components/hr/hr-money";
 import type { UnifiedDocumentData } from "@/lib/templates";
 
 export interface EmployeeAdvanceModalProps {
@@ -124,7 +125,7 @@ export function EmployeeAdvanceModal({
       monthlySalary,
       withdrawnTotal,
       remainingSalary,
-      canViewSalary: employeeDetail?.canViewSalary ?? false,
+      canViewSalary: employeeDetail?.canViewSalary ?? resolvedEmployee?.basic_salary != null,
     };
   }, [employeeDetail, employeeLoans, resolvedEmployee?.basic_salary]);
 
@@ -296,13 +297,16 @@ export function EmployeeAdvanceModal({
         entryNumber = carried.entryNumber ?? entryNumber;
       } else {
         const reasonText = isExactRemaining
-          ? isRtl
-            ? `صرف كامل المتبقي من راتب شهر ${periodDisplayLabel}`
-            : `Full remaining salary payment (${periodDisplayLabel})`
-          : notes.trim() ||
-            (isRtl
-              ? `سحب من راتب شهر ${periodDisplayLabel}`
-              : `Salary withdrawal (${periodDisplayLabel})`);
+          ? salaryStats.withdrawnTotal <= 0
+            ? isRtl
+              ? `صرف راتب شهر ${periodDisplayLabel}`
+              : `Salary payment (${periodDisplayLabel})`
+            : isRtl
+              ? `صرف المتبقي من راتب شهر ${periodDisplayLabel}`
+              : `Remaining salary payment (${periodDisplayLabel})`
+          : isRtl
+            ? `سحب من راتب شهر ${periodDisplayLabel}`
+            : `Salary withdrawal (${periodDisplayLabel})`;
         const single = await createAndDisburseSingle({
           principal: value,
           startPeriodId: defaultPeriod?.id ?? null,
@@ -511,9 +515,11 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "الراتب الشهري" : "Monthly Salary"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums">
-                      {salaryStats.canViewSalary
-                        ? toSystemDigits(money(salaryStats.monthlySalary))
-                        : "•••"}
+                      {salaryStats.canViewSalary ? (
+                        <HrMoney amount={salaryStats.monthlySalary} />
+                      ) : (
+                        "•••"
+                      )}
                     </span>
                   </div>
                   <div className="border-x border-border/50 px-1">
@@ -521,7 +527,7 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "المسحوب / السلف" : "Withdrawn"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-rose-500 tabular-nums">
-                      {toSystemDigits(money(salaryStats.withdrawnTotal))}
+                      <HrMoney amount={salaryStats.withdrawnTotal} />
                     </span>
                   </div>
                   <div>
@@ -529,9 +535,11 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "المتبقي هذا الشهر" : "Remaining"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {salaryStats.canViewSalary
-                        ? toSystemDigits(money(salaryStats.remainingSalary))
-                        : "•••"}
+                      {salaryStats.canViewSalary ? (
+                        <HrMoney amount={salaryStats.remainingSalary} />
+                      ) : (
+                        "•••"
+                      )}
                     </span>
                   </div>
                 </div>

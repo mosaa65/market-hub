@@ -9,7 +9,7 @@ import { Fragment, useMemo, useState } from "react";
 import { ArrowDownUp, Award, Banknote, ChevronDown, HandCoins, MinusCircle } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
 import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { monthKey, monthLabel } from "@/components/customers/profile/profile-months";
@@ -237,7 +237,7 @@ export function EmployeeActivityLedger({
                     <span>
                       {isAr ? "منصرف" : "Paid"}{" "}
                       <b className="font-mono text-foreground">
-                        <Ltr>{money(g.disbursed)}</Ltr>
+                        <HrMoney amount={g.disbursed} />
                       </b>
                     </span>
                   )}
@@ -245,7 +245,7 @@ export function EmployeeActivityLedger({
                     <span>
                       {isAr ? "مكافآت" : "Bonus"}{" "}
                       <b className="font-mono text-emerald-600 dark:text-emerald-300">
-                        +<Ltr>{money(g.bonuses)}</Ltr>
+                        +<HrMoney amount={g.bonuses} />
                       </b>
                     </span>
                   )}
@@ -253,7 +253,7 @@ export function EmployeeActivityLedger({
                     <span>
                       {isAr ? "خصومات" : "Ded."}{" "}
                       <b className="font-mono text-rose-600 dark:text-rose-300">
-                        −<Ltr>{money(g.deductions)}</Ltr>
+                        <HrMoney amount={g.deductions} negative />
                       </b>
                     </span>
                   )}
@@ -296,7 +296,7 @@ function LedgerRow({
   const meta = PAYROLL_KIND_META[row.kind];
   const visual = KIND_VISUAL[row.kind];
   const Icon = visual.icon;
-  const st = payrollStatusLabel(row.status, isAr);
+  const st = payrollStatusLabel(row.status, isAr, row.kind);
 
   const statusToneClass =
     st.tone === "success"
@@ -354,8 +354,7 @@ function LedgerRow({
           )}
         >
           <span className="block">
-            {row.kind === "deduction" ? "−" : ""}
-            <Ltr>{money(row.amount)}</Ltr>
+            <HrMoney amount={row.amount} negative={row.kind === "deduction"} />
           </span>
           <span className="mt-0.5 flex items-center justify-end gap-1 md:hidden">
             <span
@@ -369,9 +368,15 @@ function LedgerRow({
         {/* المتبقي — سطح المكتب */}
         <span className="hidden text-end font-mono text-[11px] tabular-nums md:block">
           {row.kind === "advance" && row.remaining > 0 ? (
-            <span className="font-bold text-amber-700 dark:text-amber-300">
-              <Ltr>{money(row.remaining)}</Ltr>
-            </span>
+            row.remaining < row.amount ? (
+              <span className="font-bold text-amber-700 dark:text-amber-300">
+                <HrMoney amount={row.remaining} />
+              </span>
+            ) : (
+              <span className="font-sans text-[10px] font-medium text-muted-foreground">
+                {isAr ? "عند الإقفال" : "At close"}
+              </span>
+            )
           ) : (
             <span className="text-muted-foreground/50">—</span>
           )}

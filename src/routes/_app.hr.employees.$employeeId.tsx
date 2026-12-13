@@ -29,6 +29,7 @@ import {
   EmployeeKpiStrip,
 } from "@/components/hr/employee-profile/employee-insights";
 import { EmployeeActivityLedger } from "@/components/hr/employee-profile/employee-activity-ledger";
+import { EmployeeContractsSection } from "@/components/hr/employee-profile/employee-contracts-section";
 
 export const Route = createFileRoute("/_app/hr/employees/$employeeId")({
   head: () => ({ meta: [{ title: "ملف الموظف — Vortex ERP" }] }),
@@ -74,7 +75,7 @@ function EmployeeDetailPage() {
   const employee = data?.employee ?? null;
   const canViewSalary = data?.canViewSalary ?? false;
 
-  const { stats, activeAdvancesCount } = useMemo(() => {
+  const { stats, activeAdvancesCount, activeContractNumber } = useMemo(() => {
     const contracts = data?.contracts ?? [];
     const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0] ?? null;
     const monthlySalary = round2(
@@ -119,6 +120,7 @@ function EmployeeDetailPage() {
 
     return {
       activeAdvancesCount: activeLoans.length,
+      activeContractNumber: activeContract?.contract_number ?? null,
       stats: {
         monthlySalary,
         remainingThisMonth,
@@ -254,6 +256,7 @@ function EmployeeDetailPage() {
           baseSalary={stats.monthlySalary}
           canViewSalary={canViewSalary}
           activeAdvancesCount={activeAdvancesCount}
+          activeContractNumber={activeContractNumber}
           isAr={isAr}
           statusLabel={t(`hr.employees.status_${employee.status.toLowerCase()}`)}
           onWhatsApp={openWhatsAppEmployee}
@@ -277,6 +280,15 @@ function EmployeeDetailPage() {
             isAr={isAr}
             loading={loadingLoans || loadingAdjustments}
             onOpenRecord={(rec) => setViewingRecord(rec)}
+          />
+
+          <EmployeeContractsSection
+            employeeId={employee.id}
+            contracts={data?.contracts ?? []}
+            defaultSalary={stats.monthlySalary}
+            defaultHireDate={employee.hire_date}
+            canViewSalary={canViewSalary}
+            isAr={isAr}
           />
         </div>
       </div>

@@ -32,9 +32,8 @@ import {
 import { VortexEmployeeDetailsSheet, VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { Ltr } from "@/components/ltr-value";
+import { HrMoney } from "@/components/hr/hr-money";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
-import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import { useHrLoans } from "@/hooks/use-hr-phase7";
@@ -273,14 +272,14 @@ function EmployeesPage() {
     {
       key: "salary",
       header: isRtl ? "الراتب الشهري" : "Monthly Salary",
-      align: "end",
+      align: "start",
       sortable: true,
       cell: (row) => (
         <span className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
           {!canViewSalary ? (
             "•••"
           ) : row.basic_salary != null ? (
-            <Ltr>{money(Number(row.basic_salary))}</Ltr>
+            <HrMoney amount={Number(row.basic_salary)} />
           ) : (
             "—"
           )}
@@ -606,7 +605,7 @@ function EmployeesPage() {
                     {!canViewSalary ? (
                       "•••"
                     ) : row.basic_salary != null ? (
-                      <Ltr>{money(Number(row.basic_salary))}</Ltr>
+                      <HrMoney amount={Number(row.basic_salary)} />
                     ) : (
                       "—"
                     )}

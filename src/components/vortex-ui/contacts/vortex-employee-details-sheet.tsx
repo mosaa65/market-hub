@@ -20,8 +20,7 @@ import { Button } from "@/components/ui/button";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { VortexDateBadge } from "../display/vortex-date-badge";
-import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -214,7 +213,7 @@ export function VortexEmployeeDetailsSheet({
                 {isAr ? "الراتب الشهري" : "Monthly salary"}
               </span>
               <p className="font-mono text-lg sm:text-xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-                {canViewSalary ? <Ltr>{money(stats.monthlySalary)}</Ltr> : "•••"}
+                {canViewSalary ? <HrMoney amount={stats.monthlySalary} /> : "•••"}
               </p>
               <span className="text-[10px] font-medium text-muted-foreground">
                 {isAr ? "الراتب المعتمد شهرياً" : "Base monthly pay"}
@@ -234,7 +233,7 @@ export function VortexEmployeeDetailsSheet({
                       : "text-foreground",
                   )}
                 >
-                  <Ltr>{money(stats.withdrawnAdvances)}</Ltr>
+                  <HrMoney amount={stats.withdrawnAdvances} />
                 </p>,
               )}
               <span className="text-[10px] font-medium text-muted-foreground">
@@ -248,7 +247,7 @@ export function VortexEmployeeDetailsSheet({
               </span>
               {numberOrSkeleton(
                 <p className="font-mono text-lg sm:text-xl font-black tabular-nums text-primary">
-                  {canViewSalary ? <Ltr>{money(stats.remainingMonth)}</Ltr> : "•••"}
+                  {canViewSalary ? <HrMoney amount={stats.remainingMonth} /> : "•••"}
                 </p>,
               )}
               <span className="text-[10px] font-medium text-muted-foreground">
@@ -264,7 +263,7 @@ export function VortexEmployeeDetailsSheet({
                 {isAr ? "مكافآت" : "Bonuses"}
               </span>
               <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                <Ltr>{money(stats.bonuses)}</Ltr>
+                <HrMoney amount={stats.bonuses} />
               </span>
             </div>
             <div>
@@ -279,7 +278,7 @@ export function VortexEmployeeDetailsSheet({
                     : "text-muted-foreground",
                 )}
               >
-                <Ltr>{money(stats.deductions)}</Ltr>
+                <HrMoney amount={stats.deductions} />
               </span>
             </div>
             <div>

@@ -11,8 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Modal } from "@/components/ui/modal";
 import { FormActions } from "@/components/ui/form-layout";
-import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { useHrPayrollAdjustmentMutations, useHrPayrollAdjustments } from "@/hooks/use-hr-payroll";
 import { EmployeeAdjustmentModal } from "@/components/hr/employee-adjustment-modal";
 import type { HrPayrollAdjustment } from "@/lib/hr/types";
@@ -86,10 +85,10 @@ function AdjustmentsPage() {
     {
       key: "amount",
       header: t("hr.payroll.amount"),
-      align: "end",
+      align: "start",
       cell: (row) => (
         <span className="font-mono font-bold tabular-nums">
-          <Ltr>{money(Math.abs(row.amount))}</Ltr>
+          <HrMoney amount={Math.abs(row.amount)} />
         </span>
       ),
     },

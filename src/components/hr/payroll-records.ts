@@ -64,6 +64,27 @@ export const PAYROLL_KIND_META: Record<
   },
 };
 
+function classifyLoanKind(loan: HrLoan): RecordKind {
+  const combined = `${loan.reason ?? ""} ${loan.notes ?? ""}`.trim();
+  const lower = combined.toLowerCase();
+
+  if (
+    combined.includes("صرف كامل المتبقي") ||
+    combined.includes("صرف المتبقي") ||
+    combined.includes("صرف راتب") ||
+    combined.includes("تسليم راتب") ||
+    combined.includes("راتب كامل") ||
+    combined.includes("كامل الراتب") ||
+    lower.includes("salary payment") ||
+    lower.includes("full remaining salary") ||
+    lower.includes("remaining salary")
+  ) {
+    return "salary";
+  }
+
+  return "advance";
+}
+
 export function normalizePayrollRecords(
   loans: HrLoan[],
   adjustments: HrPayrollAdjustment[],
@@ -72,24 +93,33 @@ export function normalizePayrollRecords(
   const out: PayrollRecord[] = [];
 
   for (const loan of loans) {
-    const reasonText = loan.reason ?? "";
-    const isSalaryPay =
-      reasonText.includes("صرف المتبقي") ||
-      reasonText.includes("صرف راتب") ||
-      reasonText.toLowerCase().includes("salary payment");
+    const kind = classifyLoanKind(loan);
+    const reasonText = loan.reason?.trim() ?? "";
+    const rawRemaining = Math.max(0, Number(loan.outstanding) || 0);
+    // صرف الراتب لا يظهر كمديونية قائمة على الموظف
+    const remaining = kind === "salary" ? 0 : rawRemaining;
+
     out.push({
       id: `loan-${loan.id}`,
       source: "loan",
-      kind: isSalaryPay ? "salary" : "advance",
+      kind,
       number: loan.loan_number ?? `ADV-${loan.id.slice(0, 6).toUpperCase()}`,
       employeeId: loan.employee_id,
       employeeCode: loan.employee_code,
       employeeName: loan.employee_name,
       amount: Math.abs(Number(loan.principal) || 0),
-      remaining: Math.max(0, Number(loan.outstanding) || 0),
+      remaining,
       status: loan.status,
       periodLabel: loan.start_period_code ?? (loan.disbursed_at || loan.created_at).slice(0, 7),
-      reason: reasonText || (isRtl ? "سحب من الراتب" : "Salary withdrawal"),
+      reason:
+        reasonText ||
+        (kind === "salary"
+          ? isRtl
+            ? "صرف راتب"
+            : "Salary payment"
+          : isRtl
+            ? "سحب من الراتب"
+            : "Salary withdrawal"),
       notes: loan.notes,
       createdAt: loan.disbursed_at || loan.created_at,
       rawLoan: loan,
@@ -123,14 +153,20 @@ export function normalizePayrollRecords(
 export function payrollStatusLabel(
   status: string,
   isRtl: boolean,
+  kind?: RecordKind,
 ): {
   label: string;
   tone: NonNullable<StatusBadgeProps["tone"]>;
 } {
   const s = status.toUpperCase();
-  if (s === "ACTIVE") return { label: isRtl ? "قائمة" : "Active", tone: "info" };
-  if (s === "CLOSED" || s === "PAID" || s === "APPLIED")
-    return { label: isRtl ? "معتمد / مطبق" : "Applied", tone: "success" };
+  if (s === "ACTIVE") {
+    if (kind === "salary") {
+      return { label: isRtl ? "تم الصرف" : "Disbursed", tone: "success" };
+    }
+    return { label: isRtl ? "مُسلّم / قائم" : "Open", tone: "info" };
+  }
+  if (s === "CLOSED" || s === "PAID" || s === "APPLIED" || s === "SETTLED")
+    return { label: isRtl ? "معتمد / مسوّى" : "Settled", tone: "success" };
   if (s === "PENDING") return { label: isRtl ? "بانتظار التسوية" : "Pending", tone: "warning" };
   if (s === "CANCELLED") return { label: isRtl ? "ملغى" : "Cancelled", tone: "danger" };
   if (s === "DRAFT") return { label: isRtl ? "مسودة" : "Draft", tone: "neutral" };
@@ -161,7 +197,7 @@ export function buildPayrollPrintDoc({
     partyPhone: employeePhone || undefined,
     warehouse: isRtl ? "الخزينة الرئيسية" : "Main Treasury",
     payment: isRtl ? meta.labelAr : meta.labelEn,
-    status: payrollStatusLabel(record.status, isRtl).label,
+    status: payrollStatusLabel(record.status, isRtl, record.kind).label,
     subtotal: record.amount,
     tax: 0,
     discount: 0,

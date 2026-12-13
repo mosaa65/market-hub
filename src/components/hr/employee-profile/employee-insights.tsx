@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import { Award, Banknote, BarChart3, HandCoins, Wallet } from "lucide-react";
 import { Ltr } from "@/components/ltr-value";
-import { money } from "@/lib/format";
+import { HrMoney } from "@/components/hr/hr-money";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { monthKey } from "@/components/customers/profile/profile-months";
 import { ProfileStatCard } from "@/components/contacts/profile/profile-stat-card";
@@ -56,7 +56,7 @@ export function EmployeeKpiStrip({
       <ProfileStatCard
         icon={<Wallet />}
         title={isAr ? "الراتب الشهري" : "Monthly salary"}
-        value={canViewSalary ? money(stats.monthlySalary) : "•••"}
+        value={canViewSalary ? <HrMoney amount={stats.monthlySalary} /> : "•••"}
         tone="emerald"
         highlight
         hintDot="bg-emerald-500"
@@ -76,7 +76,7 @@ export function EmployeeKpiStrip({
       <ProfileStatCard
         icon={<Banknote />}
         title={isAr ? "المتبقي المتوقع" : "Est. remaining"}
-        value={canViewSalary ? money(stats.remainingThisMonth) : "•••"}
+        value={canViewSalary ? <HrMoney amount={stats.remainingThisMonth} /> : "•••"}
         tone={stats.remainingThisMonth > 0.009 ? "primary" : "default"}
         iconTone="primary"
         meter={remainingPct}
@@ -84,17 +84,12 @@ export function EmployeeKpiStrip({
         rows={[
           {
             label: isAr ? "المسحوب والسلف" : "Withdrawn",
-            value: <Ltr>{money(stats.withdrawnAdvances)}</Ltr>,
+            value: <HrMoney amount={stats.withdrawnAdvances} />,
             tone: stats.withdrawnAdvances > 0 ? "amber" : "default",
           },
           {
             label: isAr ? "صافي الإضافات" : "Net adj.",
-            value: (
-              <Ltr>
-                {netAdjustments < 0 ? "−" : ""}
-                {money(Math.abs(netAdjustments))}
-              </Ltr>
-            ),
+            value: <HrMoney amount={netAdjustments} negative={netAdjustments < 0} />,
             tone: netAdjustments >= 0 ? "emerald" : "rose",
           },
         ]}
@@ -103,13 +98,13 @@ export function EmployeeKpiStrip({
       <ProfileStatCard
         icon={<HandCoins />}
         title={isAr ? "المسحوب والسلف" : "Withdrawn & advances"}
-        value={money(stats.withdrawnAdvances)}
+        value={<HrMoney amount={stats.withdrawnAdvances} />}
         tone={stats.withdrawnAdvances > 0.009 ? "amber" : "default"}
         iconTone="amber"
         rows={[
           {
             label: isAr ? "إجمالي المنصرف" : "Total paid",
-            value: <Ltr>{money(stats.totalDisbursed)}</Ltr>,
+            value: <HrMoney amount={stats.totalDisbursed} />,
           },
           {
             label: isAr ? "سندات الصرف" : "Vouchers",
@@ -121,7 +116,7 @@ export function EmployeeKpiStrip({
       <ProfileStatCard
         icon={<Award />}
         title={isAr ? "المكافآت والخصومات" : "Bonuses & deductions"}
-        value={money(Math.abs(netAdjustments))}
+        value={<HrMoney amount={Math.abs(netAdjustments)} />}
         tone={netAdjustments > 0 ? "emerald" : netAdjustments < 0 ? "rose" : "default"}
         hint={
           netAdjustments > 0
@@ -141,14 +136,14 @@ export function EmployeeKpiStrip({
             label: isAr
               ? `مكافآت (${n(stats.bonusesCount)})`
               : `Bonuses (${n(stats.bonusesCount)})`,
-            value: <Ltr>{money(stats.bonusesTotal)}</Ltr>,
+            value: <HrMoney amount={stats.bonusesTotal} />,
             tone: stats.bonusesTotal > 0 ? "emerald" : "default",
           },
           {
             label: isAr
               ? `خصومات (${n(stats.deductionsCount)})`
               : `Deductions (${n(stats.deductionsCount)})`,
-            value: <Ltr>{money(stats.deductionsTotal)}</Ltr>,
+            value: <HrMoney amount={stats.deductionsTotal} />,
             tone: stats.deductionsTotal > 0 ? "rose" : "default",
           },
         ]}

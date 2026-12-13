@@ -15,7 +15,6 @@ import { ModuleGuard } from "@/lib/modules";
 import { useI18n } from "@/lib/i18n";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useHrPayrollAdjustmentMutations, useHrPayrollAdjustments } from "@/hooks/use-hr-payroll";
 import { useHrLoanMutations, useHrLoans } from "@/hooks/use-hr-phase7";
@@ -31,7 +30,7 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
 import { Button } from "@/components/ui/button";
-import { Ltr } from "@/components/ltr-value";
+import { HrMoney } from "@/components/hr/hr-money";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
 import { EmployeeAdjustmentModal } from "@/components/hr/employee-adjustment-modal";
 import { VortexPayrollDetailsSheet } from "@/components/hr/payroll-details-sheet";
@@ -163,6 +162,7 @@ function PayrollPage() {
         r.employeeName.toLowerCase().includes(q) ||
         r.number.toLowerCase().includes(q) ||
         r.reason.toLowerCase().includes(q) ||
+        (r.notes ?? "").toLowerCase().includes(q) ||
         r.periodLabel.toLowerCase().includes(q)
       );
     });
@@ -173,6 +173,7 @@ function PayrollPage() {
       sorted.sort((a, b) => {
         if (sort.key === "amount") return (a.amount - b.amount) * dir;
         if (sort.key === "employee") return a.employeeName.localeCompare(b.employeeName) * dir;
+        if (sort.key === "reason") return a.reason.localeCompare(b.reason) * dir;
         if (sort.key === "number") return a.number.localeCompare(b.number) * dir;
         return a.createdAt.localeCompare(b.createdAt) * dir;
       });
@@ -238,7 +239,7 @@ function PayrollPage() {
       key: "number",
       header: isRtl ? "رقم السند" : "Voucher #",
       sortable: true,
-      width: "w-[195px]",
+      width: "w-[185px]",
       cell: (row) => (
         <RecordIdentityCell
           number={row.number}
@@ -257,8 +258,29 @@ function PayrollPage() {
           <PartyAvatar name={row.employeeName} className="size-8 shrink-0 text-[10px]" />
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold text-foreground">{row.employeeName}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{row.reason}</p>
+            {row.employeeCode && (
+              <p className="truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
+                {row.employeeCode}
+              </p>
+            )}
           </div>
+        </div>
+      ),
+    },
+    {
+      key: "reason",
+      header: isRtl ? "البيان" : "Description",
+      sortable: true,
+      cell: (row) => (
+        <div className="max-w-[260px] py-0.5">
+          <p className="truncate text-xs font-medium text-foreground" title={row.reason}>
+            {row.reason}
+          </p>
+          {row.notes && row.notes !== row.reason && (
+            <p className="truncate text-[11px] text-muted-foreground" title={row.notes}>
+              {row.notes}
+            </p>
+          )}
         </div>
       ),
     },
@@ -285,21 +307,31 @@ function PayrollPage() {
     {
       key: "amount",
       header: isRtl ? "المبلغ" : "Amount",
-      align: "end",
+      align: "start",
       sortable: true,
       cell: (row) => {
         const meta = PAYROLL_KIND_META[row.kind];
+        const hasPartialRemaining =
+          row.kind === "advance" && row.remaining > 0 && row.remaining < row.amount;
+        const isPendingCloseAdvance =
+          row.kind === "advance" && row.remaining >= row.amount && row.status === "ACTIVE";
         return (
-          <div className="flex flex-col items-end">
+          <div className="flex flex-col items-start py-0.5">
             <span className={`font-mono text-sm font-bold tabular-nums ${meta.amountClass}`}>
-              {row.kind === "deduction" ? "−" : ""}
-              <Ltr>{money(row.amount)}</Ltr>
+              <HrMoney amount={row.amount} negative={row.kind === "deduction"} />
             </span>
-            {row.remaining > 0 && row.kind === "advance" && (
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {isRtl ? "متبقي:" : "Rem:"} <Ltr>{money(row.remaining)}</Ltr>
+            {hasPartialRemaining ? (
+              <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
+                <span>{isRtl ? "متبقي للخصم:" : "Rem:"}</span>
+                <HrMoney amount={row.remaining} className="font-mono font-semibold" />
               </span>
-            )}
+            ) : isPendingCloseAdvance ? (
+              <span className="text-[10px] text-muted-foreground">
+                {isRtl
+                  ? `يُخصم عند إقفال ${toSystemDigits(row.periodLabel)}`
+                  : `Deducted on ${row.periodLabel} close`}
+              </span>
+            ) : null}
           </div>
         );
       },
@@ -502,7 +534,7 @@ function PayrollPage() {
         columns={columns}
         sort={sort}
         onSortChange={setSort}
-        minWidth={760}
+        minWidth={860}
         onRowClick={(row) => setViewingRecord(row)}
         empty={{
           icon: <Banknote />,
@@ -547,8 +579,7 @@ function PayrollPage() {
                     {isRtl ? "المبلغ" : "Amount"}
                   </span>
                   <span className={`font-mono text-sm font-black tabular-nums ${meta.amountClass}`}>
-                    {row.kind === "deduction" ? "−" : ""}
-                    <Ltr>{money(row.amount)}</Ltr>
+                    <HrMoney amount={row.amount} negative={row.kind === "deduction"} />
                   </span>
                 </div>
               </div>
