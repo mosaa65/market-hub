@@ -1013,39 +1013,49 @@ export function SalesPage() {
   };
 
   const renderSalesInvoiceMessage = async (inv: Invoice) => {
-    const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
-    const invoiceLines = await fetchInvoiceMessageLines(inv);
+    // أعد قراءة رأس الفاتورة والعميل لحظة الإرسال حتى لا تُبنى الرسالة على
+    // صف قديم بقي في قائمة المبيعات أو في كاش المتصفح بعد عملية تحصيل.
+    const { data: freshInvoice } = await supabase
+      .from("sales_invoices")
+      .select(
+        "id,invoice_number,status,subtotal,total,paid,payment_method,created_at,customer_id,customers(id,name,phone,balance)",
+      )
+      .eq("id", inv.id)
+      .maybeSingle();
+    const current = (freshInvoice as unknown as Invoice | null) ?? inv;
+    const remaining = Math.max(0, Number(current.total) - Number(current.paid));
+    const invoiceLines = await fetchInvoiceMessageLines(current);
     const customerBalance =
-      inv.customers?.balance != null ? Number(inv.customers.balance) : remaining;
+      current.customers?.balance != null ? Number(current.customers.balance) : remaining;
     return renderMessage(
       buildUnifiedContext({
         event: "invoice_share",
         moduleKey: "pos_sales",
         customer: {
-          id: inv.customer_id || "",
-          name: inv.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
-          phone: inv.customers?.phone,
+          id: current.customer_id || "",
+          name: current.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
+          phone: current.customers?.phone,
           balance: customerBalance,
         },
         invoice: {
-          id: inv.id,
-          invoiceNumber: inv.invoice_number,
-          date: inv.created_at,
-          subtotal: Number(inv.subtotal || inv.total),
-          total: Number(inv.total),
-          paid: Number(inv.paid),
+          id: current.id,
+          invoiceNumber: current.invoice_number,
+          date: current.created_at,
+          subtotal: Number(current.subtotal || current.total),
+          total: Number(current.total),
+          paid: Number(current.paid),
           remaining,
-          status: inv.status,
+          status: current.status,
           linesCount: invoiceLines.length,
           lines: invoiceLines,
         },
         payment: {
-          receiptNumber: inv.invoice_number,
-          date: inv.created_at,
-          amount: Number(inv.paid),
-          method: inv.payment_method,
+          receiptNumber: current.invoice_number,
+          date: current.created_at,
+          amount: Number(current.paid),
+          method: current.payment_method,
           remainingBalance: remaining,
-          invoiceNumber: inv.invoice_number,
+          invoiceNumber: current.invoice_number,
         },
         language: isRtl ? "ar" : "en",
       }),

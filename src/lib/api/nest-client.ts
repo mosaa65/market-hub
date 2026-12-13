@@ -251,6 +251,11 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+    setMillingMode: (mode: "none" | "simplified") =>
+      request<{ ok: true; mode: "none" | "simplified" }>("catalog/milling-mode", {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      }),
   },
 
   // Sales Domain
@@ -1014,7 +1019,7 @@ export const nestApi = {
       chequeDueDate?: string | null;
       chequeDrawer?: string | null;
     }) =>
-      request<{ ok: true; paymentId: string; receiptNumber: string }>(
+      request<{ ok: true; paymentId: string; receiptNumber: string; newBalance: number }>(
         "treasury/customer-payments",
         {
           method: "POST",

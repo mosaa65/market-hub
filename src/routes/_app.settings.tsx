@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
+import { getMillingMode } from "@/lib/milling-mode";
 import { SettingsLayout } from "@/components/settings/settings-layout";
 import { SettingsSaveBar } from "@/components/settings/settings-blocks";
 import { supabase } from "@/integrations/supabase/client";
@@ -178,6 +179,7 @@ function SettingsPage() {
       tax_rate: taxRate,
       catalog_modules: {
         ...currentCatalog,
+        millingMode: getMillingMode(),
         enablePosServiceFee,
         ...(communicationSettingsLoading ? {} : { communications: communicationSettings }),
       },
