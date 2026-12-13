@@ -567,20 +567,21 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setPlan = async (newPlanId: PlatformPlanId): Promise<boolean> => {
-    setCurrentPlanId(newPlanId);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEY_PLAN, newPlanId);
-    }
-    try {
-      await (supabase as any).from("tenant_subscriptions").upsert({
+    const { error } = await (supabase as any).from("tenant_subscriptions").upsert(
+      {
         tenant_id: "default",
         plan_id: newPlanId,
         extra_modules: extraModules,
         status: "active",
         updated_at: new Date().toISOString(),
-      });
-    } catch {
-      // Handled via local storage
+      },
+      { onConflict: "tenant_id" },
+    );
+    if (error) throw error;
+
+    setCurrentPlanId(newPlanId);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEY_PLAN, newPlanId);
     }
     return true;
   };
@@ -589,20 +590,21 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
     const updated = extraModules.includes(moduleId)
       ? extraModules.filter((m) => m !== moduleId)
       : [...extraModules, moduleId];
-    setExtraModules(updated);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEY_EXTRAS, JSON.stringify(updated));
-    }
-    try {
-      await (supabase as any).from("tenant_subscriptions").upsert({
+    const { error } = await (supabase as any).from("tenant_subscriptions").upsert(
+      {
         tenant_id: "default",
         plan_id: currentPlanId,
         extra_modules: updated,
         status: "active",
         updated_at: new Date().toISOString(),
-      });
-    } catch {
-      // Handled via local storage
+      },
+      { onConflict: "tenant_id" },
+    );
+    if (error) throw error;
+
+    setExtraModules(updated);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEY_EXTRAS, JSON.stringify(updated));
     }
     return true;
   };
