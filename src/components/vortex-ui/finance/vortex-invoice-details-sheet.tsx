@@ -29,6 +29,7 @@ import {
   Truck,
   Pencil,
   History,
+  RotateCcw,
 } from "lucide-react";
 import {
   Sheet,
@@ -106,6 +107,7 @@ export interface VortexInvoiceDetailsSheetProps {
   copiedInvoiceId?: string | null;
   onAddLandedCosts?: () => void;
   onEditInvoice?: () => void;
+  onReturnInvoice?: () => void;
   onViewRevisions?: () => void;
 }
 
@@ -130,6 +132,7 @@ export function VortexInvoiceDetailsSheet({
   copiedInvoiceId,
   onAddLandedCosts,
   onEditInvoice,
+  onReturnInvoice,
   onViewRevisions,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
@@ -706,7 +709,7 @@ export function VortexInvoiceDetailsSheet({
               )}
             </div>
 
-            {/* Primary Actions: Edit, Revisions, Collect, Print, Landed Costs, Close */}
+            {/* Primary Actions: Edit, Return, Revisions, Collect, Print, Landed Costs, Close */}
             <div className="flex flex-wrap items-center gap-2 justify-end">
               {onEditInvoice && invoice.status !== "draft" && invoice.status !== "cancelled" && (
                 <Button
@@ -719,6 +722,21 @@ export function VortexInvoiceDetailsSheet({
                   <span>{isRtl ? "تعديل الفاتورة" : "Edit Invoice"}</span>
                 </Button>
               )}
+
+              {onReturnInvoice &&
+                invoice.status !== "draft" &&
+                invoice.status !== "cancelled" &&
+                invoice.status !== "returned" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={closeAfter(onReturnInvoice)}
+                    className="rounded-xl h-9 gap-1.5 text-xs font-bold border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                  >
+                    <RotateCcw className="size-3.5 shrink-0" />
+                    <span>{isRtl ? "مرتجع" : "Return"}</span>
+                  </Button>
+                )}
 
               {onViewRevisions && (
                 <Button
