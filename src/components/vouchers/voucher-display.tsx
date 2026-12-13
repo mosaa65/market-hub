@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Calendar, Clock, Loader2, X } from "lucide-react";
+import { Calendar, Check, Clock, Copy, Loader2, X } from "lucide-react";
+import { toast } from "@/components/ui/sonner";
 import { formatFormalDateTime, formatRevisionVersion } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,11 @@ export interface VoucherRevisionBadgeProps {
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   size?: "sm" | "md";
   className?: string;
+  /**
+   * إظهار شارة النسخة الأصلية v1 أيضاً (مثل حوار التعديل «من v1 إلى v2»).
+   * افتراضياً تُخفى v1 في السجلات ولا تظهر الشارة إلا للمستندات المعدّلة (v2+).
+   */
+  showOriginal?: boolean;
 }
 
 /**
@@ -24,10 +30,12 @@ export function VoucherRevisionBadge({
   onClick,
   size = "sm",
   className,
+  showOriginal = false,
 }: VoucherRevisionBadgeProps) {
   const label = formatRevisionVersion(revision);
   const numeric = Number(revision);
   const edited = Number.isFinite(numeric) && numeric > 1;
+  if (!edited && !showOriginal) return null;
   const classes = cn(
     "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]",
     size === "sm" ? "text-[10px]" : "text-[11px]",
@@ -50,6 +58,47 @@ export function VoucherRevisionBadge({
     <span className={classes} title={title} aria-label={title}>
       {label}
     </span>
+  );
+}
+
+export interface CopyNumberButtonProps {
+  /** القيمة التي تُنسخ إلى الحافظة (رقم الفاتورة/السند/المرتجع). */
+  value?: string | null;
+  size?: "sm" | "md";
+  className?: string;
+}
+
+/**
+ * زر النسخ الموحّد بجانب أرقام المستندات في كل السجلات (جدول، قائمة، شبكة).
+ * لا يفعّل النقر على الصف، ويعرض علامة ✓ لثانيتين بعد النسخ.
+ */
+export function CopyNumberButton({ value, size = "sm", className }: CopyNumberButtonProps) {
+  const [copied, setCopied] = React.useState(false);
+  const isAr = typeof document !== "undefined" && document.documentElement.dir === "rtl";
+  if (!value) return null;
+  const label = isAr ? "نسخ الرقم" : "Copy number";
+  const icon = size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5";
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        void navigator.clipboard?.writeText(value);
+        setCopied(true);
+        toast.success(isAr ? `تم نسخ الرقم: ${value}` : `Copied: ${value}`);
+        window.setTimeout(() => setCopied(false), 2000);
+      }}
+      className={cn(
+        "grid shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground",
+        size === "sm" ? "size-6" : "size-7 rounded-lg",
+        className,
+      )}
+      aria-label={label}
+      title={label}
+    >
+      {copied ? <Check className={cn(icon, "text-emerald-500")} /> : <Copy className={icon} />}
+    </button>
   );
 }
 
