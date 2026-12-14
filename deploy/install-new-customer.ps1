@@ -32,7 +32,6 @@ if (Test-Path -LiteralPath $DataDirectory -PathType Container) {
 }
 
 $ReleaseDirectory = Split-Path -Parent $PSScriptRoot
-$ArchivePath = Join-Path $ReleaseDirectory "images/vortex-erp-images-$ReleaseTag.tar"
 $ManifestPath = Join-Path $ReleaseDirectory "release.json"
 $HashPath = Join-Path $ReleaseDirectory "images/SHA256.txt"
 $DeployDirectory = Join-Path $InstallDirectory "deploy"
@@ -47,7 +46,7 @@ $SeedRunner = Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.p
 $OwnerScript = Join-Path $InstallDirectory "scripts/bootstrap-local-owner.mjs"
 $EnvGenerator = Join-Path $InstallDirectory "scripts/initialize-customer-docker-env.mjs"
 
-foreach ($path in @($ArchivePath, $ManifestPath, $HashPath)) {
+foreach ($path in @($ManifestPath, $HashPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release package is incomplete: $path" }
 }
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
@@ -58,9 +57,10 @@ if ($manifest.release_tag -ne $ReleaseTag -or $manifest.contains_supabase_images
     $manifest.images -notcontains "vortex-erp-backup-worker:$ReleaseTag") {
     throw "This is not a first-install package with the requested application and pinned Supabase images."
 }
-$expectedHash = ((Get-Content -LiteralPath $HashPath -Raw).Trim() -split '\s+')[0]
-$actualHash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash
-if ($expectedHash -ne $actualHash) { throw "The image archive SHA-256 does not match the release hash file." }
+$ImageArchiveVerifier = Join-Path $ReleaseDirectory "scripts/verify-release-images.ps1"
+if (-not (Test-Path -LiteralPath $ImageArchiveVerifier -PathType Leaf)) { throw "Release image verifier is missing: $ImageArchiveVerifier" }
+. $ImageArchiveVerifier
+$imageArchivePaths = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $ReleaseDirectory -Manifest $manifest)
 $templateDirectory = Join-Path $ReleaseDirectory "deploy/supabase-stack-template"
 if (-not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.yml") -PathType Leaf) -or
     -not (Test-Path -LiteralPath (Join-Path $templateDirectory ".env.example") -PathType Leaf) -or
@@ -114,8 +114,10 @@ $icaclsPath = Join-Path $env:SystemRoot "System32/icacls.exe"
 & $icaclsPath $DataDirectory /inheritance:r /grant:r "*${dataOwnerSid}:(OI)(CI)(F)" "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" /T /C | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to the new database, Storage, and backup data directory." }
 
-& docker load --input $ArchivePath
-if ($LASTEXITCODE -ne 0) { throw "Could not load the release images." }
+foreach ($imageArchivePath in $imageArchivePaths) {
+    & docker load --input $imageArchivePath
+    if ($LASTEXITCODE -ne 0) { throw "Could not load image archive: $(Split-Path -Leaf $imageArchivePath)" }
+}
 
 $backendImage = "vortex-erp-backend:$ReleaseTag"
 $stackSource = $StackDirectory.Replace('\', '/')

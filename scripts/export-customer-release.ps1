@@ -78,10 +78,25 @@ try {
         $images += $supabaseImages
     }
 
-    $archivePath = Join-Path $imageDirectory "vortex-erp-images-$ReleaseTag.tar"
-    Write-Host "Exporting $($images.Count) container images into one archive..." -ForegroundColor Cyan
-    & docker save --output $archivePath @images
-    if ($LASTEXITCODE -ne 0) { throw "Docker could not export the release image archive." }
+    $imageArchives = @()
+    for ($index = 0; $index -lt $images.Count; $index++) {
+        $archiveName = "image-{0:D2}.tar" -f ($index + 1)
+        $archivePath = Join-Path $imageDirectory $archiveName
+        Write-Host "Exporting image $($index + 1)/$($images.Count): $($images[$index])" -ForegroundColor Cyan
+        & docker save --output $archivePath $images[$index]
+        if ($LASTEXITCODE -ne 0) { throw "Docker could not export image $($images[$index])." }
+
+        $archive = Get-Item -LiteralPath $archivePath
+        if ($archive.Length -ge 3.5GB) {
+            throw "Image archive $archiveName is too large for safe FAT32 transfer. Use an NTFS or exFAT drive."
+        }
+        $imageArchives += [ordered]@{
+            file_name = $archiveName
+            image = $images[$index]
+            size_bytes = [long]$archive.Length
+            sha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+        }
+    }
 
     Copy-Item -LiteralPath $CustomerCompose -Destination (Join-Path $deployOutput "compose.customer.yaml")
     Copy-Item -LiteralPath (Join-Path $DeployDirectory "app.local-production.env.example") -Destination (Join-Path $deployOutput "app.local-production.env.example")
@@ -92,6 +107,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "apply-customer-system-seeds.ps1") -Destination (Join-Path $scriptsOutput "apply-customer-system-seeds.ps1")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "bootstrap-local-owner.mjs") -Destination (Join-Path $scriptsOutput "bootstrap-local-owner.mjs")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "initialize-customer-docker-env.mjs") -Destination (Join-Path $scriptsOutput "initialize-customer-docker-env.mjs")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "verify-release-images.ps1") -Destination (Join-Path $scriptsOutput "verify-release-images.ps1")
     Copy-Item -LiteralPath (Join-Path $DeployDirectory "install-new-customer.ps1") -Destination (Join-Path $deployOutput "install-new-customer.ps1")
     foreach ($migration in Get-ChildItem -LiteralPath (Join-Path $RepoRoot "supabase/migrations") -Filter "*.sql" -File) {
         Copy-Item -LiteralPath $migration.FullName -Destination (Join-Path $migrationsOutput $migration.Name)
@@ -153,6 +169,8 @@ try {
         source_worktree_changes = $sourceWorktree
         platform = "linux/amd64 (Docker Desktop Linux containers)"
         images = $images
+        image_archives = $imageArchives
+        archive_format = "one-image-per-tar; FAT32-safe"
         contains_supabase_images = [bool]$IncludeSupabaseImages
         supabase_template_included = $supabaseTemplateIncluded
         migration_files = @(Get-ChildItem -LiteralPath $migrationsOutput -Filter "*.sql" -File | Sort-Object Name | ForEach-Object Name)
@@ -166,7 +184,8 @@ try {
     $releaseReadme = @"
 Vortex ERP customer release: $ReleaseTag
 
-- Load the included images on the developer/build machine; the customer update script does this automatically.
+- The images are exported one per .tar file so every file stays below FAT32's 4 GB limit. The install and update scripts load all verified archives.
+- Load the included images on the developer/build machine only if needed; the customer scripts do this automatically.
 - The customer update script expects an existing Vortex installation under C:\ProgramData\VortexERP by default.
 - The package contains no Git checkout, Node/npm installer, private environment file, database data, or Supabase Storage data.
 - For a schema-changing release, the updater creates a database and Storage backup, previews the bundled SQL, and asks before applying it.
@@ -177,10 +196,10 @@ See deploy/update-customer-images.ps1 and release.json for the supported update 
 "@
     Set-Content -LiteralPath (Join-Path $releaseDirectory "README.txt") -Value $releaseReadme -Encoding utf8
 
-    $sha = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
-    Set-Content -LiteralPath (Join-Path $imageDirectory "SHA256.txt") -Value "$sha  $(Split-Path -Leaf $archivePath)" -Encoding ascii
+    $hashLines = @($imageArchives | ForEach-Object { "$($_.sha256)  $($_.file_name)" })
+    Set-Content -LiteralPath (Join-Path $imageDirectory "SHA256.txt") -Value $hashLines -Encoding ascii
     Write-Host "Release folder created: $releaseDirectory" -ForegroundColor Green
-    Write-Host "Image archive SHA-256: $sha"
+    Write-Host "Verified image archives: $($imageArchives.Count)"
 }
 finally {
     if ($null -eq $previousRelease) { Remove-Item Env:VORTEX_RELEASE -ErrorAction SilentlyContinue }
