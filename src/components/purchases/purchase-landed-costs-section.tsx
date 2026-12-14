@@ -154,6 +154,8 @@ export function PurchaseLandedCostsSection({
           <AmountInput
             value={distributeAmount}
             onValueChange={(v) => setDistributeAmount(v)}
+            showInWords={false}
+            containerClassName="w-28 shrink-0 sm:w-28"
             onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -161,7 +163,7 @@ export function PurchaseLandedCostsSection({
               }
             }}
             placeholder={isRtl ? "مبلغ للتوزيع" : "Amount to split"}
-            className="h-8 min-w-0 flex-1 text-xs sm:w-28 sm:flex-none"
+            className="h-8 w-full min-w-0 text-xs"
             aria-label={isRtl ? "مبلغ يوزع على الأصناف" : "Amount to split across items"}
           />
           <div
