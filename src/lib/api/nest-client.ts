@@ -962,43 +962,6 @@ export const nestApi = {
           body: JSON.stringify(dto),
         },
       ),
-
-    getLandedCostCandidates: (dto: {
-      warehouseId?: string | null;
-      supplierId?: string | null;
-      includeInvoiceId?: string | null;
-    }) =>
-      request<{ costTypes: any[]; candidateInvoices: any[] }>(
-        "purchasing/landed-costs/candidates",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
-
-    previewLandedCostAllocation: (dto: any) =>
-      request<{ ok: true; result: any }>("purchasing/landed-costs/preview", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
-
-    createLandedCostVoucher: (dto: any) =>
-      request<{ ok: true; voucherId: string; voucherNumber: string }>(
-        "purchasing/landed-costs/vouchers",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
-
-    postLandedCostVoucher: (dto: { voucherId: string }) =>
-      request<{ ok: true; voucherId: string; status: string }>(
-        "purchasing/landed-costs/vouchers/post",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
   },
 
   // Treasury Domain

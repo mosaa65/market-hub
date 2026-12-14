@@ -63,12 +63,10 @@ import {
 } from "./purchase-product-finder";
 import { PurchaseLinesGrid, type PurchaseCartLine, type UnitOption } from "./purchase-lines-grid";
 import { PurchaseSummaryPanel, type SummarySupplier } from "./purchase-summary-panel";
-import { LandedCostVoucherDialog, type PreselectedInvoiceInfo } from "./landed-cost-voucher-dialog";
 import {
   PurchaseLandedCostsSection,
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
-import { createLandedCostVoucherFn } from "@/functions/purchasing/landed-costs";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -136,9 +134,6 @@ export function PurchaseInvoiceComposer({
   const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [luxuryPreviewOpen, setLuxuryPreviewOpen] = useState(false);
-  const [landedCostOpen, setLandedCostOpen] = useState(false);
-  const [landedCostInvoiceForLast, setLandedCostInvoiceForLast] =
-    useState<PreselectedInvoiceInfo | null>(null);
   const [lastInvoice, setLastInvoice] = useState<SavedPurchaseInvoice | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
@@ -1551,25 +1546,6 @@ export function PurchaseInvoiceComposer({
 
         {lastInvoice && (
           <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2">
-            {!isEditMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLandedCostInvoiceForLast({
-                    id: lastInvoice.id,
-                    invoice_number: lastInvoice.number,
-                    total: lastInvoice.total,
-                    supplier_id: supplierId || undefined,
-                    warehouse_id: warehouseId || undefined,
-                  });
-                  setLandedCostOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition hover:bg-amber-500/20"
-              >
-                <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
-                <span>{isRtl ? "إضافة تكاليف شحن للفاتورة" : "Add Landed Costs"}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setLuxuryPreviewOpen(true)}
@@ -2010,22 +1986,6 @@ export function PurchaseInvoiceComposer({
             request={quoteRequest}
             title={isRtl ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
             rtl={isRtl}
-          />
-        )}
-
-        {landedCostOpen && (
-          <LandedCostVoucherDialog
-            open={landedCostOpen}
-            onOpenChange={setLandedCostOpen}
-            preselectedInvoiceId={landedCostInvoiceForLast?.id}
-            preselectedSupplierId={landedCostInvoiceForLast?.supplier_id || supplierId || undefined}
-            preselectedInvoice={landedCostInvoiceForLast}
-            onSuccess={() => {
-              setLandedCostOpen(false);
-              toast.success(
-                isRtl ? "تمت إضافة تكاليف المشتريات بنجاح" : "Landed costs added successfully",
-              );
-            }}
           />
         )}
       </div>
