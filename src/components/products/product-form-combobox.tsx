@@ -1,4 +1,4 @@
-import * as React from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export interface FormComboboxOption {
   id: string;
@@ -27,7 +28,7 @@ export interface FormComboboxProps {
   searchPlaceholder?: string;
   emptyText?: string;
   title: string;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
   clearable?: boolean;
   clearLabel?: string;
   disabled?: boolean;
@@ -35,6 +36,7 @@ export interface FormComboboxProps {
   id?: string;
   "aria-describedby"?: string;
   lang?: string;
+  dataFormNav?: boolean;
 }
 
 export function FormCombobox({
@@ -53,19 +55,34 @@ export function FormCombobox({
   id,
   "aria-describedby": ariaDescribedBy,
   lang = "ar",
+  dataFormNav = true,
 }: FormComboboxProps) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
 
-  const selected = React.useMemo(() => options.find((opt) => opt.id === value), [options, value]);
+  const selected = useMemo(() => options.find((opt) => opt.id === value), [options, value]);
 
   const fallbackPlaceholder = placeholder ?? (isArabic ? "اختر..." : "Select...");
   const fallbackClearLabel = clearLabel ?? (isArabic ? "بدون تحديد" : "None");
+
+  const selectAndAdvance = (nextValue: string) => {
+    onChange(nextValue);
+    setOpen(false);
+    if (dataFormNav && triggerRef.current) {
+      const trigger = triggerRef.current;
+      requestAnimationFrame(() => {
+        moveFieldFocus(trigger, "next");
+      });
+    }
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={triggerRef}
           id={id}
           aria-describedby={ariaDescribedBy}
           type="button"
@@ -74,6 +91,14 @@ export function FormCombobox({
           aria-label={title}
           aria-expanded={open}
           disabled={disabled}
+          {...(dataFormNav ? { "data-form-nav": "" } : {})}
+          onKeyDown={(e) => {
+            if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(true);
+            }
+          }}
           className={cn(
             "h-10 min-w-0 w-full justify-between gap-2 rounded-2xl border-border/70 bg-background/75 px-2.5 text-start shadow-xs transition hover:border-primary/35 hover:bg-primary/[0.035]",
             className,
@@ -112,6 +137,14 @@ export function FormCombobox({
       <PopoverContent
         align={isArabic ? "end" : "start"}
         sideOffset={5}
+        {...{ [FORM_NAVIGATION_SKIP_ATTRIBUTE]: "" }}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }}
+        onEscapeKeyDown={(e) => {
+          e.stopPropagation();
+        }}
         onWheel={(e) => e.stopPropagation()}
         className="z-[70] w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
       >
@@ -135,6 +168,7 @@ export function FormCombobox({
         </div>
         <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
           <CommandInput
+            ref={searchInputRef}
             placeholder={
               searchPlaceholder ?? (isArabic ? `ابحث في ${title}...` : `Search ${title}...`)
             }
@@ -147,10 +181,7 @@ export function FormCombobox({
             {clearable && (
               <CommandItem
                 value={`__empty__ ${fallbackClearLabel}`}
-                onSelect={() => {
-                  onChange("");
-                  setOpen(false);
-                }}
+                onSelect={() => selectAndAdvance("")}
                 className={cn(
                   "mb-1 min-h-10 gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer",
                   !value ? "bg-primary/[0.07] text-primary" : "",
@@ -177,10 +208,7 @@ export function FormCombobox({
                   key={option.id}
                   value={`${option.label} ${option.sublabel ?? ""} ${option.badge ?? ""}`}
                   disabled={option.disabled}
-                  onSelect={() => {
-                    onChange(option.id);
-                    setOpen(false);
-                  }}
+                  onSelect={() => selectAndAdvance(option.id)}
                   className={cn(
                     "min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 cursor-pointer",
                     isSelected ? "bg-primary/[0.07] text-foreground font-medium" : "",

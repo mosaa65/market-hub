@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Building2,
   Check,
@@ -17,6 +17,7 @@ import { toast } from "@/components/ui/sonner";
 import { CountrySelector } from "@/components/country-selector";
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";
+import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
 
 /**
  * SupplierFormDialog — the supplier form for the whole application.
@@ -91,6 +92,7 @@ export function SupplierFormDialog({
 }: SupplierFormDialogProps) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [edit, setEdit] = useState<Partial<SupplierRecord>>(initial ?? {});
   const [country, setCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState<string>("");
@@ -106,6 +108,12 @@ export function SupplierFormDialog({
       setShowAdditional(Boolean(initial?.email || initial?.address));
     }
   }, [open, initial]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = formRef.current;
+    return el ? attachFormNavigation(el) : undefined;
+  }, [open]);
 
   if (!open) return null;
 
@@ -203,6 +211,8 @@ export function SupplierFormDialog({
         </div>
 
         <form
+          ref={formRef}
+          data-form-nav-scope
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -233,6 +243,7 @@ export function SupplierFormDialog({
                 <div className="relative">
                   <User className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                   <input
+                    data-form-nav
                     required
                     disabled={isLockedCashSupplier}
                     autoFocus={!isLockedCashSupplier}
@@ -261,6 +272,7 @@ export function SupplierFormDialog({
                   <div className="relative flex-1" dir="ltr">
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                     <input
+                      data-form-nav
                       type="tel"
                       dir="ltr"
                       disabled={saving}
@@ -306,6 +318,7 @@ export function SupplierFormDialog({
                       <div className="relative" dir="ltr">
                         <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                         <input
+                          data-form-nav
                           type="email"
                           dir="ltr"
                           value={edit.email ?? ""}
@@ -322,6 +335,7 @@ export function SupplierFormDialog({
                       <div className="relative">
                         <MapPin className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                         <input
+                          data-form-nav
                           value={edit.address ?? ""}
                           onChange={(e) => setEdit({ ...edit, address: e.target.value })}
                           placeholder={isAr ? "المدينة، الحي، الشارع" : "City, District, Street"}
@@ -380,6 +394,7 @@ export function SupplierFormDialog({
           {/* Footer buttons styled exactly like the customer form's footer */}
           <div className="flex items-center gap-2 w-full pt-4 mt-3 border-t border-border/60">
             <button
+              data-form-nav
               type="submit"
               disabled={saving}
               className="flex-1 h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"

@@ -1181,7 +1181,7 @@ function CustomersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
-        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4"
         loading={loading}
         columns={columns}
         sort={sort}
@@ -1553,13 +1553,17 @@ function CustomersPage() {
         onSendSMS={() => {
           if (selected) void handleCustomerSMS(selected, lang);
         }}
-        onOpenMillingStatement={() => {
-          if (selected)
-            void navigate({
-              to: "/milling/customer-statement" as never,
-              search: { customerId: selected.id } as never,
-            });
-        }}
+        onOpenMillingStatement={
+          isModuleEnabled("milling_operations")
+            ? () => {
+                if (selected)
+                  void navigate({
+                    to: "/milling/customer-statement" as never,
+                    search: { customerId: selected.id } as never,
+                  });
+              }
+            : undefined
+        }
         onOpenInvoice={handleOpenInvoiceByNumber}
       />
 

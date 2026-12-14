@@ -48,6 +48,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { MillingInput } from "@/components/milling/milling-ui";
 import { QuantityInput } from "@/components/ui/quantity-input";
+import {
+  attachFormNavigation,
+  formFields,
+  moveFieldFocus,
+  navigationScope,
+} from "@/lib/keyboard/form-navigation";
 
 const db = supabase as any;
 
@@ -149,32 +155,9 @@ export function QuickProductDialog({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onOpenChange(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      // حبس التركيز داخل النافذة: لا يصل المفتاح إلى النموذج الذي تحتها.
-      const focusables = panelRef.current?.querySelectorAll<HTMLElement>(
-        'input, select, textarea, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (!focusables || focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [open, onOpenChange]);
+    if (!open || !panelRef.current) return;
+    return attachFormNavigation(panelRef.current);
+  }, [open]);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -219,6 +202,44 @@ export function QuickProductDialog({
     },
   });
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onOpenChange(false);
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key === "Enter" &&
+        nameAr.trim() &&
+        !save.isPending
+      ) {
+        event.preventDefault();
+        save.mutate();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      // حبس التركيز داخل النافذة: لا يصل المفتاح إلى النموذج الذي تحتها.
+      const focusables = panelRef.current?.querySelectorAll<HTMLElement>(
+        'input, select, textarea, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusables || focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open, onOpenChange, nameAr, save]);
+
   if (!open || typeof document === "undefined") return null;
 
   const meta = CLASS_META[itemClass];
@@ -235,6 +256,7 @@ export function QuickProductDialog({
     >
       <div
         ref={panelRef}
+        data-form-nav-scope=""
         className={cn(
           "w-full max-w-md overflow-hidden rounded-t-2xl border border-border/80 bg-card shadow-2xl",
           "animate-in slide-in-from-bottom-4 fade-in-0 duration-200",
@@ -272,7 +294,7 @@ export function QuickProductDialog({
           className="space-y-3 p-4"
         >
           {/* النوع */}
-          <div className="grid grid-cols-3 gap-1.5">
+          <div role="radiogroup" aria-label="نوع الصنف" className="grid grid-cols-3 gap-1.5">
             {classes.map((value) => {
               const option = CLASS_META[value];
               const Icon = option.icon;
@@ -281,10 +303,41 @@ export function QuickProductDialog({
                 <button
                   key={value}
                   type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-form-nav=""
+                  data-nav-group="quick-class"
                   onClick={() => setItemClass(value)}
-                  aria-pressed={active}
+                  onKeyDown={(event) => {
+                    const moveOut = (dir: "next" | "previous") => {
+                      const scope = navigationScope(event.currentTarget);
+                      if (!scope) return;
+                      const fields = formFields(scope);
+                      const idx = fields.indexOf(event.currentTarget);
+                      const step = dir === "next" ? 1 : -1;
+                      for (let i = idx + step; i >= 0 && i < fields.length; i += step) {
+                        if (fields[i].getAttribute("data-nav-group") !== "quick-class") {
+                          fields[i].focus();
+                          if (fields[i] instanceof HTMLInputElement)
+                            (fields[i] as HTMLInputElement).select();
+                          return;
+                        }
+                      }
+                    };
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      setItemClass(value);
+                      requestAnimationFrame(() => moveOut("next"));
+                    } else if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      moveOut("next");
+                    } else if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      moveOut("previous");
+                    }
+                  }}
                   className={cn(
-                    "flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-[11px] font-bold transition",
+                    "flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                     active
                       ? option.tone
                       : "border-border/70 text-muted-foreground hover:border-primary/30 hover:text-foreground",
@@ -347,7 +400,14 @@ export function QuickProductDialog({
             </button>
             <button
               type="submit"
+              data-form-nav=""
               disabled={!nameAr.trim() || save.isPending}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  moveFieldFocus(event.currentTarget, "previous");
+                }
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:pointer-events-none disabled:opacity-50"
             >
               {save.isPending ? (

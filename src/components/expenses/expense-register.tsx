@@ -241,6 +241,7 @@ export function ExpenseRegister({
         {
           id: "submitted",
           label: ar ? "بانتظار الاعتماد" : "Awaiting approval",
+          count: summary?.pending_count,
           tone: "warning",
         },
         {
@@ -256,6 +257,8 @@ export function ExpenseRegister({
         {
           id: "drafts",
           label: ar ? "مسودات" : "Drafts",
+          count: summary?.draft_count,
+          tone: "info",
         },
         {
           id: "queue_all",
@@ -268,7 +271,8 @@ export function ExpenseRegister({
     return [
       {
         id: "all",
-        label: t("common.all"),
+        label: ar ? "كل المصروفات" : "All expenses",
+        count: summary?.total_count,
         tone: "primary",
       },
       {
@@ -302,7 +306,7 @@ export function ExpenseRegister({
         tone: "info",
       },
     ];
-  }, [isApprovals, summary, ar, t]);
+  }, [isApprovals, summary, ar]);
 
   const quickFilterValue = useMemo<string>(() => {
     if (isApprovals) {
@@ -528,7 +532,7 @@ export function ExpenseRegister({
 
       return (
         <div
-          className="inline-flex items-center justify-end gap-1.5"
+          className="inline-flex items-center justify-end gap-1.5 pe-1"
           onClick={(e) => e.stopPropagation()}
         >
           {canApproveThis ? (
@@ -591,7 +595,7 @@ export function ExpenseRegister({
       {
         key: "reference",
         header: ar ? "رقم المصروف" : "Expense No.",
-        width: "w-[190px]",
+        width: "w-[180px]",
         sortable: true,
         sortValue: (row) => `${row.expense_date} ${row.created_at ?? ""} ${row.reference}`,
         cell: (row) => (
@@ -632,6 +636,7 @@ export function ExpenseRegister({
       {
         key: "description",
         header: ar ? "البيان / التصنيف" : "Details",
+        width: "w-[240px]",
         sortable: true,
         sortValue: (row) =>
           row.description || row.primary_category_ar || row.primary_category || "",
@@ -657,23 +662,27 @@ export function ExpenseRegister({
       {
         key: "status",
         header: t("common.status"),
+        /* عمود الحالة يبدأ من بداية السطر (اليمين في العربية) مثل بقية سجلات النظام. */
+        align: "start",
         width: "w-[140px]",
         sortable: true,
         sortValue: (row) => row.status,
         cell: (row) => (
-          <ExpenseStatusBadge
-            status={row.status}
-            paid={Number(row.paid_amount)}
-            total={Number(row.total_amount)}
-            showLock
-          />
+          <div className="flex items-center justify-start py-0.5">
+            <ExpenseStatusBadge
+              status={row.status}
+              paid={Number(row.paid_amount)}
+              total={Number(row.total_amount)}
+              showLock
+            />
+          </div>
         ),
       },
       {
         key: "total",
         header: ar ? "المبلغ" : "Total",
-        align: "end",
-        width: "w-[125px]",
+        align: "start",
+        width: "w-[130px]",
         sortable: true,
         sortValue: (row) => Number(row.total_amount),
         cell: (row) => (
@@ -685,8 +694,8 @@ export function ExpenseRegister({
       {
         key: "paid",
         header: ar ? "المدفوع" : "Paid",
-        align: "end",
-        width: "w-[115px]",
+        align: "start",
+        width: "w-[120px]",
         hideBelow: "lg",
         sortable: true,
         sortValue: (row) => Number(row.paid_amount),
@@ -699,8 +708,8 @@ export function ExpenseRegister({
       {
         key: "remaining",
         header: ar ? "المتبقي" : "Remaining",
-        align: "end",
-        width: "w-[115px]",
+        align: "start",
+        width: "w-[120px]",
         hideBelow: "sm",
         sortable: true,
         sortValue: (row) => Number(row.remaining_amount),
@@ -722,7 +731,7 @@ export function ExpenseRegister({
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: isApprovals ? "w-[152px]" : "w-[116px]",
+        width: isApprovals ? "w-[150px]" : "w-[112px]",
         cell: (row) => renderRowActions(row),
       },
     ],
@@ -971,7 +980,17 @@ export function ExpenseRegister({
               searchLoading={isFetching && !isLoading}
               activeFilterCount={activeCount}
               onFilterOpen={() => setFilterOpen(true)}
-              filterChips={filterChips}
+              filterChips={
+                <>
+                  <QuickFilterBar
+                    items={quickFilterItems}
+                    value={quickFilterValue}
+                    onChange={applyQuickFilter}
+                    ariaLabel={t("common.filter")}
+                  />
+                  {filterChips}
+                </>
+              }
               onClearFilters={activeCount > 0 ? clearAllFilters : undefined}
               onSortOpen={() => setSortOpen(true)}
               sortActive={sortActive}
@@ -979,15 +998,8 @@ export function ExpenseRegister({
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               viewModes={["table", "list", "cards"]}
-              compactSearch
-            >
-              <QuickFilterBar
-                items={quickFilterItems}
-                value={quickFilterValue}
-                onChange={applyQuickFilter}
-                ariaLabel={t("common.filter")}
-              />
-            </RecordsToolbar>
+              compactSearch={false}
+            />
           }
           rows={displayRows}
           getRowId={(row) => row.id}

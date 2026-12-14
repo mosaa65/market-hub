@@ -2,6 +2,20 @@ import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
+import type { Supplier, LedgerMovement, PaymentVoucher } from "@/lib/records/supplier-ledger-types";
+import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
+import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { useColumnVisibility } from "@/hooks/use-column-visibility";
+import {
+  SUPPLIER_LEDGER_COLUMNS,
+  SUPPLIER_LEDGER_COLUMN_DEFINITIONS,
+  SUPPLIER_VOUCHER_COLUMNS,
+  SUPPLIER_VOUCHER_COLUMN_DEFINITIONS,
+  createSupplierLedgerColumns,
+  createSupplierVoucherColumns,
+  type SupplierLedgerRenderers,
+} from "@/lib/records/supplier-ledger-columns";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { supplierStatementFn } from "@/functions/reports/accounting-reads";
@@ -14,29 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  BookOpen,
-  Plus,
-  Loader2,
-  Receipt,
-  User,
-  RefreshCw,
-} from "lucide-react";
+import { BookOpen, Plus, Loader2, Receipt, User, RefreshCw } from "lucide-react";
 import { defaultAccountName } from "@/lib/payments/payment-methods";
 import { toast } from "@/components/ui/sonner";
 
@@ -51,38 +43,6 @@ export const Route = createFileRoute("/_app/supplier-ledger")({
   ),
 });
 
-interface Supplier {
-  id: string;
-  name: string;
-  phone: string | null;
-  balance: number;
-}
-
-interface LedgerMovement {
-  id: string;
-  occurred_at: string;
-  entry_type: string;
-  debit: number;
-  credit: number;
-  running_balance: number;
-  reference_type: string | null;
-  reference_id: string | null;
-  due_date: string | null;
-  note: string | null;
-}
-
-interface PaymentVoucher {
-  id: string;
-  voucher_number: string;
-  supplier_id: string;
-  amount: number;
-  payment_method: string;
-  account_code: string;
-  payment_date: string;
-  journal_entry_id: string | null;
-  notes: string | null;
-}
-
 function SupplierLedgerPage() {
   const { dir } = useI18n();
   const isRtl = dir === "rtl";
@@ -90,8 +50,19 @@ function SupplierLedgerPage() {
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [movements, setMovements] = useState<LedgerMovement[]>([]);
   const [recentVouchers, setRecentVouchers] = useState<PaymentVoucher[]>([]);
+  const [ledgerSearch, setLedgerSearch] = useState("");
+  const [voucherSearch, setVoucherSearch] = useState("");
+  const ledgerColumns = useColumnVisibility("supplier-ledger", SUPPLIER_LEDGER_COLUMNS);
+  const voucherColumns = useColumnVisibility("supplier-ledger-vouchers", SUPPLIER_VOUCHER_COLUMNS);
   const [loading, setLoading] = useState(false);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [ledgerSort, setLedgerSort] = useState<{ key: string; direction: "asc" | "desc" } | null>({
+    key: "occurred_at",
+    direction: "desc",
+  });
+  const [voucherSort, setVoucherSort] = useState<{ key: string; direction: "asc" | "desc" } | null>(
+    { key: "payment_date", direction: "desc" },
+  );
   // رسائل العمليات تمر عبر محرك الإشعارات الموحد بدل لافتة داخل الصفحة.
   const setActionMessage = useCallback(
     (message: { type: "success" | "error"; text: string } | null) => {
@@ -100,6 +71,21 @@ function SupplierLedgerPage() {
       else toast.error(message.text);
     },
     [],
+  );
+  const columnRenderers = useMemo<SupplierLedgerRenderers>(
+    () => ({
+      getEntryBadge,
+      money,
+      formatDate: (date, rtl) => formatFormalDate(date, { isRtl: rtl }),
+      dateBadge: (date) => <VortexDateBadge date={date} variant="subtle" size="sm" />,
+      paymentMethodBadge: (method) => (
+        <Badge variant="outline" className="text-xs">
+          {method}
+        </Badge>
+      ),
+      accountName: (code) => defaultAccountName(code, isRtl ? "ar" : "en"),
+    }),
+    [isRtl],
   );
 
   // Filters
@@ -155,7 +141,7 @@ function SupplierLedgerPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSupplierId]);
+  }, [selectedSupplierId, setActionMessage]);
 
   // 2. Fetch Recent Vouchers
   const fetchRecentVouchers = useCallback(async () => {
@@ -212,7 +198,7 @@ function SupplierLedgerPage() {
         setLoadingMovements(false);
       }
     },
-    [startDate, endDate],
+    [startDate, endDate, setActionMessage],
   );
 
   useEffect(() => {
@@ -230,6 +216,45 @@ function SupplierLedgerPage() {
     () => suppliers.find((s) => s.id === selectedSupplierId),
     [suppliers, selectedSupplierId],
   );
+  const partyOptions = useMemo<PartyOption[]>(
+    () =>
+      suppliers.map((supplier) => ({
+        id: supplier.id,
+        name: supplier.name,
+        phone: supplier.phone,
+        balance: supplier.balance,
+      })),
+    [suppliers],
+  );
+  const filteredMovements = useMemo(() => {
+    const query = ledgerSearch.trim().toLocaleLowerCase();
+    return query
+      ? movements.filter((movement) =>
+          [movement.note, movement.entry_type, movement.reference_id, movement.reference_type]
+            .filter(Boolean)
+            .some((value) => String(value).toLocaleLowerCase().includes(query)),
+        )
+      : movements;
+  }, [movements, ledgerSearch]);
+  const filteredVouchers = useMemo(() => {
+    const query = voucherSearch.trim().toLocaleLowerCase();
+    return query
+      ? recentVouchers.filter((voucher) => {
+          const supplierName = suppliers.find(
+            (supplier) => supplier.id === voucher.supplier_id,
+          )?.name;
+          return [
+            voucher.voucher_number,
+            supplierName,
+            voucher.payment_method,
+            voucher.account_code,
+            voucher.notes,
+          ]
+            .filter(Boolean)
+            .some((value) => String(value).toLocaleLowerCase().includes(query));
+        })
+      : recentVouchers;
+  }, [recentVouchers, suppliers, voucherSearch]);
 
   // Summary figures
   const totalDebits = useMemo(() => movements.reduce((acc, m) => acc + m.debit, 0), [movements]);
@@ -258,7 +283,6 @@ function SupplierLedgerPage() {
       })),
     [suppliers],
   );
-
   const getEntryBadge = (type: string) => {
     switch (type) {
       case "PURCHASE_INVOICE":
@@ -288,6 +312,25 @@ function SupplierLedgerPage() {
         return <Badge variant="outline">{type}</Badge>;
     }
   };
+
+  const ledgerColumnRenderers = useMemo(
+    () => createSupplierLedgerColumns(isRtl, columnRenderers),
+    [columnRenderers, isRtl],
+  );
+  const voucherColumnRenderers = useMemo(
+    () => createSupplierVoucherColumns(isRtl, columnRenderers, suppliers),
+    [columnRenderers, isRtl, suppliers],
+  );
+  const visibleLedgerColumns = useMemo(
+    () => ledgerColumnRenderers.filter((column) => ledgerColumns.visibility[column.key]),
+    [ledgerColumnRenderers, ledgerColumns.visibility],
+  );
+  const visibleVoucherColumns = useMemo(
+    () => voucherColumnRenderers.filter((column) => voucherColumns.visibility[column.key]),
+    [voucherColumnRenderers, voucherColumns.visibility],
+  );
+  const ledgerColumnDefinitions = SUPPLIER_LEDGER_COLUMN_DEFINITIONS;
+  const voucherColumnDefinitions = SUPPLIER_VOUCHER_COLUMN_DEFINITIONS;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto" dir={isRtl ? "rtl" : "ltr"}>
@@ -323,32 +366,25 @@ function SupplierLedgerPage() {
       />
 
       {/* Supplier Selector & Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Supplier Dropdown Card */}
-        <Card className="md:col-span-1 shadow-sm">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <Card className="shadow-sm md:col-span-1">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <User className="h-4 w-4 text-primary" />
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <User className="size-4 text-primary" />
               اختيار المورد
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs">المورد</Label>
-              <Select value={selectedSupplierId} onValueChange={setSelectedSupplierId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر المورد..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {suppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name} ({money(s.balance)})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
+            <PartyPicker
+              kind="supplier"
+              options={partyOptions}
+              value={selectedSupplierId}
+              onChange={setSelectedSupplierId}
+              lang={isRtl ? "ar" : "en"}
+              label="المورد"
+              emptyLabel="اختر المورد..."
+              className="w-full"
+            />
             {selectedSupplier && (
               <div className="text-xs space-y-1 bg-muted/40 p-2.5 rounded border">
                 <div className="flex justify-between">
@@ -412,31 +448,39 @@ function SupplierLedgerPage() {
         </Card>
       </div>
 
-      {/* Date Filter & Search */}
+      {/* مرشحات الفترة متجاوبة وتظل موصولة باستعلام الكشف. */}
       <Card className="shadow-sm">
         <CardContent className="pt-4">
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1">
-              <Label className="text-xs">من تاريخ</Label>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[150px] flex-1 space-y-1.5 sm:flex-none">
+              <Label className="text-xs" htmlFor="supplier-ledger-start-date">
+                من تاريخ
+              </Label>
               <Input
+                id="supplier-ledger-start-date"
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-44"
+                className="h-10 w-full sm:w-44"
               />
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">إلى تاريخ</Label>
+            <div className="min-w-[150px] flex-1 space-y-1.5 sm:flex-none">
+              <Label className="text-xs" htmlFor="supplier-ledger-end-date">
+                إلى تاريخ
+              </Label>
               <Input
+                id="supplier-ledger-end-date"
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-44"
+                className="h-10 w-full sm:w-44"
               />
             </div>
             <Button
               variant="outline"
               size="sm"
+              className="h-10"
+              disabled={!startDate && !endDate}
               onClick={() => {
                 setStartDate("");
                 setEndDate("");
@@ -448,140 +492,98 @@ function SupplierLedgerPage() {
         </CardContent>
       </Card>
 
-      {/* Movements Ledger Table */}
-      <Card className="shadow-sm">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-primary" />
+      <Card className="min-w-0 overflow-hidden shadow-sm">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <BookOpen className="size-5 text-primary" />
             كشف الحساب التفصيلي: {selectedSupplier?.name || "المورد المحدد"}
           </CardTitle>
           <Badge variant="outline" className="text-xs">
-            {movements.length} حركة مسجلة
+            {filteredMovements.length} / {movements.length} حركة
           </Badge>
         </CardHeader>
-        <CardContent className="p-0">
-          {loadingMovements ? (
-            <div className="p-12 text-center text-muted-foreground flex flex-col items-center gap-2">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <span>جاري تحميل حركات دفتر المورد...</span>
-            </div>
-          ) : movements.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground">
-              لا توجد حركات مسجلة لهذا المورد ضمن الفترة المحددة.
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead>التاريخ والوقت</TableHead>
-                  <TableHead>نوع الحركة</TableHead>
-                  <TableHead>البيان / الملاحظة</TableHead>
-                  <TableHead>تاريخ الاستحقاق</TableHead>
-                  <TableHead className="text-emerald-700">مدين (سداد/مرتجع)</TableHead>
-                  <TableHead className="text-blue-700">دائن (فاتورة/توريد)</TableHead>
-                  <TableHead className="text-primary font-bold">الرصيد التراكمي</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {movements.map((m) => (
-                  <TableRow key={m.id} className="hover:bg-muted/30">
-                    <TableCell>
-                      <VortexDateBadge date={m.occurred_at} variant="subtle" size="sm" />
-                    </TableCell>
-                    <TableCell>{getEntryBadge(m.entry_type)}</TableCell>
-                    <TableCell className="max-w-md truncate text-xs">{m.note || "—"}</TableCell>
-                    <TableCell className="text-xs">
-                      {m.due_date ? (
-                        <span className="font-mono text-muted-foreground">
-                          {formatFormalDate(m.due_date, { isRtl: dir === "rtl" })}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="font-mono text-emerald-600 font-semibold">
-                      {m.debit > 0 ? money(m.debit) : "—"}
-                    </TableCell>
-                    <TableCell className="font-mono text-blue-600 font-semibold">
-                      {m.credit > 0 ? money(m.credit) : "—"}
-                    </TableCell>
-                    <TableCell className="font-mono font-bold text-primary">
-                      {money(m.running_balance)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
+        <RecordsToolbar
+          sticky={false}
+          searchValue={ledgerSearch}
+          onSearchChange={setLedgerSearch}
+          searchPlaceholder="ابحث في البيان أو نوع الحركة أو المرجع"
+          resultCount={filteredMovements.length}
+          hideFilter
+          columns={ledgerColumns.available}
+          columnVisibility={ledgerColumns.visibility}
+          onToggleColumn={ledgerColumns.toggle}
+          onResetColumns={ledgerColumns.reset}
+          sortActive={Boolean(ledgerSort)}
+          onSortOpen={() => {
+            const next = ledgerSort?.direction === "desc" ? "asc" : "desc";
+            setLedgerSort({ key: ledgerSort?.key ?? "occurred_at", direction: next });
+          }}
+          sortLabel={isRtl ? "ترتيب" : "Sort"}
+          className="px-3 py-2"
+        />
+        <DataTable
+          columns={visibleLedgerColumns}
+          rows={filteredMovements}
+          rowKey={(movement) => movement.id}
+          sort={ledgerSort}
+          onSortChange={setLedgerSort}
+          loading={loadingMovements}
+          initialLoading={loadingMovements}
+          minWidth={1020}
+          horizontalScroll
+          empty={{
+            icon: <BookOpen />,
+            title: ledgerSearch ? "لا توجد نتائج مطابقة" : "لا توجد حركات مسجلة",
+            description: ledgerSearch
+              ? "جرّب كلمة بحث أخرى."
+              : "لا توجد حركات لهذا المورد ضمن الفترة المحددة.",
+          }}
+        />
       </Card>
 
-      {/* Recent Supplier Payment Vouchers */}
-      <Card className="shadow-sm">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Receipt className="h-5 w-5 text-primary" />
-            آخر سندات الصرف المعتمدة (Supplier Payment Vouchers)
+      <Card className="min-w-0 overflow-hidden shadow-sm">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <Receipt className="size-5 text-primary" />
+            آخر سندات الصرف المعتمدة
           </CardTitle>
           <Badge variant="outline" className="text-xs">
-            {recentVouchers.length} سند
+            {filteredVouchers.length} / {recentVouchers.length} سند
           </Badge>
         </CardHeader>
-        <CardContent className="p-0">
-          {recentVouchers.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground text-sm">
-              لم يتم تسجيل سندات صرف مستقلة بعد.
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead>رقم السند</TableHead>
-                  <TableHead>المورد</TableHead>
-                  <TableHead>تاريخ الصرف</TableHead>
-                  <TableHead>طريقة الدفع</TableHead>
-                  <TableHead>الحساب المنصرف منه</TableHead>
-                  <TableHead>المبلغ المنصرف</TableHead>
-                  <TableHead>البيان</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {recentVouchers.map((v) => {
-                  const s = suppliers.find((x) => x.id === v.supplier_id);
-                  return (
-                    <TableRow key={v.id} className="hover:bg-muted/30">
-                      <TableCell className="font-mono font-bold text-primary">
-                        {v.voucher_number}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {s ? s.name : v.supplier_id.slice(0, 8)}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{v.payment_date}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-xs">
-                          {v.payment_method}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {/* اسم الحساب من الكتالوج، لا نص ثابت: «1111» هو
-                            «حسابات البنوك» التجميعي، لا «البنك التجاري». */}
-                        {v.account_code
-                          ? `${v.account_code} — ${defaultAccountName(v.account_code, "ar")}`
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="font-mono font-bold text-emerald-600">
-                        {money(v.amount)}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-xs truncate">
-                        {v.notes || "—"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
+        <RecordsToolbar
+          sticky={false}
+          searchValue={voucherSearch}
+          onSearchChange={setVoucherSearch}
+          searchPlaceholder="ابحث برقم السند أو المورد أو طريقة الدفع"
+          resultCount={filteredVouchers.length}
+          hideFilter
+          columns={voucherColumns.available}
+          columnVisibility={voucherColumns.visibility}
+          onToggleColumn={voucherColumns.toggle}
+          onResetColumns={voucherColumns.reset}
+          sortActive={Boolean(voucherSort)}
+          onSortOpen={() => {
+            const next = voucherSort?.direction === "desc" ? "asc" : "desc";
+            setVoucherSort({ key: voucherSort?.key ?? "payment_date", direction: next });
+          }}
+          sortLabel={isRtl ? "ترتيب" : "Sort"}
+          className="px-3 py-2"
+        />
+        <DataTable
+          columns={visibleVoucherColumns}
+          rows={filteredVouchers}
+          rowKey={(voucher) => voucher.id}
+          sort={voucherSort}
+          onSortChange={setVoucherSort}
+          minWidth={1050}
+          horizontalScroll
+          empty={{
+            icon: <Receipt />,
+            title: voucherSearch ? "لا توجد نتائج مطابقة" : "لم يتم تسجيل سندات صرف مستقلة بعد",
+            description: voucherSearch ? "جرّب كلمة بحث أخرى." : undefined,
+          }}
+        />
       </Card>
 
       {/* ── سند صرف مورد: النموذج الموحّد نفسه المستخدم في صفحة سندات الصرف ── */}

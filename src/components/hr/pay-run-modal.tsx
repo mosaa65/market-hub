@@ -275,7 +275,7 @@ export function PayRunModal({
                 />
                 <SummaryRow
                   label={isRtl ? "المبلغ المصروف" : "Amount Paid"}
-                  value={`${toSystemDigits(money(receipt.amount))} ${currencySymbol}`}
+                  value={toSystemDigits(money(receipt.amount))}
                 />
                 <SummaryRow
                   label={isRtl ? "طريقة الصرف والوعاء" : "Method & Vessel"}
@@ -287,7 +287,7 @@ export function PayRunModal({
                 />
                 <SummaryRow
                   label={isRtl ? "المتبقي على المسير" : "Remaining"}
-                  value={`${toSystemDigits(money(receipt.remaining))} ${currencySymbol}`}
+                  value={toSystemDigits(money(receipt.remaining))}
                 />
               </div>
 
@@ -325,13 +325,13 @@ export function PayRunModal({
                 <div className="rounded-xl border border-border/60 bg-surface-2/40 p-3">
                   <p className="text-[11px] text-muted-foreground">{t("hr.payroll.paid")}</p>
                   <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {toSystemDigits(money(summary?.paidTotal ?? 0))} {currencySymbol}
+                    {toSystemDigits(money(summary?.paidTotal ?? 0))}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border/60 bg-surface-2/40 p-3">
                   <p className="text-[11px] text-muted-foreground">{t("hr.payroll.outstanding")}</p>
                   <p className="mt-1 font-mono text-base font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                    {toSystemDigits(money(outstanding))} {currencySymbol}
+                    {toSystemDigits(money(outstanding))}
                   </p>
                 </div>
               </div>

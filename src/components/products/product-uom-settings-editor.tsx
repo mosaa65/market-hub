@@ -1,7 +1,9 @@
+import type { KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fieldSurfaceClass } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export type ProductUomDraft = {
   unit_id: string;
@@ -146,6 +148,14 @@ export function ProductUomSettingsEditor({
 
   const selectClass = cn(fieldSurfaceClass, "h-10 min-w-0 px-3 text-sm");
   const inputClass = cn(fieldSurfaceClass, "h-10 min-w-0 px-3 text-sm");
+  const handleSelectEnter = (event: KeyboardEvent<HTMLSelectElement>) => {
+    if (event.key === "Enter" && !event.defaultPrevented) {
+      if (moveFieldFocus(event.currentTarget, event.shiftKey ? "previous" : "next")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+  };
 
   return (
     <section className="space-y-4 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-xs sm:p-5">
@@ -177,8 +187,10 @@ export function ProductUomSettingsEditor({
           <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
             <span>{ar ? "وحدة البيع الافتراضية" : "Default sales unit"}</span>
             <select
+              data-form-nav=""
               value={salesUnitId}
               onChange={(event) => onSalesUnitChange(event.target.value)}
+              onKeyDown={handleSelectEnter}
               disabled={disabled}
               className={selectClass}
             >
@@ -195,8 +207,10 @@ export function ProductUomSettingsEditor({
           <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
             <span>{ar ? "وحدة الشراء الافتراضية" : "Default purchase unit"}</span>
             <select
+              data-form-nav=""
               value={purchaseUnitId}
               onChange={(event) => onPurchaseUnitChange(event.target.value)}
+              onKeyDown={handleSelectEnter}
               disabled={disabled}
               className={selectClass}
             >
@@ -239,8 +253,10 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "الوحدة البديلة" : "Alternate unit"}</span>
                 <select
+                  data-form-nav=""
                   value={row.unit_id}
                   onChange={(event) => changeUnit(index, event.target.value)}
+                  onKeyDown={handleSelectEnter}
                   disabled={disabled}
                   className={selectClass}
                 >
@@ -263,6 +279,7 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "كم وحدة أساس؟" : "Base units per unit"}</span>
                 <input
+                  data-form-nav=""
                   inputMode="decimal"
                   min="0.000000000001"
                   step="any"
@@ -291,6 +308,7 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "نوع التحويل" : "Conversion type"}</span>
                 <select
+                  data-form-nav=""
                   value={row.conversion_basis}
                   onChange={(event) => {
                     const conversionBasis = event.target
@@ -303,6 +321,7 @@ export function ProductUomSettingsEditor({
                         : {}),
                     });
                   }}
+                  onKeyDown={handleSelectEnter}
                   disabled={disabled}
                   className={selectClass}
                 >
@@ -332,6 +351,7 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "خطوة الكمية" : "Quantity increment"}</span>
                 <input
+                  data-form-nav=""
                   inputMode="decimal"
                   min="0.000001"
                   step="0.000001"
@@ -345,6 +365,7 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "سعر البيع لهذه الوحدة" : "Sales price for this unit"}</span>
                 <input
+                  data-form-nav=""
                   inputMode="decimal"
                   min="0"
                   step="0.0001"
@@ -359,6 +380,7 @@ export function ProductUomSettingsEditor({
               <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
                 <span>{ar ? "سعر الشراء المرجعي" : "Reference purchase price"}</span>
                 <input
+                  data-form-nav=""
                   inputMode="decimal"
                   min="0"
                   step="0.0001"
@@ -380,6 +402,7 @@ export function ProductUomSettingsEditor({
                     : "Package contents or item-specific conversion note"}
                 </span>
                 <input
+                  data-form-nav=""
                   value={row.conversion_note}
                   onChange={(event) => update(index, { conversion_note: event.target.value })}
                   disabled={disabled}
@@ -399,6 +422,7 @@ export function ProductUomSettingsEditor({
                 {canSell && (
                   <label className="inline-flex items-center gap-2">
                     <input
+                      data-form-nav=""
                       type="checkbox"
                       checked={row.can_sell}
                       disabled={disabled}
@@ -410,6 +434,7 @@ export function ProductUomSettingsEditor({
                 {canPurchase && (
                   <label className="inline-flex items-center gap-2">
                     <input
+                      data-form-nav=""
                       type="checkbox"
                       checked={row.can_purchase}
                       disabled={disabled}
@@ -426,6 +451,7 @@ export function ProductUomSettingsEditor({
                     : "Barcodes for this unit (one per line)"}
                 </span>
                 <textarea
+                  data-form-nav=""
                   value={row.barcodes}
                   onChange={(event) => update(index, { barcodes: event.target.value })}
                   disabled={disabled}

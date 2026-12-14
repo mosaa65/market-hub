@@ -74,30 +74,37 @@ export const ITEM_ROLE_STYLES: Record<ItemClass, ItemRoleStyle> = {
   },
 };
 
+const UNCLASSIFIED_ROLE_STYLE: ItemRoleStyle = {
+  labelAr: "غير مصنف",
+  labelEn: "Unclassified",
+  chip: "bg-slate-500/10 text-slate-600 border-slate-500/25 dark:text-slate-300",
+  dot: "bg-slate-400",
+  mark: "?",
+};
+
 /**
- * The role to display. Falls back through the two columns that are always
- * present so a legacy product saved before item_class existed still gets a
- * sensible colour rather than a blank.
+ * Resolves the stored item role. Legacy service/customer-owned products can
+ * still be inferred from their other policy fields; missing classification is
+ * intentionally neutral instead of being presented as a finished good.
  */
 export function resolveItemClass(
   itemClass: string | null | undefined,
   itemNature: string | null | undefined,
   inventoryPolicy: string | null | undefined,
-): ItemClass {
+): ItemClass | null {
   if (itemClass && itemClass in ITEM_ROLE_STYLES) return itemClass as ItemClass;
   if (itemNature === "SERVICE") return "SERVICE";
   if (inventoryPolicy === "CUSTOMER_OWNED") return "RAW_MATERIAL";
-  return "FINISHED_GOOD";
+  return null;
 }
 
 export function itemRoleStyle(
   itemClass: string | null | undefined,
   itemNature?: string | null,
   inventoryPolicy?: string | null,
-  isRtl = true,
 ): ItemRoleStyle {
-  const s = ITEM_ROLE_STYLES[resolveItemClass(itemClass, itemNature, inventoryPolicy)];
-  return { ...s, labelAr: s.labelAr, labelEn: s.labelEn };
+  const resolved = resolveItemClass(itemClass, itemNature, inventoryPolicy);
+  return resolved ? ITEM_ROLE_STYLES[resolved] : UNCLASSIFIED_ROLE_STYLE;
 }
 
 export function itemRoleLabel(
@@ -106,7 +113,7 @@ export function itemRoleLabel(
   inventoryPolicy?: string | null,
   isRtl = true,
 ): string {
-  const s = ITEM_ROLE_STYLES[resolveItemClass(itemClass, itemNature, inventoryPolicy)];
+  const s = itemRoleStyle(itemClass, itemNature, inventoryPolicy);
   return isRtl ? s.labelAr : s.labelEn;
 }
 
@@ -124,7 +131,7 @@ export function ItemRoleBadge({
   isRtl?: boolean;
   compact?: boolean;
 }): ReactNode {
-  const style = ITEM_ROLE_STYLES[resolveItemClass(itemClass, itemNature, inventoryPolicy)];
+  const style = itemRoleStyle(itemClass, itemNature, inventoryPolicy);
   const label = isRtl ? style.labelAr : style.labelEn;
   return (
     <span
@@ -154,7 +161,7 @@ export function ItemRoleDot({
   inventoryPolicy?: string | null;
   isRtl?: boolean;
 }): ReactNode {
-  const style = ITEM_ROLE_STYLES[resolveItemClass(itemClass, itemNature, inventoryPolicy)];
+  const style = itemRoleStyle(itemClass, itemNature, inventoryPolicy);
   return (
     <span
       className={`inline-block h-2 w-2 shrink-0 rounded-full ${style.dot}`}

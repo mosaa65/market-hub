@@ -10,7 +10,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { useModules } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -18,6 +18,8 @@ import { useCatalogModules } from "@/lib/catalog-modules";
 import { CatalogModulesDialog } from "@/components/catalog-modules-dialog";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { formFields, moveFieldFocus, navigationScope } from "@/lib/keyboard/form-navigation";
 import {
   Plus,
   Package,
@@ -1419,7 +1421,7 @@ function ProductsPage() {
           ) : (
             <>
               {/* 2 columns on mobile, 3 on tablet, 4 on desktop */}
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                 {sortedRows.map((p) => {
                   const primary = lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar || "—";
                   const other = lang === "ar" ? p.name : p.name_ar;
@@ -2724,6 +2726,10 @@ function ProductDialog({
   );
   const [alternateUoms, setAlternateUoms] = useState<ProductUomDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const categoryQuickNameRef = useRef<HTMLInputElement | null>(null);
+  const quickAddNameRef = useRef<HTMLInputElement | null>(null);
+  const formScopeRef = useFormNavigationScope<HTMLFormElement>();
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -2732,6 +2738,54 @@ function ProductDialog({
       document.body.style.overflow = prev;
     };
   }, []);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const el = nameInputRef.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    if (!categoryQuickAddOpen) return;
+    const raf = requestAnimationFrame(() => {
+      categoryQuickNameRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [categoryQuickAddOpen]);
+
+  useEffect(() => {
+    if (!quickAddKind) return;
+    const raf = requestAnimationFrame(() => {
+      quickAddNameRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [quickAddKind]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (saving || scannerOpen || event.defaultPrevented) return;
+      if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      if (quickAddKind) {
+        event.preventDefault();
+        setQuickAddKind(null);
+        return;
+      }
+      if (categoryQuickAddOpen) {
+        event.preventDefault();
+        setCategoryQuickAddOpen(false);
+        return;
+      }
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [saving, scannerOpen, quickAddKind, categoryQuickAddOpen, onClose]);
 
   const productUomSchemaQuery = useQuery({
     queryKey: ["product-uom-schema-ready"],
@@ -3341,6 +3395,8 @@ function ProductDialog({
       <div className="mt-2 space-y-2 rounded-2xl border border-primary/20 bg-primary/[0.035] p-3">
         <div className="grid gap-2 sm:grid-cols-2">
           <VortexTextInput
+            ref={quickAddNameRef}
+            data-form-nav=""
             value={quickAddNameAr}
             onChange={(event) => setQuickAddNameAr(event.target.value)}
             dir="rtl"
@@ -3348,6 +3404,7 @@ function ProductDialog({
             aria-label={lang === "ar" ? "الاسم بالعربية" : "Arabic name"}
           />
           <VortexTextInput
+            data-form-nav=""
             value={quickAddNameEn}
             onChange={(event) => setQuickAddNameEn(event.target.value)}
             dir="ltr"
@@ -3357,6 +3414,7 @@ function ProductDialog({
           {kind === "unit" && (
             <>
               <VortexTextInput
+                data-form-nav=""
                 value={quickAddShortName}
                 onChange={(event) => setQuickAddShortName(event.target.value)}
                 dir="auto"
@@ -3417,6 +3475,7 @@ function ProductDialog({
           )}
           {(kind === "origin" || kind === "quality" || kind === "packagingType") && (
             <VortexTextInput
+              data-form-nav=""
               value={quickAddCode}
               onChange={(event) => setQuickAddCode(event.target.value)}
               dir="ltr"
@@ -3443,12 +3502,19 @@ function ProductDialog({
           )}
         </div>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => setQuickAddKind(null)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-form-nav=""
+            onClick={() => setQuickAddKind(null)}
+          >
             {t("common.cancel")}
           </Button>
           <Button
             type="button"
             size="sm"
+            data-form-nav=""
             loading={savingQuickAdd}
             onClick={() => void addCatalogOptionQuickly()}
           >
@@ -3457,6 +3523,25 @@ function ProductDialog({
         </div>
       </div>
     );
+  }
+
+  function movePastGroup(from: HTMLElement, groupName: string, direction: "next" | "previous") {
+    const scope = navigationScope(from);
+    if (!scope) return;
+    const fields = formFields(scope);
+    const startIndex = fields.indexOf(from);
+    if (startIndex === -1) return;
+    const step = direction === "next" ? 1 : -1;
+    for (let i = startIndex + step; i >= 0 && i < fields.length; i += step) {
+      const field = fields[i];
+      if (field.getAttribute("data-nav-group") !== groupName) {
+        field.focus();
+        if (field instanceof HTMLInputElement && field.type !== "checkbox") {
+          field.select();
+        }
+        return;
+      }
+    }
   }
 
   return (
@@ -3496,7 +3581,19 @@ function ProductDialog({
           </button>
         </header>
 
-        <form id="product-form" onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <form
+          ref={formScopeRef}
+          data-form-nav-scope=""
+          id="product-form"
+          onSubmit={submit}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !saving) {
+              event.preventDefault();
+              formScopeRef.current?.requestSubmit();
+            }
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
@@ -3506,6 +3603,7 @@ function ProductDialog({
                 </span>
                 <label className="inline-flex cursor-pointer items-center gap-2">
                   <input
+                    data-form-nav=""
                     type="checkbox"
                     checked={form.is_active}
                     onChange={(event) => setForm({ ...form, is_active: event.target.checked })}
@@ -3519,6 +3617,8 @@ function ProductDialog({
                   {t("products.name_ar")} <b className="text-rose-500">*</b>
                 </span>
                 <VortexTextInput
+                  ref={nameInputRef}
+                  data-form-nav=""
                   required
                   autoFocus
                   dir="rtl"
@@ -3535,6 +3635,7 @@ function ProductDialog({
                     {lang === "ar" ? "سعر البيع" : "Sale price"} <b className="text-rose-500">*</b>
                   </span>
                   <VortexCurrencyInput
+                    data-form-nav=""
                     value={form.sale_price === "" ? null : Number(form.sale_price)}
                     onValueChange={(value) =>
                       setForm({ ...form, sale_price: value == null ? "" : String(value) })
@@ -3551,6 +3652,7 @@ function ProductDialog({
                       {lang === "ar" ? "سعر التكلفة أو الشراء" : "Cost / purchase price"}
                     </span>
                     <VortexCurrencyInput
+                      data-form-nav=""
                       value={form.cost_price === "" ? null : Number(form.cost_price)}
                       onValueChange={(value) =>
                         setForm({ ...form, cost_price: value == null ? "" : String(value) })
@@ -3600,6 +3702,8 @@ function ProductDialog({
                       <div className="mt-2 space-y-2 rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
                         <div className="grid grid-cols-2 gap-2">
                           <VortexTextInput
+                            ref={categoryQuickNameRef}
+                            data-form-nav=""
                             value={categoryNameAr}
                             onChange={(event) => setCategoryNameAr(event.target.value)}
                             dir="rtl"
@@ -3608,6 +3712,7 @@ function ProductDialog({
                             }
                           />
                           <VortexTextInput
+                            data-form-nav=""
                             value={categoryNameEn}
                             onChange={(event) => setCategoryNameEn(event.target.value)}
                             dir="ltr"
@@ -3619,6 +3724,7 @@ function ProductDialog({
                             type="button"
                             variant="ghost"
                             size="sm"
+                            data-form-nav=""
                             onClick={() => setCategoryQuickAddOpen(false)}
                           >
                             {t("common.cancel")}
@@ -3626,6 +3732,7 @@ function ProductDialog({
                           <Button
                             type="button"
                             size="sm"
+                            data-form-nav=""
                             loading={savingCategory}
                             onClick={() => void addCategoryQuickly()}
                           >
@@ -3681,7 +3788,11 @@ function ProductDialog({
                 <SlidersHorizontal className="size-3.5 text-primary" />
                 {lang === "ar" ? "طبيعة المنتج ودوره" : "Product type & role"}
               </h3>
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                role="radiogroup"
+                aria-label={lang === "ar" ? "طبيعة المنتج ودوره" : "Product type & role"}
+                className="grid grid-cols-3 gap-2"
+              >
                 {[
                   {
                     key: "stock",
@@ -3736,10 +3847,27 @@ function ProductDialog({
                   <button
                     key={choice.key}
                     type="button"
-                    aria-pressed={choice.selected}
+                    role="radio"
+                    aria-checked={choice.selected}
+                    data-form-nav=""
+                    data-nav-group="nature"
                     onClick={choice.apply}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        choice.apply();
+                        const target = event.currentTarget;
+                        requestAnimationFrame(() => movePastGroup(target, "nature", "next"));
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        movePastGroup(event.currentTarget, "nature", "next");
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        movePastGroup(event.currentTarget, "nature", "previous");
+                      }
+                    }}
                     className={cn(
-                      "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-center text-[11px] font-semibold transition",
+                      "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-center text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                       choice.selected
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border text-muted-foreground hover:bg-muted/50",
@@ -3792,11 +3920,24 @@ function ProductDialog({
                         key={item.key}
                         type="button"
                         aria-pressed={policy[item.key]}
+                        data-form-nav=""
                         onClick={() =>
                           setPolicy((current) => ({ ...current, [item.key]: !current[item.key] }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === "ArrowDown") {
+                            event.preventDefault();
+                            moveFieldFocus(
+                              event.currentTarget,
+                              event.shiftKey ? "previous" : "next",
+                            );
+                          } else if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            moveFieldFocus(event.currentTarget, "previous");
+                          }
+                        }}
                         className={cn(
-                          "flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold",
+                          "flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                           policy[item.key]
                             ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                             : "border-border text-muted-foreground",
@@ -3815,8 +3956,27 @@ function ProductDialog({
               <button
                 type="button"
                 aria-expanded={showAdditional}
+                data-form-nav=""
                 onClick={() => setShowAdditional((shown) => !shown)}
-                className="flex w-full items-center justify-between rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs font-semibold"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    const trigger = event.currentTarget;
+                    if (!showAdditional) {
+                      setShowAdditional(true);
+                      requestAnimationFrame(() => moveFieldFocus(trigger, "next"));
+                    } else {
+                      moveFieldFocus(trigger, event.shiftKey ? "previous" : "next");
+                    }
+                  } else if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    moveFieldFocus(event.currentTarget, "next");
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    moveFieldFocus(event.currentTarget, "previous");
+                  }
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <span className="flex items-center gap-2">
                   <Plus className="size-3.5 text-primary" />
@@ -3842,6 +4002,7 @@ function ProductDialog({
                             {lang === "ar" ? "رمز الصنف (SKU)" : "SKU"}
                           </span>
                           <VortexTextInput
+                            data-form-nav=""
                             dir="ltr"
                             clearable
                             value={form.sku}
@@ -3858,6 +4019,7 @@ function ProductDialog({
                           </label>
                           <div className="flex gap-2">
                             <VortexTextInput
+                              data-form-nav=""
                               dir="ltr"
                               clearable
                               value={form.barcode}
@@ -3888,6 +4050,7 @@ function ProductDialog({
                         {lang === "ar" ? "اسم المنتج بالإنجليزية" : "English product name"}
                       </span>
                       <VortexTextInput
+                        data-form-nav=""
                         dir="ltr"
                         clearable
                         value={form.name}
@@ -4050,6 +4213,7 @@ function ProductDialog({
                                 : "Net package weight (kg)"}
                             </span>
                             <NumberInput
+                              data-form-nav=""
                               value={
                                 form.package_weight_kg === ""
                                   ? null
@@ -4075,6 +4239,7 @@ function ProductDialog({
                           {lang === "ar" ? "موقع الرف" : "Shelf location"}
                         </span>
                         <VortexTextInput
+                          data-form-nav=""
                           value={form.shelf_location}
                           onChange={(event) =>
                             setForm({ ...form, shelf_location: event.target.value })
@@ -4126,6 +4291,7 @@ function ProductDialog({
                           {lang === "ar" ? "نسبة الضريبة" : "Tax rate"}
                         </span>
                         <NumberInput
+                          data-form-nav=""
                           value={form.tax_rate === "" ? null : Number(form.tax_rate)}
                           onValueChange={(value) =>
                             setForm({ ...form, tax_rate: value == null ? "" : String(value) })
@@ -4146,6 +4312,7 @@ function ProductDialog({
                             {lang === "ar" ? "حد التنبيه الأدنى للمخزون" : "Minimum stock alert"}
                           </span>
                           <NumberInput
+                            data-form-nav=""
                             value={form.min_stock === "" ? null : Number(form.min_stock)}
                             onValueChange={(value) =>
                               setForm({ ...form, min_stock: value == null ? "" : String(value) })
@@ -4167,14 +4334,27 @@ function ProductDialog({
                         type="button"
                         role="switch"
                         aria-checked={policy.tracking === "BATCH"}
+                        data-form-nav=""
                         onClick={() =>
                           setPolicy((current) => ({
                             ...current,
                             tracking: current.tracking === "BATCH" ? "NONE" : "BATCH",
                           }))
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === "ArrowDown") {
+                            event.preventDefault();
+                            moveFieldFocus(
+                              event.currentTarget,
+                              event.shiftKey ? "previous" : "next",
+                            );
+                          } else if (event.key === "ArrowUp") {
+                            event.preventDefault();
+                            moveFieldFocus(event.currentTarget, "previous");
+                          }
+                        }}
                         className={cn(
-                          "relative inline-flex h-6 w-11 rounded-full transition-colors",
+                          "relative inline-flex h-6 w-11 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
                           policy.tracking === "BATCH" ? "bg-primary" : "bg-muted",
                         )}
                       >
@@ -4222,6 +4402,7 @@ function ProductDialog({
           <footer className="flex shrink-0 gap-2 border-t border-border/60 px-4 py-3 sm:px-5">
             <button
               type="submit"
+              data-form-nav=""
               disabled={
                 saving ||
                 (canManageUoms &&
@@ -4229,7 +4410,13 @@ function ProductDialog({
                   !!initial &&
                   (productUomSettingsQuery.isLoading || productUomSettingsQuery.isError))
               }
-              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground text-xs font-bold text-background transition hover:opacity-95 disabled:opacity-50 sm:text-sm"
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  moveFieldFocus(event.currentTarget, "previous");
+                }
+              }}
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground text-xs font-bold text-background transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50 sm:text-sm"
             >
               {saving ? (
                 <Loader2 className="size-4 animate-spin text-primary" />
@@ -4242,9 +4429,16 @@ function ProductDialog({
             </button>
             <button
               type="button"
+              data-form-nav=""
               onClick={onClose}
               disabled={saving}
-              className="flex h-11 items-center gap-1.5 rounded-xl bg-muted px-4 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  moveFieldFocus(event.currentTarget, "previous");
+                }
+              }}
+              className="flex h-11 items-center gap-1.5 rounded-xl bg-muted px-4 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             >
               <X className="size-3.5" />
               <span>{t("common.cancel")}</span>

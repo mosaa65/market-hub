@@ -322,10 +322,10 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
         toast.success(
           postImmediate
             ? isRtl
-              ? `تم ترحيل القيد الافتتاحي ${result.documentNumber ? `#${result.documentNumber}` : ""} بنجاح`
+              ? `تم ترحيل القيد الافتتاحي ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
               : `Opening entry posted`
             : isRtl
-              ? `تم حفظ المسودة ${result.documentNumber ? `#${result.documentNumber}` : ""} بنجاح`
+              ? `تم حفظ المسودة ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
               : `Draft saved`,
         );
         if (isEditMode) {
@@ -415,7 +415,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                   </span>
                   {entry.editDocumentNumber && (
                     <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                      #{toSystemDigits(entry.editDocumentNumber)}
+                      {toSystemDigits(entry.editDocumentNumber)}
                     </span>
                   )}
                   {(entry.editLoading || !entry.editHydrated) && !entry.editLoadError && (
@@ -481,7 +481,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                         <Receipt className="size-3" />
                         <span>
                           {isRtl ? "آخر قيد:" : "Last:"}{" "}
-                          {lastSavedDoc.number ? `#${toSystemDigits(lastSavedDoc.number)}` : "✓"}
+                          {lastSavedDoc.number ? `${toSystemDigits(lastSavedDoc.number)}` : "✓"}
                         </span>
                       </button>
                     )}

@@ -52,7 +52,7 @@ export function ReturnInvoiceCard({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-mono text-sm font-black text-foreground">
-                #{toSystemDigits(invoice.invoice_number)}
+                {toSystemDigits(invoice.invoice_number)}
               </span>
               <PaymentStateBadge state={invoice.payment_state} isArabic={isRtl} />
             </div>

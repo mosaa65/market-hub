@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
+import { EmployeeAdjustmentModal } from "@/components/hr/employee-adjustment-modal";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -22,22 +23,22 @@ import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table"
 import { RecordsView } from "@/components/ui/records-view";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
-import { PrimaryAction } from "@/components/ui/primary-action";
 import {
   TableToolbar,
   type FilterDefinition,
   type FilterValues,
   type SortOption,
 } from "@/components/ui/table-toolbar";
-import { VortexMetricCard } from "@/components/vortex-ui";
+import { VortexEmployeeDetailsSheet, VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { HrMoney } from "@/components/hr/hr-money";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { openWhatsAppGated } from "@/lib/communication/send-policy";
-import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
+import { useHrLoans } from "@/hooks/use-hr-phase7";
+import { useHrPayrollAdjustments } from "@/hooks/use-hr-payroll";
 import type { EmploymentStatus, HrEmployee } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
 
@@ -105,7 +106,6 @@ function EmployeesPage() {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
   const navigate = useNavigate();
-  const { currencySymbol } = useCompanyCurrency();
 
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState<EmployeeQuickFilter>("all");
@@ -114,11 +114,20 @@ function EmployeesPage() {
   const [sort, setSort] = useState<DataTableSort | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [selectedEmployee, setSelectedEmployee] = useState<HrEmployee | null>(null);
   const [editEmployee, setEditEmployee] = useState<HrEmployee | null>(null);
   const [advanceFor, setAdvanceFor] = useState<HrEmployee | null>(null);
+  const [adjustmentFor, setAdjustmentFor] = useState<HrEmployee | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("hr-employees", "table");
 
   const { data, isLoading, error, refetch } = useHrEmployees({});
+  const { data: loans = [], isLoading: loansLoading } = useHrLoans(
+    selectedEmployee ? { employee_id: selectedEmployee.id } : {},
+    { enabled: Boolean(selectedEmployee) },
+  );
+  const { data: adjustments = [], isLoading: adjustmentsLoading } = useHrPayrollAdjustments({
+    enabled: Boolean(selectedEmployee),
+  });
   const rows = useMemo(() => data?.employees ?? [], [data]);
   const canViewSalary = data?.canViewSalary ?? false;
 
@@ -133,7 +142,8 @@ function EmployeesPage() {
     [rows],
   );
 
-  const openEmployee = (row: HrEmployee) =>
+  const openEmployee = (row: HrEmployee) => setSelectedEmployee(row);
+  const goToProfile = (row: HrEmployee) =>
     void navigate({ to: "/hr/employees/$employeeId", params: { employeeId: row.id } });
 
   const openWhatsApp = (row: HrEmployee) => {
@@ -264,15 +274,17 @@ function EmployeesPage() {
     {
       key: "salary",
       header: isRtl ? "الراتب الشهري" : "Monthly Salary",
-      align: "end",
+      align: "start",
       sortable: true,
       cell: (row) => (
         <span className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-          {!canViewSalary
-            ? "•••"
-            : row.basic_salary != null
-              ? `${toSystemDigits(money(Number(row.basic_salary)))} ${currencySymbol}`
-              : "—"}
+          {!canViewSalary ? (
+            "•••"
+          ) : row.basic_salary != null ? (
+            <HrMoney amount={Number(row.basic_salary)} />
+          ) : (
+            "—"
+          )}
         </span>
       ),
     },
@@ -342,7 +354,21 @@ function EmployeesPage() {
 
   return (
     <div className="space-y-5 pb-12">
-      <PageHeader title={t("hr.employees.title")} subtitle={t("hr.employees.subtitle")} />
+      <PageHeader
+        title={t("hr.employees.title")}
+        subtitle={t("hr.employees.subtitle")}
+        actions={
+          <Button
+            variant="primary"
+            size="lg"
+            icon={<Plus className="size-4" />}
+            onClick={() => setCreateOpen(true)}
+            className="gap-0 rounded-full px-5 text-sm font-bold shadow-md shadow-primary/25"
+          >
+            {isRtl ? "إضافة موظف جديد" : "Add new employee"}
+          </Button>
+        }
+      />
 
       {/* ─── 4 بطاقات مؤشرات فورتكس — مطابقة تماماً للعملاء والموردين ─── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
@@ -423,13 +449,6 @@ function EmployeesPage() {
               label: isRtl ? "ترتيب" : "Sort",
             }}
             viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-            action={
-              <PrimaryAction
-                label={t("hr.employees.new")}
-                icon={<Plus />}
-                onClick={() => setCreateOpen(true)}
-              />
-            }
           >
             {/* شريط التصفية السريعة الملون — مطابق للعملاء والموردين */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-x-none">
@@ -504,7 +523,7 @@ function EmployeesPage() {
         columns={columns}
         sort={sort}
         onSortChange={setSort}
-        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4"
         onRowClick={openEmployee}
         empty={{
           icon: <Users />,
@@ -585,11 +604,13 @@ function EmployeesPage() {
                     {isRtl ? "الراتب الشهري" : "Monthly Salary"}
                   </p>
                   <p className="truncate font-mono text-xs font-bold tracking-tight text-emerald-600 dark:text-emerald-400 sm:text-xs">
-                    {!canViewSalary
-                      ? "•••"
-                      : row.basic_salary != null
-                        ? `${toSystemDigits(money(Number(row.basic_salary)))} ${currencySymbol}`
-                        : "—"}
+                    {!canViewSalary ? (
+                      "•••"
+                    ) : row.basic_salary != null ? (
+                      <HrMoney amount={Number(row.basic_salary)} />
+                    ) : (
+                      "—"
+                    )}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -701,6 +722,23 @@ function EmployeesPage() {
         }}
       />
 
+      <VortexEmployeeDetailsSheet
+        open={Boolean(selectedEmployee)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedEmployee(null);
+        }}
+        employee={selectedEmployee}
+        canViewSalary={canViewSalary}
+        loans={loans}
+        adjustments={adjustments}
+        loadingActivity={loansLoading || adjustmentsLoading}
+        onViewProfile={() => selectedEmployee && goToProfile(selectedEmployee)}
+        onEdit={() => selectedEmployee && setEditEmployee(selectedEmployee)}
+        onPayOrAdvance={() => selectedEmployee && setAdvanceFor(selectedEmployee)}
+        onBonusOrDeduction={() => selectedEmployee && setAdjustmentFor(selectedEmployee)}
+        onWhatsApp={selectedEmployee?.phone ? () => openWhatsApp(selectedEmployee) : undefined}
+      />
+
       <EmployeeFormModal open={createOpen} onClose={() => setCreateOpen(false)} />
       <EmployeeFormModal
         open={Boolean(editEmployee)}
@@ -714,6 +752,13 @@ function EmployeesPage() {
         employeeId={advanceFor?.id ?? null}
         employeeName={advanceFor?.full_name_ar ?? ""}
         employeeCode={advanceFor?.employee_code ?? null}
+      />
+
+      <EmployeeAdjustmentModal
+        open={Boolean(adjustmentFor)}
+        onClose={() => setAdjustmentFor(null)}
+        employeeId={adjustmentFor?.id ?? null}
+        employeeName={adjustmentFor?.full_name_ar ?? ""}
       />
     </div>
   );

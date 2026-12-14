@@ -10,14 +10,10 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Modal } from "@/components/ui/modal";
-import { FormGrid, FormSection, FormActions } from "@/components/ui/form-layout";
-import { FormField } from "@/components/ui/form-field";
-import { Textarea } from "@/components/ui/textarea";
-import { AmountInput } from "@/components/ui/amount-input";
-import { formatSystemNumber } from "@/lib/format-preferences";
+import { FormActions } from "@/components/ui/form-layout";
+import { HrMoney } from "@/components/hr/hr-money";
 import { useHrPayrollAdjustmentMutations, useHrPayrollAdjustments } from "@/hooks/use-hr-payroll";
-import { useHrEmployees, useHrSalaryComponents } from "@/hooks/use-hr-employees";
-import { EmployeePicker } from "@/components/hr/employee-picker";
+import { EmployeeAdjustmentModal } from "@/components/hr/employee-adjustment-modal";
 import type { HrPayrollAdjustment } from "@/lib/hr/types";
 
 export const Route = createFileRoute("/_app/hr/payroll/adjustments")({
@@ -42,23 +38,13 @@ function statusLabel(t: (k: string) => string, s: string) {
 }
 
 function AdjustmentsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isRtl = lang === "ar";
   const { data: rows = [], isLoading, error, refetch } = useHrPayrollAdjustments();
-  const { save, remove } = useHrPayrollAdjustmentMutations();
-  const { data: employeesData } = useHrEmployees({ status: "ACTIVE" });
-  const { data: components = [] } = useHrSalaryComponents();
-  const employees = employeesData?.employees ?? [];
+  const { remove } = useHrPayrollAdjustmentMutations();
 
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<HrPayrollAdjustment | null>(null);
-  const [form, setForm] = useState({
-    employee_id: "",
-    component_id: "",
-    amount: "" as string,
-    reason: "",
-  });
-
-  const selectedComponent = components.find((c) => c.id === form.component_id);
 
   const columns: DataTableColumn<HrPayrollAdjustment>[] = [
     {
@@ -68,13 +54,13 @@ function AdjustmentsPage() {
       cell: (row) => (
         <div>
           <p className="font-medium">{row.employee_name}</p>
-          <p className="text-caption text-muted-foreground">{row.component_name}</p>
+          <p className="text-caption text-muted-foreground">{row.reason}</p>
         </div>
       ),
     },
     {
       key: "type",
-      header: t("hr.salary.component_type"),
+      header: isRtl ? "النوع" : "Type",
       hideBelow: "md",
       cell: (row) => (
         <StatusBadge
@@ -86,20 +72,24 @@ function AdjustmentsPage() {
                 : "info"
           }
         >
-          {row.component_type === "EMPLOYER_CONTRIBUTION"
-            ? t("hr.salary.type_employer")
-            : row.component_type === "DEDUCTION"
-              ? t("hr.salary.type_deduction")
-              : t("hr.salary.type_earning")}
+          {row.component_type === "DEDUCTION"
+            ? isRtl
+              ? "خصم"
+              : "Deduction"
+            : isRtl
+              ? "مكافأة"
+              : "Bonus"}
         </StatusBadge>
       ),
     },
     {
       key: "amount",
       header: t("hr.payroll.amount"),
-      align: "end",
+      align: "start",
       cell: (row) => (
-        <span className="font-medium tabular-nums">{formatSystemNumber(Math.abs(row.amount))}</span>
+        <span className="font-mono font-bold tabular-nums">
+          <HrMoney amount={Math.abs(row.amount)} />
+        </span>
       ),
     },
     {
@@ -136,11 +126,15 @@ function AdjustmentsPage() {
     <div className="space-y-6">
       <PageHeader
         title={t("hr.payroll.adjustments")}
-        subtitle={t("hr.payroll.phase6_note")}
+        subtitle={
+          isRtl
+            ? "سجل المكافآت والخصومات الفردية للموظفين"
+            : "Individual employee bonuses and deductions"
+        }
         actions={
           <Button onClick={() => setOpen(true)}>
             <Plus className="size-4" />
-            {t("hr.payroll.adjustment_new")}
+            {isRtl ? "مكافأة / خصم" : "Bonus / Deduction"}
           </Button>
         }
       />
@@ -158,98 +152,13 @@ function AdjustmentsPage() {
           action: (
             <Button size="sm" onClick={() => setOpen(true)}>
               <Plus className="size-4" />
-              {t("hr.payroll.adjustment_new")}
+              {isRtl ? "مكافأة / خصم" : "Bonus / Deduction"}
             </Button>
           ),
         }}
       />
 
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={t("hr.payroll.adjustment_new")}
-        size="md"
-        footer={
-          <FormActions
-            cancel={
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                {t("common.cancel")}
-              </Button>
-            }
-            submit={
-              <Button
-                loading={save.isPending}
-                disabled={
-                  !form.employee_id || !form.component_id || !form.amount || !form.reason.trim()
-                }
-                onClick={() => {
-                  if (!selectedComponent) return;
-                  const magnitude = Math.abs(Number(form.amount));
-                  save.mutate(
-                    {
-                      employee_id: form.employee_id,
-                      component_id: form.component_id,
-                      amount: selectedComponent.type === "DEDUCTION" ? -magnitude : magnitude,
-                      reason: form.reason.trim(),
-                    },
-                    {
-                      onSuccess: () => {
-                        setOpen(false);
-                        setForm({ employee_id: "", component_id: "", amount: "", reason: "" });
-                      },
-                    },
-                  );
-                }}
-              >
-                {t("common.save")}
-              </Button>
-            }
-          />
-        }
-      >
-        <FormSection title={t("hr.payroll.adjustments")}>
-          <FormGrid cols={2}>
-            <FormField label={t("hr.payroll.employee")} required span={2}>
-              <EmployeePicker
-                employees={employees}
-                value={form.employee_id}
-                onChange={(v) => setForm({ ...form, employee_id: v })}
-                placeholder={t("hr.common.none")}
-              />
-            </FormField>
-            <FormField label={t("hr.payroll.component")} required>
-              <select
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                value={form.component_id}
-                onChange={(e) => setForm({ ...form, component_id: e.target.value })}
-              >
-                <option value="">{t("hr.common.none")}</option>
-                {components
-                  .filter((c) => c.is_active && c.type !== "EMPLOYER_CONTRIBUTION")
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name_ar} ({c.code})
-                    </option>
-                  ))}
-              </select>
-            </FormField>
-            <FormField label={t("hr.payroll.amount")} required>
-              <AmountInput
-                value={form.amount === "" ? null : Number(form.amount)}
-                onValueChange={(v) => setForm({ ...form, amount: v == null ? "" : String(v) })}
-                showInWords={false}
-              />
-            </FormField>
-            <FormField label={t("hr.payroll.adjustment_reason")} required span={2}>
-              <Textarea
-                value={form.reason}
-                onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                rows={2}
-              />
-            </FormField>
-          </FormGrid>
-        </FormSection>
-      </Modal>
+      <EmployeeAdjustmentModal open={open} onClose={() => setOpen(false)} />
 
       <Modal
         open={Boolean(confirmDelete)}

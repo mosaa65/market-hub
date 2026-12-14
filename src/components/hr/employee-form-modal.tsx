@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { User, Phone, MapPin, Sparkles, X, Loader2, Check, Briefcase } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { toast } from "@/components/ui/sonner";
@@ -6,8 +6,9 @@ import { CountrySelector } from "@/components/country-selector";
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";
 import { AmountInput } from "@/components/ui/amount-input";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
-import { useHrPositions } from "@/hooks/use-hr";
+import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
 import { useHrEmployeeMutations } from "@/hooks/use-hr-employees";
 import { useHrContractMutation, useHrContracts } from "@/hooks/use-hr-employees";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -65,7 +66,7 @@ interface FormState {
   full_name_ar: string;
   phone: string;
   address: string;
-  position_id: string;
+  position_name: string;
   hire_date: string;
   termination_date: string;
   monthly_salary: number | null;
@@ -76,7 +77,7 @@ function emptyForm(): FormState {
     full_name_ar: "",
     phone: "",
     address: "",
-    position_id: "",
+    position_name: "",
     hire_date: today(),
     termination_date: "",
     monthly_salary: null,
@@ -86,11 +87,11 @@ function emptyForm(): FormState {
 export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModalProps) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [country, setCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState("");
   const [showAdditional, setShowAdditional] = useState(false);
-  const { data: positions = [] } = useHrPositions();
   const save = useHrEmployeeMutations();
   const saveContract = useHrContractMutation();
   const { currencyCode } = useCompanyCurrency();
@@ -115,7 +116,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
       full_name_ar: employee.full_name_ar,
       phone: "",
       address: employee.address ?? "",
-      position_id: employee.position_id ?? "",
+      position_name: employee.position_name ?? "",
       hire_date: employee.hire_date,
       termination_date: employee.termination_date ?? "",
       monthly_salary: null,
@@ -134,11 +135,17 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
     }
   }, [open, employee?.id, activeContract, salaryLoaded]);
 
+  useEffect(() => {
+    if (!open) return;
+    const el = formRef.current;
+    return el ? attachFormNavigation(el) : undefined;
+  }, [open]);
+
   // الإغلاق بزر Escape — نفس سلوك نوافذ النظام الأخرى.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !save.isPending) onClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !save.isPending) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -162,7 +169,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
         full_name_ar: form.full_name_ar.trim(),
         phone: finalPhone,
         address: form.address.trim() || null,
-        position_id: form.position_id || null,
+        position_name: form.position_name.trim() || null,
         hire_date: form.hire_date,
         termination_date: form.termination_date || null,
       });
@@ -235,6 +242,8 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
         </div>
 
         <form
+          ref={formRef}
+          data-form-nav-scope
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -255,6 +264,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                 <div className="relative">
                   <User className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                   <input
+                    data-form-nav
                     required
                     autoFocus
                     value={form.full_name_ar}
@@ -281,6 +291,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                   <div className="relative flex-1">
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                     <input
+                      data-form-nav
                       type="tel"
                       dir="ltr"
                       value={phone}
@@ -304,24 +315,32 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                 <label className="mb-1.5 block text-xs font-medium text-foreground">
                   {t("hr.employees.position")}
                 </label>
-                <select
-                  value={form.position_id}
-                  onChange={(e) => set("position_id", e.target.value)}
-                  className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-4 text-sm font-medium transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="">{isAr ? "بدون تحديد" : "Not specified"}</option>
-                  {positions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title_ar}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <Briefcase className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
+                  <input
+                    data-form-nav
+                    value={form.position_name}
+                    onChange={(e) => set("position_name", e.target.value)}
+                    placeholder={
+                      isAr ? "مثال: محاسب، بائع، سائق..." : "e.g. Accountant, Cashier..."
+                    }
+                    className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 ps-11 pe-12 text-sm font-medium transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  />
+                  <div className="absolute end-2.5 top-1/2 -translate-y-1/2 z-10">
+                    <VoiceInputButton
+                      fieldLabel={t("hr.employees.position")}
+                      currentValue={form.position_name}
+                      onTranscript={(text) => set("position_name", text)}
+                    />
+                  </div>
+                </div>
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-foreground">
                   {t("hr.employees.monthly_salary")}
                 </label>
                 <AmountInput
+                  data-form-nav
                   min={0}
                   showInWords={false}
                   aria-label={isAr ? "الراتب الشهري" : "Monthly salary"}
@@ -339,12 +358,15 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                 <label className="mb-1.5 block text-xs font-medium text-foreground">
                   {t("hr.employees.hire_date")}
                 </label>
-                <input
-                  type="date"
-                  dir="ltr"
+                <PosDatePicker
+                  navField
+                  compactMobile={false}
+                  lang={isAr ? "ar" : "en"}
+                  label={t("hr.employees.hire_date")}
                   value={form.hire_date}
-                  onChange={(e) => set("hire_date", e.target.value)}
-                  className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-4 text-left text-sm font-medium transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  onChange={(v) => set("hire_date", v)}
+                  className="w-full"
+                  controlClassName="h-12 rounded-2xl bg-surface/80"
                 />
               </div>
             </div>
@@ -376,6 +398,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                     <div className="relative">
                       <MapPin className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                       <input
+                        data-form-nav
                         value={form.address}
                         onChange={(e) => set("address", e.target.value)}
                         placeholder={isAr ? "المدينة، الحي، الشارع" : "City, District, Street"}
@@ -394,12 +417,16 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                     <label className="mb-1.5 block text-xs font-medium text-foreground">
                       {t("hr.employees.termination_date")}
                     </label>
-                    <input
-                      type="date"
-                      dir="ltr"
+                    <PosDatePicker
+                      navField
+                      allowEmpty
+                      compactMobile={false}
+                      lang={isAr ? "ar" : "en"}
+                      label={t("hr.employees.termination_date")}
                       value={form.termination_date}
-                      onChange={(e) => set("termination_date", e.target.value)}
-                      className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-4 text-left text-sm font-medium transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      onChange={(v) => set("termination_date", v)}
+                      className="w-full"
+                      controlClassName="h-12 rounded-2xl bg-surface/80"
                     />
                   </div>
                 </div>
@@ -410,6 +437,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
           {/* الفوتر — نفس نمط فورم العميل */}
           <div className="flex items-center gap-2 w-full pt-4 mt-3 border-t border-border/60">
             <button
+              data-form-nav
               type="submit"
               disabled={save.isPending || saveContract.isPending}
               className="flex-1 h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"

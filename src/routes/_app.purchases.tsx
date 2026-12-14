@@ -32,14 +32,13 @@ import {
   RefreshCw,
   FileText,
   AlertCircle,
-  Truck,
   Pencil,
   Layers,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -91,7 +90,6 @@ import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-realtime";
 import { useRealtimeTable } from "@/lib/realtime";
-import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import {
   getDocumentStatusMeta,
@@ -116,6 +114,7 @@ import {
   InvoiceDualStatusBadges,
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/purchases")({
   validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
@@ -278,7 +277,6 @@ function PurchasesPage() {
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
   const [directPrintLines, setDirectPrintLines] = useState<Line[]>([]);
-  const [landedCostInvoice, setLandedCostInvoice] = useState<Invoice | null>(null);
   const [revisionsTarget, setRevisionsTarget] = useState<{
     id: string;
     number: string;
@@ -746,12 +744,8 @@ function PurchasesPage() {
         sortValue: (inv) => inv.invoice_number,
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
-            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+            <div className="flex items-center gap-1 font-mono text-xs font-bold text-primary">
               <span>{inv.invoice_number}</span>
-              <VoucherRevisionBadge
-                revision={inv.revision_count}
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-              />
               <button
                 type="button"
                 onClick={(e) => {
@@ -767,6 +761,13 @@ function PurchasesPage() {
                   <Copy className="h-3 w-3" />
                 )}
               </button>
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
+              />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" showTime />
           </div>
@@ -782,9 +783,7 @@ function PurchasesPage() {
           const supplierName = inv.suppliers?.name ?? "—";
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                {supplierName.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={supplierName} className="size-7 text-[10px]" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">
                   {supplierName}
@@ -950,10 +949,6 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
-            <VoucherRevisionBadge
-              revision={inv.revision_count}
-              onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-            />
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -975,14 +970,6 @@ function PurchasesPage() {
               title={isRtl ? "طباعة" : "Print"}
             >
               <Printer className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setLandedCostInvoice(inv)}
-              className="rounded-lg p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
-              title={isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك) لهذه الفاتورة" : "Add Landed Costs"}
-            >
-              <Truck className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -1291,7 +1278,7 @@ function PurchasesPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── The shared unified grid (2-up mobile, 3 md, 4 lg, 5 2xl) ─── */
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
                     {filtered.map((inv) => {
                       const bd = breakdownOf(inv);
                       const {
@@ -1315,7 +1302,7 @@ function PurchasesPage() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1">
-                                  <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                                  <span className="truncate font-mono text-sm font-bold text-primary">
                                     {inv.invoice_number}
                                   </span>
                                   <button
@@ -1364,9 +1351,7 @@ function PurchasesPage() {
                             {/* Supplier */}
                             <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <div className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold">
-                                  {supplierName.slice(0, 1).toUpperCase()}
-                                </div>
+                                <PartyAvatar name={supplierName} className="size-6 text-[10px]" />
                                 <div className="min-w-0">
                                   <div className="truncate font-medium text-foreground">
                                     {supplierName}
@@ -1500,19 +1485,6 @@ function PurchasesPage() {
                             >
                               <MessageSquare className="size-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setLandedCostInvoice(inv)}
-                              aria-label={
-                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                              }
-                              className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-primary/10 hover:text-primary sm:size-9"
-                              title={
-                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                              }
-                            >
-                              <Truck className="size-4" />
-                            </button>
                             {canReturnInvoiceRow(inv) && (
                               <button
                                 type="button"
@@ -1595,8 +1567,11 @@ function PurchasesPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                                  {inv.invoice_number}
+                                <span className="inline-flex min-w-0 items-center gap-0.5">
+                                  <span className="truncate font-mono text-sm font-bold text-primary sm:text-base">
+                                    {inv.invoice_number}
+                                  </span>
+                                  <CopyNumberButton value={inv.invoice_number} />
                                 </span>
                                 <VoucherRevisionBadge
                                   revision={inv.revision_count}
@@ -1838,12 +1813,6 @@ function PurchasesPage() {
           }}
           copyInvoiceNumber={copyInvoiceNumber}
           copiedInvoiceId={copiedInvoiceId}
-          onAddLandedCosts={() => {
-            if (selected) {
-              setLandedCostInvoice(selected);
-              setSelected(null);
-            }
-          }}
           onEditInvoice={
             selected && canEditInvoiceRow(selected)
               ? () => {
@@ -1937,27 +1906,6 @@ function PurchasesPage() {
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
             }}
             hasMultiWarehouse={hasMultiWarehouse}
-          />
-        )}
-
-        {/* حوار إضافة تكاليف مشتريات لفاتورة محددة */}
-        {landedCostInvoice && (
-          <LandedCostVoucherDialog
-            open={Boolean(landedCostInvoice)}
-            onOpenChange={(op) => !op && setLandedCostInvoice(null)}
-            preselectedInvoiceId={landedCostInvoice.id}
-            preselectedSupplierId={landedCostInvoice.supplier_id || undefined}
-            preselectedInvoice={landedCostInvoice as any}
-            onSuccess={() => {
-              setLandedCostInvoice(null);
-              void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
-              void queryClient.invalidateQueries({ queryKey: ["landed-cost-vouchers"] });
-              toast.success(
-                isRtl
-                  ? "تمت إضافة تكاليف المشتريات للفاتورة بنجاح"
-                  : "Landed costs added successfully",
-              );
-            }}
           />
         )}
       </div>
@@ -2365,7 +2313,6 @@ function CreateDialog({
   const [invoiceDate, setInvoiceDate] = useState(todayKey);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
-  const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
   const { activeCashboxes, defaultCashbox } = useCashboxes();
   const {
     banks: companyBanks,
@@ -2820,18 +2767,7 @@ function CreateDialog({
     <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm p-4">
       <div className="panel-elevated flex max-h-[90vh] w-full max-w-4xl flex-col p-6">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
-            <button
-              type="button"
-              onClick={() => setLandedCostDialogOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/15 hover:border-amber-500/50"
-              title={lang === "ar" ? "إضافة تكاليف مشتريات (شحن، جمارك)" : "Add Landed Costs"}
-            >
-              <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{lang === "ar" ? "تكلفة مشتريات" : "Landed Cost"}</span>
-            </button>
-          </div>
+          <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
           <button onClick={onClose} className="rounded p-1 hover:bg-surface-2">
             <X className="h-4 w-4" />
           </button>
@@ -3335,21 +3271,6 @@ function CreateDialog({
             setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
           }}
         />
-        {landedCostDialogOpen && (
-          <LandedCostVoucherDialog
-            open={landedCostDialogOpen}
-            onOpenChange={setLandedCostDialogOpen}
-            preselectedSupplierId={supplierId || undefined}
-            onSuccess={() => {
-              setLandedCostDialogOpen(false);
-              toast.success(
-                lang === "ar"
-                  ? "تم تسجيل وتوزيع تكاليف المشتريات بنجاح"
-                  : "Landed costs recorded successfully",
-              );
-            }}
-          />
-        )}
       </div>
     </div>
   );

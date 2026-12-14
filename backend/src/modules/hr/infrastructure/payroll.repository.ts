@@ -797,6 +797,49 @@ export class PayrollRepository {
     return rows[0] ?? null;
   }
 
+  async resolveAdjustmentComponentId(
+    tx: PoolClient,
+    kind: "BONUS" | "DEDUCTION",
+  ): Promise<string> {
+    if (kind === "DEDUCTION") {
+      const { rows } = await tx.query<{ id: string }>(
+        `SELECT id
+           FROM public.hr_salary_components
+          WHERE type = 'DEDUCTION' AND is_statutory = false AND is_active = true
+          ORDER BY (code = 'DEDUCTION') DESC, sort_order
+          LIMIT 1`,
+      );
+      if (rows[0]?.id) return rows[0].id;
+
+      const inserted = await tx.query<{ id: string }>(
+        `INSERT INTO public.hr_salary_components
+           (code, name_ar, name_en, type, calc, rate, amount, account_code, is_taxable, is_statutory, is_active, sort_order)
+         VALUES ('DEDUCTION', 'خصم / جزاء', 'Deduction', 'DEDUCTION', 'FIXED', 0, 0, NULL, false, false, true, 55)
+         ON CONFLICT (code) DO UPDATE SET is_active = true
+         RETURNING id`,
+      );
+      return inserted.rows[0].id;
+    }
+
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id
+         FROM public.hr_salary_components
+        WHERE type = 'EARNING' AND is_statutory = false AND is_active = true
+        ORDER BY (code = 'BONUS') DESC, sort_order
+        LIMIT 1`,
+    );
+    if (rows[0]?.id) return rows[0].id;
+
+    const inserted = await tx.query<{ id: string }>(
+      `INSERT INTO public.hr_salary_components
+         (code, name_ar, name_en, type, calc, rate, amount, account_code, is_taxable, is_statutory, is_active, sort_order)
+       VALUES ('BONUS', 'مكافأة', 'Bonus', 'EARNING', 'FIXED', 0, 0, '5231', true, false, true, 50)
+       ON CONFLICT (code) DO UPDATE SET is_active = true
+       RETURNING id`,
+    );
+    return inserted.rows[0].id;
+  }
+
   async insertAdjustment(
     tx: PoolClient,
     userId: string,
@@ -806,14 +849,34 @@ export class PayrollRepository {
       run_id: string | null;
       amount: number;
       reason: string;
+      entry_date?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.hr_payroll_adjustments
-         (employee_id, component_id, run_id, amount, reason, created_by)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid)
+         (employee_id, component_id, run_id, amount, reason, created_by, created_at)
+       VALUES (
+         $1::uuid,
+         $2::uuid,
+         $3::uuid,
+         $4,
+         $5,
+         $6::uuid,
+         CASE
+           WHEN $7::date IS NULL THEN now()
+           ELSE ($7::date + (now() AT TIME ZONE 'UTC')::time) AT TIME ZONE 'UTC'
+         END
+       )
        RETURNING id`,
-      [input.employee_id, input.component_id, input.run_id, input.amount, input.reason, userId],
+      [
+        input.employee_id,
+        input.component_id,
+        input.run_id,
+        input.amount,
+        input.reason,
+        userId,
+        input.entry_date ?? null,
+      ],
     );
     return rows[0].id;
   }

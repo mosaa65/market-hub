@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Calendar, Clock, Loader2, X } from "lucide-react";
+import { Calendar, Check, Clock, Copy, Loader2, X } from "lucide-react";
+import { toast } from "@/components/ui/sonner";
 import { formatFormalDateTime, formatRevisionVersion } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,11 @@ export interface VoucherRevisionBadgeProps {
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   size?: "sm" | "md";
   className?: string;
+  /**
+   * إظهار شارة النسخة الأصلية v1 أيضاً (مثل حوار التعديل «من v1 إلى v2»).
+   * افتراضياً تُخفى v1 في السجلات ولا تظهر الشارة إلا للمستندات المعدّلة (v2+).
+   */
+  showOriginal?: boolean;
 }
 
 /**
@@ -24,10 +30,12 @@ export function VoucherRevisionBadge({
   onClick,
   size = "sm",
   className,
+  showOriginal = false,
 }: VoucherRevisionBadgeProps) {
   const label = formatRevisionVersion(revision);
   const numeric = Number(revision);
   const edited = Number.isFinite(numeric) && numeric > 1;
+  if (!edited && !showOriginal) return null;
   const classes = cn(
     "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]",
     size === "sm" ? "text-[10px]" : "text-[11px]",
@@ -50,6 +58,47 @@ export function VoucherRevisionBadge({
     <span className={classes} title={title} aria-label={title}>
       {label}
     </span>
+  );
+}
+
+export interface CopyNumberButtonProps {
+  /** القيمة التي تُنسخ إلى الحافظة (رقم الفاتورة/السند/المرتجع). */
+  value?: string | null;
+  size?: "sm" | "md";
+  className?: string;
+}
+
+/**
+ * زر النسخ الموحّد بجانب أرقام المستندات في كل السجلات (جدول، قائمة، شبكة).
+ * لا يفعّل النقر على الصف، ويعرض علامة ✓ لثانيتين بعد النسخ.
+ */
+export function CopyNumberButton({ value, size = "sm", className }: CopyNumberButtonProps) {
+  const [copied, setCopied] = React.useState(false);
+  const isAr = typeof document !== "undefined" && document.documentElement.dir === "rtl";
+  if (!value) return null;
+  const label = isAr ? "نسخ الرقم" : "Copy number";
+  const icon = size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5";
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        void navigator.clipboard?.writeText(value);
+        setCopied(true);
+        toast.success(isAr ? `تم نسخ الرقم: ${value}` : `Copied: ${value}`);
+        window.setTimeout(() => setCopied(false), 2000);
+      }}
+      className={cn(
+        "grid shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground",
+        size === "sm" ? "size-6" : "size-7 rounded-lg",
+        className,
+      )}
+      aria-label={label}
+      title={label}
+    >
+      {copied ? <Check className={cn(icon, "text-emerald-500")} /> : <Copy className={icon} />}
+    </button>
   );
 }
 
@@ -275,7 +324,7 @@ export function VoucherListRow({
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="inline-flex items-center gap-0.5">
-              <span className="font-mono text-xs font-bold text-primary">#{number}</span>
+              <span className="font-mono text-xs font-bold text-primary">{number}</span>
               {numberAddon}
             </span>
             <VoucherDateStamp businessDate={businessDate} createdAt={createdAt} size="sm" />
@@ -291,7 +340,9 @@ export function VoucherListRow({
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/50 pt-2 md:border-t-0 md:pt-0">
         <div className="text-start md:text-end">
           <p className={cn("font-mono text-sm font-black tabular-nums", palette.amount)}>
-            {amount}
+            <span dir="ltr" className="[unicode-bidi:isolate]">
+              {amount}
+            </span>
           </p>
           <p className="text-[10px] text-muted-foreground">{amountLabel}</p>
         </div>
@@ -303,4 +354,86 @@ export function VoucherListRow({
       </div>
     </div>
   );
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * ألوان المبالغ الموحّدة
+ * - داخل (قبض/تحصيل): أخضر مع «+»
+ * - خارج (صرف/مرتجع): أحمر مع «−»
+ * - الأرصدة: عليه كاملاً → أحمر · عليه جزئياً (بعد سداد جزئي) → برتقالي
+ *            له (رصيد دائن) → أخضر · مسدد بالكامل → أخضر هادئ
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export type AmountDirection = "in" | "out" | "neutral";
+
+export const AMOUNT_TONE_CLASS: Record<AmountDirection, string> = {
+  in: "text-emerald-600 dark:text-emerald-400",
+  out: "text-rose-600 dark:text-rose-400",
+  neutral: "text-foreground",
+};
+
+export function amountSign(direction: AmountDirection): string {
+  return direction === "in" ? "+" : direction === "out" ? "−" : "";
+}
+
+export interface SignedAmountProps {
+  /** النص المنسّق مسبقاً (مثل money(…)) بدون إشارة. */
+  children: React.ReactNode;
+  direction: AmountDirection;
+  className?: string;
+}
+
+/**
+ * مبلغ ملوّن بإشارة + / − معزول اتجاهياً حتى تبقى الإشارة ملاصقة للرقم في
+ * الواجهة العربية ولا تقفز إلى الطرف الآخر من الخلية.
+ */
+export function SignedAmount({ children, direction, className }: SignedAmountProps) {
+  return (
+    <span
+      dir="ltr"
+      className={cn(
+        "inline-block font-mono font-bold tabular-nums [unicode-bidi:isolate]",
+        AMOUNT_TONE_CLASS[direction],
+        className,
+      )}
+    >
+      {amountSign(direction)}
+      {children}
+    </span>
+  );
+}
+
+export interface BalanceTone {
+  className: string;
+  label: string;
+}
+
+/**
+ * لون ووصف الرصيد: موجب = عليه، سالب = له، صفر = مسدد.
+ * `partial` يعني أن جزءاً سُدد وبقي جزء (يُعرض بالبرتقالي بدل الأحمر).
+ */
+export function balanceTone(value: number, options?: { partial?: boolean; isAr?: boolean }): BalanceTone {
+  const isAr = options?.isAr ?? true;
+  if (!Number.isFinite(value) || Math.abs(value) < 0.005) {
+    return {
+      className: "text-emerald-600 dark:text-emerald-400",
+      label: isAr ? "مسدد بالكامل" : "Settled",
+    };
+  }
+  if (value < 0) {
+    return {
+      className: "text-emerald-600 dark:text-emerald-400",
+      label: isAr ? "له (رصيد دائن)" : "Credit",
+    };
+  }
+  if (options?.partial) {
+    return {
+      className: "text-amber-600 dark:text-amber-400",
+      label: isAr ? "متبقي عليه" : "Outstanding",
+    };
+  }
+  return {
+    className: "text-rose-600 dark:text-rose-400",
+    label: isAr ? "عليه" : "Due",
+  };
 }

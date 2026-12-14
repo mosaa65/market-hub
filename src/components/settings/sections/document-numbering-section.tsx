@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 import {
   NUMBERING_PRESETS,
   NUMBERING_TOKENS,
@@ -493,6 +494,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   const [reloadKey, setReloadKey] = useState(0);
   const [savingTypes, setSavingTypes] = useState<Set<string>>(new Set());
   const [savingAll, setSavingAll] = useState(false);
+  const { isMillingActive } = useMillingMode();
   const [activeType, setActiveType] = useState<string>("sales_invoice");
   const [search, setSearch] = useState("");
   const [customBuilderOpen, setCustomBuilderOpen] = useState(false);
@@ -750,8 +752,9 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
   const filteredGrouped = useMemo(() => {
     const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+    const visibleRows = isMillingActive ? rows : rows.filter((r) => r.section !== "milling");
     const matching = terms.length
-      ? rows.filter((r) => {
+      ? visibleRows.filter((r) => {
           const hay = normalizeSearchText(
             [
               r.label_ar,
@@ -764,7 +767,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           );
           return terms.every((term) => hay.includes(term));
         })
-      : rows;
+      : visibleRows;
 
     const map = new Map<string, DocumentNumberingRow[]>();
     for (const r of matching) {
@@ -962,7 +965,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                                 )}
                                 dir="ltr"
                               >
-                                {(row.prefix || "#").slice(0, 3)}
+                                {(row.prefix || "—").slice(0, 3)}
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
@@ -1072,7 +1075,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-neutral px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
-                  {activeSavedRow.current_value > 0 ? `#${activeSavedRow.current_value}` : "—"}
+                  {activeSavedRow.current_value > 0 ? `${activeSavedRow.current_value}` : "—"}
                 </span>
               </div>
 
@@ -1094,7 +1097,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-success px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-tone-success-fg">
-                  #{effectiveNextSeq}
+                  {effectiveNextSeq}
                 </span>
               </div>
             </div>

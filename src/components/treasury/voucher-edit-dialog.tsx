@@ -365,10 +365,10 @@ export function VoucherEditDialog({
                   : "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300",
               )}
             >
-              #{toSystemDigits(ctx.documentNumber)}
+              {toSystemDigits(ctx.documentNumber)}
             </span>
           )}
-          {ctx && <VoucherRevisionBadge revision={ctx.revision} />}
+          {ctx && <VoucherRevisionBadge revision={ctx.revision} showOriginal />}
         </div>
       }
       subtitle={
@@ -464,7 +464,7 @@ export function VoucherEditDialog({
                       className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-background px-1.5 py-0.5 font-semibold"
                     >
                       <span className="font-mono [unicode-bidi:isolate]">
-                        #{toSystemDigits(String(a.invoiceNumber ?? "—"))}
+                        {toSystemDigits(String(a.invoiceNumber ?? "—"))}
                       </span>
                       <span className="font-mono text-muted-foreground tabular-nums [unicode-bidi:isolate]">
                         {money(a.amount)}
@@ -506,7 +506,7 @@ export function VoucherEditDialog({
             isCustomer && !financialLocked && !sameNum(amountValue, original.amount) ? (
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 {linkedInvoice
-                  ? `السند مرتبط بالفاتورة #${toSystemDigits(String(linkedInvoice.invoiceNumber ?? ""))}؛ يُسدَّد متبقيها أولاً ثم الفواتير الأقدم، وأي فائض يصبح رصيداً دائناً للعميل.`
+                  ? `السند مرتبط بالفاتورة ${toSystemDigits(String(linkedInvoice.invoiceNumber ?? ""))}؛ يُسدَّد متبقيها أولاً ثم الفواتير الأقدم، وأي فائض يصبح رصيداً دائناً للعميل.`
                   : "يُعاد توزيع المبلغ على فواتير العميل المفتوحة من الأقدم، وأي فائض يصبح رصيداً دائناً."}
               </p>
             ) : !isCustomer && !financialLocked && !sameNum(amountValue, original.amount) ? (

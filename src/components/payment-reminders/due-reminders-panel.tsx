@@ -27,6 +27,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 import { money, num } from "@/lib/format";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
@@ -127,6 +128,7 @@ export function useDueReminderStats(enabled = true) {
 
 export function DueRemindersPanel({ isAr }: { isAr: boolean }) {
   const qc = useQueryClient();
+  const { isMillingActive } = useMillingMode();
   const [filter, setFilter] = useState<BucketFilter>("open");
   const [search, setSearch] = useState("");
   const includeClosed = filter === "closed";
@@ -183,6 +185,7 @@ export function DueRemindersPanel({ isAr }: { isAr: boolean }) {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records
+      .filter((r) => isMillingActive || r.source_kind !== "milling")
       .filter((r) => {
         if (filter === "open") return r.bucket !== "closed";
         return r.bucket === filter;
@@ -204,7 +207,7 @@ export function DueRemindersPanel({ isAr }: { isAr: boolean }) {
           ({ overdue: 0, today: 1, soon: 2, upcoming: 3, settled: 4, closed: 5 })[x.bucket];
         return rank(a) - rank(b) || a.due_date.localeCompare(b.due_date);
       });
-  }, [records, filter, search]);
+  }, [records, filter, search, isMillingActive]);
 
   const filters: Array<{ key: BucketFilter; label: string; count?: number }> = [
     { key: "open", label: isAr ? "المفتوحة" : "Open", count: stats.open + stats.settled },
@@ -530,7 +533,7 @@ function ReminderCard({ record: r, isAr }: { record: Enriched; isAr: boolean }) 
                 {isAr ? source.ar : source.en}
               </span>
               <span className="font-semibold text-foreground/80 tabular-nums" dir="ltr">
-                #{invoiceNumber}
+                {invoiceNumber}
               </span>
               {r.source_kind === "milling" && r.source_document_number ? (
                 <span className="tabular-nums" dir="ltr">

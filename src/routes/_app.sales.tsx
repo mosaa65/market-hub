@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { useI18n } from "@/lib/i18n";
@@ -101,6 +101,7 @@ import {
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/sales")({
   validateSearch: (
@@ -578,6 +579,47 @@ export function SalesPage() {
     ],
   );
 
+  /*
+   * المفتاح الأساسي لنفس القائمة بدون الفلتر السريع (تبويب الحالة/بيع نقدي).
+   *
+   * شاشة المنتجات والمخزون تجلب القائمة مرة واحدة وتطبّق الفلتر السريع على
+   * الصفوف المحمّلة في الذاكرة، لذلك يظهر التبويب الجديد فوراً. هنا كل تبويب
+   * استعلام مستقل على الخادم (حتى يرجع كل الفواتير المطابقة وليس الصفحة
+   * المحمّلة فقط)، وكان التبديل يعرض صفوف التبويب السابق ثم يصفّيها محلياً
+   * بالتبويب الجديد فتظهر «لا توجد بيانات» إلى أن يصل الرد.
+   *
+   * الحل: أثناء جلب التبويب الجديد نعرض صفوف القائمة الأساسية المخزّنة
+   * (مجموعة شاملة لكل التبويبات) مصفّاة محلياً بنفس منطق الفلتر الموحد، ثم
+   * يستبدلها رد الخادم الكامل دون وميض.
+   */
+  const baseListQueryKey = useMemo(
+    () =>
+      salesKeys.list({
+        customerId: searchCustomerId ?? null,
+        search: serverSearch,
+        matchedCustomerIds: serverSearch ? matchedSearchCustomerIds : [],
+        pm: activePmFilter || null,
+        wh: activeWhFilter || null,
+        from: fromDateStr || null,
+        to: toDateStr || null,
+        statusTab: "all",
+        effectiveStatus: null,
+        sort: serverSortDescriptor,
+        cashIds: undefined,
+        statusIdCount: undefined,
+      }),
+    [
+      searchCustomerId,
+      serverSearch,
+      matchedSearchCustomerIds,
+      activePmFilter,
+      activeWhFilter,
+      fromDateStr,
+      toDateStr,
+      serverSortDescriptor,
+    ],
+  );
+
   // ─── Server-filtered, paginated infinite stream ───
   const {
     data: invoicePages,
@@ -586,6 +628,7 @@ export function SalesPage() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isPlaceholderData: listIsPlaceholder,
     refetch: load,
   } = useInfiniteQuery({
     queryKey: listQueryKey,
@@ -724,7 +767,10 @@ export function SalesPage() {
       (!needsSummaryIds || summaryFetched),
     getNextPageParam: (lastPage, pages) => (lastPage.hasMore ? pages.length : undefined),
     initialPageParam: 0,
-    placeholderData: keepPreviousData,
+    // القائمة الأساسية المخزّنة أولاً (تصفّى محلياً بالتبويب فوراً)، وإلا
+    // البيانات السابقة كما كان — والفلتر المحلي يطبّق نفس الشروط عليها.
+    placeholderData: (previousData) =>
+      (qc.getQueryData(baseListQueryKey) as typeof previousData | undefined) ?? previousData,
     staleTime: 30_000,
   });
 
@@ -1012,39 +1058,49 @@ export function SalesPage() {
   };
 
   const renderSalesInvoiceMessage = async (inv: Invoice) => {
-    const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
-    const invoiceLines = await fetchInvoiceMessageLines(inv);
+    // أعد قراءة رأس الفاتورة والعميل لحظة الإرسال حتى لا تُبنى الرسالة على
+    // صف قديم بقي في قائمة المبيعات أو في كاش المتصفح بعد عملية تحصيل.
+    const { data: freshInvoice } = await supabase
+      .from("sales_invoices")
+      .select(
+        "id,invoice_number,status,subtotal,total,paid,payment_method,created_at,customer_id,customers(id,name,phone,balance)",
+      )
+      .eq("id", inv.id)
+      .maybeSingle();
+    const current = (freshInvoice as unknown as Invoice | null) ?? inv;
+    const remaining = Math.max(0, Number(current.total) - Number(current.paid));
+    const invoiceLines = await fetchInvoiceMessageLines(current);
     const customerBalance =
-      inv.customers?.balance != null ? Number(inv.customers.balance) : remaining;
+      current.customers?.balance != null ? Number(current.customers.balance) : remaining;
     return renderMessage(
       buildUnifiedContext({
         event: "invoice_share",
         moduleKey: "pos_sales",
         customer: {
-          id: inv.customer_id || "",
-          name: inv.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
-          phone: inv.customers?.phone,
+          id: current.customer_id || "",
+          name: current.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
+          phone: current.customers?.phone,
           balance: customerBalance,
         },
         invoice: {
-          id: inv.id,
-          invoiceNumber: inv.invoice_number,
-          date: inv.created_at,
-          subtotal: Number(inv.subtotal || inv.total),
-          total: Number(inv.total),
-          paid: Number(inv.paid),
+          id: current.id,
+          invoiceNumber: current.invoice_number,
+          date: current.created_at,
+          subtotal: Number(current.subtotal || current.total),
+          total: Number(current.total),
+          paid: Number(current.paid),
           remaining,
-          status: inv.status,
+          status: current.status,
           linesCount: invoiceLines.length,
           lines: invoiceLines,
         },
         payment: {
-          receiptNumber: inv.invoice_number,
-          date: inv.created_at,
-          amount: Number(inv.paid),
-          method: inv.payment_method,
+          receiptNumber: current.invoice_number,
+          date: current.created_at,
+          amount: Number(current.paid),
+          method: current.payment_method,
           remainingBalance: remaining,
-          invoiceNumber: inv.invoice_number,
+          invoiceNumber: current.invoice_number,
         },
         language: isRtl ? "ar" : "en",
       }),
@@ -1271,12 +1327,16 @@ export function SalesPage() {
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="truncate font-mono text-xs font-bold text-foreground">
+              <span className="truncate font-mono text-xs font-bold text-primary">
                 {inv.invoice_number}
               </span>
+              <CopyNumberButton value={inv.invoice_number} />
               <VoucherRevisionBadge
                 revision={inv.revision_count}
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
               />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
@@ -1293,15 +1353,13 @@ export function SalesPage() {
           const { name, isCash, isLinked } = party(inv);
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span
-                className={
-                  isCash
-                    ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                    : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
-                }
-              >
-                {isCash ? <ShoppingBag className="size-3.5" /> : name.slice(0, 1).toUpperCase()}
-              </span>
+              {isCash ? (
+                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                  <ShoppingBag className="size-3.5" />
+                </span>
+              ) : (
+                <PartyAvatar name={name} className="size-7 text-[10px]" />
+              )}
               <div className="min-w-0">
                 <span
                   className={`block truncate text-xs ${isLinked ? "font-medium text-foreground" : "font-medium italic text-muted-foreground"}`}
@@ -1470,13 +1528,6 @@ export function SalesPage() {
                   }}
                 />
               )}
-              <VoucherRevisionBadge
-                revision={inv.revision_count}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
-                }}
-              />
               {bd.canCollect && (
                 <IconButton
                   size="sm"
@@ -1776,7 +1827,9 @@ export function SalesPage() {
           rows={filteredRows}
           getRowId={(inv) => inv.id}
           viewMode={viewMode}
-          loading={loading}
+          // لا نعرض «لا توجد فواتير» من بيانات مؤقتة: إن لم تطابق الصفوف
+          // المخزّنة التبويب الجديد ننتظر رد الخادم بحالة التحميل.
+          loading={loading || (listIsPlaceholder && listFetching && filteredRows.length === 0)}
           refreshing={
             isFilterPending ||
             ((listFetching || summaryFetching) && !loading && !isFetchingNextPage)
@@ -1785,9 +1838,9 @@ export function SalesPage() {
           sort={sort}
           onSortChange={setSort}
           infinite
-          hasMore={Boolean(hasNextPage)}
+          hasMore={Boolean(hasNextPage) && !listIsPlaceholder}
           onLoadMore={() => {
-            if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+            if (hasNextPage && !isFetchingNextPage && !listIsPlaceholder) void fetchNextPage();
           }}
           loadingMore={isFetchingNextPage}
           pageSize={INVOICES_PAGE_SIZE}
@@ -1833,7 +1886,7 @@ export function SalesPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                        <span className="truncate font-mono text-sm font-bold text-primary">
                           {inv.invoice_number}
                         </span>
                         <button
@@ -1874,19 +1927,13 @@ export function SalesPage() {
                   {/* Customer */}
                   <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <div
-                        className={
-                          isCash
-                            ? "grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary"
-                            : "grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold"
-                        }
-                      >
-                        {isCash ? (
+                      {isCash ? (
+                        <div className="grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary">
                           <ShoppingBag className="size-3" />
-                        ) : (
-                          customerName.slice(0, 1).toUpperCase()
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <PartyAvatar name={customerName} className="size-6 text-[10px]" />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 truncate font-medium text-foreground">
                           <span className="truncate">{customerName}</span>
@@ -2103,8 +2150,11 @@ export function SalesPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                        {inv.invoice_number}
+                      <span className="inline-flex min-w-0 items-center gap-0.5">
+                        <span className="truncate font-mono text-sm font-bold text-primary sm:text-base">
+                          {inv.invoice_number}
+                        </span>
+                        <CopyNumberButton value={inv.invoice_number} />
                       </span>
                       <VoucherRevisionBadge
                         revision={inv.revision_count}

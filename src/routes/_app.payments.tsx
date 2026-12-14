@@ -34,10 +34,12 @@ import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-custo
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker, PartyAvatar } from "@/components/commerce/party-picker";
+import { InvoicePicker } from "@/components/commerce/invoice-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
 import {
   VoucherDateStamp,
   VoucherListRow,
+  SignedAmount,
   VoucherRevisionBadge,
 } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
@@ -578,7 +580,7 @@ function CustomerReceiptsPage() {
 
       // Show luxury success modal with direct print and WhatsApp options
       const custObj = customers.find((c) => c.id === selectedCustomerId);
-      const remainingCustBal = Number(custObj?.balance ?? 0) - numAmount;
+      const remainingCustBal = Number(res.newBalance);
 
       setSuccessReceipt({
         id: res.paymentId,
@@ -689,8 +691,9 @@ function CustomerReceiptsPage() {
       setSelectedTx({
         id: voucherNo,
         type: "payment",
+        direction: p.transaction_type === "refund" ? "out" : "in",
         title: p.sales_invoices
-          ? `سند قبض تحصيل فاتورة #${p.sales_invoices.invoice_number}`
+          ? `سند قبض تحصيل فاتورة ${p.sales_invoices.invoice_number}`
           : "سند قبض تحصيل عميل",
         amount: Number(p.amount),
         date: p.payment_date,
@@ -725,7 +728,7 @@ function CustomerReceiptsPage() {
             <div className="flex flex-col py-0.5">
               <div className="flex items-center gap-1">
                 <span className="truncate font-mono text-xs font-bold text-primary">
-                  #{toSystemDigits(voucherNo)}
+                  {toSystemDigits(voucherNo)}
                 </span>
                 <button
                   type="button"
@@ -761,7 +764,13 @@ function CustomerReceiptsPage() {
           const isCash = !p.customers || !p.customer_id;
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <PartyAvatar name={name} className="size-7" />
+              {isCash ? (
+                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                  {name.slice(0, 1).toUpperCase()}
+                </span>
+              ) : (
+                <PartyAvatar name={name} className="size-7 text-[10px]" />
+              )}
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">{name}</span>
                 <span
@@ -813,7 +822,8 @@ function CustomerReceiptsPage() {
           if (target) {
             return (
               <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                <FileText className="size-3" />#{target}
+                <FileText className="size-3" />
+                {target}
               </span>
             );
           }
@@ -859,23 +869,18 @@ function CustomerReceiptsPage() {
       {
         key: "amount",
         header: isAr ? "المبلغ المقبوض" : "Amount",
-        align: "end",
+        align: "start",
         sortable: true,
         width: "w-[140px]",
         sortValue: (p) => Number(p.amount) || 0,
         cell: (p) => (
-          <div className="flex flex-col items-end py-0.5">
-            <span
-              className={cn(
-                "font-mono text-xs font-bold tabular-nums",
-                p.transaction_type === "refund"
-                  ? "text-rose-600 dark:text-rose-400"
-                  : "text-foreground",
-              )}
+          <div className="flex flex-col items-start py-0.5">
+            <SignedAmount
+              direction={p.transaction_type === "refund" ? "out" : "in"}
+              className="text-xs"
             >
-              {p.transaction_type === "refund" ? "−" : "+"}
               {toSystemDigits(money(Number(p.amount) || 0))}
-            </span>
+            </SignedAmount>
           </div>
         ),
       },
@@ -1095,7 +1100,7 @@ function CustomerReceiptsPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <span className="truncate font-mono text-sm font-bold text-primary">
-                        #{toSystemDigits(voucherNo)}
+                        {toSystemDigits(voucherNo)}
                       </span>
                       <button
                         type="button"
@@ -1122,7 +1127,8 @@ function CustomerReceiptsPage() {
                       />
                       {target ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                          <FileText className="size-2.5" />#{target}
+                          <FileText className="size-2.5" />
+                          {target}
                         </span>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
@@ -1142,15 +1148,13 @@ function CustomerReceiptsPage() {
                 {/* Customer */}
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={
-                        isCash
-                          ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                          : "hidden"
-                      }
-                    >
-                      {name.slice(0, 1).toUpperCase()}
-                    </span>
+                    {isCash ? (
+                      <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                        {name.slice(0, 1).toUpperCase()}
+                      </span>
+                    ) : (
+                      <PartyAvatar name={name} className="size-7 text-[10px]" />
+                    )}
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {name}
@@ -1194,17 +1198,12 @@ function CustomerReceiptsPage() {
                   <span className="block text-[10px] text-muted-foreground">
                     {isAr ? "المبلغ المقبوض" : "Amount"}
                   </span>
-                  <span
-                    className={cn(
-                      "font-mono text-sm font-black tabular-nums",
-                      p.transaction_type === "refund"
-                        ? "text-rose-600 dark:text-rose-400"
-                        : "text-foreground",
-                    )}
+                  <SignedAmount
+                    direction={p.transaction_type === "refund" ? "out" : "in"}
+                    className="text-sm font-black"
                   >
-                    {p.transaction_type === "refund" ? "−" : "+"}
                     {toSystemDigits(money(Number(p.amount) || 0))}
-                  </span>
+                  </SignedAmount>
                 </div>
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <IconButton
@@ -1303,7 +1302,8 @@ function CustomerReceiptsPage() {
                   {destName ? <span className="truncate">{destName}</span> : null}
                   {target ? (
                     <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                      <FileText className="size-2.5" />#{target}
+                      <FileText className="size-2.5" />
+                      {target}
                     </span>
                   ) : null}
                 </>
@@ -1434,23 +1434,20 @@ function CustomerReceiptsPage() {
               <label className="text-xs font-bold text-foreground block">
                 {isAr ? "تخصيص على فاتورة محددة (اختياري)" : "Link to Invoice (Optional)"}
               </label>
-              <select
+              <InvoicePicker
+                lang={isAr ? "ar" : "en"}
+                label={isAr ? "الفاتورة المرتبطة" : "Linked invoice"}
+                emptyLabel={isAr ? "تحصيل عام على الحساب" : "General on-account collection"}
                 value={selectedInvoiceId}
-                onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">
-                  {isAr ? "— تحصيل عام على الحساب —" : "— General On-Account —"}
-                </option>
-                {customerInvoices.map((inv) => {
-                  const rem = Math.max(0, (Number(inv.total) || 0) - (Number(inv.paid) || 0));
-                  return (
-                    <option key={inv.id} value={inv.id}>
-                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)}
-                    </option>
-                  );
-                })}
-              </select>
+                onChange={setSelectedInvoiceId}
+                options={customerInvoices.map((inv) => ({
+                  id: inv.id,
+                  invoiceNumber: inv.invoice_number,
+                  total: inv.total,
+                  paid: inv.paid,
+                  date: inv.created_at,
+                }))}
+              />
             </div>
           ) : null
         }

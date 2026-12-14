@@ -414,7 +414,7 @@ function LedgerRow({
               {meta[isAr ? "ar" : "en"]}
               {showRef && (
                 <span className="ms-1 font-mono text-[11px] font-bold text-muted-foreground">
-                  #{row.reference}
+                  {row.reference}
                 </span>
               )}
             </p>

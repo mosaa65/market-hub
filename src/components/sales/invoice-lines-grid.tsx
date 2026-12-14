@@ -425,7 +425,7 @@ export function InvoiceLinesGrid({
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
           <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
-              <th className="w-10 px-2 py-2.5 text-center">#</th>
+              <th className="w-10 px-2 py-2.5 text-center">م</th>
               <th className="px-3 py-2.5 text-start">
                 {isRtl ? "الصنف والبيان" : "Item & Details"}
               </th>

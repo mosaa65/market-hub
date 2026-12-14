@@ -1020,7 +1020,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     product ? `${product.name_ar}${product.sku ? ` · ${product.sku}` : ""}` : "—";
 
   return (
-    <ModuleGuard moduleId="milling_operations">
+    <ModuleGuard moduleId="core">
       <div
         ref={formScopeRef}
         data-form-nav-scope

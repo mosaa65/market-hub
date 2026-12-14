@@ -63,12 +63,10 @@ import {
 } from "./purchase-product-finder";
 import { PurchaseLinesGrid, type PurchaseCartLine, type UnitOption } from "./purchase-lines-grid";
 import { PurchaseSummaryPanel, type SummarySupplier } from "./purchase-summary-panel";
-import { LandedCostVoucherDialog, type PreselectedInvoiceInfo } from "./landed-cost-voucher-dialog";
 import {
   PurchaseLandedCostsSection,
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
-import { createLandedCostVoucherFn } from "@/functions/purchasing/landed-costs";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -136,9 +134,6 @@ export function PurchaseInvoiceComposer({
   const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [luxuryPreviewOpen, setLuxuryPreviewOpen] = useState(false);
-  const [landedCostOpen, setLandedCostOpen] = useState(false);
-  const [landedCostInvoiceForLast, setLandedCostInvoiceForLast] =
-    useState<PreselectedInvoiceInfo | null>(null);
   const [lastInvoice, setLastInvoice] = useState<SavedPurchaseInvoice | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
@@ -263,7 +258,7 @@ export function PurchaseInvoiceComposer({
       const productsRes = (await (supabase as any)
         .from("products")
         .select(
-          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
+          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, item_class, item_nature, inventory_policy, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
         )
         .eq("is_active", true)
         .eq("is_custody_item", false)
@@ -410,7 +405,9 @@ export function PurchaseInvoiceComposer({
           base_cost_price: baseCost,
           tax_rate: Number(p.tax_rate || 0),
           unit_id: p.unit_id,
-          item_class: p.item_class,
+          item_class: p.item_class ?? null,
+          item_nature: p.item_nature ?? null,
+          inventory_policy: p.inventory_policy ?? null,
           package_weight_kg: p.package_weight_kg ? Number(p.package_weight_kg) : null,
           on_hand: 0,
           base_unit_label: baseUnitLabel,
@@ -488,8 +485,8 @@ export function PurchaseInvoiceComposer({
     const number = editContext.invoice.invoice_number;
     toast.warning(
       isRtl
-        ? `لا يمكن تعديل الفاتورة${number ? ` #${toSystemDigits(number)}` : ""}`
-        : `Invoice${number ? ` #${number}` : ""} cannot be edited`,
+        ? `لا يمكن تعديل الفاتورة${number ? ` ${toSystemDigits(number)}` : ""}`
+        : `Invoice${number ? ` ${number}` : ""} cannot be edited`,
       {
         id: `edit-blockers:${editContext.invoice.id}`,
         description: editContext.blockers.map((b) => `• ${b}`).join("\n"),
@@ -636,6 +633,7 @@ export function PurchaseInvoiceComposer({
             amount: String(cost.amount),
             taxRate: Number(cost.taxRate || 0),
             paymentMethod: pm,
+            paymentMethodId: null,
             cashboxId: cost.cashboxId,
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
@@ -882,10 +880,9 @@ export function PurchaseInvoiceComposer({
           initial?.description ||
           (isRtl ? defaultType?.name_ar : defaultType?.name) ||
           (isRtl ? "شحن ونقل" : "Freight"),
-        supplierId: initial?.supplierId ?? "",
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
-        paymentMethod: initial?.paymentMethod || "credit",
+        paymentMethod: initial?.paymentMethod || "cash",
       };
       setLandedCosts((prev) => [...prev, newCost]);
     },
@@ -1489,7 +1486,7 @@ export function PurchaseInvoiceComposer({
                 </span>
                 {editContext?.invoice.invoice_number && (
                   <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                    #{toSystemDigits(editContext.invoice.invoice_number)} · v
+                    {toSystemDigits(editContext.invoice.invoice_number)} · v
                     {toSystemDigits(editContext.invoice.revision_count)}
                   </span>
                 )}
@@ -1551,25 +1548,6 @@ export function PurchaseInvoiceComposer({
 
         {lastInvoice && (
           <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2">
-            {!isEditMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLandedCostInvoiceForLast({
-                    id: lastInvoice.id,
-                    invoice_number: lastInvoice.number,
-                    total: lastInvoice.total,
-                    supplier_id: supplierId || undefined,
-                    warehouse_id: warehouseId || undefined,
-                  });
-                  setLandedCostOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition hover:bg-amber-500/20"
-              >
-                <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
-                <span>{isRtl ? "إضافة تكاليف شحن للفاتورة" : "Add Landed Costs"}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setLuxuryPreviewOpen(true)}
@@ -1577,7 +1555,7 @@ export function PurchaseInvoiceComposer({
             >
               <Receipt className="size-3.5" />
               <span>
-                {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
+                {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
               </span>
             </button>
           </div>
@@ -1801,9 +1779,6 @@ export function PurchaseInvoiceComposer({
                 <PurchaseLandedCostsSection
                   isRtl={isRtl}
                   costTypes={costTypes}
-                  suppliers={suppliers}
-                  invoiceSupplierId={supplierId}
-                  invoiceSupplierName={selectedSupplier?.name}
                   items={cart}
                   subtotal={subtotal}
                   costs={landedCosts}
@@ -2010,22 +1985,6 @@ export function PurchaseInvoiceComposer({
             request={quoteRequest}
             title={isRtl ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
             rtl={isRtl}
-          />
-        )}
-
-        {landedCostOpen && (
-          <LandedCostVoucherDialog
-            open={landedCostOpen}
-            onOpenChange={setLandedCostOpen}
-            preselectedInvoiceId={landedCostInvoiceForLast?.id}
-            preselectedSupplierId={landedCostInvoiceForLast?.supplier_id || supplierId || undefined}
-            preselectedInvoice={landedCostInvoiceForLast}
-            onSuccess={() => {
-              setLandedCostOpen(false);
-              toast.success(
-                isRtl ? "تمت إضافة تكاليف المشتريات بنجاح" : "Landed costs added successfully",
-              );
-            }}
           />
         )}
       </div>

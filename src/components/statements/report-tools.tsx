@@ -109,7 +109,7 @@ export async function printLuxuryReport(options: LuxuryReportOptions): Promise<v
 
   // رأس الجدول
   const thCells = [
-    `<th style="width:40px;text-align:center;">#</th>`,
+    `<th style="width:40px;text-align:center;">م</th>`,
     ...normalizedHeaders.map((h) => {
       const align =
         h.align === "end"

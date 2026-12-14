@@ -1080,7 +1080,7 @@ function extractMessageData(
           ]
         : [];
 
-      const refText = ref ? (ar ? ` رقم ${ref}` : ` #${ref}`) : "";
+      const refText = ref ? (ar ? ` رقم ${ref}` : ` ${ref}`) : "";
       const isFull = due?.mode !== "partial";
       const whatAr = fields.showPrices
         ? isFull

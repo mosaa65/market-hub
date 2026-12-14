@@ -545,7 +545,7 @@ export function ProductionCostDetailDrawer({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
                     <tr>
-                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
                       <th className="px-3.5 py-2.5 text-start font-semibold">
                         {isRtl ? "المادة الخام" : "Material"}
                       </th>
@@ -657,7 +657,7 @@ export function ProductionCostDetailDrawer({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
                     <tr>
-                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
                       <th className="px-3.5 py-2.5 text-start font-semibold">
                         {isRtl ? "المنتج" : "Product"}
                       </th>

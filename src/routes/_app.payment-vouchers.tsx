@@ -34,6 +34,7 @@ import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import {
   VoucherDateStamp,
   VoucherListRow,
+  SignedAmount,
   VoucherRevisionBadge,
 } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
@@ -66,6 +67,7 @@ import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 const paymentVouchersSearchSchema = z.object({
   supplierId: z.string().optional(),
@@ -383,7 +385,7 @@ function SupplierPaymentVouchersPage() {
       const doc = buildSupplierVoucherDocument(
         {
           id: v.id,
-          voucherNumber: v.voucher_number || `#PV-${v.id.slice(0, 6)}`,
+          voucherNumber: v.voucher_number || `PV-${v.id.slice(0, 6)}`,
           date: v.payment_date || v.created_at,
           amount: Number(v.amount) || 0,
           currency: currencySymbol,
@@ -412,7 +414,7 @@ function SupplierPaymentVouchersPage() {
   // Helper for WhatsApp message (unified with OperationSuccessModal)
   const handleWhatsAppShare = useCallback(
     (v: SupplierPaymentRecord) => {
-      const voucherNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+      const voucherNo = v.voucher_number || `PV-${v.id.slice(0, 6)}`;
       const ctx = buildUnifiedContext({
         event: "supplier_payment_voucher",
         moduleKey: "purchases",
@@ -456,8 +458,14 @@ function SupplierPaymentVouchersPage() {
 
       setSelectedTx({
         id: v.id,
+        type: "payment",
+        direction: "out",
+        customerName: v.suppliers?.name || (isAr ? "مورد" : "Supplier"),
+        customerPhone: v.suppliers?.phone,
+        method: resolveMethodLabel(v.payment_method),
+        revisionCount: v.revision_count ?? 1,
         title: isAr ? "تفاصيل سند الصرف" : "Payment Voucher Details",
-        referenceNumber: v.voucher_number || `#PV-${v.id.slice(0, 6)}`,
+        referenceNumber: v.voucher_number || `PV-${v.id.slice(0, 6)}`,
         amount: Number(v.amount) || 0,
         currency: currencySymbol,
         date: v.payment_date || v.created_at,
@@ -524,12 +532,12 @@ function SupplierPaymentVouchersPage() {
         width: "w-[180px]",
         sortValue: (v) => v.voucher_number || v.id,
         cell: (v) => {
-          const vNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+          const vNo = v.voucher_number || `PV-${v.id.slice(0, 6)}`;
           return (
             <div className="flex flex-col py-0.5">
               <div className="flex items-center gap-1">
                 <span className="truncate font-mono text-xs font-bold text-primary">
-                  #{toSystemDigits(vNo.replace(/^#/, ""))}
+                  {toSystemDigits(vNo)}
                 </span>
                 <button
                   type="button"
@@ -564,9 +572,7 @@ function SupplierPaymentVouchersPage() {
           const phone = v.suppliers?.phone;
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                {name.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={name} className="size-7 text-[10px]" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">{name}</span>
                 <span
@@ -622,15 +628,15 @@ function SupplierPaymentVouchersPage() {
       {
         key: "amount",
         header: isAr ? "المبلغ المصروف" : "Amount",
-        align: "end",
+        align: "start",
         sortable: true,
         width: "w-[140px]",
         sortValue: (v) => Number(v.amount) || 0,
         cell: (v) => (
-          <div className="flex flex-col items-end py-0.5">
-            <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+          <div className="flex flex-col items-start py-0.5">
+            <SignedAmount direction="out" className="text-xs">
               {toSystemDigits(money(Number(v.amount) || 0))}
-            </span>
+            </SignedAmount>
           </div>
         ),
       },
@@ -825,7 +831,7 @@ function SupplierPaymentVouchersPage() {
         onSortChange={setSort}
         onRowClick={(v) => handleViewDetails(v)}
         renderCard={(v) => {
-          const vNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+          const vNo = v.voucher_number || `PV-${v.id.slice(0, 6)}`;
           const { sourceDesc } = resolveVoucherVessel(v);
           const name = v.suppliers?.name || (isAr ? "مورد عام" : "General Supplier");
           const phone = v.suppliers?.phone;
@@ -842,7 +848,7 @@ function SupplierPaymentVouchersPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <span className="truncate font-mono text-sm font-bold text-primary">
-                        #{toSystemDigits(vNo.replace(/^#/, ""))}
+                        {toSystemDigits(vNo)}
                       </span>
                       <button
                         type="button"
@@ -874,9 +880,7 @@ function SupplierPaymentVouchersPage() {
                 {/* Supplier */}
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                      {name.slice(0, 1).toUpperCase()}
-                    </span>
+                    <PartyAvatar name={name} className="size-7 text-[10px]" />
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {name}
@@ -923,9 +927,9 @@ function SupplierPaymentVouchersPage() {
                   <span className="block text-[10px] text-muted-foreground">
                     {isAr ? "المبلغ المصروف" : "Amount"}
                   </span>
-                  <span className="font-mono text-sm font-black tabular-nums text-foreground">
+                  <SignedAmount direction="out" className="text-sm font-black">
                     {toSystemDigits(money(Number(v.amount) || 0))}
-                  </span>
+                  </SignedAmount>
                 </div>
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <IconButton
@@ -974,20 +978,20 @@ function SupplierPaymentVouchersPage() {
           );
         }}
         renderListRow={(v) => {
-          const vNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+          const vNo = v.voucher_number || `PV-${v.id.slice(0, 6)}`;
           const { sourceDesc } = resolveVoucherVessel(v);
           const name = v.suppliers?.name || (isAr ? "مورد عام" : "General Supplier");
           const phone = v.suppliers?.phone;
           return (
             <VoucherListRow
               data-qa="payment-voucher-row"
-              number={toSystemDigits(vNo.replace(/^#/, ""))}
+              number={toSystemDigits(vNo)}
               businessDate={v.payment_date}
               createdAt={v.created_at}
               partyName={name}
               partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
               tone="out"
-              amount={toSystemDigits(money(Number(v.amount) || 0))}
+              amount={`−${toSystemDigits(money(Number(v.amount) || 0))}`}
               amountLabel={isAr ? "المبلغ المصروف" : "Amount"}
               numberAddon={
                 <span className="inline-flex items-center gap-0.5">

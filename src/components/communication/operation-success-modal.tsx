@@ -32,6 +32,13 @@ import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
+import {
+  AMOUNT_TONE_CLASS,
+  amountSign,
+  balanceTone,
+  type AmountDirection,
+} from "@/components/vouchers/voucher-display";
+import { cn } from "@/lib/utils";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
 export interface OperationSuccessModalProps {
@@ -208,6 +215,17 @@ export function OperationSuccessModal({
   const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
   const remainingBal = invoice?.remaining ?? payment?.remainingBalance ?? customer?.balance;
   const displayCurrency = currency || getCompanyCurrencySymbol();
+  // عليه كاملاً = أحمر · سداد جزئي = برتقالي · له/مسدد = أخضر
+  const remainingTone =
+    remainingBal !== undefined
+      ? balanceTone(remainingBal, {
+          isAr,
+          partial: invoice
+            ? remainingBal > 0 && remainingBal < (invoice.total ?? 0) - 0.005
+            : Boolean(payment),
+        })
+      : null;
+  const amountDirection: AmountDirection = payment && !invoice ? "in" : "neutral";
   const formatAmount = (value: number) =>
     toSystemDigits(
       new Intl.NumberFormat("en-US", {
@@ -237,7 +255,7 @@ export function OperationSuccessModal({
                 <h2 className="text-base font-extrabold tracking-tight text-foreground">{title}</h2>
                 {displayRef && (
                   <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary border border-primary/20">
-                    #{toSystemDigits(displayRef)}
+                    {toSystemDigits(displayRef)}
                   </span>
                 )}
               </div>
@@ -254,8 +272,16 @@ export function OperationSuccessModal({
             <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
               {isAr ? "قيمة المستند / المبلغ" : "Document Amount"}
             </span>
-            <div className="text-3xl sm:text-4xl font-black text-foreground font-mono tracking-tight">
-              {formatAmount(displayAmount)}{" "}
+            <div
+              className={cn(
+                "text-3xl sm:text-4xl font-black font-mono tracking-tight",
+                AMOUNT_TONE_CLASS[amountDirection],
+              )}
+            >
+              <span dir="ltr" className="[unicode-bidi:isolate]">
+                {amountSign(amountDirection)}
+                {formatAmount(displayAmount)}
+              </span>{" "}
               <span className="text-sm font-bold text-muted-foreground">{displayCurrency}</span>
             </div>
             <div className="pt-1.5 flex items-center justify-center">
@@ -302,8 +328,15 @@ export function OperationSuccessModal({
               <span className="text-muted-foreground font-bold">
                 {isAr ? "الرصيد المتبقي:" : "Remaining Balance:"}
               </span>
-              <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                {formatAmount(remainingBal)} {displayCurrency}
+              <span className={cn("flex items-center gap-1.5 font-bold", remainingTone?.className)}>
+                <span className="font-mono">
+                  {formatAmount(Math.abs(remainingBal))} {displayCurrency}
+                </span>
+                {remainingTone && (
+                  <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
+                    {remainingTone.label}
+                  </span>
+                )}
               </span>
             </div>
           )}
