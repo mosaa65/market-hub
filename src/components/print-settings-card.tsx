@@ -48,6 +48,7 @@ import {
   type PrintTemplateFamily,
 } from "@/lib/printing/template-catalog";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import { useMillingMode } from "@/lib/milling-mode";
 import { sampleDocumentFor } from "@/lib/printing/samples";
 import {
   SettingsPanel,
@@ -416,10 +417,19 @@ export function PrintSettingsCard({ canEdit = true, lang = "ar" }: PrintSettings
     };
   }
 
-  const autoPrintCount = DOCUMENTS.filter(
+  const { isMillingActive } = useMillingMode();
+  const visibleDocuments = useMemo(
+    () =>
+      isMillingActive
+        ? DOCUMENTS
+        : DOCUMENTS.filter((d) => d.id !== "mill_document" && d.id !== "delivery_note"),
+    [isMillingActive],
+  );
+
+  const autoPrintCount = visibleDocuments.filter(
     (d) => d.supportsAutoPrint && unified.overrides[d.id]?.behavior === "direct",
   ).length;
-  const autoPrintCapable = DOCUMENTS.filter((d) => d.supportsAutoPrint).length;
+  const autoPrintCapable = visibleDocuments.filter((d) => d.supportsAutoPrint).length;
 
   const sampleDoc = useMemo(() => sampleDocumentFor(previewDocType), [previewDocType]);
 
@@ -470,7 +480,7 @@ export function PrintSettingsCard({ canEdit = true, lang = "ar" }: PrintSettings
           icon={<Printer />}
           tone="primary"
           label="مستندات مهيأة للطباعة"
-          value={`${DOCUMENTS.length} مستندات`}
+          value={`${visibleDocuments.length} مستندات`}
         />
         <SettingsStat
           icon={<Zap />}
@@ -519,7 +529,7 @@ export function PrintSettingsCard({ canEdit = true, lang = "ar" }: PrintSettings
       {activeTab === "documents" && (
         <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
           <ul className="divide-y divide-border/50">
-            {DOCUMENTS.map((doc) => {
+            {visibleDocuments.map((doc) => {
               const state = resolveDoc(doc);
               const open = expanded === doc.id;
               const Icon = doc.icon;

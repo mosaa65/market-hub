@@ -292,7 +292,7 @@ function AttendanceImportPage() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-muted-foreground">
-                        <th className="p-1 text-start">#</th>
+                        <th className="p-1 text-start">م</th>
                         <th className="p-1 text-start">{t("hr.import.employee_code")}</th>
                         <th className="p-1 text-start">{t("hr.import.work_date")}</th>
                         <th className="p-1 text-start">{t("hr.import.reason")}</th>

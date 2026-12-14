@@ -12,6 +12,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 
 export type MillingMode = "none" | "simplified";
 /** @deprecated الأوضاع القديمة — تُقرأ كـ 'simplified' للتوافق فقط. */
@@ -85,33 +86,17 @@ function normalizeMode(raw: string): MillingMode | null {
   return null;
 }
 
-export function saveMillingMode(mode: MillingMode): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(STORAGE_KEY, mode);
-    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: mode }));
+export async function saveMillingMode(mode: MillingMode): Promise<MillingMode> {
+  if (typeof window === "undefined") return mode;
+  const res = await nestApi.catalog.setMillingMode(mode);
+  const persistedMode = res.mode;
+  localStorage.setItem(STORAGE_KEY, persistedMode);
+  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: persistedMode }));
+  return persistedMode;
+}
 
-    // Sync to Supabase company_settings catalog_modules
-    (supabase as any)
-      .from("company_settings")
-      .select("catalog_modules")
-      .eq("id", 1)
-      .maybeSingle()
-      .then(({ data }: any) => {
-        const currentCatalog = (data?.catalog_modules as Record<string, any>) || {};
-        const updated = { ...currentCatalog, millingMode: mode };
-        return (supabase as any)
-          .from("company_settings")
-          .update({ catalog_modules: updated } as any)
-          .eq("id", 1);
-      })
-      .then(
-        () => {},
-        (err: any) => console.error("Could not sync milling mode to cloud:", err),
-      );
-  } catch (err) {
-    console.error("Failed to save milling mode:", err);
-  }
+export function isMillingModeActive(mode?: MillingMode): boolean {
+  return (mode ?? getMillingMode()) !== "none";
 }
 
 export function useMillingMode() {
@@ -127,9 +112,10 @@ export function useMillingMode() {
       .then(({ data }: any) => {
         const remoteMode = normalizeMode((data?.catalog_modules as any)?.millingMode);
         if (remoteMode) {
-          if (remoteMode !== mode) {
+          if (remoteMode !== getMillingMode()) {
             localStorage.setItem(STORAGE_KEY, remoteMode);
             setModeState(remoteMode);
+            window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: remoteMode }));
           }
         }
       });

@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import { Lock, Sparkles, ArrowUpRight, CheckCircle2, ShieldAlert } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { ModulesContext, useModules } from "@/lib/modules-context";
+import { useMillingMode } from "@/lib/milling-mode";
 
 export type ModuleCategory = "core" | "module" | "addon" | "enterprise";
 export type PlatformPlanId = "starter" | "professional" | "enterprise";
@@ -52,6 +53,8 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/settings",
       "/notifications",
       "/users",
+      "/production",
+      "/production/orders",
     ],
     routes: [
       "/_app/dashboard",
@@ -63,6 +66,8 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/_app/settings",
       "/_app/notifications",
       "/_app/users",
+      "/_app/production",
+      "/_app/production/orders",
     ],
   },
   {
@@ -252,13 +257,6 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/milling/custody-delivery",
       "/milling/performance",
       "/milling/products",
-      //
-      // الإنتاج وحدة مستقلة فتح صفحتها من /production لا من /milling/manufacture
-      // (الذي أصبح تحويلاً مخفياً). بدون تسجيل المسارين هنا لا تعرف بوابة
-      // الوحدات مالك المسار، ولا تعرف شاشة الصلاحيات أنهما يخصان إدارة
-      // المطاحن/التشغيل — فيظهر «الوحدة غير مفعلة» للمستخدمين المسموح لهم.
-      "/production",
-      "/production/orders",
     ],
     routes: [
       "/_app/milling",
@@ -272,8 +270,6 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/_app/milling/custody-delivery",
       "/_app/milling/performance",
       "/_app/milling/products",
-      "/_app/production",
-      "/_app/production/orders",
     ],
   },
   {
@@ -455,6 +451,7 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
     return [];
   });
 
+  const { isMillingActive } = useMillingMode();
   const [isLoading, setIsLoading] = useState(true);
 
   // Load from Supabase (with graceful offline / fallback behavior)
@@ -538,11 +535,15 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
     for (const m of extraModules) {
       set.add(m);
     }
+    if (!isMillingActive) {
+      set.delete("milling_operations");
+    }
     return set;
-  }, [currentPlan, extraModules]);
+  }, [currentPlan, extraModules, isMillingActive]);
 
   const isModuleEnabled = (moduleId?: string): boolean => {
     if (!moduleId || moduleId === "core") return true;
+    if (moduleId === "milling_operations" && !isMillingActive) return false;
     return enabledModules.has(moduleId);
   };
 

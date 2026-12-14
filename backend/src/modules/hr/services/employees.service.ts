@@ -130,6 +130,14 @@ export class EmployeesService {
         await this.repo.assertUserLinkFree(tx, input.user_id, input.id);
       }
 
+      let positionId = input.position_id ?? null;
+      if (input.position_name !== undefined) {
+        const title = input.position_name?.trim() || "";
+        positionId = title
+          ? await this.repo.resolvePositionByTitle(tx, session.userId, title)
+          : null;
+      }
+
       const payload = {
         full_name_ar: input.full_name_ar.trim(),
         full_name_en: input.full_name_en?.trim() || null,
@@ -143,7 +151,7 @@ export class EmployeesService {
         emergency_contact: input.emergency_contact?.trim() || null,
         branch_id: input.branch_id ?? null,
         department_id: input.department_id ?? null,
-        position_id: input.position_id ?? null,
+        position_id: positionId,
         user_id: input.user_id ?? null,
         hire_date: input.hire_date,
         termination_date: input.termination_date ?? null,

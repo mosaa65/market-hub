@@ -507,6 +507,10 @@ export class PayrollService {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.salary.manage");
 
+      if (!input.component_id && !input.kind) {
+        throw new ValidationError("يجب تحديد نوع العملية (مكافأة أو خصم)");
+      }
+
       if (input.id) {
         const current = await this.repo.getAdjustment(tx, input.id);
         if (!current) throw new NotFoundError("payroll_adjustment", input.id);
@@ -516,12 +520,17 @@ export class PayrollService {
         await this.repo.deleteAdjustment(tx, input.id);
       }
 
+      const componentId =
+        input.component_id ??
+        (await this.repo.resolveAdjustmentComponentId(tx, input.kind ?? "BONUS"));
+
       const id = await this.repo.insertAdjustment(tx, session.userId, {
         employee_id: input.employee_id,
-        component_id: input.component_id,
+        component_id: componentId,
         run_id: input.run_id ?? null,
-        amount: input.amount,
+        amount: round2(Math.abs(input.amount)),
         reason: input.reason,
+        entry_date: input.entry_date ?? null,
       });
       return { ok: true as const, id };
     });

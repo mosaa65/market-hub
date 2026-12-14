@@ -35,14 +35,22 @@ export function formatRevisionVersion(revision: number | string | null | undefin
   return `v${toSystemDigits(safe)}`;
 }
 
+/** هل للمبلغ كسر عشري حقيقي بعد التقريب لخانتين؟ (5000 → لا، 12.5 → نعم) */
+export function hasRealFraction(value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  return Math.round(Math.abs(value) * 100) % 100 !== 0;
+}
+
 export function formatSystemNumber(
   value: number | string,
   options?: { decimals?: number; currency?: string },
 ): string {
   const num = typeof value === "string" ? parseFloat(value) || 0 : value;
+  // لا تُعرض أصفار عشرية وهمية (5,000.00): الكسور تظهر فقط إذا كانت حقيقية.
+  const decimals = options?.decimals ?? (hasRealFraction(num) ? 2 : 0);
   const formatted = num.toLocaleString("en-US", {
-    minimumFractionDigits: options?.decimals ?? 2,
-    maximumFractionDigits: options?.decimals ?? 2,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
 
   const converted = toSystemDigits(formatted);

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { realtimeManager } from "@/domains/realtime";
 import { millingKeys } from "@/lib/query-keys";
+import { useMillingMode } from "@/lib/milling-mode";
 
 interface MillingRealtimeOptions {
   queryKey?: readonly unknown[];
@@ -15,9 +16,11 @@ interface MillingRealtimeOptions {
  */
 export function useMillingRealtime(options: MillingRealtimeOptions = {}): void {
   const queryClient = useQueryClient();
+  const { isMillingActive } = useMillingMode();
   const { queryKey, onDocumentChange } = options;
 
   useEffect(() => {
+    if (!isMillingActive) return;
     realtimeManager.setQueryClient(queryClient);
 
     const keys: (readonly unknown[])[] = [millingKeys.all, millingKeys.operations()];
@@ -49,5 +52,5 @@ export function useMillingRealtime(options: MillingRealtimeOptions = {}): void {
       void hDocs.unsubscribe();
       void hCustody.unsubscribe();
     };
-  }, [queryClient, queryKey ? JSON.stringify(queryKey) : null]);
+  }, [queryClient, isMillingActive, queryKey ? JSON.stringify(queryKey) : null]);
 }

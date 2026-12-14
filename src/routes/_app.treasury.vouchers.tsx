@@ -56,7 +56,9 @@ import { VortexMetricCard } from "@/components/vortex-ui";
 import {
   VoucherDateStamp,
   VoucherListRow,
+  SignedAmount,
   VoucherRevisionBadge,
+  CopyNumberButton,
 } from "@/components/vouchers/voucher-display";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { todayKey } from "@/lib/time/business-date";
@@ -99,6 +101,7 @@ import {
   type TreasuryVoucher,
   type SaveVoucherInput,
 } from "@/lib/treasury/vouchers";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/treasury/vouchers")({
   head: () => ({
@@ -629,8 +632,9 @@ export function TreasuryVouchersPage() {
           <div className="flex flex-col py-0.5">
             <span className="flex items-center gap-1">
               <span className="truncate font-mono text-xs font-bold text-primary">
-                #{toSystemDigits(v.voucher_number)}
+                {toSystemDigits(v.voucher_number)}
               </span>
+              <CopyNumberButton value={v.voucher_number} />
               <VoucherRevisionBadge revision={v.revision_count} />
             </span>
             <VoucherDateStamp businessDate={v.voucher_date} createdAt={v.created_at} size="sm" />
@@ -645,9 +649,7 @@ export function TreasuryVouchersPage() {
         sortValue: (v) => v.party_name,
         cell: (v) => (
           <div className="flex items-center gap-2 py-0.5">
-            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-              {v.party_name.slice(0, 1)}
-            </span>
+            <PartyAvatar name={v.party_name} className="size-7 text-[10px]" />
             <span className="block truncate text-xs font-medium text-foreground">
               {v.party_name}
             </span>
@@ -714,22 +716,14 @@ export function TreasuryVouchersPage() {
       {
         key: "amount",
         header: isRtl ? "المبلغ" : "Amount",
-        align: "end",
+        align: "start",
         sortable: true,
         width: "w-[140px]",
         sortValue: (v) => v.amount,
         cell: (v) => (
-          <span
-            className={cn(
-              "font-mono text-xs font-bold tabular-nums",
-              v.voucher_type === "RECEIPT"
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-foreground",
-            )}
-          >
-            {v.voucher_type === "RECEIPT" ? "+" : "−"}
+          <SignedAmount direction={v.voucher_type === "RECEIPT" ? "in" : "out"} className="text-xs">
             {formatSystemNumber(v.amount, { currency: currencySymbol })}
-          </span>
+          </SignedAmount>
         ),
       },
       {
@@ -1089,7 +1083,7 @@ export function TreasuryVouchersPage() {
               {postedEdit && (
                 <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
                   رقم السند ثابت — التعديل يرفع نسخته من
-                  <VoucherRevisionBadge revision={postedEdit.revision} />
+                  <VoucherRevisionBadge revision={postedEdit.revision} showOriginal />
                   إلى <VoucherRevisionBadge revision={postedEdit.revision + 1} />
                 </p>
               )}
@@ -1551,6 +1545,12 @@ export function TreasuryVouchersPage() {
             <VoucherListRow
               data-qa="treasury-voucher-row"
               number={toSystemDigits(v.voucher_number)}
+              numberAddon={
+                <span className="inline-flex items-center gap-0.5">
+                  <CopyNumberButton value={v.voucher_number} />
+                  <VoucherRevisionBadge revision={v.revision_count} />
+                </span>
+              }
               businessDate={v.voucher_date}
               createdAt={v.created_at}
               partyName={v.party_name}
@@ -1625,9 +1625,10 @@ export function TreasuryVouchersPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
-                        #{toSystemDigits(v.voucher_number)}
+                      <span className="truncate font-mono text-sm font-bold text-primary">
+                        {toSystemDigits(v.voucher_number)}
                       </span>
+                      <CopyNumberButton value={v.voucher_number} size="md" />
                       <VoucherRevisionBadge revision={v.revision_count} size="md" />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -1655,9 +1656,7 @@ export function TreasuryVouchersPage() {
 
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                      {v.party_name.slice(0, 1)}
-                    </span>
+                    <PartyAvatar name={v.party_name} className="size-6 text-[10px]" />
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {v.party_name}
@@ -1680,17 +1679,12 @@ export function TreasuryVouchersPage() {
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
-                <span
-                  className={cn(
-                    "font-mono text-sm font-bold tabular-nums",
-                    v.voucher_type === "RECEIPT"
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-foreground",
-                  )}
+                <SignedAmount
+                  direction={v.voucher_type === "RECEIPT" ? "in" : "out"}
+                  className="text-sm"
                 >
-                  {v.voucher_type === "RECEIPT" ? "+" : "−"}
                   {formatSystemNumber(v.amount, { currency: currencySymbol })}
-                </span>
+                </SignedAmount>
                 <div
                   className="inline-flex items-center gap-1.5"
                   onClick={(e) => e.stopPropagation()}
@@ -1773,9 +1767,12 @@ export function TreasuryVouchersPage() {
                   <span className="text-muted-foreground block">
                     {isRtl ? "المبلغ:" : "Amount:"}
                   </span>
-                  <span className="font-black text-sm text-primary font-mono">
+                  <SignedAmount
+                    direction={viewingVoucher.voucher_type === "RECEIPT" ? "in" : "out"}
+                    className="text-sm font-black"
+                  >
                     {formatSystemNumber(viewingVoucher.amount, { currency: currencySymbol })}
-                  </span>
+                  </SignedAmount>
                 </div>
               </div>
 

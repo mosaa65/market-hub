@@ -61,7 +61,7 @@ export function buildReceiptVoucherDocument(
   const memo =
     data.notes?.trim() ||
     (data.invoiceNumber
-      ? `تحصيل فاتورة مبيعات #${data.invoiceNumber}`
+      ? `تحصيل فاتورة مبيعات ${data.invoiceNumber}`
       : "تحصيل دفعة مالية على الحساب");
 
   return {
@@ -69,7 +69,7 @@ export function buildReceiptVoucherDocument(
     title: "سند قبض مالي (Receipt Voucher)",
     number: data.receiptNumber,
     revision: data.revision ?? null,
-    relatedRef: data.invoiceNumber ? `فاتورة #${data.invoiceNumber}` : undefined,
+    relatedRef: data.invoiceNumber ? `فاتورة ${data.invoiceNumber}` : undefined,
     date: data.date ? new Date(data.date).toISOString() : new Date().toISOString(),
     partyLabel: "استلمنا من العميل:",
     partyName: data.customer.name,

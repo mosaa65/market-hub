@@ -44,7 +44,7 @@ function renderDebtsTable(
 ): string {
   const ar = lang === "ar";
   const headers: { label: string; align: "start" | "center" | "end" }[] = [
-    { label: "#", align: "center" },
+    { label: ar ? "م" : "#", align: "center" },
     { label: ar ? "الجهة" : "Party", align: "start" },
     { label: ar ? "الهاتف" : "Phone", align: "start" },
     { label: ar ? "إجمالي المديونية" : "Total debt", align: "end" },

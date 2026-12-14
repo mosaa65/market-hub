@@ -51,8 +51,13 @@ export function useHrEmployeeMutations() {
   return useMutation({
     mutationFn: (dto: Partial<HrEmployee> & { full_name_ar: string; hire_date: string }) =>
       nestApi.hr.saveEmployee(dto),
-    onSuccess: () => {
+    onSuccess: (res, vars) => {
       void qc.invalidateQueries({ queryKey: [...hrKeys.all, "employees"] });
+      void qc.invalidateQueries({ queryKey: hrKeys.positions() });
+      const targetId = res?.id ?? vars.id;
+      if (targetId) {
+        void qc.invalidateQueries({ queryKey: employeeKeys.detail(targetId) });
+      }
       toast.success("تم حفظ الموظف");
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -78,6 +83,7 @@ export function useHrContractMutation() {
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: employeeKeys.contracts(vars.employee_id) });
       void qc.invalidateQueries({ queryKey: employeeKeys.detail(vars.employee_id) });
+      void qc.invalidateQueries({ queryKey: [...hrKeys.all, "employees"] });
       toast.success("تم حفظ العقد");
     },
     onError: (error) => toast.error(errorMessage(error)),

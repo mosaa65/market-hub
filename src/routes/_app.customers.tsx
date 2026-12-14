@@ -1553,13 +1553,17 @@ function CustomersPage() {
         onSendSMS={() => {
           if (selected) void handleCustomerSMS(selected, lang);
         }}
-        onOpenMillingStatement={() => {
-          if (selected)
-            void navigate({
-              to: "/milling/customer-statement" as never,
-              search: { customerId: selected.id } as never,
-            });
-        }}
+        onOpenMillingStatement={
+          isModuleEnabled("milling_operations")
+            ? () => {
+                if (selected)
+                  void navigate({
+                    to: "/milling/customer-statement" as never,
+                    search: { customerId: selected.id } as never,
+                  });
+              }
+            : undefined
+        }
         onOpenInvoice={handleOpenInvoiceByNumber}
       />
 

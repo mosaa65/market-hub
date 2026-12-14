@@ -690,7 +690,7 @@ function SettlementsPage() {
         sortValue: (row) => new Date(row.created_at).getTime(),
         cell: (row) => (
           <RecordIdentityCell
-            number={row.resolvedDocumentNumber ?? `#${row.id.slice(0, 8)}`}
+            number={row.resolvedDocumentNumber ?? `${row.id.slice(0, 8)}`}
             timestamp={row.created_at}
             isRtl={isRtl}
           />
@@ -1048,7 +1048,7 @@ function SettlementsPage() {
                     <div className="min-w-0">
                       <SheetTitle className="truncate font-mono text-lg font-black tracking-tight text-foreground sm:text-xl">
                         {selectedMovement.resolvedDocumentNumber ??
-                          `#${selectedMovement.id.slice(0, 8)}`}
+                          `${selectedMovement.id.slice(0, 8)}`}
                       </SheetTitle>
                       <SheetDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <span className="font-semibold text-foreground">

@@ -588,7 +588,7 @@ export function UnifiedPrintModal({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500 font-medium">فاتورة الأجور:</span>
                     <span className="font-mono font-bold text-slate-800">
-                      #{data.invoiceNumber}
+                      {data.invoiceNumber}
                     </span>
                   </div>
                 )}
@@ -863,7 +863,7 @@ export function UnifiedPrintModal({
                   <div>
                     <span className="text-slate-500 font-medium">فاتورة الأجور:</span>
                     <span className="font-mono font-black text-slate-900 ms-2">
-                      #{data.invoiceNumber}
+                      {data.invoiceNumber}
                     </span>
                   </div>
                 )}

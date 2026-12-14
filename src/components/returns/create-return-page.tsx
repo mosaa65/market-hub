@@ -330,8 +330,8 @@ export function CreateReturnPage({
         ? "خصم من الحساب"
         : "Account adjustment",
     status: isRtl
-      ? `مقابل الفاتورة #${invoice?.invoice_number ?? ""}`
-      : `Against invoice #${invoice?.invoice_number ?? ""}`,
+      ? `مقابل الفاتورة ${invoice?.invoice_number ?? ""}`
+      : `Against invoice ${invoice?.invoice_number ?? ""}`,
     lines: activeLines.map((line) => ({
       product: line.name,
       qty: line.quantity,

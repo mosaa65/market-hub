@@ -221,7 +221,7 @@ export function renderInventoryStandardTemplate(
     <table>
       <thead>
         <tr>
-          <th class="c" style="width:40px">#</th>
+          <th class="c" style="width:40px">م</th>
           <th>${rtl ? "اسم المنتج / الصنف" : "Product Description"}</th>
           <th class="c" style="width:90px">${rtl ? "الكمية" : "Qty"}</th>
           <th class="c" style="width:80px">${rtl ? "الوحدة" : "Unit"}</th>

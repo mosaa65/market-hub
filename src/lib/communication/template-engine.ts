@@ -7,6 +7,7 @@
  */
 
 import { getCommunicationSettings, type CommunicationSettings } from "./settings";
+import { isMillingModeActive } from "@/lib/milling-mode";
 import {
   eventChannelEnabled,
   eventEffectiveStyle,
@@ -46,6 +47,14 @@ export function isCommunicationEventEnabled(
   const eventConfig = v2.events[eventKey];
 
   if (eventConfig && eventConfig.enabled === false) return false;
+
+  // المطحنة: إذا كانت المنشأة مضبوطة على نمط تجاري عام تُمنع جميع رسائل المطحنة مركزياً.
+  if (
+    (context.event.startsWith("milling_") || context.moduleKey === "milling_custody") &&
+    !isMillingModeActive()
+  ) {
+    return false;
+  }
 
   // المطحنة: المفتاح العام يُعطّل كل المراحل، وكل مرحلة تُدار مستقلًا.
   if (

@@ -38,10 +38,10 @@ export const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
   {
     id: "thermal-qr",
     family: "thermal",
-    nameAr: "إيصال حراري برمز QR",
-    nameEn: "Thermal receipt with QR",
-    descAr: "يضيف الباركود ورمز QR للتحقق",
-    descEn: "Adds barcode and QR for verification",
+    nameAr: "إيصال حراري إلكتروني",
+    nameEn: "Electronic thermal receipt",
+    descAr: "تصميم إلكتروني عصري بإجمالي بارز وبيانات مرتبة",
+    descEn: "Modern electronic layout with a bold total",
   },
   {
     id: "milling-thermal",

@@ -23,6 +23,7 @@ import { todayKey } from "@/lib/time/business-date";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import { tafqit } from "@/lib/treasury/vouchers";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import { HrMoney } from "@/components/hr/hr-money";
 import type { UnifiedDocumentData } from "@/lib/templates";
 
 export interface EmployeeAdvanceModalProps {
@@ -76,7 +77,8 @@ export function EmployeeAdvanceModal({
     open && activeEmployeeId ? activeEmployeeId : undefined,
   );
   const { data: employeeLoans = [] } = useHrLoans(
-    open && activeEmployeeId ? { employee_id: activeEmployeeId } : {},
+    activeEmployeeId ? { employee_id: activeEmployeeId } : {},
+    { enabled: Boolean(open && activeEmployeeId) },
   );
 
   const [formDate, setFormDate] = useState(todayKey);
@@ -113,7 +115,9 @@ export function EmployeeAdvanceModal({
   const salaryStats = useMemo(() => {
     const contracts = employeeDetail?.contracts ?? [];
     const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0] ?? null;
-    const monthlySalary = Number(activeContract?.basic_salary ?? 0);
+    const monthlySalary = Number(
+      activeContract?.basic_salary ?? resolvedEmployee?.basic_salary ?? 0,
+    );
     const activeLoans = employeeLoans.filter((l) => l.status === "ACTIVE");
     const withdrawnTotal = activeLoans.reduce((sum, l) => sum + (Number(l.outstanding) || 0), 0);
     const remainingSalary = Math.max(0, Math.round((monthlySalary - withdrawnTotal) * 100) / 100);
@@ -121,9 +125,9 @@ export function EmployeeAdvanceModal({
       monthlySalary,
       withdrawnTotal,
       remainingSalary,
-      canViewSalary: employeeDetail?.canViewSalary ?? false,
+      canViewSalary: employeeDetail?.canViewSalary ?? resolvedEmployee?.basic_salary != null,
     };
-  }, [employeeDetail, employeeLoans]);
+  }, [employeeDetail, employeeLoans, resolvedEmployee?.basic_salary]);
 
   const openPeriods = useMemo(() => {
     return [...periods]
@@ -293,13 +297,16 @@ export function EmployeeAdvanceModal({
         entryNumber = carried.entryNumber ?? entryNumber;
       } else {
         const reasonText = isExactRemaining
-          ? isRtl
-            ? `صرف كامل المتبقي من راتب شهر ${periodDisplayLabel}`
-            : `Full remaining salary payment (${periodDisplayLabel})`
-          : notes.trim() ||
-            (isRtl
-              ? `سحب من راتب شهر ${periodDisplayLabel}`
-              : `Salary withdrawal (${periodDisplayLabel})`);
+          ? salaryStats.withdrawnTotal <= 0
+            ? isRtl
+              ? `صرف راتب شهر ${periodDisplayLabel}`
+              : `Salary payment (${periodDisplayLabel})`
+            : isRtl
+              ? `صرف المتبقي من راتب شهر ${periodDisplayLabel}`
+              : `Remaining salary payment (${periodDisplayLabel})`
+          : isRtl
+            ? `سحب من راتب شهر ${periodDisplayLabel}`
+            : `Salary withdrawal (${periodDisplayLabel})`;
         const single = await createAndDisburseSingle({
           principal: value,
           startPeriodId: defaultPeriod?.id ?? null,
@@ -420,10 +427,7 @@ export function EmployeeAdvanceModal({
             <div className="mt-5 space-y-4">
               <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 text-sm">
                 <Row label={t("hr.advance.employee")} value={receipt.employeeName} />
-                <Row
-                  label={t("hr.advance.amount")}
-                  value={`${toSystemDigits(money(receipt.amount))} ${currencySymbol}`}
-                />
+                <Row label={t("hr.advance.amount")} value={toSystemDigits(money(receipt.amount))} />
                 <Row
                   label={t("hr.advance.account")}
                   value={`${receipt.methodLabel} — ${receipt.vesselName}`}
@@ -511,9 +515,11 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "الراتب الشهري" : "Monthly Salary"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums">
-                      {salaryStats.canViewSalary
-                        ? `${toSystemDigits(money(salaryStats.monthlySalary))} ${currencySymbol}`
-                        : "•••"}
+                      {salaryStats.canViewSalary ? (
+                        <HrMoney amount={salaryStats.monthlySalary} />
+                      ) : (
+                        "•••"
+                      )}
                     </span>
                   </div>
                   <div className="border-x border-border/50 px-1">
@@ -521,7 +527,7 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "المسحوب / السلف" : "Withdrawn"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-rose-500 tabular-nums">
-                      {toSystemDigits(money(salaryStats.withdrawnTotal))} {currencySymbol}
+                      <HrMoney amount={salaryStats.withdrawnTotal} />
                     </span>
                   </div>
                   <div>
@@ -529,9 +535,11 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "المتبقي هذا الشهر" : "Remaining"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {salaryStats.canViewSalary
-                        ? `${toSystemDigits(money(salaryStats.remainingSalary))} ${currencySymbol}`
-                        : "•••"}
+                      {salaryStats.canViewSalary ? (
+                        <HrMoney amount={salaryStats.remainingSalary} />
+                      ) : (
+                        "•••"
+                      )}
                     </span>
                   </div>
                 </div>

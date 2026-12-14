@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { User, Phone, Mail, MapPin, Wallet, Sparkles, X, Loader2, Check, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -8,6 +8,7 @@ import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";
 import { AmountInput } from "@/components/ui/amount-input";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
+import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
 
 /**
  * CustomerFormDialog — the ONE customer form for the whole application.
@@ -84,6 +85,7 @@ export function CustomerFormDialog({
 }: CustomerFormDialogProps) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [edit, setEdit] = useState<Partial<CustomerRecord>>(initial ?? {});
   const [country, setCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState<string>("");
@@ -100,6 +102,12 @@ export function CustomerFormDialog({
       setShowAdditional(Boolean(initial?.email || initial?.address));
     }
   }, [open, initial]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = formRef.current;
+    return el ? attachFormNavigation(el) : undefined;
+  }, [open]);
 
   if (!open) return null;
 
@@ -212,6 +220,8 @@ export function CustomerFormDialog({
         </div>
 
         <form
+          ref={formRef}
+          data-form-nav-scope
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -242,6 +252,7 @@ export function CustomerFormDialog({
                 <div className="relative">
                   <User className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                   <input
+                    data-form-nav
                     required
                     disabled={isLockedCashCustomer}
                     autoFocus={!isLockedCashCustomer}
@@ -280,6 +291,7 @@ export function CustomerFormDialog({
                   <div className="relative flex-1">
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                     <input
+                      data-form-nav
                       type="tel"
                       dir="ltr"
                       disabled={saving}
@@ -325,6 +337,7 @@ export function CustomerFormDialog({
                       <div className="relative" dir="ltr">
                         <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                         <input
+                          data-form-nav
                           type="email"
                           dir="ltr"
                           value={edit.email ?? ""}
@@ -341,6 +354,7 @@ export function CustomerFormDialog({
                       <div className="relative">
                         <MapPin className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground z-10" />
                         <input
+                          data-form-nav
                           value={edit.address ?? ""}
                           onChange={(e) => setEdit({ ...edit, address: e.target.value })}
                           placeholder={isAr ? "المدينة، الحي، الشارع" : "City, District, Street"}
@@ -371,6 +385,7 @@ export function CustomerFormDialog({
                   {isAr ? "حد الائتمان المسموح" : "Credit Limit"}
                 </label>
                 <AmountInput
+                  data-form-nav
                   min={0}
                   showInWords={false}
                   aria-label={isAr ? "حد الائتمان المسموح" : "Credit limit"}
@@ -424,6 +439,7 @@ export function CustomerFormDialog({
           {/* Footer buttons styled exactly like the filter sheet footer in Vortex UI */}
           <div className="flex items-center gap-2 w-full pt-4 mt-3 border-t border-border/60">
             <button
+              data-form-nav
               type="submit"
               disabled={saving}
               className="flex-1 h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"

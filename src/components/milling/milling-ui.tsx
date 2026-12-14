@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
+import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 /* ------------------------------------------------------------------ panel */
 
@@ -107,65 +108,93 @@ export interface MillingInputProps extends React.InputHTMLAttributes<HTMLInputEl
   onVoiceInput?: (text: string) => void;
 }
 
-export function MillingInput({
-  enableVoice = false,
-  voiceLabel,
-  onVoiceInput,
-  value,
-  readOnly,
-  disabled,
-  className,
+export const MillingInput = React.forwardRef<HTMLInputElement, MillingInputProps>(
+  function MillingInput(
+    {
+      enableVoice = false,
+      voiceLabel,
+      onVoiceInput,
+      value,
+      readOnly,
+      disabled,
+      className,
+      ...props
+    },
+    ref,
+  ) {
+    const inputRef = React.useRef<HTMLInputElement | null>(null);
+    const setRefs = (el: HTMLInputElement | null) => {
+      inputRef.current = el;
+      if (typeof ref === "function") ref(el);
+      else if (ref) (ref as React.MutableRefObject<HTMLInputElement | null>).current = el;
+    };
+
+    const handleVoice = (text: string) => {
+      onVoiceInput?.(text);
+      if (inputRef.current) {
+        inputRef.current.value = text;
+        inputRef.current.dispatchEvent(new Event("input", { bubbles: true }));
+        inputRef.current.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    };
+
+    const inputNode = (
+      <input
+        ref={setRefs}
+        data-form-nav=""
+        value={value}
+        readOnly={readOnly}
+        disabled={disabled}
+        {...props}
+        className={cn(fieldBase, enableVoice && "pe-9", className)}
+      />
+    );
+
+    if (!enableVoice) return inputNode;
+
+    return (
+      <div className="relative w-full">
+        {inputNode}
+        {!readOnly && !disabled && (
+          <div className="absolute end-2 top-1/2 -translate-y-1/2 z-10">
+            <VoiceInputButton
+              size="sm"
+              fieldLabel={
+                voiceLabel ||
+                (typeof props.placeholder === "string" ? props.placeholder : undefined)
+              }
+              currentValue={typeof value === "string" ? value : inputRef.current?.value || ""}
+              onTranscript={handleVoice}
+            />
+          </div>
+        )}
+      </div>
+    );
+  },
+);
+
+export function MillingSelect({
+  onKeyDown,
   ...props
-}: MillingInputProps) {
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  const handleVoice = (text: string) => {
-    onVoiceInput?.(text);
-    if (inputRef.current) {
-      inputRef.current.value = text;
-      inputRef.current.dispatchEvent(new Event("input", { bubbles: true }));
-      inputRef.current.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-  };
-
-  const inputNode = (
-    <input
-      ref={inputRef}
-      data-form-nav=""
-      value={value}
-      readOnly={readOnly}
-      disabled={disabled}
-      {...props}
-      className={cn(fieldBase, enableVoice && "pe-9", className)}
-    />
-  );
-
-  if (!enableVoice) return inputNode;
-
-  return (
-    <div className="relative w-full">
-      {inputNode}
-      {!readOnly && !disabled && (
-        <div className="absolute end-2 top-1/2 -translate-y-1/2 z-10">
-          <VoiceInputButton
-            size="sm"
-            fieldLabel={
-              voiceLabel || (typeof props.placeholder === "string" ? props.placeholder : undefined)
-            }
-            currentValue={typeof value === "string" ? value : inputRef.current?.value || ""}
-            onTranscript={handleVoice}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function MillingSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       data-form-nav=""
       {...props}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (
+          e.key === "Enter" &&
+          !e.defaultPrevented &&
+          !e.currentTarget.closest(`[${FORM_NAVIGATION_SKIP_ATTRIBUTE}]`)
+        ) {
+          const moved = moveFieldFocus(e.currentTarget, e.shiftKey ? "previous" : "next");
+          if (moved) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }
+      }}
       className={cn(fieldBase, "appearance-none", props.className)}
     />
   );

@@ -581,7 +581,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
 
             {/* ترويسة أعمدة للشاشات الكبيرة */}
             <div className="hidden grid-cols-[32px_minmax(0,1.15fr)_190px_minmax(0,1.15fr)_36px] gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[10px] font-bold text-muted-foreground md:grid">
-              <span className="text-center">#</span>
+              <span className="text-center">م</span>
               <span>{ar ? "التصنيف" : "Category"}</span>
               <span className="text-center">
                 {ar ? `المبلغ (${currencySymbol})` : `Amount (${currencySymbol})`}

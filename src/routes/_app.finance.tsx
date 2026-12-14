@@ -507,7 +507,7 @@ function BalanceTable({
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/30">
-              <TableHead className="w-12 text-center">#</TableHead>
+              <TableHead className="w-12 text-center">م</TableHead>
               <TableHead>{ar ? "الاسم" : "Name"}</TableHead>
               <TableHead className="text-end">
                 {ar ? "الرصيد القائم" : "Outstanding Balance"}

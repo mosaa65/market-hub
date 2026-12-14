@@ -490,8 +490,8 @@ export function PurchaseInvoiceComposer({
     const number = editContext.invoice.invoice_number;
     toast.warning(
       isRtl
-        ? `لا يمكن تعديل الفاتورة${number ? ` #${toSystemDigits(number)}` : ""}`
-        : `Invoice${number ? ` #${number}` : ""} cannot be edited`,
+        ? `لا يمكن تعديل الفاتورة${number ? ` ${toSystemDigits(number)}` : ""}`
+        : `Invoice${number ? ` ${number}` : ""} cannot be edited`,
       {
         id: `edit-blockers:${editContext.invoice.id}`,
         description: editContext.blockers.map((b) => `• ${b}`).join("\n"),
@@ -1491,7 +1491,7 @@ export function PurchaseInvoiceComposer({
                 </span>
                 {editContext?.invoice.invoice_number && (
                   <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                    #{toSystemDigits(editContext.invoice.invoice_number)} · v
+                    {toSystemDigits(editContext.invoice.invoice_number)} · v
                     {toSystemDigits(editContext.invoice.revision_count)}
                   </span>
                 )}
@@ -1579,7 +1579,7 @@ export function PurchaseInvoiceComposer({
             >
               <Receipt className="size-3.5" />
               <span>
-                {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
+                {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
               </span>
             </button>
           </div>

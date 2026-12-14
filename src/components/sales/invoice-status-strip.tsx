@@ -126,7 +126,7 @@ export function InvoiceStatusStrip({
             title={isRtl ? "فتح آخر فاتورة" : "Open last invoice"}
           >
             <Receipt className="size-3" />
-            {isRtl ? "آخر فاتورة" : "Last"}: #{toSystemDigits(lastInvoiceNumber)}
+            {isRtl ? "آخر فاتورة" : "Last"}: {toSystemDigits(lastInvoiceNumber)}
           </button>
         </>
       )}

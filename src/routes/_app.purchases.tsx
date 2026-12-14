@@ -39,7 +39,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -116,6 +116,7 @@ import {
   InvoiceDualStatusBadges,
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/purchases")({
   validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
@@ -746,12 +747,8 @@ function PurchasesPage() {
         sortValue: (inv) => inv.invoice_number,
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
-            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+            <div className="flex items-center gap-1 font-mono text-xs font-bold text-primary">
               <span>{inv.invoice_number}</span>
-              <VoucherRevisionBadge
-                revision={inv.revision_count}
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-              />
               <button
                 type="button"
                 onClick={(e) => {
@@ -767,6 +764,13 @@ function PurchasesPage() {
                   <Copy className="h-3 w-3" />
                 )}
               </button>
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
+              />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" showTime />
           </div>
@@ -782,9 +786,7 @@ function PurchasesPage() {
           const supplierName = inv.suppliers?.name ?? "—";
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                {supplierName.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={supplierName} className="size-7 text-[10px]" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">
                   {supplierName}
@@ -950,10 +952,6 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
-            <VoucherRevisionBadge
-              revision={inv.revision_count}
-              onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-            />
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -1315,7 +1313,7 @@ function PurchasesPage() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1">
-                                  <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                                  <span className="truncate font-mono text-sm font-bold text-primary">
                                     {inv.invoice_number}
                                   </span>
                                   <button
@@ -1364,9 +1362,7 @@ function PurchasesPage() {
                             {/* Supplier */}
                             <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <div className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold">
-                                  {supplierName.slice(0, 1).toUpperCase()}
-                                </div>
+                                <PartyAvatar name={supplierName} className="size-6 text-[10px]" />
                                 <div className="min-w-0">
                                   <div className="truncate font-medium text-foreground">
                                     {supplierName}
@@ -1595,8 +1591,11 @@ function PurchasesPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                                  {inv.invoice_number}
+                                <span className="inline-flex min-w-0 items-center gap-0.5">
+                                  <span className="truncate font-mono text-sm font-bold text-primary sm:text-base">
+                                    {inv.invoice_number}
+                                  </span>
+                                  <CopyNumberButton value={inv.invoice_number} />
                                 </span>
                                 <VoucherRevisionBadge
                                   revision={inv.revision_count}

@@ -19,7 +19,14 @@ import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
-import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
+import {
+  AMOUNT_TONE_CLASS,
+  amountSign,
+  balanceTone,
+  VoucherRevisionBadge,
+  type AmountDirection,
+} from "@/components/vouchers/voucher-display";
+import { cn } from "@/lib/utils";
 
 export interface VortexTransaction {
   id: string;
@@ -39,6 +46,8 @@ export interface VortexTransaction {
   revisionCount?: number | null;
   lastEditedAt?: string | null;
   lastEditReason?: string | null;
+  /** اتجاه المبلغ: داخل (قبض) أخضر +، خارج (صرف) أحمر −. */
+  direction?: AmountDirection;
 }
 
 export interface VortexTransactionDetailSheetProps {
@@ -109,6 +118,13 @@ export function VortexTransactionDetailContent({
     window.open(renderedMessage.smsUrl, "_blank", "noopener,noreferrer");
   };
 
+  const direction: AmountDirection =
+    transaction.direction ?? (transaction.type === "payment" ? "in" : "neutral");
+  const remainingTone =
+    transaction.remainingBalance !== undefined
+      ? balanceTone(transaction.remainingBalance, { partial: transaction.type === "payment" })
+      : null;
+
   const copyText = () => {
     navigator.clipboard.writeText(renderedMessage.text);
     setCopied(true);
@@ -119,8 +135,16 @@ export function VortexTransactionDetailContent({
     <div className="space-y-4 py-2">
       <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/40 p-5 text-center space-y-1.5 shadow-sm">
         <span className="text-xs font-bold text-muted-foreground">قيمة العملية</span>
-        <div className="text-3xl sm:text-4xl font-black text-foreground font-mono tracking-tight">
-          {formatSystemNumber(transaction.amount)}{" "}
+        <div
+          className={cn(
+            "text-3xl sm:text-4xl font-black font-mono tracking-tight",
+            AMOUNT_TONE_CLASS[direction],
+          )}
+        >
+          <span dir="ltr" className="[unicode-bidi:isolate]">
+            {amountSign(direction)}
+            {formatSystemNumber(transaction.amount)}
+          </span>{" "}
           <span className="text-sm font-bold text-muted-foreground">{currencySymbol}</span>
         </div>
         <div className="pt-2">
@@ -154,11 +178,18 @@ export function VortexTransactionDetailContent({
           </div>
         )}
 
-        {transaction.remainingBalance !== undefined && (
+        {transaction.remainingBalance !== undefined && remainingTone && (
           <div className="flex items-center justify-between text-xs pb-2 border-b border-border/50">
             <span className="text-muted-foreground font-bold">الرصيد المتبقي:</span>
-            <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-              {formatSystemNumber(transaction.remainingBalance, { currency: currencySymbol })}
+            <span className={cn("flex items-center gap-1.5 font-bold", remainingTone.className)}>
+              <span className="font-mono">
+                {formatSystemNumber(Math.abs(transaction.remainingBalance), {
+                  currency: currencySymbol,
+                })}
+              </span>
+              <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
+                {remainingTone.label}
+              </span>
             </span>
           </div>
         )}
@@ -229,7 +260,7 @@ export function VortexTransactionDetailSheet({
         <div className="flex items-center gap-2">
           <span>تفاصيل السند المالي</span>
           <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary border border-primary/20">
-            #{toSystemDigits(transaction.referenceNumber || "—")}
+            {toSystemDigits(transaction.referenceNumber || "—")}
           </span>
           <VoucherRevisionBadge revision={transaction.revisionCount} />
         </div>

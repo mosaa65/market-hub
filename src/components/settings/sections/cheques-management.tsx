@@ -275,7 +275,7 @@ export function ChequesManagement() {
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-sm font-mono text-foreground">
-                        #{c.cheque_number}
+                        {c.cheque_number}
                       </span>
                       {getStatusBadge(c.status)}
                     </div>

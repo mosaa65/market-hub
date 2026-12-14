@@ -11,6 +11,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { useCatalogModules } from "@/lib/catalog-modules";
+import { useAuth } from "@/lib/auth";
 import { MillingModeSection } from "./milling-mode-section";
 import { toast } from "@/components/ui/sonner";
 
@@ -21,6 +22,7 @@ interface CatalogSectionProps {
 
 export function CatalogSection({ canEdit, lang }: CatalogSectionProps) {
   const isAr = lang === "ar";
+  const { isPlatformSuperadmin } = useAuth();
   const { config, updateConfig } = useCatalogModules();
 
   const dimensions = [
@@ -156,7 +158,7 @@ export function CatalogSection({ canEdit, lang }: CatalogSectionProps) {
         </CardContent>
       </Card>
 
-      <MillingModeSection canEdit={canEdit} lang={lang} />
+      {isPlatformSuperadmin && <MillingModeSection lang={lang} />}
     </div>
   );
 }

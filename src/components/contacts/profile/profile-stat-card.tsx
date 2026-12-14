@@ -57,7 +57,7 @@ export function ProfileStatCard({
 }: {
   icon: ReactNode;
   title: string;
-  value: string;
+  value: ReactNode;
   tone?: StatTone;
   /** لون مربع الأيقونة؛ افتراضياً لون الرقم. */
   iconTone?: StatTone;
@@ -97,7 +97,7 @@ export function ProfileStatCard({
           VALUE_TONE[tone],
         )}
       >
-        <Ltr>{value}</Ltr>
+        {typeof value === "string" ? <Ltr>{value}</Ltr> : value}
       </p>
 
       {meter !== undefined && (
