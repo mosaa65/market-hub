@@ -81,8 +81,9 @@ export class ReportsRepository {
   ) {
     const pool = this.pgService.getPool();
     const { rows } = await pool.query(
-      `SELECT id, entry_type, (debit - credit)::text AS amount, reference_id, note, occurred_at,
-              sum(debit - credit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
+      `SELECT id, entry_type, debit::text AS debit, credit::text AS credit,
+              reference_type, reference_id, due_date, note, occurred_at,
+              sum(credit - debit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
          FROM public.supplier_ledger
         WHERE supplier_id = $1::uuid
           AND ($2::date IS NULL OR (occurred_at AT TIME ZONE public.business_timezone())::date >= $2::date)
