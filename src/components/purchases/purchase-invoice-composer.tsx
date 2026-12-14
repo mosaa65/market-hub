@@ -67,6 +67,7 @@ import {
   PurchaseLandedCostsSection,
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
+import { normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -208,9 +209,9 @@ export function PurchaseInvoiceComposer({
       ]);
 
       if (costTypesRes.data && costTypesRes.data.length > 0) {
-        setCostTypes(costTypesRes.data);
+        setCostTypes(normalizeLandedCostTypes(costTypesRes.data));
       } else {
-        setCostTypes([
+        setCostTypes(normalizeLandedCostTypes([
           {
             id: "freight",
             code: "FREIGHT",
@@ -253,7 +254,7 @@ export function PurchaseInvoiceComposer({
             name_ar: "تكاليف ومصاريف شراء أخرى",
             default_split_method: "BY_VALUE",
           },
-        ]);
+        ]));
       }
       const productsRes = (await (supabase as any)
         .from("products")
