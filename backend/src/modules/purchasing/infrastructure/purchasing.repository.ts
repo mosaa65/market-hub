@@ -567,10 +567,12 @@ export class PurchasingRepository {
       bank_account_id: string | null;
       payment_reference: string | null;
       source_expense_id: string | null;
+      target_purchase_invoice_item_id: string | null;
     }>(
       `SELECT cost_type_id::text, description, supplier_id::text, amount::text,
               tax_rate::text, payment_method, cashbox_id::text, bank_account_id::text,
-              payment_reference, source_expense_id::text
+              payment_reference, source_expense_id::text,
+              target_purchase_invoice_item_id::text
          FROM public.landed_cost_items
         WHERE voucher_id = $1::uuid
         ORDER BY created_at ASC, id ASC`,
@@ -591,6 +593,7 @@ export class PurchasingRepository {
         bankAccountId: c.bank_account_id,
         paymentReference: c.payment_reference,
         sourceExpenseId: c.source_expense_id,
+        targetPurchaseInvoiceItemId: c.target_purchase_invoice_item_id,
       })),
     };
   }

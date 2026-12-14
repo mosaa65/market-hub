@@ -36,6 +36,8 @@ export const inlineLandedCostItemSchema = z.object({
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentReference: z.string().nullable().optional(),
   sourceExpenseId: z.string().uuid().nullable().optional(),
+  /** رقم سطر الفاتورة (من 0) الذي تخصه التكلفة؛ بدونه تُوزَّع على كل الأسطر. */
+  targetLineIndex: z.number().int().min(0).nullable().optional(),
 });
 
 export const inlineLandedCostsSchema = z.object({
