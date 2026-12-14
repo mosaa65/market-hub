@@ -67,7 +67,14 @@ export class PurchasingService {
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitCost);
+        // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
+        // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
+        if (item.quantity == null || item.unitCost == null) {
+          throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
+        }
+        const quantity = item.quantity;
+        const unitCost = item.unitCost;
+        const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
         const lineTotal = round2(lineSubtotal + lineTax);
@@ -77,6 +84,8 @@ export class PurchasingService {
 
         return {
           ...item,
+          quantity,
+          unitCost,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -139,6 +148,12 @@ export class PurchasingService {
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
       );
+      const allocationCosts = inlineLandedCostItems.map((cost) => {
+        if (cost.amount == null) {
+          throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
+        }
+        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+      });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
@@ -146,7 +161,7 @@ export class PurchasingService {
       try {
         allocatedPerLine = allocateInlineLandedCosts(
           processedLines,
-          inlineLandedCostItems,
+          allocationCosts,
           splitMethod,
         );
       } catch (err) {
@@ -959,7 +974,14 @@ export class PurchasingService {
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitCost);
+        // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
+        // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
+        if (item.quantity == null || item.unitCost == null) {
+          throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
+        }
+        const quantity = item.quantity;
+        const unitCost = item.unitCost;
+        const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
         const lineTotal = round2(lineSubtotal + lineTax);
@@ -969,6 +991,8 @@ export class PurchasingService {
 
         return {
           ...item,
+          quantity,
+          unitCost,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -1101,6 +1125,12 @@ export class PurchasingService {
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
       );
+      const allocationCosts = inlineLandedCostItems.map((cost) => {
+        if (cost.amount == null) {
+          throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
+        }
+        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+      });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
@@ -1108,7 +1138,7 @@ export class PurchasingService {
       try {
         allocatedPerLine = allocateInlineLandedCosts(
           processedLines,
-          inlineLandedCostItems,
+          allocationCosts,
           splitMethod,
         );
       } catch (err) {
