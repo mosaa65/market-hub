@@ -80,7 +80,9 @@ function IncomeStatementPage() {
       .select(
         "debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date)",
       )
-      .eq("journal_entries.status", "POSTED")
+      // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
+      // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
+      .in("journal_entries.status", ["POSTED", "REVERSED"])
       .gte("journal_entries.entry_date", range.from)
       .lte("journal_entries.entry_date", range.to);
 

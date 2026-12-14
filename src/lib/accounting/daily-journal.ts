@@ -11,6 +11,8 @@ export interface JournalLine {
   credit: number | string | null;
   memo: string | null;
   accounts: { code: string; name_ar: string } | null;
+  partner_type?: string | null;
+  partner_id?: string | null;
 }
 
 export interface JournalEntry {
@@ -21,6 +23,7 @@ export interface JournalEntry {
   memo: string | null;
   status?: string | null;
   source_type: string | null;
+  source_party_name?: string | null;
   journal_lines: JournalLine[] | null;
 }
 

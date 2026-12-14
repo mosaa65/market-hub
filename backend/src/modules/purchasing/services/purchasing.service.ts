@@ -726,6 +726,8 @@ export class PurchasingService {
                   : "1313";
         const tracked = stockEffect === "STOCK_ISSUE";
         const creditCode = tracked ? inventoryCode : "5911";
+        // تكلفة الوحدة الخارجة = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية،
+        // لتتطابق حركة المخزون مع قيد عكس المخزون.
         // سعر الوحدة على المستند = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية.
         const unitCost = baseQuantity > 0 ? lineSubtotal / baseQuantity : 0;
         const lineCharged = chargesSupplier ? landedCost : 0;
@@ -749,7 +751,7 @@ export class PurchasingService {
         let creditAmount = round2(lineSubtotal + lineCharged);
         if (tracked) {
           const expectedCost = round2(lineSubtotal + landedCost);
-          const movementCost = await this.stockEngine.postStockDelta(tx, {
+          const valuation = await this.stockEngine.postStockDelta(tx, {
             productId: item.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
@@ -763,9 +765,11 @@ export class PurchasingService {
             actorId: session.userId,
             movementTypeLegacy: null,
           });
+          // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
+          // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
           creditAmount =
-            typeof movementCost === "number" && Number.isFinite(movementCost)
-              ? round2(movementCost)
+            Number.isFinite(valuation.totalCost)
+              ? round2(valuation.totalCost)
               : expectedCost;
           if (landedCostTreatment === "COMPANY_LOSS") {
             trackedLandedLoss = round2(trackedLandedLoss + landedCost);
