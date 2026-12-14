@@ -1375,7 +1375,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             {/* Scenario — كل حدث له معاينة من سجل السيناريوهات */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-40 overflow-y-auto custom-scrollbar">
               {Object.values(COMMUNICATION_PREVIEW_SCENARIOS)
-                .filter((scenario) => isMillingActive || !scenario.id.startsWith("milling_"))
+                .filter((scenario) => isMillingActive || !scenario.event.startsWith("milling_"))
                 .map((scenario) => {
                 const active = previewTab === scenario.event;
                 return (

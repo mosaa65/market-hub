@@ -821,7 +821,7 @@ function MillingIntakePage() {
         remaining: res.data?.remaining ?? remainingDue,
         serviceName: serviceItem.data?.name_ar || serviceItem.data?.name || "أجور الطحن",
         feeQuantity: billedQuantity,
-        feeUnit: billingUnitLabel,
+        feeUnit: billingBasis === "PER_KG" ? "كجم" : undefined,
         feeUnitPrice:
           billedQuantity > 0 ? Math.round((currentSubtotal / billedQuantity) * 100) / 100 : 0,
         paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,

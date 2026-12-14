@@ -1727,7 +1727,7 @@ export function buildCustodyDeliveryDoc({
         l.note || (l.deliveredBags > 0 && l.deliveredKg > 0 ? `${l.deliveredKg} كجم` : undefined),
     })),
     notes: notes || "تم تسليم الكميات الموضحة أعلاه للعميل بموجب إذن الصرف المعتمد.",
-   
+    options: {
       showFinancialDetails: false,
       showPaymentInfo: false,
       showBarcode: true,

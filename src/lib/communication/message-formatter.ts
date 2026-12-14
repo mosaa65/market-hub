@@ -609,8 +609,15 @@ function extractMessageData(
       if (hasFeeData && showFeeLines && milling?.serviceLines?.length) {
         const serviceLines = milling.serviceLines.map((line) => {
           const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
-          const isMillingFee = /أجور\s*الطحن|milling\s*fee/i.test(name);
-          const unit = isMillingFee ? "" : safeLine(line.unit);
+          const isMillingFee = /أجور\s*(?:الطحن|طحن(?:\s*وتجهيز)?)|milling\s*fee/i.test(name);
+          const rawUnit = safeLine(line.unit);
+          const unit = isMillingFee
+            ? /\bkg\b|كجم|كغ|كيلو|kilogram/i.test(rawUnit)
+              ? ar
+                ? "كجم"
+                : "kg"
+              : ""
+            : rawUnit;
           const qty =
             fields.showQuantities && line.quantity != null && Number(line.quantity) > 0
               ? `${number(line.quantity, language)}${unit ? ` ${unit}` : ""}`
@@ -927,7 +934,7 @@ function extractMessageData(
           payment?.remainingBalance != null
         ) {
           financialSummary.push({
-            label: ar ? "الرصيد المتبقي" : "Remaining balance",
+            label: ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance",
             value: amount(payment.remainingBalance),
           });
         }
@@ -939,6 +946,10 @@ function extractMessageData(
         }
       }
 
+      const paymentBalanceIsDisplayed =
+        fields.showPrices &&
+        gateOn(fields.showPaymentRemainingBalance, fields.showBalances) &&
+        payment?.remainingBalance != null;
       const customerBalanceMatchesDue = balancesMatch(customer?.balance, payment?.remainingBalance);
       const accountBalance =
         gateOn(
@@ -947,13 +958,13 @@ function extractMessageData(
           fields.showBalances,
         ) &&
         customer?.balance != null &&
-        !customerBalanceMatchesDue
+        (!customerBalanceMatchesDue || !paymentBalanceIsDisplayed)
           ? amount(customer.balance)
           : null;
 
       const compactSummary = ar
         ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد الإجمالي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining: ${amount(payment?.remainingBalance)}.`;
+        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Total account balance: ${amount(payment?.remainingBalance)}.`;
 
       return {
         title,

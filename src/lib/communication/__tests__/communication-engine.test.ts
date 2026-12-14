@@ -297,7 +297,21 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("سند استلام دفعة (قبض)"));
     assert.ok(rendered.text.includes("مؤسسة النور"));
     assert.ok(rendered.text.includes("نقدًا"));
+    assert.ok(rendered.text.includes("الرصيد الإجمالي على حسابكم"));
+    assert.equal(rendered.text.split("الرصيد الإجمالي على حسابكم").length - 1, 1);
     assert.equal(rendered.text.split("نقدًا").length - 1, 1);
+
+    const withoutPriceSummary = renderMessage(ctx, {
+      settings: normalizeCommunicationSettings({
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: {
+          ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+          showPrices: false,
+          showCustomerAccountBalance: true,
+        },
+      }),
+    });
+    assert.ok(withoutPriceSummary.text.includes("الرصيد الإجمالي على حسابكم"));
   });
 
   it("renders custody delivery matching the user's requested template", () => {
@@ -869,13 +883,37 @@ describe("Communication Engine — Grain intake message honours settings", () =>
     assert.ok(text.includes("إجمالي الأجور"));
   });
 
+  it("shows kg for milling fees billed by weight", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      language: "ar",
+      customer: { id: "c-intake-kg", name: "سالم", phone: "771234567", balance: 0 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "MD-2",
+        date: "2026-12-07",
+        serviceLines: [
+          { name: "أجور طحن وتجهيز", quantity: 10, unit: "كيلو", unitPrice: 50, total: 500 },
+        ],
+        subtotal: 500,
+        grandTotal: 500,
+        paidAmount: 500,
+        remainingAmount: 0,
+      },
+    });
+
+    const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("أجور طحن وتجهيز: 10 كجم ×"), text);
+  });
+
   it("hides item prices but keeps the total when only item prices are off", () => {
     const settings = normalizeCommunicationSettings({
       ...DEFAULT_COMMUNICATION_SETTINGS,
       fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showItemPrices: false },
     });
     const text = renderMessage(intakeCtx(), { forcedStyle: "detailed", settings }).text;
-    assert.ok(text.includes("أجور الطحن: 10 كيس"));
+    assert.ok(text.includes("أجور الطحن: 10"));
+    assert.ok(!text.includes("أجور الطحن: 10 كيس"));
     assert.ok(!text.includes("× "));
     assert.ok(text.includes("إجمالي الأجور"));
   });
@@ -1010,6 +1048,7 @@ describe("Communication Engine — Audit Fixes & Milling Granular Settings", () 
     assert.ok(withInvoice.includes("REC-001"));
     assert.ok(withInvoice.includes("INV-MIL-009"));
     assert.ok(withInvoice.includes("تفاصيل أجور الطحن"));
+    assert.ok(withInvoice.includes("الرصيد الإجمالي على حسابكم"));
 
     const withoutInvoice = renderMessage(ctx, {
       forcedStyle: "detailed",
