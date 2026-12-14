@@ -820,7 +820,7 @@ export const nestApi = {
         }>;
         inlineLandedCosts: {
           voucherId: string;
-          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
           costItems: Array<{
             costTypeId: string | null;
             description: string;
@@ -832,6 +832,7 @@ export const nestApi = {
             bankAccountId: string | null;
             paymentReference: string | null;
             sourceExpenseId: string | null;
+            targetPurchaseInvoiceItemId?: string | null;
           }>;
         } | null;
         canEdit: boolean;
@@ -889,7 +890,7 @@ export const nestApi = {
         paymentMethodId?: string | null;
         taxRecoverable?: boolean;
         inlineLandedCosts?: {
-          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
           costItems: Array<{
             costTypeId?: string | null;
             description: string;
@@ -901,6 +902,7 @@ export const nestApi = {
             bankAccountId?: string | null;
             paymentReference?: string | null;
             sourceExpenseId?: string | null;
+            targetLineIndex?: number | null;
           }>;
         } | null;
         paymentSplits?: Array<{

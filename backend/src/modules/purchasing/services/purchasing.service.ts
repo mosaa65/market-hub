@@ -13,6 +13,7 @@ import { AccountingService } from "../../accounting/services/accounting.service"
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
+import { allocateInlineLandedCosts } from "../domain/inline-landed-cost-allocation";
 import {
   CreatePurchaseDto,
   CreatePurchaseReturnDto,
@@ -66,7 +67,14 @@ export class PurchasingService {
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitCost);
+        // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
+        // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
+        if (item.quantity == null || item.unitCost == null) {
+          throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
+        }
+        const quantity = item.quantity;
+        const unitCost = item.unitCost;
+        const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
         const lineTotal = round2(lineSubtotal + lineTax);
@@ -76,6 +84,8 @@ export class PurchasingService {
 
         return {
           ...item,
+          quantity,
+          unitCost,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -138,40 +148,25 @@ export class PurchasingService {
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
       );
+      const allocationCosts = inlineLandedCostItems.map((cost) => {
+        if (cost.amount == null) {
+          throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
+        }
+        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+      });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
-      let totalSplitWeight = 0;
-      const lineWeights = processedLines.map((line) => {
-        const q = Math.max(0, Number(line.quantity) || 0);
-        const uCost = Math.max(0, Number(line.unitCost) || 0);
-        let w = q * uCost;
-        if (splitMethod === "BY_QUANTITY") {
-          w = q;
-        }
-        totalSplitWeight += w;
-        return w;
-      });
-
-      const effectiveTotalWeight = totalSplitWeight > 0 ? totalSplitWeight : processedLines.length;
-      let runningAllocated = 0;
-      const allocatedPerLine = processedLines.map((line, idx) => {
-        if (totalLandedCost <= 0) return { allocatedCost: 0, effectiveUnitCost: line.unitCost };
-        const q = Math.max(0, Number(line.quantity) || 0);
-        const isLast = idx === processedLines.length - 1;
-        let lineAlloc = 0;
-        if (isLast) {
-          lineAlloc = round2(totalLandedCost - runningAllocated);
-        } else {
-          const w = totalSplitWeight > 0 ? lineWeights[idx] : 1;
-          lineAlloc = round2((totalLandedCost * w) / effectiveTotalWeight);
-          runningAllocated = round2(runningAllocated + lineAlloc);
-        }
-        const costPerUnit = q > 0 ? round2(lineAlloc / q) : 0;
-        return {
-          allocatedCost: lineAlloc,
-          effectiveUnitCost: round2(line.unitCost + costPerUnit),
-        };
-      });
+      // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
+      let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
+      try {
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines,
+          allocationCosts,
+          splitMethod,
+        );
+      } catch (err) {
+        throw new ValidationError(err instanceof Error ? err.message : String(err));
+      }
 
       // إدراج السطور وإضافة الكميات والتكلفة للمخزون
       const insertedItemIds: string[] = [];
@@ -463,11 +458,12 @@ export class PurchasingService {
             `INSERT INTO public.landed_cost_items (
                voucher_id, cost_type_id, description, supplier_id, amount,
                tax_rate, tax_amount, total_amount, payment_method,
-               cashbox_id, bank_account_id, payment_reference
+               cashbox_id, bank_account_id, payment_reference,
+               target_purchase_invoice_item_id
              ) VALUES (
                $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
                $6::numeric, $7::numeric, $8::numeric, $9,
-               $10::uuid, $11::uuid, $12
+               $10::uuid, $11::uuid, $12, $13::uuid
              )`,
             [
               voucherId,
@@ -482,6 +478,9 @@ export class PurchasingService {
               cost.cashboxId || null,
               cost.bankAccountId || null,
               cost.paymentReference || null,
+              cost.targetLineIndex !== null && cost.targetLineIndex !== undefined
+                ? (insertedItemIds[cost.targetLineIndex] ?? null)
+                : null,
             ],
           );
         }
@@ -588,6 +587,8 @@ export class PurchasingService {
         baseQuantity: number;
         lineSubtotal: number;
         lineTax: number;
+        /** نصيب الكمية المرتجعة من التكاليف الإضافية المرسملة في السطر الأصلي. */
+        landedCost: number;
         itemClass: string | null;
       };
       const priced: PricedLine[] = [];
@@ -600,12 +601,14 @@ export class PurchasingService {
           base_unit_cost: string;
           entered_unit_cost: string | null;
           tax: string;
+          allocated: string;
           item_class: string | null;
         }>(
           `SELECT pii.quantity::text, coalesce(pii.uom_conversion_factor, 1)::text AS factor,
                   coalesce(pii.base_unit_cost, pii.unit_cost)::text AS base_unit_cost,
                   pii.entered_unit_cost::text AS entered_unit_cost,
                   coalesce(pii.tax, 0)::text AS tax,
+                  coalesce(pii.allocated_additional_cost, 0)::text AS allocated,
                   p.item_class::text
              FROM public.purchase_invoice_items pii
              JOIN public.products p ON p.id = pii.product_id
@@ -643,13 +646,26 @@ export class PurchasingService {
           baseQuantity,
           lineSubtotal: round2(grossLine * discountFactor),
           lineTax: originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0,
+          landedCost:
+            originQty > 0 ? round2((Number(origin.allocated) * baseQuantity) / originQty) : 0,
           itemClass: origin.item_class,
         });
       }
 
       const subtotal = round2(priced.reduce((s, l) => s + l.lineSubtotal, 0));
       const tax = round2(priced.reduce((s, l) => s + l.lineTax, 0));
-      const total = round2(subtotal + tax);
+
+      // التكاليف الإضافية (شحن، جمارك...) المرسملة على الكميات المرتجعة: قرار المستخدم
+      // COMPANY_LOSS → مصروف 5113، SUPPLIER → تُضاف إلى مطالبة المورد.
+      const landedCostAmount = round2(priced.reduce((s, l) => s + l.landedCost, 0));
+      const landedCostTreatment = landedCostAmount > 0 ? (input.landedCostTreatment ?? null) : null;
+      if (landedCostAmount > 0 && !landedCostTreatment) {
+        throw new ValidationError(
+          "اختر من يتحمل التكاليف الإضافية على البضاعة المرتجعة: خسارة علينا أم على المورد",
+        );
+      }
+      const landedCostCharged = landedCostTreatment === "SUPPLIER" ? landedCostAmount : 0;
+      const total = round2(subtotal + tax + landedCostCharged);
       if (total <= 0) throw new ValidationError("Purchase return total must be greater than zero");
 
       // 2) التسوية: ذمة المورد أولاً، ثم الزائد يُسترد نقداً أو يبقى رصيداً لنا لديه.
@@ -687,11 +703,16 @@ export class PurchasingService {
         cashboxId: settlement.cashRefund > 0 ? (input.cashboxId ?? null) : null,
         bankAccountId: settlement.cashRefund > 0 ? (input.bankAccountId ?? null) : null,
         paymentReference: input.paymentReference ?? null,
+        landedCostTreatment,
+        landedCostAmount: landedCostTreatment ? landedCostAmount : 0,
+        landedCostCharged,
       });
 
+      const chargesSupplier = landedCostTreatment === "SUPPLIER";
       const postingByAccount = new Map<string, { amount: number; tracked: boolean }>();
+      let trackedLandedLoss = 0;
       for (const line of priced) {
-        const { item, baseQuantity, lineSubtotal, itemClass } = line;
+        const { item, baseQuantity, lineSubtotal, itemClass, landedCost } = line;
         const stockEffect = await this.stockEngine.itemStockEffect(tx, item.productId, "out");
         const inventoryCode =
           itemClass === "RAW_MATERIAL"
@@ -703,15 +724,11 @@ export class PurchasingService {
                 : itemClass === "PACKAGING"
                   ? "1315"
                   : "1313";
-        const creditCode = stockEffect === "STOCK_ISSUE" ? inventoryCode : "5911";
-        const prior = postingByAccount.get(creditCode);
-        postingByAccount.set(creditCode, {
-          amount: round2((prior?.amount ?? 0) + lineSubtotal),
-          tracked: stockEffect === "STOCK_ISSUE",
-        });
-        // تكلفة الوحدة الخارجة = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية،
-        // لتتطابق حركة المخزون مع قيد عكس المخزون.
+        const tracked = stockEffect === "STOCK_ISSUE";
+        const creditCode = tracked ? inventoryCode : "5911";
+        // سعر الوحدة على المستند = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية.
         const unitCost = baseQuantity > 0 ? lineSubtotal / baseQuantity : 0;
+        const lineCharged = chargesSupplier ? landedCost : 0;
 
         await this.purchasingRepo.insertPurchaseReturnItem(tx, {
           returnId,
@@ -720,18 +737,25 @@ export class PurchasingService {
           quantity: baseQuantity,
           unitPrice: unitCost,
           tax: line.lineTax,
-          total: round2(lineSubtotal + line.lineTax),
+          total: round2(lineSubtotal + line.lineTax + lineCharged),
           uomId: item.uomId ?? null,
+          landedCostAmount: landedCostTreatment ? landedCost : 0,
         });
 
-        if (stockEffect === "STOCK_ISSUE") {
-          await this.stockEngine.postStockDelta(tx, {
+        // ما يُعكس من حساب السطر:
+        //   صنف مخزني → قيمة الحركة الفعلية كما حسبها محرك المتوسط المتحرك، فيبقى
+        //               الأستاذ العام 13xx مطابقاً لطبقات التكلفة (تشمل التكلفة المرسملة).
+        //   غير مخزني → قيمة السطر، + نصيبه من التكاليف الإضافية إن حُمّلت على المورد.
+        let creditAmount = round2(lineSubtotal + lineCharged);
+        if (tracked) {
+          const expectedCost = round2(lineSubtotal + landedCost);
+          const movementCost = await this.stockEngine.postStockDelta(tx, {
             productId: item.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
             signedQty: -baseQuantity,
-            unitCost,
+            unitCost: baseQuantity > 0 ? expectedCost / baseQuantity : 0,
             movementKind: "ISSUE",
             sourceType: "purchase_return",
             sourceId: returnId,
@@ -739,7 +763,19 @@ export class PurchasingService {
             actorId: session.userId,
             movementTypeLegacy: null,
           });
+          creditAmount =
+            typeof movementCost === "number" && Number.isFinite(movementCost)
+              ? round2(movementCost)
+              : expectedCost;
+          if (landedCostTreatment === "COMPANY_LOSS") {
+            trackedLandedLoss = round2(trackedLandedLoss + landedCost);
+          }
         }
+        const prior = postingByAccount.get(creditCode);
+        postingByAccount.set(creditCode, {
+          amount: round2((prior?.amount ?? 0) + creditAmount),
+          tracked,
+        });
       }
 
       const journalLines: JournalLineInput[] = [...postingByAccount.entries()].map(
@@ -785,6 +821,22 @@ export class PurchasingService {
           account_code: cashAccount!,
           debit: settlement.cashRefund,
           memo: `استرداد من المورد ${returnNumber}`,
+        });
+      if (trackedLandedLoss > 0)
+        journalLines.push({
+          account_code: "5113",
+          debit: trackedLandedLoss,
+          memo: `تكاليف شراء إضافية على بضاعة مرتجعة (خسارة علينا) ${returnNumber}`,
+        });
+      // أي فرق متبقٍ = فرق المتوسط المتحرك بين تكلفة الشراء الأصلية وقيمة الصرف الفعلية.
+      const totalDebit = round2(journalLines.reduce((s, l) => s + (l.debit ?? 0), 0));
+      const totalCredit = round2(journalLines.reduce((s, l) => s + (l.credit ?? 0), 0));
+      const valuationGap = round2(totalCredit - totalDebit);
+      if (Math.abs(valuationGap) >= 0.01)
+        journalLines.push({
+          account_code: "5112",
+          ...(valuationGap > 0 ? { debit: valuationGap } : { credit: -valuationGap }),
+          memo: `فرق تقييم مخزون على مرتجع ${returnNumber}`,
         });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `مرتجع مشتريات ${returnNumber}`,
@@ -922,7 +974,14 @@ export class PurchasingService {
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitCost);
+        // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
+        // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
+        if (item.quantity == null || item.unitCost == null) {
+          throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
+        }
+        const quantity = item.quantity;
+        const unitCost = item.unitCost;
+        const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
         const lineTotal = round2(lineSubtotal + lineTax);
@@ -932,6 +991,8 @@ export class PurchasingService {
 
         return {
           ...item,
+          quantity,
+          unitCost,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -1064,36 +1125,25 @@ export class PurchasingService {
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
       );
+      const allocationCosts = inlineLandedCostItems.map((cost) => {
+        if (cost.amount == null) {
+          throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
+        }
+        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+      });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
-      let totalSplitWeight = 0;
-      const lineWeights = processedLines.map((line) => {
-        const q = Math.max(0, Number(line.quantity) || 0);
-        const uCost = Math.max(0, Number(line.unitCost) || 0);
-        const w = splitMethod === "BY_QUANTITY" ? q : q * uCost;
-        totalSplitWeight += w;
-        return w;
-      });
-      const effectiveTotalWeight = totalSplitWeight > 0 ? totalSplitWeight : processedLines.length;
-      let runningAllocated = 0;
-      const allocatedPerLine = processedLines.map((line, idx) => {
-        if (totalLandedCost <= 0) return { allocatedCost: 0, effectiveUnitCost: line.unitCost };
-        const q = Math.max(0, Number(line.quantity) || 0);
-        const isLast = idx === processedLines.length - 1;
-        let lineAlloc = 0;
-        if (isLast) {
-          lineAlloc = round2(totalLandedCost - runningAllocated);
-        } else {
-          const w = totalSplitWeight > 0 ? lineWeights[idx] : 1;
-          lineAlloc = round2((totalLandedCost * w) / effectiveTotalWeight);
-          runningAllocated = round2(runningAllocated + lineAlloc);
-        }
-        const costPerUnit = q > 0 ? round2(lineAlloc / q) : 0;
-        return {
-          allocatedCost: lineAlloc,
-          effectiveUnitCost: round2(line.unitCost + costPerUnit),
-        };
-      });
+      // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
+      let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
+      try {
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines,
+          allocationCosts,
+          splitMethod,
+        );
+      } catch (err) {
+        throw new ValidationError(err instanceof Error ? err.message : String(err));
+      }
 
       const taxRecoverable = input.taxRecoverable !== false;
 
@@ -1373,11 +1423,12 @@ export class PurchasingService {
             `INSERT INTO public.landed_cost_items (
                voucher_id, cost_type_id, description, supplier_id, amount,
                tax_rate, tax_amount, total_amount, payment_method,
-               cashbox_id, bank_account_id, payment_reference
+               cashbox_id, bank_account_id, payment_reference,
+               target_purchase_invoice_item_id
              ) VALUES (
                $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
                $6::numeric, $7::numeric, $8::numeric, $9,
-               $10::uuid, $11::uuid, $12
+               $10::uuid, $11::uuid, $12, $13::uuid
              )`,
             [
               voucherId,
@@ -1392,6 +1443,9 @@ export class PurchasingService {
               cost.cashboxId || null,
               cost.bankAccountId || null,
               cost.paymentReference || null,
+              cost.targetLineIndex !== null && cost.targetLineIndex !== undefined
+                ? (insertedItemIds[cost.targetLineIndex] ?? null)
+                : null,
             ],
           );
         }
