@@ -832,6 +832,7 @@ export const nestApi = {
             bankAccountId: string | null;
             paymentReference: string | null;
             sourceExpenseId: string | null;
+            targetPurchaseInvoiceItemId?: string | null;
           }>;
         } | null;
         canEdit: boolean;
@@ -901,6 +902,7 @@ export const nestApi = {
             bankAccountId?: string | null;
             paymentReference?: string | null;
             sourceExpenseId?: string | null;
+            targetLineIndex?: number | null;
           }>;
         } | null;
         paymentSplits?: Array<{

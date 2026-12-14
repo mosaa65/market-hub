@@ -39,6 +39,8 @@ export interface CreatePurchaseUnifiedArgs {
       bankAccountId?: string | null;
       paymentReference?: string | null;
       sourceExpenseId?: string | null;
+      /** سطر الفاتورة (من 0) الذي تخصه التكلفة؛ بدونه تُوزَّع على كل الأسطر. */
+      targetLineIndex?: number | null;
     }>;
   } | null;
   paymentSplits?: Array<{
@@ -136,6 +138,7 @@ export async function executeUpdatePurchase(
           bankAccountId: c.bankAccountId ?? null,
           paymentReference: c.paymentReference ?? null,
           sourceExpenseId: c.sourceExpenseId ?? null,
+          targetLineIndex: c.targetLineIndex ?? null,
         })),
       }
     : null;
