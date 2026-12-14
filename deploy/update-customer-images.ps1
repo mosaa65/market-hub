@@ -10,7 +10,6 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $ReleaseDirectory = Split-Path -Parent $PSScriptRoot
-$ArchivePath = Join-Path $ReleaseDirectory "images/vortex-erp-images-$ReleaseTag.tar"
 $ManifestPath = Join-Path $ReleaseDirectory "release.json"
 $HashPath = Join-Path $ReleaseDirectory "images/SHA256.txt"
 $DeployDirectory = Join-Path $InstallDirectory "deploy"
@@ -21,7 +20,7 @@ $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrati
 $BackupRunner = Join-Path $InstallDirectory "scripts/backup-local-production.ps1"
 $MigrationDirectory = Join-Path $InstallDirectory "supabase/migrations"
 
-foreach ($path in @($ArchivePath, $ManifestPath, $HashPath, $InstalledEnv, (Join-Path $StackDirectory ".env"), (Join-Path $StackDirectory "docker-compose.yml"))) {
+foreach ($path in @($ManifestPath, $HashPath, $InstalledEnv, (Join-Path $StackDirectory ".env"), (Join-Path $StackDirectory "docker-compose.yml"))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Customer installation or release package is incomplete: $path"
     }
@@ -34,9 +33,10 @@ if ($manifest.release_tag -ne $ReleaseTag -or
     $manifest.images -notcontains "vortex-erp-backup-worker:$ReleaseTag") {
     throw "The requested release tag does not match the package manifest. No image was loaded."
 }
-$expectedHash = ((Get-Content -LiteralPath $HashPath -Raw).Trim() -split '\s+')[0]
-$actualHash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash
-if ($expectedHash -ne $actualHash) { throw "The image archive SHA-256 does not match the release hash file." }
+$ImageArchiveVerifier = Join-Path $ReleaseDirectory "scripts/verify-release-images.ps1"
+if (-not (Test-Path -LiteralPath $ImageArchiveVerifier -PathType Leaf)) { throw "Release image verifier is missing: $ImageArchiveVerifier" }
+. $ImageArchiveVerifier
+$imageArchivePaths = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $ReleaseDirectory -Manifest $manifest)
 
 $docker = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $docker) { throw "Docker Desktop CLI was not found. Install or start Docker Desktop first." }
@@ -83,8 +83,10 @@ Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "scripts/backup-local-produc
 $previousRelease = $env:VORTEX_RELEASE
 $env:VORTEX_RELEASE = $ReleaseTag
 
-& docker load --input $ArchivePath
-if ($LASTEXITCODE -ne 0) { throw "Could not load the release images." }
+foreach ($imageArchivePath in $imageArchivePaths) {
+    & docker load --input $imageArchivePath
+    if ($LASTEXITCODE -ne 0) { throw "Could not load image archive: $(Split-Path -Leaf $imageArchivePath)" }
+}
 Write-Host "Loaded application images for release $ReleaseTag." -ForegroundColor Green
 
 $network = @(& docker network ls --filter name=^supabase_default$ --format "{{.Name}}")

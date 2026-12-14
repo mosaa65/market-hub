@@ -1,8 +1,7 @@
 # دليل التشغيل الموحد الشامل (Master Operations Runbook)
 ## Market Hub / Vortex ERP — التطوير، النشر، قواعد البيانات، وDocker
 
-> **هذا الملف هو المصدر المعتمد والوحيد لكل الأوامر التشغيلية في المشروع.**
-> تم توحيد كافة الأوامر من الملفات المفرقة والقديمة وتنظيف البيئة لضمان عدم حدوث أي تشتت أو تعارض.
+> هذا الدليل يجمع النظرة العامة وتشغيل عامل النسخ والمهام الخاصة. المرجع المعتمد لاختيار البيئة وتهيئة Supabase وترحيل قواعد البيانات وتحديث وتسليم صور التطبيق هو [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md). عند اختلاف هذه المسارات بين الدليلين، يُتبع المرجع المرتبط وتُصحح هذه النظرة العامة.
 
 ---
 
@@ -55,112 +54,21 @@ npm run backend:dev
 
 ## 3. بيئة الإنتاج المحلية الكاملة على Docker (Local Production)
 
-تشغيل كامل النظام بحاوياته المستقلة (قاعدة البيانات + خدمات Supabase الـ 11 + الباكند + الفرونت إند).
+تتكون من مشروع Supabase المحلي، وتطبيق Vortex الذي يشمل صورة الواجهة وصورة Backend، وعامل نسخ احتياطي اختياري. عناوين المنافذ وملفات البيئة موضحة في الجدول أعلاه.
 
-### أ. فحص جاهزية Docker
-```powershell
-docker info
-```
-
-### ب. تشغيل مكدس Supabase المحلي (قاعدة البيانات والخدمات)
-```powershell
-docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
-  -f deploy/supabase-stack/docker-compose.yml `
-  -f deploy/supabase-stack/docker-compose.local-production.override.yaml up -d
-```
-
-### ج. التحقق من حالة خدمات Supabase
-```powershell
-docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
-  -f deploy/supabase-stack/docker-compose.yml `
-  -f deploy/supabase-stack/docker-compose.local-production.override.yaml ps
-```
-
-### د. إيقاف خدمات Supabase مؤقتاً (مع الحفاظ على البيانات)
-```powershell
-docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
-  -f deploy/supabase-stack/docker-compose.yml `
-  -f deploy/supabase-stack/docker-compose.local-production.override.yaml stop
-```
+أوامر فحص Docker وتشغيل مكدس Supabase وإيقافه موجودة في [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md). بيانات PostgreSQL وStorage مرتبطة بمجلدات مضيف؛ إيقاف الحاويات لا يعني حذف تلك البيانات.
 
 ---
 
 ## 4. إدارة وتحديث بناء الصور (Docker Build) وقواعد الكاش (Offline Policy)
 
-> ⚠️ **تنبيه صارم للحفاظ على الإنترنت والسرعة:**
-> - **ممنوع نهائياً** تمرير علم `--no-cache` لأي أمر بناء.
-> - **ممنوع نهائياً** تشغيل `docker builder prune -a` أو `docker system prune -a`؛ ذلك يمسح أرشيف npm بالكامل ويجبر Docker على سحب مئات الميجابايت من الإنترنت.
-> - **ممنوع نهائياً** حذف فاليومات `nexora_*` أو فاليومات قاعدة بيانات Supabase.
-> - استخدم `--pull=false` لتفادي سحب صورة Node الأساسية؛ هذا الخيار لا يمنع `npm ci` من استخدام الإنترنت إذا لم تكن الحزم المطلوبة متوفرة في كاش npm.
-> - عند بقاء `package.json` و`package-lock.json` دون تغيير، يعيد Docker استخدام طبقة تثبيت الحزم المخزنة متى كانت موجودة. لا تحذف كاش البناء أو كاش npm.
-
-عند تعديل أي كود في الفرونت إند أو الباكند وتريد تطبيقه على بيئة الإنتاج في Docker:
-
-### أ. بناء صورة الباكند (Backend):
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build --pull=false backend
-```
-
-### ب. بناء صورة الفرونت إند (Frontend / App):
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build --pull=false app
-```
-
-### ج. بناء الصورتين معاً دفعة واحدة:
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build --pull=false app backend
-```
-
-### د. تشغيل التطبيق والباكند بعد البناء فوراً (بدون لمس Supabase):
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml up -d --no-deps app backend
-```
+يوجد مساران مختلفان: تحديث جهاز تطوير متصل بـGit، وإنشاء حزمة صور جاهزة لجهاز العميل. أوامر كل مسار، وسوم الصور، وتفعيل الحاويات بعد البناء، وسياسة الكاش موضحة في [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md). فتح الموقع أو نجاح `npm run build` لا يعني أن حاوية Docker أُعيد بناؤها.
 
 ---
 
 ## 5. الترحيلات وقواعد البيانات (Migrations)
 
-تاريخ المخطط بالكامل موجود في `supabase/migrations/` بالترتيب التسلسلي الزمني.
-
-في قاعدة Docker المحلية، استخدم مشغّل المشروع لتطبيق الترحيلات مباشرةً بحساب قاعدة البيانات الرسمي `supabase_admin`. لا تستخدم `supabase db push --db-url` لهذا المسار: نسخة CLI المستخدمة قد تحوّل الجلسة إلى `postgres` حتى لو كُتب `supabase_admin` في الرابط. المشغّل أدناه يتصل داخل حاوية قاعدة البيانات بـ`psql -U supabase_admin`، ويطبق كل ملف ويسجل إصداره في معاملة واحدة؛ لا يمنح صلاحيات إلى `postgres` ولا يتصل بالسحابة.
-
-### أ. معاينة الترحيلات الجديدة قبل تطبيقها (Dry-Run):
-
-```powershell
-npm run db:selfhosted:migrate:admin:local -- -DryRun
-```
-
-### ب. تطبيق الترحيلات الجديدة على قاعدة Docker المحلية:
-
-إذا أظهرت المعاينة الملفات المطلوبة، شغّل:
-
-```powershell
-npm run db:selfhosted:migrate:admin:local
-```
-
-وللتطبيق غير التفاعلي (سكربتات/CI) مع تمرير كل الفحوص الأمنية نفسها:
-
-```powershell
-npm run db:selfhosted:migrate:admin:local -- -Yes
-```
-
-يتحقق المشغّل من أن الجلسة الفعلية هي `supabase_admin`، ويرفض أرقام الإصدارات المكررة أو سجلًا غير متوافق قبل أي تعديل. لا يحتاج إلى تغيير عضوية الأدوار.
-
-> **ملاحظة توافق Windows PowerShell 5.1:** المشغّل يلتقط `stderr` من `psql` كنصّ عادي (لا كخطأ). سطور `NOTICE` (مثل `schema "supabase_migrations" already exists, skipping`) طبيعية ولا تعني فشلاً، ولا توقف التطبيق. أصلح هذا في `scripts/push-local-admin-migrations.ps1` بعد أن كان `2>&1` مع `$ErrorActionPreference='Stop'` يرمي `NativeCommandError` بعد نجاح الترحيل فعلياً.
-
-### ج. استعراض سجل الترحيلات المطبقة:
-```powershell
-docker exec vortex-erp-premium-db psql -U postgres -d postgres -c `
-  "SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version;"
-```
+ملفات المخطط الأمامية محفوظة في `supabase/migrations/`. يجب معاينة الترحيلات، وتحديد قاعدة البيانات المستهدفة، وأخذ نسخة احتياطية قبل تغيير مخطط قاعدة قائمة. أوامر الفحص والتطبيق والاستعادة، والفصل بين Docker المحلي وSupabase Cloud، موضحة في [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md). لا تستخدم `reset` أو `down -v` على قاعدة تحتوي بيانات مطلوبة.
 
 ---
 
@@ -209,52 +117,7 @@ BACKUP_RUN_ONCE=false
 
 ### 6.3 بناء الصور المعتمدة
 
-اتبع سياسة الكاش ولا تستخدم `--no-cache` ولا تشغّل `docker system prune` أو `docker builder prune -a`.
-
-بناء صورة العامل فقط:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml `
-  build --pull=false backup-worker
-```
-
-بناء صورة الباكند التي تعرض حالة النسخ وتنزيل الحزم:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml `
-  build --pull=false backend
-```
-
-بناء صورة الواجهة نفسها:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml `
-  build --pull=false app
-```
-
-بناء كل الصور اللازمة للنسخة المحلية:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml `
-  build --pull=false app backend backup-worker
-```
-
-إذا كان فقط العميل يريد تشغيل المشروع دون إعادة التطوير، استخدم الصور المبنية ثم ابدأ الخدمات بدون `build`:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml `
-  --profile backup up -d
-```
+أوامر بناء وتحديث التطبيق، وسوم الصور، وتسليم الحزمة موجودة في [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md). لا تستخدم `--no-cache` ولا أوامر تنظيف كاش Docker العامة؛ راجع [سياسة كاش Docker](deployment/DOCKER_CACHE_POLICY.md). أوامر تشغيل عامل النسخ وفحصه أدناه تخص العامل وحده.
 
 ### 6.4 تشغيل العامل وإعادة تشغيله والتحقق منه
 
@@ -361,9 +224,9 @@ npm run db:backup
 
 ---
 
-## 7. إعادة بناء قاعدة البيانات نظيفة من الصفر (Clean Rebuild)
+## 7. إعادة بناء قاعدة بيانات تطوير نظيفة من الصفر (Clean Rebuild)
 
-> ⚠️ **تحذير:** هذا الإجراء جذري يحذف جميع العمليات والفواتير والحركات، ويعيد بناء قاعدة نظيفة تماماً من الصفر مع تطبيق كافة الترحيلات (46) وكل بذور النظام (15) ومسؤولي المنصة وكتالوج المنتجات بدون أي فواتير وهمية.
+> ⚠️ **تحذير:** هذا الإجراء جذري ويعيد إنشاء قاعدة Docker المحلية من الصفر؛ قد يحذف بياناتها الحالية. لا تستخدمه على قاعدة عميل أو على Supabase Cloud. تحقّق من هدف الاتصال والنسخة الاحتياطية قبل المتابعة.
 
 ### تشغيل إعادة البناء الجذرية:
 ```powershell
@@ -371,7 +234,7 @@ $env:CONFIRM_REBUILD = "REBUILD DATABASE"
 npm run db:rebuild
 ```
 
-*(إذا أردت تخطي أخذ نسخة احتياطية سريعة قبل المسح، أضف `$env:SKIP_BACKUP="1"` قبل الأمر).*
+لا تضف `SKIP_BACKUP=1`؛ اترك خطوة النسخ الاحتياطي المضمنة تعمل.
 
 ### إنشاء حساب المالك الأول (Store Owner):
 بعد اكتمال بناء القاعدة النظيفة، أنشئ حسابك الرئيسي:
@@ -384,12 +247,7 @@ npm run db:selfhosted:owner:local
 
 ## 8. الربط مع سحابة Supabase Cloud
 
-إذا كنت تريد دفع الترحيلات إلى مشروع Supabase السحابي الخارجي:
-
-```powershell
-# دفع الترحيلات المعتمدة للمشروع السحابي المرتبط في .env
-npm run db:cloud:push
-```
+لترحيلات Supabase Cloud، استخدم فقط خطوات السحابة في [مرجع أوامر قاعدة البيانات وDocker](deployment/database-and-docker-commands.md)، وتأكد من اسم المشروع المستهدف قبل التطبيق.
 
 ---
 

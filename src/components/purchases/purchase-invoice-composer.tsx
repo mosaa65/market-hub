@@ -67,6 +67,11 @@ import {
   PurchaseLandedCostsSection,
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
+import { landedCostTypeLabel, normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
+import {
+  previewLandedCostAllocation,
+  splitAmountAcrossLines,
+} from "@/lib/purchases/landed-cost-allocation";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -116,9 +121,9 @@ export function PurchaseInvoiceComposer({
   // Inline Landed Costs
   const [activeSection, setActiveSection] = useState<"items" | "costs">("items");
   const [landedCosts, setLandedCosts] = useState<LandedCostDraftItem[]>([]);
-  const [landedSplitMethod, setLandedSplitMethod] = useState<
-    "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT"
-  >("BY_VALUE");
+  const [landedSplitMethod, setLandedSplitMethod] = useState<"BY_VALUE" | "BY_QUANTITY">(
+    "BY_VALUE",
+  );
   const [costTypes, setCostTypes] = useState<
     Array<{
       id: string;
@@ -208,52 +213,54 @@ export function PurchaseInvoiceComposer({
       ]);
 
       if (costTypesRes.data && costTypesRes.data.length > 0) {
-        setCostTypes(costTypesRes.data);
+        setCostTypes(normalizeLandedCostTypes(costTypesRes.data));
       } else {
-        setCostTypes([
-          {
-            id: "freight",
-            code: "FREIGHT",
-            name: "Freight & Transport",
-            name_ar: "شحن ونقل بري/بحري",
-            default_split_method: "BY_WEIGHT",
-          },
-          {
-            id: "customs",
-            code: "CUSTOMS",
-            name: "Customs & Duties",
-            name_ar: "رسوم وضرائب جمركية",
-            default_split_method: "BY_VALUE",
-          },
-          {
-            id: "clearance",
-            code: "CLEARANCE",
-            name: "Customs Clearance",
-            name_ar: "أتعاب تخليص جمركي",
-            default_split_method: "BY_VALUE",
-          },
-          {
-            id: "insurance",
-            code: "INSURANCE",
-            name: "Insurance",
-            name_ar: "تأمين شحنات وبضائع",
-            default_split_method: "BY_VALUE",
-          },
-          {
-            id: "handling",
-            code: "HANDLING",
-            name: "Handling & Labor",
-            name_ar: "مصاريف تحميل وتنزيل وعمالة",
-            default_split_method: "BY_QUANTITY",
-          },
-          {
-            id: "other",
-            code: "OTHER",
-            name: "Other Costs",
-            name_ar: "تكاليف ومصاريف شراء أخرى",
-            default_split_method: "BY_VALUE",
-          },
-        ]);
+        setCostTypes(
+          normalizeLandedCostTypes([
+            {
+              id: "freight",
+              code: "FREIGHT",
+              name: "Freight & Transport",
+              name_ar: "شحن ونقل بري/بحري",
+              default_split_method: "BY_VALUE",
+            },
+            {
+              id: "customs",
+              code: "CUSTOMS",
+              name: "Customs & Duties",
+              name_ar: "رسوم وضرائب جمركية",
+              default_split_method: "BY_VALUE",
+            },
+            {
+              id: "clearance",
+              code: "CLEARANCE",
+              name: "Customs Clearance",
+              name_ar: "أتعاب تخليص جمركي",
+              default_split_method: "BY_VALUE",
+            },
+            {
+              id: "insurance",
+              code: "INSURANCE",
+              name: "Insurance",
+              name_ar: "تأمين شحنات وبضائع",
+              default_split_method: "BY_VALUE",
+            },
+            {
+              id: "handling",
+              code: "HANDLING",
+              name: "Handling & Labor",
+              name_ar: "مصاريف تحميل وتنزيل وعمالة",
+              default_split_method: "BY_QUANTITY",
+            },
+            {
+              id: "other",
+              code: "OTHER",
+              name: "Other Costs",
+              name_ar: "تكاليف ومصاريف شراء أخرى",
+              default_split_method: "BY_VALUE",
+            },
+          ]),
+        );
       }
       const productsRes = (await (supabase as any)
         .from("products")
@@ -613,7 +620,11 @@ export function PurchaseInvoiceComposer({
 
     if (editContext.inlineLandedCosts && editContext.inlineLandedCosts.costItems.length > 0) {
       const sm = editContext.inlineLandedCosts.splitMethod;
-      setLandedSplitMethod(sm === "BY_QUANTITY" || sm === "BY_WEIGHT" ? sm : "BY_VALUE");
+      setLandedSplitMethod(sm === "BY_QUANTITY" ? sm : "BY_VALUE");
+      // البند المرتبط بسطر يعود إلى صف صنفه في جدول التكاليف.
+      const lineKeyByItemId = new Map(
+        editContext.items.map((item, idx) => [String(item.id), `edit-${item.id}-${idx}`]),
+      );
       setLandedCosts(
         editContext.inlineLandedCosts.costItems.map((cost, idx) => {
           const matchedType = costTypes.find((ct) => ct.id === cost.costTypeId);
@@ -626,6 +637,9 @@ export function PurchaseInvoiceComposer({
               typeof crypto !== "undefined" && crypto.randomUUID
                 ? crypto.randomUUID()
                 : `lc-${Date.now()}-${idx}`,
+            lineKey: cost.targetPurchaseInvoiceItemId
+              ? (lineKeyByItemId.get(cost.targetPurchaseInvoiceItemId) ?? null)
+              : null,
             costTypeId: cost.costTypeId || matchedType?.id || "",
             costTypeCode: matchedType?.code || "OTHER",
             description: cost.description || "",
@@ -860,99 +874,96 @@ export function PurchaseInvoiceComposer({
     [isRtl],
   );
 
+  // تكلفة صنف حُذف من السلة لا تُحتسب ولا تُرسل.
+  const activeLandedCosts = useMemo(() => {
+    const keys = new Set(cart.map((l) => l.lineKey));
+    return landedCosts.filter((c) => !c.lineKey || keys.has(c.lineKey));
+  }, [landedCosts, cart]);
+
   // Total Landed Costs
   const totalLandedCosts = useMemo(() => {
-    return landedCosts.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
-  }, [landedCosts]);
+    return activeLandedCosts.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  }, [activeLandedCosts]);
+  const landedCostsCount = useMemo(
+    () => activeLandedCosts.filter((c) => Number(c.amount) > 0).length,
+    [activeLandedCosts],
+  );
 
-  // Handlers for inline landed costs
-  const handleAddLandedCost = useCallback(
-    (initial?: Partial<LandedCostDraftItem>) => {
+  const newLandedCostDraft = useCallback(
+    (lineKey: string, patch: Partial<LandedCostDraftItem> = {}): LandedCostDraftItem => {
       const defaultType = costTypes[0];
-      const newCost: LandedCostDraftItem = {
+      return {
         id:
           typeof crypto !== "undefined" && crypto.randomUUID
             ? crypto.randomUUID()
-            : String(Date.now()),
-        costTypeId: initial?.costTypeId || defaultType?.id || "",
-        costTypeCode: initial?.costTypeCode || defaultType?.code || "FREIGHT",
-        description:
-          initial?.description ||
-          (isRtl ? defaultType?.name_ar : defaultType?.name) ||
-          (isRtl ? "شحن ونقل" : "Freight"),
-        amount: initial?.amount ?? "",
-        taxRate: initial?.taxRate ?? 0,
-        paymentMethod: initial?.paymentMethod || "cash",
+            : `lc-${Date.now()}-${lineKey}`,
+        lineKey,
+        costTypeId: defaultType?.id || "",
+        costTypeCode: defaultType?.code || "FREIGHT",
+        description: landedCostTypeLabel(defaultType, isRtl),
+        amount: "",
+        taxRate: 0,
+        paymentMethod: "cash",
+        ...patch,
       };
-      setLandedCosts((prev) => [...prev, newCost]);
     },
     [costTypes, isRtl],
   );
 
-  const handleUpdateLandedCost = useCallback(
-    (index: number, patch: Partial<LandedCostDraftItem>) => {
-      setLandedCosts((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  // تكلفة كل صنف تُكتب في صفه بجدول المعاينة: تعديل أول حقل ينشئ البند.
+  const handleLineCostChange = useCallback(
+    (lineKey: string, patch: Partial<LandedCostDraftItem>) => {
+      setLandedCosts((prev) => {
+        const exists = prev.some((c) => c.lineKey === lineKey);
+        if (!exists) return [...prev, newLandedCostDraft(lineKey, patch)];
+        return prev.map((c) => (c.lineKey === lineKey ? { ...c, ...patch } : c));
+      });
     },
-    [],
+    [newLandedCostDraft],
   );
 
-  const handleRemoveLandedCost = useCallback((index: number) => {
-    setLandedCosts((prev) => prev.filter((_, i) => i !== index));
+  const handleLineCostClear = useCallback((lineKey: string) => {
+    setLandedCosts((prev) => prev.filter((c) => c.lineKey !== lineKey));
   }, []);
 
-  // Allocated costs map for lines grid
-  const allocatedCostsMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { allocatedPerUnit: number; totalAllocated: number; effectiveUnitCost: number }
-    >();
-    if (cart.length === 0 || totalLandedCosts <= 0) return map;
+  const handleRemoveSharedCost = useCallback((id: string) => {
+    setLandedCosts((prev) => prev.filter((c) => c.id !== id));
+  }, []);
 
-    let totalWeight = 0;
-    const weights = cart.map((line) => {
-      const q = Math.max(0, Number(line.quantity) || 0);
-      const baseQty = q * Math.max(0, Number(line.uomFactor) || 1);
-      const p = Math.max(0, Number(line.unitPrice) || 0);
-      const w =
-        landedSplitMethod === "BY_QUANTITY"
-          ? baseQty
-          : landedSplitMethod === "BY_WEIGHT"
-            ? baseQty *
-              (Number(line.product.package_weight_kg) > 0
-                ? Number(line.product.package_weight_kg)
-                : 1)
-            : q * p;
-      totalWeight += w;
-      return w;
-    });
+  const allocationLines = useMemo(
+    () =>
+      cart.map((line) => ({
+        lineKey: line.lineKey,
+        quantity: Math.max(0, Number(line.quantity) || 0),
+        unitPrice: Math.max(0, Number(line.unitPrice) || 0),
+        baseQuantity:
+          Math.max(0, Number(line.quantity) || 0) * Math.max(0, Number(line.uomFactor) || 1),
+      })),
+    [cart],
+  );
 
-    const effectiveTotalWeight = totalWeight > 0 ? totalWeight : cart.length;
-    let running = 0;
-
-    cart.forEach((line, idx) => {
-      const q = Math.max(0, Number(line.quantity) || 0);
-      const p = Math.max(0, Number(line.unitPrice) || 0);
-      const w = totalWeight > 0 ? weights[idx] : 1;
-      const isLast = idx === cart.length - 1;
-
-      let lineAlloc = 0;
-      if (isLast) {
-        lineAlloc = Math.round((totalLandedCosts - running) * 100) / 100;
-      } else {
-        lineAlloc = Math.round(((totalLandedCosts * w) / effectiveTotalWeight) * 100) / 100;
-        running += lineAlloc;
-      }
-
-      const perUnit = q > 0 ? lineAlloc / q : 0;
-      map.set(line.lineKey, {
-        allocatedPerUnit: perUnit,
-        totalAllocated: lineAlloc,
-        effectiveUnitCost: p + perUnit,
+  // «توزيع»: يقسم مبلغاً على الأصناف ويكتب حصة كل صنف في صفه (يستبدل مبلغه الحالي).
+  const handleDistributeLandedCost = useCallback(
+    (amount: number) => {
+      const shares = splitAmountAcrossLines(allocationLines, amount, landedSplitMethod);
+      setLandedCosts((prev) => {
+        let next = [...prev];
+        for (const [lineKey, share] of shares) {
+          const idx = next.findIndex((c) => c.lineKey === lineKey);
+          if (idx >= 0) next[idx] = { ...next[idx], amount: share > 0 ? share : "" };
+          else if (share > 0) next = [...next, newLandedCostDraft(lineKey, { amount: share })];
+        }
+        return next;
       });
-    });
+    },
+    [allocationLines, landedSplitMethod, newLandedCostDraft],
+  );
 
-    return map;
-  }, [cart, totalLandedCosts, landedSplitMethod]);
+  // Allocated costs map for lines grid and the costs table
+  const allocatedCostsMap = useMemo(
+    () => previewLandedCostAllocation(allocationLines, activeLandedCosts, landedSplitMethod),
+    [allocationLines, activeLandedCosts, landedSplitMethod],
+  );
 
   // Selected supplier & warehouse objects
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
@@ -1080,7 +1091,7 @@ export function PurchaseInvoiceComposer({
 
     setSubmitting(true);
     try {
-      const validLandedCosts = landedCosts.filter((c) => Number(c.amount) > 0);
+      const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (create_purchase سابقًا).
       let purchaseId: string;
       try {
@@ -1104,7 +1115,11 @@ export function PurchaseInvoiceComposer({
                         )
                           ? cost.costTypeId
                           : null,
-                      description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                      // لا يوجد حقل بيان في الشاشة: البيان هو اسم نوع التكلفة.
+                      description: landedCostTypeLabel(
+                        costTypes.find((t) => t.id === cost.costTypeId),
+                        isRtl,
+                      ),
                       supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
                       amount: Math.round(Number(cost.amount) * 100) / 100,
                       taxRate: Number(cost.taxRate) || 0,
@@ -1112,6 +1127,10 @@ export function PurchaseInvoiceComposer({
                       cashboxId: cost.cashboxId || null,
                       bankAccountId: cost.bankAccountId || null,
                       paymentReference: cost.paymentReference || null,
+                      // التكلفة تخص صنفها؛ بلا سطر = تكلفة عامة موزعة (بنود قديمة).
+                      targetLineIndex: cost.lineKey
+                        ? cart.findIndex((l) => l.lineKey === cost.lineKey)
+                        : null,
                     })),
                   }
                 : null,
@@ -1252,7 +1271,7 @@ export function PurchaseInvoiceComposer({
 
     setSubmitting(true);
     try {
-      const validLandedCosts = landedCosts.filter((c) => Number(c.amount) > 0);
+      const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const updated = await executeUpdatePurchase(editInvoiceId, {
         warehouseId,
         supplierId,
@@ -1277,7 +1296,10 @@ export function PurchaseInvoiceComposer({
                     )
                       ? cost.costTypeId
                       : null,
-                  description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                  description: landedCostTypeLabel(
+                    costTypes.find((t) => t.id === cost.costTypeId),
+                    isRtl,
+                  ),
                   supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
                   amount: Math.round(Number(cost.amount) * 100) / 100,
                   taxRate: Number(cost.taxRate) || 0,
@@ -1285,6 +1307,10 @@ export function PurchaseInvoiceComposer({
                   cashboxId: cost.cashboxId || null,
                   bankAccountId: cost.bankAccountId || null,
                   paymentReference: cost.paymentReference || null,
+                  // التكلفة تخص صنفها؛ بلا سطر = تكلفة عامة موزعة (بنود قديمة).
+                  targetLineIndex: cost.lineKey
+                    ? cart.findIndex((l) => l.lineKey === cost.lineKey)
+                    : null,
                 })),
               }
             : null,
@@ -1592,9 +1618,6 @@ export function PurchaseInvoiceComposer({
                   type="button"
                   onClick={() => {
                     setActiveSection("costs");
-                    if (landedCosts.length === 0) {
-                      handleAddLandedCost();
-                    }
                   }}
                   className={cn(
                     "flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
@@ -1605,7 +1628,7 @@ export function PurchaseInvoiceComposer({
                 >
                   <Truck className="size-3.5" />
                   <span>{isRtl ? "تكاليف ومصاريف الشراء" : "Landed Costs"}</span>
-                  {landedCosts.length > 0 ? (
+                  {landedCostsCount > 0 ? (
                     <span
                       className={cn(
                         "rounded-full px-2 py-0.2 text-[10px] font-mono font-bold",
@@ -1676,13 +1699,10 @@ export function PurchaseInvoiceComposer({
                       type="button"
                       onClick={() => {
                         setActiveSection("costs");
-                        if (landedCosts.length === 0) {
-                          handleAddLandedCost();
-                        }
                       }}
                       className={cn(
                         "inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold shadow-sm transition active:scale-95",
-                        landedCosts.length > 0
+                        landedCostsCount > 0
                           ? "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
                           : "border-border/80 bg-surface hover:bg-muted/60 text-muted-foreground hover:text-foreground",
                       )}
@@ -1690,7 +1710,7 @@ export function PurchaseInvoiceComposer({
                     >
                       <Truck className="size-4 text-amber-600 dark:text-amber-400" />
                       <span className="hidden sm:inline font-semibold">
-                        {landedCosts.length > 0
+                        {landedCostsCount > 0
                           ? `${isRtl ? "تكاليف:" : "Costs:"} ${toSystemDigits(money(totalLandedCosts))}`
                           : isRtl
                             ? "+ تكاليف شحن"
@@ -1742,10 +1762,10 @@ export function PurchaseInvoiceComposer({
                           : "Additional Landed Costs (Freight, Customs, Handling)"}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {landedCosts.length > 0
+                        {landedCostsCount > 0
                           ? isRtl
-                            ? `تمت إضافة ${toSystemDigits(landedCosts.length)} بنود تكاليف بقيمة ${toSystemDigits(money(totalLandedCosts))} محملة على الأصناف`
-                            : `${landedCosts.length} cost items (${money(totalLandedCosts)}) allocated to items`
+                            ? `تمت إضافة ${toSystemDigits(landedCostsCount)} بنود تكاليف بقيمة ${toSystemDigits(money(totalLandedCosts))} محملة على الأصناف`
+                            : `${landedCostsCount} cost items (${money(totalLandedCosts)}) allocated to items`
                           : isRtl
                             ? "هل توجد أجور نقل أو شحن على هذه الفاتورة؟ أضفها لتوزيعها آلياً على تكلفة الأصناف"
                             : "Any transport or shipping on this purchase? Add to allocate onto item costs"}
@@ -1756,14 +1776,11 @@ export function PurchaseInvoiceComposer({
                     type="button"
                     onClick={() => {
                       setActiveSection("costs");
-                      if (landedCosts.length === 0) {
-                        handleAddLandedCost();
-                      }
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/25 transition active:scale-95 shadow-xs shrink-0"
                   >
                     <span>
-                      {landedCosts.length > 0
+                      {landedCostsCount > 0
                         ? isRtl
                           ? "إدارة وتوزيع التكاليف"
                           : "Manage Costs"
@@ -1780,12 +1797,13 @@ export function PurchaseInvoiceComposer({
                   isRtl={isRtl}
                   costTypes={costTypes}
                   items={cart}
-                  subtotal={subtotal}
-                  costs={landedCosts}
+                  costs={activeLandedCosts}
+                  allocations={allocatedCostsMap}
                   splitMethod={landedSplitMethod}
-                  onAddCost={handleAddLandedCost}
-                  onUpdateCost={handleUpdateLandedCost}
-                  onRemoveCost={handleRemoveLandedCost}
+                  onLineCostChange={handleLineCostChange}
+                  onLineCostClear={handleLineCostClear}
+                  onRemoveSharedCost={handleRemoveSharedCost}
+                  onDistribute={handleDistributeLandedCost}
                   onSplitMethodChange={setLandedSplitMethod}
                   onBackToItems={() => setActiveSection("items")}
                 />
@@ -1837,7 +1855,7 @@ export function PurchaseInvoiceComposer({
                 onDateChange={setInvoiceDate}
                 warehouseLabel={warehouseLabel}
                 landedCostsTotal={totalLandedCosts}
-                landedCostsCount={landedCosts.length}
+                landedCostsCount={landedCostsCount}
                 onOpenLandedCosts={() => setActiveSection("costs")}
                 isEditMode={isEditMode}
               />

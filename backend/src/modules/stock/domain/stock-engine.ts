@@ -220,6 +220,7 @@ export class StockEngine {
     a: StockDeltaArgs,
   ): Promise<{ unitCost: number; totalCost: number }> {
     if (a.signedQty === 0) return { unitCost: 0, totalCost: 0 };
+  /** يعيد قيمة الحركة الفعلية (total_cost) كما حسبها محرك المتوسط المتحرك. */
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -268,6 +269,7 @@ export class StockEngine {
     let movementId: string;
     let actualUnitCost = 0;
     let actualTotalCost = 0;
+    let totalCost = 0;
     try {
       movementId = await this.stockRepo.insertStockMovement(tx, {
         productId: a.productId,
@@ -292,7 +294,7 @@ export class StockEngine {
       const valuation = await this.applyCostMovement(tx, a);
 
       const val1 = await this.stockRepo.costLayerValue(tx, a);
-      const totalCost =
+      totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
       await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
       actualTotalCost = totalCost;
