@@ -67,7 +67,7 @@ import {
   PurchaseLandedCostsSection,
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
-import { normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
+import { landedCostTypeLabel, normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -877,10 +877,7 @@ export function PurchaseInvoiceComposer({
             : String(Date.now()),
         costTypeId: initial?.costTypeId || defaultType?.id || "",
         costTypeCode: initial?.costTypeCode || defaultType?.code || "FREIGHT",
-        description:
-          initial?.description ||
-          (isRtl ? defaultType?.name_ar : defaultType?.name) ||
-          (isRtl ? "شحن ونقل" : "Freight"),
+        description: initial?.description || landedCostTypeLabel(defaultType, isRtl),
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
         paymentMethod: initial?.paymentMethod || "cash",
@@ -1097,7 +1094,11 @@ export function PurchaseInvoiceComposer({
                         )
                           ? cost.costTypeId
                           : null,
-                      description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                      // لا يوجد حقل بيان في الشاشة: البيان هو اسم نوع التكلفة.
+                      description: landedCostTypeLabel(
+                        costTypes.find((t) => t.id === cost.costTypeId),
+                        isRtl,
+                      ),
                       supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
                       amount: Math.round(Number(cost.amount) * 100) / 100,
                       taxRate: Number(cost.taxRate) || 0,
@@ -1270,7 +1271,10 @@ export function PurchaseInvoiceComposer({
                     )
                       ? cost.costTypeId
                       : null,
-                  description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                  description: landedCostTypeLabel(
+                    costTypes.find((t) => t.id === cost.costTypeId),
+                    isRtl,
+                  ),
                   supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
                   amount: Math.round(Number(cost.amount) * 100) / 100,
                   taxRate: Number(cost.taxRate) || 0,

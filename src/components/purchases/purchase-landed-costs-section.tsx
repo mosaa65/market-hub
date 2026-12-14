@@ -20,13 +20,13 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { landedCostTypeLabel } from "@/lib/purchases/landed-cost-types";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/ui/amount-input";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -355,7 +355,7 @@ export function PurchaseLandedCostsSection({
               >
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-start lg:grid-cols-12">
                   {/* نوع التكلفة */}
-                  <div className="lg:col-span-3">
+                  <div className="lg:col-span-4">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "نوع التكلفة" : "Cost Type"}
                     </label>
@@ -366,13 +366,7 @@ export function PurchaseLandedCostsSection({
                         onUpdateCost(index, {
                           costTypeId: val,
                           costTypeCode: t?.code,
-                          description:
-                            !cost.description ||
-                            costTypes.some(
-                              (x) => x.name_ar === cost.description || x.name === cost.description,
-                            )
-                              ? (isRtl ? t?.name_ar : t?.name) || cost.description
-                              : cost.description,
+                          description: landedCostTypeLabel(t, isRtl),
                         });
                       }}
                     >
@@ -397,23 +391,8 @@ export function PurchaseLandedCostsSection({
                     </Select>
                   </div>
 
-                  {/* البيان / الوصف */}
-                  <div className="lg:col-span-3">
-                    <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-                      {isRtl ? "البيان / الوصف" : "Description"}
-                    </label>
-                    <Input
-                      value={cost.description}
-                      onChange={(e) => onUpdateCost(index, { description: e.target.value })}
-                      placeholder={
-                        isRtl ? "مثال: أجور شاحنة / بيان جمركي" : "e.g. Truck Freight #102"
-                      }
-                      className="h-9 text-xs"
-                    />
-                  </div>
-
                   {/* طريقة الدفع لهذا البند (المنتقي الموحد) */}
-                  <div className="lg:col-span-3">
+                  <div className="lg:col-span-4">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "طريقة الدفع" : "Payment Method"}
                     </label>
@@ -455,7 +434,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* المبلغ وزر الحذف */}
-                  <div className="flex items-end gap-2 lg:col-span-3">
+                  <div className="flex items-end gap-2 lg:col-span-4">
                     <div className="flex-1 min-w-0">
                       <label className="mb-1 block text-[11px] font-bold text-amber-700 dark:text-amber-400">
                         {isRtl ? "المبلغ (ر.ي)" : "Amount"}
