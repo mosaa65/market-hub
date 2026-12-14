@@ -20,7 +20,6 @@ import {
   FileText,
   Package,
   RefreshCw,
-  Truck,
   Pencil,
   History,
   RotateCcw,
@@ -122,7 +121,6 @@ export interface VortexInvoiceDetailsSheetProps {
   onQuickCollect?: () => void;
   copyInvoiceNumber?: (invoiceNumber: string, id: string) => void;
   copiedInvoiceId?: string | null;
-  onAddLandedCosts?: () => void;
   onEditInvoice?: () => void;
   onReturnInvoice?: () => void;
   onViewRevisions?: () => void;
@@ -150,7 +148,6 @@ export function VortexInvoiceDetailsSheet({
   onQuickCollect,
   copyInvoiceNumber,
   copiedInvoiceId,
-  onAddLandedCosts,
   onEditInvoice,
   onReturnInvoice,
   onViewRevisions,
@@ -1120,18 +1117,6 @@ export function VortexInvoiceDetailsSheet({
                 >
                   <Printer className="size-3.5 shrink-0" />
                   <span>{isRtl ? "طباعة" : "Print"}</span>
-                </Button>
-              )}
-
-              {onAddLandedCosts && !isStandaloneReturn && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={closeAfter(onAddLandedCosts)}
-                  className="rounded-xl h-9 gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10 flex-1 sm:flex-initial"
-                >
-                  <Truck className="size-3.5 shrink-0" />
-                  <span>{isRtl ? "تكاليف مشتريات (شحن)" : "Landed Costs"}</span>
                 </Button>
               )}
 

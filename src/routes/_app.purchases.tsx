@@ -32,7 +32,6 @@ import {
   RefreshCw,
   FileText,
   AlertCircle,
-  Truck,
   Pencil,
   Layers,
 } from "lucide-react";
@@ -91,7 +90,6 @@ import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-realtime";
 import { useRealtimeTable } from "@/lib/realtime";
-import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import {
   getDocumentStatusMeta,
@@ -279,7 +277,6 @@ function PurchasesPage() {
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
   const [directPrintLines, setDirectPrintLines] = useState<Line[]>([]);
-  const [landedCostInvoice, setLandedCostInvoice] = useState<Invoice | null>(null);
   const [revisionsTarget, setRevisionsTarget] = useState<{
     id: string;
     number: string;
@@ -976,14 +973,6 @@ function PurchasesPage() {
             </button>
             <button
               type="button"
-              onClick={() => setLandedCostInvoice(inv)}
-              className="rounded-lg p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
-              title={isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك) لهذه الفاتورة" : "Add Landed Costs"}
-            >
-              <Truck className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => void openInvoice(inv)}
               className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
               title={isRtl ? "عرض التفاصيل" : "View Details"}
@@ -1496,19 +1485,6 @@ function PurchasesPage() {
                             >
                               <MessageSquare className="size-4" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setLandedCostInvoice(inv)}
-                              aria-label={
-                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                              }
-                              className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-primary/10 hover:text-primary sm:size-9"
-                              title={
-                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                              }
-                            >
-                              <Truck className="size-4" />
-                            </button>
                             {canReturnInvoiceRow(inv) && (
                               <button
                                 type="button"
@@ -1837,12 +1813,6 @@ function PurchasesPage() {
           }}
           copyInvoiceNumber={copyInvoiceNumber}
           copiedInvoiceId={copiedInvoiceId}
-          onAddLandedCosts={() => {
-            if (selected) {
-              setLandedCostInvoice(selected);
-              setSelected(null);
-            }
-          }}
           onEditInvoice={
             selected && canEditInvoiceRow(selected)
               ? () => {
@@ -1936,27 +1906,6 @@ function PurchasesPage() {
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
             }}
             hasMultiWarehouse={hasMultiWarehouse}
-          />
-        )}
-
-        {/* حوار إضافة تكاليف مشتريات لفاتورة محددة */}
-        {landedCostInvoice && (
-          <LandedCostVoucherDialog
-            open={Boolean(landedCostInvoice)}
-            onOpenChange={(op) => !op && setLandedCostInvoice(null)}
-            preselectedInvoiceId={landedCostInvoice.id}
-            preselectedSupplierId={landedCostInvoice.supplier_id || undefined}
-            preselectedInvoice={landedCostInvoice as any}
-            onSuccess={() => {
-              setLandedCostInvoice(null);
-              void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
-              void queryClient.invalidateQueries({ queryKey: ["landed-cost-vouchers"] });
-              toast.success(
-                isRtl
-                  ? "تمت إضافة تكاليف المشتريات للفاتورة بنجاح"
-                  : "Landed costs added successfully",
-              );
-            }}
           />
         )}
       </div>
@@ -2364,7 +2313,6 @@ function CreateDialog({
   const [invoiceDate, setInvoiceDate] = useState(todayKey);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
-  const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
   const { activeCashboxes, defaultCashbox } = useCashboxes();
   const {
     banks: companyBanks,
@@ -2819,18 +2767,7 @@ function CreateDialog({
     <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm p-4">
       <div className="panel-elevated flex max-h-[90vh] w-full max-w-4xl flex-col p-6">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
-            <button
-              type="button"
-              onClick={() => setLandedCostDialogOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/15 hover:border-amber-500/50"
-              title={lang === "ar" ? "إضافة تكاليف مشتريات (شحن، جمارك)" : "Add Landed Costs"}
-            >
-              <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{lang === "ar" ? "تكلفة مشتريات" : "Landed Cost"}</span>
-            </button>
-          </div>
+          <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
           <button onClick={onClose} className="rounded p-1 hover:bg-surface-2">
             <X className="h-4 w-4" />
           </button>
@@ -3334,21 +3271,6 @@ function CreateDialog({
             setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
           }}
         />
-        {landedCostDialogOpen && (
-          <LandedCostVoucherDialog
-            open={landedCostDialogOpen}
-            onOpenChange={setLandedCostDialogOpen}
-            preselectedSupplierId={supplierId || undefined}
-            onSuccess={() => {
-              setLandedCostDialogOpen(false);
-              toast.success(
-                lang === "ar"
-                  ? "تم تسجيل وتوزيع تكاليف المشتريات بنجاح"
-                  : "Landed costs recorded successfully",
-              );
-            }}
-          />
-        )}
       </div>
     </div>
   );
