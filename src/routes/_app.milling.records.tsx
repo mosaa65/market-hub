@@ -1063,8 +1063,8 @@ export function MillingRecordsPage() {
             {r.linked_milling_doc_number && (
               <span className="font-mono text-[10px] text-muted-foreground">
                 {isRtl
-                  ? `مستند #${r.linked_milling_doc_number}`
-                  : `#${r.linked_milling_doc_number}`}
+                  ? `مستند ${r.linked_milling_doc_number}`
+                  : `${r.linked_milling_doc_number}`}
               </span>
             )}
           </div>
@@ -1489,8 +1489,8 @@ export function MillingRecordsPage() {
                           <span className="ms-1.5 font-mono text-sky-600 dark:text-sky-400">
                             ·{" "}
                             {isRtl
-                              ? `مستند #${r.linked_milling_doc_number}`
-                              : `#${r.linked_milling_doc_number}`}
+                              ? `مستند ${r.linked_milling_doc_number}`
+                              : `${r.linked_milling_doc_number}`}
                           </span>
                         )}
                       </div>
@@ -1696,8 +1696,8 @@ export function MillingRecordsPage() {
                     {r.linked_milling_doc_number && (
                       <span className="font-mono text-sky-600 dark:text-sky-400">
                         {isRtl
-                          ? `مستند #${r.linked_milling_doc_number}`
-                          : `#${r.linked_milling_doc_number}`}
+                          ? `مستند ${r.linked_milling_doc_number}`
+                          : `${r.linked_milling_doc_number}`}
                       </span>
                     )}
                     <span>📍 {r.warehouse_name}</span>

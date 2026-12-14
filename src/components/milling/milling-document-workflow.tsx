@@ -245,7 +245,7 @@ export function MillingDocumentWorkflow({
           <span className="text-muted-foreground block text-[11px]">فاتورة الأجور:</span>
           <div className="flex items-center gap-1.5 mt-0.5">
             <Receipt className="h-3.5 w-3.5 text-amber-500" />
-            <Mono className="font-bold">#{document.invoice_number}</Mono>
+            <Mono className="font-bold">{document.invoice_number}</Mono>
             <Link
               to="/sales"
               className="text-primary hover:underline text-[11px] inline-flex items-center gap-0.5"

@@ -289,7 +289,7 @@ export function VortexCollectionSheet({
           <div className="flex items-center gap-2">
             <span>{title}</span>
             <span className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
-              #{toSystemDigits(receipt.receiptNumber)}
+              {toSystemDigits(receipt.receiptNumber)}
             </span>
           </div>
         ) : (
@@ -322,6 +322,7 @@ export function VortexCollectionSheet({
           transaction={{
             id: receipt.receiptNumber,
             type: "payment",
+            direction: isPayout ? "out" : "in",
             title: isPayout ? "سند صرف عميل" : "سند قبض عميل",
             amount: receipt.amount,
             date: receipt.paymentDate,

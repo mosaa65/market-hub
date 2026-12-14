@@ -1645,7 +1645,7 @@ function RankBadge({ rank }: { rank: number }) {
   return (
     <span
       className={`grid size-8 shrink-0 place-items-center rounded-full font-mono text-xs font-black shadow-sm ring-1 ${medal}`}
-      aria-label={`#${rank}`}
+      aria-label={`${rank}`}
     >
       {rank <= 3 ? (
         <span className="flex flex-col items-center leading-none">

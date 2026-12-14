@@ -198,7 +198,7 @@ export function ReturnLinesGrid({
           <table className="w-full min-w-[760px] border-collapse text-right text-xs">
             <thead className="sticky top-0 z-10 bg-muted">
               <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
-                <th className="w-10 px-2 py-2.5 text-center">#</th>
+                <th className="w-10 px-2 py-2.5 text-center">م</th>
                 <th className="px-3 py-2.5">{isRtl ? "الصنف" : "Item"}</th>
                 <th className="w-20 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
                 <th className="w-24 px-2 py-2.5 text-center">

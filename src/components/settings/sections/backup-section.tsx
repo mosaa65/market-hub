@@ -513,7 +513,7 @@ function BackupRow({
           </span>
           {sequence ? (
             <span className="font-mono text-[10px] text-muted-foreground" dir="ltr">
-              #{sequence}
+              {sequence}
             </span>
           ) : null}
           {isNewest && !failed && !deleted ? (
