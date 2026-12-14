@@ -73,8 +73,8 @@ export class StockEngine {
   async applyCostMovement(
     tx: PoolClient,
     a: Omit<StockDeltaArgs, "movementTypeLegacy">,
-  ): Promise<void> {
-    if (a.signedQty === 0) return;
+  ): Promise<{ unitCost: number; totalCost: number }> {
+    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0 };
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -205,13 +205,21 @@ export class StockEngine {
       sourceType: a.sourceType,
       sourceId: a.sourceId,
     });
+
+    return {
+      unitCost: txCost,
+      totalCost: roundN(Math.abs(a.signedQty) * txCost, 2),
+    };
   }
 
   /**
    * حركة مخزون موقعة ذرية (مكافئ post_stock_delta)
    */
-  async postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise<void> {
-    if (a.signedQty === 0) return;
+  async postStockDelta(
+    tx: PoolClient,
+    a: StockDeltaArgs,
+  ): Promise<{ unitCost: number; totalCost: number }> {
+    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0 };
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -258,6 +266,8 @@ export class StockEngine {
 
     await this.stockRepo.setStockEngine(tx, true);
     let movementId: string;
+    let actualUnitCost = 0;
+    let actualTotalCost = 0;
     try {
       movementId = await this.stockRepo.insertStockMovement(tx, {
         productId: a.productId,
@@ -279,12 +289,15 @@ export class StockEngine {
             : null,
       });
 
-      await this.applyCostMovement(tx, a);
+      const valuation = await this.applyCostMovement(tx, a);
 
       const val1 = await this.stockRepo.costLayerValue(tx, a);
       const totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
       await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
+      actualTotalCost = totalCost;
+      actualUnitCost =
+        Math.abs(a.signedQty) > 0 ? totalCost / Math.abs(a.signedQty) : valuation.unitCost;
     } finally {
       try {
         await this.stockRepo.setStockEngine(tx, false);
@@ -292,5 +305,6 @@ export class StockEngine {
         // Ignored
       }
     }
+    return { unitCost: actualUnitCost, totalCost: actualTotalCost };
   }
 }

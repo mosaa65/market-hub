@@ -704,11 +704,6 @@ export class PurchasingService {
                   ? "1315"
                   : "1313";
         const creditCode = stockEffect === "STOCK_ISSUE" ? inventoryCode : "5911";
-        const prior = postingByAccount.get(creditCode);
-        postingByAccount.set(creditCode, {
-          amount: round2((prior?.amount ?? 0) + lineSubtotal),
-          tracked: stockEffect === "STOCK_ISSUE",
-        });
         // تكلفة الوحدة الخارجة = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية،
         // لتتطابق حركة المخزون مع قيد عكس المخزون.
         const unitCost = baseQuantity > 0 ? lineSubtotal / baseQuantity : 0;
@@ -724,8 +719,9 @@ export class PurchasingService {
           uomId: item.uomId ?? null,
         });
 
+        let inventoryCost = lineSubtotal;
         if (stockEffect === "STOCK_ISSUE") {
-          await this.stockEngine.postStockDelta(tx, {
+          const valuation = await this.stockEngine.postStockDelta(tx, {
             productId: item.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
@@ -739,7 +735,16 @@ export class PurchasingService {
             actorId: session.userId,
             movementTypeLegacy: null,
           });
+          // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
+          // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
+          inventoryCost = valuation.totalCost;
         }
+
+        const prior = postingByAccount.get(creditCode);
+        postingByAccount.set(creditCode, {
+          amount: round2((prior?.amount ?? 0) + inventoryCost),
+          tracked: stockEffect === "STOCK_ISSUE",
+        });
       }
 
       const journalLines: JournalLineInput[] = [...postingByAccount.entries()].map(
