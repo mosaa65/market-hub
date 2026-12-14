@@ -44,6 +44,8 @@ interface PaidVoucherReceipt {
   reference: string | null;
   notes: string | null;
   remaining: number;
+  employeeName?: string | null;
+  employeePhone?: string | null;
 }
 
 /**
@@ -56,10 +58,15 @@ export function PayRunModal({
   open,
   runId,
   onClose,
+  employeeName,
+  employeePhone,
 }: {
   open: boolean;
   runId: string;
   onClose: () => void;
+  /** اسم ورقم الموظف المستفيد — يُستخدم في رسالة صرف الراتب. */
+  employeeName?: string | null;
+  employeePhone?: string | null;
 }) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -186,6 +193,8 @@ export function PayRunModal({
         reference: referenceValue || null,
         notes: notes.trim() || null,
         remaining: Math.max(0, Number(res?.outstanding ?? outstanding - payAmount)),
+        employeeName: employeeName ?? null,
+        employeePhone: employeePhone ?? null,
       });
     } catch {
       /* onError في الخطّاف */
@@ -195,8 +204,14 @@ export function PayRunModal({
   async function handleWhatsAppShare() {
     if (!receipt) return;
     const ctx = await buildUnifiedContext({
-      event: "payment_received",
+      event: "payroll_payment",
       moduleKey: "treasury",
+      customer: {
+        id: "",
+        name: receipt.employeeName ?? "",
+        phone: receipt.employeePhone ?? null,
+        balance: 0,
+      },
       payment: {
         receiptNumber: receipt.voucherNumber,
         date: receipt.date,

@@ -1,16 +1,21 @@
-import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
+import { useMemo } from "react";
 import { useI18n } from "@/lib/i18n";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { canonicalEventKey } from "@/lib/communication/event-registry";
+import {
+  isCommunicationEventEnabled,
+  isEventChannelEnabled,
+} from "@/lib/communication/template-engine";
 import { getCommunicationSettings } from "@/lib/communication/settings";
+import { openWhatsAppGated } from "@/lib/communication/send-policy";
+import { normalizeWhatsAppPhone } from "@/lib/communication/phone";
 import type { CommunicationEventType } from "@/lib/communication/types";
 
 /**
- * زر «واتساب» موحّد — يفتح محادثة برسالة جاهزة.
- * يتعطّل تلقائيًا عندما لا يوجد رقم جوال صالح.
- *
- * عند تمرير `eventKey` يُفحص أيضًا مفتاح حدث الرسائل من الإعدادات
- * (مثل debt_reminder أو supplier_notice)، فلا تُرسل رسالة الحدث
- * المعطّل حتى لو كانت قناة واتساب نفسها مفعّلة.
+ * زر «واتساب» موحّد — يفتح محادثة برسالة جاهزة عبر بوابة الإرسال الموحدة
+ * (openWhatsAppGated). يتعطّل تلقائيًا عندما لا يوجد رقم جوال صالح،
+ * أو قناة واتساب معطلة، أو حدث الرسائل معطل (V2) — فلا يفتح أي رابط
+ * يتجاوز إعدادات المراسلات.
  */
 export function WhatsAppButton({
   phone,
@@ -31,12 +36,19 @@ export function WhatsAppButton({
 }) {
   const { lang } = useI18n();
   const valid = normalizeWhatsAppPhone(phone) !== null;
-  const settings = getCommunicationSettings();
-  const eventEnabled =
-    eventKey === undefined || eventKey === null
-      ? true
-      : (settings.events[eventKey] ?? true) !== false;
-  const enabled = settings.channels.whatsapp && eventEnabled && Boolean(message.trim());
+
+  const enabled = useMemo(() => {
+    if (!message.trim()) return false;
+    const settings = getCommunicationSettings();
+    if (!settings.channels.whatsapp) return false;
+    if (eventKey) {
+      const key = canonicalEventKey(String(eventKey));
+      const gateCtx = { event: key } as never;
+      if (!isEventChannelEnabled(gateCtx, settings, "whatsapp")) return false;
+      if (!isCommunicationEventEnabled(gateCtx, settings)) return false;
+    }
+    return true;
+  }, [eventKey, message]);
   const title = !enabled
     ? lang === "ar"
       ? "تم إيقاف هذا النوع من الرسائل من الإعدادات"
@@ -56,14 +68,11 @@ export function WhatsAppButton({
       title={title}
       onClick={(e) => {
         if (stopPropagation) e.stopPropagation();
-        const current = getCommunicationSettings();
-        const currentEventEnabled =
-          eventKey === undefined || eventKey === null
-            ? true
-            : (current.events[eventKey] ?? true) !== false;
-        if (current.channels.whatsapp && currentEventEnabled && message.trim()) {
-          openWhatsApp(phone, message);
-        }
+        openWhatsAppGated({
+          phone,
+          message,
+          eventKey: eventKey ? canonicalEventKey(String(eventKey)) : undefined,
+        });
       }}
       className={
         className ||

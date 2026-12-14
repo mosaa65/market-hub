@@ -78,10 +78,11 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: ({ request }) =>
-                request.destination === "style" ||
-                request.destination === "script" ||
-                request.destination === "worker",
+              urlPattern: ({ request, url }) =>
+                url.pathname !== "/runtime-config" &&
+                (request.destination === "style" ||
+                  request.destination === "script" ||
+                  request.destination === "worker"),
               handler: "CacheFirst",
               options: {
                 cacheName: "vortex-static-assets",

@@ -60,7 +60,20 @@ const AVATAR_PALETTE = [
   "from-lime-500/90 to-green-600/90",
 ] as const;
 
+/**
+ * لون الجهة النقدية (عميل نقدي / مورد نقدي): أخضر زمردي موحّد يعبّر عن «نقد فوري».
+ * بدونه كان لون كل منهما يُشتق من اسمه فيظهر المورد النقدي بلون مختلف عن العميل النقدي.
+ */
+const CASH_PARTY_COLOR = AVATAR_PALETTE[1];
+const CASH_PARTY_NAME =
+  /^\s*(?:عميل|مورد|زبون)\s+نقدي\s*$|^\s*(?:cash|walk-?in)(?:\s+(?:customer|supplier|party))?\s*$/i;
+
+export function isCashPartyName(name: string | null | undefined): boolean {
+  return CASH_PARTY_NAME.test(name ?? "");
+}
+
 function nameColorClass(name: string): string {
+  if (isCashPartyName(name)) return CASH_PARTY_COLOR;
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) | 0;
@@ -129,7 +142,7 @@ function SystemPartyIcon({ name, className }: { name: string; className?: string
     <span
       className={cn(
         "grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br font-extrabold text-white shadow-xs ring-1 ring-black/5",
-        nameColorClass(name),
+        CASH_PARTY_COLOR,
         className,
       )}
       aria-hidden="true"

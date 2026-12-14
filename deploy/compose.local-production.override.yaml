@@ -1,6 +1,5 @@
 services:
   app:
-    image: vortex-erp:local-production
     container_name: vortex-erp-premium-app
     env_file: !override
       - .env.local-production
@@ -9,7 +8,6 @@ services:
       - "127.0.0.1:3000:3000"
 
   backend:
-    image: vortex-erp-backend:local-production
     container_name: vortex-erp-backend
     env_file: !override
       - .env.local-production

@@ -11,7 +11,6 @@ $StackEnv = Join-Path $StackDir ".env"
 $AppEnv = Join-Path $RepoRoot "deploy/.env.local-production"
 $ComposeFile = Join-Path $StackDir "docker-compose.yml"
 $OverrideFile = Join-Path $StackDir "docker-compose.local-production.override.yaml"
-$StorageDir = Join-Path $StackDir "volumes/storage"
 
 function Read-EnvValue([string]$Path, [string]$Name) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -23,6 +22,16 @@ function Read-EnvValue([string]$Path, [string]$Name) {
         throw "Expected exactly one $Name setting in $Path."
     }
     return $matches[0].Substring($prefix.Length).Trim()
+}
+
+if (-not (Test-Path -LiteralPath $StackEnv -PathType Leaf)) { throw "Required private environment file is missing: $StackEnv" }
+$dataDirectoryRows = @(Get-Content -LiteralPath $StackEnv | Where-Object { $_.StartsWith("VORTEX_DATA_DIR=", [StringComparison]::Ordinal) })
+if ($dataDirectoryRows.Count -gt 1) { throw "Expected at most one VORTEX_DATA_DIR setting in $StackEnv." }
+if ($dataDirectoryRows.Count -eq 1 -and $dataDirectoryRows[0].Substring("VORTEX_DATA_DIR=".Length).Trim()) {
+    $DataDirectory = $dataDirectoryRows[0].Substring("VORTEX_DATA_DIR=".Length).Trim().Trim('"').Trim("'")
+    $StorageDir = Join-Path $DataDirectory "supabase-storage"
+} else {
+    $StorageDir = Join-Path $StackDir "volumes/storage"
 }
 
 foreach ($path in @($StackEnv, $AppEnv, $ComposeFile, $OverrideFile, $StorageDir)) {

@@ -1,5 +1,6 @@
 # Multi-stage Dockerfile for High-Performance Standalone NestJS Fastify Backend
-FROM node:22-bookworm-slim AS builder
+ARG NODE_IMAGE=node:22.24.0-bookworm-slim
+FROM ${NODE_IMAGE} AS builder
 
 WORKDIR /app
 
@@ -13,7 +14,11 @@ COPY src/ ./src/
 RUN npm run build
 
 # Production image
-FROM node:22-bookworm-slim AS runner
+FROM ${NODE_IMAGE} AS runner
+
+ARG VORTEX_RELEASE=local
+LABEL org.opencontainers.image.title="Vortex ERP Backend" \
+      org.opencontainers.image.version=${VORTEX_RELEASE}
 
 WORKDIR /app
 ENV NODE_ENV=production

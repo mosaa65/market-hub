@@ -27,6 +27,8 @@ export default defineConfig({
       "src/lib/treasury/__tests__/*.test.ts",
       "src/lib/payment-reminders/__tests__/*.test.ts",
       "src/lib/communication/__tests__/settings-v2.test.ts",
+      "src/components/item-role-badge.test.tsx",
+      "src/lib/statements/format.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },

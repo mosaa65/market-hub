@@ -1,0 +1,145 @@
+# Customer runtime compose: load the prebuilt images and start the application.
+# This file deliberately has no build contexts or build commands.
+services:
+  app:
+    image: vortex-erp-frontend:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
+    container_name: vortex-erp-premium-app
+    restart: unless-stopped
+    env_file:
+      - ${VORTEX_APP_ENV_FILE:-.env.local-production}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      NODE_OPTIONS: ${APP_NODE_OPTIONS:---max-old-space-size=768}
+      VITE_BACKEND_API_URL: /api
+      VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET}
+      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY}
+      BACKEND_INTERNAL_URL: http://backend:3001
+      SUPABASE_TARGET: ${SUPABASE_TARGET:?Set SUPABASE_TARGET}
+      SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:?Set a publishable key}}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Set the server-only Supabase secret key}
+      SERVER_DATABASE_URL: ${SERVER_DATABASE_URL:?Set SERVER_DATABASE_URL}
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    networks:
+      - app_private
+      - supabase_backend
+    mem_limit: ${APP_MEM_LIMIT:-1024m}
+    cpus: ${APP_CPUS:-1.5}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  backend:
+    image: vortex-erp-backend:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
+    container_name: vortex-erp-backend
+    restart: unless-stopped
+    env_file:
+      - ${VORTEX_APP_ENV_FILE:-.env.local-production}
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOST: 0.0.0.0
+      NODE_OPTIONS: ${BACKEND_NODE_OPTIONS:---max-old-space-size=768}
+      SERVER_DATABASE_URL: ${SERVER_DATABASE_URL:?Set SERVER_DATABASE_URL}
+      SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Set the server-only Supabase secret key}
+      BACKUP_WORK_DIR: /var/lib/vortex-backups
+      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-filesystem}
+      BACKUP_FREQUENCY: ${BACKUP_FREQUENCY:-daily}
+      BACKUP_EXECUTION_TIME: ${BACKUP_EXECUTION_TIME:-00:00}
+      BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
+      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-tenant-backups}
+      BACKUP_STORAGE_PREFIX: ${BACKUP_STORAGE_PREFIX:-system/}
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-./backups}
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+      GOOGLE_DRIVE_REDIRECT_URI: ${GOOGLE_DRIVE_REDIRECT_URI:-}
+      GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY:-}
+    volumes:
+      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
+    expose:
+      - "3001"
+    networks:
+      - app_private
+      - supabase_backend
+    mem_limit: ${BACKEND_MEM_LIMIT:-1024m}
+    cpus: ${BACKEND_CPUS:-1.5}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  backup-worker:
+    profiles:
+      - backup
+    image: vortex-erp-backup-worker:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
+    container_name: vortex-erp-backup-worker
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${VORTEX_APP_ENV_FILE:-.env.local-production}
+    environment:
+      NODE_ENV: production
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-}
+      SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Set the server-only Supabase secret key}
+      BACKUP_ENCRYPTION_KEY_BASE64: ${BACKUP_ENCRYPTION_KEY_BASE64:-}
+      BACKUP_WORK_DIR: /var/lib/vortex-backups
+      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-filesystem}
+      BACKUP_FREQUENCY: ${BACKUP_FREQUENCY:-daily}
+      BACKUP_EXECUTION_TIME: ${BACKUP_EXECUTION_TIME:-00:00}
+      BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
+      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-tenant-backups}
+      BACKUP_STORAGE_PREFIX: ${BACKUP_STORAGE_PREFIX:-system/}
+      BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-./backups}
+    volumes:
+      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
+    networks:
+      - app_private
+      - supabase_backend
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "const fs=require('node:fs');const p='/var/lib/vortex-backups/.backup-worker-health.json';try{const s=JSON.parse(fs.readFileSync(p,'utf8'));process.exit(Date.now()-Date.parse(s.checked_at)<120000?0:1)}catch{process.exit(1)}"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+networks:
+  app_private:
+  supabase_backend:
+    external: true
+    name: supabase_default

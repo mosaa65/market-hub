@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as RuntimeConfigRouteImport } from './routes/runtime-config'
 import { Route as AppAnalyticsRouteImport } from './routes/_app.analytics'
 import { Route as AppAuditRouteImport } from './routes/_app.audit'
 import { Route as AppBalanceSheetRouteImport } from './routes/_app.balance-sheet'
@@ -133,6 +134,11 @@ const AppRoute = AppRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RuntimeConfigRoute = RuntimeConfigRouteImport.update({
+  id: '/runtime-config',
+  path: '/runtime-config',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAnalyticsRoute = AppAnalyticsRouteImport.update({
@@ -688,6 +694,7 @@ const AppHrPayrollPayslipsRoute = AppHrPayrollPayslipsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/analytics': typeof AppAnalyticsRoute
   '/audit': typeof AppAuditRoute
   '/balance-sheet': typeof AppBalanceSheetRoute
@@ -800,6 +807,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/analytics': typeof AppAnalyticsRoute
   '/audit': typeof AppAuditRoute
   '/balance-sheet': typeof AppBalanceSheetRoute
@@ -914,6 +922,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/_app/analytics': typeof AppAnalyticsRoute
   '/_app/audit': typeof AppAuditRoute
   '/_app/balance-sheet': typeof AppBalanceSheetRoute
@@ -1028,6 +1037,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/runtime-config'
     | '/analytics'
     | '/audit'
     | '/balance-sheet'
@@ -1140,6 +1150,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/runtime-config'
     | '/analytics'
     | '/audit'
     | '/balance-sheet'
@@ -1253,6 +1264,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/auth'
+    | '/runtime-config'
     | '/_app/analytics'
     | '/_app/audit'
     | '/_app/balance-sheet'
@@ -1367,6 +1379,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRoute
+  RuntimeConfigRoute: typeof RuntimeConfigRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1390,6 +1403,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runtime-config': {
+      id: '/runtime-config'
+      path: '/runtime-config'
+      fullPath: '/runtime-config'
+      preLoaderRoute: typeof RuntimeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/analytics': {
@@ -2525,7 +2545,18 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRoute,
+  RuntimeConfigRoute: RuntimeConfigRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

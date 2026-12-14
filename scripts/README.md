@@ -11,6 +11,7 @@
 | نشر الترحيلات عبر مساعد السحابة          | `npm run db:cloud:push`؛ يخضع لفحوص المشروع وسجل الترحيلات |
 | تأسيس Supabase المحلي لأول مرة           | `npm run db:selfhosted:bootstrap:local`                    |
 | تطبيق خط الأساس على قاعدة Docker فارغة   | `npm run db:selfhosted:push:local`                         |
+| تحديث جهاز عميل تطوير من Git وبناء Docker | `npm run update:customer:local`                             |
 
 القائمة الكاملة والأوامر الخاصة بالبذور والمالك والحماية موجودة في `package.json` وفي الدليل التشغيلي. `db-control.bat` يوفر اختصارات للتطوير والنسخ الاحتياطي وفتح الدليل فقط؛ لا ينفذ كل عمليات قواعد البيانات.
 

@@ -33,7 +33,7 @@ import { executeCustomerPayment } from "@/lib/api/treasury-bridge";
 import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-customer-payment-splits";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { PartyPicker } from "@/components/commerce/party-picker";
+import { PartyPicker, PartyAvatar } from "@/components/commerce/party-picker";
 import { InvoicePicker } from "@/components/commerce/invoice-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
 import {
@@ -81,7 +81,6 @@ import { OperationSuccessModal } from "@/components/communication/operation-succ
 import { buildReceiptVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
-import { PartyAvatar } from "@/components/commerce/party-picker";
 
 const paymentsSearchSchema = z.object({
   customerId: z.string().optional(),
@@ -823,7 +822,8 @@ function CustomerReceiptsPage() {
           if (target) {
             return (
               <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                <FileText className="size-3" />{target}
+                <FileText className="size-3" />
+                {target}
               </span>
             );
           }
@@ -1127,7 +1127,8 @@ function CustomerReceiptsPage() {
                       />
                       {target ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                          <FileText className="size-2.5" />{target}
+                          <FileText className="size-2.5" />
+                          {target}
                         </span>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
@@ -1301,7 +1302,8 @@ function CustomerReceiptsPage() {
                   {destName ? <span className="truncate">{destName}</span> : null}
                   {target ? (
                     <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                      <FileText className="size-2.5" />{target}
+                      <FileText className="size-2.5" />
+                      {target}
                     </span>
                   ) : null}
                 </>

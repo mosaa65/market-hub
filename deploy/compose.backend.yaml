@@ -1,3 +1,6 @@
+# LEGACY ONLY: this file targets an old Compose network and has an insecure
+# fallback database URL. Customer and local-production deployments use
+# compose.production.yaml or the image-only compose.customer.yaml instead.
 services:
   backend:
     build:

@@ -28,9 +28,9 @@ export async function executeCustomerPayment(data: {
   chequeBank?: string | null;
   chequeDueDate?: string | null;
   chequeDrawer?: string | null;
-}): Promise<{ paymentId: string; receiptNumber?: string }> {
+}): Promise<{ paymentId: string; receiptNumber?: string; newBalance: number }> {
   const res = await nestApi.treasury.recordCustomerPayment(data);
-  return { paymentId: res.paymentId, receiptNumber: res.receiptNumber };
+  return { paymentId: res.paymentId, receiptNumber: res.receiptNumber, newBalance: res.newBalance };
 }
 
 export async function executeSupplierPayment(data: {
