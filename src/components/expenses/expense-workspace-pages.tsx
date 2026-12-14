@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowDownLeft,
   ArrowUpRight,
+  ChevronRight,
   ClipboardCheck,
   FileClock,
   FilePlus2,
   Landmark,
-  ReceiptText,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
@@ -19,7 +19,6 @@ import {
   useExpenseLookups,
   useExpenseMutations,
   useExpenseRealtime,
-  useExpenseReport,
   useExpenseSummary,
   useMillingServiceCostReport,
 } from "@/hooks/use-expenses";
@@ -31,7 +30,9 @@ import {
 } from "@/lib/expenses/query-keys";
 import type { ExpenseListRow, ExpenseReportGroupBy } from "@/lib/expenses/types";
 import { useI18n } from "@/lib/i18n";
-import { getCompanyCurrencySymbol } from "@/lib/format";
+import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { cn } from "@/lib/utils";
 import { useToastMessage } from "@/hooks/use-toast-message";
 
 /* التنقل بين شاشات المصروفات من القائمة الجانبية فقط — أُزيل شريط التنقل الداخلي. */
@@ -52,14 +53,15 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const summary = useExpenseSummary(startOfMonth(), today(), null);
-  const categoryReport = useExpenseReport("category", startOfMonth(), today());
+  /* بطاقات العمل تقود إلى صناديق بلا فترة افتراضية، فتُحسب أرقامها على كامل السجل. */
+  const queueSummary = useExpenseSummary(null, null, null);
   const realtime = useExpenseRealtime();
 
   const refresh = useCallback(() => {
     void summary.refetch();
-    void categoryReport.refetch();
+    void queueSummary.refetch();
     realtime.refresh();
-  }, [summary, categoryReport, realtime]);
+  }, [summary, queueSummary, realtime]);
   useToastMessage(
     summary.error
       ? isAr
@@ -70,10 +72,10 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
     { action: { label: isAr ? "إعادة المحاولة" : "Retry", onClick: refresh } },
   );
 
-  const chartTotal = Math.max(
-    1,
-    ...(categoryReport.data ?? []).map((row) => Number(row.total_amount)),
-  );
+  const queue = queueSummary.data;
+  const queueLoading = queueSummary.isLoading;
+  const count = (value: number | undefined) => toSystemDigits(String(value ?? 0));
+  const outstandingCount = (queue?.unpaid_count ?? 0) + (queue?.partial_count ?? 0);
 
   return (
     <div className="space-y-5">
@@ -97,101 +99,58 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
       <ExpenseSummaryCards summary={summary.data} loading={summary.isLoading} />
 
       <section
-        className="grid gap-3 sm:grid-cols-3"
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
         aria-label={isAr ? "روابط سريعة" : "Quick links"}
       >
         <WorkspaceCard
           to={expensePaths.approvals}
           icon={ClipboardCheck}
-          title={isAr ? "طلبات بانتظار الاعتماد" : "Awaiting approval"}
-          value={String(summary.data?.pending_count ?? 0)}
-          hint={isAr ? "افتح صندوق المراجعة واتخذ القرار" : "Open the review queue"}
           tone="amber"
+          loading={queueLoading}
+          title={isAr ? "طلبات بانتظار الاعتماد" : "Awaiting approval"}
+          value={count(queue?.pending_count)}
+          unit={isAr ? "طلب" : "requests"}
+          meta={
+            queue?.pending_total
+              ? `${toSystemDigits(money(queue.pending_total))}`
+              : isAr
+                ? "لا طلبات معلّقة"
+                : "Nothing pending"
+          }
+          hint={isAr ? "راجع الطلبات واتخذ القرار" : "Review and decide"}
+          alert={(queue?.pending_count ?? 0) > 0}
         />
         <WorkspaceCard
           to={expensePaths.archive}
           icon={FileClock}
+          tone="rose"
+          loading={queueLoading}
           title={isAr ? "المبالغ غير المسددة" : "Unsettled expenses"}
-          value={String(summary.data?.unpaid_count ?? 0)}
-          hint={isAr ? "تابع الذمم والدفعات الجزئية" : "Review payables and partial settlements"}
-          tone="blue"
+          value={count(outstandingCount)}
+          unit={isAr ? "مصروف" : "expenses"}
+          meta={
+            queue?.outstanding_total
+              ? `${toSystemDigits(money(queue.outstanding_total))}${
+                  queue.overdue_count
+                    ? ` · ${count(queue.overdue_count)} ${isAr ? "متأخر" : "overdue"}`
+                    : ""
+                }`
+              : isAr
+                ? "لا مستحقات مفتوحة"
+                : "No open payables"
+          }
+          hint={isAr ? "تابع الذمم والدفعات الجزئية" : "Payables and partial payments"}
+          alert={(queue?.overdue_count ?? 0) > 0}
         />
         <WorkspaceCard
-          to="/expenses/setup"
+          to={expensePaths.setup}
           icon={Landmark}
+          tone="primary"
+          className="sm:col-span-2 xl:col-span-1"
           title={isAr ? "إعداد الحسابات والتصنيفات" : "Accounts & categories"}
-          value="›"
-          hint={isAr ? "اربط التصنيفات بدليل الحسابات" : "Map categories to the ledger"}
-          tone="slate"
+          meta={isAr ? "اربط بنود المصروفات بدليل الحسابات" : "Map expense items to the ledger"}
+          hint={isAr ? "التصنيفات · الحسابات · قواعد الاعتماد" : "Categories · accounts · rules"}
         />
-      </section>
-
-      <section className="rounded-2xl border border-border/70 bg-card/70 p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">
-              {isAr ? "المصروفات حسب التصنيف" : "Expenses by category"}
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {isAr
-                ? "الشهر الحالي · من المصروفات المسجلة"
-                : "Current month · from recorded expenses"}
-            </p>
-          </div>
-          <Link
-            to={expensePaths.archive as any}
-            className="text-xs font-semibold text-primary hover:underline"
-          >
-            {isAr ? "عرض سجل المصروفات" : "Open expense register"}
-            <ArrowUpRight className="ms-1 inline size-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-        {categoryReport.isLoading ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {isAr ? "جارٍ تجهيز التقرير…" : "Loading report…"}
-          </p>
-        ) : categoryReport.error ? (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 p-3 text-sm"
-          >
-            <span>
-              {isAr ? "تعذر تحميل تقرير التصنيفات." : "Could not load the category report."}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => void categoryReport.refetch()}>
-              {isAr ? "إعادة المحاولة" : "Retry"}
-            </Button>
-          </div>
-        ) : categoryReport.data?.length ? (
-          <div className="space-y-3">
-            {categoryReport.data.slice(0, 7).map((row) => {
-              const value = Number(row.total_amount);
-              return (
-                <div
-                  key={row.group_key}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5"
-                >
-                  <div className="truncate text-xs font-medium text-foreground">
-                    {isAr ? row.label_ar || row.label : row.label}
-                  </div>
-                  <div className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {value.toLocaleString(isAr ? "ar" : "en-US", { maximumFractionDigits: 2 })}
-                  </div>
-                  <div className="col-span-2 h-2 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary/75"
-                      style={{ width: `${Math.max(3, (value / chartTotal) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            {isAr ? "لا توجد مصروفات مسجلة خلال هذا الشهر." : "No expenses recorded this month."}
-          </p>
-        )}
       </section>
 
       <ExpenseDetailDrawer
@@ -212,9 +171,8 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
   const navigate = useNavigate();
   const [filters, setFilters] = useState<ExpenseListFilters>(() => ({
     ...EMPTY_EXPENSE_FILTERS,
+    /* بلا فترة افتراضية: السجل يعرض كل المصروفات حتى يختار المستخدم فترة من الفلتر. */
     status: mode === "approvals" ? ["SUBMITTED"] : [],
-    dateFrom: mode === "approvals" ? null : startOfMonth(),
-    dateTo: mode === "approvals" ? null : today(),
   }));
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -223,19 +181,14 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
   /* لا فورم منبثق هنا: الإنشاء والتعديل من واجهتيهما المستقلتين (/expenses/new وتفاصيل المصروف). */
   const lookups = useExpenseLookups();
   const mutations = useExpenseMutations();
-  const summary = useExpenseSummary(
-    filters.dateFrom,
-    filters.dateTo,
-    filters.warehouseId,
-    mode === "archive",
-  );
+  const summary = useExpenseSummary(filters.dateFrom, filters.dateTo, filters.warehouseId);
   const list = useExpenseList(filters);
   const realtime = useExpenseRealtime();
   const refresh = useCallback(() => {
-    if (mode === "archive") void summary.refetch();
+    void summary.refetch();
     void list.refetch();
     realtime.refresh();
-  }, [mode, summary, list, realtime]);
+  }, [summary, list, realtime]);
 
   const handleQuickApprove = useCallback(
     async (row: ExpenseListRow) => {
@@ -749,42 +702,105 @@ function GuideSection({ title, children }: { title: string; children: ReactNode 
   );
 }
 
+const workspaceTones = {
+  amber: {
+    icon: "bg-amber-500/12 text-amber-600 ring-amber-500/25 dark:text-amber-400",
+    accent: "bg-amber-500",
+    hover: "hover:border-amber-500/40",
+  },
+  rose: {
+    icon: "bg-rose-500/12 text-rose-600 ring-rose-500/25 dark:text-rose-400",
+    accent: "bg-rose-500",
+    hover: "hover:border-rose-500/40",
+  },
+  primary: {
+    icon: "bg-primary/10 text-primary ring-primary/20",
+    accent: "bg-primary",
+    hover: "hover:border-primary/40",
+  },
+} as const;
+
+/**
+ * بطاقة عمل مدمجة: أيقونة دائرية في البداية، العنوان والرقم في سطر واحد،
+ * ثم سطر معلومة مالية مختصر — بلا ارتفاع زائد على الجوال أو الكمبيوتر.
+ */
 function WorkspaceCard({
   to,
   icon: Icon,
   title,
   value,
+  unit,
+  meta,
   hint,
   tone,
+  loading = false,
+  alert = false,
+  className,
 }: {
   to: string;
-  icon: typeof ReceiptText;
+  icon: LucideIcon;
   title: string;
-  value: string;
+  value?: string;
+  unit?: string;
+  meta: string;
   hint: string;
-  tone: "amber" | "blue" | "slate";
+  tone: keyof typeof workspaceTones;
+  loading?: boolean;
+  alert?: boolean;
+  className?: string;
 }) {
-  const tones = {
-    amber: "border-amber-500/25 bg-amber-500/5 text-amber-700 dark:text-amber-300",
-    blue: "border-blue-500/25 bg-blue-500/5 text-blue-700 dark:text-blue-300",
-    slate: "border-border/70 bg-card/60 text-foreground",
-  };
+  const palette = workspaceTones[tone];
   return (
     <Link
       to={to as any}
-      className={`group rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:shadow-sm ${tones[tone]}`}
+      className={cn(
+        "card-mullak group relative flex items-center gap-3 overflow-hidden rounded-2xl border border-border/70 p-3.5 transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:p-4",
+        palette.hover,
+        className,
+      )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="block truncate text-xs font-semibold">{title}</span>
-          <span className="mt-2 block font-mono text-2xl font-bold tabular-nums">{value}</span>
-        </div>
-        <Icon className="size-5 shrink-0 opacity-75" aria-hidden="true" />
-      </div>
-      <span className="mt-2 flex items-center text-[11px] opacity-75">
-        {hint}
-        <ArrowDownLeft className="ms-1 size-3.5" aria-hidden="true" />
+      <span
+        aria-hidden="true"
+        className={cn("absolute inset-y-3 start-0 w-1 rounded-e-full opacity-80", palette.accent)}
+      />
+      <span
+        className={cn(
+          "relative grid size-11 shrink-0 place-items-center rounded-full ring-1 transition-transform duration-200 group-hover:scale-105",
+          palette.icon,
+        )}
+      >
+        <Icon className="size-5" aria-hidden="true" />
+        {alert ? (
+          <span className="absolute -top-0.5 -end-0.5 size-2.5 rounded-full bg-rose-500 ring-2 ring-card" />
+        ) : null}
       </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-[13px] font-semibold text-foreground">{title}</span>
+          {value !== undefined ? (
+            loading ? (
+              <span className="shimmer h-5 w-10 shrink-0 rounded-md bg-surface-3/70" />
+            ) : (
+              <span className="shrink-0 font-mono text-xl font-black leading-none tabular-nums text-foreground">
+                {value}
+                {unit ? (
+                  <span className="ms-1 font-sans text-[10px] font-medium text-muted-foreground">
+                    {unit}
+                  </span>
+                ) : null}
+              </span>
+            )
+          ) : null}
+        </span>
+        <span className="mt-1 block truncate font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+          {loading ? "…" : meta}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground/80">{hint}</span>
+      </span>
+      <ChevronRight
+        className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+        aria-hidden="true"
+      />
     </Link>
   );
 }
