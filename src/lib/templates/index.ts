@@ -216,8 +216,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "thermal-qr",
-    nameAr: "إيصال حراري برمز QR",
-    nameEn: "Thermal receipt with QR",
+    nameAr: "إيصال حراري إلكتروني",
+    nameEn: "Electronic thermal receipt",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],

@@ -126,7 +126,12 @@ function toUnifiedData(
     discount: raw.discount !== undefined ? Number(raw.discount) : undefined,
     total: raw.total !== undefined ? Number(raw.total) : 0,
     paid: raw.paid !== undefined ? Number(raw.paid) : undefined,
-    balance: raw.balance !== undefined ? Number(raw.balance) : undefined,
+    balance:
+      raw.balance !== undefined && raw.balance !== null
+        ? Number(raw.balance)
+        : raw.remaining !== undefined && raw.remaining !== null
+          ? Number(raw.remaining)
+          : undefined,
     notes: raw.notes || raw.note || raw.terms,
     lines: safeLines,
     company: raw.company,
@@ -833,7 +838,7 @@ export function LuxuryPrintPreviewModal({
                             { id: "milling-thermal", label: "فاتورة استلام وتسليم حرارية" },
                             { id: "thermal-milling", label: "إيصال حراري مفصّل" },
                             { id: "thermal", label: "إيصال حراري مختصر" },
-                            { id: "thermal-qr", label: "إيصال حراري برمز QR" },
+                            { id: "thermal-qr", label: "إيصال حراري إلكتروني" },
                           ]
                         : [
                             { id: "milling-master", label: "فاتورة استلام وتسليم رسمية" },
@@ -947,8 +952,8 @@ export function LuxuryPrintPreviewModal({
                         { id: "thermal", label: "إيصال حراري مختصر" },
                         {
                           id: "thermal-qr",
-                          label: "إيصال حراري برمز QR",
-                          icon: <QrCode className="h-4 w-4" />,
+                          label: "إيصال حراري إلكتروني",
+                          icon: <Sparkles className="h-4 w-4" />,
                         },
                       ]
                     : [
