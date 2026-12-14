@@ -96,6 +96,11 @@ export interface ReturnItemOption {
   step: number;
   /** سعر/تكلفة الوحدة كما ظهرت في الفاتورة أو في الكتالوج. */
   unit_price: number;
+  /**
+   * مرتجع المشتريات فقط: نصيب الوحدة (بوحدة الإدخال) من التكاليف الإضافية المرسملة
+   * على سطر الفاتورة (شحن، جمارك...). صفر إن لم تكن على الفاتورة تكاليف.
+   */
+  landed_per_unit?: number;
   /** ضريبة السطر لكل وحدة (بوحدة الإدخال). */
   tax_per_unit: number;
 }
@@ -276,7 +281,8 @@ export async function fetchInvoiceReturnItems(
 ): Promise<{ items: ReturnItemOption[]; discountFactor: number }> {
   const priceColumn = kind === "sales" ? "unit_price" : "unit_cost";
   const enteredPriceColumn = kind === "sales" ? "entered_unit_price" : "entered_unit_cost";
-  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar,dimension_code))`;
+  const landedColumn = kind === "purchase" ? ",allocated_additional_cost" : "";
+  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment${landedColumn},products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar,dimension_code))`;
   const response =
     kind === "sales"
       ? await (supabase as any)
@@ -325,6 +331,10 @@ export async function fetchInvoiceReturnItems(
         step: Number(item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001),
         unit_price: Number(item[enteredPriceColumn] ?? item[priceColumn] ?? 0),
         tax_per_unit: moneyPerUnit(item.tax, item.entered_quantity ?? item.quantity),
+        landed_per_unit:
+          kind === "purchase"
+            ? moneyPerUnit(item.allocated_additional_cost, item.entered_quantity ?? item.quantity)
+            : 0,
       } as ReturnItemOption;
     });
 

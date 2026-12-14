@@ -8,6 +8,7 @@ import { useRef } from "react";
 import {
   AlertCircle,
   ArrowDownToLine,
+  Truck,
   CheckCircle2,
   Loader2,
   StickyNote,
@@ -30,6 +31,9 @@ import type {
   ReturnSettlementView,
 } from "@/lib/returns/return-settlement-options";
 
+/** من يتحمل نصيب البضاعة المرتجعة من تكاليف الشراء الإضافية (شحن، جمارك...). */
+export type LandedCostTreatment = "COMPANY_LOSS" | "SUPPLIER";
+
 export interface ReturnSummaryPanelProps {
   kind: ReturnKind;
   isRtl: boolean;
@@ -47,6 +51,12 @@ export interface ReturnSummaryPanelProps {
   tax: number;
   total: number;
   settlementView: ReturnSettlementView;
+  /** مرتجع مشتريات من فاتورة عليها تكاليف إضافية؛ null عند عدم وجودها. */
+  landedCost?: {
+    amount: number;
+    treatment: LandedCostTreatment;
+    onTreatmentChange: (value: LandedCostTreatment) => void;
+  } | null;
   excessMode: ReturnExcessMode;
   onExcessModeChange: (mode: ReturnExcessMode) => void;
   refundMethod: string;
@@ -97,6 +107,7 @@ export function ReturnSummaryPanel({
   tax,
   total,
   settlementView,
+  landedCost = null,
   excessMode,
   onExcessModeChange,
   refundMethod,
@@ -240,6 +251,58 @@ export function ReturnSummaryPanel({
             </p>
           ) : (
             <div className="space-y-2">
+              {landedCost && landedCost.amount > 0 && (
+                <div data-return-landed className="space-y-1.5">
+                  <span className="flex items-center justify-between gap-2 text-[10px] font-semibold text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Truck className="size-3" />
+                      {isRtl
+                        ? "تكاليف الشراء الإضافية على البضاعة المرتجعة"
+                        : "Purchase costs on returned goods"}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-foreground">
+                      {toSystemDigits(money(landedCost.amount))}
+                    </span>
+                  </span>
+                  <div role="radiogroup" className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { value: "COMPANY_LOSS", ar: "خسارة علينا", en: "We absorb it" },
+                        { value: "SUPPLIER", ar: "على المورد", en: "Charge supplier" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = landedCost.treatment === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-form-nav
+                          onClick={() => landedCost.onTreatmentChange(opt.value)}
+                          className={cn(
+                            "rounded-xl border px-2 py-2 text-[11px] font-bold leading-tight transition",
+                            active
+                              ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                              : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {isRtl ? opt.ar : opt.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-muted-foreground">
+                    {landedCost.treatment === "SUPPLIER"
+                      ? isRtl
+                        ? "يُضاف المبلغ إلى ما يُخصم من حساب المورد أو يُسترد منه."
+                        : "The amount is added to what the supplier owes back."
+                      : isRtl
+                        ? "يُسجَّل المبلغ مصروفاً على المتجر ولا يُطالب به المورد."
+                        : "The amount is recorded as our expense; the supplier is not charged."}
+                  </p>
+                </div>
+              )}
               <div className="space-y-1 rounded-xl border border-border/70 bg-surface-2/40 px-2.5 py-2 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">{reduceLabel}</span>
@@ -372,6 +435,14 @@ export function ReturnSummaryPanel({
               },
               { label: isRtl ? "الصافي بعد الخصم" : "Net after discount", value: money(subtotal) },
               ...(tax > 0 ? [{ label: isRtl ? "الضريبة" : "Tax", value: money(tax) }] : []),
+              ...(landedCost && landedCost.amount > 0 && landedCost.treatment === "SUPPLIER"
+                ? [
+                    {
+                      label: isRtl ? "تكاليف شراء على المورد" : "Costs charged to supplier",
+                      value: money(landedCost.amount),
+                    },
+                  ]
+                : []),
             ]}
             highlightRows={[
               { label: reduceLabel, value: money(settlementView.reduce) },
