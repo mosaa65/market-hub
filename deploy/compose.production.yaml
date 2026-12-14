@@ -1,14 +1,13 @@
 services:
   app:
+    image: vortex-erp-frontend:${VORTEX_RELEASE:-local-production}
     build:
       context: ..
       dockerfile: Dockerfile
       args:
-        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in deploy/.env.local-production}
-        VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
-        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY in deploy/.env.local-production}
         # المتصفح يستدعي الباك إند على نفس النطاق؛ خادم الواجهة يمرر /api داخلياً.
         VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-/api}
+        VORTEX_RELEASE: ${VORTEX_RELEASE:-local-production}
     restart: unless-stopped
     env_file:
       - .env.local-production
@@ -21,6 +20,8 @@ services:
       # وكيل /api داخل شبكة Compose الخاصة — لا يعتمد على منفذ مكشوف للمضيف.
       BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:3001}
       VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
+      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in deploy/.env.local-production}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY in deploy/.env.local-production}
       SUPABASE_TARGET: ${SUPABASE_TARGET:?Set SUPABASE_TARGET to docker or cloud}
       SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL in deploy/.env.local-production}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:?Set a Supabase publishable key}}
@@ -61,7 +62,9 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
-    image: vortex-erp-backend:production
+      args:
+        VORTEX_RELEASE: ${VORTEX_RELEASE:-local-production}
+    image: vortex-erp-backend:${VORTEX_RELEASE:-local-production}
     container_name: vortex-erp-backend
     restart: unless-stopped
     env_file:
@@ -115,7 +118,9 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile.backup-worker
-    image: vortex-erp-backup-worker:production
+      args:
+        VORTEX_RELEASE: ${VORTEX_RELEASE:-local-production}
+    image: vortex-erp-backup-worker:${VORTEX_RELEASE:-local-production}
     container_name: vortex-erp-backup-worker
     restart: unless-stopped
     init: true

@@ -191,13 +191,18 @@ describe("فصل أرصدة الأحداث", () => {
         customer: { id: "s1", name: "مورد", phone: "771234567", balance: 45000 },
         payment: { receiptNumber: "PV-1", date: "2026-12-13", amount: 25000, method: "cash" },
       });
-    const hidden = withField(settingsWith({}), "showBalances", false);
+    const hidden = withField(settingsWith({}), "showSupplierAccountBalance", false);
     const rendered = renderMessage(ctx(), { settings: hidden });
     expect(rendered.text).toContain("25,000");
     expect(rendered.text).not.toContain("45,000");
+
+    // وبالمقابل: إخفاء الرصيد العام القديم (showBalances) يورَّث كمرآة لأحداث الباب:
+    const legacyHidden = withField(settingsWith({}), "showBalances", false);
+    const legacyRendered = renderMessage(ctx(), { settings: legacyHidden });
+    expect(legacyRendered.text).toContain("25,000");
   });
 
-  it("سيناريو ٧: إخفاء متبقي المصروف لا يغيّر بقية الحقول", () => {
+  it("سيناريو ٧: إخفاء متبقي المصروف (الحقل المستقل showExpenseRemaining) لا يغيّر بقية الحقول", () => {
     const ctx = () =>
       buildUnifiedContext({
         event: "expense_voucher_share",
@@ -212,11 +217,24 @@ describe("فصل أرصدة الأحداث", () => {
           remaining: 15000,
         },
       });
-    const hidden = withField(settingsWith({}), "showBalances", false);
+    const hidden = withField(settingsWith({}), "showExpenseRemaining", false);
     const rendered = renderMessage(ctx(), { settings: hidden });
     expect(rendered.text).toContain("45,000");
+    expect(rendered.text).toContain("30,000");
     expect(rendered.text).toContain("مستفيد");
     expect(rendered.text).not.toContain("15,000");
+
+    // وبالمثل: إخفاء رصيد المورد العام لا يخفي المبلغ المصروف:
+    const supplierCtx = () =>
+      buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        customer: { id: "s1", name: "مورد", phone: "771234567", balance: 45000 },
+        payment: { receiptNumber: "PV-2", date: "2026-12-13", amount: 25000, method: "cash" },
+      });
+    const supplierHidden = withField(settingsWith({}), "showSupplierAccountBalance", false);
+    const supplierRendered = renderMessage(supplierCtx(), { settings: supplierHidden });
+    expect(supplierRendered.text).toContain("25,000");
+    expect(supplierRendered.text).not.toContain("45,000");
   });
 });
 
@@ -554,5 +572,129 @@ describe("حفظ إعدادات الحدث المستقلة", () => {
     };
     const normalized = normalizeCommunicationSettings(withV2);
     expect(normalized.v2Events?.supplier_notice?.enabled).toBe(false);
+  });
+});
+
+/* ─────────────── اختبارات تكامل V2 → نص واتساب/SMS فعلي ────────────── */
+
+describe("تكامل V2 → النص الفعلي (الخطة 2026-12-14 §٦)", () => {
+  const MILLING_CTX = () =>
+    buildUnifiedContext({
+      event: "milling_intake",
+      customer: { id: "c1", name: "عميل", phone: "771234567", balance: 12345 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "REC-1",
+        invoiceNumber: "INV-MIL-9",
+        date: "2026-12-13",
+        status: "received",
+        grainLines: [{ name: "بُر أحمر", bags: 10, bagSizeKg: 50, weightKg: 500 }],
+        serviceLines: [
+          { name: "أجور طحن", quantity: 10, unit: "كيس", unitPrice: 800, total: 8000 },
+        ],
+        subtotal: 8000,
+        discount: 500,
+        grandTotal: 7500,
+        paidAmount: 4000,
+        advanceApplied: 1000,
+        remainingAmount: 3500,
+        paymentMethod: "cash",
+      },
+    });
+
+  function v2With(eventKey: string, fields: Record<string, boolean>): CommunicationSettings {
+    return {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      v2Events: {
+        [eventKey]: {
+          enabled: true,
+          style: "inherit",
+          fields,
+          template: { greeting: "inherit", closing: "inherit" },
+        },
+      },
+    } as unknown as CommunicationSettings;
+  }
+
+  it("تكامل ١: إخفاء رقم فاتورة الأجور (مفتاح مفصل) يترك السند والحبوب والتاريخ", () => {
+    const settings = v2With("milling_intake", { showMillingFeeInvoiceReference: false });
+    const rendered = renderMessage(MILLING_CTX(), { settings });
+    expect(rendered.text).toContain("REC-1");
+    expect(rendered.text).toContain("بُر أحمر");
+    expect(rendered.text).toContain("عميل");
+    expect(rendered.text).not.toContain("INV-MIL-9");
+  });
+
+  it("تكامل ٢: إخفاء بنود الأجور يترك الحبوب والعنوان والتاريخ دون أرقام الأجور", () => {
+    const settings = v2With("milling_intake", {
+      showMillingFeeServiceLines: false,
+      showMillingFeeTotals: false,
+      showMillingFeePaidAndRemaining: false,
+    });
+    const rendered = renderMessage(MILLING_CTX(), { settings });
+    expect(rendered.text).toContain("REC-1");
+    expect(rendered.text).toContain("بُر أحمر");
+    expect(rendered.text).toContain("عميل");
+    expect(rendered.text).not.toContain("8,000");
+    expect(rendered.text).not.toContain("7,500");
+  });
+
+  it("تكامل ٣: إخفاء رصيد العميل في استلام المطحنة يترك متبقي الأجور مستقلاً", () => {
+    const settings = v2With("milling_intake", { showCustomerAccountBalance: false });
+    const rendered = renderMessage(MILLING_CTX(), { settings });
+    expect(rendered.text).not.toContain("12,345");
+    // متبقي الأجور (مفتاح مستقل) يظل ظاهراً افتراضياً:
+    expect(rendered.text).toContain("3,500");
+  });
+
+  it("تكامل ٤: إخفاء متبقي فاتورة الأجور لا يخفي رصيد حساب العميل", () => {
+    const settings = v2With("milling_intake", { showMillingFeeInvoiceBalance: false });
+    const rendered = renderMessage(MILLING_CTX(), { settings });
+    expect(rendered.text).not.toContain("3,500");
+    expect(rendered.text).toContain("12,345");
+  });
+
+  it("تكامل ٥: السند القبض — إخفاء رصيد العميل لا يخفي المبلغ المستلم", () => {
+    const ctx = () =>
+      buildUnifiedContext({
+        event: "customer_payment_received",
+        customer: { id: "c1", name: "عميل", phone: "771234567", balance: 7777 },
+        payment: {
+          receiptNumber: "REC-9",
+          date: "2026-12-13",
+          amount: 1500,
+          method: "cash",
+          remainingBalance: 7777,
+        },
+      });
+    const settings = v2With("customer_payment_received", { showCustomerAccountBalance: false });
+    const rendered = renderMessage(ctx(), { settings });
+    expect(rendered.text).toContain("1,500");
+    // رصيد الطرف العام (7777) مخفي، بينما "الرصيد المتبقي بعد الدفع" في السند مستقل:
+    expect(rendered.text).toContain("الرصيد المتبقي");
+  });
+
+  it("تكامل ٦: النص عبر بوابة الإرسال (renderMessage) يطابق prepareCommunicationSend", () => {
+    const settings = v2With("milling_intake", { showMillingFeeTotals: false });
+    const context = MILLING_CTX();
+    const direct = renderMessage(context, { settings }).text;
+    const prepared = prepareCommunicationSend(context, { settings });
+    expect(prepared.rendered.text).toBe(direct);
+  });
+
+  it("تكامل ٧: SMS والواتساب يريان نفس الحقول المخفية (نمط مختلف فقط)", () => {
+    const settings = v2With("milling_intake", { showCustomerAccountBalance: false });
+    const rendered = renderMessage(MILLING_CTX(), { settings });
+    expect(rendered.text).not.toContain("12,345");
+    expect(rendered.smsText ?? rendered.text).not.toContain("12,345");
+  });
+
+  it("تكامل ٨: النمط الثلاثي (تفصيلي/قياسي/موجز) يحترم إخفاء الحقل بالكامل", () => {
+    const settings = v2With("milling_intake", { showMillingFeeTotals: false });
+    for (const forcedStyle of ["detailed", "standard", "compact"] as const) {
+      const rendered = renderMessage(MILLING_CTX(), { settings, forcedStyle });
+      expect(rendered.text).not.toContain("7,500");
+      expect(rendered.text).toContain("بُر أحمر");
+    }
   });
 });

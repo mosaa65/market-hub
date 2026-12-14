@@ -6,7 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
-import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
+import { openWhatsAppGated } from "@/lib/communication/send-policy";
+import { normalizeWhatsAppPhone } from "@/lib/communication/phone";
 import { getCommunicationSettings } from "@/lib/communication/settings";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
@@ -202,10 +203,10 @@ function SupplierProfilePage() {
 
   const isCashSupplier = Boolean(supplier.is_system) || isSystemCashSupplierName(supplier.name);
   const commSettings = getCommunicationSettings();
-  const supplierNoticeEnabled = commSettings.events.supplier_notice !== false;
+  const supplierNoticeEnabled =
+    commSettings.channels.whatsapp && commSettings.events.supplier_notice !== false;
   const whatsappEnabled =
     normalizeWhatsAppPhone(supplier.phone) !== null &&
-    commSettings.channels.whatsapp &&
     supplierNoticeEnabled &&
     Boolean(whatsAppMsg.trim());
 
@@ -241,8 +242,11 @@ function SupplierProfilePage() {
           isCashSupplier={isCashSupplier}
           whatsappEnabled={whatsappEnabled}
           onWhatsApp={() => {
-            if (!commSettings.channels.whatsapp || !supplierNoticeEnabled) return;
-            openWhatsApp(supplier.phone, whatsAppMsg);
+            openWhatsAppGated({
+              phone: supplier.phone,
+              message: whatsAppMsg,
+              eventKey: "supplier_notice",
+            });
           }}
           onStatement={goStatement}
           onLedger={() => navigate({ to: "/supplier-ledger" })}

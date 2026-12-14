@@ -30,8 +30,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
-import { getCommunicationSettings } from "@/lib/communication/settings";
+import { openWhatsAppGated } from "@/lib/communication/send-policy";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
@@ -437,7 +436,7 @@ function SuppliersPage() {
       lang,
     });
 
-  const supplierNoticesDisabled = getCommunicationSettings().events.supplier_notice === false;
+  const supplierNoticesDisabled = false; // الحالة تُحتسب داخل بوابة الإرسال الموحدة
 
   const goPayment = useCallback(
     (supplier: Supplier) => {
@@ -569,11 +568,11 @@ function SuppliersPage() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const settings = getCommunicationSettings();
-                  if (!settings.channels.whatsapp || settings.events.supplier_notice === false)
-                    return;
-                  const waPhone = normalizeWhatsAppPhone(r.phone);
-                  if (waPhone) openWhatsApp(waPhone, whatsAppFor(r));
+                  openWhatsAppGated({
+                    phone: r.phone,
+                    message: whatsAppFor(r),
+                    eventKey: "supplier_notice",
+                  });
                 }}
                 className="shrink-0 rounded-full p-1 text-emerald-400 transition hover:bg-emerald-500/10 hover:text-emerald-300"
                 title={

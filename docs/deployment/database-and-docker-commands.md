@@ -218,6 +218,64 @@ docker compose --env-file deploy/.env.local-production `
 Invoke-WebRequest http://localhost:3000
 ```
 
+## 7.1 تحديث جهاز عميل تطوير متصل بـGit
+
+هذا المسار مخصص لجهاز Windows لديه Git وDocker Desktop، ومستودع المشروع مضبوط على الفرع البعيد المعتمد، وقاعدة Supabase المحلية تعمل عبر Compose. لا يحتاج مسار PowerShell المباشر إلى Node أو npm؛ بناء الصور يستخدم ملفات القفل داخل Docker. من جذر المستودع شغّل أمرًا واحدًا:
+
+```powershell
+npm run update:customer:local
+```
+
+أو مباشرة دون npm:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-customer.ps1
+```
+
+استخدم صيغة `npm run` فقط على جهاز عليه Node.js وnpm.
+
+يسحب السكربت تحديثًا سريعًا فقط من upstream للفرع الحالي، ويرفض البدء إذا كان في الشجرة أي تعديل محلي أو ملف غير متتبع. بعد السحب يتحقق من إعداد البيئة وCompose، ويبني backend ثم frontend بوسم commit، ويعيد بناء عامل النسخ إذا كان يعمل. يعاين الترحيلات قبل لمس قاعدة البيانات؛ عند وجود ترحيلات يطلب تأكيدًا، وينشئ نسخة قاعدة وStorage كاملة، ثم يطبقها عبر المشغّل المحلي المحروس. أخيرًا يشغّل backend والواجهة وينتظر فحوصات الصحة. صور Supabase نفسها لا تتحدث بهذا الأمر.
+
+يمكن تحديد مكان النسخة الاحتياطية:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-customer.ps1 `
+  -BackupRoot 'E:\MarketHubBackups'
+```
+
+لا تشغّل الأمر مع تغييرات محلية غير محفوظة؛ راجعها ثم التزم بها أو انقلها إلى stash بنفسك. إذا فشل تشغيل الصور قبل تطبيق ترحيل، يحاول السكربت تشغيل الصور ذات الوسم السابق. بعد تطبيق ترحيل أمامي لا ينفذ رجوعًا تلقائيًا للصور، لأن توافق الصورة القديمة مع المخطط الجديد غير مضمون؛ النسخة الاحتياطية تبقى نقطة الاستعادة. يجب أن تكون الترحيلات متوافقة مع الإصدار السابق أثناء النشر، وأي فشل بعد الترحيل يتطلب مراجعة السجلات قبل قرار الاستعادة.
+
+## 7 مكرر. حزمة صور للعميل دون مصدر المشروع
+
+ابنِ حزمة تحديث على جهاز التطوير بعد اعتماد إصدار التطبيق والترحيلات:
+
+```powershell
+.\scripts\export-customer-release.ps1 -ReleaseTag 2026.12.14.1
+```
+
+يستخدم البناء `npm ci` من ملفات القفل داخل طبقة البناء، ثم يحفظ صور `vortex-erp-frontend` و`vortex-erp-backend` و`vortex-erp-backup-worker` في أرشيف واحد. لا يحمل الأرشيف ملفات البيئة الخاصة أو بيانات قاعدة البيانات أو Storage. للتثبيت الجديد، أضف `-IncludeSupabaseImages`؛ يضم الأرشيف حينها صور Supabase المثبتة وقالب تهيئة نظيفًا.
+
+يحتوي `release.json` على commit المصدر وحالة ملفات العمل وقت البناء، وملف `SHA256.txt` للتحقق من أرشيف الصور بعد النقل.
+
+على جهاز العميل القائم، انقل مجلد الإصدار وشغّل:
+
+```powershell
+.\deploy\update-customer-images.ps1 `
+  -ReleaseTag 2026.12.14.1 `
+  -InstallDirectory 'C:\ProgramData\VortexERP'
+```
+
+حدد `InstallDirectory` إلى جذر التثبيت الذي يحتوي `deploy/.env.local-production` و`deploy/supabase-stack/.env`. إذا وجدت ترحيلات جديدة، يتوقف السكربت دون تشغيل الإصدار الجديد. بعد مراجعة الملفات المرفقة، أعد الأمر مع `-ApplyMigrations` ليأخذ نسخة احتياطية، يعرض الترحيلات، ويطلب تأكيدك قبل تطبيقها. صور الإصدار السابق تبقى في Docker لتسهيل الرجوع بتغيير `VORTEX_RELEASE`.
+
+تأسيس عميل جديد من الحزمة الكاملة:
+
+```powershell
+.\deploy\install-new-customer.ps1 `
+  -ReleaseTag 2026.12.14.1
+```
+
+مرّر `-InstallDirectory` أو `-DataDirectory` عند الحاجة إلى مسارات مختلفة. التثبيت الأول يرفض استخدام مجلد بيانات غير فارغ، ويطبق المراجع العامة فقط؛ لا ينشئ حسابات platform-admin للمطور ولا بيانات Inama Soft التجريبية. مستخدم العميل وبيانات الشركة تُنشأ بعد التثبيت. بيانات قاعدة PostgreSQL وStorage تبقى في `%ProgramData%\VortexERP\data` ولا تُضم إلى الصور.
+
 ## 8. تغييرات Supabase Cloud
 
 `npm run db:cloud:push` هو المساعد المخصص للسحابة. يتحقق من المشروع والرابط وسجل الترحيلات؛ لا تخلطه مع أوامر Docker المحلية. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.

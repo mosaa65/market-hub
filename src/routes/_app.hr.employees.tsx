@@ -33,6 +33,7 @@ import { VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import { openWhatsAppGated } from "@/lib/communication/send-policy";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -137,22 +138,23 @@ function EmployeesPage() {
 
   const openWhatsApp = (row: HrEmployee) => {
     if (!row.phone) return;
-    // عبر المحرك الموحد: تحترم قناة واتساب وحدث "رسالة عامة للعميل" من الإعدادات.
-    const rendered = renderMessage(
-      buildUnifiedContext({
-        event: "general_customer_notice",
-        language: isRtl ? "ar" : "en",
-        customer: {
-          id: row.id,
-          name: isRtl ? row.full_name_ar : row.full_name_ar,
-          phone: row.phone,
-          balance: 0,
-        },
-      }),
-    );
-    if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
-      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
-    }
+    // عبر بوابة الإرسال الموحدة: تحترم قناة واتساب وحدث "رسالة عامة للعميل" من الإعدادات.
+    openWhatsAppGated({
+      phone: row.phone,
+      message: renderMessage(
+        buildUnifiedContext({
+          event: "general_customer_notice",
+          language: isRtl ? "ar" : "en",
+          customer: {
+            id: row.id,
+            name: isRtl ? row.full_name_ar : row.full_name_ar,
+            phone: row.phone,
+            balance: 0,
+          },
+        }),
+      ).text,
+      eventKey: "general_customer_notice",
+    });
   };
 
   const filtered = useMemo(() => {

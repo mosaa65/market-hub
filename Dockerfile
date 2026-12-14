@@ -1,4 +1,5 @@
-FROM node:22-bookworm-slim AS build
+ARG NODE_IMAGE=node:22.24.0-bookworm-slim
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -7,29 +8,25 @@ RUN --mount=type=cache,target=/root/.npm \
 
 COPY . .
 
-# These are public browser configuration values. Never pass the service-role key
-# through a build argument; it belongs only in the runtime environment.
-ARG VITE_SUPABASE_URL
-ARG VITE_SUPABASE_TARGET
-ARG VITE_SUPABASE_PUBLISHABLE_KEY
+# Browser-specific Supabase settings are served by the runtime-config endpoint.
+# Only the same-origin API path is fixed at build time for every installation.
 ARG VITE_BACKEND_API_URL
-ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL} \
-    VITE_SUPABASE_TARGET=${VITE_SUPABASE_TARGET} \
-    VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY} \
-    VITE_BACKEND_API_URL=${VITE_BACKEND_API_URL}
+ENV VITE_BACKEND_API_URL=${VITE_BACKEND_API_URL}
 
 # This image runs on Node.js in Docker; do not auto-detect a serverless preset.
 RUN NITRO_PRESET=node_server npm run build
 
-FROM node:22-bookworm-slim AS runtime
-ARG VITE_SUPABASE_TARGET
+FROM ${NODE_IMAGE} AS runtime
 ARG VITE_BACKEND_API_URL
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
-    VITE_SUPABASE_TARGET=${VITE_SUPABASE_TARGET} \
     VITE_BACKEND_API_URL=${VITE_BACKEND_API_URL}
 WORKDIR /app
+
+ARG VORTEX_RELEASE=local
+LABEL org.opencontainers.image.title="Vortex ERP Frontend" \
+      org.opencontainers.image.version=${VORTEX_RELEASE}
 
 COPY --from=build --chown=node:node /app/.output ./.output
 USER node

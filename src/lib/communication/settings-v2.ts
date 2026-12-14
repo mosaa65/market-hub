@@ -328,6 +328,125 @@ export function eventChannelEnabled(
   return settings.channels[channel];
 }
 
+/* ────────────── حقول الحدث الفعلية — الجسر V2 → المولّد ────────────── */
+
+/** مرايا مفاتيح V1 القديمة إلى مفاتيح الحدث الجديدة (مطابقة لمزج migrateV1ToV2). */
+const LEGACY_FIELD_ALIASES: Partial<Record<string, CommunicationFieldKey>> = {
+  showCustomerName: "showPartyName",
+  showReferences: "showReference",
+  showDates: "showDate",
+  showCompanyName: "showCompanyHeader",
+  showCompanyPhone: "showCompanyPhone",
+  showGreeting: "showGreeting",
+  showClosing: "showClosing",
+  showPrices: "showTotals",
+  showBalances: "showPartyAccountBalance",
+  showPaymentMethods: "showPaymentMethod",
+  showQuantities: "showQuantities",
+  showInvoiceItems: "showItems",
+  showItemPrices: "showItemPrices",
+  showMillingInvoiceDetails: "showMillingInvoiceDetails",
+  showMillingCustodyStatement: "showCustodyBalances",
+  showNegativeCustodyBalances: "showNegativeCustodyBalances",
+};
+
+/**
+ * حل الحقول الفعلية لحدث: إعداد الحدث V2 هو مصدر القرار،
+ * والحقول غير المعرفة فيه تُرَث من مرايا V1 ثم من الافتراضي المسجّل.
+ *
+ * هذه هي الدالة الوحيدة التي يقرأ بها المولّد حقول الحدث — فتغيير
+ * أي مفتاح في واجهة الإعدادات ينعكس فورًا على نص الرسالة الحقيقي.
+ */
+export function resolveEventFields(
+  settings: CommunicationSettingsV2,
+  eventKeyRaw: string,
+  v1Fields?: Record<string, unknown>,
+  storedV2Fields?: Partial<Record<string, boolean>>,
+): Record<CommunicationFieldKey, boolean> {
+  const eventKey = canonicalEventKey(eventKeyRaw);
+  const def = EVENT_DEFINITIONS[eventKey];
+  const legacy = v1Fields ?? {};
+
+  const resolved = {} as Record<CommunicationFieldKey, boolean>;
+  const explicit = new Set<string>();
+  const stored = storedV2Fields ?? {};
+  for (const field of def?.fields ?? []) {
+    // 1) إعداد الحدث V2 الصريح (المحفوظ في v2Events فقط) هو الأعلى.
+    //    القيم المولدة افتراضيًا (غير المخزنة صراحةً) تترك المجال
+    //    لمرآة V1 ثم للافتراضي المسجّل.
+    const storedValue = stored[field];
+    // الإعداد المحفوظ صراحةً في v2Events هو الفيصل؛ وما عدا ذلك (توليد
+    // defaultEventConfig التلقائي) يُتجاهل لصالح مرآة V1 ثم الافتراضي المسجّل.
+    const v2Value = storedValue;
+    if (typeof v2Value === "boolean") {
+      resolved[field] = v2Value;
+      explicit.add(field);
+      continue;
+    }
+    // 1.5) القيمة المعطاة مباشرةً في مرآة V1 تحت مفتاح الحدث نفسه (بدون alias) —
+    //      يسمح للشاشات القديمة بضبط أي حقل مسجّل مباشرة.
+    const directRaw = (legacy as Record<string, unknown> | undefined)?.[field];
+    const directValue = typeof directRaw === "boolean" ? directRaw : undefined;
+    if (typeof directValue === "boolean") {
+      resolved[field] = directValue;
+      explicit.add(field);
+      continue;
+    }
+    // 2) مرآة V1 (المفتاح القديم المكافئ) إن وُجدت.
+    const legacyKey = (Object.entries(LEGACY_FIELD_ALIASES).find(([, v]) => v === field) ?? [])[0];
+    const legacyValue = legacyKey ? legacy[legacyKey] : undefined;
+    if (typeof legacyValue === "boolean") {
+      resolved[field] = legacyValue;
+      explicit.add(field);
+      continue;
+    }
+    // 3) الافتراضي المسجّل.
+    resolved[field] = DEFAULT_ENABLED_FIELDS.includes(field);
+  }
+
+  /* مفاتيح مشتقة: مفتاح الأجور الجامد القديم (تفاصيل فاتورة الأجور)
+     يُفعّل/يعطل كل عناصر الأجور المفصولة دفعة واحدة عندما لا يُعرف
+     العنصر المفصول صراحةً — توافقًا مع الإعدادات القديمة. */
+  const feeSubKeys = [
+    "showMillingFeeInvoiceReference",
+    "showMillingFeeServiceLines",
+    "showMillingFeeTotals",
+    "showMillingFeePaidAndRemaining",
+    "showMillingFeePaymentMethod",
+    "showMillingFeeStatus",
+    "showMillingAdvanceApplied",
+    "showMillingFeeInvoiceBalance",
+  ] as const;
+  const masterFee = resolved["showMillingInvoiceDetails"];
+  const resAny = resolved as unknown as Record<string, boolean>;
+  for (const sub of feeSubKeys) {
+    if (!(sub in resAny)) continue;
+    if (!explicit.has(sub) && typeof masterFee === "boolean") {
+      resAny[sub] = masterFee;
+    }
+  }
+  // المرادفات الرسمية للرصيد تتبع مفتاحها الأم إن لم تُضبط صراحةً.
+  const pairFallbacks = [
+    ["showCustomerAccountBalance", "showPartyAccountBalance"],
+    ["showSupplierAccountBalance", "showPartyAccountBalance"],
+    ["showInvoiceRemainingBalance", "showInvoiceRemaining"],
+    ["showPaymentRemaining", "showPaidAmount"],
+    // حقول الأجور المفصولة تتبع مفاتيحها العامة القديمة عندما لا تُضبط صراحةً:
+    ["showMillingFeeServiceLines", "showItems"],
+    ["showMillingFeeTotals", "showTotals"],
+    ["showMillingFeePaidAndRemaining", "showTotals"],
+    ["showMillingFeeInvoiceBalance", "showInvoiceRemaining"],
+    ["showMillingFeeStatus", "showPaymentStatus"],
+    ["showMillingFeePaymentMethod", "showPaymentMethod"],
+  ] as const;
+  for (const [sub, parent] of pairFallbacks) {
+    if (!(sub in resAny)) continue;
+    if (!explicit.has(sub) && parent in resAny) resAny[sub] = resAny[parent];
+  }
+
+  return resolved;
+}
+
 /* ─────────────────────── V1 mirror sync on save ─────────────────────────── */
 
 /**

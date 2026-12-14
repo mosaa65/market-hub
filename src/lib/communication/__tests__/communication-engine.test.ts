@@ -717,7 +717,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     });
     const settings = {
       ...DEFAULT_COMMUNICATION_SETTINGS,
-      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showBalances: false },
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showCustodyBalances: false },
     };
 
     const rendered = renderMessage(ctx, { settings, forcedStyle: "detailed" });

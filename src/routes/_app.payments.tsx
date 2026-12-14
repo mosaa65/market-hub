@@ -33,7 +33,7 @@ import { executeCustomerPayment } from "@/lib/api/treasury-bridge";
 import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-customer-payment-splits";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { PartyPicker } from "@/components/commerce/party-picker";
+import { PartyPicker, PartyAvatar } from "@/components/commerce/party-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
 import {
   VoucherDateStamp,
@@ -761,15 +761,7 @@ function CustomerReceiptsPage() {
           const isCash = !p.customers || !p.customer_id;
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span
-                className={
-                  isCash
-                    ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                    : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
-                }
-              >
-                {name.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={name} className="size-7" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">{name}</span>
                 <span
@@ -1154,7 +1146,7 @@ function CustomerReceiptsPage() {
                       className={
                         isCash
                           ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                          : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
+                          : "hidden"
                       }
                     >
                       {name.slice(0, 1).toUpperCase()}

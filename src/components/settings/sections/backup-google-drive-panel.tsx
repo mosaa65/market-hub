@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { getPublicRuntimeConfig } from "@/lib/public-runtime-config";
 import { cn } from "@/lib/utils";
 import {
   clearDirectDriveAccessToken,
@@ -566,14 +567,9 @@ export function GoogleDrivePanel({ lang, canEdit }: { lang: string; canEdit: boo
       }
 
       // 3) Check if Google provider is actually enabled in Supabase Auth before redirecting
-      const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(
-        /\/$/,
-        "",
-      );
-      const supabaseKey =
-        (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
-        (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
-        "";
+      const publicConfig = getPublicRuntimeConfig();
+      const supabaseUrl = publicConfig.supabaseUrl?.replace(/\/$/, "");
+      const supabaseKey = publicConfig.supabasePublishableKey || "";
       let supabaseGoogleEnabled = false;
       if (supabaseUrl && supabaseKey) {
         try {

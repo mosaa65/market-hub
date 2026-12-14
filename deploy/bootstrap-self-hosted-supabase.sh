@@ -33,7 +33,7 @@ if [[ $# -ne 0 ]]; then
   usage
   exit 2
 fi
-APP_URL="http://localhost:3001"
+APP_URL="http://localhost:3000"
 API_URL="http://localhost:8000"
 
 if [[ "$WINDOWS_GIT_BASH" == true ]]; then
@@ -167,8 +167,12 @@ required = ("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY")
 missing = [key for key in required if not stack_values.get(key)]
 if missing:
     raise SystemExit("Generated Supabase environment is missing required API keys; application env was not written.")
+postgres_password = stack_values.get("POSTGRES_PASSWORD", "")
+if not postgres_password:
+    raise SystemExit("Generated Supabase environment is missing POSTGRES_PASSWORD; application env was not written.")
 
 content = "\n".join((
+    "VORTEX_RELEASE=local-production",
     "VITE_SUPABASE_TARGET=docker",
     f"VITE_SUPABASE_URL={api_url}",
     f"VITE_SUPABASE_PUBLISHABLE_KEY={stack_values['SUPABASE_PUBLISHABLE_KEY']}",
@@ -176,6 +180,7 @@ content = "\n".join((
     "SUPABASE_URL=http://api-gw:8000",
     f"SUPABASE_PUBLISHABLE_KEY={stack_values['SUPABASE_PUBLISHABLE_KEY']}",
     f"SUPABASE_SECRET_KEY={stack_values['SUPABASE_SECRET_KEY']}",
+    f"SERVER_DATABASE_URL=postgresql://postgres:{postgres_password}@supabase-db:5432/postgres?sslmode=disable",
     "",
 ))
 fd = os.open(app_env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

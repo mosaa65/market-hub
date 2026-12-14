@@ -39,6 +39,18 @@ export interface CommunicationSettings {
     showMillingInvoiceDetails: boolean;
     showMillingCustodyStatement: boolean;
     showNegativeCustodyBalances: boolean;
+    showCustomerAccountBalance: boolean;
+    showSupplierAccountBalance: boolean;
+    showInvoiceRemainingBalance: boolean;
+    showPaymentRemaining: boolean;
+    showMillingFeeInvoiceReference: boolean;
+    showMillingFeeServiceLines: boolean;
+    showMillingFeeTotals: boolean;
+    showMillingFeePaidAndRemaining: boolean;
+    showMillingFeePaymentMethod: boolean;
+    showMillingFeeStatus: boolean;
+    showMillingAdvanceApplied: boolean;
+    showMillingFeeInvoiceBalance: boolean;
     showCompanyName: boolean;
     showCompanyPhone: boolean;
     showGreeting: boolean;
@@ -81,6 +93,18 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     showMillingInvoiceDetails: true,
     showMillingCustodyStatement: true,
     showNegativeCustodyBalances: true,
+    showCustomerAccountBalance: true,
+    showSupplierAccountBalance: true,
+    showInvoiceRemainingBalance: true,
+    showPaymentRemaining: true,
+    showMillingFeeInvoiceReference: true,
+    showMillingFeeServiceLines: true,
+    showMillingFeeTotals: true,
+    showMillingFeePaidAndRemaining: true,
+    showMillingFeePaymentMethod: true,
+    showMillingFeeStatus: true,
+    showMillingAdvanceApplied: true,
+    showMillingFeeInvoiceBalance: true,
     showCompanyName: true,
     showCompanyPhone: true,
     showGreeting: true,
@@ -222,6 +246,54 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
       showNegativeCustodyBalances: booleanValue(
         candidate.fields?.showNegativeCustodyBalances,
         DEFAULT_COMMUNICATION_SETTINGS.fields.showNegativeCustodyBalances,
+      ),
+      showCustomerAccountBalance: booleanValue(
+        candidate.fields?.showCustomerAccountBalance,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showCustomerAccountBalance,
+      ),
+      showSupplierAccountBalance: booleanValue(
+        candidate.fields?.showSupplierAccountBalance,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showSupplierAccountBalance,
+      ),
+      showInvoiceRemainingBalance: booleanValue(
+        candidate.fields?.showInvoiceRemainingBalance,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showInvoiceRemainingBalance,
+      ),
+      showPaymentRemaining: booleanValue(
+        candidate.fields?.showPaymentRemaining,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showPaymentRemaining,
+      ),
+      showMillingFeeInvoiceReference: booleanValue(
+        candidate.fields?.showMillingFeeInvoiceReference,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeeInvoiceReference,
+      ),
+      showMillingFeeServiceLines: booleanValue(
+        candidate.fields?.showMillingFeeServiceLines,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeeServiceLines,
+      ),
+      showMillingFeeTotals: booleanValue(
+        candidate.fields?.showMillingFeeTotals,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeeTotals,
+      ),
+      showMillingFeePaidAndRemaining: booleanValue(
+        candidate.fields?.showMillingFeePaidAndRemaining,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeePaidAndRemaining,
+      ),
+      showMillingFeePaymentMethod: booleanValue(
+        candidate.fields?.showMillingFeePaymentMethod,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeePaymentMethod,
+      ),
+      showMillingFeeStatus: booleanValue(
+        candidate.fields?.showMillingFeeStatus,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeeStatus,
+      ),
+      showMillingAdvanceApplied: booleanValue(
+        candidate.fields?.showMillingAdvanceApplied,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingAdvanceApplied,
+      ),
+      showMillingFeeInvoiceBalance: booleanValue(
+        candidate.fields?.showMillingFeeInvoiceBalance,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingFeeInvoiceBalance,
       ),
       showCompanyName: booleanValue(
         candidate.fields?.showCompanyName,

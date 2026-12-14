@@ -1,17 +1,27 @@
-import { createClient } from "@supabase/supabase-js";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 
-const apiUrl = process.env.SUPABASE_BOOTSTRAP_URL;
-const secretKey = process.env.SUPABASE_BOOTSTRAP_SECRET_KEY;
-const databasePassword = process.env.SUPABASE_BOOTSTRAP_DB_PASSWORD;
-const email = process.env.SUPABASE_BOOTSTRAP_OWNER_EMAIL?.trim().toLowerCase();
-const fullName = process.env.SUPABASE_BOOTSTRAP_OWNER_NAME?.trim();
-const password = process.env.SUPABASE_BOOTSTRAP_OWNER_PASSWORD;
+const inputFile = process.env.SUPABASE_BOOTSTRAP_INPUT_FILE;
+const privateInput = inputFile ? JSON.parse(await readFile(inputFile, "utf8")) : {};
+const apiUrl = privateInput.apiUrl || process.env.SUPABASE_BOOTSTRAP_URL;
+const supabaseTarget = privateInput.supabaseTarget || process.env.SUPABASE_TARGET;
+const secretKey = privateInput.secretKey || process.env.SUPABASE_BOOTSTRAP_SECRET_KEY;
+const databasePassword = privateInput.databasePassword || process.env.SUPABASE_BOOTSTRAP_DB_PASSWORD;
+const databaseUrl = privateInput.databaseUrl || process.env.SUPABASE_BOOTSTRAP_DATABASE_URL ||
+  "postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable";
+const email = (privateInput.email || process.env.SUPABASE_BOOTSTRAP_OWNER_EMAIL)?.trim().toLowerCase();
+const fullName = (privateInput.fullName || process.env.SUPABASE_BOOTSTRAP_OWNER_NAME)?.trim();
+const password = privateInput.password || process.env.SUPABASE_BOOTSTRAP_OWNER_PASSWORD;
 
-if (apiUrl !== "http://localhost:8000" || !secretKey || !databasePassword) {
-  throw new Error(
-    "Local owner bootstrap requires the local Docker API and private stack credentials.",
-  );
+if (!secretKey || !databasePassword) throw new Error("Local owner bootstrap requires private stack credentials.");
+const databaseAddress = new URL(databaseUrl);
+const hostMode = supabaseTarget === "docker" && apiUrl === "http://localhost:8000" &&
+  databaseAddress.hostname === "127.0.0.1" && databaseAddress.port === "5433";
+const composeMode = apiUrl === "http://api-gw:8000" && supabaseTarget === "docker" &&
+  databaseAddress.hostname === "supabase-db" && databaseAddress.port === "5432";
+if ((!hostMode && !composeMode) || databaseAddress.username !== "postgres" ||
+  databaseAddress.pathname !== "/postgres" || databaseAddress.searchParams.get("sslmode") !== "disable") {
+  throw new Error("Refusing owner bootstrap: the selected database is not the isolated local Supabase stack.");
 }
 if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
   throw new Error("Enter a valid owner email address.");
@@ -25,15 +35,11 @@ if (!password || password.length < 16 || password.length > 128) {
 
 const { Client } = pg;
 const database = new Client({
-  connectionString: "postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable",
+  connectionString: databaseUrl,
   password: databasePassword,
   connectionTimeoutMillis: 10000,
   ssl: false,
 });
-const admin = createClient(apiUrl, secretKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
 await database.connect();
 let createdUserId;
 try {
@@ -46,18 +52,26 @@ try {
     throw new Error("First-owner bootstrap is allowed only before any app profile or role exists.");
   }
 
-  const { data, error } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { full_name: fullName },
+  const response = await fetch(`${apiUrl}/auth/v1/admin/users`, {
+    method: "POST",
+    headers: {
+      apikey: secretKey,
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    }),
   });
-  if (error || !data.user?.id) {
-    throw new Error(
-      `Supabase Auth could not create the owner account: ${error?.message ?? "missing user id"}`,
-    );
+  const authResult = await response.json().catch(() => ({}));
+  if (!response.ok || !authResult.id) {
+    const detail = authResult.msg || authResult.message || `HTTP ${response.status}`;
+    throw new Error(`Supabase Auth could not create the owner account: ${detail}`);
   }
-  createdUserId = data.user.id;
+  createdUserId = authResult.id;
 
   await database.query("BEGIN");
   const profile = await database.query(
