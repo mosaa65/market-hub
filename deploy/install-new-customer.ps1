@@ -61,6 +61,7 @@ $ImageArchiveVerifier = Join-Path $ReleaseDirectory "scripts/verify-release-imag
 if (-not (Test-Path -LiteralPath $ImageArchiveVerifier -PathType Leaf)) { throw "Release image verifier is missing: $ImageArchiveVerifier" }
 . $ImageArchiveVerifier
 $imageArchivePaths = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $ReleaseDirectory -Manifest $manifest)
+Assert-ReleaseDatabasePayload -ReleaseDirectory $ReleaseDirectory -Manifest $manifest
 $templateDirectory = Join-Path $ReleaseDirectory "deploy/supabase-stack-template"
 if (-not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.yml") -PathType Leaf) -or
     -not (Test-Path -LiteralPath (Join-Path $templateDirectory ".env.example") -PathType Leaf) -or
@@ -71,6 +72,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.y
 $composeVersionText = (& docker compose version --short).Trim().TrimStart('v')
 if ($LASTEXITCODE -ne 0 -or $composeVersionText -notmatch '^\d+\.\d+\.\d+') { throw "Docker Compose is unavailable. Start Docker Desktop first." }
 if ([version]$composeVersionText -lt [version]'2.24.4') { throw "Docker Compose 2.24.4 or newer is required." }
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw "Docker Engine is not ready. Start Docker Desktop and try again." }
+Assert-ReleaseImageTagsAvailable $manifest
 
 foreach ($path in @($InstalledAppEnv, $StackDirectory, (Join-Path $InstallDirectory "supabase/migrations"))) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing installation material: $path" }
@@ -118,6 +122,7 @@ foreach ($imageArchivePath in $imageArchivePaths) {
     & docker load --input $imageArchivePath
     if ($LASTEXITCODE -ne 0) { throw "Could not load image archive: $(Split-Path -Leaf $imageArchivePath)" }
 }
+Assert-ReleaseImagesLoaded $manifest
 
 $backendImage = "vortex-erp-backend:$ReleaseTag"
 $stackSource = $StackDirectory.Replace('\', '/')

@@ -1,14 +1,50 @@
 # New customer installs only. The existing local-production stack keeps its
 # current bind mounts and is never switched to these paths automatically.
+# Customer release packages target 64-bit Windows hosts running Linux containers.
 services:
+  studio:
+    platform: linux/amd64
+
   api-gw:
+    platform: linux/amd64
     ports: !override
       - "127.0.0.1:8000:8000/tcp"
 
-  supavisor:
-    ports: !override []
+  auth:
+    platform: linux/amd64
+
+  rest:
+    platform: linux/amd64
+
+  realtime:
+    platform: linux/amd64
+
+  storage:
+    platform: linux/amd64
+    volumes: !override
+      - type: bind
+        source: ${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-storage
+        target: /var/lib/storage
+        bind:
+          create_host_path: true
+
+  imgproxy:
+    platform: linux/amd64
+    volumes: !override
+      - type: bind
+        source: ${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-storage
+        target: /var/lib/storage
+        bind:
+          create_host_path: true
+
+  meta:
+    platform: linux/amd64
+
+  functions:
+    platform: linux/amd64
 
   db:
+    platform: linux/amd64
     ports: !override
       - "127.0.0.1:5433:5432"
     volumes: !override
@@ -25,18 +61,6 @@ services:
       - ./volumes/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:Z
       - ./volumes/db/pooler.sql:/docker-entrypoint-initdb.d/migrations/99-pooler.sql:Z
 
-  storage:
-    volumes: !override
-      - type: bind
-        source: ${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-storage
-        target: /var/lib/storage
-        bind:
-          create_host_path: true
-
-  imgproxy:
-    volumes: !override
-      - type: bind
-        source: ${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-storage
-        target: /var/lib/storage
-        bind:
-          create_host_path: true
+  supavisor:
+    platform: linux/amd64
+    ports: !override []

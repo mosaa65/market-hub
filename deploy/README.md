@@ -11,7 +11,7 @@
 - `supabase-local-production.override.yaml`: يقيّد بوابة API إلى `127.0.0.1:8000` وقاعدة PostgreSQL إلى `127.0.0.1:5433`، ويخفي منفذ Supavisor عن المضيف. لا يبني صورًا ولا ينقل بيانات.
 - `compose.backend.yaml`: ملف قديم غير معتمد، يستخدم شبكة قديمة وقيمة افتراضية غير آمنة لاتصال قاعدة البيانات. لا تستخدمه للنشر.
 
-صور التطبيق تحمل أسماء `vortex-erp-frontend:<release>` و`vortex-erp-backend:<release>` و`vortex-erp-backup-worker:<release>`. حزم التحديث تنقل هذه الصور، ولا تضم ملفات البيئة أو قاعدة PostgreSQL أو ملفات Storage. في التثبيت المحلي الحالي تبقى البيانات تحت `deploy/supabase-stack/volumes/db/data` و`deploy/supabase-stack/volumes/storage`؛ لا تنقل هذه المجلدات كجزء من أرشيف صور التطبيق. استخدم النسخ الاحتياطي والاستعادة لنقل بيانات العميل.
+صور التطبيق تحمل أسماء `vortex-erp-frontend:<release>` و`vortex-erp-backend:<release>` و`vortex-erp-backup-worker:<release>` بالوسم نفسه بصيغة `YYYY.MM.DD.N`، وتُبنى وتُسلّم كصور `linux/amd64`. حزم التحديث تنقل هذه الصور، ولا تضم ملفات البيئة أو قاعدة PostgreSQL أو ملفات Storage. في التثبيت المحلي الحالي تبقى البيانات تحت `deploy/supabase-stack/volumes/db/data` و`deploy/supabase-stack/volumes/storage`؛ لا تنقل هذه المجلدات كجزء من أرشيف صور التطبيق. استخدم النسخ الاحتياطي والاستعادة لنقل بيانات العميل.
 
 **كل أوامر PowerShell الخاصة بالتطوير وDocker وقاعدة البيانات موجودة في مرجع واحد:** [دليل أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md). يبدأ المرجع باختيار البيئة ثم يتدرج إلى التهيئة والتشغيل والنسخ الاحتياطي والترحيل وتحديث التطبيق.
 

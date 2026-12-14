@@ -1,65 +1,24 @@
-# قواعد صارمة للبناء والتعامل مع Docker (Offline / No Re-download)
+# سياسة كاش Docker والصور
 
-تاريخ التحديث: 2026-11-29  
-الهدف: منع أي استهلاك للإنترنت أثناء عمليات التطوير، ومنع حذف الكاش، والحفاظ على طبقات الحزم الجاهزة محلياً.
+يشرح هذا الملف الفرق بين كاش البناء، وصور التطبيق، وبيانات العميل. أوامر البناء والتحديث موجودة في [المرجع التشغيلي الموحد](database-and-docker-commands.md)؛ لا تكررها في أدلة أخرى.
 
----
+## كاش البناء
 
-## 1. المبدأ الذهبي (Golden Rules)
-1. **ممنوع منعاً باتاً استخدام `--no-cache`** عند تشغيل `docker build` أو `docker compose build`.
-2. **ممنوع تشغيل `docker builder prune -a` أو `docker system prune -a`**.
-   - كاش BuildKit يحتوي على أرشيف حزم npm (`/root/.npm`) وطبقات Node.js الجاهزة، وأي تفريغ له يجبر Docker على تحميل مئات الميجابايت من الإنترنت.
-3. **لا تقم بتعديل `package.json` أو `package-lock.json`** إلا إذا كان هناك طلب صريح وضروري لإضافة مكتبة جديدة.
-4. **الاعتماد على الحاويات والصور المبنية محلياً** وعدم سحب صور جديدة من Docker Hub ما دامت الصور موجودة محلياً.
+- ملفات Docker تستخدم `npm ci` مع `package-lock.json` لكل حزمة، وتستخدم cache mount لكاش npm في BuildKit. طبقة الاعتماديات تبقى قابلة لإعادة الاستخدام ما دامت ملفات القفل لم تتغير.
+- صورة Node مثبتة على إصدار محدد وdigest واحد في Dockerfiles الثلاثة. عند تحديث Node، حدّث الـdigest في الملفات الثلاثة معًا. بناء صور العميل يستهدف `linux/amd64` حتى تتطابق منصة الصور بين جهاز البناء وأجهزة Windows المستهدفة.
+- الكاش يقلل التنزيلات، لكنه لا يضمن بناءً بلا إنترنت: فقد تحتاج صورة الأساس أو حزم npm أو حزم نظام عامل النسخ إلى تنزيل إذا لم تكن متاحة محليًا.
+- لا تستخدم `--no-cache` أو `docker builder prune -a` أو `docker system prune -a` ضمن سير البناء المعتاد؛ هذه الأوامر تعيد تنزيل طبقات وحزم عند البناء لاحقًا. لا تستخدم `docker volume prune` لصيانة التطبيق.
 
-5. **حماية الفاليومات وقواعد البيانات وفاليومات nexora:**
-   - **ممنوع قطعيًا حذف أي فاليوم يخص nexora** (`nexora_meili-data`, `nexora_postgres-data`, `nexora_redis-data`).
-   - فاليومات Supabase ومجلدات البيانات محمية بالكامل ولا يجوز تشغيل `docker volume prune` أو مسحها.
+## الصور والبيانات
 
----
+- الصور تحمل وسم الإصدار نفسه بصيغة `YYYY.MM.DD.N`. لا تعِد استخدام وسم لإنتاج محتوى مختلف؛ يرفض مصدر الإصدار غير النظيف والوسوم الموجودة محليًا.
+- صورة Vortex تحتوي برنامج التشغيل واعتمادياته فقط. لا تحتوي ملفات `.env` أو قاعدة PostgreSQL أو ملفات Supabase Storage.
+- التثبيت الجديد يضع قاعدة البيانات وStorage في مسارات المضيف تحت `%ProgramData%\VortexERP\data`. التثبيتات القديمة تبقى على مساراتها حتى تنفيذ نقل موثق بنسخة احتياطية واستعادة.
+- حزمة الإصدار تحفظ صورة كل خدمة في TAR مستقل، مع SHA-256 ومعرّف الصورة في manifest. جهاز العميل يحمّل الصور الموجودة بالحزمة؛ لا يشغّل `npm ci` ولا يبني صورًا.
+- صور Supabase لا تتحدث مع تحديث صور Vortex العادي. إرفاقها بالحزمة مخصص لتثبيت جديد أو لإجراء ترقية منفصل ومخطط لمكدس Supabase.
 
-## 2. الأوامر القياسية للتطوير والبناء (Offline Build Commands)
+## صيانة المساحة
 
-### أ. بناء صورة الواجهة (Frontend / App):
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build app
-```
+راجع صور Docker والحاويات بالاسم قبل حذف أي عنصر. لا تحذف مجلدات `deploy/supabase-stack/volumes` ولا أي فاليوم بيانات، ولا تمسح فاليومات `nexora_*`. لا تستخدم `docker compose down -v` أو `supabase db reset` على قاعدة تحتوي بيانات مطلوبة.
 
-### ب. بناء صورة الباكند (Backend):
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build backend
-```
-
-### ج. إعادة تشغيل الحاويات بعد البناء السريع:
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml up -d --no-deps app backend
-```
-
----
-
-## 3. الأوامر المحظورة تماماً على الأيجنت والمطور (Strictly Forbidden)
-
-| الأمر المحظور | سبب المنع | البديل الصحيح |
-| :--- | :--- | :--- |
-| `docker build --no-cache` | يحذف كل المراحل المحفوظة ويحمّل npm من الصفر | تشغيل `build` العادي بدون أي أعلام إضافية |
-| `docker compose build --no-cache` | يعيد بناء كل الصور وسحب الحزم | `docker compose build` العادي |
-| `docker system prune -a` | يحذف كافة الصور غير المشغلة والكاش | مراجعة تقرير الصيانة وحذف الصور المستهدفة فقط بالاسم |
-| `docker builder prune -a -f` | يحذف كاش BuildKit كاملاً (20GB+) | تركه كما هو؛ Docker يُدير الكاش بنظام LRU |
-| `docker compose down -v` | يدمّر الفاليومز والبيانات وقاعدة البيانات | `docker compose stop` أو `docker compose down` بدون `-v` |
-
----
-
-## 4. سياسة تنظيف الأقراص الآمنة (Safe Maintenance Policy)
-- **الحاويات:** حذف الحاويات المتوقفة المنتهية ذات الأسماء العشوائية فقط: `docker container rm <id>`.
-- **الصور القديمة:** حذف الصور التي لا تحمل أسماء (Dangling `<none>`) أو نسخ تجريبية قديمة بالاسم فقط:
-  `docker rmi deploy-app:latest vortex-erp-backend:test vortex-erp-backend:production` (فقط بعد التأكد من عدم استخدامها).
-- **الفاليومز:**
-  - عدم لمس فاليومز البيانات نهائياً (`supabase_db-config`, `deploy/supabase-stack/volumes/db/data`).
-  - **يُمنع منعاً باتاً حذف فاليومات nexora** (`nexora_meili-data`, `nexora_postgres-data`, `nexora_redis-data`).
-  - تجنب تشغيل `docker volume prune`.
+لخطوات تشغيل مكدس Supabase ونسخه وترحيله وتحديث التطبيق والحزمة، اتبع [المرجع التشغيلي الموحد](database-and-docker-commands.md). ولخطوات تثبيت جهاز العميل، اتبع [دليل Windows](windows-customer-installation.md).

@@ -2,6 +2,7 @@
 # This file deliberately has no build contexts or build commands.
 services:
   app:
+    platform: linux/amd64
     image: vortex-erp-frontend:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
     container_name: vortex-erp-premium-app
     restart: unless-stopped
@@ -52,6 +53,7 @@ services:
       start_period: 30s
 
   backend:
+    platform: linux/amd64
     image: vortex-erp-backend:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
     container_name: vortex-erp-backend
     restart: unless-stopped
@@ -99,6 +101,7 @@ services:
       start_period: 15s
 
   backup-worker:
+    platform: linux/amd64
     profiles:
       - backup
     image: vortex-erp-backup-worker:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}

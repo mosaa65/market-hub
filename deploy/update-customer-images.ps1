@@ -37,11 +37,15 @@ $ImageArchiveVerifier = Join-Path $ReleaseDirectory "scripts/verify-release-imag
 if (-not (Test-Path -LiteralPath $ImageArchiveVerifier -PathType Leaf)) { throw "Release image verifier is missing: $ImageArchiveVerifier" }
 . $ImageArchiveVerifier
 $imageArchivePaths = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $ReleaseDirectory -Manifest $manifest)
+Assert-ReleaseDatabasePayload -ReleaseDirectory $ReleaseDirectory -Manifest $manifest
 
 $docker = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $docker) { throw "Docker Desktop CLI was not found. Install or start Docker Desktop first." }
 & docker compose version *> $null
 if ($LASTEXITCODE -ne 0) { throw "Docker Compose is not available. Start Docker Desktop and try again." }
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw "Docker Engine is not ready. Start Docker Desktop and try again." }
+Assert-ReleaseImageTagsAvailable $manifest
 
 function Set-EnvFileValue([string]$Path, [string]$Name, [string]$Value) {
     $lines = @(Get-Content -LiteralPath $Path)
@@ -87,6 +91,7 @@ foreach ($imageArchivePath in $imageArchivePaths) {
     & docker load --input $imageArchivePath
     if ($LASTEXITCODE -ne 0) { throw "Could not load image archive: $(Split-Path -Leaf $imageArchivePath)" }
 }
+Assert-ReleaseImagesLoaded $manifest
 Write-Host "Loaded application images for release $ReleaseTag." -ForegroundColor Green
 
 $network = @(& docker network ls --filter name=^supabase_default$ --format "{{.Name}}")

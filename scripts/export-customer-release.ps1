@@ -9,6 +9,20 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+if ($ReleaseTag -notmatch '^(?<date>\d{4}\.\d{2}\.\d{2})\.(?<sequence>[1-9]\d{0,2})$') {
+    throw "ReleaseTag must use YYYY.MM.DD.N format, for example 2026.12.15.1."
+}
+$parsedReleaseDate = [datetime]::MinValue
+if (-not [datetime]::TryParseExact(
+    $Matches.date,
+    'yyyy.MM.dd',
+    [Globalization.CultureInfo]::InvariantCulture,
+    [Globalization.DateTimeStyles]::None,
+    [ref]$parsedReleaseDate
+)) {
+    throw "ReleaseTag contains an invalid calendar date: $ReleaseTag"
+}
+
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $DeployDirectory = Join-Path $RepoRoot "deploy"
 $AppEnv = Join-Path $DeployDirectory ".env.local-production"
@@ -18,6 +32,17 @@ $ProductionCompose = Join-Path $DeployDirectory "compose.production.yaml"
 $LocalOverride = Join-Path $DeployDirectory "compose.local-production.override.yaml"
 $CustomerCompose = Join-Path $DeployDirectory "compose.customer.yaml"
 $CustomerSupabaseOverride = Join-Path $DeployDirectory "supabase-customer.override.yaml"
+
+$repoRootFullPath = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd('\', '/')
+$outputFullPath = [System.IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\', '/')
+$repoChildPrefix = $repoRootFullPath + [System.IO.Path]::DirectorySeparatorChar
+if ($outputFullPath.Equals($repoRootFullPath, [StringComparison]::OrdinalIgnoreCase) -or
+    $outputFullPath.StartsWith($repoChildPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Release output must be outside the source checkout so Docker cannot copy old release archives into a new build context."
+}
+if ($outputFullPath -eq [System.IO.Path]::GetPathRoot($outputFullPath).TrimEnd('\', '/')) {
+    throw "Release output must be a dedicated folder, not a drive root."
+}
 
 foreach ($path in @($AppEnv, $StackEnv, (Join-Path $StackDirectory "docker-compose.yml"), $ProductionCompose, $LocalOverride, $CustomerCompose, $CustomerSupabaseOverride)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release build input is missing: $path" }
@@ -29,8 +54,47 @@ if ($LASTEXITCODE -ne 0 -or $composeVersion -notmatch '^\d+\.\d+\.\d+') {
 }
 if ([version]$composeVersion -lt [version]'2.24.4') { throw "Docker Compose 2.24.4 or newer is required." }
 
-$sourceWorktree = @(& git -C $RepoRoot status --porcelain --untracked-files=normal)
+$sourceWorktree = @(& git -C $RepoRoot status --porcelain=v1 --untracked-files=all)
 if ($LASTEXITCODE -ne 0) { throw "Could not inspect the Git working tree; release provenance is unknown." }
+if ($sourceWorktree.Count -gt 0) {
+    $changeSummary = ($sourceWorktree | Select-Object -First 20) -join '; '
+    throw "Customer releases must be built from a clean, committed source tree. Review or commit these changes first: $changeSummary"
+}
+$sourceCommit = (& git -C $RepoRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[A-Fa-f0-9]{40,64}$') {
+    throw "Could not resolve the full source commit; release provenance is unknown."
+}
+$sourceBranch = (& git -C $RepoRoot branch --show-current).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not resolve the source branch." }
+if (-not $sourceBranch) { $sourceBranch = "detached" }
+
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw "Docker Engine is not ready. Start Docker Desktop before building a customer release." }
+
+$applicationImages = @(
+    "vortex-erp-frontend:$ReleaseTag",
+    "vortex-erp-backend:$ReleaseTag",
+    "vortex-erp-backup-worker:$ReleaseTag"
+)
+foreach ($image in $applicationImages) {
+    & docker image inspect $image *> $null
+    if ($LASTEXITCODE -eq 0) { throw "Release image tag already exists locally and will not be overwritten: $image" }
+}
+
+function Get-DockerImagePlatform([string]$Image) {
+    & docker image inspect $Image *> $null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $platform = & docker image inspect --format '{{.Os}}/{{.Architecture}}' $Image
+    if ($LASTEXITCODE -ne 0) { throw "Could not inspect platform for image: $Image" }
+    return ([string]$platform).Trim()
+}
+
+function Assert-LinuxAmd64Image([string]$Image) {
+    $platform = Get-DockerImagePlatform $Image
+    if ($platform -ne "linux/amd64") {
+        throw "Image $Image has platform '$platform'; customer releases require linux/amd64."
+    }
+}
 
 $releaseDirectory = Join-Path $OutputDirectory $ReleaseTag
 if (Test-Path -LiteralPath $releaseDirectory) { throw "Release output already exists; choose another tag or review it manually: $releaseDirectory" }
@@ -52,11 +116,8 @@ try {
     & docker compose @buildArgs build app backend backup-worker
     if ($LASTEXITCODE -ne 0) { throw "Application image build failed. No customer archive was produced." }
 
-    $images = @(
-        "vortex-erp-frontend:$ReleaseTag",
-        "vortex-erp-backend:$ReleaseTag",
-        "vortex-erp-backup-worker:$ReleaseTag"
-    )
+    $images = @($applicationImages)
+    foreach ($image in $applicationImages) { Assert-LinuxAmd64Image $image }
     if ($IncludeSupabaseImages) {
         $supabaseArgs = @(
             "--project-name", "supabase", "--env-file", $StackEnv,
@@ -68,14 +129,30 @@ try {
         if ($LASTEXITCODE -ne 0 -or $supabaseImages.Count -eq 0) { throw "Could not resolve the pinned Supabase image list." }
         $supabaseImages = @($supabaseImages | Where-Object { $_ } | Select-Object -Unique)
         foreach ($supabaseImage in $supabaseImages) {
-            & docker image inspect $supabaseImage *> $null
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "Downloading missing pinned image $supabaseImage" -ForegroundColor DarkCyan
-                & docker pull $supabaseImage
+            $imagePlatform = Get-DockerImagePlatform $supabaseImage
+            if ($imagePlatform -ne "linux/amd64") {
+                Write-Host "Ensuring pinned Supabase image is linux/amd64: $supabaseImage" -ForegroundColor DarkCyan
+                & docker pull --platform linux/amd64 $supabaseImage
                 if ($LASTEXITCODE -ne 0) { throw "Pinned Supabase image download failed. The application images remain built locally." }
             }
+            Assert-LinuxAmd64Image $supabaseImage
         }
         $images += $supabaseImages
+    }
+
+    $imageRecords = @()
+    foreach ($image in $images) {
+        $platform = Get-DockerImagePlatform $image
+        if ($platform -ne "linux/amd64") { throw "Image $image has unexpected platform '$platform'." }
+        $imageId = & docker image inspect --format '{{.Id}}' $image
+        if ($LASTEXITCODE -ne 0 -or ([string]$imageId).Trim() -notmatch '^sha256:[A-Fa-f0-9]{64}$') {
+            throw "Could not record immutable image ID for $image."
+        }
+        $imageRecords += [ordered]@{
+            name = $image
+            id = ([string]$imageId).Trim()
+            platform = $platform
+        }
     }
 
     $imageArchives = @()
@@ -160,21 +237,37 @@ try {
         $supabaseTemplateIncluded = $true
     }
 
-    $commit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null)
-    if ($LASTEXITCODE -ne 0) { $commit = "unknown" }
+    $migrationFileRecords = @(Get-ChildItem -LiteralPath $migrationsOutput -Filter "*.sql" -File | Sort-Object Name | ForEach-Object {
+        [ordered]@{
+            name = $_.Name
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    })
+    $seedFileRecords = @(Get-ChildItem -LiteralPath $systemSeedsOutput -Filter "*.sql" -File | Sort-Object Name | ForEach-Object {
+        [ordered]@{
+            name = $_.Name
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        }
+    })
+
     $manifest = [ordered]@{
         release_tag = $ReleaseTag
-        source_commit = ([string]$commit).Trim()
-        source_worktree_clean = ($sourceWorktree.Count -eq 0)
-        source_worktree_changes = $sourceWorktree
-        platform = "linux/amd64 (Docker Desktop Linux containers)"
+        release_version_scheme = "YYYY.MM.DD.N"
+        source_commit = $sourceCommit.Substring(0, 12)
+        source_commit_full = $sourceCommit
+        source_branch = $sourceBranch
+        source_worktree_clean = $true
+        platform = "linux/amd64"
         images = $images
+        image_records = $imageRecords
         image_archives = $imageArchives
         archive_format = "one-image-per-tar; FAT32-safe"
         contains_supabase_images = [bool]$IncludeSupabaseImages
         supabase_template_included = $supabaseTemplateIncluded
-        migration_files = @(Get-ChildItem -LiteralPath $migrationsOutput -Filter "*.sql" -File | Sort-Object Name | ForEach-Object Name)
+        migration_files = @($migrationFileRecords | ForEach-Object { $_.name })
+        migration_file_records = $migrationFileRecords
         customer_system_seed_files = $customerSeedNames
+        customer_system_seed_records = $seedFileRecords
         created_at_utc = [DateTime]::UtcNow.ToString("o")
         database_data_included = $false
         private_environment_files_included = $false
@@ -184,6 +277,8 @@ try {
     $releaseReadme = @"
 Vortex ERP customer release: $ReleaseTag
 
+- Release tags use YYYY.MM.DD.N and must come from a clean committed checkout.
+- Every image in this release targets linux/amd64 and uses the same Vortex release tag.
 - The images are exported one per .tar file so every file stays below FAT32's 4 GB limit. The install and update scripts load all verified archives.
 - Load the included images on the developer/build machine only if needed; the customer scripts do this automatically.
 - The customer update script expects an existing Vortex installation under C:\ProgramData\VortexERP by default.

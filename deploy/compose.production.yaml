@@ -1,5 +1,6 @@
 services:
   app:
+    platform: linux/amd64
     image: vortex-erp-frontend:${VORTEX_RELEASE:-local-production}
     build:
       context: ..
@@ -59,6 +60,7 @@ services:
       start_period: 30s
 
   backend:
+    platform: linux/amd64
     build:
       context: ../backend
       dockerfile: Dockerfile
@@ -113,6 +115,7 @@ services:
       start_period: 15s
 
   backup-worker:
+    platform: linux/amd64
     profiles:
       - backup
     build:
