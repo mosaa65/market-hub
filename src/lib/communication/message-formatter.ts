@@ -608,7 +608,9 @@ function extractMessageData(
       // وسعر الوحدة وإجمالي البند حسب «أسعار الأصناف» (منفصل عن إجمالي الفاتورة).
       if (hasFeeData && showFeeLines && milling?.serviceLines?.length) {
         const serviceLines = milling.serviceLines.map((line) => {
-          const unit = safeLine(line.unit);
+          const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
+          const isMillingFee = /أجور\s*الطحن|milling\s*fee/i.test(name);
+          const unit = isMillingFee ? "" : safeLine(line.unit);
           const qty =
             fields.showQuantities && line.quantity != null && Number(line.quantity) > 0
               ? `${number(line.quantity, language)}${unit ? ` ${unit}` : ""}`
@@ -622,7 +624,6 @@ function extractMessageData(
           const details = [qtyPrice, lineTotal && qtyPrice ? `= ${lineTotal}` : lineTotal]
             .filter(Boolean)
             .join(" ");
-          const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
           return `• ${name}${details ? `: ${details}` : ""}`;
         });
         contentSections.push({
@@ -752,9 +753,7 @@ function extractMessageData(
           fields.showCustomerAccountBalance,
           fields.showPartyAccountBalance,
           fields.showBalances,
-        ) &&
-        customer?.balance != null &&
-        !customerBalanceMatchesDue
+        ) && customer?.balance != null
           ? amount(customer.balance)
           : null;
 
@@ -953,7 +952,7 @@ function extractMessageData(
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي: ${amount(payment.remainingBalance)}.` : ""}`
+        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد الإجمالي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
         : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining: ${amount(payment?.remainingBalance)}.`;
 
       return {
@@ -1518,7 +1517,7 @@ export function formatConfiguredMessage(
     }
     if (fields.showReferences && data.secondaryReferenceNumber) {
       metaLines.push(
-        `${data.secondaryReferenceLabel || (ar ? "رقم الفاتورة" : "Invoice no.")}: ${data.secondaryReferenceNumber}`,
+        `${data.secondaryReferenceLabel || (ar ? "رقم فاتورة" : "Invoice no.")}: ${data.secondaryReferenceNumber}`,
       );
     }
     const standardParty = safeLine(data.partyName ?? context.customer?.name);
@@ -1714,7 +1713,7 @@ export function formatConfiguredMessage(
     context.event !== "expense_voucher_share"
   ) {
     sections.push(
-      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,
+      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance"}* ${data.accountBalance}`,
     );
   }
 

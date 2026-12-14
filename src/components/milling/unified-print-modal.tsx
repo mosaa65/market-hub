@@ -191,7 +191,7 @@ export function documentDetailsToTicketData(
     remainingAmount,
     paymentMethodLabel: methodLabelAr,
     feeQuantity: Number(details.fee_quantity ?? 0) || undefined,
-    feeUnit: details.billing_basis === "PER_KG" ? "كجم" : details.billing_basis ? "كيس" : undefined,
+    feeUnit: details.billing_basis === "PER_KG" ? "كجم" : undefined,
     feeUnitPrice: Number(details.fee_per_unit ?? 0) || undefined,
     paymentMethod: inv?.payment_method || undefined,
     notes: (details as any).notes || undefined,

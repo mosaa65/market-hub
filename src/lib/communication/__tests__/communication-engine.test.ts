@@ -864,7 +864,7 @@ describe("Communication Engine — Grain intake message honours settings", () =>
   it("shows the service line with quantity × unit price and the applied credit", () => {
     const text = renderMessage(intakeCtx(), { forcedStyle: "detailed" }).text;
     assert.ok(text.includes("بنود الأجور"));
-    assert.ok(/أجور الطحن: 10 كيس × .*500.* = .*5,000/.test(text), text);
+    assert.ok(/أجور الطحن: 10 × .*500.* = .*5,000/.test(text), text);
     assert.ok(text.includes("المخصوم من رصيدكم الدائن"));
     assert.ok(text.includes("إجمالي الأجور"));
   });
