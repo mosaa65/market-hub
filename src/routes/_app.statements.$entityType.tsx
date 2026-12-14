@@ -19,6 +19,10 @@ import {
   ArrowUp,
   ArrowDown,
   ChevronsUpDown,
+  Activity,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  WalletCards,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -93,6 +97,7 @@ import { reportTypeForEntity, type ReportType } from "@/lib/statements/report-re
 import { SearchInput } from "@/components/ui/search-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { VortexDateBadge } from "@/components/vortex-ui";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { dateOnlyIso } from "@/lib/time/business-date";
 import {
   CustomerFormDialog,
@@ -141,8 +146,8 @@ const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
   },
   {
     key: "date",
-    labelAr: "التاريخ",
-    labelEn: "Date",
+    labelAr: "العملية والتاريخ",
+    labelEn: "Operation & date",
     defaultVisible: true,
     essential: true,
     groupAr: "الحركة",
@@ -601,7 +606,18 @@ export function StatementPage() {
       case "index":
         return <Ltr className="font-mono text-xs text-muted-foreground">{row.index}</Ltr>;
       case "date":
-        return <VortexDateBadge date={row.occurredAt} size="sm" showWeekday={false} />;
+        return (
+          <div className="flex min-w-[10.5rem] flex-col items-start gap-1">
+            <Ltr className="font-mono text-xs font-bold text-primary">{row.reference ?? "—"}</Ltr>
+            <VortexDateBadge
+              date={row.occurredAt}
+              variant="subtle"
+              size="sm"
+              showWeekday={false}
+              showTime
+            />
+          </div>
+        );
       case "kind":
         return (
           <span className="text-xs font-semibold">{kindLabel(row.kind, partyType, lang)}</span>
@@ -759,8 +775,8 @@ export function StatementPage() {
       />
 
       <div className="space-y-4">
-        {/* بطاقة اختيار الحساب — عناصر مرنة تمتد في المساحة الفارغة وتصغر على الشاشات الصغيرة */}
-        <div className="panel-elevated flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4">
+        {/* بطاقة اختيار الحساب — بنفس مساحة التحكم الموحدة في صفحات السجلات */}
+        <div className="panel-elevated flex flex-wrap items-center gap-3 p-3 sm:p-4">
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-1">
             {/* قائمة منسدلة لاختيار الطرف */}
             {partyType !== "cash" || partyList.length > 0 ? (
@@ -797,42 +813,46 @@ export function StatementPage() {
               )
             ) : null}
           </div>
+        </div>
 
-          {/* المجاميع المالية المدمجة */}
-          {result && (
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6 bg-surface-2/60 px-3.5 py-1.5 rounded-xl border border-border/60">
-              <div className="text-end">
-                <span className="text-[10px] text-muted-foreground block">
-                  {ar ? "إجمالي المدين (له)" : "Total Debit"}
-                </span>
-                <span className="font-bold font-mono text-rose-500 text-xs sm:text-sm">
-                  <Ltr>{money(totalDebit)}</Ltr>
-                </span>
-              </div>
-
-              <div className="h-6 w-px bg-border/60 hidden sm:block" />
-
-              <div className="text-end">
-                <span className="text-[10px] text-muted-foreground block">
-                  {ar ? "إجمالي الدائن (عليه)" : "Total Credit"}
-                </span>
-                <span className="font-bold font-mono text-emerald-500 text-xs sm:text-sm">
-                  <Ltr>{money(totalCredit)}</Ltr>
-                </span>
-              </div>
-
-              <div className="h-6 w-px bg-border/60 hidden sm:block" />
-
-              <div className="text-end">
-                <span className="text-[10px] text-muted-foreground block">
-                  {ar ? "الرصيد المتبقي" : "Net Balance"}
-                </span>
-                <span className="font-bold font-mono text-primary text-sm sm:text-base">
-                  <Ltr>{money(closingBalance)}</Ltr>
-                </span>
-              </div>
-            </div>
-          )}
+        {/* بطاقات الإجماليات الأربع — نفس VortexMetricCard المستخدمة في المبيعات */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <VortexMetricCard
+            title={ar ? "إجمالي الحركات" : "Total movements"}
+            value={rawRows.length}
+            type="count"
+            subtitle={ar ? "عملية في الكشف" : "operations in statement"}
+            icon={<Activity className="text-sky-500" />}
+            tone="info"
+          />
+          <VortexMetricCard
+            title={ar ? "إجمالي المدين" : "Total debit"}
+            value={totalDebit}
+            type="currency"
+            currency={currencySymbol}
+            subtitle={ar ? "المبالغ الواردة" : "Incoming amounts"}
+            icon={<ArrowDownCircle className="text-rose-500" />}
+            tone="danger"
+          />
+          <VortexMetricCard
+            title={ar ? "إجمالي الدائن" : "Total credit"}
+            value={totalCredit}
+            type="currency"
+            currency={currencySymbol}
+            subtitle={ar ? "المبالغ الصادرة" : "Outgoing amounts"}
+            icon={<ArrowUpCircle className="text-emerald-500" />}
+            tone="success"
+          />
+          <VortexMetricCard
+            title={ar ? "الرصيد الختامي" : "Closing balance"}
+            value={closingBalance}
+            type="currency"
+            currency={currencySymbol}
+            subtitle={ar ? "الرصيد بعد آخر حركة" : "Balance after latest movement"}
+            icon={<WalletCards className="text-primary" />}
+            tone="default"
+            highlight
+          />
         </div>
 
         {/* شريط الأدوات القديم؛ الشريط الفعلي موحد أدناه ضمن RecordsView. */}
@@ -1312,7 +1332,6 @@ export function StatementPage() {
                   ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
                 }
                 resultCount={statementRows.length}
-                compactSearch
                 activeFilterCount={(from || to ? 1 : 0) + (includeZero ? 1 : 0)}
                 onFilterOpen={() => setFiltersOpen(true)}
                 onClearFilters={resetOptions}
