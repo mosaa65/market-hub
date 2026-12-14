@@ -1,7 +1,20 @@
 import { memo } from "react";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, Receipt, Package, Users, X, Sparkles, Loader2, Building2 } from "lucide-react";
+import {
+  Search,
+  Receipt,
+  Package,
+  Users,
+  X,
+  Sparkles,
+  Loader2,
+  Building2,
+  UserRound,
+} from "lucide-react";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { nestApi } from "@/lib/api/nest-client";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
@@ -10,6 +23,7 @@ import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode"
 import { canAccessRoute } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 import { searchRoutes } from "@/lib/navigation";
+import { normalizeSearchText } from "@/lib/navigation/route-search";
 import { routeIcon, routeCategoryLabel } from "@/lib/navigation/route-icons";
 
 /**
@@ -29,6 +43,32 @@ function sanitizeSearchTerm(raw: string): string {
     .trim();
 }
 
+/**
+ * تحويل نص البحث (بعد التهيئة) إلى نمط ILIKE متسامح مع الحروف العربية المتشابهة:
+ * الهمزات (ا/أ/إ/آ)، التاء المربوطة والهاء (ة/ه)، الياء والألف المقصورة (ي/ى/ئ)،
+ * والواو المهموزة (و/ؤ). كل حرف من هذه المجموعات يصبح `_` (أي حرف واحد) في ILIKE،
+ * فيجد «احمد» الاسمَ «أحمد»، و«فاطمه» يجد «فاطمة». كما يُزال التشكيل والتطويل.
+ * محارف `%` و `_` التي كتبها المستخدم تبقى مهرّبة من sanitizeSearchTerm.
+ */
+function tolerantPattern(term: string): string {
+  return term
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "") // التشكيل + التطويل
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/(\\[%_])|[اأإآٱءةهيىئوؤ]/g, (m, escaped) => (escaped ? escaped : "_"))
+    .replace(/ /g, "%"); // كلمات متعددة: تسمح بأي فاصل بينها
+}
+
+/**
+ * تحقق نهائي على الجهاز: يزيل النتائج التي طابقها النمط المتسامح بالخطأ
+ * (لأن `_` يطابق أي حرف). يكفي أن تظهر كل كلمات البحث بعد التطبيع.
+ */
+function matchesTolerant(query: string, ...fields: (string | null | undefined)[]): boolean {
+  const tokens = normalizeSearchText(query).split(" ").filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystack = fields.map((f) => normalizeSearchText(f ?? "")).join(" ");
+  return tokens.every((t) => haystack.includes(t));
+}
+
 /** ترويسة الفاصل بين الفلاتر — ثابت واحد بدل تكرار النص */
 const DEBOUNCE_MS = 250;
 
@@ -45,10 +85,13 @@ interface SearchResultItem {
   id: string;
   title: string;
   subtitle: string;
-  category: "invoice" | "product" | "customer" | "supplier" | "nav";
+  category: "invoice" | "purchase" | "product" | "customer" | "supplier" | "employee" | "nav";
   to: string;
   badge?: string;
   icon: any;
+  /** الاسم المستخدم لتوليد صورة الطرف الملونة (عميل/مورد/موظف) */
+  avatarName?: string;
+  imageUrl?: string | null;
 }
 
 import { useBreakpoint } from "@/design/breakpoints";
@@ -77,6 +120,11 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const isDesktop = !isMobile && !isTablet;
+  const [anchorRect, setAnchorRect] = useState<{ top: number; left: number; width: number } | null>(
+    null,
+  );
   const inputRef = useRef<HTMLInputElement>(null);
 
   /**
@@ -96,10 +144,56 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
     });
   }, [isAr, isModuleEnabled, millingMode, roles, isPlatformAdmin, isPlatformSuperadmin]);
 
+  // لا نستعلم عن بيانات وحدة لا يملك المستخدم صلاحيتها أو غير مفعّلة.
+  const showPurchases = useMemo(
+    () => routeIndex.some((r) => r.path === "/purchases"),
+    [routeIndex],
+  );
+  const showEmployees = useMemo(
+    () => routeIndex.some((r) => r.path === "/hr/employees"),
+    [routeIndex],
+  );
+
+  /**
+   * موضع القائمة على الشاشات الكبيرة: تُرسم في Portal على مستوى body فوق كل
+   * الطبقات (أشرطة الأدوات اللاصقة، الجداول، النوافذ)، لذا نحسب موضعها من الحقل.
+   */
+  const measureAnchor = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const width = Math.min(Math.max(rect.width, 720), vw - 24);
+    let left = isAr ? rect.right - width : rect.left;
+    left = Math.max(12, Math.min(left, vw - width - 12));
+    setAnchorRect({ top: rect.bottom + 8, left, width });
+  }, [isAr]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !isDesktop) return;
+    measureAnchor();
+    const el = containerRef.current;
+    const ro =
+      typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(measureAnchor) : null;
+    if (ro && el) ro.observe(el);
+    window.addEventListener("resize", measureAnchor);
+    window.addEventListener("scroll", measureAnchor, true);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measureAnchor);
+      window.removeEventListener("scroll", measureAnchor, true);
+    };
+  }, [isOpen, isDesktop, measureAnchor]);
+
   // إغلاق القائمة عند النقر خارجها
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        !dropdownRef.current?.contains(target)
+      ) {
         setIsOpen(false);
         onFocusChange?.(false);
       }
@@ -114,7 +208,10 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // اختصار البحث الرئيسي المخصص للهيدر
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // نعتمد على e.code (موضع الزر الفعلي) لا e.key (الحرف)، حتى يعمل الاختصار
+      // مع لوحة المفاتيح العربية حيث يُنتج نفس الزر الحرف «ن».
+      const isKKey = e.code === "KeyK" || e.key?.toLowerCase() === "k" || e.key === "ن";
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && isKKey) {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
@@ -172,8 +269,9 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
       const isLatest = () => seq === requestSeqRef.current;
 
       try {
-        const term = sanitizeSearchTerm(cleanQuery);
-        if (!term) {
+        const safe = sanitizeSearchTerm(cleanQuery);
+        const term = tolerantPattern(safe);
+        if (!safe) {
           if (isLatest()) {
             setDataResults([]);
             setIsLoading(false);
@@ -194,43 +292,63 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
         const phoneMatchable = digitsOnly.length >= 3;
 
         // جلب متزامن فائق السرعة من المنتجات، الفواتير، العملاء، والموردين
-        const [productsRes, invoicesRes, customersRes, suppliersRes] = await Promise.all([
-          supabase
-            .from("products")
-            .select("id, name, name_ar, barcode, sku, sale_price")
-            .or(
-              `name.ilike.%${term}%,name_ar.ilike.%${term}%,barcode.ilike.%${term}%,sku.ilike.%${term}%`,
-            )
-            .limit(6)
-            .abortSignal(controller.signal),
-          supabase
-            .from("sales_invoices")
-            .select("id, invoice_number, total, created_at, customers(name, phone)")
-            .or(`invoice_number.ilike.%${term}%`)
-            .order("created_at", { ascending: false })
-            .limit(6)
-            .abortSignal(controller.signal),
-          supabase
-            .from("customers")
-            .select("id, name, phone, balance")
-            .or(
-              phoneMatchable
-                ? `phone.ilike.%${digitsOnly}%,name.ilike.%${term}%`
-                : `name.ilike.%${term}%`,
-            )
-            .limit(6)
-            .abortSignal(controller.signal),
-          supabase
-            .from("suppliers")
-            .select("id, name, phone, balance")
-            .or(
-              phoneMatchable
-                ? `phone.ilike.%${digitsOnly}%,name.ilike.%${term}%`
-                : `name.ilike.%${term}%`,
-            )
-            .limit(6)
-            .abortSignal(controller.signal),
-        ]);
+        // الموظفون من خدمة الموارد البشرية — فشلها لا يعطّل بقية النتائج.
+        const employeesPromise = showEmployees
+          ? nestApi.hr
+              .listEmployees({ search: safe })
+              .then((r) => r?.employees ?? [])
+              .catch(() => [])
+          : Promise.resolve([]);
+
+        const [productsRes, invoicesRes, purchasesRes, customersRes, suppliersRes] =
+          await Promise.all([
+            supabase
+              .from("products")
+              .select("id, name, name_ar, barcode, sku, sale_price, image_url")
+              .or(
+                `name.ilike.%${term}%,name_ar.ilike.%${term}%,barcode.ilike.%${safe}%,sku.ilike.%${safe}%`,
+              )
+              .limit(12)
+              .abortSignal(controller.signal),
+            supabase
+              .from("sales_invoices")
+              .select("id, invoice_number, total, created_at, customers(name, phone)")
+              .or(`invoice_number.ilike.%${safe}%`)
+              .order("created_at", { ascending: false })
+              .limit(5)
+              .abortSignal(controller.signal),
+            showPurchases
+              ? supabase
+                  .from("purchase_invoices")
+                  .select("id, invoice_number, total, created_at, suppliers(name)")
+                  .or(`invoice_number.ilike.%${safe}%`)
+                  .order("created_at", { ascending: false })
+                  .limit(5)
+                  .abortSignal(controller.signal)
+              : Promise.resolve({ data: [] as any[] }),
+            supabase
+              .from("customers")
+              .select("id, name, phone, balance")
+              .or(
+                phoneMatchable
+                  ? `phone.ilike.%${digitsOnly}%,name.ilike.%${term}%`
+                  : `name.ilike.%${term}%`,
+              )
+              .limit(12)
+              .abortSignal(controller.signal),
+            supabase
+              .from("suppliers")
+              .select("id, name, phone, balance")
+              .or(
+                phoneMatchable
+                  ? `phone.ilike.%${digitsOnly}%,name.ilike.%${term}%`
+                  : `name.ilike.%${term}%`,
+              )
+              .limit(12)
+              .abortSignal(controller.signal),
+          ]);
+
+        const employees = await employeesPromise;
 
         // طلب قديم: لا يلمس أي state
         if (!isLatest()) return;
@@ -246,47 +364,91 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             subtitle: `${customerName} • ${Number(inv.total ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
             category: "invoice",
             to: `/sales?invoiceId=${inv.id}`,
-            badge: isAr ? "فاتورة" : "Invoice",
+            badge: isAr ? "مبيعات" : "Sale",
+            icon: Receipt,
+          });
+        });
+
+        // 1-ب) فواتير المشتريات
+        ((purchasesRes as any).data || []).forEach((inv: any) => {
+          const supplierName = inv.suppliers?.name || (isAr ? "مورد نقدي" : "Cash supplier");
+          results.push({
+            id: `pinv-${inv.id}`,
+            title: `${isAr ? "فاتورة شراء" : "Purchase"} ${inv.invoice_number}`,
+            subtitle: `${supplierName} • ${Number(inv.total ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+            category: "purchase",
+            to: `/purchases?invoiceId=${inv.id}`,
+            badge: isAr ? "مشتريات" : "Purchase",
             icon: Receipt,
           });
         });
 
         // 2) منتجات — عمود السعر الصحيح هو sale_price
-        (productsRes.data || []).forEach((p: any) => {
-          results.push({
-            id: `prod-${p.id}`,
-            title: p.name_ar || p.name,
-            subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${Number(p.sale_price ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
-            category: "product",
-            to: `/products?search=${encodeURIComponent(p.barcode || p.name)}`,
-            badge: isAr ? "منتج" : "Product",
-            icon: Package,
+        (productsRes.data || [])
+          .filter((p: any) => matchesTolerant(cleanQuery, p.name, p.name_ar, p.barcode, p.sku))
+          .slice(0, 6)
+          .forEach((p: any) => {
+            results.push({
+              id: `prod-${p.id}`,
+              title: p.name_ar || p.name,
+              subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${Number(p.sale_price ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              category: "product",
+              to: `/products?search=${encodeURIComponent(p.barcode || p.name)}`,
+              badge: isAr ? "منتج" : "Product",
+              icon: Package,
+              imageUrl: p.image_url,
+            });
           });
-        });
 
         // 3) عملاء
-        (customersRes.data || []).forEach((c: any) => {
-          results.push({
-            id: `cust-${c.id}`,
-            title: c.name,
-            subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${Number(c.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
-            category: "customer",
-            to: `/customers?search=${encodeURIComponent(c.name)}`,
-            badge: isAr ? "عميل" : "Customer",
-            icon: Users,
+        (customersRes.data || [])
+          .filter((c: any) => matchesTolerant(cleanQuery, c.name, c.phone?.replace(/\D/g, "")))
+          .slice(0, 6)
+          .forEach((c: any) => {
+            results.push({
+              id: `cust-${c.id}`,
+              title: c.name,
+              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${Number(c.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              category: "customer",
+              to: `/customers?search=${encodeURIComponent(c.name)}`,
+              badge: isAr ? "عميل" : "Customer",
+              icon: Users,
+              avatarName: c.name,
+            });
           });
-        });
 
         // 4) موردين
-        (suppliersRes.data || []).forEach((s: any) => {
+        (suppliersRes.data || [])
+          .filter((s: any) => matchesTolerant(cleanQuery, s.name, s.phone?.replace(/\D/g, "")))
+          .slice(0, 6)
+          .forEach((s: any) => {
+            results.push({
+              id: `supp-${s.id}`,
+              title: s.name,
+              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${Number(s.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              category: "supplier",
+              to: `/suppliers?search=${encodeURIComponent(s.name)}`,
+              badge: isAr ? "مورد" : "Supplier",
+              icon: Building2,
+              avatarName: s.name,
+            });
+          });
+
+        // 5) موظفون
+        (employees as any[]).slice(0, 6).forEach((emp: any) => {
+          const name = (isAr ? emp.full_name_ar : emp.full_name_en || emp.full_name_ar) || "";
+          const meta = [emp.employee_code, emp.position_name || emp.department_name, emp.phone]
+            .filter(Boolean)
+            .join(" • ");
           results.push({
-            id: `supp-${s.id}`,
-            title: s.name,
-            subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${Number(s.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
-            category: "supplier",
-            to: `/suppliers?search=${encodeURIComponent(s.name)}`,
-            badge: isAr ? "مورد" : "Supplier",
-            icon: Building2,
+            id: `emp-${emp.id}`,
+            title: name,
+            subtitle: meta || (isAr ? "موظف" : "Employee"),
+            category: "employee",
+            to: `/hr/employees/${emp.id}`,
+            badge: isAr ? "موظف" : "Employee",
+            icon: UserRound,
+            avatarName: name,
           });
         });
 
@@ -309,11 +471,19 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [query, isAr]);
+  }, [query, isAr, showPurchases, showEmployees]);
 
   // تصفية الواجهات حسب البحث — من السجل المركزي (يدعم العربية/الإنجليزية والمرادفات)
   const filteredNav = useMemo(() => {
-    if (!query.trim()) return routeIndex.slice(0, 8); // الافتراضي
+    if (!query.trim()) {
+      // الإجراءات السريعة أولًا: إنشاء فاتورة مبيعات ومشتريات ونقاط البيع، ثم بقية الواجهات.
+      const pinnedIds = ["sales-invoice", "purchase-invoice", "pos", "purchase-pos"];
+      const pinned = pinnedIds
+        .map((id) => routeIndex.find((r) => r.id === id))
+        .filter((r): r is (typeof routeIndex)[number] => Boolean(r));
+      const rest = routeIndex.filter((r) => !pinnedIds.includes(r.id));
+      return [...pinned, ...rest].slice(0, 8);
+    }
     return searchRoutes(query, isAr, {
       isModuleEnabled,
       isVisibleByMillingMode: (path) => isRouteVisibleByMillingMode(path, millingMode),
@@ -381,7 +551,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
           ? "w-10 flex-none"
           : isTablet
             ? "w-full min-w-[180px] flex-1"
-            : "w-full flex-1 lg:max-w-2xl",
+            : "w-full flex-1",
       )}
     >
       {/* Search Input Bar in Header */}
@@ -496,150 +666,178 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
         </div>
       )}
 
-      {/* Floating Expansive Results Dropdown anchored directly below header */}
-      {isOpen && (
-        <div
-          className={cn(
-            "fixed inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top,0px)+4px)] z-[70] max-h-[75dvh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95 lg:absolute lg:top-full lg:inset-x-auto lg:mt-2 lg:w-[760px]",
-            isAr ? "lg:right-0" : "lg:left-0",
-          )}
-        >
-          {/* Header indicator */}
-          <div className="flex items-center justify-between border-b border-border/50 px-3 py-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5 font-semibold text-foreground/80">
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              {query
-                ? isAr
-                  ? `نتائج البحث عن: "${query}"`
-                  : `Search results for: "${query}"`
-                : isAr
-                  ? "البحث الذكي الشامل في النظام"
-                  : "Vortex OmniSearch"}
-            </span>
-            <span className="text-[11px] font-mono opacity-80">
-              {isAr ? "استخدم الأسهم ↑ ↓ ثم Enter" : "Use ↑ ↓ then Enter"}
-            </span>
-          </div>
+      {/* قائمة النتائج: Portal على body وبطبقة عليا حتى تظهر فوق كل عناصر النظام */}
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            dir={isAr ? "rtl" : "ltr"}
+            style={
+              isDesktop && anchorRect
+                ? { top: anchorRect.top, left: anchorRect.left, width: anchorRect.width }
+                : undefined
+            }
+            className={cn(
+              "fixed z-[1000] max-h-[75dvh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 text-popover-foreground shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95",
+              !(isDesktop && anchorRect) &&
+                "inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top,0px)+4px)]",
+            )}
+          >
+            {/* Header indicator */}
+            <div className="flex items-center justify-between border-b border-border/50 px-3 py-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5 font-semibold text-foreground/80">
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                {query
+                  ? isAr
+                    ? `نتائج البحث عن: "${query}"`
+                    : `Search results for: "${query}"`
+                  : isAr
+                    ? "البحث الذكي الشامل في النظام"
+                    : "Vortex OmniSearch"}
+              </span>
+              <span className="text-[11px] font-mono opacity-80">
+                {isAr ? "استخدم الأسهم ↑ ↓ ثم Enter" : "Use ↑ ↓ then Enter"}
+              </span>
+            </div>
 
-          <div className="overflow-y-auto max-h-[60vh] p-1.5 space-y-3 custom-scrollbar">
-            {/* 1) نتائج البيانات الحية: فواتير، منتجات، عملاء */}
-            {dataResults.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  {isAr ? "البيانات والسجلات المطابقة" : "Matching Records"}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {dataResults.map((item, idx) => {
-                    const isSelected = selectedIndex === idx;
-                    const Icon = item.icon;
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => handleSelect(item.to)}
-                        onMouseEnter={() => setSelectedIndex(idx)}
-                        className={cn(
-                          "group flex items-center justify-between gap-3 rounded-xl border p-2.5 cursor-pointer transition-all duration-150",
-                          isSelected
-                            ? "border-primary/50 bg-primary/10 shadow-sm"
-                            : "border-border/40 bg-surface/60 hover:border-border hover:bg-surface",
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className={cn(
-                              "grid h-8 w-8 shrink-0 place-items-center rounded-lg border",
-                              item.category === "invoice"
-                                ? "bg-emerald-500/15 border-emerald-500/20 text-emerald-500"
-                                : item.category === "product"
-                                  ? "bg-teal-500/15 border-teal-500/20 text-teal-500"
-                                  : "bg-blue-500/15 border-blue-500/20 text-blue-500",
+            <div className="overflow-y-auto max-h-[60vh] p-1.5 space-y-3 custom-scrollbar">
+              {/* 1) نتائج البيانات الحية: فواتير، منتجات، عملاء */}
+              {dataResults.length > 0 && (
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {isAr ? "البيانات والسجلات المطابقة" : "Matching Records"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {dataResults.map((item, idx) => {
+                      const isSelected = selectedIndex === idx;
+                      const Icon = item.icon;
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => handleSelect(item.to)}
+                          onMouseEnter={() => setSelectedIndex(idx)}
+                          className={cn(
+                            "group flex items-center justify-between gap-3 rounded-xl border p-2.5 cursor-pointer transition-all duration-150",
+                            isSelected
+                              ? "border-primary/50 bg-primary/10 shadow-sm"
+                              : "border-border/40 bg-surface/60 hover:border-border hover:bg-surface",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {item.avatarName ? (
+                              <PartyAvatar name={item.avatarName} className="size-9 text-xs" />
+                            ) : item.category === "product" ? (
+                              <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105">
+                                {item.imageUrl ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt=""
+                                    loading="lazy"
+                                    className="size-full object-cover"
+                                  />
+                                ) : (
+                                  <Package className="size-4" />
+                                )}
+                              </div>
+                            ) : (
+                              <div
+                                className={cn(
+                                  "grid size-9 shrink-0 place-items-center rounded-xl border",
+                                  item.category === "purchase"
+                                    ? "bg-amber-500/15 border-amber-500/20 text-amber-600 dark:text-amber-400"
+                                    : "bg-emerald-500/15 border-emerald-500/20 text-emerald-600 dark:text-emerald-400",
+                                )}
+                              >
+                                <Icon className="h-4 w-4" />
+                              </div>
                             )}
-                          >
-                            <Icon className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-xs text-foreground truncate">
-                              {item.title}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground truncate">
-                              {item.subtitle}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-xs text-foreground truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate">
+                                {item.subtitle}
+                              </div>
                             </div>
                           </div>
+                          {item.badge && (
+                            <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border/50">
+                              {item.badge}
+                            </span>
+                          )}
                         </div>
-                        {item.badge && (
-                          <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border/50">
-                            {item.badge}
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 2) الواجهات والصفحات والإعدادات */}
+              {filteredNav.length > 0 && (
+                <div className="space-y-1">
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {isAr ? "الواجهات والإعدادات السريعة" : "Navigation & Settings"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {filteredNav.map((nav, nIdx) => {
+                      const actualIdx = dataResults.length + nIdx;
+                      const isSelected = selectedIndex === actualIdx;
+                      const Icon = routeIcon(nav.id);
+                      const title = isAr ? nav.titleAr : nav.titleEn;
+                      const sub = isAr ? nav.descriptionAr : nav.descriptionEn;
+                      return (
+                        <div
+                          key={nav.id}
+                          onClick={() => handleSelect(nav.path)}
+                          onMouseEnter={() => setSelectedIndex(actualIdx)}
+                          className={cn(
+                            "group flex items-center justify-between gap-3 rounded-xl border p-2.5 cursor-pointer transition-all duration-150",
+                            isSelected
+                              ? "border-primary/50 bg-primary/10 shadow-sm"
+                              : "border-border/40 bg-surface/50 hover:border-border hover:bg-surface",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 border border-border/50 text-foreground group-hover:text-primary transition-colors">
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-xs text-foreground truncate">
+                                {title}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate">
+                                {sub}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/80 border border-border/50">
+                            {routeCategoryLabel(nav.category, isAr)}
                           </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 2) الواجهات والصفحات والإعدادات */}
-            {filteredNav.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  {isAr ? "الواجهات والإعدادات السريعة" : "Navigation & Settings"}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {filteredNav.map((nav, nIdx) => {
-                    const actualIdx = dataResults.length + nIdx;
-                    const isSelected = selectedIndex === actualIdx;
-                    const Icon = routeIcon(nav.id);
-                    const title = isAr ? nav.titleAr : nav.titleEn;
-                    const sub = isAr ? nav.descriptionAr : nav.descriptionEn;
-                    return (
-                      <div
-                        key={nav.id}
-                        onClick={() => handleSelect(nav.path)}
-                        onMouseEnter={() => setSelectedIndex(actualIdx)}
-                        className={cn(
-                          "group flex items-center justify-between gap-3 rounded-xl border p-2.5 cursor-pointer transition-all duration-150",
-                          isSelected
-                            ? "border-primary/50 bg-primary/10 shadow-sm"
-                            : "border-border/40 bg-surface/50 hover:border-border hover:bg-surface",
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 border border-border/50 text-foreground group-hover:text-primary transition-colors">
-                            <Icon className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-xs text-foreground truncate">
-                              {title}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground truncate">{sub}</div>
-                          </div>
                         </div>
-                        <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/80 border border-border/50">
-                          {routeCategoryLabel(nav.category, isAr)}
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* في حال عدم وجود نتائج */}
-            {dataResults.length === 0 && filteredNav.length === 0 && (
-              <div className="py-8 text-center text-muted-foreground">
-                <p className="text-sm font-medium">
-                  {isAr ? "لم نجد نتائج مطابقة لبحثك" : "No matching results found"}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground/75">
-                  {isAr
-                    ? "جرّب البحث باسم العميل، رقم الفاتورة، أو اسم الشاشة"
-                    : "Try searching by invoice number, product name, or module"}
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              {/* في حال عدم وجود نتائج */}
+              {dataResults.length === 0 && filteredNav.length === 0 && (
+                <div className="py-8 text-center text-muted-foreground">
+                  <p className="text-sm font-medium">
+                    {isAr ? "لم نجد نتائج مطابقة لبحثك" : "No matching results found"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground/75">
+                    {isAr
+                      ? "جرّب البحث باسم العميل، رقم الفاتورة، أو اسم الشاشة"
+                      : "Try searching by invoice number, product name, or module"}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 });
