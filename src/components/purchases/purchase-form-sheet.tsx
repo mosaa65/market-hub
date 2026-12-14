@@ -160,9 +160,9 @@ export function PurchaseFormSheet({
   const [invoiceDate, setInvoiceDate] = useState(todayKey);
   const [note, setNote] = useState("");
   const [additionalFreightCost, setAdditionalFreightCost] = useState<number | null>(null);
-  const [freightSplitMethod, setFreightSplitMethod] = useState<
-    "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT"
-  >("BY_VALUE");
+  const [freightSplitMethod, setFreightSplitMethod] = useState<"BY_VALUE" | "BY_QUANTITY">(
+    "BY_VALUE",
+  );
 
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -385,11 +385,6 @@ export function PurchaseFormSheet({
         let totalBasis = 0;
         if (freightSplitMethod === "BY_QUANTITY") {
           totalBasis = cart.reduce((s, l) => s + Number(l.quantity || 0), 0);
-        } else if (freightSplitMethod === "BY_WEIGHT") {
-          totalBasis = cart.reduce(
-            (s, l) => s + Number(l.quantity || 0) * (Number(l.package_weight_kg) || 1),
-            0,
-          );
         } else {
           totalBasis = cart.reduce(
             (s, l) => s + Number(l.quantity || 0) * Number(l.unit_cost || 0),
@@ -402,8 +397,6 @@ export function PurchaseFormSheet({
             let weight = 0;
             if (freightSplitMethod === "BY_QUANTITY") {
               weight = Number(l.quantity || 0);
-            } else if (freightSplitMethod === "BY_WEIGHT") {
-              weight = Number(l.quantity || 0) * (Number(l.package_weight_kg) || 1);
             } else {
               weight = Number(l.quantity || 0) * Number(l.unit_cost || 0);
             }
@@ -1089,7 +1082,6 @@ export function PurchaseFormSheet({
                   {isAr ? "حسب القيمة (الأفضل والأشمل)" : "By Value"}
                 </option>
                 <option value="BY_QUANTITY">{isAr ? "حسب الكمية" : "By Quantity"}</option>
-                <option value="BY_WEIGHT">{isAr ? "حسب الوزن (كجم)" : "By Weight"}</option>
               </select>
             </div>
           </div>

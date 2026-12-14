@@ -26,7 +26,7 @@ export interface CreatePurchaseUnifiedArgs {
   paymentMethodId?: string | null;
   taxRecoverable?: boolean;
   inlineLandedCosts?: {
-    splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+    splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
     costItems: Array<{
       costTypeId?: string | null;
       description: string;

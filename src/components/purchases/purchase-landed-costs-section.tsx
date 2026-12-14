@@ -70,11 +70,11 @@ export interface PurchaseLandedCostsSectionProps {
   }>;
   subtotal: number;
   costs: LandedCostDraftItem[];
-  splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT";
+  splitMethod: "BY_VALUE" | "BY_QUANTITY";
   onAddCost: (initialData?: Partial<LandedCostDraftItem>) => void;
   onUpdateCost: (index: number, patch: Partial<LandedCostDraftItem>) => void;
   onRemoveCost: (index: number) => void;
-  onSplitMethodChange: (method: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT") => void;
+  onSplitMethodChange: (method: "BY_VALUE" | "BY_QUANTITY") => void;
   onBackToItems: () => void;
 }
 
@@ -529,10 +529,6 @@ export function PurchaseLandedCostsSection({
                 (isRtl
                   ? "حسب الكمية: كل وحدة من البضاعة تتحمل نفس المبلغ تماماً من أجور الشحن."
                   : "By Quantity: every unit absorbs an identical share of landed costs.")}
-              {splitMethod === "BY_WEIGHT" &&
-                (isRtl
-                  ? "حسب الوزن: للأصناف الثقيلة التي تستهلك شحناً أكبر بناءً على أوزان العبوات."
-                  : "By Weight: heavier packages absorb more transport costs.")}
             </p>
           </div>
 
@@ -562,19 +558,6 @@ export function PurchaseLandedCostsSection({
             >
               <Boxes className="size-3" />
               <span>{isRtl ? "حسب الكمية" : "By Quantity"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSplitMethodChange("BY_WEIGHT")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition",
-                splitMethod === "BY_WEIGHT"
-                  ? "bg-background text-foreground shadow-xs border border-border/60"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Scale className="size-3" />
-              <span>{isRtl ? "حسب الوزن" : "By Weight"}</span>
             </button>
           </div>
         </div>

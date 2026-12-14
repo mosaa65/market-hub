@@ -116,9 +116,9 @@ export function PurchaseInvoiceComposer({
   // Inline Landed Costs
   const [activeSection, setActiveSection] = useState<"items" | "costs">("items");
   const [landedCosts, setLandedCosts] = useState<LandedCostDraftItem[]>([]);
-  const [landedSplitMethod, setLandedSplitMethod] = useState<
-    "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT"
-  >("BY_VALUE");
+  const [landedSplitMethod, setLandedSplitMethod] = useState<"BY_VALUE" | "BY_QUANTITY">(
+    "BY_VALUE",
+  );
   const [costTypes, setCostTypes] = useState<
     Array<{
       id: string;
@@ -216,7 +216,7 @@ export function PurchaseInvoiceComposer({
             code: "FREIGHT",
             name: "Freight & Transport",
             name_ar: "شحن ونقل بري/بحري",
-            default_split_method: "BY_WEIGHT",
+            default_split_method: "BY_VALUE",
           },
           {
             id: "customs",
@@ -611,7 +611,7 @@ export function PurchaseInvoiceComposer({
 
     if (editContext.inlineLandedCosts && editContext.inlineLandedCosts.costItems.length > 0) {
       const sm = editContext.inlineLandedCosts.splitMethod;
-      setLandedSplitMethod(sm === "BY_QUANTITY" || sm === "BY_WEIGHT" ? sm : "BY_VALUE");
+      setLandedSplitMethod(sm === "BY_QUANTITY" ? sm : "BY_VALUE");
       setLandedCosts(
         editContext.inlineLandedCosts.costItems.map((cost, idx) => {
           const matchedType = costTypes.find((ct) => ct.id === cost.costTypeId);
@@ -911,15 +911,7 @@ export function PurchaseInvoiceComposer({
       const q = Math.max(0, Number(line.quantity) || 0);
       const baseQty = q * Math.max(0, Number(line.uomFactor) || 1);
       const p = Math.max(0, Number(line.unitPrice) || 0);
-      const w =
-        landedSplitMethod === "BY_QUANTITY"
-          ? baseQty
-          : landedSplitMethod === "BY_WEIGHT"
-            ? baseQty *
-              (Number(line.product.package_weight_kg) > 0
-                ? Number(line.product.package_weight_kg)
-                : 1)
-            : q * p;
+      const w = landedSplitMethod === "BY_QUANTITY" ? baseQty : q * p;
       totalWeight += w;
       return w;
     });
