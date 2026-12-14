@@ -1278,7 +1278,7 @@ function PurchasesPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── The shared unified grid (2-up mobile, 3 md, 4 lg, 5 2xl) ─── */
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
                     {filtered.map((inv) => {
                       const bd = breakdownOf(inv);
                       const {

@@ -731,7 +731,7 @@ function TransfersPage() {
                   emptyState
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
                       {sortedRows.map((r) => (
                         <div
                           key={r.id}

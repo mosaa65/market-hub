@@ -1222,7 +1222,7 @@ function CustodyProductsPage() {
                     ) : sortedRows.length === 0 ? (
                       emptyState
                     ) : (
-                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4">
+                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                         {sortedRows.map((p) => (
                           <div
                             key={p.id}

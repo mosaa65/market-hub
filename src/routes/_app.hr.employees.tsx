@@ -521,7 +521,7 @@ function EmployeesPage() {
         columns={columns}
         sort={sort}
         onSortChange={setSort}
-        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4"
         onRowClick={openEmployee}
         empty={{
           icon: <Users />,

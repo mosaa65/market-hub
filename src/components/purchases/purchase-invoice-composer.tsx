@@ -258,7 +258,7 @@ export function PurchaseInvoiceComposer({
       const productsRes = (await (supabase as any)
         .from("products")
         .select(
-          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
+          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, item_class, item_nature, inventory_policy, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
         )
         .eq("is_active", true)
         .eq("is_custody_item", false)
@@ -405,7 +405,9 @@ export function PurchaseInvoiceComposer({
           base_cost_price: baseCost,
           tax_rate: Number(p.tax_rate || 0),
           unit_id: p.unit_id,
-          item_class: p.item_class,
+          item_class: p.item_class ?? null,
+          item_nature: p.item_nature ?? null,
+          inventory_policy: p.inventory_policy ?? null,
           package_weight_kg: p.package_weight_kg ? Number(p.package_weight_kg) : null,
           on_hand: 0,
           base_unit_label: baseUnitLabel,
@@ -631,6 +633,7 @@ export function PurchaseInvoiceComposer({
             amount: String(cost.amount),
             taxRate: Number(cost.taxRate || 0),
             paymentMethod: pm,
+            paymentMethodId: null,
             cashboxId: cost.cashboxId,
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
@@ -877,10 +880,9 @@ export function PurchaseInvoiceComposer({
           initial?.description ||
           (isRtl ? defaultType?.name_ar : defaultType?.name) ||
           (isRtl ? "شحن ونقل" : "Freight"),
-        supplierId: initial?.supplierId ?? "",
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
-        paymentMethod: initial?.paymentMethod || "credit",
+        paymentMethod: initial?.paymentMethod || "cash",
       };
       setLandedCosts((prev) => [...prev, newCost]);
     },
@@ -1777,9 +1779,6 @@ export function PurchaseInvoiceComposer({
                 <PurchaseLandedCostsSection
                   isRtl={isRtl}
                   costTypes={costTypes}
-                  suppliers={suppliers}
-                  invoiceSupplierId={supplierId}
-                  invoiceSupplierName={selectedSupplier?.name}
                   items={cart}
                   subtotal={subtotal}
                   costs={landedCosts}
