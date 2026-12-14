@@ -965,7 +965,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                                 )}
                                 dir="ltr"
                               >
-                                {(row.prefix || "#").slice(0, 3)}
+                                {(row.prefix || "—").slice(0, 3)}
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
@@ -1075,7 +1075,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-neutral px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
-                  {activeSavedRow.current_value > 0 ? `#${activeSavedRow.current_value}` : "—"}
+                  {activeSavedRow.current_value > 0 ? `${activeSavedRow.current_value}` : "—"}
                 </span>
               </div>
 
@@ -1097,7 +1097,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-success px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-tone-success-fg">
-                  #{effectiveNextSeq}
+                  {effectiveNextSeq}
                 </span>
               </div>
             </div>

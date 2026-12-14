@@ -74,7 +74,7 @@ export function InvoicePicker({
               <FileText className="size-3.5" />
             </span>
             <span className="truncate text-xs font-semibold">
-              {selected ? `#${selected.invoiceNumber}` : emptyLabel}
+              {selected ? `${selected.invoiceNumber}` : emptyLabel}
             </span>
             {selected && (
               <span className="shrink-0 rounded-md bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
@@ -132,7 +132,7 @@ export function InvoicePicker({
               return (
                 <CommandItem
                   key={option.id}
-                  value={`#${option.invoiceNumber} ${option.date ?? ""} ${remaining}`}
+                  value={`${option.invoiceNumber} ${option.date ?? ""} ${remaining}`}
                   onSelect={() => select(option.id)}
                   className={cn(
                     "min-h-12 rounded-xl px-2.5",
@@ -142,7 +142,7 @@ export function InvoicePicker({
                   <FileText className="size-4 shrink-0 text-primary" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-bold">
-                      #{option.invoiceNumber}
+                      {option.invoiceNumber}
                     </span>
                     <span className="block text-[10px] text-muted-foreground">
                       {isAr ? "الإجمالي" : "Total"}: {money(option.total)} ·{" "}

@@ -324,7 +324,7 @@ export function VoucherListRow({
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="inline-flex items-center gap-0.5">
-              <span className="font-mono text-xs font-bold text-primary">#{number}</span>
+              <span className="font-mono text-xs font-bold text-primary">{number}</span>
               {numberAddon}
             </span>
             <VoucherDateStamp businessDate={businessDate} createdAt={createdAt} size="sm" />
@@ -340,7 +340,9 @@ export function VoucherListRow({
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/50 pt-2 md:border-t-0 md:pt-0">
         <div className="text-start md:text-end">
           <p className={cn("font-mono text-sm font-black tabular-nums", palette.amount)}>
-            {amount}
+            <span dir="ltr" className="[unicode-bidi:isolate]">
+              {amount}
+            </span>
           </p>
           <p className="text-[10px] text-muted-foreground">{amountLabel}</p>
         </div>
@@ -352,4 +354,86 @@ export function VoucherListRow({
       </div>
     </div>
   );
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * ألوان المبالغ الموحّدة
+ * - داخل (قبض/تحصيل): أخضر مع «+»
+ * - خارج (صرف/مرتجع): أحمر مع «−»
+ * - الأرصدة: عليه كاملاً → أحمر · عليه جزئياً (بعد سداد جزئي) → برتقالي
+ *            له (رصيد دائن) → أخضر · مسدد بالكامل → أخضر هادئ
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export type AmountDirection = "in" | "out" | "neutral";
+
+export const AMOUNT_TONE_CLASS: Record<AmountDirection, string> = {
+  in: "text-emerald-600 dark:text-emerald-400",
+  out: "text-rose-600 dark:text-rose-400",
+  neutral: "text-foreground",
+};
+
+export function amountSign(direction: AmountDirection): string {
+  return direction === "in" ? "+" : direction === "out" ? "−" : "";
+}
+
+export interface SignedAmountProps {
+  /** النص المنسّق مسبقاً (مثل money(…)) بدون إشارة. */
+  children: React.ReactNode;
+  direction: AmountDirection;
+  className?: string;
+}
+
+/**
+ * مبلغ ملوّن بإشارة + / − معزول اتجاهياً حتى تبقى الإشارة ملاصقة للرقم في
+ * الواجهة العربية ولا تقفز إلى الطرف الآخر من الخلية.
+ */
+export function SignedAmount({ children, direction, className }: SignedAmountProps) {
+  return (
+    <span
+      dir="ltr"
+      className={cn(
+        "inline-block font-mono font-bold tabular-nums [unicode-bidi:isolate]",
+        AMOUNT_TONE_CLASS[direction],
+        className,
+      )}
+    >
+      {amountSign(direction)}
+      {children}
+    </span>
+  );
+}
+
+export interface BalanceTone {
+  className: string;
+  label: string;
+}
+
+/**
+ * لون ووصف الرصيد: موجب = عليه، سالب = له، صفر = مسدد.
+ * `partial` يعني أن جزءاً سُدد وبقي جزء (يُعرض بالبرتقالي بدل الأحمر).
+ */
+export function balanceTone(value: number, options?: { partial?: boolean; isAr?: boolean }): BalanceTone {
+  const isAr = options?.isAr ?? true;
+  if (!Number.isFinite(value) || Math.abs(value) < 0.005) {
+    return {
+      className: "text-emerald-600 dark:text-emerald-400",
+      label: isAr ? "مسدد بالكامل" : "Settled",
+    };
+  }
+  if (value < 0) {
+    return {
+      className: "text-emerald-600 dark:text-emerald-400",
+      label: isAr ? "له (رصيد دائن)" : "Credit",
+    };
+  }
+  if (options?.partial) {
+    return {
+      className: "text-amber-600 dark:text-amber-400",
+      label: isAr ? "متبقي عليه" : "Outstanding",
+    };
+  }
+  return {
+    className: "text-rose-600 dark:text-rose-400",
+    label: isAr ? "عليه" : "Due",
+  };
 }

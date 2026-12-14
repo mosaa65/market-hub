@@ -533,7 +533,7 @@ function ReminderCard({ record: r, isAr }: { record: Enriched; isAr: boolean }) 
                 {isAr ? source.ar : source.en}
               </span>
               <span className="font-semibold text-foreground/80 tabular-nums" dir="ltr">
-                #{invoiceNumber}
+                {invoiceNumber}
               </span>
               {r.source_kind === "milling" && r.source_document_number ? (
                 <span className="tabular-nums" dir="ltr">

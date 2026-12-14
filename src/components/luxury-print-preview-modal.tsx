@@ -768,7 +768,7 @@ export function LuxuryPrintPreviewModal({
                 <div className="min-w-0">
                   <h3 className="truncate text-sm font-bold text-foreground">{modalTitle}</h3>
                   <p className="truncate text-[11px] text-muted-foreground">
-                    #{unifiedDoc.number}
+                    {unifiedDoc.number}
                     {unifiedDoc.partyName ? ` · ${unifiedDoc.partyName}` : ""}
                   </p>
                 </div>
