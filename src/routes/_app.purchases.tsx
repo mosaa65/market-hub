@@ -929,16 +929,6 @@ function PurchasesPage() {
         width: "w-[180px]",
         cell: (inv) => (
           <div className="inline-flex items-center gap-1 pe-2" onClick={(e) => e.stopPropagation()}>
-            {canReturnInvoiceRow(inv) && (
-              <button
-                type="button"
-                onClick={() => openReturnForInvoice(inv)}
-                className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
-                title={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-            )}
             {canEditInvoiceRow(inv) && (
               <button
                 type="button"
