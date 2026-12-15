@@ -20,7 +20,6 @@ import { useRealtimeSubscription } from "@/domains/realtime";
 import { toast } from "@/components/ui/sonner";
 import {
   BookOpen,
-  Pencil,
   Undo2,
   Eye,
   Check,
@@ -458,14 +457,6 @@ export function OpeningBalancesPage() {
 
   /* -------------------------- الانتقال إلى الإنشاء -------------------------- */
 
-  /** تعديل مسودة: يفتح شاشة القيد الافتتاحي الموحدة. */
-  const handleEditDraft = (document: OpeningSummary) => {
-    void navigate({
-      to: "/opening-balances/create",
-      search: { edit: document.id },
-    } as never);
-  };
-
   const handlePrintOpeningVoucher = () => {
     if (!selected) return;
     const lineRows = (lines.data ?? []).map((line) => {
@@ -671,62 +662,6 @@ export function OpeningBalancesPage() {
             <Eye className="size-3.5" />
             <span className="hidden sm:inline">تفاصيل</span>
           </button>
-
-          {/*
-           * التعديل والترحيل للمسودة فقط. بعد الترحيل يختفي زر الترحيل نهائياً
-           * (لا يتحول إلى زر معطّل) — المستند المرحَّل لا يُرحَّل ثانياً.
-           */}
-          {row.opening && row.status === "DRAFT" && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleEditDraft(row.opening!)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-foreground transition hover:bg-muted"
-                title="تعديل المسودة"
-              >
-                <Pencil className="size-3" />
-                <span>تعديل</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => post.mutate(row.id)}
-                disabled={!row.is_balanced || (post.isPending && postingId === row.id)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
-                title={row.is_balanced ? "ترحيل إلى الأستاذ" : "القيد غير متوازن بعد"}
-              >
-                {post.isPending && postingId === row.id && (
-                  <Loader2 className="size-3 animate-spin" />
-                )}
-                <span>{post.isPending && postingId === row.id ? "جاري..." : "ترحيل"}</span>
-              </button>
-            </>
-          )}
-
-          {row.status === "POSTED" && !row.is_reversal && (
-            <button
-              type="button"
-              onClick={() => {
-                setTargetReverseRow(row);
-                setReverseReason("");
-              }}
-              disabled={reverse.isPending && reversingId === row.id}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-rose-300"
-              title="عكس القيد الافتتاحي"
-            >
-              {reverse.isPending && reversingId === row.id ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Undo2 className="size-3" />
-              )}
-              <span>{reverse.isPending && reversingId === row.id ? "جاري العكس..." : "عكس"}</span>
-            </button>
-          )}
-
-          {row.is_reversal && (
-            <span className="text-[11px] font-semibold text-rose-600/80 dark:text-rose-400/80">
-              قيد عكسي
-            </span>
-          )}
         </div>
       ),
     },
@@ -987,6 +922,19 @@ export function OpeningBalancesPage() {
                   className="cursor-pointer rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   ترحيل المستند الآن
+                </button>
+              )}
+              {selected.status === "POSTED" && !isReversalDoc(selected) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetReverseRow(unifiedRows.find((row) => row.id === selected.id) ?? null);
+                    setReverseReason("");
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300"
+                >
+                  <Undo2 className="size-3.5" />
+                  <span>عكس القيد</span>
                 </button>
               )}
             </div>
