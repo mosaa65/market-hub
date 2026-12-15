@@ -128,11 +128,22 @@ values = {
     "API_EXTERNAL_URL": api_external_url,
     "SITE_URL": app_url,
     "ADDITIONAL_REDIRECT_URLS": f"{app_url}/**",
-    "DISABLE_SIGNUP": "true",
+    "DISABLE_SIGNUP": "false",
+    "ENABLE_EMAIL_SIGNUP": "true",
+    "SMTP_HOST": "vortex-erp-mailpit",
+    "SMTP_PORT": "1025",
+    "SMTP_ADMIN_EMAIL": "noreply@vortex-erp.local",
+    "SMTP_USER": "",
+    "SMTP_PASS": "",
+    "SMTP_SENDER_NAME": "Vortex ERP",
     "ENABLE_PHONE_SIGNUP": "true",
     "ENABLE_EMAIL_AUTOCONFIRM": "false",
     "ENABLE_PHONE_AUTOCONFIRM": "false",
     "ENABLE_ANONYMOUS_USERS": "false",
+    "OPENAI_API_KEY": "",
+    "GOOGLE_PROJECT_ID": "",
+    "GOOGLE_PROJECT_NUMBER": "",
+    "CERTBOT_EMAIL": "",
     "DASHBOARD_PASSWORD": dashboard_password,
 }
 lines = env_path.read_text(encoding="utf-8").splitlines()
@@ -144,7 +155,40 @@ for key, value in values.items():
             break
     else:
         lines.append(prefix + value)
-env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+headings = {
+    "COMPOSE_FILE": "إعدادات Compose",
+    "POSTGRES_PASSWORD": "كلمات المرور والمفاتيح",
+    "SUPABASE_PUBLIC_URL": "عناوين Supabase",
+    "POSTGRES_HOST": "قاعدة البيانات",
+    "POOLER_PROXY_PORT_TRANSACTION": "مجمع اتصالات قاعدة البيانات",
+    "STUDIO_DEFAULT_ORGANIZATION": "لوحة Supabase",
+    "SITE_URL": "تسجيل الدخول والبريد",
+    "SMTP_ADMIN_EMAIL": "إعداد البريد المحلي",
+    "ENABLE_PHONE_SIGNUP": "إعدادات الهاتف",
+    "GLOBAL_S3_BUCKET": "التخزين المحلي",
+    "FUNCTIONS_VERIFY_JWT": "الوظائف الطرفية",
+    "PGRST_DB_SCHEMAS": "واجهة REST",
+    "GOOGLE_PROJECT_ID": "تحليلات اختيارية",
+    "API_GW_HTTP_PORT": "بوابة API",
+    "IMGPROXY_AUTO_WEBP": "معالجة الصور",
+    "PROXY_DOMAIN": "إعداد HTTPS اختياري",
+}
+localized = [
+    "# إعداد Supabase المحلي لـ Vortex ERP.",
+    "# هذا الملف خاص بالجهاز ويحتوي أسرارًا؛ لا ترفعه إلى Git ولا ترسله لأحد.",
+    "",
+]
+last_blank = False
+for line in lines:
+    if not line or line.lstrip().startswith("#"):
+        continue
+    key = line.split("=", 1)[0]
+    if key in headings:
+        if localized and localized[-1] != "":
+            localized.append("")
+        localized.append(f"# {headings[key]}")
+    localized.append(line)
+env_path.write_text("\n".join(localized).rstrip() + "\n", encoding="utf-8")
 PY
 
 "$PYTHON_BIN" - "$STACK_DIR/.env" "$APP_ENV_FILE" "$APP_URL" "$API_URL" <<'PY'

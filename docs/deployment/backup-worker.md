@@ -13,7 +13,7 @@
 أضف المتغيرات التالية إلى `deploy/.env.local-production` محليًا، ولا تضع قيم الأسرار في Git:
 
 ```dotenv
-BACKUP_DATABASE_URL=postgresql://<backup-role>:<secret>@supabase-db:5432/postgres
+BACKUP_DATABASE_URL=
 BACKUP_ENCRYPTION_KEY_BASE64=<base64-of-32-random-bytes>
 BACKUP_HOST_PATH=./backups
 BACKUP_DESTINATION=both
@@ -25,6 +25,8 @@ BACKUP_TIMEZONE=Asia/Aden
 BACKUP_WEEKLY_DAY=0
 BACKUP_RETENTION_COUNT=all
 ```
+
+إذا تُرك `BACKUP_DATABASE_URL` فارغًا يستخدم العامل `SERVER_DATABASE_URL`. إعداد التطبيق والباك اند وعامل النسخ محفوظ في `deploy/.env.local-production`.
 
 ولّد مفتاحًا مستقلًا واحفظ نسخة منه في مدير أسرار خارج الجهاز الذي يستضيف النسخ؛ فقدان المفتاح يمنع فك الحزم:
 

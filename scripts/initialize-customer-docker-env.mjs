@@ -117,29 +117,87 @@ const supabaseValues = {
   SITE_URL: "http://localhost:3000",
   ADDITIONAL_REDIRECT_URLS: "http://localhost:3000/**",
   DISABLE_SIGNUP: "true",
+  ENABLE_EMAIL_SIGNUP: "true",
+  SMTP_ADMIN_EMAIL: "",
+  SMTP_HOST: "",
+  SMTP_PORT: "1025",
+  SMTP_USER: "",
+  SMTP_PASS: "",
+  SMTP_SENDER_NAME: "Vortex ERP",
   ENABLE_PHONE_SIGNUP: "true",
   ENABLE_EMAIL_AUTOCONFIRM: "false",
   ENABLE_PHONE_AUTOCONFIRM: "false",
   ENABLE_ANONYMOUS_USERS: "false",
+  OPENAI_API_KEY: "",
+  GOOGLE_PROJECT_ID: "",
+  GOOGLE_PROJECT_NUMBER: "",
+  CERTBOT_EMAIL: "",
   VORTEX_DATA_DIR: normalizedDataDirectory,
 };
 
 const template = await readFile(join(stackDirectory, ".env.example"), "utf8");
 const stackLines = template.replace(/^\uFEFF/, "").split(/\r?\n/);
 for (const [key, value] of Object.entries(supabaseValues)) setEnvValue(stackLines, key, value);
-const stackContent = `${stackLines.join("\n").replace(/\n+$/, "")}\n`;
+const sectionHeadings = new Map([
+  ["COMPOSE_FILE", "إعدادات Compose"],
+  ["POSTGRES_PASSWORD", "كلمات المرور والمفاتيح"],
+  ["SUPABASE_PUBLIC_URL", "عناوين Supabase"],
+  ["POSTGRES_HOST", "قاعدة البيانات"],
+  ["POOLER_PROXY_PORT_TRANSACTION", "مجمع اتصالات قاعدة البيانات"],
+  ["STUDIO_DEFAULT_ORGANIZATION", "لوحة Supabase"],
+  ["SITE_URL", "تسجيل الدخول والبريد"],
+  ["SMTP_ADMIN_EMAIL", "إعداد البريد؛ أضف مزود SMTP حقيقيًا قبل إرسال رسائل العملاء"],
+  ["ENABLE_PHONE_SIGNUP", "إعدادات الهاتف"],
+  ["GLOBAL_S3_BUCKET", "التخزين المحلي"],
+  ["FUNCTIONS_VERIFY_JWT", "الوظائف الطرفية"],
+  ["PGRST_DB_SCHEMAS", "واجهة REST"],
+  ["GOOGLE_PROJECT_ID", "تحليلات اختيارية"],
+  ["API_GW_HTTP_PORT", "بوابة API"],
+  ["IMGPROXY_AUTO_WEBP", "معالجة الصور"],
+  ["PROXY_DOMAIN", "إعداد HTTPS اختياري"],
+]);
+const localizedStackLines = [
+  "# إعداد Supabase الخاص بتثبيت Vortex على هذا الجهاز.",
+  "# لا ترفع هذا الملف أو مفاتيحه إلى Git. التسجيل العام مغلق افتراضيًا.",
+  "",
+];
+let previousWasBlank = false;
+for (const line of stackLines) {
+  if (!line.trim() || line.trimStart().startsWith("#")) {
+    if (!previousWasBlank && localizedStackLines.at(-1) !== "") localizedStackLines.push("");
+    previousWasBlank = true;
+    continue;
+  }
+  const key = line.slice(0, line.indexOf("="));
+  const heading = sectionHeadings.get(key);
+  if (heading) {
+    if (localizedStackLines.at(-1) !== "") localizedStackLines.push("");
+    localizedStackLines.push(`# ${heading}`);
+  }
+  localizedStackLines.push(line);
+  previousWasBlank = false;
+}
+const stackContent = `${localizedStackLines.join("\n").replace(/\n+$/, "")}\n`;
 
 const appContent = [
+  "# ملف Docker خاص بتثبيت Vortex. يحتوي مفاتيح سرية ولا يُحفظ في Git.",
+  "# تُترك BACKUP_DATABASE_URL فارغة لاستخدام SERVER_DATABASE_URL للنسخ.",
+  "",
+  "# إصدار الصور وعنوان واجهة Supabase العام.",
   `VORTEX_RELEASE=${releaseTag}`,
   "VITE_SUPABASE_TARGET=docker",
   "VITE_SUPABASE_URL=http://localhost:8000",
   `VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`,
+  "",
+  "# إعدادات الخادم؛ SUPABASE_SECRET_KEY لا يصل إلى الواجهة أو معاملات بناء الصورة.",
   "SUPABASE_TARGET=docker",
   "SUPABASE_URL=http://api-gw:8000",
   `SUPABASE_PUBLISHABLE_KEY=${publishableKey}`,
   `SUPABASE_SECRET_KEY=${secretKey}`,
   `SERVER_DATABASE_URL=postgresql://postgres:${postgresPassword}@supabase-db:5432/postgres?sslmode=disable`,
   `RESTORE_ADMIN_DATABASE_URL=postgresql://postgres:${postgresPassword}@supabase-db:5432/postgres?sslmode=disable`,
+  "",
+  "# النسخ والاستعادة؛ يمكن إضافة مزود Google Drive لاحقًا.",
   "BACKUP_DATABASE_URL=",
   `BACKUP_ENCRYPTION_KEY_BASE64=${randomBytes(32).toString("base64")}`,
   `BACKUP_HOST_PATH=${normalizedDataDirectory}/backups`,
@@ -153,8 +211,12 @@ const appContent = [
   "RESTORE_STAGING_DB_NAME=vortex_restore_staging",
   "RESTORE_STAGING_STORAGE_BUCKET=vortex-restore-staging",
   "RESTORE_ALLOW_PRODUCTION=false",
+  "",
+  "# عناوين محلية؛ غيّرها إذا كان التطبيق سيُفتح عبر اسم مضيف أو نطاق.",
   "APP_DOMAIN=app.localhost",
   "SUPABASE_DOMAIN=api.localhost",
+  "",
+  "# تكامل Google Drive اختياري، ويُترك معطّلًا حاليًا.",
   "GOOGLE_DRIVE_CLIENT_ID=",
   "GOOGLE_DRIVE_CLIENT_SECRET=",
   "GOOGLE_DRIVE_REDIRECT_URI=",

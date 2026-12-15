@@ -25,7 +25,7 @@
 | الخدمة | البيئة | العنوان / المنفذ | ملف الإعداد (`.env`) | الوصف |
 | :--- | :--- | :--- | :--- | :--- |
 | **الفرونت إند (تطوير)** | Local Vite | `http://localhost:3000` | `.env` (جذر المشروع) | خادم التطوير مع Live Reload |
-| **الفرونت إند (إنتاج)** | Docker Container | `http://localhost:3000` | `deploy/.env.local-production` | حاوية `vortex-erp-premium-app` بنسخة الإنتاج |
+| **الفرونت إند (إنتاج)** | Docker Container | `http://localhost:3000` | `deploy/.env.local-production` | حاوية `vortex-erp-app` بنسخة الإنتاج |
 | **الباكند (NestJS API)** | Docker Container | `http://localhost:3001` | `deploy/.env.local-production` | خادم NestJS المستقل، منفذ المضيف 3001 والداخلي 3001 |
 | **بوابة Supabase Kong** | Docker Container | `http://localhost:8000` | `deploy/supabase-stack/.env` | بوابة API للوصول لـ Auth/REST/Storage محلياً |
 | **قاعدة بيانات Postgres** | Docker Container | `127.0.0.1:5433` | `deploy/supabase-stack/.env` | حاوية `vortex-erp-premium-db` (منفذ 5433 منعاً للتعارض مع 5432) |
@@ -83,19 +83,18 @@ npm run backend:dev
 
 ### 6.2 إعدادات عامل النسخ
 
-انسخ إعدادات المثال وغيّر القيم في ملف البيئة الخاص غير المتعقب:
+انسخ إعدادات المثال وغيّر القيم في ملف البيئة الخاص غير المتعقب. الملف نفسه يستخدمه التطبيق والباك اند وعامل النسخ:
 
 ```powershell
 Copy-Item deploy/app.local-production.env.example deploy/.env.local-production
-Copy-Item deploy/.env.backup.example deploy/.env.backup.local
 ```
 
-لا تنقل ملفات البيئة إلى Git. أدخل القيم الفعلية في `deploy/.env.local-production` أو دمج إعداد backup فيه، ولا تضف أسرارًا في ملفات المثال.
+لا تنقل ملفات البيئة إلى Git. أدخل القيم الفعلية في `deploy/.env.local-production` فقط؛ لا تنشئ ملف `.env.backup.local` منفصلًا، ولا تضع أسرارًا في ملف المثال.
 
 الإعدادات الأساسية:
 
 ```dotenv
-BACKUP_DATABASE_URL=postgresql://backup_user:password@supabase-db:5432/postgres
+BACKUP_DATABASE_URL=
 BACKUP_ENCRYPTION_KEY_BASE64=32-byte-base64-key
 BACKUP_HOST_PATH=./backups
 BACKUP_DESTINATION=filesystem
@@ -106,6 +105,8 @@ BACKUP_WEEKLY_DAY=0
 BACKUP_RETENTION_COUNT=all
 BACKUP_RUN_ONCE=false
 ```
+
+عند ترك `BACKUP_DATABASE_URL` فارغًا يستخدم العامل `SERVER_DATABASE_URL` الموجود في الملف نفسه. لا تنشئ ملف بيئة مستقلًا لعامل النسخ.
 
 معاني الوجهات:
 
