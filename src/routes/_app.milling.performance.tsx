@@ -65,6 +65,14 @@ interface LedgerRow {
   created_at: string;
 }
 
+interface MillingOperationCostRow {
+  created_at: string;
+  milling_document_id: string | null;
+  customer_id: string | null;
+  diesel_total_cost: number | string | null;
+  direct_labor_cost: number | string | null;
+}
+
 interface ExpenseRow {
   expense_date: string | null;
   created_at: string;
@@ -181,9 +189,27 @@ function MillingPerformancePage() {
     },
   });
 
-  // 3) تكاليف خدمة الطحن المباشرة فقط؛ المصروفات المشتركة تبقى في الحسابات العامة.
+  // 3) تكاليف الوقود والأجور المباشرة المسجلة مع كل عملية طحن.
+  const operationCosts = useQuery({
+    queryKey: ["milling", "perf-operation-costs", customerFilter],
+    queryFn: async () => {
+      let q = db
+        .from("milling_operation_costs")
+        .select(
+          "created_at, milling_document_id, customer_id, diesel_total_cost, direct_labor_cost",
+        )
+        .gte("created_at", cutoff)
+        .order("created_at", { ascending: true });
+      if (customerFilter) q = q.eq("customer_id", customerFilter);
+      const { data, error } = await q;
+      if (error) throw error;
+      return (data ?? []) as unknown as MillingOperationCostRow[];
+    },
+  });
+
+  // 4) مصروفات خدمة الطحن المباشرة الأخرى فقط؛ يستثنى وقود المخزون الذي يحسب في الأعلى.
   const expenses = useQuery({
-    queryKey: ["milling", "perf-expenses"],
+    queryKey: ["milling", "perf-expenses", customerFilter],
     queryFn: async () => {
       const { data, error } = await db
         .from("expense_entries")
@@ -224,6 +250,8 @@ function MillingPerformancePage() {
     for (const e of expenses.data ?? []) {
       // Reversal documents reduce expense; the original REVERSED document is excluded.
       if (e.status === "REVERSED") continue;
+      // Unallocated section expenses cannot be attributed to an individual customer.
+      if (customerFilter) continue;
       const m = ensure(monthKey(e.expense_date || e.created_at));
       const sign = e.reversal_of ? -1 : 1;
       const millingCost = e.expense_lines.reduce((sum, line) => {
@@ -236,9 +264,17 @@ function MillingPerformancePage() {
       }, 0);
       m.expenses += sign * millingCost;
     }
+    for (const cost of operationCosts.data ?? []) {
+      if (customerFilter && cost.customer_id !== customerFilter) continue;
+      const m = ensure(monthKey(cost.created_at));
+      m.expenses += Number(cost.diesel_total_cost ?? 0) + Number(cost.direct_labor_cost ?? 0);
+    }
 
+    if (customerFilter && docs.data?.length && map.size === 0) {
+      for (const doc of docs.data) ensure(monthKey(doc.created_at));
+    }
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
-  }, [docs.data, ledger.data, expenses.data]);
+  }, [docs.data, ledger.data, expenses.data, operationCosts.data, customerFilter]);
 
   const totals = useMemo(() => {
     const t = monthly.reduce(
@@ -267,13 +303,28 @@ function MillingPerformancePage() {
       c.feeRevenue +=
         Number(d.sales_invoices?.total ?? 0) - Number(d.sales_invoices?.discount ?? 0);
     }
-    for (const r of ledger.data ?? []) {
-      // الربط بالاسم عبر docs إن وُجد، وإلا نتركه في "—"
+    for (const row of ledger.data ?? []) {
+      const ownerDoc = (docs.data ?? []).find((doc) => doc.customer_id === row.customer_id);
+      const name =
+        ownerDoc?.customers?.name ||
+        customers.data?.find((c) => c.id === row.customer_id)?.name ||
+        "—";
+      let customer = map.get(name);
+      if (!customer) {
+        customer = { name, docCount: 0, feeRevenue: 0, milledKg: 0 };
+        map.set(name, customer);
+      }
+      customer.milledKg += Number(row.kg_out ?? 0);
     }
     return [...map.values()].sort((a, b) => b.feeRevenue - a.feeRevenue).slice(0, 10);
-  }, [docs.data, ledger.data]);
+  }, [docs.data, ledger.data, customers.data]);
 
-  const isLoading = docs.isLoading || ledger.isLoading || expenses.isLoading;
+  const isLoading =
+    docs.isLoading ||
+    ledger.isLoading ||
+    expenses.isLoading ||
+    operationCosts.isLoading ||
+    customers.isLoading;
 
   return (
     <ModuleGuard moduleId="milling_operations">

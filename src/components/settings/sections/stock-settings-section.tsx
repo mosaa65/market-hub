@@ -63,6 +63,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
   const [savedAllowNegativeSales, setSavedAllowNegativeSales] = useState(false);
   const [allowNegativeCustodyDelivery, setAllowNegativeCustodyDelivery] = useState(false);
   const [savedAllowNegativeCustodyDelivery, setSavedAllowNegativeCustodyDelivery] = useState(false);
+  const [allowNegativeMillingFuel, setAllowNegativeMillingFuel] = useState(false);
+  const [savedAllowNegativeMillingFuel, setSavedAllowNegativeMillingFuel] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   // Costing method state
@@ -83,7 +85,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     () =>
       JSON.stringify(settings) !== JSON.stringify(savedSnapshot) ||
       allowNegativeSales !== savedAllowNegativeSales ||
-      allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery,
+      allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery ||
+      allowNegativeMillingFuel !== savedAllowNegativeMillingFuel,
     [
       settings,
       savedSnapshot,
@@ -91,6 +94,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       savedAllowNegativeSales,
       allowNegativeCustodyDelivery,
       savedAllowNegativeCustodyDelivery,
+      allowNegativeMillingFuel,
+      savedAllowNegativeMillingFuel,
     ],
   );
 
@@ -105,7 +110,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     void (async () => {
       const { data, error } = await (supabase as any)
         .from("company_settings")
-        .select("allow_negative_sales, allow_negative_custody_delivery")
+        .select(
+          "allow_negative_sales, allow_negative_custody_delivery, allow_negative_milling_fuel",
+        )
         .eq("id", 1)
         .maybeSingle();
       if (!active || error) return;
@@ -115,6 +122,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const custodyEnabled = Boolean(data?.allow_negative_custody_delivery);
       setAllowNegativeCustodyDelivery(custodyEnabled);
       setSavedAllowNegativeCustodyDelivery(custodyEnabled);
+      const millingFuelEnabled = Boolean(data?.allow_negative_milling_fuel);
+      setAllowNegativeMillingFuel(millingFuelEnabled);
+      setSavedAllowNegativeMillingFuel(millingFuelEnabled);
     })();
     return () => {
       active = false;
@@ -158,6 +168,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           id: 1,
           allow_negative_sales: allowNegativeSales,
           allow_negative_custody_delivery: allowNegativeCustodyDelivery,
+          allow_negative_milling_fuel: allowNegativeMillingFuel,
         },
         { onConflict: "id" },
       );
@@ -167,11 +178,15 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSavedSnapshot(saved);
       setSavedAllowNegativeSales(allowNegativeSales);
       setSavedAllowNegativeCustodyDelivery(allowNegativeCustodyDelivery);
+      setSavedAllowNegativeMillingFuel(allowNegativeMillingFuel);
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-sales"],
       });
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-custody-delivery"],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["company-settings", "allow-negative-milling-fuel"],
       });
       toast.success(
         isAr ? "تم حفظ إعدادات وسياسات المخزون بنجاح" : "Stock settings saved successfully",
@@ -454,11 +469,26 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
               onChange={setAllowNegativeCustodyDelivery}
             />
           )}
+          {isMillingActive && (
+            <SettingsSwitchRow
+              id="allow-negative-milling-fuel"
+              icon={allowNegativeMillingFuel ? <ShieldAlert /> : <ShieldCheck />}
+              tone={allowNegativeMillingFuel ? "warning" : "success"}
+              label={t("السماح بصرف ديزل الطحن بالسالب", "Allow negative milling fuel stock")}
+              hint={t(
+                "يسمح بسالب صنف الوقود عند تسجيل عملية طحن فقط؛ لا يغير سياسة البيع أو الإنتاج أو بقية الحركات.",
+                "Allows fuel stock to go negative only when posting a milling operation; sales, production and other issues are unchanged.",
+              )}
+              checked={allowNegativeMillingFuel}
+              disabled={!canEdit}
+              onChange={setAllowNegativeMillingFuel}
+            />
+          )}
           <p className="flex items-start gap-1.5 px-2 pt-1 text-[11px] leading-4 text-muted-foreground">
             <Info className="mt-0.5 size-3 shrink-0 text-primary" />
             {t(
-              "ينطبق البيع بالسالب على فواتير المبيعات ونقاط البيع فقط؛ التحويلات والصرف والتسويات والإنتاج تبقى مقيدة بالرصيد.",
-              "Negative sales applies to sales invoices and POS only; transfers, issues, adjustments and production stay limited by stock.",
+              "سالب البيع يخص المبيعات فقط، وسالب الديزل يخص صرف وقود الطحن فقط؛ بقية التحويلات والصرف والتسويات والإنتاج تبقى مقيدة بالرصيد.",
+              "Negative sales applies only to sales and negative fuel only to milling fuel; all other transfers, issues, adjustments and production remain stock-limited.",
             )}
           </p>
         </SettingsPanel>

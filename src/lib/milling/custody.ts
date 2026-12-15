@@ -212,6 +212,18 @@ export interface IntakeGrainSummary {
 
 export interface MillingDocumentDetails extends MillingServiceDocument {
   lines: MillingDocumentLine[];
+  operationCosts: Array<{
+    operation_id: string;
+    operation_number: string;
+    diesel_product_id: string | null;
+    diesel_quantity: number;
+    diesel_unit_cost: number;
+    diesel_total_cost: number;
+    direct_labor_cost: number;
+    products?: { name: string; name_ar: string | null } | null;
+  }>;
+  totalDieselCost: number;
+  totalDirectLaborCost: number;
   /**
    * ملخص الحبوب المستلمة — متعدد الأصناف: سطر لكل نوع حبوب مستلم
    * في المستند (بر 50كجم + بر 25كجم + …) بإجماليات مستقلة.
@@ -685,6 +697,7 @@ export async function fetchMillingServiceDocument(
       `id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
        received_at, processed_at, delivered_at, billing_basis, fee_per_unit, fee_quantity,
        revision_count, last_edited_at, last_edited_by, last_edit_reason,
+       estimated_cost_basis, estimated_cost_rate, estimated_cost_quantity, estimated_cost_amount,
        customers(name, phone), warehouses(name, name_ar),
        sales_invoices(invoice_number, status, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
@@ -705,6 +718,7 @@ export async function fetchMillingDocuments(options?: {
       `id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
        received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
        revision_count, last_edited_at, last_edited_by, last_edit_reason,
+       estimated_cost_basis, estimated_cost_rate, estimated_cost_quantity, estimated_cost_amount,
        customers(name, phone), warehouses(name, name_ar),
        sales_invoices(invoice_number, status, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
@@ -751,6 +765,22 @@ export async function fetchMillingDocumentDetails(
     .order("created_at", { ascending: true });
 
   if (error) throw error;
+
+  const { data: rawCosts, error: costsError } = await db
+    .from("milling_operation_costs")
+    .select(
+      "operation_id, operation_number, diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost, direct_labor_cost, products(name, name_ar)",
+    )
+    .eq("milling_document_id", documentId)
+    .order("created_at", { ascending: true });
+  if (costsError) throw costsError;
+  const operationCosts = (rawCosts ?? []).map((row: any) => ({
+    ...row,
+    diesel_quantity: Number(row.diesel_quantity ?? 0),
+    diesel_unit_cost: Number(row.diesel_unit_cost ?? 0),
+    diesel_total_cost: Number(row.diesel_total_cost ?? 0),
+    direct_labor_cost: Number(row.direct_labor_cost ?? 0),
+  }));
 
   const lines: MillingDocumentLine[] = (rawLines ?? []).map((r: any) => ({
     id: r.id,
@@ -852,6 +882,9 @@ export async function fetchMillingDocumentDetails(
   return {
     ...doc,
     lines,
+    operationCosts,
+    totalDieselCost: operationCosts.reduce((sum, row) => sum + row.diesel_total_cost, 0),
+    totalDirectLaborCost: operationCosts.reduce((sum, row) => sum + row.direct_labor_cost, 0),
     intakeGrains,
     intakeGrain,
     outputsSummary,
@@ -1035,6 +1068,9 @@ export interface CustodyMillingInput {
   bagsOut: number;
   kgOut: number;
   outputs: CustodyLine[];
+  dieselProductId: string;
+  dieselQuantity: number;
+  directLaborCost?: number;
   notes?: string;
   /** E6/M5: نوع الحبة المرجعي (grain_types) — اختياري، يوثّق في السجل والتدقيق. */
   grainTypeId?: string | null;
@@ -1053,6 +1089,13 @@ export async function custodyMilling(input: CustodyMillingInput): Promise<OpResu
   if (validOutputs.length === 0) {
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
+  if (
+    !input.dieselProductId ||
+    !Number.isFinite(input.dieselQuantity) ||
+    input.dieselQuantity <= 0
+  ) {
+    return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
+  }
 
   try {
     const { id: docNumber } = await custodyMillingFn({
@@ -1063,6 +1106,9 @@ export async function custodyMilling(input: CustodyMillingInput): Promise<OpResu
         bagsOut: input.bagsOut ?? 0,
         kgOut: input.kgOut ?? 0,
         outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost ?? 0,
         notes: input.notes ?? null,
         grainTypeId: input.grainTypeId ?? null,
       },
@@ -1083,6 +1129,9 @@ export async function custodyMillingMulti(input: {
   warehouseId: string;
   grains: CustodyIntakeLineInput[];
   outputs: CustodyLine[];
+  dieselProductId: string;
+  dieselQuantity: number;
+  directLaborCost?: number;
   notes?: string;
 }): Promise<OpResult> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
@@ -1099,6 +1148,13 @@ export async function custodyMillingMulti(input: {
   if (validOutputs.length === 0) {
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
+  if (
+    !input.dieselProductId ||
+    !Number.isFinite(input.dieselQuantity) ||
+    input.dieselQuantity <= 0
+  ) {
+    return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
+  }
 
   try {
     const { id: docNumber } = await custodyMillingMultiFn({
@@ -1107,6 +1163,9 @@ export async function custodyMillingMulti(input: {
         warehouseId: input.warehouseId,
         grains: validGrains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
         outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost ?? 0,
         notes: input.notes ?? null,
       },
     });
@@ -1122,6 +1181,9 @@ export async function processMillingServiceDocument(input: {
   bagsOut: number;
   kgOut: number;
   outputs: CustodyLine[];
+  dieselProductId: string;
+  dieselQuantity: number;
+  directLaborCost?: number;
   notes?: string;
 }): Promise<OpResult> {
   const validOutputs = (input.outputs ?? []).filter(
@@ -1129,6 +1191,13 @@ export async function processMillingServiceDocument(input: {
   );
   if (!input.documentId || !input.grainItemId || validOutputs.length === 0) {
     return { ok: false, message: "اختر المستند والحبوب وأضف ناتجاً واحداً على الأقل." };
+  }
+  if (
+    !input.dieselProductId ||
+    !Number.isFinite(input.dieselQuantity) ||
+    input.dieselQuantity <= 0
+  ) {
+    return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
   }
   try {
     const { id } = await millingDocumentProcessFn({
@@ -1142,6 +1211,9 @@ export async function processMillingServiceDocument(input: {
           bags: line.bags ?? 0,
           kg: line.kg ?? 0,
         })),
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost ?? 0,
         notes: input.notes ?? null,
       },
     });

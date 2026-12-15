@@ -49,6 +49,10 @@ import { type MillingTicketStage } from "@/components/milling/unified-print-moda
 import { DocumentShareDialog } from "@/components/communication/document-share-dialog";
 import type { PrintRequest } from "@/lib/printing";
 import { useNegativeCustodySetting } from "@/hooks/use-negative-custody-setting";
+import {
+  MillingOperationCosts,
+  type MillingOperationCostInput,
+} from "@/components/milling/milling-operation-costs";
 
 export function MillingDocumentWorkflow({
   document,
@@ -65,6 +69,11 @@ export function MillingDocumentWorkflow({
   const [kgOut, setKgOut] = useState("");
   const [outputs, setOutputs] = useState<CustodyLine[]>([{ itemId: "", bags: 0, kg: 0 }]);
   const [millingNotes, setMillingNotes] = useState("");
+  const [operationCosts, setOperationCosts] = useState<MillingOperationCostInput>({
+    dieselProductId: "",
+    dieselQuantity: "",
+    directLaborCost: "",
+  });
   const [deliveryLines, setDeliveryLines] = useState<CustodyLine[]>([
     { itemId: "", bags: 0, kg: 0 },
   ]);
@@ -109,6 +118,9 @@ export function MillingDocumentWorkflow({
         bagsOut: Number(bagsOut) || 0,
         kgOut: Number(kgOut) || 0,
         outputs,
+        dieselProductId: operationCosts.dieselProductId || null,
+        dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
+        directLaborCost: Number(operationCosts.directLaborCost) || 0,
         notes: millingNotes || undefined,
       }),
     onSuccess: (result) => {
@@ -117,7 +129,11 @@ export function MillingDocumentWorkflow({
       setKgOut("");
       setOutputs([{ itemId: "", bags: 0, kg: 0 }]);
       setMillingNotes("");
+      setOperationCosts({ dieselProductId: "", dieselQuantity: "", directLaborCost: "" });
       void qc.invalidateQueries({ queryKey: ["milling"] });
+      void qc.invalidateQueries({
+        queryKey: ["milling", "document-details", document.document_id],
+      });
       toast.success("تم تسجيل نواتج الطحن على المستند نفسه.");
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "خطأ غير متوقع"),
@@ -145,7 +161,9 @@ export function MillingDocumentWorkflow({
   const canProcess = Boolean(
     grainItemId &&
     (Number(bagsOut) > 0 || Number(kgOut) > 0) &&
-    outputs.some((line) => line.itemId && (line.bags > 0 || line.kg > 0)),
+    outputs.some((line) => line.itemId && (line.bags > 0 || line.kg > 0)) &&
+    operationCosts.dieselProductId &&
+    Number(operationCosts.dieselQuantity) > 0,
   );
 
   const availableOutputsForDelivery = (details?.outputsSummary ?? []).filter(
@@ -403,6 +421,13 @@ export function MillingDocumentWorkflow({
                   label="نواتج الطحن المسجلة للعميل (دقيق / نخالة / إلخ)"
                 />
 
+                <MillingOperationCosts
+                  key={document.document_id}
+                  warehouseId={details?.warehouse_id ?? ""}
+                  value={operationCosts}
+                  onChange={setOperationCosts}
+                />
+
                 <MillingField label="ملاحظات الطحن">
                   <MillingTextarea
                     value={millingNotes}
@@ -420,6 +445,29 @@ export function MillingDocumentWorkflow({
                   {process.isPending ? "جارٍ تسجيل الطحن…" : "تسجيل نواتج الطحن"}
                 </button>
               </>
+            )}
+
+            {details?.operationCosts && details.operationCosts.length > 0 && (
+              <div className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
+                <span className="text-[11px] font-bold text-muted-foreground block">
+                  تكاليف عمليات الطحن على هذا المستند:
+                </span>
+                {details.operationCosts.map((cost) => (
+                  <div
+                    key={cost.operation_id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/5 px-2.5 py-1.5 text-xs"
+                  >
+                    <span>
+                      {cost.products?.name_ar || cost.products?.name || "ديزل"} ·{" "}
+                      {fmtNum(cost.diesel_quantity)} × {fmtNum(cost.diesel_unit_cost)}
+                    </span>
+                    <span className="font-bold">
+                      وقود: {fmtNum(cost.diesel_total_cost)} · عمالة:{" "}
+                      {fmtNum(cost.direct_labor_cost)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
 
             {/* ملخص النواتج المسجلة */}

@@ -21,6 +21,9 @@ export const custodyMillingSchema = z.object({
   kgIn: z.number().positive({ message: "وزن الحبوب المطحونة يجب أن يكون موجباً" }),
   bagsOut: z.number().min(0).default(0),
   kgOut: z.number().positive({ message: "وزن النواتج يجب أن يكون موجباً" }),
+  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
+  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
 });
 
@@ -77,6 +80,9 @@ export const custodyMillingMultiSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
+  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
 });
 
@@ -116,6 +122,9 @@ export const millingDocumentProcessSchema = z.object({
   bagsOut: z.number().min(0).default(0),
   kgOut: z.number().min(0).default(0),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
+  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
 });
 

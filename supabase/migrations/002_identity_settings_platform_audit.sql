@@ -393,6 +393,7 @@ CREATE TABLE public.company_settings (
     batch_settings jsonb DEFAULT '{"warning_days": 30, "dispatch_strategy": "FEFO", "auto_sync_inventory": true, "enforce_on_purchase": true, "prevent_selling_expired": true, "enforce_batch_selection_on_pos": false}'::jsonb,
     allow_negative_sales boolean DEFAULT false NOT NULL,
     allow_negative_custody_delivery boolean DEFAULT false NOT NULL,
+    allow_negative_milling_fuel boolean DEFAULT false NOT NULL,
     CONSTRAINT company_settings_invoice_number_digits_check CHECK (((invoice_number_digits >= 1) AND (invoice_number_digits <= 8))),
     CONSTRAINT company_settings_invoice_number_period_check CHECK ((invoice_number_period = ANY (ARRAY['none'::text, 'year'::text, 'year_month'::text]))),
     CONSTRAINT only_one_row CHECK ((id = 1))
@@ -879,6 +880,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.company_items TO authenticated
 COMMENT ON COLUMN public.company_settings.allow_negative_sales IS 'Allows only posted sales-invoice issues to create negative company stock. It never authorizes production, transfer, adjustment, or custody stock to go negative.';
 
 COMMENT ON COLUMN public.company_settings.allow_negative_custody_delivery IS 'Allows custody delivery documents to create a negative customer-owned balance. Does not affect company inventory, intake, or milling input checks.';
+COMMENT ON COLUMN public.company_settings.allow_negative_milling_fuel IS 'Allows only milling-service fuel issues to create negative company stock; does not affect sales, production, or other issues.';
 
 --
 -- Name: company_settings company_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: supabase_admin
