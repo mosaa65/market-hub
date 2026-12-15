@@ -72,6 +72,37 @@ function SupplierLedgerPage() {
     },
     [],
   );
+  // يجب تعريف getEntryBadge قبل columnRenderers لأن useMemo يستدعيها أثناء الرندر الأول.
+  const getEntryBadge = (type: string) => {
+    switch (type) {
+      case "PURCHASE_INVOICE":
+        return (
+          <Badge
+            variant="outline"
+            className="bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-semibold px-2.5 py-0.5 rounded-full"
+          >
+            فاتورة مشتريات
+          </Badge>
+        );
+      case "PAYMENT":
+        return (
+          <Badge variant="default" className="bg-emerald-600 text-white">
+            سند صرف / سداد
+          </Badge>
+        );
+      case "PURCHASE_RETURN":
+        return (
+          <Badge variant="secondary" className="border-amber-500 text-amber-700">
+            مرتجع مشتريات
+          </Badge>
+        );
+      case "OPENING_BALANCE":
+        return <Badge variant="outline">رصيد افتتاحي</Badge>;
+      default:
+        return <Badge variant="outline">{type}</Badge>;
+    }
+  };
+
   const columnRenderers = useMemo<SupplierLedgerRenderers>(
     () => ({
       getEntryBadge,
@@ -283,36 +314,6 @@ function SupplierLedgerPage() {
       })),
     [suppliers],
   );
-  const getEntryBadge = (type: string) => {
-    switch (type) {
-      case "PURCHASE_INVOICE":
-        return (
-          <Badge
-            variant="outline"
-            className="bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-semibold px-2.5 py-0.5 rounded-full"
-          >
-            فاتورة مشتريات
-          </Badge>
-        );
-      case "PAYMENT":
-        return (
-          <Badge variant="default" className="bg-emerald-600 text-white">
-            سند صرف / سداد
-          </Badge>
-        );
-      case "PURCHASE_RETURN":
-        return (
-          <Badge variant="secondary" className="border-amber-500 text-amber-700">
-            مرتجع مشتريات
-          </Badge>
-        );
-      case "OPENING_BALANCE":
-        return <Badge variant="outline">رصيد افتتاحي</Badge>;
-      default:
-        return <Badge variant="outline">{type}</Badge>;
-    }
-  };
-
   const ledgerColumnRenderers = useMemo(
     () => createSupplierLedgerColumns(isRtl, columnRenderers),
     [columnRenderers, isRtl],
