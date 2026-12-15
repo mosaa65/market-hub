@@ -1,3 +1,5 @@
+name: vortex-erp
+
 services:
   app:
     platform: linux/amd64
@@ -113,6 +115,19 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  # Local email preview only. Captures auth mail in Mailpit; it does not deliver
+  # messages to customer mailboxes. Keep this profile off in customer Compose.
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    container_name: vortex-erp-mailpit
+    profiles:
+      - mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - supabase_backend
 
   backup-worker:
     platform: linux/amd64

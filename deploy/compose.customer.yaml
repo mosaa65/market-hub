@@ -1,10 +1,12 @@
 # Customer runtime compose: load the prebuilt images and start the application.
 # This file deliberately has no build contexts or build commands.
+name: vortex-erp
+
 services:
   app:
     platform: linux/amd64
     image: vortex-erp-frontend:${VORTEX_RELEASE:?Set VORTEX_RELEASE in .env.local-production}
-    container_name: vortex-erp-premium-app
+    container_name: vortex-erp-app
     restart: unless-stopped
     env_file:
       - ${VORTEX_APP_ENV_FILE:-.env.local-production}

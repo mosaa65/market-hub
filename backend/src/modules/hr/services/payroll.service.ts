@@ -511,12 +511,17 @@ export class PayrollService {
         throw new ValidationError("يجب تحديد نوع العملية (مكافأة أو خصم)");
       }
 
+      // عند التعديل يُحتفظ برقم السند الأصلي ما دام النوع (مكافأة/خصم) لم يتغير.
+      let preservedNumber: string | null = null;
+      let preservedKind: string | null = null;
       if (input.id) {
         const current = await this.repo.getAdjustment(tx, input.id);
         if (!current) throw new NotFoundError("payroll_adjustment", input.id);
         if (current.status !== "PENDING") {
           throw new ConflictError("لا يمكن تعديل تعديل تم تطبيقه أو إلغاؤه");
         }
+        preservedNumber = current.adjustment_number;
+        preservedKind = current.component_type === "DEDUCTION" ? "DEDUCTION" : "BONUS";
         await this.repo.deleteAdjustment(tx, input.id);
       }
 
@@ -524,15 +529,18 @@ export class PayrollService {
         input.component_id ??
         (await this.repo.resolveAdjustmentComponentId(tx, input.kind ?? "BONUS"));
 
-      const id = await this.repo.insertAdjustment(tx, session.userId, {
+      const componentType = await this.repo.adjustmentComponentType(tx, componentId);
+      const newKind = componentType === "DEDUCTION" ? "DEDUCTION" : "BONUS";
+      const { id, adjustmentNumber } = await this.repo.insertAdjustment(tx, session.userId, {
         employee_id: input.employee_id,
         component_id: componentId,
         run_id: input.run_id ?? null,
         amount: round2(Math.abs(input.amount)),
         reason: input.reason,
         entry_date: input.entry_date ?? null,
+        adjustment_number: preservedKind === newKind ? preservedNumber : null,
       });
-      return { ok: true as const, id };
+      return { ok: true as const, id, adjustmentNumber };
     });
   }
 

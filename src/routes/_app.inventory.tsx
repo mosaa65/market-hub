@@ -161,7 +161,7 @@ function InventoryPage() {
   const [detailsRow, setDetailsRow] = useState<Row | null>(null);
 
   const { data: warehouses } = useQuery({
-    queryKey: QUERY_KEYS.warehouses,
+    queryKey: QUERY_KEYS.warehousePicker("inventory"),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("warehouses")

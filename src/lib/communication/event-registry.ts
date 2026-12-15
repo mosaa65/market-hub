@@ -442,8 +442,8 @@ export const EVENT_DEFINITIONS: Record<CommunicationEventKey, EventDefinition> =
   },
   employee_payment: {
     key: "employee_payment",
-    ar: "صرف سلفة موظف",
-    en: "Employee advance payment",
+    ar: "سندات الموظفين (سحب · مكافأة · خصم)",
+    en: "Employee vouchers (advance · bonus · deduction)",
     defaultStyle: "inherit",
     fields: [...IDENTITY_FIELDS, ...MONEY_FIELDS, "showPaymentMethod"],
   },

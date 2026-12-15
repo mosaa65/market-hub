@@ -59,6 +59,31 @@ docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.local-production.override.yaml config --quiet
 ```
 
+### بريد محلي لاختبار رسائل Auth
+
+Mailpit يلتقط رسائل Auth في صندوق محلي على `http://127.0.0.1:8025` ولا يرسلها إلى صناديق العملاء. حمّل صورته مرة واحدة، ثم شغّل الملف التعريفي وأعد تشغيل Auth فقط لتطبيق إعداد SMTP. لا يعاد بناء صور Supabase ولا تُمس قاعدة البيانات:
+
+```powershell
+$appComposeArgs = @(
+  '--project-name', 'vortex-erp',
+  '--env-file', 'deploy/.env.local-production',
+  '-f', 'deploy/compose.production.yaml',
+  '-f', 'deploy/compose.local-production.override.yaml'
+)
+docker compose @appComposeArgs --profile mailpit pull mailpit
+docker compose @appComposeArgs --profile mailpit up -d --no-deps --pull never mailpit
+
+$supabaseComposeArgs = @(
+  '--project-name', 'supabase',
+  '--env-file', 'deploy/supabase-stack/.env',
+  '-f', 'deploy/supabase-stack/docker-compose.yml',
+  '-f', 'deploy/supabase-stack/docker-compose.local-production.override.yaml'
+)
+docker compose @supabaseComposeArgs up -d --no-deps --pull never --wait auth
+```
+
+إنشاء مستخدمي Vortex من شاشة الصلاحيات يتم عبر Auth Admin، ولا يتطلب فتح التسجيل العام. رسائل التأكيد والاستعادة التي يرسلها Supabase تظهر في Mailpit محليًا. لتسليم فعلي للعملاء، استخدم بيانات مزود SMTP حقيقيًا بدل Mailpit.
+
 4. عند توفر الإنترنت، نزّل صور Supabase مرة واحدة ثم شغّل الخدمات وانتظر صحتها:
 
 ```powershell
@@ -247,11 +272,47 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-c
 
 ## 7 مكرر. حزمة صور للعميل دون مصدر المشروع
 
-ابنِ حزمة تحديث على جهاز البناء بعد اعتماد إصدار التطبيق والترحيلات. استخدم وسمًا بصيغة `YYYY.MM.DD.N`، مثل `2026.12.15.1`؛ يبدأ التسلسل من `1` لكل تاريخ ويزداد للإصدارات الإضافية في اليوم نفسه. يرفض السكربت التاريخ غير الصحيح، أو شجرة Git المعدلة، أو وسم صورة موجودًا مسبقًا. يجب وضع ناتج الإصدار خارج مجلد المستودع.
+لإعادة بناء وتشغيل صور بيئة المطور المحلية فقط، استخدم الأوامر التالية. تقرأ وسم الإصدار من `deploy/.env.local-production`؛ هذه الخطوة لا تصدّر حزمة للعميل:
 
 ```powershell
-.\scripts\export-customer-release.ps1 -ReleaseTag 2026.12.15.1
+$composeArgs = @(
+  '--project-name', 'vortex-erp',
+  '--env-file', 'deploy/.env.local-production',
+  '-f', 'deploy/compose.production.yaml',
+  '-f', 'deploy/compose.local-production.override.yaml'
+)
+
+docker compose @composeArgs build app backend
+docker compose @composeArgs --profile backup build backup-worker
+
+docker compose @composeArgs up -d --no-deps --pull never --wait app backend
+docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait backup-worker
 ```
+
+لتصدير حزمة إصدار للعميل إلى قرص USB، استخدم سكربت الإصدار التالي. هو يبني الصور الثلاث بنفس الوسم ثم يحفظها في ملفات TAR منفصلة مع ملفات التحديث والترحيلات وملف تحقق SHA-256:
+
+```powershell
+.\scripts\export-customer-release.ps1 `
+  -ReleaseTag 2026.12.15.3 `
+  -OutputDirectory 'D:\VortexERP-Releases'
+```
+
+لإنشاء حزمة كاملة للتثبيت دون اتصال، أضف `-IncludeSupabaseImages`:
+
+```powershell
+.\scripts\export-customer-release.ps1 `
+  -ReleaseTag 2026.12.15.3 `
+  -OutputDirectory 'D:\VortexERP-Releases' `
+  -IncludeSupabaseImages
+```
+
+هذا الخيار يضم صور Supabase المثبتة وقالب المكدس؛ من دونه تصدر صور التطبيق الثلاث فقط، وهو المسار المناسب لتحديث عميل لديه Supabase تعمل عنده. عند وجود صور Supabase محليًا بمعمارية `linux/amd64` يستخدمها السكربت من الكاش؛ يسحب فقط الصورة الناقصة أو المخزنة بمعمارية مختلفة. بناء Vortex لا يفرض `--pull` أو `--no-cache`. لتعطيل الشبكة تمامًا أثناء البناء، افصل الإنترنت قبل التشغيل؛ إذا احتاجت طبقة بناء غير موجودة في الكاش فسيفشل البناء بدل تنزيلها.
+
+Mailpit غير مدرجة في حزمة العميل؛ هي صندوق محلي لالتقاط الرسائل وفحصها ولا ترسل بريدًا إلى العملاء. إرسال البريد الفعلي يحتاج مزود SMTP حقيقيًا. صورة Mailpit موجودة كخدمة اختبار اختيارية في بيئة المطور.
+
+ينشئ السكربت مجلد الإصدار `D:\VortexERP-Releases\2026.12.15.3`. قيمة `-ReleaseTag` هي التي تحدد وسم صور الحزمة ولا تعدّل `deploy/.env.local-production`. لتشغيل الصور الجديدة محليًا عبر Compose، حدّث `VORTEX_RELEASE` في ذلك الملف إلى الوسم نفسه. اختر وسمًا جديدًا غير موجود في صور Docker أو مجلدات الحزم؛ لا يعيد السكربت استخدام وسم صورة موجود. كما يشترط أن تكون شجرة Git نظيفة، لذا راجع التعديلات واحفظ التغييرات المعتمدة في commit قبل تشغيله. يجب أن يكون القرص موصولًا وأن تتوفر فيه مساحة تكفي الحزمة.
+
+استخدم وسمًا بصيغة `YYYY.MM.DD.N`؛ يبدأ التسلسل من `1` لكل تاريخ ويزداد للإصدارات الإضافية في اليوم نفسه. يرفض السكربت التاريخ غير الصحيح، أو شجرة Git المعدلة، أو وسم صورة موجودًا مسبقًا. يجب وضع ناتج الإصدار خارج مجلد المستودع.
 
 تُبنى صور الواجهة والباكند وعامل النسخ بوسم موحد على `linux/amd64`، وتستخدم ملفات القفل `npm ci` وصورة Node المثبتة بـdigest. يسجل manifest commit المصدر ومعرّف كل صورة. يصدر كل TAR مستقلًا مع SHA-256، ويُسجل أيضًا SHA-256 لكل ملف migration وبذرة عميل. يتحقق التثبيت والتحديث من الأرشيفات ومعرّفات الصور وملفات SQL قبل نسخها أو تطبيقها. لا تضم الحزمة ملفات البيئة الخاصة أو بيانات قاعدة البيانات أو Storage. للتثبيت الجديد، أضف `-IncludeSupabaseImages`؛ يضم حينها صور Supabase المثبتة وقالب تهيئة نظيفًا. تضمين صور Supabase لا يحدّث مكدسًا قائمًا عبر سكربت تحديث Vortex؛ تحديث المكدس له إجراء منفصل.
 
@@ -261,7 +322,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-c
 
 ```powershell
 .\deploy\update-customer-images.ps1 `
-  -ReleaseTag 2026.12.15.1 `
+  -ReleaseTag 2026.12.15.3 `
   -InstallDirectory 'C:\ProgramData\VortexERP'
 ```
 
@@ -271,7 +332,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-c
 
 ```powershell
 .\deploy\install-new-customer.ps1 `
-  -ReleaseTag 2026.12.15.1
+  -ReleaseTag 2026.12.15.3
 ```
 
 مرّر `-InstallDirectory` أو `-DataDirectory` عند الحاجة إلى مسارات مختلفة. التثبيت الأول يرفض استخدام مجلد بيانات غير فارغ، ويطبق المراجع العامة فقط؛ لا ينشئ حسابات platform-admin للمطور ولا بيانات Inama Soft التجريبية. مستخدم العميل وبيانات الشركة تُنشأ بعد التثبيت. بيانات قاعدة PostgreSQL وStorage تبقى في `%ProgramData%\VortexERP\data` ولا تُضم إلى الصور.

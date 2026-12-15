@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { NotFoundError } from "../../../core/errors/domain-error";
+import { allocateHrDocumentNumber } from "./hr-numbering";
 
 function num(value: unknown): number {
   const n = Number(value);
@@ -70,7 +71,9 @@ export class PaymentsRepository {
     return num(rows[0]?.total);
   }
 
-  async nextPaymentNumber(tx: PoolClient): Promise<string> {
+  async nextPaymentNumber(tx: PoolClient, paymentDate?: string | null): Promise<string> {
+    const allocated = await allocateHrDocumentNumber(tx, "hr_payroll_payment", paymentDate);
+    if (allocated) return allocated;
     const year = new Date().getFullYear();
     const { rows } = await tx.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM public.hr_payroll_payments

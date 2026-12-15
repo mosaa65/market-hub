@@ -172,6 +172,31 @@ export interface ExpenseContext {
   description?: string | null;
 }
 
+/**
+ * سياق سندات الموظفين (سحب من الراتب، صرف راتب، مكافأة، خصم).
+ * يغذّي رسالة واتساب/SMS المخصّصة للرواتب بدل رسالة العميل العامة.
+ */
+export interface PayrollCommunicationContext {
+  kind: "advance" | "salary_payment" | "bonus" | "deduction" | "payroll_payment";
+  voucherNumber?: string | null;
+  date: string;
+  amount: number;
+  /** الشهر/الفترة التي يُحتسب عليها السند (مثل 2026-12). */
+  periodLabel?: string | null;
+  employeeName: string;
+  positionName?: string | null;
+  method?: string | null;
+  methodId?: string | null;
+  /** المصدر الفعلي للصرف: اسم الصندوق أو البنك أو المحفظة. */
+  sourceName?: string | null;
+  reason?: string | null;
+  /** صافي المستحق المتبقي من راتب الشهر بعد هذا السند. */
+  remainingSalary?: number | null;
+  /** جزء مرحّل على الشهر التالي عند تجاوز المتبقي. */
+  carriedAmount?: number | null;
+  carriedPeriodLabel?: string | null;
+}
+
 /** موعد سداد متفق عليه لمتبقي فاتورة (تذكير الاستحقاق). */
 export interface DueReminderContext {
   /** تاريخ الاستحقاق YYYY-MM-DD. */
@@ -195,6 +220,7 @@ export interface UnifiedCommunicationContext {
   invoice?: InvoiceContext | null;
   payment?: PaymentContext | null;
   expense?: ExpenseContext | null;
+  payroll?: PayrollCommunicationContext | null;
   paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: StatementContext | null;
   milling?: MillingCommunicationContext | null;

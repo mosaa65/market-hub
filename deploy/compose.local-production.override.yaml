@@ -1,6 +1,6 @@
 services:
   app:
-    container_name: vortex-erp-premium-app
+    container_name: vortex-erp-app
     env_file: !override
       - .env.local-production
     ports: !override

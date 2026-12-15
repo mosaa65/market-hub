@@ -110,7 +110,7 @@ function WarehousesPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: QUERY_KEYS.warehouses,
+    queryKey: QUERY_KEYS.warehousesDirectory,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("warehouses")
@@ -144,94 +144,75 @@ function WarehousesPage() {
     if (mainRepairAttempted.current) return;
     // انتظر حتى يعرف الاستعلام حالته الحقيقية قبل أي إصلاح ذاتي.
     if (isLoading || isFetching || error) return;
+    mainRepairAttempted.current = true;
 
-    const main = data.find(
-      (r) =>
-        r.code?.toUpperCase() === "MAIN" ||
-        r.name?.trim() === "المستودع الرئيسي" ||
-        r.name_ar?.trim() === "المستودع الرئيسي" ||
-        r.name?.trim() === "المخزن الرئيسي" ||
-        r.name_ar?.trim() === "المخزن الرئيسي",
-    );
+    void (async () => {
+      try {
+        /*
+         * لا نثق بالكاش: نقرأ حالة المستودعات مباشرة من الخادم بكل الأعمدة
+         * المطلوبة. الكاش قد يحمل بيانات ناقصة من شاشة أخرى فيبدو المستودع
+         * الرئيسي غير مفعّل وهو في الحقيقة سليم.
+         */
+        const { data: fresh, error: freshError } = await supabase
+          .from("warehouses")
+          .select("id, name, name_ar, code, is_default, is_active");
+        if (freshError || !fresh) return;
 
-    if (data.length && main && main.is_active && main.is_default) return;
+        const rows = fresh as Array<Pick<Row, "id" | "name" | "name_ar" | "code" | "is_default" | "is_active">>;
 
-    if (!data.length) {
-      mainRepairAttempted.current = true;
-      void (async () => {
-        try {
-          const { error } = await supabase.from("warehouses").insert({
+        // قاعدة بيانات بلا مستودعات: أنشئ المستودع الرئيسي.
+        if (!rows.length) {
+          const { error: insertError } = await supabase.from("warehouses").insert({
             name: "Main Warehouse",
             name_ar: "المخزن الرئيسي",
             code: "MAIN",
             is_default: true,
             is_active: true,
           });
-          if (!error) {
+          if (!insertError) {
             toast.success(
               isRtl ? "تم إنشاء المستودع الرئيسي تلقائيًا" : "Main warehouse created automatically",
             );
             qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
           }
-        } catch {
-          // لا نعرض خطأ مزعجًا في الواجهة؛ تبقى شاشة إدارة المستودعات قابلة للاستخدام.
+          return;
         }
-      })();
-      return;
-    }
 
-    if (!main) {
-      mainRepairAttempted.current = true;
-      void (async () => {
-        try {
-          const { data: created, error } = await supabase
-            .from("warehouses")
-            .insert({
-              name: "Main Warehouse",
-              name_ar: "المخزن الرئيسي",
-              code: "MAIN",
-              is_default: true,
-              is_active: true,
-            })
-            .select("id")
-            .single();
-          if (!error && created?.id) {
-            await supabase.from("warehouses").update({ is_default: false }).neq("id", created.id);
-            await supabase
-              .from("warehouses")
-              .update({ is_default: true, is_active: true })
-              .eq("id", created.id);
-            qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
-          }
-        } catch {
-          // لا نعرض خطأ مزعجًا؛ يمكن للمستخدم إنشاء المستودع يدويًا.
-        }
-      })();
-      return;
-    }
+        // يوجد مستودع افتراضي مفعّل (اختاره المستخدم أو الرئيسي): لا نتدخل أبدًا.
+        if (rows.some((r) => r.is_default && r.is_active)) return;
 
-    mainRepairAttempted.current = true;
-    void (async () => {
-      try {
-        await supabase.from("warehouses").update({ is_default: false }).neq("id", main.id);
-        const { error } = await supabase
+        // خلل حقيقي: لا يوجد أي مستودع افتراضي مفعّل.
+        const main = rows.find(
+          (r) =>
+            r.code?.toUpperCase() === "MAIN" ||
+            r.name?.trim() === "المستودع الرئيسي" ||
+            r.name_ar?.trim() === "المستودع الرئيسي" ||
+            r.name?.trim() === "المخزن الرئيسي" ||
+            r.name_ar?.trim() === "المخزن الرئيسي",
+        );
+        const target = main ?? rows.find((r) => r.is_active);
+        if (!target) return;
+
+        await supabase.from("warehouses").update({ is_default: false }).neq("id", target.id);
+        const { data: updated, error: updateError } = await supabase
           .from("warehouses")
           .update({ is_default: true, is_active: true })
-          .eq("id", main.id);
-        if (!error) {
+          .eq("id", target.id)
+          .select("id");
+        if (!updateError && updated && updated.length > 0) {
           toast.success(
             isRtl
-              ? "تمت استعادة المستودع الرئيسي: مفعّل وافتراضي تلقائيًا"
-              : "Main warehouse restored: active and default again",
+              ? "لم يكن هناك مستودع افتراضي، فتم تعيين المستودع الرئيسي افتراضيًا"
+              : "No default warehouse was set, so the main warehouse is now the default",
           );
           qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
         }
       } catch {
-        // silent: البشري يعالجها يدويًا من نفس الشاشة عند الفشل
+        // صامت: يمكن للمستخدم ضبط المستودع الافتراضي يدويًا من نفس الشاشة.
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, isLoading, isFetching, error]);
+  }, [isLoading, isFetching, error]);
 
   const label = useCallback(
     (r: Row) => (isRtl ? r.name_ar || r.name : r.name || r.name_ar || "—"),
