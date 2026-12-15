@@ -159,11 +159,7 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(
-          processedLines,
-          allocationCosts,
-          splitMethod,
-        );
+        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -771,10 +767,9 @@ export class PurchasingService {
           });
           // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
           // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
-          creditAmount =
-            Number.isFinite(valuation.totalCost)
-              ? round2(valuation.totalCost)
-              : expectedCost;
+          creditAmount = Number.isFinite(valuation.totalCost)
+            ? round2(valuation.totalCost)
+            : expectedCost;
           if (landedCostTreatment === "COMPANY_LOSS") {
             trackedLandedLoss = round2(trackedLandedLoss + landedCost);
           }
@@ -1144,11 +1139,7 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(
-          processedLines,
-          allocationCosts,
-          splitMethod,
-        );
+        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
