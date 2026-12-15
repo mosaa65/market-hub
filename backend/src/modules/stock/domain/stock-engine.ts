@@ -42,6 +42,8 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
       return "purchase_return";
     case "sales_invoice":
       return "sale";
+    case "milling_fuel":
+      return "adjustment";
     case "sales_return":
       return "sale_return";
     case "production_order":
@@ -231,11 +233,21 @@ export class StockEngine {
     }
 
     const allowNegativeSales = await this.stockRepo.companyAllowsNegativeSales(tx);
-    const permittedNegativeIssue =
-      allowNegativeSales &&
+    const allowNegativeMillingFuel =
+      a.sourceType === "milling_fuel" &&
       a.ownerType === "COMPANY" &&
-      a.movementKind === "ISSUE" &&
-      a.sourceType === "sales_invoice";
+      (await this.stockRepo.companyAllowsNegativeMillingFuel(tx));
+    const permittedNegativeIssue =
+      (allowNegativeSales &&
+        a.ownerType === "COMPANY" &&
+        a.movementKind === "ISSUE" &&
+        a.sourceType === "sales_invoice") ||
+      (allowNegativeMillingFuel &&
+        a.ownerType === "COMPANY" &&
+        a.movementKind === "ISSUE");
+    if (a.sourceType === "milling_fuel" && a.movementKind !== "ISSUE") {
+      throw new BusinessRuleError("Milling fuel can only be posted as an inventory issue");
+    }
 
     // B3: التصنيف يحسم من sourceType أولًا، ثم القيمة القديمة الصريحة إن وُجدت،
     // ثم المحرك العام من movementKind — بحيث لا يظهر أي مرتجع/إنتاج ك«تسوية».

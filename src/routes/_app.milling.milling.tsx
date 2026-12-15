@@ -47,6 +47,10 @@ import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
+import {
+  MillingOperationCosts,
+  type MillingOperationCostInput,
+} from "@/components/milling/milling-operation-costs";
 
 export const Route = createFileRoute("/_app/milling/milling")({
   validateSearch: (
@@ -126,8 +130,16 @@ function MillingMillPage() {
   // حقل الفاقد التشغيلي الفعلي أثناء الطحن
   const [lossKg, setLossKg] = useState("");
   const [lossBags, setLossBags] = useState("");
+  const [operationCosts, setOperationCosts] = useState<MillingOperationCostInput>({
+    dieselProductId: "",
+    dieselQuantity: "",
+    directLaborCost: "",
+  });
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  const canPostMilling = Boolean(
+    operationCosts.dieselProductId && Number(operationCosts.dieselQuantity) > 0,
+  );
 
   // استعلام العملاء
   const customers = useQuery({
@@ -452,7 +464,8 @@ function MillingMillPage() {
     warehouseId &&
     !overGrainLine &&
     grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
-    outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)),
+    outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)) &&
+    canPostMilling,
   );
 
   const submit = useMutation({
@@ -468,6 +481,9 @@ function MillingMillPage() {
         outputs: outputs
           .filter((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0))
           .map((o) => ({ itemId: o.itemId, bags: Number(o.bags) || 0, kg: Number(o.kg) || 0 })),
+        dieselProductId: operationCosts.dieselProductId || null,
+        dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
+        directLaborCost: Number(operationCosts.directLaborCost) || 0,
         notes: combinedNotes || undefined,
       });
     },
@@ -486,6 +502,7 @@ function MillingMillPage() {
 
       handleResetCounter();
       void qc.invalidateQueries({ queryKey: ["milling"] });
+      void qc.invalidateQueries({ queryKey: ["milling", "perf-operation-costs"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
@@ -495,6 +512,7 @@ function MillingMillPage() {
     setOutputs([]);
     setLossKg("");
     setLossBags("");
+    setOperationCosts({ dieselProductId: "", dieselQuantity: "", directLaborCost: "" });
     setNotes("");
     setGrainSearchQuery("");
     setOutputSearchQuery("");
@@ -1576,6 +1594,13 @@ function MillingMillPage() {
                   </div>
                 )}
               </div>
+
+              <MillingOperationCosts
+                key={warehouseId}
+                warehouseId={warehouseId}
+                value={operationCosts}
+                onChange={setOperationCosts}
+              />
 
               {/* معاينة أرصدة الحبوب المتبقية للعميل بعد الطحن */}
               {customerId && warehouseId && grainBalances.length > 0 && (

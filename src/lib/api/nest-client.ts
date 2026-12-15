@@ -1673,12 +1673,18 @@ export const nestApi = {
       kgIn: number;
       bagsOut?: number;
       kgOut: number;
+      dieselProductId: string;
+      dieselQuantity: number;
+      directLaborCost?: number;
       notes?: string | null;
     }) =>
-      request<{ ok: boolean; referenceNumber: string }>("milling/custody/process", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
+        "milling/custody/process",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     custodyDelivery: (dto: {
       customerId: string;
@@ -1723,12 +1729,18 @@ export const nestApi = {
       warehouseId: string;
       grains: Array<{ itemId: string; bags: number; kg: number }>;
       outputs: Array<{ itemId: string; bags: number; kg: number }>;
+      dieselProductId: string;
+      dieselQuantity: number;
+      directLaborCost?: number;
       notes?: string | null;
     }) =>
-      request<{ ok: boolean; referenceNumber: string }>("milling/custody/milling-multi", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
+        "milling/custody/milling-multi",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     documentDelivery: (dto: {
       documentId: string;
@@ -1765,12 +1777,18 @@ export const nestApi = {
       bagsOut?: number;
       kgOut?: number;
       outputs: Array<{ itemId: string; bags: number; kg: number }>;
+      dieselProductId: string;
+      dieselQuantity: number;
+      directLaborCost?: number;
       notes?: string | null;
     }) =>
-      request<{ ok: boolean; referenceNumber: string }>("milling/documents/process", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
+        "milling/documents/process",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     createServiceDocument: (dto: {
       customerId: string;

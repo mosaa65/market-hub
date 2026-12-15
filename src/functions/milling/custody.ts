@@ -12,12 +12,22 @@ export const custodyIntakeMultiFn = async (args: { data: any }) => {
 };
 
 export const custodyMillingFn = async (args: { data: any }) => {
-  const res = await nestApi.milling.custodyMilling(args.data);
+  const res = await nestApi.milling.custodyMilling({
+    ...args.data,
+    dieselProductId: args.data.dieselProductId ?? "",
+    dieselQuantity: args.data.dieselQuantity ?? 0,
+    directLaborCost: args.data.directLaborCost ?? 0,
+  });
   return { ok: true as const, id: res.referenceNumber };
 };
 
 export const custodyMillingMultiFn = async (args: { data: any }) => {
-  const res = await nestApi.milling.custodyMillingMulti(args.data);
+  const res = await nestApi.milling.custodyMillingMulti({
+    ...args.data,
+    dieselProductId: args.data.dieselProductId ?? "",
+    dieselQuantity: args.data.dieselQuantity ?? 0,
+    directLaborCost: args.data.directLaborCost ?? 0,
+  });
   return { ok: true as const, id: res.referenceNumber };
 };
 
@@ -59,6 +69,9 @@ export const millingDocumentProcessFn = async (args: { data: any }) => {
     bagsOut: args.data.bagsOut ?? 0,
     kgOut: args.data.kgOut ?? 0,
     outputs: args.data.outputs ?? [],
+    dieselProductId: args.data.dieselProductId ?? null,
+    dieselQuantity: args.data.dieselQuantity ?? 0,
+    directLaborCost: args.data.directLaborCost ?? 0,
     notes: args.data.notes ?? null,
   });
   return { ok: true as const, id: res.referenceNumber };

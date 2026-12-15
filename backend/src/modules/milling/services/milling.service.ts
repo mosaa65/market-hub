@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
 import {
@@ -15,6 +16,7 @@ import { IdentityRepository } from "../../identity/infrastructure/identity.repos
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../../sales/infrastructure/sales.repository";
+import { StockEngine } from "../../stock/domain/stock-engine";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
 import {
   CustodyIntakeDto,
@@ -42,6 +44,7 @@ export class MillingService {
     private readonly accountingService: AccountingService,
     private readonly salesRepo: SalesRepository,
     private readonly cacheService: CacheService,
+    private readonly stockEngine: StockEngine,
   ) {}
 
   private async assertMillingModeActive(tx: any): Promise<void> {
@@ -84,6 +87,142 @@ export class MillingService {
     throw new AuthorizationError("غير مصرح لك بعرض سجل تعديلات سندات المطحنة");
   }
 
+  private async postMillingOperationCosts(
+    session: ServerSession,
+    tx: any,
+    args: {
+      operationId: string;
+      operationNumber: string;
+      millingDocumentId?: string | null;
+      customerId: string;
+      warehouseId: string;
+      dieselProductId?: string | null;
+      dieselQuantity?: number;
+      directLaborCost?: number;
+      entryDate?: string | null;
+    },
+  ): Promise<{ dieselCost: number; laborCost: number }> {
+    const productId = args.dieselProductId ?? null;
+    const quantity = Number(args.dieselQuantity ?? 0);
+    const laborCost = round2(Number(args.directLaborCost ?? 0));
+    if (!Number.isFinite(quantity) || quantity < 0) {
+      throw new BusinessRuleError("كمية الديزل يجب أن تكون رقمًا موجبًا");
+    }
+    if (!Number.isFinite(laborCost) || laborCost < 0) {
+      throw new BusinessRuleError("أجور العمالة المباشرة يجب أن تكون رقمًا غير سالب");
+    }
+    if (!productId || quantity <= 0) {
+      throw new BusinessRuleError("يجب اختيار صنف الديزل وتحديد الكمية المصروفة لكل عملية طحن");
+    }
+
+    let dieselCost = 0;
+    if (productId && quantity > 0) {
+      const { rows } = await tx.query(
+        `SELECT p.name_ar AS name, p.item_class::text, p.item_nature::text, p.is_custody_item,
+                public.production_inventory_account_code(p.item_class) AS inventory_account_code
+           FROM public.products p
+          WHERE p.id = $1::uuid AND p.is_active = true`,
+        [productId],
+      );
+      const product = rows[0];
+      if (
+        !product ||
+        product.item_nature !== "GOOD" ||
+        product.item_class !== "RAW_MATERIAL" ||
+        product.is_custody_item
+      ) {
+        throw new BusinessRuleError(
+          "اختر صنف وقود/ديزل مخزنياً مملوكاً للمنشأة، وليس صنف أمانة أو خدمة",
+        );
+      }
+      if (quantity !== Math.round(quantity * 1000) / 1000) {
+        throw new BusinessRuleError("كمية الوقود تتجاوز دقة المخزون (ثلاث منازل عشرية)");
+      }
+      const { totalCost } = await this.stockEngine.postStockDelta(tx, {
+        productId,
+        warehouseId: args.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -quantity,
+        unitCost: null,
+        movementKind: "ISSUE",
+        sourceType: "milling_fuel",
+        sourceId: args.operationId,
+        note: `صرف وقود لعملية الطحن ${args.operationNumber}`,
+        actorId: session.userId,
+        movementTypeLegacy: "adjustment",
+      });
+      dieselCost = round2(totalCost);
+      if (dieselCost > 0) {
+        const inventoryAccount = product.inventory_account_code || "1311";
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `تكلفة وقود مخزني لعملية الطحن ${args.operationNumber}`,
+          entryDate: args.entryDate ?? undefined,
+          sourceType: "milling_fuel_cost",
+          sourceId: args.operationId,
+          isSystem: true,
+          lines: [
+            {
+              account_code: "5352",
+              debit: dieselCost,
+              memo: `وقود مصروف للطحن ${args.operationNumber}`,
+            },
+            {
+              account_code: inventoryAccount,
+              credit: dieselCost,
+              memo: `صرف مخزون الوقود ${product.name}`,
+            },
+          ],
+        });
+      }
+    }
+
+    if (laborCost > 0) {
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `أجور عمالة مباشرة لخدمة الطحن ${args.operationNumber}`,
+        entryDate: args.entryDate ?? undefined,
+        sourceType: "milling_direct_labor",
+        sourceId: args.operationId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: "5351",
+            debit: laborCost,
+            memo: `عمالة مباشرة للطحن ${args.operationNumber}`,
+          },
+          {
+            account_code: "2221",
+            credit: laborCost,
+            memo: `أجور مستحقة لعملية ${args.operationNumber}`,
+          },
+        ],
+      });
+    }
+
+    await tx.query(
+      `INSERT INTO public.milling_operation_costs
+         (operation_id, operation_number, milling_document_id, customer_id, warehouse_id,
+          diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost,
+          direct_labor_cost, created_by)
+       VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::numeric,
+               CASE WHEN $7::numeric > 0 THEN round($8::numeric / $7::numeric, 4) ELSE 0 END,
+               $8::numeric, $9::numeric, $10::uuid)`,
+      [
+        args.operationId,
+        args.operationNumber,
+        args.millingDocumentId ?? null,
+        args.customerId,
+        args.warehouseId,
+        productId,
+        String(quantity),
+        String(dieselCost),
+        String(laborCost),
+        session.userId,
+      ],
+    );
+    return { dieselCost, laborCost };
+  }
+
   async custodyIntake(
     session: ServerSession,
     input: CustodyIntakeDto,
@@ -111,7 +250,7 @@ export class MillingService {
   async custodyMilling(
     session: ServerSession,
     input: CustodyMillingDto,
-  ): Promise<{ ok: boolean; referenceNumber: string }> {
+  ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -133,6 +272,16 @@ export class MillingService {
       }
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+      const operationId = randomUUID();
+      const operationCosts = await this.postMillingOperationCosts(session, tx, {
+        operationId,
+        operationNumber: referenceNumber,
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost,
+      });
 
       // 1. خروج الحبوب للطحن
       await this.custodyRepo.insertCustodyMovement(tx, {
@@ -160,7 +309,7 @@ export class MillingService {
         createdBy: session.userId,
       });
 
-      return { ok: true, referenceNumber };
+      return { ok: true, referenceNumber, ...operationCosts };
     });
   }
 
@@ -309,26 +458,43 @@ export class MillingService {
   async custodyMillingMulti(
     session: ServerSession,
     input: CustodyMillingMultiDto,
-  ): Promise<{ ok: boolean; referenceNumber: string }> {
+  ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
-      // حاجب مسبق لكل صنف حبوب قبل أي إدراج (ذرّية كاملة)
-      for (const g of input.grains) {
+      // اجمع السطور المكررة للصنف نفسه قبل فحص الرصيد، مع الاحتفاظ بكل سطر في دفتر الحركة.
+      const requestedByGrain = new Map<string, { bags: number; kg: number }>();
+      for (const grain of input.grains) {
+        const requested = requestedByGrain.get(grain.itemId) ?? { bags: 0, kg: 0 };
+        requested.bags += grain.bags;
+        requested.kg += grain.kg;
+        requestedByGrain.set(grain.itemId, requested);
+      }
+      for (const [itemId, requested] of requestedByGrain) {
         const balance = await this.custodyRepo.lockCustodyBalance(
           tx,
           input.customerId,
           input.warehouseId,
-          g.itemId,
+          itemId,
         );
-        if (balance.kg < g.kg || (g.bags > 0 && balance.bags < g.bags)) {
+        if (balance.kg < requested.kg || (requested.bags > 0 && balance.bags < requested.bags)) {
           throw new BusinessRuleError(
-            `رصيد أمانات الحبوب غير كافٍ للطحن: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${g.kg} كجم / ${g.bags} كيس)`,
+            `رصيد أمانات الحبوب غير كافٍ للطحن: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${requested.kg} كجم / ${requested.bags} كيس)`,
           );
         }
       }
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+      const operationId = randomUUID();
+      const operationCosts = await this.postMillingOperationCosts(session, tx, {
+        operationId,
+        operationNumber: referenceNumber,
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost,
+      });
       for (const g of input.grains) {
         await this.custodyRepo.insertCustodyMovement(tx, {
           customerId: input.customerId,
@@ -355,7 +521,7 @@ export class MillingService {
           createdBy: session.userId,
         });
       }
-      return { ok: true, referenceNumber };
+      return { ok: true, referenceNumber, ...operationCosts };
     });
   }
 
@@ -472,7 +638,7 @@ export class MillingService {
   async processMillingDocument(
     session: ServerSession,
     input: MillingDocumentProcessDto,
-  ): Promise<{ ok: boolean; referenceNumber: string }> {
+  ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -499,6 +665,17 @@ export class MillingService {
       }
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+      const operationId = randomUUID();
+      const operationCosts = await this.postMillingOperationCosts(session, tx, {
+        operationId,
+        operationNumber: referenceNumber,
+        millingDocumentId: doc.id,
+        customerId: doc.customer_id,
+        warehouseId: doc.warehouse_id,
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost,
+      });
       // صرف الحبوب للطحن
       await this.custodyRepo.insertCustodyMovement(tx, {
         customerId: doc.customer_id,
@@ -527,7 +704,7 @@ export class MillingService {
       }
 
       await this.custodyDocRepo.updateDocumentStatus(tx, input.documentId, "PROCESSED");
-      return { ok: true, referenceNumber };
+      return { ok: true, referenceNumber, ...operationCosts };
     });
   }
 

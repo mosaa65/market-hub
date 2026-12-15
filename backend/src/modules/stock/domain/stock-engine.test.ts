@@ -10,6 +10,7 @@ import type {
 
 interface SimState {
   allowNegativeSales: boolean;
+  allowNegativeMillingFuel: boolean;
   inventoryQty: number;
   layerQty: number;
   layerVal: number;
@@ -23,6 +24,7 @@ interface SimState {
 function createFixture(initial: Partial<SimState> = {}) {
   const state: SimState = {
     allowNegativeSales: false,
+    allowNegativeMillingFuel: false,
     inventoryQty: 0,
     layerQty: 0,
     layerVal: 0,
@@ -40,6 +42,9 @@ function createFixture(initial: Partial<SimState> = {}) {
     },
     async companyAllowsNegativeSales() {
       return state.allowNegativeSales;
+    },
+    async companyAllowsNegativeMillingFuel() {
+      return state.allowNegativeMillingFuel;
     },
     async itemNatureAndPolicy() {
       return { nature: "GOOD", policy: "TRACKED" };
@@ -243,6 +248,82 @@ async function main() {
       movementTypeLegacy: null,
     });
     assert.equal(state.inventoryQty, -3);
+  }
+
+  // السماح بسالب الوقود عند الإيقاف يمنع الصرف، حتى لو فُعّل سالب المبيعات.
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: true,
+      allowNegativeMillingFuel: false,
+      inventoryQty: 0,
+      layerQty: 0,
+      layerVal: 0,
+    });
+    await assert.rejects(
+      () => engine.postStockDelta(tx, {
+        productId: PRODUCT_ID,
+        warehouseId: WAREHOUSE_ID,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -1,
+        unitCost: null,
+        movementKind: "ISSUE",
+        sourceType: "milling_fuel",
+        sourceId: "44444-4444-4444-8444-444",
+        note: "ديزل الطحن",
+        actorId: ACTOR_ID,
+        movementTypeLegacy: null,
+      }),
+      BusinessRuleError,
+    );
+    assert.equal(state.inventoryQty, 0);
+    assert.equal(state.movements.length, 0);
+  }
+
+  // السماح بسالب الوقود مقتصر على مصدر صرف طحن، ولا يفتح بقية حركات الصرف.
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeMillingFuel: true,
+      inventoryQty: 0,
+      layerQty: 0,
+      layerVal: 0,
+      productCost: 4.5,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -3,
+      unitCost: null,
+      movementKind: "ISSUE",
+      sourceType: "milling_fuel",
+      sourceId: "44444-4444-4444-8444-444",
+      note: "وقود طحن",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, -3);
+    assert.equal(state.movements.length, 1);
+
+    await assert.rejects(
+      () => engine.postStockDelta(tx, {
+        productId: PRODUCT_ID,
+        warehouseId: WAREHOUSE_ID,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -1,
+        unitCost: null,
+        movementKind: "ISSUE",
+        sourceType: "production_material",
+        sourceId: "55555-5555-4555-8555-555",
+        note: "صرف إنتاج",
+        actorId: ACTOR_ID,
+        movementTypeLegacy: null,
+      }),
+      BusinessRuleError,
+    );
+    assert.equal(state.movements.length, 1);
   }
 
   // 5. مرتجع يتجاوز الرصيد السالب ويعبر إلى الموجب (-20 + 35 = +15)
