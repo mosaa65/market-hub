@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import {
   normalizeCommunicationSettings,
@@ -280,10 +281,66 @@ const FIELD_GROUPS: Array<{
     fields: [
       {
         key: "showMillingInvoiceDetails",
-        ar: "فاتورة الأجور في الاستلام",
-        en: "Intake fee invoice details",
-        hintAr: "إظهار رقم فاتورة الأجور وتفاصيلها داخل سند استلام الحبوب",
-        hintEn: "Include fee invoice number and charges in grain intake notices",
+        ar: "فاتورة الأجور في الاستلام (كلها)",
+        en: "Intake fee invoice (all)",
+        hintAr: "مفتاح جامد يشغّل/يطفئ كل عناصر الأجور دفعة واحدة",
+        hintEn: "Master switch for all fee invoice parts",
+      },
+      {
+        key: "showMillingFeeInvoiceReference",
+        ar: "رقم فاتورة الأجور",
+        en: "Fee invoice reference",
+        hintAr: "رقم فاتورة الأجور داخل سند الاستلام",
+        hintEn: "Fee invoice number inside intake notice",
+      },
+      {
+        key: "showMillingFeeServiceLines",
+        ar: "بنود الأجور",
+        en: "Fee service lines",
+        hintAr: "بنود الخدمة المفوترة (طحن/تشغيل)",
+        hintEn: "Invoiced service lines",
+      },
+      {
+        key: "showMillingFeeTotals",
+        ar: "إجمالي الأجور والخصم",
+        en: "Fee totals & discount",
+        hintAr: "الأجور قبل الخصم والخصم وإجمالي الأجور",
+        hintEn: "Fees before discount, discount and total",
+      },
+      {
+        key: "showMillingFeePaidAndRemaining",
+        ar: "مدفوع ومتبقي الأجور",
+        en: "Fee paid & remaining",
+        hintAr: "المدفوع النقدي ومتبقي فاتورة الأجور",
+        hintEn: "Cash paid and fee invoice remaining",
+      },
+      {
+        key: "showMillingFeePaymentMethod",
+        ar: "طريقة دفع الأجور",
+        en: "Fee payment method",
+        hintAr: "طريقة سداد أجور الطحن",
+        hintEn: "How fees were paid",
+      },
+      {
+        key: "showMillingFeeStatus",
+        ar: "حالة سداد الأجور",
+        en: "Fee payment status",
+        hintAr: "مسددة بالكامل / جزئياً / آجلة",
+        hintEn: "Fully / partly paid or on credit",
+      },
+      {
+        key: "showMillingAdvanceApplied",
+        ar: "المخصوم من الرصيد الدائن",
+        en: "Advance applied",
+        hintAr: "ما سُوّي تلقائياً من رصيد العميل الدائن",
+        hintEn: "Amount settled from customer credit",
+      },
+      {
+        key: "showMillingFeeInvoiceBalance",
+        ar: "متبقي فاتورة الأجور",
+        en: "Fee invoice balance",
+        hintAr: "المتبقي على فاتورة الأجور تحديداً",
+        hintEn: "Balance due on the fee invoice",
       },
       {
         key: "showMillingCustodyStatement",
@@ -589,6 +646,7 @@ function countSmsSegments(text: string) {
 export function CommunicationSection({ canEdit, lang }: CommunicationSectionProps) {
   const isArabic = lang === "ar";
   const t = (ar: string, en: string) => (isArabic ? ar : en);
+  const { isMillingActive } = useMillingMode();
   const { settings, isLoading, save } = useCommunicationSettings();
   const paymentMethodOverrides = usePaymentMethodOverrides();
   const [draft, setDraft] = useState(settings);
@@ -956,7 +1014,8 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             bodyClassName="p-0"
           >
             <ul className="grid gap-px bg-border/50 lg:grid-cols-2">
-              {MODULE_PAGES.map((mod) => {
+              {MODULE_PAGES.filter((mod) => isMillingActive || mod.key !== "milling_custody").map(
+                (mod) => {
                 const Icon = mod.icon;
                 const value = draft.moduleStyles[mod.key] || draft.defaultStyle;
                 const custom = value !== draft.defaultStyle;
@@ -1156,7 +1215,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               )}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {COMMUNICATION_EVENT_KEYS.map((eventKey) => {
+              {COMMUNICATION_EVENT_KEYS.filter(
+                (eventKey) => isMillingActive || !eventKey.startsWith("milling_"),
+              ).map((eventKey) => {
                 const def = EVENT_DEFINITIONS[eventKey];
                 const enabled = draft.events[eventKey] !== false;
                 const v2Config = draft.v2Events?.[eventKey];
@@ -1313,7 +1374,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           >
             {/* Scenario — كل حدث له معاينة من سجل السيناريوهات */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-40 overflow-y-auto custom-scrollbar">
-              {Object.values(COMMUNICATION_PREVIEW_SCENARIOS).map((scenario) => {
+              {Object.values(COMMUNICATION_PREVIEW_SCENARIOS)
+                .filter((scenario) => isMillingActive || !scenario.event.startsWith("milling_"))
+                .map((scenario) => {
                 const active = previewTab === scenario.event;
                 return (
                   <button

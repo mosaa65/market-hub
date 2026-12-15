@@ -29,7 +29,6 @@ import {
   User,
   ShoppingBag,
   Pencil,
-  History,
   Cog,
   RotateCcw,
 } from "lucide-react";
@@ -1126,7 +1125,7 @@ export function MillingRecordsPage() {
         width: "w-[170px]",
         cell: (r) => (
           <div className="flex min-w-0 flex-col gap-1 py-0.5">
-            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-primary">
               <span className="truncate">{r.document_number}</span>
               {(r.revision_count ?? 1) > 1 && (
                 <button
@@ -1218,9 +1217,7 @@ export function MillingRecordsPage() {
             </span>
             {r.linked_milling_doc_number && (
               <span className="font-mono text-[10px] text-muted-foreground">
-                {isRtl
-                  ? `مستند #${r.linked_milling_doc_number}`
-                  : `#${r.linked_milling_doc_number}`}
+                {isRtl ? `مستند ${r.linked_milling_doc_number}` : `${r.linked_milling_doc_number}`}
               </span>
             )}
           </div>
@@ -1384,17 +1381,6 @@ export function MillingRecordsPage() {
                 icon={<Pencil className="text-amber-500" />}
                 round
                 onClick={() => handleEditRecord(r)}
-              />
-            )}
-            {(r.revision_count ?? 1) > 1 && (
-              <IconButton
-                size="sm"
-                variant="ghost"
-                tooltip
-                ariaLabel={isRtl ? "سجل التعديلات" : "Revision History"}
-                icon={<History className="text-amber-500" />}
-                round
-                onClick={() => handleOpenRevisions(r)}
               />
             )}
             <IconButton
@@ -1698,8 +1684,8 @@ export function MillingRecordsPage() {
                           <span className="ms-1.5 font-mono text-sky-600 dark:text-sky-400">
                             ·{" "}
                             {isRtl
-                              ? `مستند #${r.linked_milling_doc_number}`
-                              : `#${r.linked_milling_doc_number}`}
+                              ? `مستند ${r.linked_milling_doc_number}`
+                              : `${r.linked_milling_doc_number}`}
                           </span>
                         )}
                       </div>
@@ -1862,17 +1848,6 @@ export function MillingRecordsPage() {
                       <Pencil className="size-3.5" />
                     </button>
                   )}
-
-                  {(r.revision_count ?? 1) > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenRevisions(r)}
-                      className="grid size-8 place-items-center rounded-lg border border-border bg-card text-amber-600 dark:text-amber-400 hover:bg-muted transition"
-                      title={isRtl ? "سجل التعديلات" : "Revision History"}
-                    >
-                      <History className="size-3.5" />
-                    </button>
-                  )}
                 </div>
 
                 {r.remaining > 0 && (
@@ -1921,7 +1896,7 @@ export function MillingRecordsPage() {
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-mono text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                    <span className="truncate font-mono text-sm font-bold text-primary">
                       {r.document_number}
                     </span>
                     {(r.revision_count ?? 1) > 1 && (
@@ -1964,8 +1939,8 @@ export function MillingRecordsPage() {
                     {r.linked_milling_doc_number && (
                       <span className="font-mono text-sky-600 dark:text-sky-400">
                         {isRtl
-                          ? `مستند #${r.linked_milling_doc_number}`
-                          : `#${r.linked_milling_doc_number}`}
+                          ? `مستند ${r.linked_milling_doc_number}`
+                          : `${r.linked_milling_doc_number}`}
                       </span>
                     )}
                     <span>📍 {r.warehouse_name}</span>
@@ -2041,17 +2016,6 @@ export function MillingRecordsPage() {
                       title={getEditLabel(r)}
                     >
                       <Pencil className="size-3.5" />
-                    </button>
-                  )}
-
-                  {(r.revision_count ?? 1) > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenRevisions(r)}
-                      className="grid size-8 place-items-center rounded-lg border border-border bg-card text-amber-600 dark:text-amber-400 hover:bg-muted transition"
-                      title={isRtl ? "سجل التعديلات" : "Revision History"}
-                    >
-                      <History className="size-3.5" />
                     </button>
                   )}
                 </div>

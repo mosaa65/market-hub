@@ -581,7 +581,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
 
             {/* ترويسة أعمدة للشاشات الكبيرة */}
             <div className="hidden grid-cols-[32px_minmax(0,1.15fr)_190px_minmax(0,1.15fr)_36px] gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[10px] font-bold text-muted-foreground md:grid">
-              <span className="text-center">#</span>
+              <span className="text-center">م</span>
               <span>{ar ? "التصنيف" : "Category"}</span>
               <span className="text-center">
                 {ar ? `المبلغ (${currencySymbol})` : `Amount (${currencySymbol})`}
@@ -910,10 +910,12 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                 onClick={() => void handleSave(primaryAction)}
                 disabled={isBusy}
                 className={cn(
-                  "inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold text-white shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                  "inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold text-white shadow-md outline-none transition-all duration-200 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                  /* عند وصول المؤشر للزر (Enter/Tab) يتغير لونه بوضوح ليُعرف أن الضغط التالي سيحفظ. */
+                  "focus:ring-4 focus:ring-offset-2 focus:ring-offset-background",
                   canDirectApproveAndPost
-                    ? "bg-emerald-600 shadow-emerald-600/20 hover:bg-emerald-700"
-                    : "bg-primary shadow-primary/20 hover:bg-primary/90",
+                    ? "bg-emerald-600 shadow-emerald-600/20 hover:bg-emerald-700 focus:bg-emerald-800 focus:shadow-lg focus:shadow-emerald-700/35 focus:ring-emerald-400/45"
+                    : "bg-primary shadow-primary/20 hover:bg-primary/90 focus:bg-primary/80 focus:shadow-lg focus:shadow-primary/35 focus:ring-primary/40",
                 )}
               >
                 {isBusy ? (

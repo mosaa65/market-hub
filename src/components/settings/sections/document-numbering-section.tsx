@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 import {
   NUMBERING_PRESETS,
   NUMBERING_TOKENS,
@@ -252,6 +253,108 @@ const DEFAULT_ROWS: DocumentNumberingRow[] = [
     current_value: 0,
     is_active: true,
   },
+  {
+    id: "hr_advance",
+    document_type: "hr_advance",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند سحب / سلفة من الراتب",
+    label_en: "Salary Advance Voucher",
+    prefix: "ADV",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
+  {
+    id: "hr_salary_payment",
+    document_type: "hr_salary_payment",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند صرف راتب",
+    label_en: "Salary Payment Voucher",
+    prefix: "SAL",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
+  {
+    id: "hr_loan",
+    document_type: "hr_loan",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند قرض موظف",
+    label_en: "Employee Loan Voucher",
+    prefix: "LOAN",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
+  {
+    id: "hr_bonus",
+    document_type: "hr_bonus",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند مكافأة موظف",
+    label_en: "Employee Bonus Voucher",
+    prefix: "BON",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
+  {
+    id: "hr_deduction",
+    document_type: "hr_deduction",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند خصم من الراتب",
+    label_en: "Salary Deduction Voucher",
+    prefix: "DED",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
+  {
+    id: "hr_payroll_payment",
+    document_type: "hr_payroll_payment",
+    scope: "global",
+    scope_id: null,
+    section: "hr",
+    label_ar: "سند دفعة رواتب",
+    label_en: "Payroll Payment Voucher",
+    prefix: "PAYV",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    date_part: "year_month",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -307,6 +410,7 @@ const SECTION_STYLE: Record<string, { chip: string; dot: string }> = {
   },
   milling: { chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300", dot: "bg-amber-500" },
   finance: { chip: "bg-blue-500/12 text-blue-700 dark:text-blue-300", dot: "bg-blue-500" },
+  hr: { chip: "bg-fuchsia-500/12 text-fuchsia-700 dark:text-fuchsia-300", dot: "bg-fuchsia-500" },
 };
 const DEFAULT_SECTION_STYLE = {
   chip: "bg-muted text-muted-foreground",
@@ -445,6 +549,7 @@ function sectionLabel(section: string, isAr: boolean): string {
     finance: { ar: "المالية والمحاسبة", en: "Finance & Ledger" },
     contacts: { ar: "العملاء والموردون", en: "Contacts" },
     operations: { ar: "العمليات", en: "Operations" },
+    hr: { ar: "الموارد البشرية والرواتب", en: "HR & Payroll" },
     general: { ar: "مستندات عامة", en: "General" },
   };
   const found = map[key];
@@ -493,6 +598,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   const [reloadKey, setReloadKey] = useState(0);
   const [savingTypes, setSavingTypes] = useState<Set<string>>(new Set());
   const [savingAll, setSavingAll] = useState(false);
+  const { isMillingActive } = useMillingMode();
   const [activeType, setActiveType] = useState<string>("sales_invoice");
   const [search, setSearch] = useState("");
   const [customBuilderOpen, setCustomBuilderOpen] = useState(false);
@@ -750,8 +856,9 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
   const filteredGrouped = useMemo(() => {
     const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+    const visibleRows = isMillingActive ? rows : rows.filter((r) => r.section !== "milling");
     const matching = terms.length
-      ? rows.filter((r) => {
+      ? visibleRows.filter((r) => {
           const hay = normalizeSearchText(
             [
               r.label_ar,
@@ -764,7 +871,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           );
           return terms.every((term) => hay.includes(term));
         })
-      : rows;
+      : visibleRows;
 
     const map = new Map<string, DocumentNumberingRow[]>();
     for (const r of matching) {
@@ -962,7 +1069,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                                 )}
                                 dir="ltr"
                               >
-                                {(row.prefix || "#").slice(0, 3)}
+                                {(row.prefix || "—").slice(0, 3)}
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
@@ -1072,7 +1179,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-neutral px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
-                  {activeSavedRow.current_value > 0 ? `#${activeSavedRow.current_value}` : "—"}
+                  {activeSavedRow.current_value > 0 ? `${activeSavedRow.current_value}` : "—"}
                 </span>
               </div>
 
@@ -1094,7 +1201,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                   </div>
                 </div>
                 <span className="shrink-0 rounded-md bg-tone-success px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-tone-success-fg">
-                  #{effectiveNextSeq}
+                  {effectiveNextSeq}
                 </span>
               </div>
             </div>

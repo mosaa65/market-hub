@@ -51,7 +51,7 @@ import { validateReturnDraft } from "@/lib/returns/return-draft-validation";
 import { InvoicePicker } from "./invoice-picker";
 import { ReturnInvoiceCard } from "./return-invoice-card";
 import { ReturnLinesGrid, returnLineTotal, type ReturnGridLine } from "./return-lines-grid";
-import { ReturnSummaryPanel } from "./return-summary-panel";
+import { ReturnSummaryPanel, type LandedCostTreatment } from "./return-summary-panel";
 
 interface SavedReturn {
   id: string;
@@ -89,6 +89,9 @@ export function CreateReturnPage({
   const [returnDate, setReturnDate] = useState(() => todayIso());
   const [excessMode, setExcessMode] = useState<ReturnExcessMode>(defaultExcessMode);
   const [refundMethod, setRefundMethod] = useState("cash");
+  /** مرتجع مشتريات من فاتورة عليها تكاليف إضافية: من يتحمل نصيب البضاعة المرتجعة منها. */
+  const [landedCostTreatment, setLandedCostTreatment] =
+    useState<LandedCostTreatment>("COMPANY_LOSS");
   const [paymentSettlement, setPaymentSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
@@ -182,6 +185,7 @@ export function CreateReturnPage({
       const invoiceDay = next.created_at.slice(0, 10);
       setReturnDate((current) => (current < invoiceDay ? todayIso() : current));
       setExcessMode(defaultExcessMode());
+      setLandedCostTreatment("COMPANY_LOSS");
     }
   }, []);
 
@@ -238,6 +242,24 @@ export function CreateReturnPage({
   );
   const activeLines = useMemo(() => lines.filter((l) => l.quantity > 0), [lines]);
 
+  // نصيب الكميات المرتجعة من التكاليف الإضافية المرسملة (مرتجع المشتريات فقط).
+  const landedPerUnitByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of itemsQuery.data?.items ?? []) {
+      map.set(item.key, Number(item.landed_per_unit ?? 0));
+    }
+    return map;
+  }, [itemsQuery.data]);
+  const landedCostAmount = useMemo(() => {
+    if (isSales) return 0;
+    const sum = activeLines.reduce(
+      (s, line) => s + line.quantity * (landedPerUnitByKey.get(line.key) ?? 0),
+      0,
+    );
+    return Math.round(sum * 100) / 100;
+  }, [isSales, activeLines, landedPerUnitByKey]);
+  const landedCostCharged = landedCostTreatment === "SUPPLIER" ? landedCostAmount : 0;
+
   const totals = useMemo(() => {
     let net = 0;
     let tax = 0;
@@ -252,10 +274,10 @@ export function CreateReturnPage({
     return {
       subtotal,
       tax: taxTotal,
-      total: Math.round((subtotal + taxTotal) * 100) / 100,
+      total: Math.round((subtotal + taxTotal + landedCostCharged) * 100) / 100,
       quantity: qty,
     };
-  }, [activeLines, discountFactor]);
+  }, [activeLines, discountFactor, landedCostCharged]);
 
   const settlementView = useMemo(
     () =>
@@ -330,8 +352,8 @@ export function CreateReturnPage({
         ? "خصم من الحساب"
         : "Account adjustment",
     status: isRtl
-      ? `مقابل الفاتورة #${invoice?.invoice_number ?? ""}`
-      : `Against invoice #${invoice?.invoice_number ?? ""}`,
+      ? `مقابل الفاتورة ${invoice?.invoice_number ?? ""}`
+      : `Against invoice ${invoice?.invoice_number ?? ""}`,
     lines: activeLines.map((line) => ({
       product: line.name,
       qty: line.quantity,
@@ -348,7 +370,17 @@ export function CreateReturnPage({
     paid: settlementView.cashRefund,
     balance: 0,
     currency,
-    notes: note || undefined,
+    notes:
+      [
+        note,
+        landedCostCharged > 0
+          ? isRtl
+            ? `يشمل الإجمالي تكاليف شراء إضافية محمّلة على المورد: ${landedCostCharged.toLocaleString()} ${currency}`
+            : `Total includes purchase costs charged to the supplier: ${landedCostCharged.toLocaleString()} ${currency}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" — ") || undefined,
   });
 
   const saveMutation = useMutation({
@@ -384,7 +416,11 @@ export function CreateReturnPage({
             data: { ...common, customerId: partyId || invoice.party_id || null },
           })
         : await createPurchaseReturnFn({
-            data: { ...common, supplierId: partyId || (invoice.party_id as string) },
+            data: {
+              ...common,
+              supplierId: partyId || (invoice.party_id as string),
+              landedCostTreatment: landedCostAmount > 0 ? landedCostTreatment : null,
+            },
           });
     },
     onSuccess: (result) => {
@@ -417,6 +453,7 @@ export function CreateReturnPage({
       setQuantities({});
       setNote("");
       setExcessMode(defaultExcessMode());
+      setLandedCostTreatment("COMPANY_LOSS");
       void qc.invalidateQueries({ queryKey: returnKeys.all });
       void qc.invalidateQueries({ queryKey: isSales ? ["sales-returns"] : ["purchase-returns"] });
       void qc.invalidateQueries({ queryKey: isSales ? ["sales"] : ["purchases"] });
@@ -556,6 +593,15 @@ export function CreateReturnPage({
               tax={totals.tax}
               total={totals.total}
               settlementView={settlementView}
+              landedCost={
+                landedCostAmount > 0
+                  ? {
+                      amount: landedCostAmount,
+                      treatment: landedCostTreatment,
+                      onTreatmentChange: setLandedCostTreatment,
+                    }
+                  : null
+              }
               excessMode={excessMode}
               onExcessModeChange={setExcessMode}
               refundMethod={refundMethod}

@@ -78,8 +78,8 @@ export class StockEngine {
   async applyCostMovement(
     tx: PoolClient,
     a: Omit<StockDeltaArgs, "movementTypeLegacy">,
-  ): Promise<void> {
-    if (a.signedQty === 0) return;
+  ): Promise<{ unitCost: number; totalCost: number }> {
+    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0 };
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -210,6 +210,11 @@ export class StockEngine {
       sourceType: a.sourceType,
       sourceId: a.sourceId,
     });
+
+    return {
+      unitCost: txCost,
+      totalCost: roundN(Math.abs(a.signedQty) * txCost, 2),
+    };
   }
 
   /**
@@ -289,13 +294,13 @@ export class StockEngine {
             : null,
       });
 
-      await this.applyCostMovement(tx, a);
+      const valuation = await this.applyCostMovement(tx, a);
 
       const val1 = await this.stockRepo.costLayerValue(tx, a);
       totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
       unitCost =
-        a.signedQty !== 0 ? roundN(totalCost / Math.abs(a.signedQty), 4) : 0;
+        Math.abs(a.signedQty) > 0 ? roundN(totalCost / Math.abs(a.signedQty), 4) : valuation.unitCost;
       await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
     } finally {
       try {
@@ -308,9 +313,13 @@ export class StockEngine {
   }
 
   /**
-   * حركة مخزون موقعة ذرية (مكافئ post_stock_delta)
+   * حركة مخزون موقعة ذرية (يعيد unitCost و totalCost الفعليين كما حسبهما محرك المتوسط المتحرك)
    */
-  async postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise<void> {
-    await this.postStockDeltaDetailed(tx, a);
+  async postStockDelta(
+    tx: PoolClient,
+    a: StockDeltaArgs,
+  ): Promise<{ unitCost: number; totalCost: number }> {
+    const res = await this.postStockDeltaDetailed(tx, a);
+    return { unitCost: res?.unitCost ?? 0, totalCost: res?.totalCost ?? 0 };
   }
 }

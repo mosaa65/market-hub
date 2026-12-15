@@ -1,4 +1,4 @@
-﻿﻿import {
+﻿import {
   VortexMetricCard,
   VortexCollectionSheet,
   VortexDrawerDialog,
@@ -1113,7 +1113,7 @@ function DebtsPage() {
                     <table className="w-full text-xs">
                       <thead className="border-b border-border/60 bg-muted/40 text-muted-foreground">
                         <tr>
-                          <th className="px-3.5 py-2.5 text-start font-semibold">#</th>
+                          <th className="px-3.5 py-2.5 text-start font-semibold">م</th>
                           <th className="px-3.5 py-2.5 text-start font-semibold">
                             {isAr ? "التاريخ" : "Date"}
                           </th>

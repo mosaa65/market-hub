@@ -251,6 +251,11 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+    setMillingMode: (mode: "none" | "simplified") =>
+      request<{ ok: true; mode: "none" | "simplified" }>("catalog/milling-mode", {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      }),
   },
 
   // Sales Domain
@@ -815,7 +820,7 @@ export const nestApi = {
         }>;
         inlineLandedCosts: {
           voucherId: string;
-          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
           costItems: Array<{
             costTypeId: string | null;
             description: string;
@@ -827,6 +832,7 @@ export const nestApi = {
             bankAccountId: string | null;
             paymentReference: string | null;
             sourceExpenseId: string | null;
+            targetPurchaseInvoiceItemId?: string | null;
           }>;
         } | null;
         canEdit: boolean;
@@ -884,7 +890,7 @@ export const nestApi = {
         paymentMethodId?: string | null;
         taxRecoverable?: boolean;
         inlineLandedCosts?: {
-          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
           costItems: Array<{
             costTypeId?: string | null;
             description: string;
@@ -896,6 +902,7 @@ export const nestApi = {
             bankAccountId?: string | null;
             paymentReference?: string | null;
             sourceExpenseId?: string | null;
+            targetLineIndex?: number | null;
           }>;
         } | null;
         paymentSplits?: Array<{
@@ -957,43 +964,6 @@ export const nestApi = {
           body: JSON.stringify(dto),
         },
       ),
-
-    getLandedCostCandidates: (dto: {
-      warehouseId?: string | null;
-      supplierId?: string | null;
-      includeInvoiceId?: string | null;
-    }) =>
-      request<{ costTypes: any[]; candidateInvoices: any[] }>(
-        "purchasing/landed-costs/candidates",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
-
-    previewLandedCostAllocation: (dto: any) =>
-      request<{ ok: true; result: any }>("purchasing/landed-costs/preview", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
-
-    createLandedCostVoucher: (dto: any) =>
-      request<{ ok: true; voucherId: string; voucherNumber: string }>(
-        "purchasing/landed-costs/vouchers",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
-
-    postLandedCostVoucher: (dto: { voucherId: string }) =>
-      request<{ ok: true; voucherId: string; status: string }>(
-        "purchasing/landed-costs/vouchers/post",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
   },
 
   // Treasury Domain
@@ -1014,7 +984,7 @@ export const nestApi = {
       chequeDueDate?: string | null;
       chequeDrawer?: string | null;
     }) =>
-      request<{ ok: true; paymentId: string; receiptNumber: string }>(
+      request<{ ok: true; paymentId: string; receiptNumber: string; newBalance: number }>(
         "treasury/customer-payments",
         {
           method: "POST",
@@ -2460,10 +2430,13 @@ export const nestApi = {
       reason: string;
       entry_date?: string;
     }) =>
-      request<{ ok: true; id: string }>("hr/payroll/adjustments", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; id: string; adjustmentNumber?: string | null }>(
+        "hr/payroll/adjustments",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
     deletePayrollAdjustment: (id: string) =>
       request<{ ok: true }>(`hr/payroll/adjustments/${id}`, { method: "DELETE" }),
 
@@ -2512,6 +2485,10 @@ export const nestApi = {
       start_period_id?: string | null;
       reason?: string | null;
       notes?: string | null;
+      /** نوع سند الترقيم: سحب من الراتب أو صرف راتب (ترقيم شهري مستقل). */
+      voucher_kind?: "advance" | "salary_payment";
+      /** تاريخ السند — يحدد شهر/سنة الرقم. */
+      document_date?: string | null;
     }) =>
       request<{ ok: true; id: string; loanNumber: string }>("hr/loans", {
         method: "POST",
@@ -2554,6 +2531,7 @@ export const nestApi = {
         paymentId: string;
         paymentNumber?: string;
         journalEntryId?: string;
+        entryNumber?: string;
         total?: number;
         paidTotal?: number;
         outstanding?: number;

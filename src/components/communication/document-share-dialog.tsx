@@ -134,13 +134,13 @@ export function DocumentShareDialog({
               <span className="text-muted-foreground">
                 {isAr ? "مستند الطحن:" : "Milling Doc #:"}
               </span>
-              <span className="font-mono font-bold text-foreground">#{millingDocumentNumber}</span>
+              <span className="font-mono font-bold text-foreground">{millingDocumentNumber}</span>
             </div>
           )}
           {invoice?.invoiceNumber && (
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">{isAr ? "رقم الفاتورة:" : "Invoice #:"}</span>
-              <span className="font-mono font-bold text-foreground">#{invoice.invoiceNumber}</span>
+              <span className="font-mono font-bold text-foreground">{invoice.invoiceNumber}</span>
             </div>
           )}
           {statement?.periodLabel && (

@@ -36,10 +36,12 @@ export const inlineLandedCostItemSchema = z.object({
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentReference: z.string().nullable().optional(),
   sourceExpenseId: z.string().uuid().nullable().optional(),
+  /** رقم سطر الفاتورة (من 0) الذي تخصه التكلفة؛ بدونه تُوزَّع على كل الأسطر. */
+  targetLineIndex: z.number().int().min(0).nullable().optional(),
 });
 
 export const inlineLandedCostsSchema = z.object({
-  splitMethod: z.enum(["BY_VALUE", "BY_QUANTITY", "BY_WEIGHT", "MANUAL"]),
+  splitMethod: z.enum(["BY_VALUE", "BY_QUANTITY", "MANUAL"]),
   costItems: z
     .array(inlineLandedCostItemSchema)
     .min(1, { message: "يجب إضافة بند تكلفة واحد على الأقل" }),
@@ -112,6 +114,12 @@ export const createPurchaseReturnSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable()
     .optional(),
+  /**
+   * من يتحمل نصيب البضاعة المرتجعة من التكاليف الإضافية المرسملة (شحن، جمارك...):
+   * COMPANY_LOSS = خسارة علينا (مصروف 5113)، SUPPLIER = تُضاف إلى مطالبة المورد.
+   * إلزامي عندما تحمل سطور الفاتورة المرتجعة تكاليف إضافية.
+   */
+  landedCostTreatment: z.enum(["COMPANY_LOSS", "SUPPLIER"]).nullable().optional(),
   items: z
     .array(returnPurchaseLineSchema)
     .min(1, { message: "يجب اختيار صنف واحد على الأقل للمرتجع" }),

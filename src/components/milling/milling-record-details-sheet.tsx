@@ -348,8 +348,8 @@ export function MillingRecordDetailsSheet({
                       <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-700 dark:text-sky-300">
                         <span>
                           {isRtl
-                            ? `مرتبط بمستند الطحن #${record.linked_milling_doc_number}`
-                            : `Linked to #${record.linked_milling_doc_number}`}
+                            ? `مرتبط بمستند الطحن ${record.linked_milling_doc_number}`
+                            : `Linked to ${record.linked_milling_doc_number}`}
                         </span>
                       </div>
                     )}

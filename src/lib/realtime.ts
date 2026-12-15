@@ -231,6 +231,17 @@ export function useRealtimeTable<T extends { id: string | number }>(
 
   const { table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete } =
     config;
+  // Callers commonly pass an inline queryKey array. Stabilize it by value so
+  // status updates from this hook do not tear down and recreate the realtime channel.
+  const queryKeyIdentity = queryKey ? JSON.stringify(queryKey) : "";
+  const queryKeyRef = useRef<{ identity: string; key: typeof queryKey }>({
+    identity: queryKeyIdentity,
+    key: queryKey,
+  });
+  if (queryKeyRef.current.identity !== queryKeyIdentity) {
+    queryKeyRef.current = { identity: queryKeyIdentity, key: queryKey };
+  }
+  const stableQueryKey = queryKeyRef.current.key;
 
   useEffect(() => {
     const client = queryClientRef.current;
@@ -250,7 +261,7 @@ export function useRealtimeTable<T extends { id: string | number }>(
       table,
       schema,
       filter,
-      queryKeys: queryKey ? [queryKey] : [],
+      queryKeys: stableQueryKey ? [stableQueryKey] : [],
       mode: mode ?? "patch",
       debounceMs: debounceMs ?? 0,
       onInsert: onInsert ? (item, qc) => onInsert(item, qc) : undefined,
@@ -274,7 +285,7 @@ export function useRealtimeTable<T extends { id: string | number }>(
       unsubscribeStatus();
       void handle.unsubscribe();
     };
-  }, [table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete]);
+  }, [table, schema, filter, stableQueryKey, mode, debounceMs, onInsert, onUpdate, onDelete]);
 
   return { status };
 }

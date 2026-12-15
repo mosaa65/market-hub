@@ -18,6 +18,7 @@ import type {
   MessageLanguage,
   MessageStyle,
   PaymentContext,
+  PayrollCommunicationContext,
   StatementContext,
   MillingCommunicationContext,
   UnifiedCommunicationContext,
@@ -29,6 +30,7 @@ export interface BuildContextOptions {
   invoice?: Partial<InvoiceContext> | null;
   payment?: Partial<PaymentContext> | null;
   expense?: Partial<ExpenseContext> | null;
+  payroll?: PayrollCommunicationContext | null;
   paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: Partial<StatementContext> | null;
   milling?: Partial<MillingCommunicationContext> | null;
@@ -197,6 +199,13 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     invoice: invoiceCtx,
     payment: paymentCtx,
     expense: expenseCtx,
+    payroll: options.payroll
+      ? {
+          ...options.payroll,
+          amount: Number(options.payroll.amount ?? 0),
+          date: options.payroll.date || todayKey(),
+        }
+      : null,
     paymentMethodOverrides: options.paymentMethodOverrides,
     statement: statementCtx,
     milling: millingCtx,

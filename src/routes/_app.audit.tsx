@@ -1010,7 +1010,7 @@ function AuditPage() {
                               className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground bg-muted/40 px-1.5 py-0.5 rounded-md border border-border/40"
                               title={t("audit.copy_entity_id")}
                             >
-                              <span>#{log.entity_id.slice(0, 8)}</span>
+                              <span>{log.entity_id.slice(0, 8)}</span>
                               {copiedId === log.id + "_entity" ? (
                                 <Check className="size-3 text-emerald-500" />
                               ) : (

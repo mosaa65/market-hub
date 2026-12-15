@@ -209,7 +209,7 @@ async function generateInvoicePdfDoc(doc: InvoiceDoc) {
     startY: 82,
     head: [
       [
-        rtl ? "#" : "#",
+        rtl ? "م" : "#",
         rtl ? "المنتج" : "Product",
         rtl ? "الكمية" : "Qty",
         rtl ? "السعر" : "Price",

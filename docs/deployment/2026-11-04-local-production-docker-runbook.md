@@ -6,12 +6,14 @@
 
 | الجزء | العنوان على هذا الجهاز | الغرض |
 |---|---|---|
-| تطبيق Vortex | `http://localhost:3000` | صورة `vortex-erp:local-production` والحاوية `vortex-erp-premium-app` |
+| تطبيق Vortex | `http://localhost:3000` | صورة `vortex-erp-frontend:local-production` والحاوية `vortex-erp-app` |
 | Supabase API | `http://localhost:8000` | Auth وREST وStorage والدوال |
 | PostgreSQL | `127.0.0.1:5433` | قاعدة الإنتاج المحلية؛ اتصال من الجهاز نفسه فقط |
 | تطوير التطبيق | `http://localhost:3000` | يستخدم إعداد `.env` المنفصل؛ أوامر التطوير في المرجع المركزي |
 
-يتصل متصفح الجهاز بالـAPI عبر `localhost:8000`، ويتصل التطبيق داخل Docker عبر اسم الخدمة `api-gw:8000` على الشبكة الخاصة `supabase_default`. قاعدة البيانات وملفات Storage محفوظة تحت `deploy/supabase-stack/volumes/`.
+يتصل متصفح الجهاز بالـAPI عبر `localhost:8000`، ويتصل التطبيق داخل Docker عبر اسم الخدمة `api-gw:8000` على الشبكة الخاصة `supabase_default`. قاعدة البيانات وملفات Storage محفوظة تحت `deploy/supabase-stack/volumes/` في التثبيت المحلي الحالي. صور Docker لا تحتوي قاعدة البيانات أو ملفات Storage؛ تُحفظ خارج الصور وتُنقل بالنسخ الاحتياطي والاستعادة.
+
+ملف `deploy/supabase-local-production.override.yaml` لا يبني صورًا ولا ينشئ قاعدة. إنه يقيّد منافذ API وقاعدة البيانات إلى loopback، ويمنع نشر منفذ Supavisor على المضيف. تهيئة الخدمات الرسمية وإصدارات صور Supabase موجودة في `deploy/supabase-stack/docker-compose.yml` المولّد من الإصدار المثبت `self-hosted/v0.8.3`.
 
 ## حدود التشغيل
 

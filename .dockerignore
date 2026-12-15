@@ -12,6 +12,11 @@ dist
 !.env.example
 coverage
 *.log
+# Tests are executed on the development machine; they do not belong to the image build context.
+**/__tests__/
+**/__tests__/**
+**/*.test.*
+**/*.spec.*
 # The root Dockerfile builds only the frontend; keep unrelated project areas out.
 backend/
 deploy/

@@ -15,10 +15,11 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
 import { useMillingMode, MILLING_MODES, type MillingMode } from "@/lib/milling-mode";
 
 interface MillingModeSectionProps {
-  canEdit: boolean;
+  canEdit?: boolean;
   lang: string;
 }
 
@@ -39,8 +40,11 @@ interface ConsumableProductRow {
 
 export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
   const isAr = lang === "ar";
+  const { isPlatformSuperadmin } = useAuth();
+  const editable = canEdit ?? isPlatformSuperadmin;
   const qc = useQueryClient();
   const { mode, setMode, isMillingActive } = useMillingMode();
+  const [isSaving, setIsSaving] = useState(false);
 
   const [trackConsumables, setTrackConsumables] = useState(false);
   const [defaultItemId, setDefaultItemId] = useState("");
@@ -50,7 +54,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
 
   const settingsQuery = useQuery({
     queryKey: ["milling", "settings-consumables"],
-    enabled: isMillingActive,
+    enabled: isMillingActive && isPlatformSuperadmin,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("company_settings")
@@ -66,7 +70,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
 
   const consumableItemsQuery = useQuery({
     queryKey: ["milling", "settings-consumables-items"],
-    enabled: isMillingActive,
+    enabled: isMillingActive && isPlatformSuperadmin,
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
@@ -194,19 +198,29 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
     },
   });
 
-  const handleSelectMode = (newMode: MillingMode) => {
-    if (!canEdit) {
-      toast.error(
-        isAr
-          ? "عذراً، هذا الإجراء متاح فقط لمدير النظام (Super Admin)."
-          : "Only owners or managers can change this setting.",
+  if (!isPlatformSuperadmin) {
+    return null;
+  }
+
+  const handleSelectMode = async (newMode: MillingMode) => {
+    if (isSaving || newMode === mode) return;
+    setIsSaving(true);
+    try {
+      await setMode(newMode);
+      await qc.invalidateQueries();
+      toast.success(
+        isAr ? "تم تحديث نمط تشغيل المنشأة بنجاح." : "Operational mode updated successfully.",
       );
-      return;
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (isAr
+            ? "عذراً، هذا الإجراء متاح فقط لمدير النظام (Super Admin)."
+            : "Only Super Admin can change this setting."),
+      );
+    } finally {
+      setIsSaving(false);
     }
-    setMode(newMode);
-    toast.success(
-      isAr ? "تم تحديث نمط تشغيل المنشأة بنجاح." : "Operational mode updated successfully.",
-    );
   };
 
   const getModeIcon = (id: MillingMode) => {
@@ -253,12 +267,12 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleSelectMode(item.id)}
+                  onClick={() => void handleSelectMode(item.id)}
                   className={`relative cursor-pointer rounded-2xl border-2 p-5 transition-all text-right flex flex-col justify-between ${
                     isSelected
                       ? "border-amber-500 bg-amber-500/10 shadow-md shadow-amber-500/10"
                       : "border-border/80 bg-surface/80 hover:bg-surface-2 hover:border-border"
-                  } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                  } ${isSaving ? "opacity-60 pointer-events-none" : ""}`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -333,7 +347,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
               </span>
               <Switch
                 checked={trackConsumables}
-                disabled={!canEdit || toggleTrackMutation.isPending}
+                disabled={!editable || toggleTrackMutation.isPending}
                 onCheckedChange={(val) => toggleTrackMutation.mutate(val)}
               />
             </CardTitle>
@@ -363,7 +377,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
                       {isAr ? "الصنف الافتراضي (مثلاً ديزل)" : "Default consumable item"}
                     </label>
                     <select
-                      disabled={!canEdit}
+                      disabled={!editable}
                       value={defaultItemId}
                       onChange={(e) => {
                         const nextId = e.target.value;
@@ -390,7 +404,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
                       {isAr ? "وحدة القياس الافتراضية" : "Default unit"}
                     </label>
                     <select
-                      disabled={!canEdit || !defaultItemId}
+                      disabled={!editable || !defaultItemId}
                       value={defaultUomId}
                       onChange={(e) => setDefaultUomId(e.target.value)}
                       className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground outline-none focus:border-primary disabled:opacity-50"
@@ -409,7 +423,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
                       {isAr ? "أساس احتساب الاقتراح" : "Suggestion basis"}
                     </label>
                     <select
-                      disabled={!canEdit}
+                      disabled={!editable}
                       value={defaultBasis}
                       onChange={(e) => setDefaultBasis(e.target.value as "" | "PER_BAG" | "PER_KG")}
                       className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
@@ -427,7 +441,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
                     <input
                       type="text"
                       inputMode="decimal"
-                      disabled={!canEdit || !defaultBasis}
+                      disabled={!editable || !defaultBasis}
                       value={defaultRate}
                       onChange={(e) => setDefaultRate(e.target.value.replace(/[^0-9.]/g, ""))}
                       placeholder={isAr ? "اختياري (مثلاً 0.5)" : "Optional e.g. 0.5"}
@@ -436,7 +450,7 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
                   </div>
                 </div>
 
-                {canEdit && (
+                {editable && (
                   <div className="flex items-center justify-end">
                     <Button
                       type="button"

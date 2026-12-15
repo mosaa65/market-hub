@@ -328,7 +328,7 @@ function LedgerRow({
             <p className="truncate font-bold text-foreground">
               {isAr ? meta.labelAr : meta.labelEn}
               <span className="ms-1 font-mono text-[11px] font-bold text-muted-foreground">
-                #{row.number}
+                {row.number}
               </span>
             </p>
             <p className="truncate text-[10px] text-muted-foreground">

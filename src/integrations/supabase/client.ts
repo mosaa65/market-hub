@@ -2,10 +2,12 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { isPrivilegedSupabaseKey, parseSupabaseTarget, validateSupabaseTargetUrl } from "./target";
+import { getPublicRuntimeConfig } from "@/lib/public-runtime-config";
 
 function createSupabaseClient() {
-  const target = parseSupabaseTarget(import.meta.env.VITE_SUPABASE_TARGET as string | undefined);
-  let configuredUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? "";
+  const runtimeConfig = getPublicRuntimeConfig();
+  const target = parseSupabaseTarget(runtimeConfig.supabaseTarget);
+  let configuredUrl = runtimeConfig.supabaseUrl ?? "";
 
   // In optional Docker mobile mode, the same image must work on any Wi-Fi.
   // A phone cannot resolve the PC's `localhost`, so reuse the hostname from
@@ -26,10 +28,7 @@ function createSupabaseClient() {
   }
 
   const SUPABASE_URL = validateSupabaseTargetUrl(target, configuredUrl);
-  const SUPABASE_PUBLISHABLE_KEY =
-    (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
-    (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
-    "";
+  const SUPABASE_PUBLISHABLE_KEY = runtimeConfig.supabasePublishableKey?.trim() || "";
 
   if (!SUPABASE_PUBLISHABLE_KEY || isPrivilegedSupabaseKey(SUPABASE_PUBLISHABLE_KEY)) {
     throw new Error(

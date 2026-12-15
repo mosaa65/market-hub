@@ -10,6 +10,14 @@ import type {
 } from "./types";
 import type { CommunicationSettings } from "./settings";
 import { resolveEventStyle } from "./template-engine";
+import { resolveEventFields } from "./settings-v2";
+import { toSettingsV2 } from "./migrations";
+
+/**
+ * نوع الحقول الممتد: كل مفتاح مسجل في سجل الحدث + مرايا V1.
+ * يُستخدم في جسر الحقول داخل هذا الملف فقط.
+ */
+type ExtendedMessageFields = Record<string, boolean>;
 
 const SEPARATOR_LINE = "━━━━━━━━━━━━━━━";
 
@@ -285,6 +293,26 @@ function amount(value: unknown): string {
   return Number.isFinite(parsed) ? money(parsed) : "";
 }
 
+/**
+ * مفتاح رصيد الطرف الفعّال للحدث: عميل ← showCustomerAccountBalance،
+ * مورد ← showSupplierAccountBalance، وإلا المفتاح العام.
+ */
+/**
+ * بوابة الإخفاء المتسلسل: أي مفتاح في السلسلة = false يُخفي العنصر.
+ * تُستخدم لربط حقول الأجور المفصولة بمفاتيحها العامة (الإخفاء الصريح يفوز).
+ */
+function gateOn(...keys: Array<boolean | undefined>): boolean {
+  for (const k of keys) if (k === false) return false;
+  return true;
+}
+
+function partyBalanceOn(fields: Record<string, boolean>, event: string): boolean {
+  if (event === "supplier_notice" || event === "supplier_payment_voucher") {
+    return fields.showSupplierAccountBalance ?? fields.showPartyAccountBalance;
+  }
+  return fields.showCustomerAccountBalance ?? fields.showPartyAccountBalance;
+}
+
 function companyName(context: UnifiedCommunicationContext, language: MessageLanguage): string {
   const name =
     language === "ar"
@@ -336,6 +364,9 @@ function resolveEffectiveStyle(
     case "supplier_payment_voucher":
     case "expense_voucher_share":
       return settings.moduleStyles.purchases || settings.defaultStyle;
+    case "payroll_payment":
+    case "employee_payment":
+      return settings.moduleStyles.general_notices || settings.defaultStyle;
     default:
       return settings.defaultStyle || "detailed";
   }
@@ -410,7 +441,22 @@ function extractMessageData(
   settings: CommunicationSettings,
 ): ResolvedMessageData {
   const ar = language === "ar";
-  const { fields } = settings;
+  /*
+   * الحقول الفعلية: إعداد الحدث V2 هو مصدر القرار، والمرايا القديمة
+   * تُرَث فقط للحقول غير المعرفة في حدث V2 (الجسر V2 → المولّد).
+   */
+  const storedV2 = toSettingsV2(settings as unknown);
+  const storedRawFields = (settings.v2Events?.[context.event as keyof typeof settings.v2Events]
+    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const fields = {
+    ...settings.fields,
+    ...resolveEventFields(
+      storedV2,
+      context.event,
+      settings.fields as unknown as Record<string, unknown>,
+      storedRawFields,
+    ),
+  } as unknown as ExtendedMessageFields;
   const customer = context.customer;
   const invoice = context.invoice;
   const payment = context.payment;
@@ -440,8 +486,12 @@ function extractMessageData(
 
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
+      /* الأجور مفصولة: مفتاح جامد يُورِّث، والمفتاح المفصل هو الحاسم عند ضبطه. */
+      const showFeeInvoiceRef =
+        fields.showMillingFeeInvoiceReference ?? fields.showMillingInvoiceDetails;
       const millingInvoiceNumber =
-        !isDelivery && fields.showMillingInvoiceDetails
+        !isDelivery &&
+        gateOn(fields.showMillingFeeInvoiceReference, fields.showMillingInvoiceDetails)
           ? (milling?.invoiceNumber ??
             (invoice?.invoiceNumber && invoice.invoiceNumber !== ref
               ? invoice.invoiceNumber
@@ -456,31 +506,45 @@ function extractMessageData(
       const secondaryReferenceNumber =
         millingInvoiceNumber && millingInvoiceNumber !== ref ? millingInvoiceNumber : null;
       const dateVal = safeFormatDate(milling?.date ?? invoice?.date, language);
-      // «حالة الدفع» في الرسالة تعني حالة سداد الأجور، لا مرحلة المستند.
-      const hasFees =
-        !isDelivery && fields.showMillingInvoiceDetails && Number(milling?.grandTotal ?? 0) > 0;
+      /* «حالة الدفع» في الرسالة تعني حالة سداد الأجور، لا مرحلة المستند.
+         الأجور مفصولة: إخفاؤها لا يمس الحبوب ولا عنوان السند ولا التاريخ. */
+      const showFeeTotals = gateOn(
+        fields.showMillingFeeTotals,
+        fields.showTotals ?? fields.showPrices,
+        fields.showMillingInvoiceDetails,
+      );
+      const showFeeLines = gateOn(
+        fields.showMillingFeeServiceLines,
+        fields.showItems ?? fields.showInvoiceItems,
+        fields.showMillingInvoiceDetails,
+      );
+      const hasFeeData = !isDelivery && Number(milling?.grandTotal ?? 0) > 0;
+      const hasFees = hasFeeData;
       const feeRemaining = Number(milling?.remainingAmount ?? 0);
       const feePaid = Number(milling?.paidAmount ?? 0);
       const lifecycleStatus = milling?.status ?? context.millingStatus;
-      const statusStr = hasFees
-        ? describePaymentStatus(
-            {
-              total: milling?.grandTotal,
-              paid: feePaid,
-              remaining: feeRemaining,
-              advanceApplied: milling?.advanceApplied,
-            },
-            language,
-          )
-        : lifecycleStatus
-          ? ar
-            ? translateStatusToArabic(lifecycleStatus)
-            : translateStatusToEnglish(lifecycleStatus)
-          : null;
+      const showFeeStatus = gateOn(fields.showMillingFeeStatus, showFeeTotals);
+      const statusStr =
+        hasFeeData && showFeeStatus
+          ? describePaymentStatus(
+              {
+                total: milling?.grandTotal,
+                paid: feePaid,
+                remaining: feeRemaining,
+                advanceApplied: milling?.advanceApplied,
+              },
+              language,
+            )
+          : lifecycleStatus
+            ? ar
+              ? translateStatusToArabic(lifecycleStatus)
+              : translateStatusToEnglish(lifecycleStatus)
+            : null;
       // بلا أجور (سند تسليم) تكون الحالة حالة المستند لا حالة السداد.
       const statusLabel = hasFees ? null : ar ? "حالة المستند" : "Document status";
+      const showFeeMethod = gateOn(fields.showMillingFeePaymentMethod, showFeeTotals);
       const methodStr =
-        hasFees && milling?.paymentMethod
+        hasFeeData && showFeeMethod && milling?.paymentMethod
           ? translatePaymentMethodForLanguage(
               milling.paymentMethod,
               language,
@@ -545,9 +609,18 @@ function extractMessageData(
 
       // بنود الأجور — نفس منطق أصناف فاتورة المبيعات: الكمية حسب «عرض الكميات»،
       // وسعر الوحدة وإجمالي البند حسب «أسعار الأصناف» (منفصل عن إجمالي الفاتورة).
-      if (hasFees && fields.showInvoiceItems && milling?.serviceLines?.length) {
+      if (hasFeeData && showFeeLines && milling?.serviceLines?.length) {
         const serviceLines = milling.serviceLines.map((line) => {
-          const unit = safeLine(line.unit);
+          const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
+          const isMillingFee = /أجور\s*(?:الطحن|طحن(?:\s*وتجهيز)?)|milling\s*fee/i.test(name);
+          const rawUnit = safeLine(line.unit);
+          const unit = isMillingFee
+            ? /\bkg\b|كجم|كغ|كيلو|kilogram/i.test(rawUnit)
+              ? ar
+                ? "كجم"
+                : "kg"
+              : ""
+            : rawUnit;
           const qty =
             fields.showQuantities && line.quantity != null && Number(line.quantity) > 0
               ? `${number(line.quantity, language)}${unit ? ` ${unit}` : ""}`
@@ -561,7 +634,6 @@ function extractMessageData(
           const details = [qtyPrice, lineTotal && qtyPrice ? `= ${lineTotal}` : lineTotal]
             .filter(Boolean)
             .join(" ");
-          const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
           return `• ${name}${details ? `: ${details}` : ""}`;
         });
         contentSections.push({
@@ -571,11 +643,10 @@ function extractMessageData(
       }
 
       const shouldIncludeCustodyStatement =
-        (milling?.includeCustodyStatement ?? fields.showMillingCustodyStatement) &&
-        fields.showMillingCustodyStatement &&
+        (milling?.includeCustodyStatement ?? true) &&
+        fields.showCustodyBalances &&
         milling?.fullRemainingBalances &&
-        fields.showQuantities &&
-        fields.showBalances;
+        fields.showQuantities;
 
       if (shouldIncludeCustodyStatement && milling?.fullRemainingBalances) {
         const visibleBalances = fields.showNegativeCustodyBalances
@@ -641,7 +712,7 @@ function extractMessageData(
       }
 
       const financialSummary: Array<{ label: string; value: string }> = [];
-      if (fields.showPrices && hasFees && milling?.grandTotal) {
+      if (showFeeTotals && hasFeeData && milling?.grandTotal) {
         const discount = Number(milling.discount ?? 0);
         if (discount > 0 && milling.subtotal != null) {
           financialSummary.push({
@@ -657,8 +728,10 @@ function extractMessageData(
           label: ar ? "إجمالي الأجور" : "Total service fees",
           value: amount(milling.grandTotal),
         });
+        const showFeePaid = gateOn(fields.showMillingFeePaidAndRemaining, showFeeTotals);
+        const showAdvance = fields.showMillingAdvanceApplied ?? fields.showMillingInvoiceDetails;
         const advance = Number(milling.advanceApplied ?? 0);
-        if (milling.paidAmount != null) {
+        if (milling.paidAmount != null && showFeePaid) {
           const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance) * 100) / 100);
           if (cash > 0 || advance <= 0) {
             financialSummary.push({
@@ -667,13 +740,16 @@ function extractMessageData(
             });
           }
         }
-        if (advance > 0) {
+        if (advance > 0 && showAdvance) {
           financialSummary.push({
             label: ar ? "المخصوم من رصيدكم الدائن" : "Applied from your credit",
             value: amount(advance),
           });
         }
-        if (fields.showBalances && milling.remainingAmount != null) {
+        if (
+          gateOn(fields.showMillingFeeInvoiceBalance, showFeePaid) &&
+          milling.remainingAmount != null
+        ) {
           financialSummary.push({
             label: ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due",
             value: amount(milling.remainingAmount),
@@ -683,7 +759,11 @@ function extractMessageData(
 
       const customerBalanceMatchesDue = balancesMatch(customer?.balance, milling?.remainingAmount);
       const accountBalance =
-        fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
+        gateOn(
+          fields.showCustomerAccountBalance,
+          fields.showPartyAccountBalance,
+          fields.showBalances,
+        ) && customer?.balance != null
           ? amount(customer.balance)
           : null;
 
@@ -762,7 +842,10 @@ function extractMessageData(
             value: amount(invoice.paid),
           });
         }
-        if (fields.showBalances && invoice?.remaining != null) {
+        if (
+          gateOn(fields.showInvoiceRemainingBalance, fields.showBalances) &&
+          invoice?.remaining != null
+        ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Balance due",
             value: amount(invoice.remaining),
@@ -772,7 +855,13 @@ function extractMessageData(
 
       const customerBalanceMatchesDue = balancesMatch(customer?.balance, invoice?.remaining);
       const accountBalance =
-        fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
+        gateOn(
+          fields.showCustomerAccountBalance,
+          fields.showPartyAccountBalance,
+          fields.showBalances,
+        ) &&
+        customer?.balance != null &&
+        !customerBalanceMatchesDue
           ? amount(customer.balance)
           : null;
 
@@ -813,7 +902,8 @@ function extractMessageData(
       };
     }
 
-    case "payment_received": {
+    case "payment_received":
+    case "customer_payment_received": {
       const title = ar ? "سند استلام دفعة (قبض)" : "Payment receipt";
       const icon = "💵";
       const ref = payment?.receiptNumber;
@@ -829,8 +919,8 @@ function extractMessageData(
         : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
-      if (fields.showPrices) {
-        if (payment?.amount != null) {
+      if (fields.showTotals ?? fields.showPrices) {
+        if (payment?.amount != null && (fields.showPaymentRemaining ?? true)) {
           financialSummary.push({
             label: ar ? "المبلغ المستلم" : "Amount received",
             value: amount(payment.amount),
@@ -842,9 +932,12 @@ function extractMessageData(
             value: payment.invoiceNumber,
           });
         }
-        if (fields.showBalances && payment?.remainingBalance != null) {
+        if (
+          gateOn(fields.showPaymentRemainingBalance, fields.showBalances) &&
+          payment?.remainingBalance != null
+        ) {
           financialSummary.push({
-            label: ar ? "الرصيد المتبقي" : "Remaining balance",
+            label: ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance",
             value: amount(payment.remainingBalance),
           });
         }
@@ -856,15 +949,25 @@ function extractMessageData(
         }
       }
 
+      const paymentBalanceIsDisplayed =
+        fields.showPrices &&
+        gateOn(fields.showPaymentRemainingBalance, fields.showBalances) &&
+        payment?.remainingBalance != null;
       const customerBalanceMatchesDue = balancesMatch(customer?.balance, payment?.remainingBalance);
       const accountBalance =
-        fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
+        gateOn(
+          fields.showCustomerAccountBalance,
+          fields.showPartyAccountBalance,
+          fields.showBalances,
+        ) &&
+        customer?.balance != null &&
+        (!customerBalanceMatchesDue || !paymentBalanceIsDisplayed)
           ? amount(customer.balance)
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي: ${amount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining: ${amount(payment?.remainingBalance)}.`;
+        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد الإجمالي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Total account balance: ${amount(payment?.remainingBalance)}.`;
 
       return {
         title,
@@ -939,7 +1042,7 @@ function extractMessageData(
           financialSummary.push({ label: ar ? "المدفوع" : "Paid", value: amount(invoice.paid) });
         }
         if (
-          fields.showBalances &&
+          gateOn(fields.showInvoiceRemainingBalance, fields.showBalances) &&
           invoice?.remaining != null &&
           !balancesMatch(invoice.remaining, amountDue)
         ) {
@@ -957,7 +1060,11 @@ function extractMessageData(
       }
 
       const accountBalance =
-        fields.showBalances &&
+        gateOn(
+          fields.showCustomerAccountBalance,
+          fields.showPartyAccountBalance,
+          fields.showBalances,
+        ) &&
         customer?.balance != null &&
         Number(customer.balance) > 0 &&
         !balancesMatch(customer.balance, amountDue) &&
@@ -986,7 +1093,7 @@ function extractMessageData(
           ]
         : [];
 
-      const refText = ref ? (ar ? ` رقم ${ref}` : ` #${ref}`) : "";
+      const refText = ref ? (ar ? ` رقم ${ref}` : ` ${ref}`) : "";
       const isFull = due?.mode !== "partial";
       const whatAr = fields.showPrices
         ? isFull
@@ -1041,7 +1148,7 @@ function extractMessageData(
       const due = Number(customer?.balance ?? invoice?.remaining ?? 0);
 
       const financialSummary: Array<{ label: string; value: string }> = [];
-      if (fields.showPrices && fields.showBalances) {
+      if (fields.showPrices && (fields.showPartyAccountBalance ?? true)) {
         financialSummary.push({
           label: isRequest
             ? ar
@@ -1100,7 +1207,7 @@ function extractMessageData(
           label: ar ? "إجمالي الدائن (-)" : "Total credit (-)",
           value: amount(statement?.totalCredit),
         });
-        if (fields.showBalances) {
+        if (gateOn(fields.showStatementClosingBalance, fields.showBalances)) {
           financialSummary.push({
             label: ar ? "الرصيد الختامي" : "Closing balance",
             value: amount(statement?.closingBalance),
@@ -1192,7 +1299,7 @@ function extractMessageData(
         methodStr,
         contentSections,
         financialSummary,
-        accountBalance: fields.showBalances && bal ? bal : null,
+        accountBalance: partyBalanceOn(fields, context.event) && bal ? bal : null,
         compactSummary,
       };
     }
@@ -1222,7 +1329,10 @@ function extractMessageData(
           label: ar ? "المدفوع" : "Paid",
           value: amount(expense.paid),
         });
-        if (fields.showBalances && Number(expense.remaining) > 0.005) {
+        if (
+          gateOn(fields.showExpenseRemaining, fields.showBalances) &&
+          Number(expense.remaining) > 0.005
+        ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Remaining",
             value: amount(expense.remaining),
@@ -1258,6 +1368,125 @@ function extractMessageData(
         partyName: payee || null,
         dateStr: dateVal,
         methodStr,
+        contentSections,
+        financialSummary,
+        accountBalance: null,
+        compactSummary,
+      };
+    }
+
+    case "payroll_payment":
+    case "employee_payment": {
+      const pr = context.payroll;
+      const kind = pr?.kind ?? (context.event === "payroll_payment" ? "salary_payment" : "advance");
+      const TITLES: Record<string, [string, string, string]> = {
+        advance: ["سند سحب من الراتب", "Salary advance voucher", "💵"],
+        salary_payment: ["سند صرف راتب", "Salary payment voucher", "💰"],
+        payroll_payment: ["سند صرف راتب", "Salary payment voucher", "💰"],
+        bonus: ["إشعار مكافأة", "Bonus notice", "🎁"],
+        deduction: ["إشعار خصم من الراتب", "Salary deduction notice", "📉"],
+      };
+      const [titleAr, titleEn, icon] = TITLES[kind] ?? TITLES.advance;
+      const title = ar ? titleAr : titleEn;
+      const employeeName = safeLine(pr?.employeeName || customer?.name);
+      const ref = pr?.voucherNumber || payment?.receiptNumber || null;
+      const value = Number(pr?.amount ?? payment?.amount ?? 0);
+      const dateVal = safeFormatDate(
+        pr?.date ?? payment?.date ?? new Date().toISOString(),
+        language,
+      );
+      const isCash = kind === "advance" || kind === "salary_payment" || kind === "payroll_payment";
+      const rawMethod = pr?.method ?? payment?.method ?? null;
+      const methodName =
+        isCash && rawMethod
+          ? translatePaymentMethodForLanguage(
+              rawMethod,
+              language,
+              context.paymentMethodOverrides,
+              pr?.methodId ?? payment?.methodId,
+            )
+          : null;
+      const methodStr = methodName
+        ? pr?.sourceName && pr.sourceName !== methodName
+          ? `${methodName} — ${safeLine(pr.sourceName)}`
+          : methodName
+        : null;
+
+      const AMOUNT_LABELS: Record<string, [string, string]> = {
+        advance: ["المبلغ المسحوب", "Amount withdrawn"],
+        salary_payment: ["الراتب المصروف", "Salary paid"],
+        payroll_payment: ["الراتب المصروف", "Salary paid"],
+        bonus: ["قيمة المكافأة", "Bonus amount"],
+        deduction: ["قيمة الخصم", "Deduction amount"],
+      };
+      const [amountAr, amountEn] = AMOUNT_LABELS[kind] ?? AMOUNT_LABELS.advance;
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        financialSummary.push({ label: ar ? amountAr : amountEn, value: amount(value) });
+        if (pr?.carriedAmount && pr.carriedAmount > 0.005) {
+          financialSummary.push({
+            label: ar
+              ? `منها سلفة على ${safeLine(pr.carriedPeriodLabel) || "الشهر القادم"}`
+              : `Carried to ${safeLine(pr.carriedPeriodLabel) || "next month"}`,
+            value: amount(pr.carriedAmount),
+          });
+        }
+        if (pr?.remainingSalary != null && Number.isFinite(pr.remainingSalary)) {
+          financialSummary.push({
+            label: ar ? "صافي المتبقي من راتب الشهر" : "Remaining salary this month",
+            value: amount(Math.max(0, pr.remainingSalary)),
+          });
+        }
+      }
+
+      const detailLines: string[] = [];
+      if (pr?.periodLabel) {
+        detailLines.push(`• ${ar ? "الشهر" : "Month"}: ${safeLine(pr.periodLabel)}`);
+      }
+      if (pr?.positionName) {
+        detailLines.push(`• ${ar ? "الوظيفة" : "Position"}: ${safeLine(pr.positionName)}`);
+      }
+      const reason = pr?.reason || payment?.notes;
+      if (reason) {
+        detailLines.push(`• ${ar ? "البيان" : "Description"}: ${safeLine(reason)}`);
+      }
+      const contentSections = detailLines.length
+        ? [{ title: ar ? "📝 *التفاصيل:*" : "📝 *Details:*", lines: detailLines }]
+        : [];
+
+      const introduction =
+        kind === "bonus"
+          ? ar
+            ? `يسعدنا إبلاغك بإضافة مكافأة إلى راتبك تقديراً لجهودك.`
+            : `We are pleased to inform you that a bonus has been added to your salary.`
+          : kind === "deduction"
+            ? ar
+              ? `نحيطك علماً بتسجيل خصم على راتبك، ويُحتسب عند صرف راتب الشهر.`
+              : `Please note a deduction has been recorded and will apply to this month's salary.`
+            : undefined;
+
+      const compactSummary = ar
+        ? kind === "bonus"
+          ? `أُضيفت مكافأة ${amount(value)} إلى راتب ${employeeName}${ref ? ` (سند ${ref})` : ""}.`
+          : kind === "deduction"
+            ? `سُجّل خصم ${amount(value)} من راتب ${employeeName}${ref ? ` (سند ${ref})` : ""}.`
+            : `تم صرف ${amount(value)} للموظف ${employeeName}${ref ? ` بموجب السند ${ref}` : ""}.`
+        : kind === "bonus"
+          ? `Bonus of ${amount(value)} added for ${employeeName}${ref ? ` (${ref})` : ""}.`
+          : kind === "deduction"
+            ? `Deduction of ${amount(value)} recorded for ${employeeName}${ref ? ` (${ref})` : ""}.`
+            : `Paid ${amount(value)} to ${employeeName}${ref ? ` under voucher ${ref}` : ""}.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        partyLabel: ar ? "الموظف" : "Employee",
+        partyName: employeeName || null,
+        dateStr: dateVal,
+        methodStr,
+        introduction,
         contentSections,
         financialSummary,
         accountBalance: null,
@@ -1303,7 +1532,19 @@ export function formatConfiguredMessage(
   forcedStyle?: MessageStyle,
 ): string {
   const ar = language === "ar";
-  const { fields } = settings;
+  /* الحقول الفعلية — نفس الجسر المستخدم في استخراج البيانات. */
+  const storedV2Shared = toSettingsV2(settings as unknown);
+  const storedRawShared = (settings.v2Events?.[context.event as keyof typeof settings.v2Events]
+    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const fields = {
+    ...settings.fields,
+    ...resolveEventFields(
+      storedV2Shared,
+      context.event,
+      settings.fields as unknown as Record<string, unknown>,
+      storedRawShared,
+    ),
+  } as unknown as ExtendedMessageFields;
   // النمط الفعلي: إعداد الحدث V2 أولاً ثم fallback القديم.
   const style = resolveEventStyle(context, settings, forcedStyle);
   const data = extractMessageData(context, language, settings);
@@ -1341,7 +1582,7 @@ export function formatConfiguredMessage(
     if (fields.showDates && data.dateStr) {
       parts.push(`${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
     }
-    if (data.statusStr && fields.showBalances) {
+    if (data.statusStr && gateOn(fields.showPaymentStatus, fields.showBalances)) {
       parts.push(
         `${data.statusLabel || PAYMENT_STATUS_LABEL[ar ? "ar" : "en"]}: ${data.statusStr}`,
       );
@@ -1359,7 +1600,7 @@ export function formatConfiguredMessage(
     }
     if (
       data.accountBalance != null &&
-      fields.showBalances &&
+      partyBalanceOn(fields, context.event) &&
       context.event !== "payment_request" &&
       context.event !== "debt_reminder" &&
       context.event !== "statement_share" &&
@@ -1409,7 +1650,7 @@ export function formatConfiguredMessage(
     }
     if (fields.showReferences && data.secondaryReferenceNumber) {
       metaLines.push(
-        `${data.secondaryReferenceLabel || (ar ? "رقم الفاتورة" : "Invoice no.")}: ${data.secondaryReferenceNumber}`,
+        `${data.secondaryReferenceLabel || (ar ? "رقم فاتورة" : "Invoice no.")}: ${data.secondaryReferenceNumber}`,
       );
     }
     const standardParty = safeLine(data.partyName ?? context.customer?.name);
@@ -1419,7 +1660,7 @@ export function formatConfiguredMessage(
     if (fields.showDates && data.dateStr) {
       metaLines.push(`${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
     }
-    if (data.statusStr && fields.showBalances) {
+    if (data.statusStr && gateOn(fields.showPaymentStatus, fields.showBalances)) {
       metaLines.push(
         `${data.statusLabel || PAYMENT_STATUS_LABEL[ar ? "ar" : "en"]}: ${data.statusStr}`,
       );
@@ -1459,7 +1700,7 @@ export function formatConfiguredMessage(
 
     if (
       data.accountBalance != null &&
-      fields.showBalances &&
+      partyBalanceOn(fields, context.event) &&
       context.event !== "payment_request" &&
       context.event !== "debt_reminder" &&
       context.event !== "statement_share" &&
@@ -1532,7 +1773,7 @@ export function formatConfiguredMessage(
   if (fields.showDates && data.dateStr) {
     sections.push(`📅 ${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
   }
-  if (data.statusStr && fields.showBalances) {
+  if (data.statusStr && gateOn(fields.showPaymentStatus, fields.showBalances)) {
     // حالة السداد تحمل رمزها (✅/🟡/🔴) فيصير هو رمز السطر بدل تكرار رمزين.
     const statusMatch = /^(✅|🟡|🔴)\s+(.+)$/u.exec(data.statusStr);
     const statusIcon = statusMatch ? statusMatch[1] : "🏷️";
@@ -1598,14 +1839,14 @@ export function formatConfiguredMessage(
   // Account Balance
   if (
     data.accountBalance != null &&
-    fields.showBalances &&
+    partyBalanceOn(fields, context.event) &&
     context.event !== "payment_request" &&
     context.event !== "debt_reminder" &&
     context.event !== "statement_share" &&
     context.event !== "expense_voucher_share"
   ) {
     sections.push(
-      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,
+      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance"}* ${data.accountBalance}`,
     );
   }
 

@@ -17,7 +17,16 @@ export const QUERY_KEYS = {
   products: ["products"] as const,
   productMeta: ["products", "meta"] as const,
   inventory: (warehouseId?: string) => ["inventory", warehouseId] as const,
+  /** Prefix for every warehouse query; invalidating it refreshes all of them. */
   warehouses: ["warehouses"] as const,
+  /** Full directory (warehouses screen) — includes is_default / is_active. */
+  warehousesDirectory: ["warehouses", "directory"] as const,
+  /**
+   * Picker lists used by other screens. Each screen selects different columns,
+   * so each gets its own cache entry instead of overwriting the directory.
+   */
+  warehousePicker: (scope: "inventory" | "sales" | "transfers") =>
+    ["warehouses", "picker", scope] as const,
   customers: ["customers"] as const,
   suppliers: ["suppliers"] as const,
   catalog: ["catalog"] as const,

@@ -946,7 +946,7 @@ export function buildMillingDocumentUnifiedDoc(
   lines.push({
     product: "أجور طحن وتجهيز (العملية كاملة)",
     qty: feeQty,
-    unit: basis === "PER_BAG" ? "كيس" : "كجم",
+    unit: basis === "PER_KG" ? "كجم" : undefined,
     price: feePerUnit,
     total: subtotal,
     note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,

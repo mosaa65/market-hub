@@ -729,7 +729,7 @@ export function ProductionOrderHistoryPage() {
   ]);
 
   return (
-    <ModuleGuard moduleId="milling_operations">
+    <ModuleGuard moduleId="core">
       <div className="min-w-0 flex-1 space-y-6 pb-12">
         {/* ─── Top Header & Quick Action Bar ─── */}
         <PageHeader

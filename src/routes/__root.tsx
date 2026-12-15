@@ -156,6 +156,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="ar" dir="rtl" className="light" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script src="/runtime-config" />
         {/**
          * يجب أن يسبق أي شيء مرئي: يقرأ السمة المحفوظة ويطبّقها على <html>
          * قبل أول رسم، فلا يومض التطبيق بالوضع الفاتح ثم ينقلب ليلاً.

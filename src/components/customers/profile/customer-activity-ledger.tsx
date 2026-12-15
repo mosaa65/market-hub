@@ -349,7 +349,7 @@ function LedgerRow({
       {meta[isAr ? "ar" : "en"]}
       {row.reference && (
         <span className="ms-1 font-mono text-[11px] font-bold text-muted-foreground">
-          #{row.reference}
+          {row.reference}
         </span>
       )}
     </>
@@ -372,7 +372,7 @@ function LedgerRow({
             className="rounded bg-primary/10 px-1 font-mono text-[10px] font-bold text-primary hover:bg-primary/20"
             title={money(a.amount)}
           >
-            #{a.invoiceNumber}
+            {a.invoiceNumber}
           </button>
         ))}
         {applied.length > 3 && (

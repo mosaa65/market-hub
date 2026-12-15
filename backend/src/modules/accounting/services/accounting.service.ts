@@ -165,6 +165,12 @@ export class AccountingService {
         );
       }
 
+      const reversalDate = await this.resolveReversalDate(
+        tx,
+        input.reversalDate,
+        entry.entry_date,
+      );
+
       const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
       // Flip lines: debit becomes credit, credit becomes debit
       const reversedLines = origLines.map((l) => ({
@@ -182,7 +188,7 @@ export class AccountingService {
       const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
       const revResult = await this.createJournalEntryInner(tx, session, {
         memo,
-        entryDate: input.reversalDate || entry.entry_date,
+        entryDate: reversalDate,
         sourceType: "journal_entry",
         sourceId: input.entryId,
         isSystem: false,
@@ -207,6 +213,8 @@ export class AccountingService {
       throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
     }
 
+    const reversalDate = await this.resolveReversalDate(tx, input.reversalDate, entry.entry_date);
+
     const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
     const reversedLines = origLines.map((l) => ({
       account_code: l.account_code,
@@ -222,7 +230,7 @@ export class AccountingService {
     const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
     const revResult = await this.createJournalEntryInner(tx, session, {
       memo,
-      entryDate: input.reversalDate || entry.entry_date,
+      entryDate: reversalDate,
       sourceType: "journal_entry",
       sourceId: input.entryId,
       isSystem: false,
@@ -236,6 +244,34 @@ export class AccountingService {
 
   async assertPeriodOpen(tx: PoolClient, date: string | null): Promise<void> {
     await this.accountingRepo.assertPeriodOpen(tx, date);
+  }
+
+  /**
+   * العكس تصحيح لاحق، وليس ترحيلاً جديداً داخل تاريخ المستند بالضرورة.
+   * إذا أُغلقت فترة القيد الأصلي، يُرحّل العكس في تاريخ العمل الحالي المفتوح
+   * حتى لا يفشل إلغاء سند قديم بسبب قفل الفترة.
+   */
+  private async resolveReversalDate(
+    tx: PoolClient,
+    requestedDate: string | null | undefined,
+    originalDate: string,
+  ): Promise<string> {
+    const candidate = requestedDate || originalDate;
+    const { rows } = await tx.query<{ status: string | null }>(
+      `SELECT status::text
+         FROM public.fiscal_periods
+        WHERE $1::date BETWEEN start_date AND end_date
+        LIMIT 1`,
+      [candidate],
+    );
+    if (rows[0]?.status !== "CLOSED") {
+      await this.accountingRepo.assertPeriodOpen(tx, candidate);
+      return candidate;
+    }
+
+    const currentDate = businessTodayKey();
+    await this.accountingRepo.assertPeriodOpen(tx, currentDate);
+    return currentDate;
   }
 
   async findActiveEntryBySource(

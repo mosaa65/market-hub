@@ -32,6 +32,15 @@ export function renderThermalMillingTemplate(
   const c = doc.currency ?? "ر.ي";
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
+  // المتبقي: نعتمد الرصيد المُمرَّر وإلا نحسبه من الإجمالي - المدفوع حتى يظهر دائماً.
+  const remainingAmount = Math.max(
+    0,
+    doc.balance !== undefined && doc.balance !== null
+      ? Number(doc.balance) || 0
+      : doc.paid !== undefined && doc.paid !== null
+        ? (Number(doc.total) || 0) - (Number(doc.paid) || 0)
+        : 0,
+  );
   const company = getCachedCompanyProfile();
   const unifiedSettings = getPrintSettings();
 
@@ -343,11 +352,11 @@ export function renderThermalMillingTemplate(
             : ""
         }
         ${
-          (doc.balance || 0) > 0
+          remainingAmount > 0 || doc.paid !== undefined
             ? `
           <div class="flex-between" style="color: #b91c1c; font-weight: 800;">
-            <span>${esc(L.balance)} (متبقي):</span>
-            <span class="font-mono">${money(doc.balance)}</span>
+            <span>${esc(L.balance)}:</span>
+            <span class="font-mono">${money(remainingAmount)}</span>
           </div>
         `
             : ""

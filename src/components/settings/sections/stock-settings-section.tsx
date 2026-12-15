@@ -39,6 +39,7 @@ import {
   type StockSettings,
 } from "@/lib/stock-settings";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 
 interface StockSettingsSectionProps {
   canEdit?: boolean;
@@ -49,6 +50,7 @@ const REORDER_PRESETS = [5, 10, 20, 50, 100];
 
 export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSettingsSectionProps) {
   const isAr = lang === "ar";
+  const { isMillingActive } = useMillingMode();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -437,19 +439,21 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
             disabled={!canEdit}
             onChange={setAllowNegativeSales}
           />
-          <SettingsSwitchRow
-            id="allow-negative-custody"
-            icon={<Layers />}
-            tone="warning"
-            label={t("تسليم نواتج المطحنة بالسالب", "Negative milling delivery")}
-            hint={t(
-              "تسليم نواتج طحن أكثر من رصيد العميل، ويبقى الفرق رصيداً سالباً عليه.",
-              "Deliver milled output above the customer's available balance; the difference stays as a negative balance.",
-            )}
-            checked={allowNegativeCustodyDelivery}
-            disabled={!canEdit}
-            onChange={setAllowNegativeCustodyDelivery}
-          />
+          {isMillingActive && (
+            <SettingsSwitchRow
+              id="allow-negative-custody"
+              icon={<Layers />}
+              tone="warning"
+              label={t("تسليم نواتج المطحنة بالسالب", "Negative milling delivery")}
+              hint={t(
+                "تسليم نواتج طحن أكثر من رصيد العميل، ويبقى الفرق رصيداً سالباً عليه.",
+                "Deliver milled output above the customer's available balance; the difference stays as a negative balance.",
+              )}
+              checked={allowNegativeCustodyDelivery}
+              disabled={!canEdit}
+              onChange={setAllowNegativeCustodyDelivery}
+            />
+          )}
           <p className="flex items-start gap-1.5 px-2 pt-1 text-[11px] leading-4 text-muted-foreground">
             <Info className="mt-0.5 size-3 shrink-0 text-primary" />
             {t(

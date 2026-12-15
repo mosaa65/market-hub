@@ -18,10 +18,15 @@ import {
 export function normalizeSearchText(text: string): string {
   return (text || "")
     .toLowerCase()
-    .replace(/[أإآ]/g, "ا")
+    .replace(/[أإآٱ]/g, "ا")
     .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/[\u064B-\u065F]/g, "")
+    .replace(/[ىئ]/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ء/g, "")
+    .replace(/ـ/g, "") // التطويل
+    .replace(/[\u064B-\u065F\u0670]/g, "") // التشكيل
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -52,6 +57,12 @@ function scoreEntry(entry: RouteSearchEntry, needle: string, isAr: boolean): num
   if (keywords.some((k) => k.includes(needle))) return 1.2;
   if (description.includes(needle)) return 0.8;
   if (normalizeSearchText(entry.path).includes(needle)) return 0.6;
+  // تسامح في ترتيب الكلمات: كل كلمات البحث موجودة في أي مكان («فاتوره انشاء شراء»).
+  const tokens = needle.split(" ").filter(Boolean);
+  if (tokens.length > 1) {
+    const haystack = [title, otherTitle, description, ...keywords].join(" ");
+    if (tokens.every((t) => haystack.includes(t))) return 0.5;
+  }
   return 0;
 }
 

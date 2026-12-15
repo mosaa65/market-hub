@@ -65,7 +65,7 @@ export interface StatementSettings {
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_FIELD_LABELS: Record<StatementFieldKey, { ar: string; en: string }> = {
-  index: { ar: "#", en: "#" },
+  index: { ar: "م", en: "#" },
   date: { ar: "التاريخ", en: "Date" },
   reference: { ar: "المرجع", en: "Reference" },
   kind: { ar: "نوع العملية", en: "Type" },

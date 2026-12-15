@@ -132,7 +132,9 @@ export function normalizePayrollRecords(
       id: `adj-${adj.id}`,
       source: "adjustment",
       kind: isDeduction ? "deduction" : "bonus",
-      number: `ADJ-${adj.id.slice(0, 6).toUpperCase()}`,
+      number:
+        adj.adjustment_number ??
+        `${isDeduction ? "DED" : "BON"}-${adj.id.slice(0, 6).toUpperCase()}`,
       employeeId: adj.employee_id,
       employeeCode: null,
       employeeName: adj.employee_name,

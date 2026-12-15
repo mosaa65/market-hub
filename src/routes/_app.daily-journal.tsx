@@ -146,13 +146,57 @@ async function fetchJournal(date: string): Promise<JournalEntry[]> {
   const { data, error } = await supabase
     .from("journal_entries" as never)
     .select(
-      "id,entry_number,entry_date,created_at,memo,status,source_type,journal_lines(debit,credit,memo,accounts(code,name_ar))",
+      "id,entry_number,entry_date,created_at,memo,status,source_type,journal_lines(debit,credit,memo,partner_type,partner_id,accounts(code,name_ar))",
     )
     .eq("entry_date", date)
     .neq("status", "REVERSED")
     .order("created_at");
   if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as JournalEntry[];
+  const entries = (data ?? []) as unknown as JournalEntry[];
+  const partnerIds = new Set<string>();
+  for (const entry of entries) {
+    for (const line of entry.journal_lines ?? []) {
+      if (line.partner_id && ["customer", "supplier"].includes(String(line.partner_type))) {
+        partnerIds.add(line.partner_id);
+      }
+    }
+  }
+  if (partnerIds.size === 0) return entries;
+
+  const ids = [...partnerIds];
+  const [{ data: customers, error: customersError }, { data: suppliers, error: suppliersError }] =
+    await Promise.all([
+      supabase
+        .from("customers" as never)
+        .select("id,name")
+        .in("id", ids),
+      supabase
+        .from("suppliers" as never)
+        .select("id,name")
+        .in("id", ids),
+    ]);
+  if (customersError) throw new Error(customersError.message);
+  if (suppliersError) throw new Error(suppliersError.message);
+
+  const names = new Map<string, string>();
+  for (const row of [...((customers ?? []) as any[]), ...((suppliers ?? []) as any[])]) {
+    if (row.id && row.name) names.set(String(row.id), String(row.name));
+  }
+
+  return entries.map((entry) => {
+    const partyLine = (entry.journal_lines ?? []).find(
+      (line) => line.partner_id && names.has(line.partner_id),
+    );
+    const partyName = partyLine?.partner_id ? names.get(partyLine.partner_id) : null;
+    return {
+      ...entry,
+      source_party_name: partyName ?? null,
+      memo:
+        partyName && entry.memo && !entry.memo.includes(partyName)
+          ? `${entry.memo} — ${partyName}`
+          : entry.memo,
+    };
+  });
 }
 
 /** First account of a side, with a "+N" chip listing the rest on hover. */
@@ -214,9 +258,10 @@ function DailyJournalPage() {
   const refreshing = journalQuery.isFetching && !journalQuery.isLoading;
 
   const sourceLabel = useCallback(
-    (source: string | null) => {
+    (source: string | null, partyName?: string | null) => {
       const norm = (source ?? "").toLowerCase().trim();
-      return SOURCE_LABELS[norm]?.[ar ? 0 : 1] ?? (ar ? "قيد يدوي" : "Manual entry");
+      const label = SOURCE_LABELS[norm]?.[ar ? 0 : 1] ?? (ar ? "قيد يدوي" : "Manual entry");
+      return partyName ? `${label} — ${partyName}` : label;
     },
     [ar],
   );
@@ -338,7 +383,7 @@ function DailyJournalPage() {
         hideBelow: "md",
         cell: (row) => (
           <StatusBadge tone={sourceTone(row.entry.source_type)}>
-            {sourceLabel(row.entry.source_type)}
+            {sourceLabel(row.entry.source_type, row.entry.source_party_name)}
           </StatusBadge>
         ),
       },
@@ -440,7 +485,7 @@ function DailyJournalPage() {
       entry_number: row.entry.entry_number,
       date: formatFormalDate(row.entry.entry_date, { isRtl: ar }),
       time: formatFormalDateTime(row.entry.created_at, { showTime: true, isRtl: ar }).time,
-      source: sourceLabel(row.entry.source_type),
+      source: sourceLabel(row.entry.source_type, row.entry.source_party_name),
       debit: summarizeAccounts(row.debitLines),
       credit: summarizeAccounts(row.creditLines),
       amount: row.debit,
@@ -487,7 +532,10 @@ function DailyJournalPage() {
       date: row.entry.entry_date,
       currency,
       summaryCards: [
-        { label: ar ? "المصدر" : "Source", value: sourceLabel(row.entry.source_type) },
+        {
+          label: ar ? "المصدر" : "Source",
+          value: sourceLabel(row.entry.source_type, row.entry.source_party_name),
+        },
         {
           label: ar ? "التاريخ" : "Date",
           value: formatFormalDate(row.entry.entry_date, { isRtl: ar }),
@@ -704,7 +752,7 @@ function DailyJournalPage() {
                   isRtl={ar}
                 />
                 <StatusBadge tone={sourceTone(row.entry.source_type)}>
-                  {sourceLabel(row.entry.source_type)}
+                  {sourceLabel(row.entry.source_type, row.entry.source_party_name)}
                 </StatusBadge>
               </div>
               <div className="space-y-1.5">
@@ -798,7 +846,10 @@ function DailyJournalPage() {
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge tone={sourceTone(selectedRow.entry.source_type)}>
-                      {sourceLabel(selectedRow.entry.source_type)}
+                      {sourceLabel(
+                        selectedRow.entry.source_type,
+                        selectedRow.entry.source_party_name,
+                      )}
                     </StatusBadge>
                     <StatusBadge
                       tone={selectedRow.entry.status === "DRAFT" ? "warning" : "success"}

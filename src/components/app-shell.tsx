@@ -1005,7 +1005,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className={cn(
               "ms-auto flex items-center gap-2 transition-all duration-300",
               searchFocused
-                ? "max-w-0 overflow-hidden opacity-0 pointer-events-none scale-90 sm:max-w-none sm:opacity-100 sm:pointer-events-auto sm:scale-100"
+                ? // أثناء البحث على الجوال والـ iPad تنطوي الأزرار ليتسع الحقل؛ تبقى ظاهرة من lg
+                  "max-w-0 overflow-hidden opacity-0 pointer-events-none scale-90 lg:max-w-none lg:opacity-100 lg:pointer-events-auto lg:scale-100"
                 : "max-w-[300px] opacity-100 scale-100",
             )}
           >

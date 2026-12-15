@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as RuntimeConfigRouteImport } from './routes/runtime-config'
 import { Route as AppAnalyticsRouteImport } from './routes/_app.analytics'
 import { Route as AppAuditRouteImport } from './routes/_app.audit'
 import { Route as AppBalanceSheetRouteImport } from './routes/_app.balance-sheet'
@@ -103,7 +104,6 @@ import { Route as AppOpeningBalancesPartiesRouteImport } from './routes/_app.ope
 import { Route as AppOpeningBalancesTreasuryRouteImport } from './routes/_app.opening-balances.treasury'
 import { Route as AppProductionOrdersRouteImport } from './routes/_app.production.orders'
 import { Route as AppPurchaseReturnsNewRouteImport } from './routes/_app.purchase-returns.new'
-import { Route as AppPurchasesLandedCostsRouteImport } from './routes/_app.purchases.landed-costs'
 import { Route as AppReportsCustomersRouteImport } from './routes/_app.reports.customers'
 import { Route as AppReportsInventoryRouteImport } from './routes/_app.reports.inventory'
 import { Route as AppReportsOperationsAuditRouteImport } from './routes/_app.reports.operations-audit'
@@ -134,6 +134,11 @@ const AppRoute = AppRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RuntimeConfigRoute = RuntimeConfigRouteImport.update({
+  id: '/runtime-config',
+  path: '/runtime-config',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAnalyticsRoute = AppAnalyticsRouteImport.update({
@@ -598,11 +603,6 @@ const AppPurchaseReturnsNewRoute = AppPurchaseReturnsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AppPurchaseReturnsRoute,
 } as any)
-const AppPurchasesLandedCostsRoute = AppPurchasesLandedCostsRouteImport.update({
-  id: '/landed-costs',
-  path: '/landed-costs',
-  getParentRoute: () => AppPurchasesRoute,
-} as any)
 const AppReportsCustomersRoute = AppReportsCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
@@ -694,6 +694,7 @@ const AppHrPayrollPayslipsRoute = AppHrPayrollPayslipsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/analytics': typeof AppAnalyticsRoute
   '/audit': typeof AppAuditRoute
   '/balance-sheet': typeof AppBalanceSheetRoute
@@ -730,7 +731,7 @@ export interface FileRoutesByFullPath {
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
   '/purchase-returns': typeof AppPurchaseReturnsRouteWithChildren
-  '/purchases': typeof AppPurchasesRouteWithChildren
+  '/purchases': typeof AppPurchasesRoute
   '/reports': typeof AppReportsRouteWithChildren
   '/returns': typeof AppReturnsRoute
   '/sales': typeof AppSalesRoute
@@ -785,7 +786,6 @@ export interface FileRoutesByFullPath {
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
-  '/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -807,6 +807,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/analytics': typeof AppAnalyticsRoute
   '/audit': typeof AppAuditRoute
   '/balance-sheet': typeof AppBalanceSheetRoute
@@ -843,7 +844,7 @@ export interface FileRoutesByTo {
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
   '/purchase-returns': typeof AppPurchaseReturnsRouteWithChildren
-  '/purchases': typeof AppPurchasesRouteWithChildren
+  '/purchases': typeof AppPurchasesRoute
   '/reports': typeof AppReportsRouteWithChildren
   '/returns': typeof AppReturnsRoute
   '/sales': typeof AppSalesRoute
@@ -898,7 +899,6 @@ export interface FileRoutesByTo {
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
-  '/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -922,6 +922,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/auth': typeof AuthRoute
+  '/runtime-config': typeof RuntimeConfigRoute
   '/_app/analytics': typeof AppAnalyticsRoute
   '/_app/audit': typeof AppAuditRoute
   '/_app/balance-sheet': typeof AppBalanceSheetRoute
@@ -958,7 +959,7 @@ export interface FileRoutesById {
   '/_app/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/_app/purchase-pos': typeof AppPurchasePosRoute
   '/_app/purchase-returns': typeof AppPurchaseReturnsRouteWithChildren
-  '/_app/purchases': typeof AppPurchasesRouteWithChildren
+  '/_app/purchases': typeof AppPurchasesRoute
   '/_app/reports': typeof AppReportsRouteWithChildren
   '/_app/returns': typeof AppReturnsRoute
   '/_app/sales': typeof AppSalesRoute
@@ -1013,7 +1014,6 @@ export interface FileRoutesById {
   '/_app/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/_app/production/orders': typeof AppProductionOrdersRoute
   '/_app/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
-  '/_app/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/_app/reports/customers': typeof AppReportsCustomersRoute
   '/_app/reports/inventory': typeof AppReportsInventoryRoute
   '/_app/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -1037,6 +1037,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/runtime-config'
     | '/analytics'
     | '/audit'
     | '/balance-sheet'
@@ -1128,7 +1129,6 @@ export interface FileRouteTypes {
     | '/opening-balances/treasury'
     | '/production/orders'
     | '/purchase-returns/new'
-    | '/purchases/landed-costs'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -1150,6 +1150,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/runtime-config'
     | '/analytics'
     | '/audit'
     | '/balance-sheet'
@@ -1241,7 +1242,6 @@ export interface FileRouteTypes {
     | '/opening-balances/treasury'
     | '/production/orders'
     | '/purchase-returns/new'
-    | '/purchases/landed-costs'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -1264,6 +1264,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/auth'
+    | '/runtime-config'
     | '/_app/analytics'
     | '/_app/audit'
     | '/_app/balance-sheet'
@@ -1355,7 +1356,6 @@ export interface FileRouteTypes {
     | '/_app/opening-balances/treasury'
     | '/_app/production/orders'
     | '/_app/purchase-returns/new'
-    | '/_app/purchases/landed-costs'
     | '/_app/reports/customers'
     | '/_app/reports/inventory'
     | '/_app/reports/operations-audit'
@@ -1379,6 +1379,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   AuthRoute: typeof AuthRoute
+  RuntimeConfigRoute: typeof RuntimeConfigRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1402,6 +1403,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runtime-config': {
+      id: '/runtime-config'
+      path: '/runtime-config'
+      fullPath: '/runtime-config'
+      preLoaderRoute: typeof RuntimeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/analytics': {
@@ -2041,13 +2049,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPurchaseReturnsNewRouteImport
       parentRoute: typeof AppPurchaseReturnsRoute
     }
-    '/_app/purchases/landed-costs': {
-      id: '/_app/purchases/landed-costs'
-      path: '/landed-costs'
-      fullPath: '/purchases/landed-costs'
-      preLoaderRoute: typeof AppPurchasesLandedCostsRouteImport
-      parentRoute: typeof AppPurchasesRoute
-    }
     '/_app/reports/customers': {
       id: '/_app/reports/customers'
       path: '/customers'
@@ -2352,18 +2353,6 @@ const AppPurchaseReturnsRouteChildren: AppPurchaseReturnsRouteChildren = {
 const AppPurchaseReturnsRouteWithChildren =
   AppPurchaseReturnsRoute._addFileChildren(AppPurchaseReturnsRouteChildren)
 
-interface AppPurchasesRouteChildren {
-  AppPurchasesLandedCostsRoute: typeof AppPurchasesLandedCostsRoute
-}
-
-const AppPurchasesRouteChildren: AppPurchasesRouteChildren = {
-  AppPurchasesLandedCostsRoute: AppPurchasesLandedCostsRoute,
-}
-
-const AppPurchasesRouteWithChildren = AppPurchasesRoute._addFileChildren(
-  AppPurchasesRouteChildren,
-)
-
 interface AppReportsRouteChildren {
   AppReportsCustomersRoute: typeof AppReportsCustomersRoute
   AppReportsInventoryRoute: typeof AppReportsInventoryRoute
@@ -2471,7 +2460,7 @@ interface AppRouteChildren {
   AppPurchaseInvoiceRoute: typeof AppPurchaseInvoiceRoute
   AppPurchasePosRoute: typeof AppPurchasePosRoute
   AppPurchaseReturnsRoute: typeof AppPurchaseReturnsRouteWithChildren
-  AppPurchasesRoute: typeof AppPurchasesRouteWithChildren
+  AppPurchasesRoute: typeof AppPurchasesRoute
   AppReportsRoute: typeof AppReportsRouteWithChildren
   AppReturnsRoute: typeof AppReturnsRoute
   AppSalesRoute: typeof AppSalesRoute
@@ -2529,7 +2518,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPurchaseInvoiceRoute: AppPurchaseInvoiceRoute,
   AppPurchasePosRoute: AppPurchasePosRoute,
   AppPurchaseReturnsRoute: AppPurchaseReturnsRouteWithChildren,
-  AppPurchasesRoute: AppPurchasesRouteWithChildren,
+  AppPurchasesRoute: AppPurchasesRoute,
   AppReportsRoute: AppReportsRouteWithChildren,
   AppReturnsRoute: AppReturnsRoute,
   AppSalesRoute: AppSalesRoute,
@@ -2556,6 +2545,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   AuthRoute: AuthRoute,
+  RuntimeConfigRoute: RuntimeConfigRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

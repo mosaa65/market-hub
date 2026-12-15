@@ -6,3 +6,8 @@
 !nest-cli.json
 !src/
 !src/**
+# Keep test source out of the Docker build context and production dist image.
+src/**/__tests__/
+src/**/__tests__/**
+src/**/*.test.*
+src/**/*.spec.*

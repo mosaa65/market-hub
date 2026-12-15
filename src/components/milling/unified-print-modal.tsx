@@ -191,7 +191,7 @@ export function documentDetailsToTicketData(
     remainingAmount,
     paymentMethodLabel: methodLabelAr,
     feeQuantity: Number(details.fee_quantity ?? 0) || undefined,
-    feeUnit: details.billing_basis === "PER_KG" ? "كجم" : details.billing_basis ? "كيس" : undefined,
+    feeUnit: details.billing_basis === "PER_KG" ? "كجم" : undefined,
     feeUnitPrice: Number(details.fee_per_unit ?? 0) || undefined,
     paymentMethod: inv?.payment_method || undefined,
     notes: (details as any).notes || undefined,
@@ -588,7 +588,7 @@ export function UnifiedPrintModal({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500 font-medium">فاتورة الأجور:</span>
                     <span className="font-mono font-bold text-slate-800">
-                      #{data.invoiceNumber}
+                      {data.invoiceNumber}
                     </span>
                   </div>
                 )}
@@ -863,7 +863,7 @@ export function UnifiedPrintModal({
                   <div>
                     <span className="text-slate-500 font-medium">فاتورة الأجور:</span>
                     <span className="font-mono font-black text-slate-900 ms-2">
-                      #{data.invoiceNumber}
+                      {data.invoiceNumber}
                     </span>
                   </div>
                 )}

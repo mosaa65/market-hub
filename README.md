@@ -69,7 +69,7 @@ The repository is configured for npm scripts and requires a Supabase project con
 ```bash
 git clone https://github.com/mosaa65/market-hub.git
 cd market-hub
-npm install
+npm ci
 # Configure `.env` as described below before starting the application.
 npm run dev
 ```

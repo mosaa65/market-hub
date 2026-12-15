@@ -514,6 +514,8 @@ export interface HrPayrollAdjustment {
   reason: string;
   status: "PENDING" | "APPLIED" | "CANCELLED";
   created_at: string;
+  /** رقم سند المكافأة/الخصم (BON-YYYY-MM-0001 / DED-…) — null قبل تطبيق الترحيل. */
+  adjustment_number?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

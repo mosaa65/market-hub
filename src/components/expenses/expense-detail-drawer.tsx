@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { getCommunicationSettings } from "@/lib/communication/settings";
+import { prepareCommunicationSend } from "@/lib/communication/send-policy";
 import { toast } from "@/components/ui/sonner";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
@@ -679,20 +680,6 @@ export function ExpenseDetailDrawer({
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      // البوابة: لا مشاركة إذا كانت قناة واتساب أو حدث سندات
-                      // المصروفات موقوفًا من إعدادات المراسلات.
-                      const commSettings = getCommunicationSettings();
-                      if (
-                        !commSettings.channels.whatsapp ||
-                        commSettings.events.expense_voucher_share === false
-                      ) {
-                        toast.warning(
-                          ar
-                            ? "تم إيقاف سندات المصروفات أو قناة واتساب من إعدادات المراسلات."
-                            : "Expense vouchers or WhatsApp channel are disabled in settings.",
-                        );
-                        return;
-                      }
                       const rendered = renderMessage(
                         buildUnifiedContext({
                           event: "expense_voucher_share",
@@ -719,12 +706,47 @@ export function ExpenseDetailDrawer({
                           },
                         }),
                       );
+                      /* عبر سياسة الإرسال الموحدة: لا مشاركة/نسخ إن كان الحدث أو القناة معطلاً. */
+                      const prepared = prepareCommunicationSend(
+                        buildUnifiedContext({
+                          event: "expense_voucher_share",
+                          language: ar ? "ar" : "en",
+                          expense: {
+                            id: entry.id,
+                            reference: entry.reference,
+                            date: entry.expense_date,
+                            payeeName:
+                              entry.supplier_name ??
+                              entry.employee_name ??
+                              entry.payee_name ??
+                              null,
+                            categoryName:
+                              (ar
+                                ? data?.lines?.[0]?.category_name_ar ||
+                                  data?.lines?.[0]?.category_name
+                                : data?.lines?.[0]?.category_name) ?? null,
+                            total: entry.total_amount,
+                            paid: entry.paid_amount,
+                            remaining: entry.remaining_amount,
+                            method: data?.payments?.[0]?.payment_method ?? null,
+                            description: entry.description ?? null,
+                          },
+                        }),
+                      );
+                      if (!prepared.canSendWhatsApp) {
+                        toast.warning(
+                          ar
+                            ? "تم إيقاف سندات المصروفات أو قناة واتساب من إعدادات المراسلات."
+                            : "Expense vouchers or WhatsApp channel are disabled in settings.",
+                        );
+                        return;
+                      }
                       if (typeof navigator !== "undefined" && navigator.share) {
                         void navigator
-                          .share({ title: entry.reference, text: rendered.text })
+                          .share({ title: entry.reference, text: prepared.rendered.text })
                           .catch(() => undefined);
                       } else if (typeof navigator !== "undefined" && navigator.clipboard) {
-                        void navigator.clipboard.writeText(rendered.text);
+                        void navigator.clipboard.writeText(prepared.rendered.text);
                       }
                     }}
                     className="rounded-xl h-9 gap-1.5 text-xs border-blue-500/30 text-blue-600 hover:bg-blue-500/10"
@@ -1052,7 +1074,7 @@ function LinesTab({ detail }: { detail: ExpenseDetail }) {
           <table className="w-full text-xs">
             <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
               <tr>
-                <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
                 <th className="px-3.5 py-2.5 text-start font-semibold">
                   {t("expenses.field.description")}
                 </th>

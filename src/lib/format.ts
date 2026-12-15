@@ -1,4 +1,4 @@
-import { toSystemDigits } from "./format-preferences";
+import { hasRealFraction, toSystemDigits } from "./format-preferences";
 import { getCurrencySymbol } from "./currencies";
 import {
   getCachedCompanyProfile,
@@ -120,7 +120,7 @@ export function splitAmountAndCurrency(
   if (typeof input === "number") {
     return {
       amount: new Intl.NumberFormat("en-US", {
-        minimumFractionDigits: Number.isInteger(input) ? 0 : 2,
+        minimumFractionDigits: hasRealFraction(input) ? 2 : 0,
         maximumFractionDigits: 2,
         useGrouping: true,
       }).format(input),
@@ -139,20 +139,20 @@ export function splitAmountAndCurrency(
 }
 
 /**
- * Money for dense table cells: always grouped with thousands separators, always
- * two decimals, no currency symbol (the column header carries the unit).
+ * Money for dense table cells: always grouped with thousands separators, two
+ * decimals only when the amount has a real fraction, no currency symbol (the column header carries the unit).
  *
  * IMPORTANT: this is display-only. The stored value is untouched — formatting
  * never round-trips back into the database.
  *
- * Examples: 12500 → "12,500.00"  ·  1234567.5 → "1,234,567.50"
+ * Examples: 12500 → "12,500"  ·  1234567.5 → "1,234,567.50"
  */
 export function moneyCell(n: number | string | null | undefined, locale = "en-US"): string {
   const value = typeof n === "string" ? Number(n) : n;
   if (value == null || !Number.isFinite(value)) return "—";
   return toSystemDigits(
     new Intl.NumberFormat(locale, {
-      minimumFractionDigits: 2,
+      minimumFractionDigits: hasRealFraction(value) ? 2 : 0,
       maximumFractionDigits: 2,
       useGrouping: true,
     }).format(value),
@@ -173,7 +173,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 
 /**
  * Currency with grouping — the full-form alternative to `money()`.
- * Example: 12500 → "12,500.00 ر.ي"
+ * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.50 ر.ي"
  */
 export function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
@@ -181,7 +181,7 @@ export function moneyGrouped(n: number, locale?: string) {
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
   const symbol = getCurrencySymbol(settings.currency || "YER", symbolLocale);
   const base = new Intl.NumberFormat(numberLocale, {
-    minimumFractionDigits: 2,
+    minimumFractionDigits: hasRealFraction(n) ? 2 : 0,
     maximumFractionDigits: 2,
     useGrouping: true,
   }).format(n);

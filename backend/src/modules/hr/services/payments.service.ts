@@ -118,7 +118,7 @@ export class PaymentsService {
       }
 
       const paymentDate = input.payment_date ?? businessTodayKey();
-      const paymentNumber = await this.repo.nextPaymentNumber(tx);
+      const paymentNumber = await this.repo.nextPaymentNumber(tx, paymentDate);
 
       const built = buildPaymentJournalLines({
         lines: allocations.map((a) => ({

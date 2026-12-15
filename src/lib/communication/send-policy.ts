@@ -6,8 +6,19 @@
  * لرسالة تشغيلية؛ كلها تمر من هنا فيُمنع التجاوز.
  */
 
-import { buildSmsLink, buildWhatsAppLink, openWhatsAppDirect } from "./phone";
-import { renderMessage } from "./template-engine";
+import {
+  buildSmsLink,
+  buildWhatsAppLink,
+  openWhatsAppDirect,
+  normalizeWhatsAppPhone,
+} from "./phone";
+import {
+  renderMessage,
+  isCommunicationEventEnabled,
+  isEventChannelEnabled,
+} from "./template-engine";
+import { canonicalEventKey } from "./event-registry";
+import { getCommunicationSettings } from "./settings";
 import type { RenderedMessage, UnifiedCommunicationContext } from "./types";
 
 export type SendBlockReason =
@@ -23,8 +34,11 @@ export interface PreparedSend {
 }
 
 /** يجهّز الإرسال ويحسب سبب المنع إن وُجد — بلا آثار جانبية. */
-export function prepareCommunicationSend(context: UnifiedCommunicationContext): PreparedSend {
-  const rendered = renderMessage(context);
+export function prepareCommunicationSend(
+  context: UnifiedCommunicationContext,
+  settings?: Parameters<typeof renderMessage>[1],
+): PreparedSend {
+  const rendered = settings ? renderMessage(context, settings) : renderMessage(context);
   let reason: SendBlockReason | undefined;
 
   if (!rendered.canSendWhatsApp) {
@@ -108,6 +122,32 @@ export function sharePreparedMessage(prepared: PreparedSend, title: string): boo
 export function sendWhatsAppThroughPolicy(context: UnifiedCommunicationContext): boolean {
   const prepared = prepareCommunicationSend(context);
   return openPreparedWhatsApp(prepared);
+}
+
+/**
+ * فتح واتساب بنص جاهز من المتصل (قوالب whatsapp-templates) مع بوابة كاملة:
+ * الحدث معطّل (V2) أو القناة معطلة أو الرقم غير صالح = لا يُفتح أي رابط.
+ * هذه هي البوابة الوحيدة المسموح للأزرار التشغيلية استعمالها بنصها الخاص.
+ */
+export function openWhatsAppGated(input: {
+  phone: string | null | undefined;
+  message: string;
+  eventKey?: string;
+}): boolean {
+  const { phone, message, eventKey } = input;
+  if (!message.trim()) return false;
+  const normalized = normalizeWhatsAppPhone(phone);
+  if (!normalized) return false;
+  if (eventKey) {
+    const settings = getCommunicationSettings();
+    if (
+      !isEventChannelEnabled({ event: canonicalEventKey(eventKey) } as never, settings, "whatsapp")
+    )
+      return false;
+    if (!isCommunicationEventEnabled({ event: canonicalEventKey(eventKey) } as never, settings))
+      return false;
+  }
+  return openWhatsAppDirect(normalized, message);
 }
 
 /** كشف وصول مباشر للتوافق مع الاختبارات فقط. */
