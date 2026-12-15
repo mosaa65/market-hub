@@ -7,6 +7,7 @@ import type {
   ComponentCalc,
   ComponentType,
 } from "../domain/payroll.rules";
+import { allocateHrDocumentNumber } from "./hr-numbering";
 
 function num(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -789,9 +790,24 @@ export class PayrollRepository {
   async getAdjustment(
     tx: PoolClient,
     id: string,
-  ): Promise<{ employee_id: string; status: string } | null> {
-    const { rows } = await tx.query<{ employee_id: string; status: string }>(
-      "SELECT employee_id, status FROM public.hr_payroll_adjustments WHERE id = $1::uuid",
+  ): Promise<{
+    employee_id: string;
+    status: string;
+    adjustment_number: string | null;
+    component_type: string | null;
+  } | null> {
+    // to_jsonb يقرأ رقم السند حتى قبل تطبيق ترحيل الترقيم (يُعاد null).
+    const { rows } = await tx.query<{
+      employee_id: string;
+      status: string;
+      adjustment_number: string | null;
+      component_type: string | null;
+    }>(
+      `SELECT a.employee_id, a.status, to_jsonb(a) ->> 'adjustment_number' AS adjustment_number,
+              c.type::text AS component_type
+         FROM public.hr_payroll_adjustments a
+         LEFT JOIN public.hr_salary_components c ON c.id = a.component_id
+        WHERE a.id = $1::uuid`,
       [id],
     );
     return rows[0] ?? null;
@@ -840,6 +856,15 @@ export class PayrollRepository {
     return inserted.rows[0].id;
   }
 
+  /** يحدد نوع السند (مكافأة/خصم) من نوع المكوّن لاختيار تسلسل الترقيم الصحيح. */
+  async adjustmentComponentType(tx: PoolClient, componentId: string): Promise<string | null> {
+    const { rows } = await tx.query<{ type: string }>(
+      "SELECT type::text AS type FROM public.hr_salary_components WHERE id = $1::uuid",
+      [componentId],
+    );
+    return rows[0]?.type ?? null;
+  }
+
   async insertAdjustment(
     tx: PoolClient,
     userId: string,
@@ -850,35 +875,61 @@ export class PayrollRepository {
       amount: number;
       reason: string;
       entry_date?: string | null;
+      /** رقم سند محفوظ مسبقاً (عند التعديل) — وإلا يُخصّص رقم جديد. */
+      adjustment_number?: string | null;
     },
-  ): Promise<string> {
+  ): Promise<{ id: string; adjustmentNumber: string | null }> {
+    const createdAtSql = `CASE
+           WHEN $7::date IS NULL THEN now()
+           ELSE ($7::date + (now() AT TIME ZONE 'UTC')::time) AT TIME ZONE 'UTC'
+         END`;
+    const params = [
+      input.employee_id,
+      input.component_id,
+      input.run_id,
+      input.amount,
+      input.reason,
+      userId,
+      input.entry_date ?? null,
+    ];
+
+    let adjustmentNumber = input.adjustment_number?.trim() || null;
+    if (!adjustmentNumber) {
+      const componentType = await this.adjustmentComponentType(tx, input.component_id);
+      adjustmentNumber = await allocateHrDocumentNumber(
+        tx,
+        componentType === "DEDUCTION" ? "hr_deduction" : "hr_bonus",
+        input.entry_date ?? null,
+      );
+    }
+
+    if (adjustmentNumber) {
+      await tx.query("SAVEPOINT hr_adjustment_insert");
+      try {
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO public.hr_payroll_adjustments
+             (employee_id, component_id, run_id, amount, reason, created_by, created_at, adjustment_number)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, ${createdAtSql}, $8)
+           RETURNING id`,
+          [...params, adjustmentNumber],
+        );
+        await tx.query("RELEASE SAVEPOINT hr_adjustment_insert");
+        return { id: rows[0].id, adjustmentNumber };
+      } catch (error) {
+        await tx.query("ROLLBACK TO SAVEPOINT hr_adjustment_insert");
+        // العمود غير موجود بعد (الترحيل لم يُطبّق) → حفظ بلا رقم؛ أي خطأ آخر يُرفع.
+        if ((error as { code?: string })?.code !== "42703") throw error;
+      }
+    }
+
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.hr_payroll_adjustments
          (employee_id, component_id, run_id, amount, reason, created_by, created_at)
-       VALUES (
-         $1::uuid,
-         $2::uuid,
-         $3::uuid,
-         $4,
-         $5,
-         $6::uuid,
-         CASE
-           WHEN $7::date IS NULL THEN now()
-           ELSE ($7::date + (now() AT TIME ZONE 'UTC')::time) AT TIME ZONE 'UTC'
-         END
-       )
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, ${createdAtSql})
        RETURNING id`,
-      [
-        input.employee_id,
-        input.component_id,
-        input.run_id,
-        input.amount,
-        input.reason,
-        userId,
-        input.entry_date ?? null,
-      ],
+      params,
     );
-    return rows[0].id;
+    return { id: rows[0].id, adjustmentNumber: null };
   }
 
   async deleteAdjustment(tx: PoolClient, id: string): Promise<void> {
@@ -900,10 +951,11 @@ export class PayrollRepository {
       reason: string;
       status: string;
       created_at: string;
+      adjustment_number: string | null;
     }>
   > {
     const { rows } = await tx.query(
-      `SELECT a.id, a.employee_id, e.full_name_ar AS employee_name, a.component_id,
+      `SELECT a.id, to_jsonb(a) ->> 'adjustment_number' AS adjustment_number, a.employee_id, e.full_name_ar AS employee_name, a.component_id,
               c.name_ar AS component_name, c.type::text AS component_type,
               a.amount, a.reason, a.status, a.created_at
          FROM public.hr_payroll_adjustments a

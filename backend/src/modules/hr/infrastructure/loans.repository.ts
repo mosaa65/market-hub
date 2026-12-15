@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { NotFoundError } from "../../../core/errors/domain-error";
 import { buildLoanSchedule, round2 } from "../domain/loan.rules";
+import { allocateHrDocumentNumber, type HrDocumentType } from "./hr-numbering";
 
 function num(value: unknown): number {
   const n = Number(value);
@@ -133,7 +134,24 @@ export class LoansRepository {
     }));
   }
 
-  async nextLoanNumber(tx: PoolClient, kind: string): Promise<string> {
+  /**
+   * رقم سند السلفة/القرض من محرك الترقيم المركزي (ADV / SAL / LOAN + سنة-شهر + تسلسل).
+   * الترقيم القديم بعدّ الصفوف يبقى احتياطاً فقط إن لم يُطبّق ترحيل الترقيم.
+   */
+  async nextLoanNumber(
+    tx: PoolClient,
+    kind: string,
+    options: { voucherKind?: "advance" | "salary_payment" | null; documentDate?: string | null } = {},
+  ): Promise<string> {
+    const documentType: HrDocumentType =
+      kind === "ADVANCE"
+        ? options.voucherKind === "salary_payment"
+          ? "hr_salary_payment"
+          : "hr_advance"
+        : "hr_loan";
+    const allocated = await allocateHrDocumentNumber(tx, documentType, options.documentDate);
+    if (allocated) return allocated;
+
     const prefix = kind === "ADVANCE" ? "ADV" : "LOAN";
     const year = new Date().getFullYear();
     const { rows } = await tx.query<{ count: string }>(
