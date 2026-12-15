@@ -92,6 +92,8 @@ interface SearchResultItem {
   /** الاسم المستخدم لتوليد صورة الطرف الملونة (عميل/مورد/موظف) */
   avatarName?: string;
   imageUrl?: string | null;
+  /** اختصارات إضافية تظهر داخل بطاقة النتيجة (مثل: المخزون، الفواتير). */
+  actions?: { label: string; to: string }[];
 }
 
 import { useBreakpoint } from "@/design/breakpoints";
@@ -149,6 +151,11 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
     () => routeIndex.some((r) => r.path === "/purchases"),
     [routeIndex],
   );
+  const showInventory = useMemo(
+    () => routeIndex.some((r) => r.path === "/inventory"),
+    [routeIndex],
+  );
+  const showSales = useMemo(() => routeIndex.some((r) => r.path === "/sales"), [routeIndex]);
   const showEmployees = useMemo(
     () => routeIndex.some((r) => r.path === "/hr/employees"),
     [routeIndex],
@@ -393,7 +400,10 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
               title: p.name_ar || p.name,
               subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${Number(p.sale_price ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
               category: "product",
-              to: `/products?search=${encodeURIComponent(p.barcode || p.name)}`,
+              to: `/products?productId=${p.id}`,
+              actions: showInventory
+                ? [{ label: isAr ? "المخزون" : "Stock", to: `/inventory?productId=${p.id}` }]
+                : undefined,
               badge: isAr ? "منتج" : "Product",
               icon: Package,
               imageUrl: p.image_url,
@@ -410,7 +420,10 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
               title: c.name,
               subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${Number(c.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
               category: "customer",
-              to: `/customers?search=${encodeURIComponent(c.name)}`,
+              to: `/customers/${c.id}`,
+              actions: showSales
+                ? [{ label: isAr ? "فواتيره" : "Invoices", to: `/sales?customerId=${c.id}` }]
+                : undefined,
               badge: isAr ? "عميل" : "Customer",
               icon: Users,
               avatarName: c.name,
@@ -427,7 +440,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
               title: s.name,
               subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${Number(s.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
               category: "supplier",
-              to: `/suppliers?search=${encodeURIComponent(s.name)}`,
+              to: `/suppliers/${s.id}`,
               badge: isAr ? "مورد" : "Supplier",
               icon: Building2,
               avatarName: s.name,
@@ -471,7 +484,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [query, isAr, showPurchases, showEmployees]);
+  }, [query, isAr, showPurchases, showEmployees, showInventory, showSales]);
 
   // تصفية الواجهات حسب البحث — من السجل المركزي (يدعم العربية/الإنجليزية والمرادفات)
   const filteredNav = useMemo(() => {
@@ -761,11 +774,26 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
                               </div>
                             </div>
                           </div>
-                          {item.badge && (
-                            <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border/50">
-                              {item.badge}
-                            </span>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {item.actions?.map((action) => (
+                              <button
+                                key={action.to}
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleSelect(action.to);
+                                }}
+                                className="rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                              >
+                                {action.label}
+                              </button>
+                            ))}
+                            {item.badge && (
+                              <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border/50">
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

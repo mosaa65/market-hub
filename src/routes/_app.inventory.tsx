@@ -1,7 +1,7 @@
 import { useModules } from "@/lib/modules";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { QUERY_KEYS } from "@/lib/query-keys";
@@ -61,6 +61,9 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 
 export const Route = createFileRoute("/_app/inventory")({
   head: () => ({ meta: [{ title: "Inventory — Vortex ERP" }] }),
+  validateSearch: (search: Record<string, unknown>) => ({
+    productId: typeof search.productId === "string" ? search.productId : undefined,
+  }),
   component: InventoryPage,
 });
 
@@ -373,6 +376,78 @@ function InventoryPage() {
   });
 
   const rows = useMemo(() => rowPages?.pages.flatMap((page) => page.rows) ?? [], [rowPages]);
+
+  /*
+   * فتح مخزون منتج مباشرة من البحث الشامل (?productId=...).
+   * إن لم يكن ضمن الصفحات المحمّلة نجلب بياناته وأرصدته منفردًا.
+   */
+  const inventorySearch = Route.useSearch();
+  const handledInventoryProduct = useRef<string | null>(null);
+  useEffect(() => {
+    const id = inventorySearch.productId;
+    if (!id || handledInventoryProduct.current === id || isLoading) return;
+    handledInventoryProduct.current = id;
+    const clearParam = () =>
+      navigate({
+        to: "/inventory",
+        search: (prev: Record<string, unknown>) => ({ ...prev, productId: undefined }),
+        replace: true,
+      } as never);
+    const loaded = rows.find((r) => r.id === id);
+    if (loaded) {
+      setDetailsRow(loaded);
+      clearParam();
+      return;
+    }
+    void (async () => {
+      try {
+        const { data: meta } = await (supabase.from("products") as any)
+          .select(
+            "id, name, name_ar, sku, barcode, min_stock, cost_price, shelf_location, item_nature, item_class, inventory_policy, category:categories(name, name_ar), brand:brands!products_brand_id_fkey(name, name_ar), unit:units!products_unit_id_fkey(name, short_name, name_ar)",
+          )
+          .eq("id", id)
+          .maybeSingle();
+        if (!meta) return;
+        const byWarehouse: Record<string, number> = {};
+        try {
+          const { data: posData } = await positionsTable()
+            .select("item_id, warehouse_id, quantity")
+            .eq("owner_type", "COMPANY")
+            .eq("inventory_policy", "TRACKED")
+            .in("item_id", [id]);
+          for (const pos of (posData ?? []) as StockPosition[]) {
+            byWarehouse[pos.warehouse_id] =
+              (byWarehouse[pos.warehouse_id] ?? 0) + Number(pos.quantity ?? 0);
+          }
+        } catch {
+          // الأرصدة اختيارية هنا؛ تفتح اللوحة ببيانات المنتج على الأقل.
+        }
+        setDetailsRow({
+          id: meta.id,
+          name: meta.name || meta.name_ar || "",
+          name_ar: meta.name_ar || meta.name || null,
+          sku: meta.sku ?? null,
+          barcode: meta.barcode ?? null,
+          min_stock: Number(meta.min_stock ?? 0),
+          cost_price: Number(meta.cost_price ?? 0),
+          shelf_location: meta.shelf_location ?? null,
+          category: meta.category ?? null,
+          brand: meta.brand ?? null,
+          unit: meta.unit ?? null,
+          item_nature: meta.item_nature ?? null,
+          item_class: meta.item_class ?? null,
+          inventory_policy: meta.inventory_policy ?? null,
+          byWarehouse,
+          uoms: [],
+        });
+      } catch {
+        // صامت: تبقى شاشة المخزون قابلة للاستخدام.
+      } finally {
+        clearParam();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventorySearch.productId, isLoading, rows]);
 
   // Cost lookup for the valuation KPI: positions give the quantity, this map
   // gives the per-item weighted-average cost from real cost layers, and both
