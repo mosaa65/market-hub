@@ -54,6 +54,41 @@ if ($LASTEXITCODE -ne 0 -or $composeVersion -notmatch '^\d+\.\d+\.\d+') {
 }
 if ([version]$composeVersion -lt [version]'2.24.4') { throw "Docker Compose 2.24.4 or newer is required." }
 
+function Invoke-DockerCaptured([string[]]$Arguments) {
+    # Windows PowerShell 5.1 can promote stderr from native commands to a
+    # terminating NativeCommandError when ErrorActionPreference is Stop.
+    # Capture it under Continue so callers can inspect the real exit code.
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $rawOutput = @(& docker @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    $output = @($rawOutput | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+        else { [string]$_ }
+    })
+
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        Output = $output
+    }
+}
+
+function Test-DockerImageExists([string]$Image) {
+    $inspection = Invoke-DockerCaptured @("image", "inspect", $Image)
+    if ($inspection.ExitCode -eq 0) { return $true }
+
+    $errorText = $inspection.Output -join "`n"
+    if ($errorText -match '(?i)\bno such (?:image|object)\b') { return $false }
+
+    throw "Could not inspect Docker image tag '$Image' (exit $($inspection.ExitCode)).`n$errorText"
+}
+
 $sourceWorktree = @(& git -C $RepoRoot status --porcelain=v1 --untracked-files=all)
 if ($LASTEXITCODE -ne 0) { throw "Could not inspect the Git working tree; release provenance is unknown." }
 if ($sourceWorktree.Count -gt 0) {
@@ -77,16 +112,19 @@ $applicationImages = @(
     "vortex-erp-backup-worker:$ReleaseTag"
 )
 foreach ($image in $applicationImages) {
-    & docker image inspect $image *> $null
-    if ($LASTEXITCODE -eq 0) { throw "Release image tag already exists locally and will not be overwritten: $image" }
+    if (Test-DockerImageExists $image) {
+        throw "Release image tag already exists locally and will not be overwritten: $image"
+    }
 }
 
 function Get-DockerImagePlatform([string]$Image) {
-    & docker image inspect $Image *> $null
-    if ($LASTEXITCODE -ne 0) { return $null }
-    $platform = & docker image inspect --format '{{.Os}}/{{.Architecture}}' $Image
-    if ($LASTEXITCODE -ne 0) { throw "Could not inspect platform for image: $Image" }
-    return ([string]$platform).Trim()
+    $inspection = Invoke-DockerCaptured @("image", "inspect", "--format", '{{.Os}}/{{.Architecture}}', $Image)
+    if ($inspection.ExitCode -eq 0) { return (($inspection.Output -join "`n").Trim()) }
+
+    $errorText = $inspection.Output -join "`n"
+    if ($errorText -match '(?i)\bno such (?:image|object)\b') { return $null }
+
+    throw "Could not inspect Docker image platform for '$Image' (exit $($inspection.ExitCode)).`n$errorText"
 }
 
 function Assert-LinuxAmd64Image([string]$Image) {
