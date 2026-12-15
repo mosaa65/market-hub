@@ -244,6 +244,59 @@ export interface SupplierStatementData {
   derived: boolean;
 }
 
+interface SupplierLedgerRow {
+  id: string;
+  entry_type: string;
+  debit: number | string | null;
+  credit: number | string | null;
+  occurred_at: string;
+  note: string | null;
+  reference_id: string | null;
+  reference_type: string | null;
+  source_key: string | null;
+}
+
+function supplierLedgerEntryKind(row: SupplierLedgerRow): LedgerEntry["kind"] {
+  if (row.reference_type === "purchase_invoice" || row.entry_type === "PURCHASE_INVOICE") {
+    return "sale";
+  }
+  if (
+    row.reference_type === "supplier_payment" ||
+    row.reference_type === "purchase_invoice_payment" ||
+    row.entry_type === "PAYMENT"
+  ) {
+    return "payment";
+  }
+  if (row.reference_type === "purchase_return" || row.entry_type === "RETURN") {
+    return "return";
+  }
+  return "adjustment";
+}
+
+export function supplierLedgerRowToEntry(
+  row: SupplierLedgerRow,
+  reference: string | null = null,
+  meta: Record<string, unknown> = {},
+): LedgerEntry {
+  return {
+    id: `ledger:${row.id}`,
+    occurredAt: row.occurred_at,
+    kind: supplierLedgerEntryKind(row),
+    debit: Number(row.debit ?? 0),
+    credit: Number(row.credit ?? 0),
+    reference,
+    description: row.note,
+    referenceId: row.reference_id,
+    referenceType: row.reference_type,
+    meta: {
+      ...meta,
+      sourceKey: row.source_key,
+      ledgerId: row.id,
+      entitySource: "supplier_ledger",
+    },
+  };
+}
+
 export async function loadSupplierStatement(
   supplierId: string,
   lang: "ar" | "en" = "ar",
@@ -254,7 +307,27 @@ export async function loadSupplierStatement(
     .eq("id", supplierId)
     .maybeSingle();
 
-  const [invoiceRows, returnRows, itemsByInvoice] = await fetchSupplierDocuments(supplierId);
+  const [invoiceRows, returnRows, itemsByInvoice, ledgerRes, paymentsRes] = await Promise.all([
+    fetchSupplierDocuments(supplierId),
+    (supabase as any)
+      .from("supplier_ledger")
+      .select(
+        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+      )
+      .eq("supplier_id", supplierId)
+      .order("occurred_at", { ascending: true })
+      .order("id", { ascending: true }),
+    (supabase as any)
+      .from("supplier_payments")
+      .select("id, voucher_number, payment_method")
+      .eq("supplier_id", supplierId),
+  ]).then(
+    async ([documents, ledger, payments]) =>
+      [documents[0], documents[1], documents[2], ledger, payments] as const,
+  );
+
+  if (ledgerRes.error) throw ledgerRes.error;
+  if (paymentsRes.error) throw paymentsRes.error;
 
   const supplier = supplierRes.data;
   const entity: StatementEntity | null = supplier
@@ -270,19 +343,52 @@ export async function loadSupplierStatement(
       }
     : null;
 
-  const entries: LedgerEntry[] = [];
-  for (const row of invoiceRows) {
-    entries.push(...purchaseInvoiceToEntries(row, lang, itemsByInvoice.get(row.id) ?? []));
-  }
-  for (const row of returnRows) {
-    entries.push(purchaseReturnToEntries(row, lang));
-  }
+  const invoiceById = new Map(invoiceRows.map((row) => [row.id, row]));
+  const returnById = new Map(returnRows.map((row) => [row.id, row]));
+  const paymentById = new Map(
+    (
+      (paymentsRes.data ?? []) as Array<{
+        id: string;
+        voucher_number: string | null;
+        payment_method: string | null;
+      }>
+    ).map((row) => [row.id, row]),
+  );
+  const entries = ((ledgerRes.data ?? []) as SupplierLedgerRow[]).map((row) => {
+    let reference: string | null = null;
+    const meta: Record<string, unknown> = {};
+
+    if (row.reference_type === "purchase_invoice" && row.reference_id) {
+      const invoice = invoiceById.get(row.reference_id);
+      reference = invoice?.invoice_number ?? null;
+      meta.paymentMethod = invoice?.payment_method ?? undefined;
+      meta.items = itemsByInvoice.get(row.reference_id) ?? [];
+    } else if (row.reference_type === "purchase_return" && row.reference_id) {
+      reference = returnById.get(row.reference_id)?.return_number ?? null;
+    } else if (
+      (row.reference_type === "supplier_payment" ||
+        row.reference_type === "purchase_invoice_payment") &&
+      row.reference_id
+    ) {
+      const payment = paymentById.get(row.reference_id);
+      if (payment) {
+        reference = payment.voucher_number;
+        meta.paymentMethod = payment.payment_method ?? undefined;
+      } else {
+        const invoice = invoiceById.get(row.reference_id);
+        reference = invoice?.invoice_number ?? null;
+        meta.paymentMethod = invoice?.payment_method ?? undefined;
+      }
+    }
+
+    return supplierLedgerRowToEntry(row, reference, meta);
+  });
 
   return {
     entity,
     entries,
     cachedBalance: supplier ? Number(supplier.balance ?? 0) : null,
-    derived: true,
+    derived: false,
   };
 }
 
