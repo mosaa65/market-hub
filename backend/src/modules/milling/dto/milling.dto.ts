@@ -72,15 +72,46 @@ export const custodyIntakeMultiSchema = z.object({
 
 export class CustodyIntakeMultiDto extends createZodDto(custodyIntakeMultiSchema) {}
 
+const millingConsumableItemSchema = z.object({
+  productId: z.string().uuid({ message: "معرف المادة التشغيلية مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف مستودع الصرف مطلوب" }).optional(),
+  uomId: z.string().uuid().nullable().optional(),
+  quantity: z.number().positive({ message: "الكمية المصروفة يجب أن تكون أكبر من صفر" }),
+  expenseAccountCode: z.enum(["5352", "5354"]).optional(),
+  note: z.string().max(400).nullable().optional(),
+});
+
+const millingDirectCostItemSchema = z.object({
+  categoryId: z.string().uuid({ message: "تصنيف التكلفة المباشرة مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ التكلفة المباشرة يجب أن يكون أكبر من صفر" }),
+  paymentMethod: z.string().min(1).optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  description: z.string().max(400).nullable().optional(),
+  note: z.string().max(400).nullable().optional(),
+});
+
 export const custodyMillingMultiSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
   notes: z.string().nullable().optional(),
+  operationDate: z.string().nullable().optional(),
+  lossKg: z.number().min(0).optional(),
+  idempotencyKey: z.string().trim().min(8).max(128).nullable().optional(),
+  consumables: z.array(millingConsumableItemSchema).optional(),
+  directCosts: z.array(millingDirectCostItemSchema).optional(),
 });
 
 export class CustodyMillingMultiDto extends createZodDto(custodyMillingMultiSchema) {}
+
+export const reverseMillingOperationSchema = z.object({
+  reason: z.string().trim().min(3, { message: "سبب العكس إلزامي (3 أحرف على الأقل)" }),
+});
+
+export class ReverseMillingOperationDto extends createZodDto(reverseMillingOperationSchema) {}
 
 export const custodyDeliveryMultiSchema = z.object({
   documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),

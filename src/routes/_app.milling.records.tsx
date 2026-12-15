@@ -30,6 +30,8 @@ import {
   ShoppingBag,
   Pencil,
   History,
+  Cog,
+  RotateCcw,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
@@ -68,6 +70,7 @@ import {
   buildCustodyDeliveryDoc,
   fetchCustodyBalances,
   fetchMillingDocumentDetails,
+  reverseMillingOperation,
 } from "@/lib/milling/custody";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { buildUnifiedContext, isValidWhatsAppPhone, renderMessage } from "@/lib/communication";
@@ -77,16 +80,19 @@ export const Route = createFileRoute("/_app/milling/records")({
     search: Record<string, unknown>,
   ): {
     customerId?: string;
-    type?: "all" | "intake" | "delivery";
+    type?: "all" | "intake" | "milling" | "delivery";
   } => ({
     customerId: typeof search.customerId === "string" ? search.customerId : undefined,
-    type: search.type === "intake" || search.type === "delivery" ? search.type : undefined,
+    type:
+      search.type === "intake" || search.type === "milling" || search.type === "delivery"
+        ? search.type
+        : undefined,
   }),
   head: () => ({ meta: [{ title: "سجلات الاستلام والتسليم — فورتكس ERP" }] }),
   component: MillingRecordsPage,
 });
 
-type StatusTab = "all" | "intake" | "delivery" | "unpaid" | "paid";
+type StatusTab = "all" | "intake" | "milling" | "delivery" | "unpaid" | "paid";
 
 const MILLING_RECORDS_QUERY_KEY = ["milling-records-list"] as const;
 
@@ -109,7 +115,13 @@ export function MillingRecordsPage() {
 
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>(
-    searchType === "intake" ? "intake" : searchType === "delivery" ? "delivery" : "all",
+    searchType === "intake"
+      ? "intake"
+      : searchType === "milling"
+        ? "milling"
+        : searchType === "delivery"
+          ? "delivery"
+          : "all",
   );
   const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "table");
   /**
@@ -160,44 +172,63 @@ export function MillingRecordsPage() {
   } = useQuery({
     queryKey: MILLING_RECORDS_QUERY_KEY,
     queryFn: async (): Promise<UnifiedMillingRecord[]> => {
-      // 1. Fetch milling service documents (Intake operations & full cycles)
-      const { data: serviceDocs, error: sErr } = await (supabase as any)
-        .from("milling_service_documents")
-        .select(
-          `
-          id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
-          received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
-          revision_count, last_edited_at, last_edit_reason,
-          customers(id, name, phone, balance, is_system),
-          warehouses(id, name, name_ar),
-          sales_invoices(id, invoice_number, status, subtotal, discount, tax, total, paid, payment_method, payment_status, note)
-        `,
-        )
-        .order("created_at", { ascending: false })
-        .limit(200);
+      // 1. Fetch milling service documents & standalone milling operations
+      const [{ data: serviceDocs, error: sErr }, { data: millingOps, error: opErr }] =
+        await Promise.all([
+          (supabase as any)
+            .from("milling_service_documents")
+            .select(
+              `
+              id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
+              received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
+              revision_count, last_edited_at, last_edit_reason,
+              customers(id, name, phone, balance, is_system),
+              warehouses(id, name, name_ar),
+              sales_invoices(id, invoice_number, status, subtotal, discount, tax, total, paid, payment_method, payment_status, note)
+            `,
+            )
+            .order("created_at", { ascending: false })
+            .limit(200),
+          (supabase as any)
+            .from("milling_operations")
+            .select(
+              `
+              id, reference_number, customer_id, warehouse_id, operation_date,
+              total_grains_bags, total_grains_kg, total_outputs_bags, total_outputs_kg, loss_kg,
+              consumables_total_cost, direct_costs_total, status, reversal_reason, notes, created_at,
+              customers(id, name, phone, balance),
+              warehouses(id, name, name_ar)
+            `,
+            )
+            .order("created_at", { ascending: false })
+            .limit(200),
+        ]);
 
       if (sErr) {
         console.error("Error fetching milling service documents:", sErr);
         toast.error(isRtl ? "تعذر تحميل مستندات المطحنة" : "Failed to load milling documents");
         throw sErr;
       }
+      if (opErr) {
+        console.warn("Could not fetch milling operations:", opErr);
+      }
 
-      // 2. Fetch custody ledger lines for detail items (Intake & Delivery)
+      // 2. Fetch custody ledger lines for detail items (Intake, Milling, & Delivery)
       const { data: rawLines, error: cErr } = await (supabase as any)
         .from("custody_ledger")
         .select(
           `
           id, customer_id, warehouse_id, entry_type, item_id, doc_number,
-          bags_in, bags_out, kg_in, kg_out, milling_document_id, notes, created_at,
+          bags_in, bags_out, kg_in, kg_out, milling_document_id, milling_operation_id, notes, created_at,
           revision_count, last_edited_at, last_edit_reason,
           products(id, name, name_ar, sku),
           customers(id, name, phone, balance, is_system),
           warehouses(id, name, name_ar)
         `,
         )
-        .in("entry_type", ["INTAKE", "DELIVERY"])
+        .in("entry_type", ["INTAKE", "MILLING", "DELIVERY"])
         .order("created_at", { ascending: false })
-        .limit(1000);
+        .limit(1200);
 
       if (cErr) {
         console.warn("Could not fetch custody ledger details:", cErr);
@@ -212,8 +243,9 @@ export function MillingRecordsPage() {
         }
       }
 
-      // Group custody lines by milling_document_id (for intake & service cycle details)
+      // Group custody lines by milling_document_id and by milling_operation_id
       const linesByDocId = new Map<string, MillingRecordDetailLine[]>();
+      const linesByOpId = new Map<string, MillingRecordDetailLine[]>();
       // Collect every delivery voucher (both linked to a milling document and unlinked)
       const deliveriesByDocKey = new Map<string, any[]>();
 
@@ -237,6 +269,11 @@ export function MillingRecordsPage() {
           const existing = linesByDocId.get(line.milling_document_id) ?? [];
           existing.push(detailLine);
           linesByDocId.set(line.milling_document_id, existing);
+        }
+        if (line.milling_operation_id) {
+          const existingOp = linesByOpId.get(line.milling_operation_id) ?? [];
+          existingOp.push(detailLine);
+          linesByOpId.set(line.milling_operation_id, existingOp);
         }
         if (line.entry_type === "DELIVERY") {
           const docKey = line.doc_number || line.id;
@@ -394,6 +431,76 @@ export function MillingRecordsPage() {
         });
       }
 
+      // Process standalone milling operations (batches from /milling/milling)
+      for (const op of (millingOps ?? []) as any[]) {
+        const opLines = linesByOpId.get(op.id) ?? [];
+        const inputNames = Array.from(
+          new Set(
+            opLines
+              .filter((l) => l.entry_type === "MILLING" && (l.bags_out > 0 || l.kg_out > 0))
+              .map((l) => l.item_name),
+          ),
+        ).join("، ");
+        const outputNames = Array.from(
+          new Set(
+            opLines
+              .filter((l) => l.entry_type === "MILLING" && (l.bags_in > 0 || l.kg_in > 0))
+              .map((l) => l.item_name),
+          ),
+        ).join("، ");
+
+        const grainsBags = Number(op.total_grains_bags || 0);
+        const grainsKg = Number(op.total_grains_kg || 0);
+        const outputsBags = Number(op.total_outputs_bags || 0);
+        const outputsKg = Number(op.total_outputs_kg || 0);
+
+        result.push({
+          id: `milling-op-${op.id}`,
+          document_number: op.reference_number || `ML-${op.id.slice(0, 8)}`,
+          record_type: "MILLING",
+          status: op.status === "REVERSED" ? "REVERSED" : "PROCESSED",
+          created_at: op.created_at,
+          customer_id: op.customer_id,
+          customer_name: op.customers?.name || (isRtl ? "عميل" : "Customer"),
+          customer_phone: op.customers?.phone || null,
+          customer_balance: op.customers?.balance ?? undefined,
+          warehouse_id: op.warehouse_id,
+          warehouse_name: isRtl
+            ? op.warehouses?.name_ar || op.warehouses?.name || "المستودع الرئيسي"
+            : op.warehouses?.name || op.warehouses?.name_ar || "Main Warehouse",
+          total_intake_bags: grainsBags,
+          total_intake_kg: grainsKg,
+          total_delivered_bags: outputsBags,
+          total_delivered_kg: outputsKg,
+          intake_summary: inputNames ? `${inputNames} (${grainsBags})` : "",
+          delivery_summary: outputNames ? `${outputNames} (${outputsBags})` : "",
+          operation_id: op.id,
+          operation_status: op.status,
+          consumables_total_cost: Number(op.consumables_total_cost || 0),
+          direct_costs_total: Number(op.direct_costs_total || 0),
+          loss_kg: Number(op.loss_kg || 0),
+          reversal_reason: op.reversal_reason || null,
+          invoice_id: null,
+          invoice_number: null,
+          invoice_status: null,
+          billing_basis: null,
+          fee_per_unit: null,
+          fee_quantity: null,
+          subtotal: 0,
+          discount: 0,
+          tax: 0,
+          total: 0,
+          paid: 0,
+          remaining: 0,
+          payment_method: null,
+          payment_status: null,
+          note: op.notes || null,
+          can_edit: false,
+          lines: opLines,
+          raw_service_doc: null,
+        });
+      }
+
       // Sort chronological descending
       return result.sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
@@ -418,6 +525,7 @@ export function MillingRecordsPage() {
     let paidCount = 0;
     let unpaidCount = 0;
     let intakeCount = 0;
+    let millingCount = 0;
     let deliveryCount = 0;
     let totalIntakeBags = 0;
     let totalIntakeKg = 0;
@@ -441,6 +549,9 @@ export function MillingRecordsPage() {
         totalIntakeBags += r.total_intake_bags;
         totalIntakeKg += r.total_intake_kg;
       }
+      if (r.record_type === "MILLING") {
+        millingCount++;
+      }
       if (r.record_type === "DELIVERY") {
         deliveryCount++;
         totalDeliveredBags += r.total_delivered_bags;
@@ -455,6 +566,7 @@ export function MillingRecordsPage() {
       paidCount,
       unpaidCount,
       intakeCount,
+      millingCount,
       deliveryCount,
       totalCount: records.length,
       totalIntakeBags,
@@ -481,6 +593,7 @@ export function MillingRecordsPage() {
    */
   const rowMatchesStatusTab = (r: UnifiedMillingRecord, tab: StatusTab) => {
     if (tab === "intake") return r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY";
+    if (tab === "milling") return r.record_type === "MILLING";
     if (tab === "delivery") return r.record_type === "DELIVERY";
     if (tab === "unpaid") return r.remaining > 0;
     if (tab === "paid") return r.total > 0 && r.remaining <= 0;
@@ -503,6 +616,7 @@ export function MillingRecordsPage() {
         type: "select",
         options: [
           { value: "intake", label: isRtl ? "استلام حبوب" : "Intake" },
+          { value: "milling", label: isRtl ? "عملية طحن" : "Milling" },
           { value: "delivery", label: isRtl ? "تسليم نواتج" : "Delivery" },
           { value: "intake_delivery", label: isRtl ? "استلام وتسليم" : "Intake & delivery" },
         ],
@@ -889,13 +1003,15 @@ export function MillingRecordsPage() {
         return;
       }
 
-      // Fallback unified document
+      // Fallback unified document (strictly customer-facing; never prints internal consumables/labor)
       const fallbackDoc: UnifiedDocumentData = {
         docType: "mill_document",
         title:
-          record.record_type === "INTAKE"
-            ? "سند استلام حبوب وفاتورة أجور"
-            : "سند تسليم حبوب ونواتج",
+          record.record_type === "MILLING"
+            ? "سند تشغيل وطحن حبوب"
+            : record.record_type === "INTAKE"
+              ? "سند استلام حبوب وفاتورة أجور"
+              : "سند تسليم حبوب ونواتج",
         number: record.document_number,
         relatedRef: record.invoice_number ? `فاتورة رقم ${record.invoice_number}` : undefined,
         date: record.created_at,
@@ -903,20 +1019,36 @@ export function MillingRecordsPage() {
         partyName: record.customer_name,
         partyPhone: record.customer_phone || undefined,
         warehouse: record.warehouse_name,
-        movementType: record.record_type === "INTAKE" ? "استلام حبوب" : "تسليم نواتج وحبوب",
+        movementType:
+          record.record_type === "MILLING"
+            ? "طحن وتجهيز حبوب العميل"
+            : record.record_type === "INTAKE"
+              ? "استلام حبوب"
+              : "تسليم نواتج وحبوب",
         status:
-          record.status === "DELIVERED"
-            ? "تم التسليم"
-            : record.status === "PROCESSED"
-              ? "تم الطحن"
-              : "مستلم",
+          record.status === "REVERSED"
+            ? "معكوسة"
+            : record.status === "DELIVERED"
+              ? "تم التسليم"
+              : record.status === "PROCESSED"
+                ? "تم الطحن"
+                : "مستلم",
         lines: record.lines.map((l) => ({
           product: l.item_name,
           qty: l.bags_in > 0 ? l.bags_in : l.bags_out > 0 ? l.bags_out : l.kg_in || l.kg_out,
           unit: l.bags_in > 0 || l.bags_out > 0 ? "" : "كجم",
           price: 0,
           total: 0,
-          note: l.kg_in > 0 ? `${l.kg_in} كجم` : l.kg_out > 0 ? `${l.kg_out} كجم` : undefined,
+          note:
+            l.entry_type === "MILLING"
+              ? l.bags_out > 0 || l.kg_out > 0
+                ? `حبوب مطحونة (${l.kg_out} كجم)`
+                : `ناتج مستخرج (${l.kg_in} كجم)`
+              : l.kg_in > 0
+                ? `${l.kg_in} كجم`
+                : l.kg_out > 0
+                  ? `${l.kg_out} كجم`
+                  : undefined,
         })),
         notes: record.note || undefined,
         options: {
@@ -939,6 +1071,22 @@ export function MillingRecordsPage() {
 
   // Status Badge Component
   const renderRecordStatusBadge = (r: UnifiedMillingRecord) => {
+    if (r.status === "REVERSED" || r.operation_status === "REVERSED") {
+      return (
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-rose-600 dark:text-rose-400">
+          <RotateCcw className="size-3" />
+          <span>{isRtl ? "معكوسة" : "Reversed"}</span>
+        </span>
+      );
+    }
+    if (r.record_type === "MILLING") {
+      return (
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-sky-600 dark:text-sky-400">
+          <Cog className="size-3" />
+          <span>{isRtl ? "عملية طحن معتمدة" : "Milled"}</span>
+        </span>
+      );
+    }
     if (r.record_type === "DELIVERY" || r.status === "DELIVERED") {
       return (
         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
@@ -1037,14 +1185,21 @@ export function MillingRecordsPage() {
             <span
               className={cn(
                 "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold",
-                r.record_type === "INTAKE"
-                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                  : r.record_type === "DELIVERY"
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                    : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20",
+                r.record_type === "MILLING"
+                  ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20"
+                  : r.record_type === "INTAKE"
+                    ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                    : r.record_type === "DELIVERY"
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                      : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20",
               )}
             >
-              {r.record_type === "INTAKE" ? (
+              {r.record_type === "MILLING" ? (
+                <>
+                  <Cog className="size-3" />
+                  <span>{isRtl ? "طحن" : "Milling"}</span>
+                </>
+              ) : r.record_type === "INTAKE" ? (
                 <>
                   <Wheat className="size-3" />
                   <span>{isRtl ? "استلام" : "Intake"}</span>
@@ -1075,6 +1230,29 @@ export function MillingRecordsPage() {
         key: "quantities",
         header: isRtl ? "تفاصيل الكميات" : "Quantities",
         cell: (r) => {
+          if (r.record_type === "MILLING") {
+            return (
+              <div className="text-xs space-y-0.5">
+                <div>
+                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                    {isRtl ? "مطحون" : "In"} {r.total_intake_bags} ({r.total_intake_kg} كجم)
+                  </span>
+                  {" → "}
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    {isRtl ? "ناتج" : "Out"} {r.total_delivered_bags} ({r.total_delivered_kg} كجم)
+                  </span>
+                </div>
+                {((r.consumables_total_cost ?? 0) > 0 || (r.direct_costs_total ?? 0) > 0) && (
+                  <div className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    {isRtl ? "تكلفة تشغيل داخلية:" : "Internal cost:"}{" "}
+                    {toSystemDigits(
+                      money((r.consumables_total_cost ?? 0) + (r.direct_costs_total ?? 0)),
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          }
           if (r.record_type === "INTAKE") {
             return (
               <div className="text-xs">
@@ -1373,6 +1551,12 @@ export function MillingRecordsPage() {
                     tone: "warning",
                   },
                   {
+                    id: "milling",
+                    label: isRtl ? "عمليات الطحن" : "Milling",
+                    count: metrics.millingCount,
+                    tone: "info",
+                  },
+                  {
                     id: "delivery",
                     label: isRtl ? "سندات التسليم" : "Deliveries",
                     count: metrics.deliveryCount,
@@ -1426,6 +1610,7 @@ export function MillingRecordsPage() {
         getRowId={(r) => r.id}
         onRowClick={(record) => setSelectedRecord(record)}
         renderCard={(r) => {
+          const isMillingOp = r.record_type === "MILLING";
           const isIntakeDoc = r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY";
           const isDeliveredDoc =
             r.record_type === "DELIVERY" || r.record_type === "INTAKE_DELIVERY";
@@ -1443,12 +1628,20 @@ export function MillingRecordsPage() {
                     <div
                       className={cn(
                         "grid size-9 shrink-0 place-items-center rounded-xl border shadow-2xs",
-                        isIntakeDoc
-                          ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                        isMillingOp
+                          ? "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                          : isIntakeDoc
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
                       )}
                     >
-                      {isIntakeDoc ? <Wheat className="size-4" /> : <Truck className="size-4" />}
+                      {isMillingOp ? (
+                        <Cog className="size-4" />
+                      ) : isIntakeDoc ? (
+                        <Wheat className="size-4" />
+                      ) : (
+                        <Truck className="size-4" />
+                      )}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -1486,17 +1679,21 @@ export function MillingRecordsPage() {
                       </div>
                       <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
                       <div className="text-[10px] text-muted-foreground">
-                        {r.record_type === "INTAKE"
+                        {isMillingOp
                           ? isRtl
-                            ? "سند استلام حبوب"
-                            : "Grain Intake"
-                          : r.record_type === "DELIVERY"
+                            ? "عملية طحن ومعالجة"
+                            : "Milling Operation"
+                          : r.record_type === "INTAKE"
                             ? isRtl
-                              ? "سند تسليم حبوب ونواتج"
-                              : "Output Delivery"
-                            : isRtl
-                              ? "استلام وتسليم موحد"
-                              : "Intake & Delivery"}
+                              ? "سند استلام حبوب"
+                              : "Grain Intake"
+                            : r.record_type === "DELIVERY"
+                              ? isRtl
+                                ? "سند تسليم حبوب ونواتج"
+                                : "Output Delivery"
+                              : isRtl
+                                ? "استلام وتسليم موحد"
+                                : "Intake & Delivery"}
                         {r.linked_milling_doc_number && (
                           <span className="ms-1.5 font-mono text-sky-600 dark:text-sky-400">
                             ·{" "}
@@ -1531,11 +1728,19 @@ export function MillingRecordsPage() {
 
                 {/* Quantities Strip */}
                 <div className="rounded-xl border border-border/60 bg-muted/30 p-2.5 text-xs space-y-1 mb-3">
-                  {isIntakeDoc && (
+                  {(isIntakeDoc || isMillingOp) && (
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span className="flex items-center gap-1.5">
                         <Wheat className="size-3 text-amber-500" />
-                        <span>{isRtl ? "الحبوب المستلمة:" : "Intake:"}</span>
+                        <span>
+                          {isMillingOp
+                            ? isRtl
+                              ? "الحبوب المطحونة:"
+                              : "Milled:"
+                            : isRtl
+                              ? "الحبوب المستلمة:"
+                              : "Intake:"}
+                        </span>
                       </span>
                       <span className="font-mono font-bold text-foreground">
                         {r.total_intake_bags}
@@ -1544,11 +1749,19 @@ export function MillingRecordsPage() {
                     </div>
                   )}
 
-                  {isDeliveredDoc && (
+                  {(isDeliveredDoc || isMillingOp) && (
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span className="flex items-center gap-1.5">
                         <Truck className="size-3 text-emerald-500" />
-                        <span>{isRtl ? "النواتج المسلمة:" : "Delivered:"}</span>
+                        <span>
+                          {isMillingOp
+                            ? isRtl
+                              ? "النواتج المستخرجة:"
+                              : "Outputs:"
+                            : isRtl
+                              ? "النواتج المسلمة:"
+                              : "Delivered:"}
+                        </span>
                       </span>
                       <span className="font-mono font-bold text-foreground">
                         {r.total_delivered_bags}
@@ -1557,6 +1770,18 @@ export function MillingRecordsPage() {
                       </span>
                     </div>
                   )}
+
+                  {isMillingOp &&
+                    ((r.consumables_total_cost ?? 0) > 0 || (r.direct_costs_total ?? 0) > 0) && (
+                      <div className="flex items-center justify-between border-t border-border/50 pt-1 text-[11px] text-sky-700 dark:text-sky-300 font-semibold">
+                        <span>{isRtl ? "تكلفة تشغيل داخلية:" : "Internal op cost:"}</span>
+                        <span className="font-mono font-bold">
+                          {toSystemDigits(
+                            money((r.consumables_total_cost ?? 0) + (r.direct_costs_total ?? 0)),
+                          )}
+                        </span>
+                      </div>
+                    )}
                 </div>
 
                 {/* Financial Overview (if linked invoice exists) */}
@@ -1665,6 +1890,7 @@ export function MillingRecordsPage() {
           );
         }}
         renderListRow={(r) => {
+          const isMillingOp = r.record_type === "MILLING";
           const isIntakeDoc = r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY";
 
           return (
@@ -1677,12 +1903,20 @@ export function MillingRecordsPage() {
                 <div
                   className={cn(
                     "grid size-11 shrink-0 place-items-center rounded-xl border group-hover:scale-105 transition-all",
-                    isIntakeDoc
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                    isMillingOp
+                      ? "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                      : isIntakeDoc
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
                   )}
                 >
-                  {isIntakeDoc ? <Wheat className="size-5" /> : <Truck className="size-5" />}
+                  {isMillingOp ? (
+                    <Cog className="size-5" />
+                  ) : isIntakeDoc ? (
+                    <Wheat className="size-5" />
+                  ) : (
+                    <Truck className="size-5" />
+                  )}
                 </div>
 
                 <div className="min-w-0 flex-1">
@@ -1712,10 +1946,21 @@ export function MillingRecordsPage() {
 
                   <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                     <span>
-                      {isIntakeDoc
-                        ? `وارد: ${r.total_intake_bags}`
-                        : `منصرف: ${r.total_delivered_bags}`}
+                      {isMillingOp
+                        ? `مطحون: ${r.total_intake_bags} → ناتج: ${r.total_delivered_bags}`
+                        : isIntakeDoc
+                          ? `وارد: ${r.total_intake_bags}`
+                          : `منصرف: ${r.total_delivered_bags}`}
                     </span>
+                    {isMillingOp &&
+                      ((r.consumables_total_cost ?? 0) > 0 || (r.direct_costs_total ?? 0) > 0) && (
+                        <span className="font-semibold text-sky-700 dark:text-sky-300">
+                          {isRtl ? "تكلفة داخلية:" : "Internal:"}{" "}
+                          {toSystemDigits(
+                            money((r.consumables_total_cost ?? 0) + (r.direct_costs_total ?? 0)),
+                          )}
+                        </span>
+                      )}
                     {r.linked_milling_doc_number && (
                       <span className="font-mono text-sky-600 dark:text-sky-400">
                         {isRtl
@@ -1832,6 +2077,19 @@ export function MillingRecordsPage() {
           handleEditRecord(r);
         }}
         onViewRevisions={(r) => handleOpenRevisions(r)}
+        canReverse={canEditMilling}
+        onReverse={async (operationId, reason) => {
+          await reverseMillingOperation(operationId, reason);
+          toast.success(
+            isRtl ? "تم عكس عملية الطحن وإرجاع الأرصدة بنجاح" : "Milling operation reversed",
+          );
+          setSelectedRecord(null);
+          void qc.invalidateQueries({ queryKey: ["milling"] });
+          void qc.invalidateQueries({ queryKey: ["inventory"] });
+          void qc.invalidateQueries({ queryKey: ["daily-journal"] });
+          void qc.invalidateQueries({ queryKey: ["expenses"] });
+          void refetch();
+        }}
         isRtl={isRtl}
       />
 

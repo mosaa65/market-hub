@@ -26,12 +26,14 @@ import {
   custodyLinkInvoiceFn,
   custodyMillingFn,
   custodyMillingMultiFn,
+  getMillingConsumablesLookupsFn,
   getMillingDeliveryEditContextFn,
   getMillingDeliveryRevisionsFn,
   getMillingIntakeEditContextFn,
   getMillingIntakeRevisionsFn,
   millingDocumentDeliveryFn,
   millingDocumentProcessFn,
+  reverseMillingOperationFn,
   updateMillingDeliveryFn,
   updateMillingIntakeFn,
 } from "@/functions/milling/custody";
@@ -1073,10 +1075,40 @@ export async function custodyMilling(input: CustodyMillingInput): Promise<OpResu
   }
 }
 
+export interface MillingConsumableItemInput {
+  productId: string;
+  warehouseId?: string;
+  uomId?: string | null;
+  quantity: number;
+  expenseAccountCode?: "5352" | "5354";
+  note?: string | null;
+}
+
+export interface MillingDirectCostInput {
+  categoryId: string;
+  amount: number;
+  paymentMethod?: string;
+  paymentMethodId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  description?: string | null;
+  note?: string | null;
+}
+
+export type MillingConsumablesLookups = Awaited<ReturnType<typeof getMillingConsumablesLookupsFn>>;
+
+export async function fetchMillingConsumablesLookups(): Promise<MillingConsumablesLookups> {
+  return getMillingConsumablesLookupsFn();
+}
+
+export async function reverseMillingOperation(operationId: string, reason: string) {
+  return reverseMillingOperationFn(operationId, reason);
+}
+
 /**
  * طحن أمانات متعدد الأصناف: قد يطحن المشغّل أكثر من نوع حبوب في عملية واحدة
- * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
- * كل صنف من أمانات العميل مباشرة (يُتحقّق رصيده سطراً سطراً في RPC).
+ * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد،
+ * مع دعم اختياري لصرف المواد التشغيلية (ديزل/وقود) وتكاليف العمالة المباشرة.
  */
 export async function custodyMillingMulti(input: {
   customerId: string;
@@ -1084,7 +1116,19 @@ export async function custodyMillingMulti(input: {
   grains: CustodyIntakeLineInput[];
   outputs: CustodyLine[];
   notes?: string;
-}): Promise<OpResult> {
+  operationDate?: string | null;
+  lossKg?: number;
+  idempotencyKey?: string | null;
+  consumables?: MillingConsumableItemInput[];
+  directCosts?: MillingDirectCostInput[];
+}): Promise<
+  OpResult<string> & {
+    operationId?: string;
+    consumablesTotalCost?: number;
+    directCostsTotal?: number;
+    idempotentReplay?: boolean;
+  }
+> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   const validGrains = (input.grains ?? []).filter(
@@ -1101,16 +1145,48 @@ export async function custodyMillingMulti(input: {
   }
 
   try {
-    const { id: docNumber } = await custodyMillingMultiFn({
+    const res = await custodyMillingMultiFn({
       data: {
         customerId: input.customerId,
         warehouseId: input.warehouseId,
         grains: validGrains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
         outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
         notes: input.notes ?? null,
+        operationDate: input.operationDate ?? null,
+        lossKg: input.lossKg,
+        idempotencyKey: input.idempotencyKey ?? null,
+        consumables: (input.consumables ?? [])
+          .filter((c) => c.productId && Number(c.quantity) > 0)
+          .map((c) => ({
+            productId: c.productId,
+            warehouseId: c.warehouseId || input.warehouseId,
+            uomId: c.uomId || null,
+            quantity: Number(c.quantity),
+            expenseAccountCode: c.expenseAccountCode ?? "5352",
+            note: c.note?.trim() || null,
+          })),
+        directCosts: (input.directCosts ?? [])
+          .filter((d) => d.categoryId && Number(d.amount) > 0)
+          .map((d) => ({
+            categoryId: d.categoryId,
+            amount: Number(d.amount),
+            paymentMethod: d.paymentMethod || "cash",
+            paymentMethodId: d.paymentMethodId ?? null,
+            cashboxId: d.cashboxId ?? null,
+            bankAccountId: d.bankAccountId ?? null,
+            description: d.description?.trim() || null,
+            note: d.note?.trim() || null,
+          })),
       },
     });
-    return { ok: true, data: docNumber };
+    return {
+      ok: true,
+      data: res.id,
+      operationId: res.operationId,
+      consumablesTotalCost: res.consumablesTotalCost,
+      directCostsTotal: res.directCostsTotal,
+      idempotentReplay: res.idempotentReplay,
+    };
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
   }

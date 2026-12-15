@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
@@ -15,7 +16,11 @@ import { IdentityRepository } from "../../identity/infrastructure/identity.repos
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../../sales/infrastructure/sales.repository";
+import { StockEngine } from "../../stock/domain/stock-engine";
+import { StockRepository, roundN } from "../../stock/infrastructure/stock.repository";
+import { ExpensesRepository } from "../../expenses/infrastructure/expenses.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
+import { MillingOperationsRepository } from "../infrastructure/milling-operations.repository";
 import {
   CustodyIntakeDto,
   CustodyMillingDto,
@@ -30,6 +35,7 @@ import {
   MillingServiceDocumentDto,
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
+  ReverseMillingOperationDto,
 } from "../dto/milling.dto";
 
 @Injectable()
@@ -42,6 +48,10 @@ export class MillingService {
     private readonly accountingService: AccountingService,
     private readonly salesRepo: SalesRepository,
     private readonly cacheService: CacheService,
+    private readonly millingOpsRepo: MillingOperationsRepository,
+    private readonly stockEngine: StockEngine,
+    private readonly stockRepo: StockRepository,
+    private readonly expensesRepo: ExpensesRepository,
   ) {}
 
   private async assertMillingRole(session: ServerSession, tx: any): Promise<void> {
@@ -285,16 +295,56 @@ export class MillingService {
     });
   }
 
+  async getConsumablesLookups(session: ServerSession) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingViewRole(session, tx);
+      return this.millingOpsRepo.loadConsumablesLookups(tx);
+    });
+  }
+
   /**
-   * B1: طحن متعدد — عدة أنواع حبوب تُصرف وتدخل نواتج عدة في العملية نفسها.
-   * كل صنف حبوب يُحاجب برصيده (أكياس + وزن) قبل الصرف.
+   * B1+: طحن متعدد — عدة أنواع حبوب تُصرف وتدخل نواتج عدة في العملية نفسها،
+   * مع دعم اختياري ذري ومحصّن ضد التكرار لخصم المواد التشغيلية (مثل الديزل) من مخزون المنشأة
+   * وتكاليف عمالة/خدمة الطحن المباشرة (5351-5354).
    */
   async custodyMillingMulti(
     session: ServerSession,
     input: CustodyMillingMultiDto,
-  ): Promise<{ ok: boolean; referenceNumber: string }> {
+  ): Promise<{
+    ok: boolean;
+    referenceNumber: string;
+    operationId: string;
+    consumablesTotalCost: number;
+    directCostsTotal: number;
+    idempotentReplay?: boolean;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
+
+      const idempotencyKey = input.idempotencyKey?.trim() || null;
+      if (idempotencyKey) {
+        const existing = await this.millingOpsRepo.findByIdempotencyKey(tx, idempotencyKey);
+        if (existing) {
+          return {
+            ok: true,
+            referenceNumber: existing.reference_number,
+            operationId: existing.id,
+            consumablesTotalCost: existing.consumables_total_cost,
+            directCostsTotal: existing.direct_costs_total,
+            idempotentReplay: true,
+          };
+        }
+      }
+
+      const settings = await this.millingOpsRepo.getCompanyMillingSettings(tx);
+      const consumables = (input.consumables ?? []).filter((c) => Number(c.quantity) > 0);
+      const directCosts = (input.directCosts ?? []).filter((d) => Number(d.amount) > 0);
+
+      if ((consumables.length > 0 || directCosts.length > 0) && !settings.millingTrackConsumables) {
+        throw new BusinessRuleError(
+          "ميزة تسجيل المواد التشغيلية وتكاليف الطحن المباشرة غير مفعّلة في إعدادات المنشأة",
+        );
+      }
 
       // حاجب مسبق لكل صنف حبوب قبل أي إدراج (ذرّية كاملة)
       for (const g of input.grains) {
@@ -311,7 +361,50 @@ export class MillingService {
         }
       }
 
+      const operationDate = input.operationDate?.trim().slice(0, 10) || businessTodayKey();
+      if (consumables.length > 0 || directCosts.length > 0) {
+        await this.accountingService.assertPeriodOpen(tx, operationDate);
+      }
+
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+      const totalGrainsBags = roundN(
+        input.grains.reduce((s, g) => s + Number(g.bags || 0), 0),
+        3,
+      );
+      const totalGrainsKg = roundN(
+        input.grains.reduce((s, g) => s + Number(g.kg || 0), 0),
+        3,
+      );
+      const totalOutputsBags = roundN(
+        input.outputs.reduce((s, o) => s + Number(o.bags || 0), 0),
+        3,
+      );
+      const totalOutputsKg = roundN(
+        input.outputs.reduce((s, o) => s + Number(o.kg || 0), 0),
+        3,
+      );
+      const lossKg = roundN(
+        input.lossKg !== undefined
+          ? Math.max(0, Number(input.lossKg))
+          : Math.max(0, totalGrainsKg - totalOutputsKg),
+        3,
+      );
+
+      const operationId = await this.millingOpsRepo.insertOperation(tx, {
+        referenceNumber,
+        idempotencyKey,
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        operationDate,
+        totalGrainsBags,
+        totalGrainsKg,
+        totalOutputsBags,
+        totalOutputsKg,
+        lossKg,
+        notes: input.notes?.trim() || null,
+        createdBy: session.userId,
+      });
+
       for (const g of input.grains) {
         await this.custodyRepo.insertCustodyMovement(tx, {
           customerId: input.customerId,
@@ -323,6 +416,8 @@ export class MillingService {
           referenceNumber,
           notes: `صرف حبوب للطحن — ${input.notes ?? ""}`,
           createdBy: session.userId,
+          millingOperationId: operationId,
+          createdAt: input.operationDate ?? null,
         });
       }
       for (const o of input.outputs) {
@@ -336,9 +431,333 @@ export class MillingService {
           referenceNumber,
           notes: `ناتج طحن — ${input.notes ?? ""}`,
           createdBy: session.userId,
+          millingOperationId: operationId,
+          createdAt: input.operationDate ?? null,
         });
       }
-      return { ok: true, referenceNumber };
+
+      // ── 1. خصم المواد التشغيلية (مثل الديزل/الوقود) من مخزون المنشأة ──
+      let consumablesTotalCost = 0;
+      let consumablesJournalEntryId: string | null = null;
+      const preparedConsumables: Array<{
+        warehouseId: string;
+        productId: string;
+        uomId: string | null;
+        enteredQuantity: number;
+        uomConversionFactor: number;
+        baseQuantity: number;
+        unitCost: number;
+        totalCost: number;
+        expenseAccountCode: "5352" | "5354";
+        inventoryAccountCode: string;
+        stockMovementId: string | null;
+        note: string | null;
+      }> = [];
+      const debitByAccount = new Map<string, number>();
+      const creditByAccount = new Map<string, number>();
+      const itemLabelsForMemo: string[] = [];
+
+      for (const c of consumables) {
+        const targetWarehouseId = c.warehouseId ?? input.warehouseId;
+        await this.millingOpsRepo.assertWarehouseActive(tx, targetWarehouseId);
+
+        const fact = await this.millingOpsRepo.loadConsumableProductFact(tx, c.productId);
+        const { resolvedUomId, factor } = await this.millingOpsRepo.resolveUomFactor(
+          tx,
+          fact.id,
+          fact.unit_id,
+          c.uomId ?? null,
+        );
+        const enteredQty = roundN(Number(c.quantity), 3);
+        const baseQty = roundN(enteredQty * factor, 3);
+        if (enteredQty <= 0 || baseQty <= 0) {
+          throw new BusinessRuleError("الكمية المصروفة للمادة التشغيلية يجب أن تكون أكبر من صفر");
+        }
+
+        const availableQty = await this.stockRepo.lockInventoryQty(tx, {
+          productId: fact.id,
+          warehouseId: targetWarehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+        });
+        if (!settings.allowNegativeSales && roundN(availableQty - baseQty, 3) < 0) {
+          throw new BusinessRuleError(
+            `الرصيد المخزني للصنف (${fact.name_ar || fact.name}) غير كافٍ في مستودع الصرف: المتاح (${availableQty.toFixed(3)})، المطلوب (${baseQty.toFixed(3)})`,
+          );
+        }
+
+        const noteText =
+          c.note?.trim() || `صرف مواد تشغيلية لعملية الطحن (${referenceNumber})`;
+        const stockRes = await this.stockEngine.postStockDeltaDetailed(tx, {
+          productId: fact.id,
+          warehouseId: targetWarehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -baseQty,
+          unitCost: null,
+          movementKind: "ISSUE",
+          sourceType: "milling_consumption",
+          sourceId: operationId,
+          note: noteText,
+          actorId: session.userId,
+          movementTypeLegacy: null,
+          allowNegativeIfCompanyPermits: true,
+        });
+
+        const lineTotalCost = round2(stockRes?.totalCost ?? 0);
+        const lineUnitCost = stockRes?.unitCost ?? 0;
+        const expenseAccountCode: "5352" | "5354" = c.expenseAccountCode ?? "5352";
+        const inventoryAccountCode = fact.inventory_account_code;
+
+        if (lineTotalCost > 0) {
+          debitByAccount.set(
+            expenseAccountCode,
+            round2((debitByAccount.get(expenseAccountCode) ?? 0) + lineTotalCost),
+          );
+          creditByAccount.set(
+            inventoryAccountCode,
+            round2((creditByAccount.get(inventoryAccountCode) ?? 0) + lineTotalCost),
+          );
+          consumablesTotalCost = round2(consumablesTotalCost + lineTotalCost);
+        }
+        itemLabelsForMemo.push(`${fact.name_ar || fact.name} (${baseQty})`);
+
+        preparedConsumables.push({
+          warehouseId: targetWarehouseId,
+          productId: fact.id,
+          uomId: resolvedUomId,
+          enteredQuantity: enteredQty,
+          uomConversionFactor: factor,
+          baseQuantity: baseQty,
+          unitCost: lineUnitCost,
+          totalCost: lineTotalCost,
+          expenseAccountCode,
+          inventoryAccountCode,
+          stockMovementId: stockRes?.movementId ?? null,
+          note: noteText,
+        });
+      }
+
+      if (consumablesTotalCost > 0) {
+        const glLines: Array<{
+          account_code: string;
+          debit?: number;
+          credit?: number;
+          memo?: string | null;
+        }> = [];
+        for (const [acct, amt] of debitByAccount.entries()) {
+          if (amt > 0) {
+            glLines.push({
+              account_code: acct,
+              debit: amt,
+              memo: `صرف مواد تشغيلية لعملية الطحن ${referenceNumber}`,
+            });
+          }
+        }
+        for (const [acct, amt] of creditByAccount.entries()) {
+          if (amt > 0) {
+            glLines.push({
+              account_code: acct,
+              credit: amt,
+              memo: `تخفيض مخزون المواد التشغيلية — عملية ${referenceNumber}`,
+            });
+          }
+        }
+        const je = await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `صرف مواد تشغيلية للطحن (${referenceNumber}): ${itemLabelsForMemo.join("، ")}`,
+          entryDate: operationDate,
+          sourceType: "milling_operation",
+          sourceId: operationId,
+          isSystem: true,
+          lines: glLines,
+        });
+        consumablesJournalEntryId = je.entryId;
+      }
+
+      for (const row of preparedConsumables) {
+        await this.millingOpsRepo.insertConsumableRecord(tx, {
+          operationId,
+          millingReferenceNumber: referenceNumber,
+          warehouseId: row.warehouseId,
+          productId: row.productId,
+          uomId: row.uomId,
+          enteredQuantity: row.enteredQuantity,
+          uomConversionFactor: row.uomConversionFactor,
+          baseQuantity: row.baseQuantity,
+          unitCost: row.unitCost,
+          totalCost: row.totalCost,
+          expenseAccountCode: row.expenseAccountCode,
+          inventoryAccountCode: row.inventoryAccountCode,
+          stockMovementId: row.stockMovementId,
+          journalEntryId: consumablesJournalEntryId,
+          note: row.note,
+          createdBy: session.userId,
+        });
+      }
+
+      // ── 2. تسجيل تكاليف العمالة وخدمة الطحن المباشرة (5351-5354) دون تكرار الوقود ──
+      let directCostsTotal = 0;
+      const usedFuelInventory = preparedConsumables.some(
+        (c) => c.expenseAccountCode === "5352",
+      );
+
+      for (const dc of directCosts) {
+        const amount = round2(Number(dc.amount));
+        if (amount <= 0) continue;
+
+        const { rows: catRows } = await tx.query<{
+          id: string;
+          label: string;
+          account_code: string;
+        }>(
+          `SELECT c.id::text AS id,
+                  coalesce(nullif(btrim(c.name_ar), ''), c.name, a.name_ar) AS label,
+                  a.code AS account_code
+             FROM public.expense_categories c
+             JOIN public.accounts a ON a.id = c.account_id
+            WHERE c.id = $1::uuid
+              AND c.is_active = true
+              AND a.costing_scope = 'MILLING_SERVICE'
+              AND a.code IN ('5351', '5352', '5353', '5354')
+              AND a.account_type::text = 'EXPENSE'
+              AND a.is_active = true
+              AND a.is_postable = true
+            LIMIT 1`,
+          [dc.categoryId],
+        );
+        const cat = catRows[0];
+        if (!cat) {
+          throw new BusinessRuleError(
+            "تصنيف التكلفة المباشرة المختار غير مؤهل لخدمة الطحن أو غير مربوط بحساب مصروف نشط (5351–5354)",
+          );
+        }
+
+        if (cat.account_code === "5352" && usedFuelInventory) {
+          throw new BusinessRuleError(
+            "تم خصم الوقود/الديزل بالفعل من المخزون على حساب 5352 في هذه العملية؛ لا يمكن تسجيل مصروف وقود يدوي مكرر.",
+          );
+        }
+
+        const paymentMethod = await resolveWritablePaymentMethod(
+          tx,
+          dc.paymentMethodId ?? dc.paymentMethod ?? "cash",
+          "expenses",
+        );
+        assertNotCreditTender(paymentMethod, "سداد تكلفة الطحن المباشرة");
+
+        const vesselAccountCode = await this.expensesRepo.resolveVesselAccountCode(tx, {
+          paymentMethodId: dc.paymentMethodId ?? null,
+          bankAccountId: dc.bankAccountId ?? null,
+          cashboxId: dc.cashboxId ?? null,
+        });
+
+        const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
+        const description =
+          dc.description?.trim() || `${cat.label} — عملية طحن ${referenceNumber}`;
+
+        const { rows: entryRows } = await tx.query<{ id: string }>(
+          `INSERT INTO public.expense_entries
+             (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,
+              warehouse_id, description, note, total_amount, line_count, currency,
+              created_by, posted_by, posted_at)
+           VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
+                   'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $2::date,
+                   $3::uuid, $4, $5, $6::numeric, 1, $7,
+                   $8::uuid, $8::uuid, now())
+           RETURNING id::text AS id`,
+          [
+            entryNumber,
+            operationDate,
+            input.warehouseId,
+            description,
+            dc.note?.trim() || null,
+            String(amount),
+            settings.currency || "YER",
+            session.userId,
+          ],
+        );
+        const expenseEntryId = entryRows[0].id;
+
+        const { rows: lineRows } = await tx.query<{ id: string }>(
+          `INSERT INTO public.expense_lines
+             (entry_id, line_no, category_id, description, quantity, unit_price,
+              tax_rate, tax_amount, net_amount, gross_amount)
+           VALUES ($1::uuid, 1, $2::uuid, $3, 1, $4::numeric, 0, 0, $4::numeric, $4::numeric)
+           RETURNING id::text AS id`,
+          [expenseEntryId, cat.id, description, String(amount)],
+        );
+        const expenseLineId = lineRows[0].id;
+
+        const expensePaymentId = await this.expensesRepo.insertExpensePayment(tx, {
+          entryId: expenseEntryId,
+          amount,
+          paymentDate: operationDate,
+          paymentMethod,
+          paymentMethodId: dc.paymentMethodId ?? null,
+          cashboxId: dc.cashboxId ?? null,
+          bankAccountId: dc.bankAccountId ?? null,
+          referenceNo: referenceNumber,
+          notes: dc.note?.trim() || `صرف فوري لتكلفة طحن ${referenceNumber}`,
+          createdBy: session.userId,
+        });
+
+        const dcJe = await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `تكلفة طحن مباشرة (${cat.label}) — ${referenceNumber}`,
+          entryDate: operationDate,
+          sourceType: "milling_direct_cost",
+          sourceId: expenseEntryId,
+          isSystem: true,
+          lines: [
+            {
+              account_code: cat.account_code,
+              debit: amount,
+              memo: `${cat.label} — عملية طحن ${referenceNumber}`,
+            },
+            {
+              account_code: vesselAccountCode,
+              credit: amount,
+              memo: `صرف من حساب ${vesselAccountCode} لعملية ${referenceNumber}`,
+            },
+          ],
+        });
+
+        await this.millingOpsRepo.insertDirectCostRecord(tx, {
+          operationId,
+          millingReferenceNumber: referenceNumber,
+          categoryId: cat.id,
+          accountCode: cat.account_code,
+          description,
+          amount,
+          paymentMethod,
+          paymentMethodId: dc.paymentMethodId ?? null,
+          cashboxId: dc.cashboxId ?? null,
+          bankAccountId: dc.bankAccountId ?? null,
+          expenseEntryId,
+          expenseLineId,
+          expensePaymentId,
+          journalEntryId: dcJe.entryId,
+          note: dc.note?.trim() || null,
+          createdBy: session.userId,
+        });
+
+        directCostsTotal = round2(directCostsTotal + amount);
+      }
+
+      await this.millingOpsRepo.finalizeOperationTotals(
+        tx,
+        operationId,
+        consumablesTotalCost,
+        directCostsTotal,
+        consumablesJournalEntryId,
+      );
+
+      return {
+        ok: true,
+        referenceNumber,
+        operationId,
+        consumablesTotalCost,
+        directCostsTotal,
+      };
     });
   }
 
@@ -1713,6 +2132,155 @@ export class MillingService {
         revisionNumber: nextRevision,
         totalBags: newBags,
         totalKg: newKg,
+      };
+    });
+  }
+
+  /**
+   * عكس عملية طحن ذرياً: استعادة أمانات الحبوب + خصم النواتج (بشرط عدم تسليمها)
+   * + استعادة المواد التشغيلية للمخزون + عكس القيود المحاسبية والتكاليف المباشرة.
+   */
+  async reverseMillingOperation(
+    session: ServerSession,
+    operationId: string,
+    dto: ReverseMillingOperationDto,
+  ): Promise<{ ok: boolean; operationId: string; referenceNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingEditRole(session, tx);
+
+      const op = await this.millingOpsRepo.lockOperationForReversal(tx, operationId);
+      if (!op) throw new NotFoundError("عملية الطحن", operationId);
+      if (op.status === "REVERSED") {
+        throw new BusinessRuleError(`عملية الطحن ${op.reference_number} معكوسة بالفعل`);
+      }
+
+      const reason = dto.reason.trim();
+      await this.accountingService.assertPeriodOpen(tx, op.operation_date.slice(0, 10));
+
+      // 1. عكس حركات أمانات الطحن (خصم النواتج ثم إعادة الحبوب)
+      const custodyLines = await this.millingOpsRepo.loadOperationCustodyLines(
+        tx,
+        op.id,
+        op.reference_number,
+      );
+      for (const cl of custodyLines) {
+        if (cl.entry_type === "ADJUSTMENT" && Number(cl.kg_in) > 0) {
+          const outBags = Number(cl.bags_in || 0);
+          const outKg = Number(cl.kg_in || 0);
+          const bal = await this.custodyRepo.lockCustodyBalance(
+            tx,
+            cl.customer_id,
+            cl.warehouse_id,
+            cl.item_id,
+          );
+          if (bal.kg < outKg || (outBags > 0 && bal.bags < outBags)) {
+            throw new BusinessRuleError(
+              `لا يمكن عكس عملية الطحن ${op.reference_number} لأن العميل استلم جزءاً من النواتج بالفعل`,
+            );
+          }
+          await this.custodyDocRepo.insertAdjustment(tx, {
+            customerId: cl.customer_id,
+            warehouseId: cl.warehouse_id,
+            itemId: cl.item_id,
+            bagsDelta: -outBags,
+            kgDelta: -outKg,
+            reason: `عكس ناتج عملية طحن ${op.reference_number}: ${reason}`,
+            referenceNumber: op.reference_number,
+            createdBy: session.userId,
+          });
+        } else if (cl.entry_type === "MILLING" && Number(cl.kg_out) > 0) {
+          await this.custodyDocRepo.insertAdjustment(tx, {
+            customerId: cl.customer_id,
+            warehouseId: cl.warehouse_id,
+            itemId: cl.item_id,
+            bagsDelta: Number(cl.bags_out || 0),
+            kgDelta: Number(cl.kg_out || 0),
+            reason: `استرداد حبوب عملية طحن ${op.reference_number}: ${reason}`,
+            referenceNumber: op.reference_number,
+            createdBy: session.userId,
+          });
+        }
+      }
+
+      // 2. عكس القيد المحاسبي واستعادة المواد التشغيلية للمخزون
+      if (op.journal_entry_id) {
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: op.journal_entry_id,
+          reason: `عكس صرف مواد تشغيلية لعملية الطحن ${op.reference_number}: ${reason}`,
+          reversalDate: op.operation_date.slice(0, 10),
+        });
+      }
+
+      const consumables = await this.millingOpsRepo.loadOperationConsumables(tx, op.id);
+      for (const c of consumables) {
+        if (c.status === "REVERSED") continue;
+        const revMove = await this.stockEngine.postStockDeltaDetailed(tx, {
+          productId: c.product_id,
+          warehouseId: c.warehouse_id,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: roundN(Number(c.base_quantity), 3),
+          unitCost: Number(c.unit_cost || 0),
+          movementKind: "RECEIPT",
+          sourceType: "milling_consumption_reversal",
+          sourceId: op.id,
+          note: `عكس صرف مواد تشغيلية لعملية طحن ${op.reference_number}: ${reason}`,
+          actorId: session.userId,
+          movementTypeLegacy: null,
+        });
+        await tx.query(
+          `UPDATE public.milling_operation_consumables
+              SET status = 'REVERSED',
+                  reversal_stock_movement_id = $2::uuid
+            WHERE id = $1::uuid`,
+          [c.id, revMove?.movementId ?? null],
+        );
+      }
+
+      // 3. عكس تكاليف العمالة المباشرة المرتبطة ومصروفاتها
+      const directCosts = await this.millingOpsRepo.loadOperationDirectCosts(tx, op.id);
+      for (const dc of directCosts) {
+        if (dc.status === "REVERSED") continue;
+        if (dc.journal_entry_id) {
+          await this.accountingService.reverseJournalEntryInner(tx, session, {
+            entryId: dc.journal_entry_id,
+            reason: `عكس تكلفة طحن مباشرة لعملية ${op.reference_number}: ${reason}`,
+            reversalDate: op.operation_date.slice(0, 10),
+          });
+        }
+        if (dc.expense_entry_id) {
+          await tx.query(
+            `UPDATE public.expense_entries
+                SET status = 'REVERSED'::public.expense_status,
+                    cancel_reason = $2,
+                    cancelled_at = now()
+              WHERE id = $1::uuid`,
+            [dc.expense_entry_id, reason],
+          );
+        }
+        await tx.query(
+          `UPDATE public.milling_operation_direct_costs
+              SET status = 'REVERSED'
+            WHERE id = $1::uuid`,
+          [dc.id],
+        );
+      }
+
+      await tx.query(
+        `UPDATE public.milling_operations
+            SET status = 'REVERSED',
+                reversed_at = now(),
+                reversed_by = $2::uuid,
+                reversal_reason = $3,
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [op.id, session.userId, reason],
+      );
+
+      return {
+        ok: true,
+        operationId: op.id,
+        referenceNumber: op.reference_number,
       };
     });
   }

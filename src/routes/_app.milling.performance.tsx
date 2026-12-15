@@ -80,6 +80,17 @@ interface ExpenseRow {
   }>;
 }
 
+interface ConsumableExpenseRow {
+  total_cost: number | string | null;
+  status: string;
+  created_at: string;
+  milling_operations: {
+    operation_date: string | null;
+    status: string;
+    customer_id: string | null;
+  } | null;
+}
+
 /** مفتاح الشهر YYYY-MM */
 function monthKey(dateStr: string | null | undefined): string {
   return (dateStr || "").slice(0, 7);
@@ -111,6 +122,8 @@ interface MonthAgg {
   feeRevenue: number;
   milledKg: number;
   milledBags: number;
+  consumablesExpenses: number;
+  directExpenses: number;
   expenses: number;
 }
 
@@ -199,12 +212,41 @@ function MillingPerformancePage() {
     },
   });
 
+  // 4) المواد التشغيلية المصروفة من المخزون (ديزل/وقود/مواد) — منفصلة تماماً عن expense_entries منعاً للازدواج
+  const consumablesCosts = useQuery({
+    queryKey: ["milling", "perf-consumables", customerFilter, cutoff],
+    queryFn: async () => {
+      let q = db
+        .from("milling_operation_consumables")
+        .select(
+          `total_cost, status, created_at,
+           milling_operations!inner(operation_date, status, customer_id)`,
+        )
+        .eq("status", "POSTED")
+        .eq("milling_operations.status", "POSTED")
+        .gte("milling_operations.operation_date", cutoff);
+      if (customerFilter) q = q.eq("milling_operations.customer_id", customerFilter);
+      const { data, error } = await q;
+      if (error) throw error;
+      return (data ?? []) as unknown as ConsumableExpenseRow[];
+    },
+  });
+
   const monthly = useMemo<MonthAgg[]>(() => {
     const map = new Map<string, MonthAgg>();
     const ensure = (key: string) => {
       let m = map.get(key);
       if (!m) {
-        m = { key, docCount: 0, feeRevenue: 0, milledKg: 0, milledBags: 0, expenses: 0 };
+        m = {
+          key,
+          docCount: 0,
+          feeRevenue: 0,
+          milledKg: 0,
+          milledBags: 0,
+          consumablesExpenses: 0,
+          directExpenses: 0,
+          expenses: 0,
+        };
         map.set(key, m);
       }
       return m;
@@ -234,11 +276,19 @@ function MillingPerformancePage() {
           (e.tax_recoverable ? 0 : Number(line.tax_amount ?? 0))
         );
       }, 0);
+      m.directExpenses += sign * millingCost;
       m.expenses += sign * millingCost;
+    }
+    for (const c of consumablesCosts.data ?? []) {
+      if (c.status !== "POSTED" || c.milling_operations?.status !== "POSTED") continue;
+      const m = ensure(monthKey(c.milling_operations?.operation_date || c.created_at));
+      const cost = Number(c.total_cost ?? 0);
+      m.consumablesExpenses += cost;
+      m.expenses += cost;
     }
 
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
-  }, [docs.data, ledger.data, expenses.data]);
+  }, [docs.data, ledger.data, expenses.data, consumablesCosts.data]);
 
   const totals = useMemo(() => {
     const t = monthly.reduce(
@@ -247,9 +297,19 @@ function MillingPerformancePage() {
         feeRevenue: acc.feeRevenue + m.feeRevenue,
         milledKg: acc.milledKg + m.milledKg,
         milledBags: acc.milledBags + m.milledBags,
+        consumablesExpenses: acc.consumablesExpenses + m.consumablesExpenses,
+        directExpenses: acc.directExpenses + m.directExpenses,
         expenses: acc.expenses + m.expenses,
       }),
-      { docCount: 0, feeRevenue: 0, milledKg: 0, milledBags: 0, expenses: 0 },
+      {
+        docCount: 0,
+        feeRevenue: 0,
+        milledKg: 0,
+        milledBags: 0,
+        consumablesExpenses: 0,
+        directExpenses: 0,
+        expenses: 0,
+      },
     );
     return { ...t, net: t.feeRevenue - t.expenses };
   }, [monthly]);
@@ -273,7 +333,8 @@ function MillingPerformancePage() {
     return [...map.values()].sort((a, b) => b.feeRevenue - a.feeRevenue).slice(0, 10);
   }, [docs.data, ledger.data]);
 
-  const isLoading = docs.isLoading || ledger.isLoading || expenses.isLoading;
+  const isLoading =
+    docs.isLoading || ledger.isLoading || expenses.isLoading || consumablesCosts.isLoading;
 
   return (
     <ModuleGuard moduleId="milling_operations">
@@ -356,6 +417,11 @@ function MillingPerformancePage() {
                 icon={<Wallet className="h-4 w-4" />}
                 label="مصروفات الفترة"
                 value={`${fmtNum(totals.expenses)} ${currency}`}
+                sub={
+                  totals.consumablesExpenses > 0
+                    ? `مواد تشغيلية: ${fmtNum(totals.consumablesExpenses)} · مصروفات: ${fmtNum(totals.directExpenses)}`
+                    : undefined
+                }
                 tone="rose"
               />
               <KpiCard
@@ -371,7 +437,7 @@ function MillingPerformancePage() {
               <MillingSectionTitle
                 icon={<BarChart3 className="h-4 w-4" />}
                 title="الأداء الشهري"
-                subtitle="إيراد الأجور من فواتير خدمة الطحن، والمصروفات من وحدة المصروفات"
+                subtitle="إيراد الأجور من فواتير خدمة الطحن، والمصروفات من وحدة المصروفات والمواد التشغيلية المصروفة"
               />
               <div className="overflow-x-auto p-4">
                 <table className="w-full text-xs">
@@ -382,7 +448,9 @@ function MillingPerformancePage() {
                       <th className="py-2 text-left font-semibold">إيراد الأجور</th>
                       <th className="py-2 text-left font-semibold">كجم مطحون</th>
                       <th className="py-2 text-left font-semibold">العدد</th>
-                      <th className="py-2 text-left font-semibold">المصروفات</th>
+                      <th className="py-2 text-left font-semibold">المواد التشغيلية</th>
+                      <th className="py-2 text-left font-semibold">المصروفات المباشرة</th>
+                      <th className="py-2 text-left font-semibold">إجمالي التكاليف</th>
                       <th className="py-2 text-left font-semibold">الصافي</th>
                     </tr>
                   </thead>
@@ -400,7 +468,13 @@ function MillingPerformancePage() {
                           </td>
                           <td className="py-2 text-left tabular-nums">{fmtNum(m.milledKg)}</td>
                           <td className="py-2 text-left tabular-nums">{fmtNum(m.milledBags)}</td>
+                          <td className="py-2 text-left tabular-nums text-sky-700 dark:text-sky-400">
+                            {fmtNum(m.consumablesExpenses)}
+                          </td>
                           <td className="py-2 text-left tabular-nums text-rose-700 dark:text-rose-400">
+                            {fmtNum(m.directExpenses)}
+                          </td>
+                          <td className="py-2 text-left tabular-nums text-rose-700 dark:text-rose-400 font-semibold">
                             {fmtNum(m.expenses)}
                           </td>
                           <td

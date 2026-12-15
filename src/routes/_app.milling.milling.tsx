@@ -25,6 +25,7 @@ import {
   X,
   Phone,
   StickyNote,
+  Fuel,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
@@ -32,10 +33,20 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   custodyMillingMulti,
   fetchCustodyBalances,
+  fetchMillingConsumablesLookups,
   fetchOutputItems,
   capacityKgOf,
   type ProductOption,
 } from "@/lib/milling";
+import {
+  computeSuggestedConsumableQty,
+  evaluateConsumableLine,
+  hasFuelDirectCostConflict,
+  round2,
+  type ConsumableDraft,
+  type DirectCostDraft,
+} from "@/lib/milling/consumables-helpers";
+import { MillingOperationalCostsSection } from "@/components/milling/milling-operational-costs-section";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -47,6 +58,13 @@ import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
+
+function createIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `milling-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export const Route = createFileRoute("/_app/milling/milling")({
   validateSearch: (
@@ -129,6 +147,12 @@ function MillingMillPage() {
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
 
+  // المواد التشغيلية المصروفة وتكاليف العمالة المباشرة + مفتاح منع التكرار
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(createIdempotencyKey);
+  const [consumables, setConsumables] = useState<ConsumableDraft[]>([]);
+  const [autoSuggestionDismissed, setAutoSuggestionDismissed] = useState(false);
+  const [directCosts, setDirectCosts] = useState<DirectCostDraft[]>([]);
+
   // استعلام العملاء
   const customers = useQuery({
     queryKey: ["milling", "customers"],
@@ -177,6 +201,14 @@ function MillingMillPage() {
     queryFn: () => fetchCustodyBalances(customerId || undefined, warehouseId || undefined),
     enabled: Boolean(customerId && warehouseId),
   });
+
+  // إعدادات وبيانات المواد التشغيلية وتكاليف الطحن المباشرة
+  const consumablesLookups = useQuery({
+    queryKey: ["milling", "consumables-lookups"],
+    queryFn: fetchMillingConsumablesLookups,
+    staleTime: 30_000,
+  });
+  const trackConsumables = Boolean(consumablesLookups.data?.settings.millingTrackConsumables);
 
   // أرصدة الحبوب الخام المودعة للعميل في هذا المستودع
   const grainBalances = useMemo(
@@ -433,6 +465,123 @@ function MillingMillPage() {
   const extractionRate =
     currentMilledKg > 0 ? Math.round((totalProducedKg / currentMilledKg) * 1000) / 10 : 0;
 
+  // اقتراح كمية المادة التشغيلية تلقائياً عند تفعيل الميزة وضبط معدل الاستهلاك في الإعدادات
+  useEffect(() => {
+    const lookups = consumablesLookups.data;
+    if (!lookups || !lookups.settings.millingTrackConsumables || autoSuggestionDismissed) return;
+    const defaultItemId = lookups.settings.defaultConsumableItemId;
+    if (!defaultItemId) return;
+    const defaultItem = lookups.items.find((i) => i.id === defaultItemId);
+    if (!defaultItem) return;
+
+    const suggestedQty = computeSuggestedConsumableQty({
+      basis: lookups.settings.defaultConsumableBasis,
+      rate: lookups.settings.defaultConsumableRate,
+      grainsBags: currentMilledBags,
+      grainsKg: currentMilledKg,
+    });
+
+    setConsumables((prev) => {
+      if (suggestedQty === null) {
+        if (prev.length === 1 && prev[0]?.isAutoSuggested) return [];
+        return prev;
+      }
+      const qtyStr = String(suggestedQty);
+      const uomId =
+        lookups.settings.defaultConsumableUomId ||
+        defaultItem.baseUnitId ||
+        defaultItem.uoms[0]?.unitId ||
+        "";
+
+      if (prev.length === 0) {
+        return [
+          {
+            productId: defaultItem.id,
+            warehouseId: warehouseId || "",
+            uomId,
+            quantity: qtyStr,
+            expenseAccountCode: "5352",
+            note: "",
+            isAutoSuggested: true,
+          },
+        ];
+      }
+
+      const autoIdx = prev.findIndex((c) => c.isAutoSuggested && c.productId === defaultItem.id);
+      if (autoIdx === -1) return prev;
+      const existing = prev[autoIdx];
+      const nextWh = existing.warehouseId || warehouseId || "";
+      if (existing.quantity === qtyStr && existing.warehouseId === nextWh) return prev;
+      return prev.map((line, i) =>
+        i === autoIdx ? { ...line, quantity: qtyStr, warehouseId: nextWh } : line,
+      );
+    });
+  }, [
+    consumablesLookups.data,
+    autoSuggestionDismissed,
+    currentMilledBags,
+    currentMilledKg,
+    warehouseId,
+  ]);
+
+  // دوال إدارة المواد التشغيلية وتكاليف الطحن المباشرة
+  function handleAddConsumable() {
+    const firstItem = consumablesLookups.data?.items[0];
+    setConsumables((prev) => [
+      ...prev,
+      {
+        productId: firstItem?.id ?? "",
+        warehouseId: warehouseId || "",
+        uomId: firstItem?.baseUnitId ?? firstItem?.uoms[0]?.unitId ?? "",
+        quantity: "",
+        expenseAccountCode: "5352",
+        note: "",
+        isAutoSuggested: false,
+      },
+    ]);
+  }
+
+  function handleUpdateConsumable(idx: number, patch: Partial<ConsumableDraft>) {
+    setConsumables((prev) => prev.map((line, i) => (i === idx ? { ...line, ...patch } : line)));
+  }
+
+  function handleRemoveConsumable(idx: number) {
+    setConsumables((prev) => {
+      const target = prev[idx];
+      if (target?.isAutoSuggested) setAutoSuggestionDismissed(true);
+      return prev.filter((_, i) => i !== idx);
+    });
+  }
+
+  function handleAddDirectCost() {
+    const cats = consumablesLookups.data?.directCostCategories ?? [];
+    const usedFuel = consumables.some(
+      (c) => c.productId && (Number(c.quantity) || 0) > 0 && c.expenseAccountCode === "5352",
+    );
+    const defaultCat =
+      cats.find((c) => !(usedFuel && c.account_code === "5352") && c.account_code === "5351") ??
+      cats.find((c) => !(usedFuel && c.account_code === "5352")) ??
+      cats[0];
+    setDirectCosts((prev) => [
+      ...prev,
+      {
+        categoryId: defaultCat?.id ?? "",
+        amount: "",
+        paymentMethod: "cash",
+        settlement: { method: "cash" },
+        note: "",
+      },
+    ]);
+  }
+
+  function handleUpdateDirectCost(idx: number, patch: Partial<DirectCostDraft>) {
+    setDirectCosts((prev) => prev.map((line, i) => (i === idx ? { ...line, ...patch } : line)));
+  }
+
+  function handleRemoveDirectCost(idx: number) {
+    setDirectCosts((prev) => prev.filter((_, i) => i !== idx));
+  }
+
   // التحقق من عدم تجاوز رصيد العميل المتاح
   const overGrainLine = grains.find((g, idx) => {
     if (!g.itemId) return false;
@@ -447,10 +596,77 @@ function MillingMillPage() {
     );
   });
 
+  // تقييم المواد التشغيلية والتكاليف المباشرة (فقط عند تفعيل الميزة)
+  const consumablesSummary = useMemo(() => {
+    if (!trackConsumables || !consumablesLookups.data) {
+      return {
+        totalEstimatedCost: 0,
+        blockedLine: false,
+        incompleteLine: false,
+      };
+    }
+    const allowNeg = consumablesLookups.data.settings.allowNegativeSales;
+    let totalEstimatedCost = 0;
+    let blockedLine = false;
+    let incompleteLine = false;
+
+    for (const line of consumables) {
+      const qty = Number(line.quantity) || 0;
+      if (qty > 0 && !line.productId) {
+        incompleteLine = true;
+        continue;
+      }
+      if (!line.productId || qty <= 0) continue;
+      const item = consumablesLookups.data.items.find((i) => i.id === line.productId);
+      const ev = evaluateConsumableLine({
+        line,
+        defaultWarehouseId: warehouseId,
+        item,
+        allowNegativeSales: allowNeg,
+      });
+      totalEstimatedCost = round2(totalEstimatedCost + ev.estimatedTotalCost);
+      if (ev.blockedByStock) blockedLine = true;
+    }
+
+    return { totalEstimatedCost, blockedLine, incompleteLine };
+  }, [trackConsumables, consumablesLookups.data, consumables, warehouseId]);
+
+  const directCostsSummary = useMemo(() => {
+    if (!trackConsumables) {
+      return { total: 0, incompleteLine: false };
+    }
+    let total = 0;
+    let incompleteLine = false;
+    for (const dc of directCosts) {
+      const amt = Number(dc.amount) || 0;
+      if (amt > 0 && !dc.categoryId) {
+        incompleteLine = true;
+        continue;
+      }
+      if (amt > 0 && dc.categoryId) {
+        total = round2(total + amt);
+      }
+    }
+    return { total, incompleteLine };
+  }, [trackConsumables, directCosts]);
+
+  const hasFuelConflict = useMemo(() => {
+    if (!trackConsumables || !consumablesLookups.data) return false;
+    return hasFuelDirectCostConflict(
+      consumables,
+      directCosts,
+      consumablesLookups.data.directCostCategories,
+    );
+  }, [trackConsumables, consumablesLookups.data, consumables, directCosts]);
+
   const canSubmit = Boolean(
     customerId &&
     warehouseId &&
     !overGrainLine &&
+    !consumablesSummary.blockedLine &&
+    !consumablesSummary.incompleteLine &&
+    !directCostsSummary.incompleteLine &&
+    !hasFuelConflict &&
     grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
     outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)),
   );
@@ -459,6 +675,35 @@ function MillingMillPage() {
     mutationFn: () => {
       const lossNote = actualLossKg > 0 ? `[فاقد تشغيلي مقيّد: ${actualLossKg} كجم]` : "";
       const combinedNotes = [notes.trim(), lossNote].filter(Boolean).join(" — ");
+
+      const validConsumables = trackConsumables
+        ? consumables
+            .filter((c) => c.productId && (Number(c.quantity) || 0) > 0)
+            .map((c) => ({
+              productId: c.productId,
+              warehouseId: c.warehouseId || warehouseId,
+              uomId: c.uomId || null,
+              quantity: Number(c.quantity),
+              expenseAccountCode: c.expenseAccountCode,
+              note: c.note.trim() || null,
+            }))
+        : [];
+
+      const validDirectCosts = trackConsumables
+        ? directCosts
+            .filter((d) => d.categoryId && (Number(d.amount) || 0) > 0)
+            .map((d) => ({
+              categoryId: d.categoryId,
+              amount: Number(d.amount),
+              paymentMethod: d.settlement.method || d.paymentMethod || "cash",
+              paymentMethodId: d.settlement.paymentMethodId ?? null,
+              cashboxId: d.settlement.cashboxId ?? null,
+              bankAccountId: d.settlement.bankAccountId ?? null,
+              description: null,
+              note: d.note.trim() || null,
+            }))
+        : [];
+
       return custodyMillingMulti({
         customerId,
         warehouseId,
@@ -469,6 +714,10 @@ function MillingMillPage() {
           .filter((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0))
           .map((o) => ({ itemId: o.itemId, bags: Number(o.bags) || 0, kg: Number(o.kg) || 0 })),
         notes: combinedNotes || undefined,
+        lossKg: actualLossKg,
+        idempotencyKey,
+        consumables: validConsumables,
+        directCosts: validDirectCosts,
       });
     },
     onSuccess: async (res) => {
@@ -479,13 +728,19 @@ function MillingMillPage() {
 
       const docNumber = res.data ?? "";
       toast.success(
-        docNumber
-          ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
-          : "تم تسجيل عملية الطحن بنجاح.",
+        res.idempotentReplay
+          ? `العملية مسجلة مسبقاً — مرجع تشغيل ${docNumber}`
+          : docNumber
+            ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
+            : "تم تسجيل عملية الطحن بنجاح.",
       );
 
       handleResetCounter();
       void qc.invalidateQueries({ queryKey: ["milling"] });
+      void qc.invalidateQueries({ queryKey: ["inventory"] });
+      void qc.invalidateQueries({ queryKey: ["daily-journal"] });
+      void qc.invalidateQueries({ queryKey: ["company-production"] });
+      void qc.invalidateQueries({ queryKey: ["expenses"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
@@ -496,6 +751,10 @@ function MillingMillPage() {
     setLossKg("");
     setLossBags("");
     setNotes("");
+    setConsumables([]);
+    setDirectCosts([]);
+    setAutoSuggestionDismissed(false);
+    setIdempotencyKey(createIdempotencyKey());
     setGrainSearchQuery("");
     setOutputSearchQuery("");
     grainSearchInputRef.current?.focus();
@@ -1331,6 +1590,25 @@ function MillingMillPage() {
                   </div>
                 )}
               </div>
+
+              {/* ─── 3. المواد التشغيلية المصروفة وعمالة الطحن المباشرة (تظهر فقط عند التفعيل في الإعدادات) ─── */}
+              {trackConsumables && consumablesLookups.data && (
+                <MillingOperationalCostsSection
+                  lookups={consumablesLookups.data}
+                  warehouses={warehouses.data ?? []}
+                  defaultWarehouseId={warehouseId}
+                  currencySymbol={currencySymbol}
+                  lang={lang}
+                  consumables={consumables}
+                  onAddConsumable={handleAddConsumable}
+                  onUpdateConsumable={handleUpdateConsumable}
+                  onRemoveConsumable={handleRemoveConsumable}
+                  directCosts={directCosts}
+                  onAddDirectCost={handleAddDirectCost}
+                  onUpdateDirectCost={handleUpdateDirectCost}
+                  onRemoveDirectCost={handleRemoveDirectCost}
+                />
+              )}
             </div>
 
             {/* شريط الإجماليات المصغر السفلي */}
@@ -1635,13 +1913,59 @@ function MillingMillPage() {
                   <span className="font-bold text-foreground">نسبة الاستخراج:</span>
                   <span className="font-black text-primary text-sm">{extractionRate}%</span>
                 </div>
+
+                {trackConsumables &&
+                  (consumablesSummary.totalEstimatedCost > 0 || directCostsSummary.total > 0) && (
+                    <div className="mt-1.5 space-y-1 rounded-lg border border-sky-500/20 bg-sky-500/[0.05] p-2">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                        <Fuel className="size-3 shrink-0" />
+                        <span>التكاليف التشغيلية الداخلية (لا تُحمَّل على العميل)</span>
+                      </div>
+                      {consumablesSummary.totalEstimatedCost > 0 && (
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-muted-foreground">المواد التشغيلية (مخزون):</span>
+                          <span className="font-bold text-foreground tabular-nums">
+                            {fmtNum(consumablesSummary.totalEstimatedCost)} {currencySymbol}
+                          </span>
+                        </div>
+                      )}
+                      {directCostsSummary.total > 0 && (
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-muted-foreground">عمالة وتكاليف مباشرة:</span>
+                          <span className="font-bold text-foreground tabular-nums">
+                            {fmtNum(directCostsSummary.total)} {currencySymbol}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
-              {/* تنبيه تجاوز الرصيد المتاح */}
+              {/* تنبيهات التحقق قبل الاعتماد */}
               {overGrainLine && (
                 <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>الكمية المحددة لبعض الحبوب تتجاوز الرصيد المتاح للعميل!</span>
+                </div>
+              )}
+              {consumablesSummary.blockedLine && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>رصيد المادة التشغيلية غير كافٍ في المستودع والبيع/الصرف بالسالب مغلق!</span>
+                </div>
+              )}
+              {hasFuelConflict && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>
+                    لا يمكن تسجيل مصروف وقود يدوي (5352) مع صرف وقود من المخزون في نفس العملية!
+                  </span>
+                </div>
+              )}
+              {(consumablesSummary.incompleteLine || directCostsSummary.incompleteLine) && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>يرجى استكمال اختيار الصنف أو التصنيف لكل سطر تكلفة مضاف.</span>
                 </div>
               )}
 

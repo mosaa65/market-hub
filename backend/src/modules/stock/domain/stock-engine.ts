@@ -13,6 +13,7 @@ export interface StockDeltaArgs extends StockKeys {
   note: string | null;
   actorId: string | null;
   movementTypeLegacy: string | null;
+  allowNegativeIfCompanyPermits?: boolean;
 }
 
 function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
@@ -46,6 +47,10 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
       return "sale_return";
     case "production_order":
       return null; // يتحدد بمحرك الإنتاج (in/out) صراحة
+    case "milling_consumption":
+      return "production_out";
+    case "milling_consumption_reversal":
+      return "production_in";
     case "opening_balance":
       return "opening";
     default:
@@ -208,10 +213,13 @@ export class StockEngine {
   }
 
   /**
-   * حركة مخزون موقعة ذرية (مكافئ post_stock_delta)
+   * حركة مخزون موقعة ذرية مع إرجاع معرف الحركة والتكلفة المحسوبة
    */
-  async postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise<void> {
-    if (a.signedQty === 0) return;
+  async postStockDeltaDetailed(
+    tx: PoolClient,
+    a: StockDeltaArgs,
+  ): Promise<{ movementId: string; totalCost: number; unitCost: number } | null> {
+    if (a.signedQty === 0) return null;
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -226,7 +234,7 @@ export class StockEngine {
       allowNegativeSales &&
       a.ownerType === "COMPANY" &&
       a.movementKind === "ISSUE" &&
-      a.sourceType === "sales_invoice";
+      (a.sourceType === "sales_invoice" || a.allowNegativeIfCompanyPermits === true);
 
     // B3: التصنيف يحسم من sourceType أولًا، ثم القيمة القديمة الصريحة إن وُجدت،
     // ثم المحرك العام من movementKind — بحيث لا يظهر أي مرتجع/إنتاج ك«تسوية».
@@ -258,6 +266,8 @@ export class StockEngine {
 
     await this.stockRepo.setStockEngine(tx, true);
     let movementId: string;
+    let totalCost = 0;
+    let unitCost = 0;
     try {
       movementId = await this.stockRepo.insertStockMovement(tx, {
         productId: a.productId,
@@ -282,8 +292,10 @@ export class StockEngine {
       await this.applyCostMovement(tx, a);
 
       const val1 = await this.stockRepo.costLayerValue(tx, a);
-      const totalCost =
+      totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
+      unitCost =
+        a.signedQty !== 0 ? roundN(totalCost / Math.abs(a.signedQty), 4) : 0;
       await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
     } finally {
       try {
@@ -292,5 +304,13 @@ export class StockEngine {
         // Ignored
       }
     }
+    return { movementId, totalCost, unitCost };
+  }
+
+  /**
+   * حركة مخزون موقعة ذرية (مكافئ post_stock_delta)
+   */
+  async postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise<void> {
+    await this.postStockDeltaDetailed(tx, a);
   }
 }

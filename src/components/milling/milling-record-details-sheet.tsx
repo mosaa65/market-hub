@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Wheat,
   Truck,
@@ -23,6 +24,10 @@ import {
   Calendar,
   Pencil,
   History,
+  Cog,
+  Fuel,
+  Users,
+  RotateCcw,
 } from "lucide-react";
 import {
   Sheet,
@@ -35,9 +40,11 @@ import { Button } from "@/components/ui/button";
 import { VortexDateBadge } from "@/components/vortex-ui";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
-import { money } from "@/lib/format";
+import { getCompanyCurrencySymbol, money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
+import { supabase } from "@/integrations/supabase/client";
+import { fmtNum } from "@/components/milling/milling-ui";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 
@@ -57,8 +64,8 @@ export interface UnifiedMillingRecord {
   id: string;
   document_number: string;
   linked_milling_doc_number?: string | null;
-  record_type: "INTAKE" | "DELIVERY" | "INTAKE_DELIVERY";
-  status: "RECEIVED" | "PROCESSED" | "DELIVERED";
+  record_type: "INTAKE" | "DELIVERY" | "INTAKE_DELIVERY" | "MILLING";
+  status: "RECEIVED" | "PROCESSED" | "DELIVERED" | "REVERSED";
   created_at: string;
   customer_id: string | null;
   customer_name: string;
@@ -74,6 +81,14 @@ export interface UnifiedMillingRecord {
   total_delivered_kg: number;
   intake_summary: string;
   delivery_summary: string;
+
+  // Standalone milling operation metadata (for MILLING records)
+  operation_id?: string | null;
+  operation_status?: "POSTED" | "REVERSED" | null;
+  consumables_total_cost?: number;
+  direct_costs_total?: number;
+  loss_kg?: number;
+  reversal_reason?: string | null;
 
   // Financial details (from linked sales_invoice)
   invoice_id: string | null;
@@ -117,6 +132,8 @@ interface MillingRecordDetailsSheetProps {
   canEdit?: boolean;
   onEdit?: (record: UnifiedMillingRecord) => void;
   onViewRevisions?: (record: UnifiedMillingRecord) => void;
+  canReverse?: boolean;
+  onReverse?: (operationId: string, reason: string) => Promise<void>;
   isRtl?: boolean;
 }
 
@@ -130,14 +147,50 @@ export function MillingRecordDetailsSheet({
   canEdit = false,
   onEdit,
   onViewRevisions,
+  canReverse = false,
+  onReverse,
   isRtl = true,
 }: MillingRecordDetailsSheetProps) {
   const [copied, setCopied] = useState(false);
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversing, setReversing] = useState(false);
+  const currencySymbol = getCompanyCurrencySymbol();
+
+  const opsCostsQuery = useQuery({
+    queryKey: ["milling", "operation-costs", record?.operation_id ?? null],
+    enabled: Boolean(open && record?.operation_id),
+    queryFn: async () => {
+      const [{ data: cons, error: cErr }, { data: dcs, error: dErr }] = await Promise.all([
+        (supabase as any)
+          .from("milling_operation_consumables")
+          .select(
+            "id, entered_quantity, base_quantity, unit_cost, total_cost, expense_account_code, status, note, products(name, name_ar, sku), units(name, name_ar, short_name), warehouses(name, name_ar)",
+          )
+          .eq("operation_id", record?.operation_id)
+          .order("created_at", { ascending: true }),
+        (supabase as any)
+          .from("milling_operation_direct_costs")
+          .select(
+            "id, account_code, description, amount, payment_method, status, note, expense_categories(name, name_ar)",
+          )
+          .eq("operation_id", record?.operation_id)
+          .order("created_at", { ascending: true }),
+      ]);
+      if (cErr) throw cErr;
+      if (dErr) throw dErr;
+      return {
+        consumables: (cons ?? []) as any[],
+        directCosts: (dcs ?? []) as any[],
+      };
+    },
+    staleTime: 15_000,
+  });
 
   if (!record) return null;
 
+  const isMillingOp = record.record_type === "MILLING";
   const isIntake = record.record_type === "INTAKE" || record.record_type === "INTAKE_DELIVERY";
-  const isDelivery = record.record_type === "DELIVERY" || record.record_type === "INTAKE_DELIVERY";
 
   const editButtonLabel =
     record.edit_type === "milling_delivery"
@@ -154,6 +207,12 @@ export function MillingRecordDetailsSheet({
 
   const intakeLines = record.lines.filter((l) => l.entry_type === "INTAKE");
   const deliveryLines = record.lines.filter((l) => l.entry_type === "DELIVERY");
+  const millingInputLines = record.lines.filter(
+    (l) => l.entry_type === "MILLING" && (l.bags_out > 0 || l.kg_out > 0),
+  );
+  const millingOutputLines = record.lines.filter(
+    (l) => l.entry_type === "MILLING" && (l.bags_in > 0 || l.kg_in > 0),
+  );
 
   const copyDocNumber = () => {
     navigator.clipboard.writeText(record.document_number);
@@ -167,6 +226,20 @@ export function MillingRecordDetailsSheet({
   };
 
   const statusMeta = () => {
+    if (record.status === "REVERSED" || record.operation_status === "REVERSED") {
+      return {
+        label: isRtl ? "معكوسة / ملغاة" : "Reversed",
+        tone: "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+        icon: RotateCcw,
+      };
+    }
+    if (record.record_type === "MILLING") {
+      return {
+        label: isRtl ? "عملية طحن معتمدة" : "Milled Operation",
+        tone: "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400",
+        icon: Cog,
+      };
+    }
     if (record.record_type === "DELIVERY" || record.status === "DELIVERED") {
       return {
         label: isRtl ? "مُسلَّم بالكامل" : "Delivered",
@@ -209,12 +282,20 @@ export function MillingRecordDetailsSheet({
                   <div
                     className={cn(
                       "grid size-12 shrink-0 place-items-center rounded-2xl border shadow-sm",
-                      isIntake
-                        ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                      isMillingOp
+                        ? "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                        : isIntake
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
                     )}
                   >
-                    {isIntake ? <Wheat className="size-6" /> : <Truck className="size-6" />}
+                    {isMillingOp ? (
+                      <Cog className="size-6" />
+                    ) : isIntake ? (
+                      <Wheat className="size-6" />
+                    ) : (
+                      <Truck className="size-6" />
+                    )}
                   </div>
 
                   <div>
@@ -247,17 +328,21 @@ export function MillingRecordDetailsSheet({
                       </button>
                     </div>
                     <SheetDescription className="mt-0.5 text-xs font-medium text-muted-foreground">
-                      {record.record_type === "INTAKE"
+                      {record.record_type === "MILLING"
                         ? isRtl
-                          ? "سند استلام حبوب وفاتورة أجور"
-                          : "Grain Intake & Fee Document"
-                        : record.record_type === "DELIVERY"
+                          ? "سند تشغيل وطحن حبوب وتكاليف داخلية"
+                          : "Milling Processing & Internal Costs"
+                        : record.record_type === "INTAKE"
                           ? isRtl
-                            ? "سند صرف وتسليم حبوب ونواتج"
-                            : "Grains & Outputs Delivery Voucher"
-                          : isRtl
-                            ? "سند استلام وتسليم موحد"
-                            : "Intake & Delivery Document"}
+                            ? "سند استلام حبوب وفاتورة أجور"
+                            : "Grain Intake & Fee Document"
+                          : record.record_type === "DELIVERY"
+                            ? isRtl
+                              ? "سند صرف وتسليم حبوب ونواتج"
+                              : "Grains & Outputs Delivery Voucher"
+                            : isRtl
+                              ? "سند استلام وتسليم موحد"
+                              : "Intake & Delivery Document"}
                     </SheetDescription>
                     {record.linked_milling_doc_number && (
                       <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-700 dark:text-sky-300">
@@ -335,6 +420,22 @@ export function MillingRecordDetailsSheet({
                   </Button>
                 )}
 
+                {canReverse &&
+                  isMillingOp &&
+                  record.operation_id &&
+                  record.operation_status === "POSTED" &&
+                  onReverse && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReverseOpen((v) => !v)}
+                      className="gap-2 rounded-xl border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300 font-bold shadow-xs"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>{isRtl ? "عكس عملية الطحن" : "Reverse Operation"}</span>
+                    </Button>
+                  )}
+
                 {hasRemaining && onCollect && (
                   <Button
                     size="sm"
@@ -346,6 +447,61 @@ export function MillingRecordDetailsSheet({
                   </Button>
                 )}
               </div>
+
+              {reverseOpen && isMillingOp && record.operation_id && onReverse && (
+                <div className="mt-2 rounded-xl border border-rose-500/30 bg-rose-500/[0.06] p-3 space-y-2 text-xs">
+                  <div className="font-bold text-rose-700 dark:text-rose-300">
+                    {isRtl
+                      ? "تأكيد عكس عملية الطحن (إرجاع أرصدة الحبوب والمواد التشغيلية والقيود)"
+                      : "Confirm Milling Operation Reversal"}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={reverseReason}
+                      onChange={(e) => setReverseReason(e.target.value)}
+                      placeholder={
+                        isRtl ? "سبب العكس (3 أحرف على الأقل)…" : "Reversal reason (min 3 chars)…"
+                      }
+                      className="h-8 flex-1 rounded-lg border border-border bg-background px-2.5 text-xs outline-none focus:border-rose-500"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        disabled={reversing || reverseReason.trim().length < 3}
+                        onClick={async () => {
+                          if (!record.operation_id) return;
+                          setReversing(true);
+                          try {
+                            await onReverse(record.operation_id, reverseReason.trim());
+                            setReverseOpen(false);
+                            setReverseReason("");
+                          } finally {
+                            setReversing(false);
+                          }
+                        }}
+                        className="h-8 rounded-lg bg-rose-600 text-white hover:bg-rose-700 font-bold"
+                      >
+                        {reversing
+                          ? isRtl
+                            ? "جارٍ العكس…"
+                            : "Reversing…"
+                          : isRtl
+                            ? "تأكيد العكس"
+                            : "Confirm Reversal"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setReverseOpen(false)}
+                        className="h-8 rounded-lg"
+                      >
+                        {isRtl ? "إلغاء" : "Cancel"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </SheetHeader>
           </div>
 
@@ -442,17 +598,21 @@ export function MillingRecordDetailsSheet({
                     {isRtl ? "نوع السند:" : "Voucher Type:"}
                   </span>
                   <span className="font-bold text-primary">
-                    {record.record_type === "INTAKE"
+                    {record.record_type === "MILLING"
                       ? isRtl
-                        ? "استلام حبوب"
-                        : "Grain Intake"
-                      : record.record_type === "DELIVERY"
+                        ? "عملية طحن ومعالجة"
+                        : "Milling Operation"
+                      : record.record_type === "INTAKE"
                         ? isRtl
-                          ? "تسليم نواتج"
-                          : "Delivery"
-                        : isRtl
-                          ? "استلام وتسليم"
-                          : "Intake & Delivery"}
+                          ? "استلام حبوب"
+                          : "Grain Intake"
+                        : record.record_type === "DELIVERY"
+                          ? isRtl
+                            ? "تسليم نواتج"
+                            : "Delivery"
+                          : isRtl
+                            ? "استلام وتسليم"
+                            : "Intake & Delivery"}
                   </span>
                 </div>
               </div>
@@ -575,6 +735,235 @@ export function MillingRecordDetailsSheet({
                     </tbody>
                   </table>
                 </div>
+              </div>
+            )}
+
+            {/* Milling Inputs & Outputs (for standalone MILLING records) */}
+            {isMillingOp && millingInputLines.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-amber-500/30 bg-surface-1">
+                <div className="flex items-center justify-between bg-amber-500/10 px-4 py-3 border-b border-amber-500/20">
+                  <div className="flex items-center gap-2">
+                    <Wheat className="size-4 text-amber-600 dark:text-amber-400" />
+                    <h3 className="font-black text-sm text-foreground">
+                      {isRtl ? "الحبوب المطحونة (المدخلات)" : "Milled Grains (Inputs)"}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-bold text-amber-700 dark:text-amber-300">
+                    <span>{record.total_intake_bags}</span>
+                    <span>·</span>
+                    <span>
+                      {record.total_intake_kg.toLocaleString()} {isRtl ? "كجم" : "kg"}
+                    </span>
+                  </div>
+                </div>
+                <div className="divide-y divide-border/60 overflow-x-auto">
+                  <table className="w-full text-start text-xs">
+                    <thead>
+                      <tr className="bg-muted/40 text-muted-foreground">
+                        <th className="px-4 py-2.5 text-start font-bold">
+                          {isRtl ? "الصنف" : "Grain"}
+                        </th>
+                        <th className="px-4 py-2.5 text-center font-bold">
+                          {isRtl ? "العدد" : "Bags"}
+                        </th>
+                        <th className="px-4 py-2.5 text-end font-bold">
+                          {isRtl ? "الوزن (كجم)" : "Weight"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {millingInputLines.map((line, idx) => (
+                        <tr key={line.id || idx} className="hover:bg-muted/20">
+                          <td className="px-4 py-3 font-bold text-foreground">{line.item_name}</td>
+                          <td className="px-4 py-3 text-center font-mono font-bold text-amber-600 dark:text-amber-400">
+                            {line.bags_out}
+                          </td>
+                          <td className="px-4 py-3 text-end font-mono font-bold text-foreground">
+                            {line.kg_out.toLocaleString()} {isRtl ? "كجم" : "kg"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {isMillingOp && millingOutputLines.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-emerald-500/30 bg-surface-1">
+                <div className="flex items-center justify-between bg-emerald-500/10 px-4 py-3 border-b border-emerald-500/20">
+                  <div className="flex items-center gap-2">
+                    <Layers className="size-4 text-emerald-600 dark:text-emerald-400" />
+                    <h3 className="font-black text-sm text-foreground">
+                      {isRtl ? "النواتج المستخرجة" : "Extracted Outputs"}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    <span>{record.total_delivered_bags}</span>
+                    <span>·</span>
+                    <span>
+                      {record.total_delivered_kg.toLocaleString()} {isRtl ? "كجم" : "kg"}
+                    </span>
+                    {(record.loss_kg ?? 0) > 0 && (
+                      <>
+                        <span>·</span>
+                        <span className="text-amber-600 dark:text-amber-400">
+                          {isRtl ? `فاقد ${record.loss_kg} كجم` : `Loss ${record.loss_kg} kg`}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="divide-y divide-border/60 overflow-x-auto">
+                  <table className="w-full text-start text-xs">
+                    <thead>
+                      <tr className="bg-muted/40 text-muted-foreground">
+                        <th className="px-4 py-2.5 text-start font-bold">
+                          {isRtl ? "صنف الناتج" : "Output"}
+                        </th>
+                        <th className="px-4 py-2.5 text-center font-bold">
+                          {isRtl ? "العدد" : "Bags"}
+                        </th>
+                        <th className="px-4 py-2.5 text-end font-bold">
+                          {isRtl ? "الوزن (كجم)" : "Weight"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {millingOutputLines.map((line, idx) => (
+                        <tr key={line.id || idx} className="hover:bg-muted/20">
+                          <td className="px-4 py-3 font-bold text-foreground">{line.item_name}</td>
+                          <td className="px-4 py-3 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {line.bags_in}
+                          </td>
+                          <td className="px-4 py-3 text-end font-mono font-bold text-foreground">
+                            {line.kg_in.toLocaleString()} {isRtl ? "كجم" : "kg"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Internal Operational Materials & Direct Labor Costs (NEVER printed on customer voucher) */}
+            {Boolean(
+              record.operation_id &&
+              ((opsCostsQuery.data?.consumables.length ?? 0) > 0 ||
+                (opsCostsQuery.data?.directCosts.length ?? 0) > 0),
+            ) && (
+              <div className="overflow-hidden rounded-2xl border border-sky-500/30 bg-sky-500/[0.03] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-500/20 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Fuel className="size-4 text-sky-600 dark:text-sky-400" />
+                    <div>
+                      <h3 className="font-black text-xs text-foreground">
+                        {isRtl
+                          ? "التكاليف التشغيلية الداخلية للعملية (ديزل وعمالة — لا تظهر في فاتورة العميل)"
+                          : "Internal Operational Costs (Not billed to customer)"}
+                      </h3>
+                      <p className="text-[10px] text-muted-foreground">
+                        {isRtl
+                          ? "مسجلة من مخزون المنشأة والصندوق وتنعكس في تقرير أداء قسم الطحن فقط"
+                          : "Deducted from company stock/treasury and reflected in Milling Performance"}
+                      </p>
+                    </div>
+                  </div>
+                  {record.operation_status === "REVERSED" && (
+                    <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                      {isRtl ? "تم العكس" : "Reversed"}
+                    </span>
+                  )}
+                </div>
+
+                {(opsCostsQuery.data?.consumables.length ?? 0) > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
+                      <Fuel className="size-3.5" />
+                      <span>
+                        {isRtl ? "المواد التشغيلية المصروفة من المخزون" : "Operational Materials"}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {opsCostsQuery.data?.consumables.map((c: any) => {
+                        const prodName = isRtl
+                          ? c.products?.name_ar || c.products?.name
+                          : c.products?.name || c.products?.name_ar;
+                        const whName = isRtl
+                          ? c.warehouses?.name_ar || c.warehouses?.name
+                          : c.warehouses?.name || c.warehouses?.name_ar;
+                        const unitLabel = isRtl
+                          ? c.units?.name_ar || c.units?.name || c.units?.short_name || ""
+                          : c.units?.name || c.units?.short_name || "";
+                        return (
+                          <div
+                            key={c.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-foreground">{prodName || "—"}</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {fmtNum(Number(c.entered_quantity ?? 0))} {unitLabel}
+                                {whName ? ` · ${whName}` : ""} ·{" "}
+                                {isRtl
+                                  ? `حساب ${c.expense_account_code}`
+                                  : `Acct ${c.expense_account_code}`}
+                              </div>
+                            </div>
+                            <div className="text-end font-mono">
+                              <div className="font-bold text-sky-700 dark:text-sky-300">
+                                {fmtNum(Number(c.total_cost ?? 0))} {currencySymbol}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {fmtNum(Number(c.unit_cost ?? 0))} /{" "}
+                                {isRtl ? "وحدة أساسية" : "base"}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {(opsCostsQuery.data?.directCosts.length ?? 0) > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-violet-700 dark:text-violet-300 flex items-center gap-1.5">
+                      <Users className="size-3.5" />
+                      <span>
+                        {isRtl ? "العمالة والتكاليف المباشرة الفورية" : "Direct Labor & Costs"}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {opsCostsQuery.data?.directCosts.map((d: any) => {
+                        const catName = isRtl
+                          ? d.expense_categories?.name_ar || d.expense_categories?.name
+                          : d.expense_categories?.name || d.expense_categories?.name_ar;
+                        return (
+                          <div
+                            key={d.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-foreground">
+                                {catName || d.description}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {paymentMethodLabel(d.payment_method || "cash")} ·{" "}
+                                {isRtl ? `حساب ${d.account_code}` : `Acct ${d.account_code}`}
+                                {d.note ? ` · ${d.note}` : ""}
+                              </div>
+                            </div>
+                            <div className="font-mono font-bold text-violet-700 dark:text-violet-300">
+                              {fmtNum(Number(d.amount ?? 0))} {currencySymbol}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

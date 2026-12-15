@@ -97,6 +97,8 @@ const SOURCE_LABELS: Record<string, [string, string]> = {
   production_material_issue: ["صرف مواد للإنتاج", "Production material issue"],
   production_expense_allocation: ["تكلفة مباشرة للإنتاج", "Direct production cost"],
   production_completion: ["إقفال تشغيلة الإنتاج", "Production completion"],
+  milling_operation: ["مواد تشغيلية للطحن", "Milling consumables"],
+  milling_direct_cost: ["تكلفة طحن مباشرة", "Milling direct cost"],
   smart_manufacture: ["أمر تصنيع ذكي", "Smart manufacture"],
   stock_conversion: ["تحويل مخزني", "Stock conversion"],
   sales_return: ["مرتجع مبيعات", "Sales return"],
@@ -127,7 +129,13 @@ function sourceTone(source: string | null): Tone {
   )
     return "info";
   if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (key.startsWith("production_") || key === "smart_manufacture" || key === "stock_conversion")
+  if (
+    key.startsWith("production_") ||
+    key === "milling_operation" ||
+    key === "milling_direct_cost" ||
+    key === "smart_manufacture" ||
+    key === "stock_conversion"
+  )
     return "primary";
   if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
     return "danger";

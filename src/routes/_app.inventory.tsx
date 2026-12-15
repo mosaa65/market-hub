@@ -1219,6 +1219,7 @@ function InventoryPage() {
 type MovementLite = {
   id: string;
   movement_type: string;
+  source_type?: string | null;
   quantity: number;
   unit_cost: number | null;
   total_cost: number | null;
@@ -1318,7 +1319,7 @@ function InventoryItemDetailsSheet({
     queryFn: async () => {
       let q = (supabase.from("stock_movements") as any)
         .select(
-          "id, movement_type, quantity, unit_cost, total_cost, note, created_at, warehouses(name, name_ar)",
+          "id, movement_type, source_type, quantity, unit_cost, total_cost, note, created_at, warehouses(name, name_ar)",
         )
         .eq("product_id", row.id)
         .order("created_at", { ascending: false })
@@ -1331,7 +1332,13 @@ function InventoryItemDetailsSheet({
     staleTime: 10_000,
   });
 
-  const movementLabel = (type: string) => {
+  const movementLabel = (type: string, sourceType?: string | null) => {
+    if (sourceType === "milling_consumption") {
+      return isRtl ? "صرف مواد طحن" : "Milling consumption";
+    }
+    if (sourceType === "milling_consumption_reversal") {
+      return isRtl ? "عكس صرف مواد طحن" : "Milling reversal";
+    }
     const map: Record<string, { ar: string; en: string }> = {
       purchase: { ar: "شراء / توريد", en: "Purchase" },
       sale: { ar: "بيع / صرف", en: "Sale" },
@@ -1551,7 +1558,7 @@ function InventoryItemDetailsSheet({
                                 : "bg-rose-500/10 text-rose-700 dark:text-rose-300",
                             )}
                           >
-                            {movementLabel(movement.movement_type)}
+                            {movementLabel(movement.movement_type, movement.source_type)}
                           </span>
                           <span className="inline-flex items-center gap-1 truncate text-[10px] text-muted-foreground">
                             <MapPin className="size-3 shrink-0" />

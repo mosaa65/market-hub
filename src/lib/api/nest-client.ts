@@ -1748,17 +1748,100 @@ export const nestApi = {
         { method: "POST", body: JSON.stringify(dto) },
       ),
 
+    consumablesLookups: () =>
+      request<{
+        settings: {
+          millingTrackConsumables: boolean;
+          defaultConsumableItemId: string | null;
+          defaultConsumableUomId: string | null;
+          defaultConsumableBasis: "PER_BAG" | "PER_KG" | null;
+          defaultConsumableRate: number | null;
+          allowNegativeSales: boolean;
+          currency: string;
+          currencySymbol: string;
+        };
+        items: Array<{
+          id: string;
+          sku: string | null;
+          name: string;
+          nameAr: string;
+          itemClass: string;
+          inventoryAccountCode: string;
+          defaultCost: number;
+          baseUnitId: string | null;
+          baseUnitName: string;
+          uoms: Array<{
+            unitId: string;
+            name: string;
+            shortName: string | null;
+            factorToBase: number;
+            isBase: boolean;
+          }>;
+          balances: Array<{
+            warehouseId: string;
+            quantity: number;
+            estimatedUnitCost: number | null;
+          }>;
+        }>;
+        directCostCategories: Array<{
+          id: string;
+          name: string;
+          name_ar: string | null;
+          account_id: string;
+          account_code: string;
+          account_name: string | null;
+          account_name_ar: string | null;
+        }>;
+      }>("milling/consumables/lookups"),
+
     custodyMillingMulti: (dto: {
       customerId: string;
       warehouseId: string;
       grains: Array<{ itemId: string; bags: number; kg: number }>;
       outputs: Array<{ itemId: string; bags: number; kg: number }>;
       notes?: string | null;
+      operationDate?: string | null;
+      lossKg?: number;
+      idempotencyKey?: string | null;
+      consumables?: Array<{
+        productId: string;
+        warehouseId?: string;
+        uomId?: string | null;
+        quantity: number;
+        expenseAccountCode?: "5352" | "5354";
+        note?: string | null;
+      }>;
+      directCosts?: Array<{
+        categoryId: string;
+        amount: number;
+        paymentMethod?: string;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        description?: string | null;
+        note?: string | null;
+      }>;
     }) =>
-      request<{ ok: boolean; referenceNumber: string }>("milling/custody/milling-multi", {
+      request<{
+        ok: boolean;
+        referenceNumber: string;
+        operationId: string;
+        consumablesTotalCost: number;
+        directCostsTotal: number;
+        idempotentReplay?: boolean;
+      }>("milling/custody/milling-multi", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    reverseOperation: (id: string, dto: { reason: string }) =>
+      request<{ ok: boolean; operationId: string; referenceNumber: string }>(
+        `milling/operations/${encodeURIComponent(id)}/reverse`,
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     documentDelivery: (dto: {
       documentId: string;

@@ -28,6 +28,7 @@ import {
   MillingServiceDocumentDto,
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
+  ReverseMillingOperationDto,
 } from "../dto/milling.dto";
 
 @ApiTags("Milling")
@@ -86,14 +87,31 @@ export class MillingController {
     return this.millingService.custodyIntakeMulti(session, dto);
   }
 
+  @Get("consumables/lookups")
+  @ApiOperation({ summary: "جلب إعدادات المواد التشغيلية للمطحنة والأصناف والوحدات والأرصدة وفئات العمالة" })
+  async getConsumablesLookups(@CurrentUser() session: ServerSession) {
+    return this.millingService.getConsumablesLookups(session);
+  }
+
   @Post("custody/milling-multi")
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "طحن متعدد الأصناف: عدة حبوب صرفاً وعدة نواتج دخولاً (B1)" })
+  @ApiOperation({ summary: "طحن متعدد الأصناف: عدة حبوب صرفاً وعدة نواتج دخولاً + المواد التشغيلية والتكاليف المباشرة" })
   async custodyMillingMulti(
     @CurrentUser() session: ServerSession,
     @Body() dto: CustodyMillingMultiDto,
   ) {
     return this.millingService.custodyMillingMulti(session, dto);
+  }
+
+  @Post("operations/:id/reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "عكس عملية طحن مع استرداد أرصدة الأمانات والمواد التشغيلية والقيود المحاسبية" })
+  async reverseMillingOperation(
+    @CurrentUser() session: ServerSession,
+    @Param("id") id: string,
+    @Body() dto: ReverseMillingOperationDto,
+  ) {
+    return this.millingService.reverseMillingOperation(session, id, dto);
   }
 
   @Post("documents/delivery")

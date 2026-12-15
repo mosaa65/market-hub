@@ -16,9 +16,24 @@ export const custodyMillingFn = async (args: { data: any }) => {
   return { ok: true as const, id: res.referenceNumber };
 };
 
+export const getMillingConsumablesLookupsFn = async () => {
+  return nestApi.milling.consumablesLookups();
+};
+
 export const custodyMillingMultiFn = async (args: { data: any }) => {
   const res = await nestApi.milling.custodyMillingMulti(args.data);
-  return { ok: true as const, id: res.referenceNumber };
+  return {
+    ok: true as const,
+    id: res.referenceNumber,
+    operationId: res.operationId,
+    consumablesTotalCost: res.consumablesTotalCost,
+    directCostsTotal: res.directCostsTotal,
+    idempotentReplay: res.idempotentReplay,
+  };
+};
+
+export const reverseMillingOperationFn = async (operationId: string, reason: string) => {
+  return nestApi.milling.reverseOperation(operationId, { reason });
 };
 
 export const custodyDeliveryFn = async (args: { data: any }) => {

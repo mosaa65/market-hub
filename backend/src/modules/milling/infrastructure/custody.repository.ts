@@ -27,6 +27,7 @@ export class CustodyRepository {
       notes: string | null;
       createdBy: string;
       millingDocumentId?: string | null;
+      millingOperationId?: string | null;
       createdAt?: string | null;
       revisionCount?: number;
       editedBy?: string | null;
@@ -51,11 +52,11 @@ export class CustodyRepository {
       const { rows } = await tx.query<{ id: string }>(
         `INSERT INTO public.custody_ledger
            (id, customer_id, warehouse_id, entry_type, item_id, doc_number,
-            bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id,
+            bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id, milling_operation_id,
             created_at, revision_count, last_edited_at, last_edited_by, last_edit_reason, updated_at)
          VALUES ($1::uuid, $2::uuid, $3::uuid, $4::public.custody_entry_type, $5::uuid, $6,
-                 $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11, $12::uuid, $13::uuid,
-                 coalesce($14::timestamptz, now()), $15::int, ${editedAtSql}, $16::uuid, $17, now())
+                 $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11, $12::uuid, $13::uuid, $14::uuid,
+                 coalesce($15::timestamptz, now()), $16::int, ${editedAtSql}, $17::uuid, $18, now())
          RETURNING id::text AS id`,
         [
           m.id,
@@ -71,6 +72,7 @@ export class CustodyRepository {
           m.notes,
           m.createdBy,
           m.millingDocumentId ?? null,
+          m.millingOperationId ?? null,
           resolvedTs,
           revCount,
           m.editedBy ?? null,
@@ -83,11 +85,11 @@ export class CustodyRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.custody_ledger
          (customer_id, warehouse_id, entry_type, item_id, doc_number,
-          bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id,
+          bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id, milling_operation_id,
           created_at, revision_count, last_edited_at, last_edited_by, last_edit_reason, updated_at)
        VALUES ($1::uuid, $2::uuid, $3::public.custody_entry_type, $4::uuid, $5,
-               $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10, $11::uuid, $12::uuid,
-               coalesce($13::timestamptz, now()), $14::int, ${editedAtSql}, $15::uuid, $16, now())
+               $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10, $11::uuid, $12::uuid, $13::uuid,
+               coalesce($14::timestamptz, now()), $15::int, ${editedAtSql}, $16::uuid, $17, now())
        RETURNING id::text AS id`,
       [
         m.customerId,
@@ -102,6 +104,7 @@ export class CustodyRepository {
         m.notes,
         m.createdBy,
         m.millingDocumentId ?? null,
+        m.millingOperationId ?? null,
         resolvedTs,
         revCount,
         m.editedBy ?? null,
