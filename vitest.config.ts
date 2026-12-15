@@ -24,6 +24,7 @@ export default defineConfig({
     include: [
       "src/domains/realtime/*.test.ts",
       "src/domains/*/realtime/*.test.ts",
+      "src/domains/inventory/services/stock-movement-documents.test.ts",
       "src/lib/treasury/__tests__/*.test.ts",
       "src/lib/payment-reminders/__tests__/*.test.ts",
       "src/lib/communication/__tests__/settings-v2.test.ts",
