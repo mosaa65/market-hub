@@ -933,16 +933,18 @@ export class TreasuryService {
     if (opts.method === "cheque") {
       return "1221";
     }
-    if (opts.paymentMethodId) {
-      const code = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
-      if (code) return code;
-    }
+    // الوعاء المختار صراحةً يتقدم على طريقة الدفع العامة؛ فطريقة "cash"
+    // قد تشير إلى الصندوق الافتراضي بينما cashboxId يحدد صندوقًا آخر.
     if (opts.bankAccountId) {
       const code = await this.bankAccountCode(tx, opts.bankAccountId);
       if (code) return code;
     }
     if (opts.cashboxId) {
       const code = await this.cashboxAccountCode(tx, opts.cashboxId);
+      if (code) return code;
+    }
+    if (opts.paymentMethodId) {
+      const code = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
       if (code) return code;
     }
     if (opts.method && opts.method !== "cash") {
