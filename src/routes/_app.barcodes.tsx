@@ -1,7 +1,16 @@
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Printer, Barcode as BarcodeIcon, Search, Camera, Plus, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Printer,
+  Barcode as BarcodeIcon,
+  Search,
+  Camera,
+  Plus,
+  Wand2,
+  Keyboard,
+  CircleCheck,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -9,6 +18,7 @@ import { toast } from "@/components/ui/sonner";
 import { money } from "@/lib/format";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { QuantityInput } from "@/components/ui/quantity-input";
+import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 
 export const Route = createFileRoute("/_app/barcodes")({
   head: () => ({ meta: [{ title: "Barcode Labels — Vortex ERP" }] }),
@@ -89,6 +99,12 @@ function BarcodesPage() {
   const [showCompany, setShowCompany] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [externalReaderEnabled, setExternalReaderEnabled] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return localStorage.getItem("barcodes_external_reader_enabled") !== "false";
+  });
+  const [readerInput, setReaderInput] = useState("");
+  const [lastReaderCode, setLastReaderCode] = useState("");
   const previewRef = useRef<HTMLDivElement>(null);
 
   async function loadProducts() {
@@ -120,6 +136,43 @@ function BarcodesPage() {
       : product.name || product.name_ar || ""
     : "";
   const code = product?.barcode || product?.sku || product?.id.slice(0, 12) || "";
+
+  const selectFromExternalReader = useCallback(
+    (rawCode: string) => {
+      const scanned = rawCode.trim();
+      if (!scanned) return;
+      setLastReaderCode(scanned);
+      setReaderInput("");
+      const match = products.find(
+        (p) =>
+          p.barcode?.toLowerCase() === scanned.toLowerCase() ||
+          p.sku?.toLowerCase() === scanned.toLowerCase(),
+      );
+      if (match) {
+        setProductId(match.id);
+        setSearch("");
+        toast.success(
+          lang === "ar" ? "تم اختيار المنتج من القارئ" : "Product selected from reader",
+          {
+            duration: 1500,
+          },
+        );
+      } else {
+        setSearch(scanned);
+        toast.info(
+          lang === "ar"
+            ? `الباركود ${scanned} غير مرتبط بمنتج`
+            : `${scanned} is not linked to a product`,
+        );
+      }
+    },
+    [lang, products],
+  );
+
+  useKeyboardWedge({
+    onScan: selectFromExternalReader,
+    disabled: scannerOpen || !externalReaderEnabled,
+  });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -271,6 +324,76 @@ function BarcodesPage() {
       <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         {/* Config panel */}
         <div className="panel-elevated p-4 space-y-4 min-w-0">
+          {/* External USB / Bluetooth keyboard-wedge reader */}
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2">
+                <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-600">
+                  <Keyboard className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold">
+                    {lang === "ar" ? "جهاز قراءة خارجي" : "External barcode reader"}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-muted-foreground">
+                    {lang === "ar"
+                      ? "USB أو Bluetooth — وضع لوحة المفاتيح"
+                      : "USB or Bluetooth — keyboard mode"}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !externalReaderEnabled;
+                  setExternalReaderEnabled(next);
+                  localStorage.setItem("barcodes_external_reader_enabled", String(next));
+                }}
+                className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${externalReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700" : "border-border text-muted-foreground"}`}
+              >
+                {externalReaderEnabled
+                  ? lang === "ar"
+                    ? "مفعّل"
+                    : "Enabled"
+                  : lang === "ar"
+                    ? "متوقف"
+                    : "Disabled"}
+              </button>
+            </div>
+            {externalReaderEnabled && (
+              <>
+                <div className="mt-3 flex items-center gap-1.5 text-[10px] text-emerald-700">
+                  <CircleCheck className="h-3.5 w-3.5" />
+                  {lang === "ar" ? "جاهز لاستقبال القراءة" : "Ready to receive a scan"}
+                </div>
+                <input
+                  value={readerInput}
+                  onChange={(event) => setReaderInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    selectFromExternalReader(readerInput);
+                  }}
+                  placeholder={
+                    lang === "ar"
+                      ? "امسح هنا أو اضغط لتهيئة القارئ"
+                      : "Scan here or focus this field"
+                  }
+                  className="mt-2 h-9 w-full rounded-full border border-emerald-500/20 bg-surface px-3 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                  aria-label={
+                    lang === "ar" ? "حقل قراءة الباركود الخارجي" : "External barcode reader input"
+                  }
+                />
+                {lastReaderCode && (
+                  <div className="mt-1.5 truncate text-[10px] text-muted-foreground">
+                    {lang === "ar" ? "آخر قراءة:" : "Last scan:"}{" "}
+                    <span className="font-mono">{lastReaderCode}</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
           {/* Search */}
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground rtl:left-auto rtl:right-3" />
