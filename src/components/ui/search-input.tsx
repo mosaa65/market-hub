@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Search as SearchIcon, X } from "lucide-react";
+import { handleSlashFocus } from "@/lib/keyboard/slash-search";
 
 import { cn } from "@/lib/utils";
 import type { FieldSize } from "@/design/styles";
@@ -108,12 +109,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
     React.useEffect(() => {
       if (!enableSlashShortcut) return;
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-        const target = e.target as HTMLElement | null;
-        const tag = target?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return;
-        e.preventDefault();
-        innerRef.current?.focus();
+        handleSlashFocus(e, innerRef.current);
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);

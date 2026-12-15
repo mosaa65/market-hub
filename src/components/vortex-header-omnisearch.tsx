@@ -558,6 +558,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
   return (
     <div
       ref={containerRef}
+      data-header-search=""
       className={cn(
         "relative min-w-0 max-w-none",
         isMobile && !isOpen
