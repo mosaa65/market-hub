@@ -371,7 +371,7 @@ export function SalesPage() {
 
   // Warehouses lookup for filter dropdown (independent of currently loaded invoice page)
   const { data: warehousesList = [] } = useQuery({
-    queryKey: QUERY_KEYS.warehouses,
+    queryKey: QUERY_KEYS.warehousePicker("sales"),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("warehouses")

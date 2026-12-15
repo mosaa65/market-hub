@@ -263,7 +263,7 @@ function TransfersPage() {
 
   /* ---------------- warehouse options (for filters) ---------------- */
   const { data: warehouses } = useQuery({
-    queryKey: QUERY_KEYS.warehouses,
+    queryKey: QUERY_KEYS.warehousePicker("transfers"),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("warehouses")
