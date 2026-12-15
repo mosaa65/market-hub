@@ -217,8 +217,8 @@ export function EmployeeAdjustmentModal({
               value={employeeId}
               onChange={setEmployeeId}
               balances={balances}
-              autoFocus={open && !initialEmployeeId}
-              openOnFocus={!initialEmployeeId}
+              autoFocus={false}
+              openOnFocus={false}
               onSelectForward={() => focusKind(kind)}
               placeholder={isRtl ? "اختر موظفاً..." : "Select employee..."}
             />

@@ -61,6 +61,11 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function dateOnly(value: string | null | undefined, fallback = today()): string {
+  const candidate = value?.slice(0, 10) ?? "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(candidate) ? candidate : fallback;
+}
+
 interface FormState {
   id?: string;
   full_name_ar: string;
@@ -117,8 +122,8 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
       phone: "",
       address: employee.address ?? "",
       position_name: employee.position_name ?? "",
-      hire_date: employee.hire_date,
-      termination_date: employee.termination_date ?? "",
+      hire_date: dateOnly(employee.hire_date),
+      termination_date: dateOnly(employee.termination_date, ""),
       monthly_salary: null,
     });
     const parsed = parseEmployeePhone(employee.phone);
@@ -170,8 +175,9 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
         phone: finalPhone,
         address: form.address.trim() || null,
         position_name: form.position_name.trim() || null,
-        hire_date: form.hire_date,
-        termination_date: form.termination_date || null,
+        hire_date: dateOnly(form.hire_date),
+        termination_date: form.termination_date ? dateOnly(form.termination_date) : null,
+        status: employee?.status ?? "ACTIVE",
       });
 
       // الراتب الشهري يُحفظ في العقد (مصدر الحقيقة للمحاسبة).
@@ -183,8 +189,8 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
           employee_id: employeeId,
           contract_type: activeContract?.contract_type ?? "PERMANENT",
           status: "ACTIVE",
-          start_date: activeContract?.start_date ?? form.hire_date,
-          end_date: activeContract?.end_date ?? null,
+          start_date: dateOnly(activeContract?.start_date, dateOnly(form.hire_date)),
+          end_date: activeContract?.end_date ? dateOnly(activeContract.end_date) : null,
           pay_frequency: "MONTHLY",
           basic_salary: salary,
           currency: activeContract?.currency ?? currencyCode,
