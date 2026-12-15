@@ -75,6 +75,12 @@ export interface OpeningItemFinderProps {
   onTabForward?: () => void;
   limit?: number;
   className?: string;
+  /** حصر التبويبات المتاحة (مثلاً المخزون فقط في التسوية الجردية). تبويب واحد يخفي شريط التبويبات. */
+  categories?: OpeningFinderCategory[];
+  /** تكلفة مخصّصة لعرضها بجوار الصنف (مثل المتوسط المرجح في المستودع). */
+  stockCostOf?: (product: StockableItem) => number;
+  /** وسم التكلفة المعروضة بجوار الصنف. */
+  stockCostLabel?: string;
 }
 
 interface TreasuryEntry {
@@ -135,7 +141,13 @@ export function OpeningItemFinder({
   onTabForward,
   limit = 50,
   className,
+  categories,
+  stockCostOf,
+  stockCostLabel,
 }: OpeningItemFinderProps) {
+  const visibleTabs = categories
+    ? CATEGORY_TABS.filter((tab) => categories.includes(tab.id))
+    : CATEGORY_TABS;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = useState("");
@@ -403,48 +415,50 @@ export function OpeningItemFinder({
   return (
     <div className={cn("space-y-2", className)}>
       {/* شريط الترحيلات الأربعة الأساسية داخل محرك البحث الموحد */}
-      <div
-        role="tablist"
-        aria-label={isRtl ? "نطاق البحث والإضافة" : "Search scope"}
-        className="flex flex-wrap items-center gap-1 rounded-xl border border-border/75 bg-surface-2/60 p-1"
-      >
-        {CATEGORY_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = category === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                onCategoryChange(tab.id);
-                setQuery("");
-                setActiveIndex(0);
-                requestAnimationFrame(() => inputRef.current?.focus());
-              }}
-              className={cn(
-                "flex min-w-[6.5rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition",
-                active
-                  ? "border border-border/70 bg-card text-primary shadow-xs"
-                  : "text-muted-foreground hover:bg-surface/60 hover:text-foreground",
-              )}
-              title={tab.shortcut}
-            >
-              <Icon className="size-3.5 shrink-0" />
-              <span className="truncate">{isRtl ? tab.labelAr : tab.labelEn}</span>
-              <span
+      {visibleTabs.length > 1 && (
+        <div
+          role="tablist"
+          aria-label={isRtl ? "نطاق البحث والإضافة" : "Search scope"}
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-border/75 bg-surface-2/60 p-1"
+        >
+          {visibleTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  onCategoryChange(tab.id);
+                  setQuery("");
+                  setActiveIndex(0);
+                  requestAnimationFrame(() => inputRef.current?.focus());
+                }}
                 className={cn(
-                  "font-mono text-[10px] tabular-nums",
-                  active ? "text-primary/80" : "text-muted-foreground/70",
+                  "flex min-w-[6.5rem] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition",
+                  active
+                    ? "border border-border/70 bg-card text-primary shadow-xs"
+                    : "text-muted-foreground hover:bg-surface/60 hover:text-foreground",
                 )}
+                title={tab.shortcut}
               >
-                {toSystemDigits(counts[tab.id])}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <Icon className="size-3.5 shrink-0" />
+                <span className="truncate">{isRtl ? tab.labelAr : tab.labelEn}</span>
+                <span
+                  className={cn(
+                    "font-mono text-[10px] tabular-nums",
+                    active ? "text-primary/80" : "text-muted-foreground/70",
+                  )}
+                >
+                  {toSystemDigits(counts[tab.id])}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* حقل البحث الموحد المطابق لحقل البحث في إنشاء فاتورة المبيعات */}
       <div className="relative">
@@ -599,10 +613,12 @@ export function OpeningItemFinder({
                         </div>
                         <div className="shrink-0 text-end">
                           <div className="font-mono text-xs font-bold tabular-nums text-foreground">
-                            {toSystemDigits(money(Number(p.cost_price ?? 0)))}
+                            {toSystemDigits(
+                              money(stockCostOf ? stockCostOf(p) : Number(p.cost_price ?? 0)),
+                            )}
                           </div>
                           <span className="text-[10px] text-muted-foreground">
-                            {isRtl ? "سعر التكلفة" : "Cost"}
+                            {stockCostLabel ?? (isRtl ? "سعر التكلفة" : "Cost")}
                           </span>
                         </div>
                         {active && (
