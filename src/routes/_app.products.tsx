@@ -8,7 +8,7 @@ import {
 } from "@/components/vortex-ui";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useModules } from "@/lib/modules";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -138,6 +138,7 @@ export const Route = createFileRoute("/_app/products")({
   head: () => ({ meta: [{ title: "المنتجات — فورتيكس ERP" }] }),
   validateSearch: (search: Record<string, unknown>) => ({
     barcode: typeof search.barcode === "string" ? search.barcode : undefined,
+    productId: typeof search.productId === "string" ? search.productId : undefined,
   }),
   component: ProductsPage,
 });
@@ -265,6 +266,7 @@ function ProductsPage() {
     hasRole("accountant");
   const qc = useQueryClient();
   const searchParams = Route.useSearch();
+  const navigateTo = useNavigate();
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -539,6 +541,59 @@ function ProductsPage() {
     },
     qc,
   );
+
+  /*
+   * فتح تفاصيل منتج مباشرة من البحث الشامل (?productId=...).
+   * إن لم يكن المنتج ضمن الصفحات المحمّلة نجلبه منفردًا، ثم نزيل المعامل
+   * من الرابط حتى لا تُعاد فتح اللوحة عند الرجوع أو التحديث.
+   */
+  const handledProductId = useRef<string | null>(null);
+  useEffect(() => {
+    const id = searchParams.productId;
+    if (!id || handledProductId.current === id || isLoading) return;
+    handledProductId.current = id;
+    const clearParam = () =>
+      navigateTo({
+        to: "/products",
+        search: (prev: Record<string, unknown>) => ({ ...prev, productId: undefined }),
+        replace: true,
+      } as never);
+    const loaded = products.find((p) => p.id === id);
+    if (loaded) {
+      setSelectedProductDetail(loaded);
+      clearParam();
+      return;
+    }
+    void (async () => {
+      try {
+        const { data } = await (supabase.from("products") as any)
+          .select(
+            "id, name, name_ar, sku, barcode, sale_price, cost_price, tax_rate, min_stock, is_active, category_id, brand_id, unit_id",
+          )
+          .eq("id", id)
+          .maybeSingle();
+        if (data) {
+          setSelectedProductDetail({
+            ...data,
+            package_type_id: null,
+            package_weight_kg: null,
+            shelf_location: null,
+            origin_id: null,
+            quality_grade_id: null,
+            category: null,
+            brand: null,
+            unit: null,
+            origin: null,
+            quality: null,
+            compatibilities: [],
+          } as ProductRow);
+        }
+      } finally {
+        clearParam();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams.productId, isLoading, products]);
 
   useEffect(() => {
     if (!searchParams.barcode) return;
