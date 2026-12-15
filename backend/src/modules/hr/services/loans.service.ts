@@ -74,7 +74,10 @@ export class LoansService {
         throw new BusinessRuleError("لا يمكن إنشاء قرض لموظف غير نشط");
       }
 
-      const loanNumber = await this.repo.nextLoanNumber(tx, input.kind);
+      const loanNumber = await this.repo.nextLoanNumber(tx, input.kind, {
+        voucherKind: input.voucher_kind ?? null,
+        documentDate: input.document_date ?? null,
+      });
       const principal = round2(input.principal);
       const loanId = await this.repo.insertLoan(tx, session.userId, {
         loan_number: loanNumber,

@@ -364,6 +364,9 @@ function resolveEffectiveStyle(
     case "supplier_payment_voucher":
     case "expense_voucher_share":
       return settings.moduleStyles.purchases || settings.defaultStyle;
+    case "payroll_payment":
+    case "employee_payment":
+      return settings.moduleStyles.general_notices || settings.defaultStyle;
     default:
       return settings.defaultStyle || "detailed";
   }
@@ -1365,6 +1368,125 @@ function extractMessageData(
         partyName: payee || null,
         dateStr: dateVal,
         methodStr,
+        contentSections,
+        financialSummary,
+        accountBalance: null,
+        compactSummary,
+      };
+    }
+
+    case "payroll_payment":
+    case "employee_payment": {
+      const pr = context.payroll;
+      const kind = pr?.kind ?? (context.event === "payroll_payment" ? "salary_payment" : "advance");
+      const TITLES: Record<string, [string, string, string]> = {
+        advance: ["سند سحب من الراتب", "Salary advance voucher", "💵"],
+        salary_payment: ["سند صرف راتب", "Salary payment voucher", "💰"],
+        payroll_payment: ["سند صرف راتب", "Salary payment voucher", "💰"],
+        bonus: ["إشعار مكافأة", "Bonus notice", "🎁"],
+        deduction: ["إشعار خصم من الراتب", "Salary deduction notice", "📉"],
+      };
+      const [titleAr, titleEn, icon] = TITLES[kind] ?? TITLES.advance;
+      const title = ar ? titleAr : titleEn;
+      const employeeName = safeLine(pr?.employeeName || customer?.name);
+      const ref = pr?.voucherNumber || payment?.receiptNumber || null;
+      const value = Number(pr?.amount ?? payment?.amount ?? 0);
+      const dateVal = safeFormatDate(
+        pr?.date ?? payment?.date ?? new Date().toISOString(),
+        language,
+      );
+      const isCash = kind === "advance" || kind === "salary_payment" || kind === "payroll_payment";
+      const rawMethod = pr?.method ?? payment?.method ?? null;
+      const methodName =
+        isCash && rawMethod
+          ? translatePaymentMethodForLanguage(
+              rawMethod,
+              language,
+              context.paymentMethodOverrides,
+              pr?.methodId ?? payment?.methodId,
+            )
+          : null;
+      const methodStr = methodName
+        ? pr?.sourceName && pr.sourceName !== methodName
+          ? `${methodName} — ${safeLine(pr.sourceName)}`
+          : methodName
+        : null;
+
+      const AMOUNT_LABELS: Record<string, [string, string]> = {
+        advance: ["المبلغ المسحوب", "Amount withdrawn"],
+        salary_payment: ["الراتب المصروف", "Salary paid"],
+        payroll_payment: ["الراتب المصروف", "Salary paid"],
+        bonus: ["قيمة المكافأة", "Bonus amount"],
+        deduction: ["قيمة الخصم", "Deduction amount"],
+      };
+      const [amountAr, amountEn] = AMOUNT_LABELS[kind] ?? AMOUNT_LABELS.advance;
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        financialSummary.push({ label: ar ? amountAr : amountEn, value: amount(value) });
+        if (pr?.carriedAmount && pr.carriedAmount > 0.005) {
+          financialSummary.push({
+            label: ar
+              ? `منها سلفة على ${safeLine(pr.carriedPeriodLabel) || "الشهر القادم"}`
+              : `Carried to ${safeLine(pr.carriedPeriodLabel) || "next month"}`,
+            value: amount(pr.carriedAmount),
+          });
+        }
+        if (pr?.remainingSalary != null && Number.isFinite(pr.remainingSalary)) {
+          financialSummary.push({
+            label: ar ? "صافي المتبقي من راتب الشهر" : "Remaining salary this month",
+            value: amount(Math.max(0, pr.remainingSalary)),
+          });
+        }
+      }
+
+      const detailLines: string[] = [];
+      if (pr?.periodLabel) {
+        detailLines.push(`• ${ar ? "الشهر" : "Month"}: ${safeLine(pr.periodLabel)}`);
+      }
+      if (pr?.positionName) {
+        detailLines.push(`• ${ar ? "الوظيفة" : "Position"}: ${safeLine(pr.positionName)}`);
+      }
+      const reason = pr?.reason || payment?.notes;
+      if (reason) {
+        detailLines.push(`• ${ar ? "البيان" : "Description"}: ${safeLine(reason)}`);
+      }
+      const contentSections = detailLines.length
+        ? [{ title: ar ? "📝 *التفاصيل:*" : "📝 *Details:*", lines: detailLines }]
+        : [];
+
+      const introduction =
+        kind === "bonus"
+          ? ar
+            ? `يسعدنا إبلاغك بإضافة مكافأة إلى راتبك تقديراً لجهودك.`
+            : `We are pleased to inform you that a bonus has been added to your salary.`
+          : kind === "deduction"
+            ? ar
+              ? `نحيطك علماً بتسجيل خصم على راتبك، ويُحتسب عند صرف راتب الشهر.`
+              : `Please note a deduction has been recorded and will apply to this month's salary.`
+            : undefined;
+
+      const compactSummary = ar
+        ? kind === "bonus"
+          ? `أُضيفت مكافأة ${amount(value)} إلى راتب ${employeeName}${ref ? ` (سند ${ref})` : ""}.`
+          : kind === "deduction"
+            ? `سُجّل خصم ${amount(value)} من راتب ${employeeName}${ref ? ` (سند ${ref})` : ""}.`
+            : `تم صرف ${amount(value)} للموظف ${employeeName}${ref ? ` بموجب السند ${ref}` : ""}.`
+        : kind === "bonus"
+          ? `Bonus of ${amount(value)} added for ${employeeName}${ref ? ` (${ref})` : ""}.`
+          : kind === "deduction"
+            ? `Deduction of ${amount(value)} recorded for ${employeeName}${ref ? ` (${ref})` : ""}.`
+            : `Paid ${amount(value)} to ${employeeName}${ref ? ` under voucher ${ref}` : ""}.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        partyLabel: ar ? "الموظف" : "Employee",
+        partyName: employeeName || null,
+        dateStr: dateVal,
+        methodStr,
+        introduction,
         contentSections,
         financialSummary,
         accountBalance: null,
