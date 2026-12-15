@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useAuth } from "@/lib/auth";
@@ -53,8 +53,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 import { useBreakpoint } from "@/design/breakpoints";
 import { QUERY_KEYS } from "@/lib/query-keys";
-import { useRealtimeTable } from "@/lib/realtime";
-import { RealtimeStatusNotice } from "@/components/ui/realtime-status";
+import { useStockMovementsRealtime } from "@/domains/inventory/realtime/stock-movements-realtime";
 import { SETTLEMENTS_COLUMNS } from "@/lib/records/registries";
 import { resolveMovementDocumentNumbers } from "@/domains/inventory/services/stock-movement-documents";
 
@@ -320,7 +319,6 @@ function SettlementsPage() {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
   const { hasRole, user, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
-  const queryClient = useQueryClient();
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -352,10 +350,8 @@ function SettlementsPage() {
   }, [selectedMovement]);
 
   // اشتراك لحظي في أي حركة مخزون جديدة أو معدلة
-  const { status: realtimeStatus } = useRealtimeTable<SettlementRow>(
-    { table: "stock_movements", queryKey: QUERY_KEYS.settlements, debounceMs: 150 },
-    queryClient,
-  );
+  // ريل تايم مركزي بنفس طريقة المبيعات: إبطال الاستعلام عند أي تغيير في الحركات.
+  useStockMovementsRealtime({ queryKey: QUERY_KEYS.settlements });
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: QUERY_KEYS.settlements,
@@ -936,7 +932,6 @@ function SettlementsPage() {
             }}
             viewToggle={
               <>
-                <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
                 <RecordsViewToggle value={viewMode} onChange={setViewMode} />
                 <RecordsColumnPicker
                   columns={settlementColumns.available}
