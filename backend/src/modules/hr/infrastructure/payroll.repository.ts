@@ -813,10 +813,7 @@ export class PayrollRepository {
     return rows[0] ?? null;
   }
 
-  async resolveAdjustmentComponentId(
-    tx: PoolClient,
-    kind: "BONUS" | "DEDUCTION",
-  ): Promise<string> {
+  async resolveAdjustmentComponentId(tx: PoolClient, kind: "BONUS" | "DEDUCTION"): Promise<string> {
     if (kind === "DEDUCTION") {
       const { rows } = await tx.query<{ id: string }>(
         `SELECT id

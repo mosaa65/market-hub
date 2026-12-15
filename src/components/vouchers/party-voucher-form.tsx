@@ -180,6 +180,8 @@ export interface PartyVoucherFormProps {
   submittingLabel?: string;
   /** أيقونة زر الاعتماد (الافتراضي حسب نوع السند). */
   submitIcon?: React.ReactNode;
+  /** تخصيص نصوص الحقول لسندات غير الأطراف (مثل سند سحب من الراتب). */
+  copyOverrides?: Partial<{ amount: string; method: string; notes: string }>;
 }
 
 const COPY: Record<
@@ -231,10 +233,11 @@ export function PartyVoucherForm({
   extraFields,
   submittingLabel = "جارٍ الحفظ والترحيل...",
   submitIcon,
+  copyOverrides,
 }: PartyVoucherFormProps) {
   const scopeRef = useFormNavigationScope<HTMLFormElement>();
   const amountRef = React.useRef<HTMLInputElement | null>(null);
-  const copy = COPY[kind];
+  const copy = { ...COPY[kind], ...copyOverrides };
   const amountValue = toNumberOrNull(amount);
 
   React.useEffect(() => {

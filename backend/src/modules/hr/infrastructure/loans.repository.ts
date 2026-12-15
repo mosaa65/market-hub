@@ -141,7 +141,10 @@ export class LoansRepository {
   async nextLoanNumber(
     tx: PoolClient,
     kind: string,
-    options: { voucherKind?: "advance" | "salary_payment" | null; documentDate?: string | null } = {},
+    options: {
+      voucherKind?: "advance" | "salary_payment" | null;
+      documentDate?: string | null;
+    } = {},
   ): Promise<string> {
     const documentType: HrDocumentType =
       kind === "ADVANCE"

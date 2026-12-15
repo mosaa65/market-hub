@@ -2347,10 +2347,13 @@ export const nestApi = {
       reason: string;
       entry_date?: string;
     }) =>
-      request<{ ok: true; id: string }>("hr/payroll/adjustments", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; id: string; adjustmentNumber?: string | null }>(
+        "hr/payroll/adjustments",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
     deletePayrollAdjustment: (id: string) =>
       request<{ ok: true }>(`hr/payroll/adjustments/${id}`, { method: "DELETE" }),
 
@@ -2399,6 +2402,10 @@ export const nestApi = {
       start_period_id?: string | null;
       reason?: string | null;
       notes?: string | null;
+      /** نوع سند الترقيم: سحب من الراتب أو صرف راتب (ترقيم شهري مستقل). */
+      voucher_kind?: "advance" | "salary_payment";
+      /** تاريخ السند — يحدد شهر/سنة الرقم. */
+      document_date?: string | null;
     }) =>
       request<{ ok: true; id: string; loanNumber: string }>("hr/loans", {
         method: "POST",
@@ -2441,6 +2448,7 @@ export const nestApi = {
         paymentId: string;
         paymentNumber?: string;
         journalEntryId?: string;
+        entryNumber?: string;
         total?: number;
         paidTotal?: number;
         outstanding?: number;

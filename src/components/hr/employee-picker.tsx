@@ -9,12 +9,23 @@ export interface EmployeePickerProps {
   onChange: (employeeId: string) => void;
   placeholder?: string;
   autoFocus?: boolean;
+  /** يفتح القائمة مع التركيز التلقائي (اختيار سريع بلوحة المفاتيح). */
+  openOnFocus?: boolean;
   className?: string;
+  /**
+   * المتبقي من راتب الشهر لكل موظف — يظهر كشارة داخل المنتقي نفسه (في الحقل
+   * وفي كل صف) بدل بطاقة موظف منفصلة مكررة تحته.
+   */
+  balances?: ReadonlyMap<string, number | null | undefined>;
+  balanceLabel?: string;
+  /** ينقل التركيز بعد الاختيار (الخطوة التالية في النموذج). */
+  onSelectForward?: () => void;
+  id?: string;
 }
 
 /**
- * EmployeePicker — منتقي موظفين موحّد مبني على `PartyPicker` المعتمد في النظام.
- * يعرض الاسم والمسمى الوظيفي بدون رقم/كود الموظف.
+ * EmployeePicker — منتقي موظفين موحّد مبني على `PartyPicker` المعتمد في النظام:
+ * الأفاتار الملوّن بحرف الاسم + المسمى الوظيفي + المتبقي من الراتب في مكون واحد.
  */
 export function EmployeePicker({
   employees,
@@ -22,19 +33,28 @@ export function EmployeePicker({
   onChange,
   placeholder,
   autoFocus,
+  openOnFocus,
   className,
+  balances,
+  balanceLabel,
+  onSelectForward,
+  id,
 }: EmployeePickerProps) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
 
   const options = useMemo(
     () =>
-      employees.map((emp) => ({
-        id: emp.id,
-        name: emp.full_name_ar,
-        phone: emp.position_name ?? null,
-      })),
-    [employees],
+      employees.map((emp) => {
+        const balance = balances?.get(emp.id);
+        return {
+          id: emp.id,
+          name: emp.full_name_ar,
+          phone: emp.position_name ?? null,
+          balance: balance == null ? null : balance,
+        };
+      }),
+    [employees, balances],
   );
 
   return (
@@ -45,9 +65,16 @@ export function EmployeePicker({
       value={value}
       onChange={onChange}
       autoFocus={autoFocus}
+      openOnFocus={openOnFocus}
       className={className}
       emptyLabel={placeholder ?? (isRtl ? "اختر موظفاً..." : "Select employee...")}
       options={options}
+      onSelectForward={onSelectForward}
+      id={id}
+      invertBalanceTone
+      balanceLabel={
+        balanceLabel ?? (isRtl ? "المتبقي من راتب الشهر" : "Remaining salary this month")
+      }
     />
   );
 }
