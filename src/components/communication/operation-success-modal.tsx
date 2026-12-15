@@ -25,6 +25,7 @@ import {
   type InvoiceContext,
   type PaymentContext,
   type MillingCommunicationContext,
+  type PayrollCommunicationContext,
   translatePaymentMethodForLanguage,
 } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
@@ -58,6 +59,20 @@ export interface OperationSuccessModalProps {
   onPrint?: () => void;
   onViewDocument?: () => void;
   soundEnabled?: boolean;
+  /** سياق سندات الموظفين: يوجّه رسالة واتساب إلى صيغة الرواتب. */
+  payroll?: PayrollCommunicationContext | null;
+  /** اتجاه المبلغ (صرف/قبض/محايد) بدل الاستنتاج من نوع المستند. */
+  amountDirection?: AmountDirection;
+  /** عنوان سطر الطرف (الافتراضي «الطرف المعني»). */
+  partyLabel?: string;
+  /** صفوف تفاصيل إضافية تحت طريقة الدفع (الشهر، نوع العملية، رقم القيد...). */
+  details?: Array<{ label: string; value: string; valueClassName?: string }>;
+  /**
+   * سطر الرصيد المتبقي المخصّص. `null` يخفيه، و`undefined` يُبقي السلوك الافتراضي.
+   */
+  remaining?: { label: string; value: number; className?: string; badge?: string } | null;
+  /** نص التنبيه عند غياب رقم الهاتف. */
+  missingPhoneText?: string;
 }
 
 export function OperationSuccessModal({
@@ -77,6 +92,12 @@ export function OperationSuccessModal({
   onPrint,
   onViewDocument,
   soundEnabled = true,
+  payroll,
+  amountDirection: amountDirectionProp,
+  partyLabel,
+  details,
+  remaining,
+  missingPhoneText,
 }: OperationSuccessModalProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -176,6 +197,7 @@ export function OperationSuccessModal({
       customer,
       invoice,
       payment,
+      payroll,
       paymentMethodOverrides,
       milling: effectiveMillingContext,
       language: lang === "ar" ? "ar" : "en",
@@ -187,6 +209,7 @@ export function OperationSuccessModal({
     customer,
     invoice,
     payment,
+    payroll,
     paymentMethodOverrides,
     effectiveMillingContext,
     lang,
@@ -225,7 +248,8 @@ export function OperationSuccessModal({
             : Boolean(payment),
         })
       : null;
-  const amountDirection: AmountDirection = payment && !invoice ? "in" : "neutral";
+  const amountDirection: AmountDirection =
+    amountDirectionProp ?? (payment && !invoice ? "in" : "neutral");
   const formatAmount = (value: number) =>
     toSystemDigits(
       new Intl.NumberFormat("en-US", {
@@ -300,7 +324,7 @@ export function OperationSuccessModal({
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
                 <User className="size-3.5 text-primary" />{" "}
-                {isAr ? "الطرف المعني:" : "Party / Customer:"}
+                {partyLabel ?? (isAr ? "الطرف المعني:" : "Party / Customer:")}
               </span>
               <span className="font-bold text-foreground">{customer.name}</span>
             </div>
@@ -323,7 +347,40 @@ export function OperationSuccessModal({
             </div>
           )}
 
-          {remainingBal !== undefined && (
+          {details?.map((row) => (
+            <div
+              key={row.label}
+              className="flex items-center justify-between gap-3 pb-2 border-b border-border/50"
+            >
+              <span className="shrink-0 text-muted-foreground font-bold">{row.label}</span>
+              <span
+                className={cn(
+                  "min-w-0 truncate text-end font-bold text-foreground [unicode-bidi:isolate]",
+                  row.valueClassName,
+                )}
+              >
+                {toSystemDigits(row.value)}
+              </span>
+            </div>
+          ))}
+
+          {remaining && (
+            <div className="flex items-center justify-between pb-2 border-b border-border/50">
+              <span className="text-muted-foreground font-bold">{remaining.label}</span>
+              <span className={cn("flex items-center gap-1.5 font-bold", remaining.className)}>
+                <span className="font-mono">
+                  {formatAmount(Math.abs(remaining.value))} {displayCurrency}
+                </span>
+                {remaining.badge && (
+                  <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
+                    {remaining.badge}
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+
+          {remaining === undefined && remainingBal !== undefined && (
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <span className="text-muted-foreground font-bold">
                 {isAr ? "الرصيد المتبقي:" : "Remaining Balance:"}
@@ -358,9 +415,10 @@ export function OperationSuccessModal({
           <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-start text-[11px] text-amber-500 dark:text-amber-400 w-full">
             <AlertCircle className="size-4 shrink-0" />
             <span>
-              {isAr
-                ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام."
-                : "This customer has no phone number registered in the system."}
+              {missingPhoneText ??
+                (isAr
+                  ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام."
+                  : "This customer has no phone number registered in the system.")}
             </span>
           </div>
         )}

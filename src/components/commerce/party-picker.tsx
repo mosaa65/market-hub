@@ -42,6 +42,10 @@ interface PartyPickerProps {
    * يُستخدم حين يكون الحقل فلتراً اختيارياً لا طرفاً للمستند (شاشة المرتجعات).
    */
   alwaysShowEmpty?: boolean;
+  /** وصف شارة الرصيد (مثل «المتبقي من راتب الشهر»). */
+  balanceLabel?: string;
+  /** الرصيد الموجب مستحق للطرف (موظف) فيظهر بالأخضر بدل لون المديونية. */
+  invertBalanceTone?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -102,9 +106,21 @@ export function PartyAvatar({ name, className }: { name: string; className?: str
 }
 
 /** شارة الرصيد المُحسّنة: أيقونة محفظة + تدرّج لوني معبّر عن حالة الحساب. */
-function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
-  const positive = balance > 0;
-  const negative = balance < 0;
+function BalanceChip({
+  balance,
+  lang,
+  label,
+  invertTone = false,
+}: {
+  balance: number;
+  lang: string;
+  /** وصف الرصيد في التلميح (الافتراضي «رصيد الحساب»). */
+  label?: string;
+  /** يعكس الدلالة اللونية: الموجب «مستحق له» بالأخضر (رصيد راتب الموظف). */
+  invertTone?: boolean;
+}) {
+  const positive = invertTone ? balance < 0 : balance > 0;
+  const negative = invertTone ? balance > 0 : balance < 0;
   return (
     <span
       className={cn(
@@ -115,7 +131,7 @@ function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
             ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
             : "border-border/70 bg-muted/60 text-muted-foreground",
       )}
-      title={lang === "ar" ? "رصيد الحساب" : "Account balance"}
+      title={label ?? (lang === "ar" ? "رصيد الحساب" : "Account balance")}
     >
       <Wallet className="size-3 shrink-0 opacity-70" />
       {money(balance)}
@@ -182,6 +198,8 @@ export function PartyPicker({
   onSelectForward,
   id,
   alwaysShowEmpty = false,
+  balanceLabel,
+  invertBalanceTone = false,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -426,8 +444,13 @@ export function PartyPicker({
               </span>
             ) : (
               selected?.balance != null &&
-              Number(selected.balance) !== 0 && (
-                <BalanceChip balance={Number(selected.balance)} lang={lang} />
+              (Number(selected.balance) !== 0 || invertBalanceTone) && (
+                <BalanceChip
+                  balance={Number(selected.balance)}
+                  lang={lang}
+                  label={balanceLabel}
+                  invertTone={invertBalanceTone}
+                />
               )
             )}
             <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2/70 text-muted-foreground/80 transition-colors group-hover:bg-muted group-hover:text-foreground">
@@ -579,7 +602,12 @@ export function PartyPicker({
                                 className="h-2.5 w-px shrink-0 rounded bg-border/80"
                                 aria-hidden="true"
                               />
-                              <BalanceChip balance={balance} lang={lang} />
+                              <BalanceChip
+                                balance={balance}
+                                lang={lang}
+                                label={balanceLabel}
+                                invertTone={invertBalanceTone}
+                              />
                             </>
                           )}
                         </span>

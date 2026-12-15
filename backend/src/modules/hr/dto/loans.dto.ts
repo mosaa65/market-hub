@@ -16,6 +16,10 @@ export const createLoanSchema = z.object({
   start_period_id: uuid.nullable().optional(),
   reason: z.string().trim().max(500).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
+  /** نوع سند السلفة للترقيم: سحب من الراتب (ADV) أو صرف راتب/المتبقي (SAL). */
+  voucher_kind: z.enum(["advance", "salary_payment"]).nullable().optional(),
+  /** تاريخ السند — يحدد شهر/سنة رقم السند. */
+  document_date: isoDate.nullable().optional(),
 });
 export class CreateLoanDto extends createZodDto(createLoanSchema) {}
 
