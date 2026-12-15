@@ -9,7 +9,6 @@ import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { formatQuantity, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { formatFormalDateTime } from "@/lib/format-preferences";
 import {
   Boxes,
   ClipboardList,
@@ -45,7 +44,7 @@ import {
   type SortOption,
 } from "@/components/ui/table-toolbar";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
-import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
+import { CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { RecordsColumnPicker } from "@/components/ui/records-column-picker";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
@@ -666,15 +665,9 @@ function SettlementsPage() {
         key: "movement_ref",
         header: isRtl ? "رقم المستند" : "Document No.",
         sortable: true,
-        width: "w-[220px]",
+        width: "w-[190px]",
         sortValue: (row) => new Date(row.created_at).getTime(),
-        cell: (row) => (
-          <RecordIdentityCell
-            number={row.resolvedDocumentNumber ?? `${row.id.slice(0, 8)}`}
-            timestamp={row.created_at}
-            isRtl={isRtl}
-          />
-        ),
+        cell: (row) => <MovementIdentity row={row} isRtl={isRtl} />,
       },
       {
         key: "product",
@@ -1246,6 +1239,33 @@ function SettlementsPage() {
 /*  Settlement renderers                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * هوية الحركة بنفس المكون الموحد لرقم السجل في المبيعات والمشتريات:
+ * رقم المستند (من ترقيم المستندات) مع زر النسخ، وتحته شارة التاريخ والوقت.
+ */
+function MovementIdentity({ row, isRtl }: { row: SettlementRow; isRtl: boolean }) {
+  const number = row.resolvedDocumentNumber;
+  return (
+    <div className="flex min-w-0 flex-col py-0.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {number ? (
+          <>
+            <span className="truncate font-mono text-xs font-bold text-primary" dir="ltr">
+              {number}
+            </span>
+            <CopyNumberButton value={number} />
+          </>
+        ) : (
+          <span className="truncate text-xs font-semibold text-muted-foreground">
+            {isRtl ? "بدون مستند" : "No document"}
+          </span>
+        )}
+      </div>
+      <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
+    </div>
+  );
+}
+
 interface SettlementRendererProps {
   row: SettlementRow;
   isRtl: boolean;
@@ -1315,6 +1335,9 @@ function SettlementCard({
             {movementName}
           </span>
         </div>
+      </div>
+      <div className="mt-2">
+        <MovementIdentity row={row} isRtl={isRtl} />
       </div>
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
         <span className="inline-flex items-center gap-1 truncate">
@@ -1392,9 +1415,9 @@ function SettlementListRow({
         <span className="hidden max-w-[120px] truncate text-[11px] text-muted-foreground sm:inline">
           {userName}
         </span>
-        <span className="hidden font-mono text-[11px] text-muted-foreground lg:inline">
-          {formatFormalDateTime(row.created_at, { isRtl }).full}
-        </span>
+        <div className="hidden lg:block">
+          <MovementIdentity row={row} isRtl={isRtl} />
+        </div>
         <div className="text-end">
           <p className="font-mono text-base font-bold tracking-tight text-foreground">
             {formatQuantity(row.quantity)}
