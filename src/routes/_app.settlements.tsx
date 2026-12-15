@@ -724,9 +724,7 @@ function SettlementsPage() {
         align: "end",
         width: "w-[110px]",
         sortValue: (row) => Number(row.quantity),
-        cell: (row) => (
-          <span className="font-mono text-foreground">{formatQuantity(row.quantity)}</span>
-        ),
+        cell: (row) => <MovementQuantity quantity={row.quantity} />,
       },
       ...(canSeeCost
         ? [
@@ -1239,6 +1237,31 @@ function SettlementsPage() {
 /*  Settlement renderers                                               */
 /* ------------------------------------------------------------------ */
 
+/** كمية الحركة: أخضر للداخل (+) وأحمر للخارج (−). */
+function MovementQuantity({
+  quantity,
+  className,
+}: {
+  quantity: number | string;
+  className?: string;
+}) {
+  const value = Number(quantity);
+  const isIn = value >= 0;
+  return (
+    <span
+      dir="ltr"
+      className={cn(
+        "font-mono font-bold tabular-nums",
+        isIn ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400",
+        className,
+      )}
+    >
+      {isIn && value > 0 ? "+" : ""}
+      {formatQuantity(quantity)}
+    </span>
+  );
+}
+
 /**
  * هوية الحركة بنفس المكون الموحد لرقم السجل في المبيعات والمشتريات:
  * رقم المستند (من ترقيم المستندات) مع زر النسخ، وتحته شارة التاريخ والوقت.
@@ -1350,9 +1373,7 @@ function SettlementCard({
       <div className="mt-3 flex items-end justify-between border-t border-border/60 pt-2.5">
         <span className="truncate text-[10px] text-muted-foreground">{userName}</span>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-base font-bold text-foreground">
-            {formatQuantity(row.quantity)}
-          </span>
+          <MovementQuantity quantity={row.quantity} className="text-base" />
         </div>
       </div>
     </div>
@@ -1419,9 +1440,7 @@ function SettlementListRow({
           <MovementIdentity row={row} isRtl={isRtl} />
         </div>
         <div className="text-end">
-          <p className="font-mono text-base font-bold tracking-tight text-foreground">
-            {formatQuantity(row.quantity)}
-          </p>
+          <MovementQuantity quantity={row.quantity} className="block text-base tracking-tight" />
           <p className="text-[10px] text-muted-foreground">{isRtl ? "الكمية" : "Qty"}</p>
         </div>
         <button
