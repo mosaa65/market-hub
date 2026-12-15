@@ -222,7 +222,7 @@ export class StockEngine {
     a: StockDeltaArgs,
   ): Promise<{ unitCost: number; totalCost: number }> {
     if (a.signedQty === 0) return { unitCost: 0, totalCost: 0 };
-  /** يعيد قيمة الحركة الفعلية (total_cost) كما حسبها محرك المتوسط المتحرك. */
+    /** يعيد قيمة الحركة الفعلية (total_cost) كما حسبها محرك المتوسط المتحرك. */
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -242,9 +242,7 @@ export class StockEngine {
         a.ownerType === "COMPANY" &&
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
-      (allowNegativeMillingFuel &&
-        a.ownerType === "COMPANY" &&
-        a.movementKind === "ISSUE");
+      (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE");
     if (a.sourceType === "milling_fuel" && a.movementKind !== "ISSUE") {
       throw new BusinessRuleError("Milling fuel can only be posted as an inventory issue");
     }
