@@ -264,19 +264,16 @@ export class PurchasingService {
         credit?: number;
         memo?: string | null;
       }> = [];
-      // M7: لا يوجد حساب خصم مكتسب — الخصم يُخصم من التكلفة الإجمالية كي يبقى القيد متوازنًا.
-      // الآن يُوزّع المدين على حسابات حسب دور الصنف بدل 1311 دائمًا، والتكاليف الإضافية
-      // مُضمّنة أصلاً في costByAccount (فلا تُضاف ثانية).
-      // لضمان الاتزان التام: نجمع البنود ثم نخصم الخصم توزيعيًا، ونضبط أكبر بند لفروق التقريب.
+      // تبقى تكلفة الصنف/المخزون بالقيمة الأصلية. يثبت خصم الفاتورة
+      // في حساب خصم مكتسب مستقل حتى تتطابق قيمة المخزون مع حركة الاستلام.
       const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
-      const targetDebit = round2(Math.max(0, grossSum - discount));
+      const targetDebit = grossSum;
       if (targetDebit > 0) {
         const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
-        const ratio = grossSum > 0 ? targetDebit / grossSum : 0;
         let allocated = 0;
         entries.forEach(([accountCode, amount], idx) => {
           const isLast = idx === entries.length - 1;
-          const debit = isLast ? round2(targetDebit - allocated) : round2(amount * ratio);
+          const debit = isLast ? round2(targetDebit - allocated) : round2(amount);
           allocated = round2(allocated + debit);
           if (debit <= 0) return;
           journalLines.push({
@@ -287,6 +284,13 @@ export class PurchasingService {
                 ? `مصروف/تكلفة خدمة مشتراة (غير مخزنية) — ${invoiceNumber}`
                 : `مخزون بضاعة مشتريات (شامل تكاليف الشحن) — ${invoiceNumber}`,
           });
+        });
+      }
+      if (discount > 0) {
+        journalLines.push({
+          account_code: "4911",
+          credit: discount,
+          memo: `خصم مكتسب من فاتورة شراء ${invoiceNumber}`,
         });
       }
       // الحسم الضريبي: قابلة للاسترداد ⇒ أصل ضريبي 1316، غير قابلة ⇒ تُرسمل في التكلفة.
@@ -1256,14 +1260,13 @@ export class PurchasingService {
       // ٩. بناء القيد المحاسبي الجديد المتوازن
       const journalLines: JournalLineInput[] = [];
       const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
-      const targetDebit = round2(Math.max(0, grossSum - discount));
+      const targetDebit = grossSum;
       if (targetDebit > 0) {
         const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
-        const ratio = grossSum > 0 ? targetDebit / grossSum : 0;
         let allocated = 0;
         entries.forEach(([accountCode, amount], idx) => {
           const isLast = idx === entries.length - 1;
-          const debit = isLast ? round2(targetDebit - allocated) : round2(amount * ratio);
+          const debit = isLast ? round2(targetDebit - allocated) : round2(amount);
           allocated = round2(allocated + debit);
           if (debit <= 0) return;
           journalLines.push({
@@ -1274,6 +1277,13 @@ export class PurchasingService {
                 ? `مصروف/تكلفة خدمة مشتراة معدّلة — ${header.invoice_number} (v${nextRevision})`
                 : `مخزون بضاعة مشتريات معدّلة — ${header.invoice_number} (v${nextRevision})`,
           });
+        });
+      }
+      if (discount > 0) {
+        journalLines.push({
+          account_code: "4911",
+          credit: discount,
+          memo: `خصم مكتسب من تعديل فاتورة شراء ${header.invoice_number} (v${nextRevision})`,
         });
       }
       if (totalTax > 0 && taxRecoverable) {

@@ -175,14 +175,19 @@ function PayrollPage() {
         if (sort.key === "employee") return a.employeeName.localeCompare(b.employeeName) * dir;
         if (sort.key === "reason") return a.reason.localeCompare(b.reason) * dir;
         if (sort.key === "number") return a.number.localeCompare(b.number) * dir;
-        return a.createdAt.localeCompare(b.createdAt) * dir;
+        return (
+          (toTimestamp(a.createdAt) - toTimestamp(b.createdAt)) * dir ||
+          a.id.localeCompare(b.id) * dir
+        );
       });
     } else if (sortKey === "amount_desc") {
       sorted.sort((a, b) => b.amount - a.amount);
     } else if (sortKey === "amount_asc") {
       sorted.sort((a, b) => a.amount - b.amount);
     } else {
-      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      sorted.sort(
+        (a, b) => toTimestamp(b.createdAt) - toTimestamp(a.createdAt) || b.id.localeCompare(a.id),
+      );
     }
 
     return sorted;
@@ -650,4 +655,9 @@ function PayrollPage() {
       )}
     </div>
   );
+}
+
+function toTimestamp(value: string): number {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : 0;
 }

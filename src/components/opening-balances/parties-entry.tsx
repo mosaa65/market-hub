@@ -13,7 +13,7 @@
 import { useMemo, useState } from "react";
 import { Users, Plus, AlertCircle } from "lucide-react";
 
-import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
+import { PartyAvatar, PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { AmountInput } from "@/components/ui/amount-input";
 import {
@@ -265,6 +265,10 @@ export function PartiesEntry(props: PartiesEntryProps) {
                         key={key}
                         className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/70 px-2.5 py-2"
                       >
+                        <PartyAvatar
+                          name={party?.name ?? "—"}
+                          className="size-8 shrink-0 text-[10px]"
+                        />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-bold text-foreground">
                             {party?.name ?? "—"}

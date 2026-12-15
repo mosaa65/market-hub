@@ -381,13 +381,20 @@ export interface SignedAmountProps {
   children: React.ReactNode;
   direction: AmountDirection;
   className?: string;
+  /** بعض السجلات تعرض اتجاه اللون فقط دون علامة موجبة بجانب المبلغ. */
+  showSign?: boolean;
 }
 
 /**
  * مبلغ ملوّن بإشارة + / − معزول اتجاهياً حتى تبقى الإشارة ملاصقة للرقم في
  * الواجهة العربية ولا تقفز إلى الطرف الآخر من الخلية.
  */
-export function SignedAmount({ children, direction, className }: SignedAmountProps) {
+export function SignedAmount({
+  children,
+  direction,
+  className,
+  showSign = true,
+}: SignedAmountProps) {
   return (
     <span
       dir="ltr"
@@ -397,7 +404,7 @@ export function SignedAmount({ children, direction, className }: SignedAmountPro
         className,
       )}
     >
-      {amountSign(direction)}
+      {showSign ? amountSign(direction) : null}
       {children}
     </span>
   );
@@ -412,7 +419,10 @@ export interface BalanceTone {
  * لون ووصف الرصيد: موجب = عليه، سالب = له، صفر = مسدد.
  * `partial` يعني أن جزءاً سُدد وبقي جزء (يُعرض بالبرتقالي بدل الأحمر).
  */
-export function balanceTone(value: number, options?: { partial?: boolean; isAr?: boolean }): BalanceTone {
+export function balanceTone(
+  value: number,
+  options?: { partial?: boolean; isAr?: boolean },
+): BalanceTone {
   const isAr = options?.isAr ?? true;
   if (!Number.isFinite(value) || Math.abs(value) < 0.005) {
     return {

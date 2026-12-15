@@ -599,10 +599,7 @@ export class SalesRepository {
       cashboxId?: string | null;
     },
   ): Promise<string> {
-    if (opts.paymentMethodId) {
-      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
-      if (pmCode) return pmCode;
-    }
+    // الحساب المرتبط بالوعاء المختار صراحةً يتقدم على الحساب العام لطريقة الدفع.
     if (opts.bankAccountId) {
       const { rows } = await tx.query<{ code: string }>(
         `SELECT a.code
@@ -624,6 +621,10 @@ export class SalesRepository {
         [opts.cashboxId],
       );
       return rows[0]?.code ?? "1101";
+    }
+    if (opts.paymentMethodId) {
+      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
+      if (pmCode) return pmCode;
     }
     return "1101";
   }

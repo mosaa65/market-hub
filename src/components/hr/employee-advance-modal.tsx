@@ -287,8 +287,8 @@ export function EmployeeAdvanceModal({
                 value={employeeId}
                 onChange={setEmployeeId}
                 balances={balances}
-                autoFocus={!initialEmployeeId}
-                openOnFocus={!initialEmployeeId}
+                autoFocus={false}
+                openOnFocus={false}
                 placeholder={isAr ? "اختر موظفاً لصرف راتبه..." : "Select employee..."}
               />
               {employeeId && salaryVisible && position && (

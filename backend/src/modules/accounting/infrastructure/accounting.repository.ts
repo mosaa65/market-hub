@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
 
 export interface JournalLineInput {
@@ -28,12 +29,16 @@ export function roundN(value: number, digits: number): number {
 @Injectable()
 export class AccountingRepository {
   async assertPeriodOpen(tx: PoolClient, date: string | null): Promise<void> {
-    if (!date) return;
+    // التاريخ الفارغ يعني تاريخ التشغيل الحالي، ولا يجوز تجاوز فحص الفترة بسببه.
+    const effectiveDate = date?.trim() || businessTodayKey();
     const { rows } = await tx.query<{ status: string | null }>(
       `SELECT status::text FROM public.fiscal_periods
         WHERE $1::date BETWEEN start_date AND end_date LIMIT 1`,
-      [date],
+      [effectiveDate],
     );
+    if (!rows[0]) {
+      throw new BusinessRuleError(`لا توجد فترة مالية تغطي التاريخ ${effectiveDate}.`);
+    }
     const status = rows[0]?.status ?? null;
     if (status === "CLOSED") {
       throw new BusinessRuleError(

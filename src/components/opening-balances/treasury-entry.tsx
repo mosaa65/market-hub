@@ -184,6 +184,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
                     <select
                       value={cashboxId}
                       onChange={(event) => setCashboxId(event.target.value)}
+                      data-form-nav
                       className="h-12 w-full cursor-pointer rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none transition focus:border-primary/60"
                     >
                       {props.cashboxes.map((cashbox) => (
@@ -200,6 +201,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
                       <select
                         value={accountCode}
                         onChange={(event) => setAccountCode(event.target.value)}
+                        data-form-nav
                         className="h-12 w-full cursor-pointer rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none transition focus:border-primary/60"
                       >
                         <option value="">— الحساب الافتراضي (حـ/ 1111) —</option>
@@ -219,6 +221,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
                         <select
                           value={bankAccountId}
                           onChange={(event) => setBankAccountId(event.target.value)}
+                          data-form-nav
                           className="h-11 w-full cursor-pointer rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60"
                         >
                           <option value="">— بدون ربط —</option>

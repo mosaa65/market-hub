@@ -721,7 +721,11 @@ export function TreasuryVouchersPage() {
         width: "w-[140px]",
         sortValue: (v) => v.amount,
         cell: (v) => (
-          <SignedAmount direction={v.voucher_type === "RECEIPT" ? "in" : "out"} className="text-xs">
+          <SignedAmount
+            direction={v.voucher_type === "RECEIPT" ? "in" : "out"}
+            showSign={false}
+            className="text-xs"
+          >
             {formatSystemNumber(v.amount, { currency: currencySymbol })}
           </SignedAmount>
         ),
@@ -828,7 +832,15 @@ export function TreasuryVouchersPage() {
         ),
       },
     ];
-  }, [isRtl, currencySymbol, handlePrint, postMutation, canEditVouchers]);
+  }, [
+    isRtl,
+    currencySymbol,
+    handlePrint,
+    handleEditDraft,
+    handleEditPosted,
+    postMutation,
+    canEditVouchers,
+  ]);
 
   return (
     <div className="flex flex-col gap-6 p-4 md:p-8 max-w-7xl mx-auto w-full">
@@ -1076,9 +1088,9 @@ export function TreasuryVouchersPage() {
               <Input
                 value={formVoucherNumber}
                 onChange={(e) => setFormVoucherNumber(e.target.value)}
-                disabled={!!postedEdit || !!editingVoucherId}
+                readOnly
                 placeholder={activeTab === "RECEIPT" ? "RV-2026-0001" : "PV-2026-0001"}
-                className="font-mono text-sm"
+                className="cursor-not-allowed bg-muted/40 font-mono text-sm"
               />
               {postedEdit && (
                 <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -1681,6 +1693,7 @@ export function TreasuryVouchersPage() {
               <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
                 <SignedAmount
                   direction={v.voucher_type === "RECEIPT" ? "in" : "out"}
+                  showSign={false}
                   className="text-sm"
                 >
                   {formatSystemNumber(v.amount, { currency: currencySymbol })}
@@ -1769,6 +1782,7 @@ export function TreasuryVouchersPage() {
                   </span>
                   <SignedAmount
                     direction={viewingVoucher.voucher_type === "RECEIPT" ? "in" : "out"}
+                    showSign={false}
                     className="text-sm font-black"
                   >
                     {formatSystemNumber(viewingVoucher.amount, { currency: currencySymbol })}
