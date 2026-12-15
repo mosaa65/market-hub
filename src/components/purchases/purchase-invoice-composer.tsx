@@ -68,10 +68,7 @@ import {
   type LandedCostDraftItem,
 } from "./purchase-landed-costs-section";
 import { landedCostTypeLabel, normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
-import {
-  previewLandedCostAllocation,
-  splitAmountAcrossLines,
-} from "@/lib/purchases/landed-cost-allocation";
+import { previewLandedCostAllocation } from "@/lib/purchases/landed-cost-allocation";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -890,13 +887,13 @@ export function PurchaseInvoiceComposer({
   );
 
   const newLandedCostDraft = useCallback(
-    (lineKey: string, patch: Partial<LandedCostDraftItem> = {}): LandedCostDraftItem => {
+    (lineKey: string | null, patch: Partial<LandedCostDraftItem> = {}): LandedCostDraftItem => {
       const defaultType = costTypes[0];
       return {
         id:
           typeof crypto !== "undefined" && crypto.randomUUID
             ? crypto.randomUUID()
-            : `lc-${Date.now()}-${lineKey}`,
+            : `lc-${Date.now()}-${lineKey ?? "all"}-${Math.random().toString(36).slice(2, 8)}`,
         lineKey,
         costTypeId: defaultType?.id || "",
         costTypeCode: defaultType?.code || "FREIGHT",
@@ -942,22 +939,18 @@ export function PurchaseInvoiceComposer({
     [cart],
   );
 
-  // «توزيع»: يقسم مبلغاً على الأصناف ويكتب حصة كل صنف في صفه (يستبدل مبلغه الحالي).
-  const handleDistributeLandedCost = useCallback(
-    (amount: number) => {
-      const shares = splitAmountAcrossLines(allocationLines, amount, landedSplitMethod);
-      setLandedCosts((prev) => {
-        let next = [...prev];
-        for (const [lineKey, share] of shares) {
-          const idx = next.findIndex((c) => c.lineKey === lineKey);
-          if (idx >= 0) next[idx] = { ...next[idx], amount: share > 0 ? share : "" };
-          else if (share > 0) next = [...next, newLandedCostDraft(lineKey, { amount: share })];
-        }
-        return next;
-      });
+  // بند واحد على كل الأصناف (بلا سطر): يُحفظ بنداً واحداً ويوزعه الخادم حسب القيمة أو الكمية،
+  // بدل إنشاء بند منفصل لكل صنف.
+  const handleAddSharedCost = useCallback(
+    (patch: Partial<LandedCostDraftItem> = {}) => {
+      setLandedCosts((prev) => [...prev, newLandedCostDraft(null, patch)]);
     },
-    [allocationLines, landedSplitMethod, newLandedCostDraft],
+    [newLandedCostDraft],
   );
+
+  const handleSharedCostChange = useCallback((id: string, patch: Partial<LandedCostDraftItem>) => {
+    setLandedCosts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  }, []);
 
   // Allocated costs map for lines grid and the costs table
   const allocatedCostsMap = useMemo(
@@ -1127,7 +1120,7 @@ export function PurchaseInvoiceComposer({
                       cashboxId: cost.cashboxId || null,
                       bankAccountId: cost.bankAccountId || null,
                       paymentReference: cost.paymentReference || null,
-                      // التكلفة تخص صنفها؛ بلا سطر = تكلفة عامة موزعة (بنود قديمة).
+                      // التكلفة تخص صنفها؛ بلا سطر = بند واحد موزع على كل الأصناف.
                       targetLineIndex: cost.lineKey
                         ? cart.findIndex((l) => l.lineKey === cost.lineKey)
                         : null,
@@ -1307,7 +1300,7 @@ export function PurchaseInvoiceComposer({
                   cashboxId: cost.cashboxId || null,
                   bankAccountId: cost.bankAccountId || null,
                   paymentReference: cost.paymentReference || null,
-                  // التكلفة تخص صنفها؛ بلا سطر = تكلفة عامة موزعة (بنود قديمة).
+                  // التكلفة تخص صنفها؛ بلا سطر = بند واحد موزع على كل الأصناف.
                   targetLineIndex: cost.lineKey
                     ? cart.findIndex((l) => l.lineKey === cost.lineKey)
                     : null,
@@ -1802,8 +1795,9 @@ export function PurchaseInvoiceComposer({
                   splitMethod={landedSplitMethod}
                   onLineCostChange={handleLineCostChange}
                   onLineCostClear={handleLineCostClear}
+                  onAddSharedCost={handleAddSharedCost}
+                  onSharedCostChange={handleSharedCostChange}
                   onRemoveSharedCost={handleRemoveSharedCost}
-                  onDistribute={handleDistributeLandedCost}
                   onSplitMethodChange={setLandedSplitMethod}
                   onBackToItems={() => setActiveSection("items")}
                 />
