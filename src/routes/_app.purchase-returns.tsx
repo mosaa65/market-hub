@@ -566,6 +566,7 @@ function PurchaseReturnsPage() {
       date: r.created_at,
       partyLabel: isRtl ? "المورد" : "Supplier",
       partyName: supplierName(r),
+      partyPhone: r.suppliers?.phone || undefined,
       warehouse: hasMultiWarehouse ? whName(r.warehouses) : undefined,
       payment: refundLabel(r.refund_method),
       status: isRtl ? "معتمد ومسترد" : "Approved & Refunded",

@@ -1182,6 +1182,7 @@ export function SalesPage() {
       date: invoice.created_at,
       partyLabel: isRtl ? "العميل / المشترى:" : "Bill To:",
       partyName: party(invoice).name,
+      partyPhone: invoice.customers?.phone || undefined,
       warehouse: hasMultiWarehouse ? (whName(invoice.warehouses) ?? undefined) : undefined,
       payment: pmLabel(invoice.payment_method, invoice.note),
       status: breakdown.hasReturns ? `${docStatusLabel} — ${payStatusLabel}` : payStatusLabel,

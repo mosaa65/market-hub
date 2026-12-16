@@ -343,6 +343,7 @@ export function CreateReturnPage({
     date: returnDate,
     partyLabel: partyWord,
     partyName: invoice?.party_name ?? "—",
+    partyPhone: parties.find((p) => p.id === (partyId || invoice?.party_id))?.phone || undefined,
     warehouse: warehouseLabel !== "—" ? warehouseLabel : undefined,
     payment: settlementView.requiresPaymentRouting
       ? [paymentMethodLabel(refundMethod, isRtl ? "ar" : "en"), refundChannel.name]

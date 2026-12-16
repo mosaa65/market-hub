@@ -603,6 +603,62 @@ export function LuxuryPrintPreviewModal({
     return null;
   }, [activeDoc, customerPhone, unifiedDoc.partyPhone]);
 
+  /**
+   * احتياط: بعض الشاشات تبني المستند دون رقم هاتف الطرف. نبحث عن الرقم من
+   * سجل العميل/المورد المرتبط بالمستند نفسه (برقم المستند) قبل أن نقول إنه غير موجود.
+   */
+  const lookupRecipientPhone = async (): Promise<string | null> => {
+    const docNumber = String(unifiedDoc.number || "").trim();
+    if (!docNumber || docNumber === "—") return null;
+    const type = String(unifiedDoc.docType || resolvedDocumentType || "");
+    const sources: Array<{ table: string; numberCol: string; party: "customers" | "suppliers" }> =
+      [];
+    if (type === "purchase_invoice" || type === "purchase_order") {
+      sources.push({ table: "purchase_invoices", numberCol: "invoice_number", party: "suppliers" });
+    } else if (type === "purchase_return") {
+      sources.push({ table: "purchase_returns", numberCol: "return_number", party: "suppliers" });
+    } else if (type === "sales_return") {
+      sources.push({ table: "sales_returns", numberCol: "return_number", party: "customers" });
+    } else if (type === "customer_invoice" || type === "sales_invoice" || type === "quotation") {
+      sources.push({ table: "sales_invoices", numberCol: "invoice_number", party: "customers" });
+    } else {
+      return null;
+    }
+    for (const src of sources) {
+      try {
+        const { data } = await (supabase as any)
+          .from(src.table)
+          .select(`${src.party}(phone)`)
+          .eq(src.numberCol, docNumber)
+          .limit(1)
+          .maybeSingle();
+        const phone = data?.[src.party]?.phone;
+        if (typeof phone === "string" && phone.trim()) return phone.trim();
+      } catch {
+        // تجاهل: نُبلغ المستخدم بغياب الرقم أدناه.
+      }
+    }
+    // آخر محاولة: مطابقة اسم الطرف المطبوع على المستند مع سجل واحد فقط.
+    const partyName = String(customerName || unifiedDoc.partyName || "").trim();
+    if (partyName) {
+      const partyTable = sources[0]?.party ?? "customers";
+      try {
+        const { data } = await (supabase as any)
+          .from(partyTable)
+          .select("phone")
+          .eq("name", partyName)
+          .not("phone", "is", null)
+          .limit(2);
+        if (Array.isArray(data) && data.length === 1 && data[0]?.phone?.trim()) {
+          return String(data[0].phone).trim();
+        }
+      } catch {
+        // تجاهل
+      }
+    }
+    return null;
+  };
+
   const handleImageShare = async () => {
     setIsSharingImage(true);
     try {
@@ -613,8 +669,10 @@ export function LuxuryPrintPreviewModal({
           ? `${docTitle}_${rawNumber}`
           : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
 
+      const recipientPhone = resolvedRecipientPhone ?? (await lookupRecipientPhone());
+
       const result = await shareUnifiedDocumentImageToWhatsApp({
-        recipientPhone: resolvedRecipientPhone,
+        recipientPhone,
         rtl,
         png: () =>
           exportUnifiedDocumentToPng({
