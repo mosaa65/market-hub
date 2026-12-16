@@ -107,7 +107,14 @@ type Tone = "success" | "info" | "warning" | "primary" | "danger" | "neutral";
 function sourceTone(source: string | null): Tone {
   const key = (source ?? "").toLowerCase().trim();
   if (
-    ["sales_invoice", "customer_payment", "customer_advance_payment", "sale", "sales"].includes(key)
+    [
+      "sales_invoice",
+      "customer_payment",
+      "customer_advance_payment",
+      "sale",
+      "sales",
+      "milling_service_document",
+    ].includes(key)
   )
     return "success";
   if (
@@ -121,7 +128,12 @@ function sourceTone(source: string | null): Tone {
   )
     return "info";
   if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (key.startsWith("production_") || key === "smart_manufacture" || key === "stock_conversion")
+  if (
+    key.startsWith("production_") ||
+    key.startsWith("milling_") ||
+    key === "smart_manufacture" ||
+    key === "stock_conversion"
+  )
     return "primary";
   if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
     return "danger";
@@ -148,6 +160,12 @@ function sourceLabelForFilter(source: string | null, lang: string) {
     journal_reversal: ["عكس قيد", "Journal Reversal"],
     smart_manufacture: ["أمر تصنيع ذكي", "Smart Manufacture"],
     stock_conversion: ["تحويل مخزني", "Stock Conversion"],
+    milling_service_document: ["سند خدمة طحن", "Milling Service"],
+    milling_fuel: ["وقود المطحنة", "Milling Fuel"],
+    milling_fuel_cost: ["تكلفة وقود المطحنة", "Milling Fuel Cost"],
+    milling_direct_labor: ["عمالة مباشرة — المطحنة", "Milling Direct Labor"],
+    treasury_transfer: ["تحويل مالي", "Treasury Transfer"],
+    treasury_voucher: ["سند خزينة", "Treasury Voucher"],
   };
   return labels[norm]?.[lang === "ar" ? 0 : 1] ?? (lang === "ar" ? "قيد يدوي" : "Manual Entry");
 }
