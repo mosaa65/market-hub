@@ -255,7 +255,10 @@ foreach ($migration in $pending) {
         throw "Non-transactional migration is not supported by this runner: $($migration.File.Name)"
     }
 
-    $beginPattern = '(?s)\A(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/))*BEGIN\s*;'
+    # Keep safe SQL preamble statements such as SET search_path, which some
+    # valid migrations place before their own BEGIN. The runner wraps the whole
+    # migration in a transaction, so that preamble still executes transactionally.
+    $beginPattern = '(?is)\A(?<prefix>(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?search_path\s+(?:TO|=)\s*[^;]+;\s*))*)BEGIN\s*;'
     # Some historical migrations notify PostgREST after their own COMMIT.
     # Remove only the wrapper COMMIT and retain those legal post-commit NOTIFYs
     # inside the transaction this runner adds around the migration.
@@ -270,8 +273,12 @@ foreach ($migration in $pending) {
             throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
         }
         $postCommitSql = $commitMatch.Groups['post'].Value
-        $commitStartAfterOuterBegin = $commitMatch.Index - $beginMatch.Length
-        $sql = $sql.Substring($beginMatch.Length, $commitStartAfterOuterBegin) + $postCommitSql
+        $migrationBodyStart = $beginMatch.Index + $beginMatch.Length
+        if ($commitMatch.Index -lt $migrationBodyStart) {
+            throw "Migration outer COMMIT precedes its BEGIN: $($migration.File.Name)"
+        }
+        $migrationPreamble = $beginMatch.Groups['prefix'].Value
+        $sql = $migrationPreamble + $sql.Substring($migrationBodyStart, $commitMatch.Index - $migrationBodyStart) + $postCommitSql
     }
 
     $escapedName = $migration.Name.Replace("'", "''")
