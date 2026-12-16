@@ -3,24 +3,36 @@
 -- يُطبّق بعد إنشاء treasury_transfers وتحديث عرض دفتر الأستاذ.
 -- ============================================================================
 BEGIN;
-
 -- Supabase self-hosted creates application objects as either postgres or
--- supabase_admin. Remove the direct anon defaults for both owners so future
--- functions, tables, views, and sequences do not inherit public API grants.
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON TABLES FROM PUBLIC, anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE ALL ON TABLES FROM PUBLIC, anon;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON SEQUENCES FROM PUBLIC, anon;
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE ALL ON SEQUENCES FROM PUBLIC, anon;
+-- supabase_admin. Remove the direct anon defaults so future functions, tables,
+-- views, and sequences do not inherit public API grants.
+--
+-- ملاحظة الاستضافة: ALTER DEFAULT PRIVILEGES FOR ROLE <other> يتطلب عضوية
+-- في ذلك الدور، وSupabase المستضافة تمنع postgres من ذلك (SQLSTATE 42501).
+-- لذا كل بند يُنفّذ فقط إن كنا نملك صلاحيته؛ والبند الخاص بـ supabase_admin
+-- يُجرّب SET ROLE فلو مُنع يُستكمل باقي الهجرة (التراجع الشامل أدناه
+-- يغطي الدوال الحالية أصلاً، والجداول/التسلسلات تغطاها REVOKE ALL اللاحقة).
+DO $default_privs$
+BEGIN
+  IF pg_has_role(current_user, 'postgres', 'MEMBER') THEN
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+      REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+      REVOKE ALL ON TABLES FROM PUBLIC, anon';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+      REVOKE ALL ON SEQUENCES FROM PUBLIC, anon';
+  END IF;
+  IF pg_has_role(current_user, 'supabase_admin', 'MEMBER')
+     OR current_user = 'supabase_admin' THEN
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
+      REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
+      REVOKE ALL ON TABLES FROM PUBLIC, anon';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
+      REVOKE ALL ON SEQUENCES FROM PUBLIC, anon';
+  END IF;
+END
+$default_privs$;
 
 -- Restore the invariant established by migration 017 for every current public
 -- function, including functions created after that baseline migration.
