@@ -398,7 +398,11 @@ function DashboardPage() {
         />
       </Link>
 
-      <Link to="/inventory" className="block focus:outline-none h-full">
+      <Link
+        to="/inventory"
+        search={{ productId: undefined }}
+        className="block focus:outline-none h-full"
+      >
         <VortexMetricCard
           title={lang === "ar" ? "تنبيهات المخزون" : "Stock alerts"}
           value={num(data?.alerts ?? 0)}
@@ -939,6 +943,7 @@ function DashboardPage() {
                           <span className="text-border/70">•</span>
                           <Link
                             to="/inventory"
+                            search={{ productId: undefined }}
                             className="flex items-center gap-0.5 font-bold text-primary hover:underline"
                           >
                             <span>{isAr ? "فحص" : "Inspect"}</span>
@@ -1420,7 +1425,7 @@ function DashboardPage() {
           action={
             <Link
               to="/products"
-              search={{ barcode: undefined }}
+              search={{ barcode: undefined, productId: undefined }}
               className="flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
             >
               {isAr ? "الكل" : "All"}

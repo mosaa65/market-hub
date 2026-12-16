@@ -215,6 +215,12 @@ export function Modal({
       )}
       role="presentation"
       onMouseDown={handleOverlayClick}
+      // React events bubble through portals to the React parent. Without this, a
+      // click or submit inside a nested modal reaches the parent overlay/form and
+      // closes or submits it (e.g. quick-add dialogs inside the product form).
+      onClick={(e) => e.stopPropagation()}
+      onSubmit={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Overlay */}
       <div aria-hidden className="overlay-enter absolute inset-0 bg-black/60 backdrop-blur-sm" />
