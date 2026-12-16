@@ -118,4 +118,198 @@ export class ReportsRepository {
     );
     return rows[0]?.allowed === true;
   }
+
+  async canViewFinancialReconciliation(userId: string): Promise<boolean> {
+    const { rows } = await this.pgService.getPool().query<{ allowed: boolean }>(
+      `SELECT public.has_role($1::uuid, 'owner'::public.app_role)
+           OR public.has_role($1::uuid, 'manager'::public.app_role)
+           OR public.has_role($1::uuid, 'accountant'::public.app_role)
+           OR public.is_platform_superadmin($1::uuid) AS allowed`,
+      [userId],
+    );
+    return rows[0]?.allowed === true;
+  }
+
+  async getFinancialReconciliationRaw() {
+    const pool = this.pgService.getPool();
+
+    const [
+      customersRes,
+      customerLedgerRes,
+      suppliersRes,
+      supplierLedgerRes,
+      partyGlRes,
+      inventoryByAcctRes,
+      treasuryRes,
+    ] = await Promise.all([
+      pool.query<{ total: string }>(
+        `SELECT round(coalesce(sum(balance), 0), 2)::text AS total FROM public.customers`,
+      ),
+      pool.query<{ total: string }>(
+        `SELECT round(coalesce(sum(debit - credit), 0), 2)::text AS total FROM public.customer_ledger`,
+      ),
+      pool.query<{ total: string }>(
+        `SELECT round(coalesce(sum(balance), 0), 2)::text AS total FROM public.suppliers`,
+      ),
+      pool.query<{ total: string }>(
+        `SELECT round(coalesce(sum(credit - debit), 0), 2)::text AS total FROM public.supplier_ledger`,
+      ),
+      pool.query<{ code: string; debit_net: string; credit_net: string }>(
+        `SELECT a.code,
+                round(coalesce(sum(jl.debit - jl.credit), 0), 2)::text AS debit_net,
+                round(coalesce(sum(jl.credit - jl.debit), 0), 2)::text AS credit_net
+           FROM public.accounts a
+           LEFT JOIN public.journal_lines jl ON jl.account_id = a.id
+           LEFT JOIN public.journal_entries je
+             ON je.id = jl.entry_id AND je.status IN ('POSTED', 'REVERSED')
+          WHERE a.code IN ('1211', '2111')
+          GROUP BY a.code`,
+      ),
+      pool.query<{
+        code: string;
+        name_ar: string | null;
+        layers_value: string;
+        gl_balance: string;
+      }>(
+        `WITH codes AS (
+           SELECT unnest(ARRAY['1311', '1313', '1314', '1315']) AS code
+         ),
+         layers_agg AS (
+           SELECT case p.item_class::text
+                    when 'RAW_MATERIAL' then '1311'
+                    when 'BY_PRODUCT'   then '1314'
+                    when 'PACKAGING'    then '1315'
+                    else '1313'
+                  end AS code,
+                  round(coalesce(sum(l.total_value), 0), 2) AS layers_value
+             FROM public.item_cost_layers l
+             JOIN public.products p ON p.id = l.product_id
+            WHERE l.owner_type = 'COMPANY'
+            GROUP BY 1
+         ),
+         gl_agg AS (
+           SELECT a.code,
+                  a.name_ar,
+                  round(coalesce(sum(
+                    CASE WHEN je.status IN ('POSTED', 'REVERSED')
+                         THEN jl.debit - jl.credit
+                         ELSE 0
+                    END
+                  ), 0), 2) AS gl_balance
+             FROM public.accounts a
+             LEFT JOIN public.journal_lines jl ON jl.account_id = a.id
+             LEFT JOIN public.journal_entries je ON je.id = jl.entry_id
+            WHERE a.code IN ('1311', '1313', '1314', '1315')
+            GROUP BY a.code, a.name_ar
+         )
+         SELECT c.code,
+                g.name_ar,
+                round(coalesce(la.layers_value, 0), 2)::text AS layers_value,
+                round(coalesce(g.gl_balance, 0), 2)::text AS gl_balance
+           FROM codes c
+           LEFT JOIN layers_agg la ON la.code = c.code
+           LEFT JOIN gl_agg g ON g.code = c.code
+          ORDER BY c.code ASC`,
+      ),
+      pool.query<{
+        kind: "cashbox" | "bank";
+        id: string;
+        code: string;
+        name_ar: string;
+        is_active: boolean;
+        is_default: boolean;
+        account_id: string | null;
+        account_code: string | null;
+        account_name_ar: string | null;
+        account_active: boolean;
+        account_postable: boolean;
+        gl_balance: string;
+      }>(
+        `WITH acct_gl AS (
+           SELECT a.id AS account_id,
+                  a.code,
+                  a.name_ar,
+                  a.is_active,
+                  a.is_postable,
+                  round(coalesce(sum(
+                    CASE WHEN je.status IN ('POSTED', 'REVERSED')
+                         THEN jl.debit - jl.credit
+                         ELSE 0
+                    END
+                  ), 0), 2) AS gl_balance
+             FROM public.accounts a
+             LEFT JOIN public.journal_lines jl ON jl.account_id = a.id
+             LEFT JOIN public.journal_entries je ON je.id = jl.entry_id
+            GROUP BY a.id, a.code, a.name_ar, a.is_active, a.is_postable
+         )
+         SELECT 'cashbox'::text AS kind,
+                cb.id,
+                cb.code,
+                cb.name_ar,
+                cb.is_active,
+                cb.is_default,
+                cb.account_id,
+                ag.code AS account_code,
+                ag.name_ar AS account_name_ar,
+                coalesce(ag.is_active, false) AS account_active,
+                coalesce(ag.is_postable, false) AS account_postable,
+                coalesce(ag.gl_balance, 0)::text AS gl_balance
+           FROM public.cashboxes cb
+           LEFT JOIN acct_gl ag ON ag.account_id = cb.account_id
+         UNION ALL
+         SELECT 'bank'::text AS kind,
+                ba.id,
+                coalesce(ba.account_number, ba.kind) AS code,
+                ba.name_ar,
+                ba.is_active,
+                ba.is_default,
+                ba.account_id,
+                ag.code AS account_code,
+                ag.name_ar AS account_name_ar,
+                coalesce(ag.is_active, false) AS account_active,
+                coalesce(ag.is_postable, false) AS account_postable,
+                coalesce(ag.gl_balance, 0)::text AS gl_balance
+           FROM public.company_bank_accounts ba
+           LEFT JOIN acct_gl ag ON ag.account_id = ba.account_id
+         ORDER BY kind ASC, name_ar ASC`,
+      ),
+    ]);
+
+    const partyGlMap = new Map<string, { debitNet: number; creditNet: number }>();
+    for (const row of partyGlRes.rows) {
+      partyGlMap.set(row.code, {
+        debitNet: Number(row.debit_net || 0),
+        creditNet: Number(row.credit_net || 0),
+      });
+    }
+
+    return {
+      customersBalance: Number(customersRes.rows[0]?.total || 0),
+      customerLedgerBalance: Number(customerLedgerRes.rows[0]?.total || 0),
+      receivablesGlBalance: partyGlMap.get("1211")?.debitNet ?? 0,
+      suppliersBalance: Number(suppliersRes.rows[0]?.total || 0),
+      supplierLedgerBalance: Number(supplierLedgerRes.rows[0]?.total || 0),
+      payablesGlBalance: partyGlMap.get("2111")?.creditNet ?? 0,
+      inventoryAccounts: inventoryByAcctRes.rows.map((r) => ({
+        accountCode: r.code,
+        accountNameAr: r.name_ar,
+        layersValue: Number(r.layers_value || 0),
+        glBalance: Number(r.gl_balance || 0),
+      })),
+      treasuryVessels: treasuryRes.rows.map((r) => ({
+        kind: r.kind,
+        id: r.id,
+        code: r.code,
+        nameAr: r.name_ar,
+        isActive: Boolean(r.is_active),
+        isDefault: Boolean(r.is_default),
+        accountId: r.account_id,
+        accountCode: r.account_code,
+        accountNameAr: r.account_name_ar,
+        accountActive: Boolean(r.account_active),
+        accountPostable: Boolean(r.account_postable),
+        glBalance: Number(r.gl_balance || 0),
+      })),
+    };
+  }
 }

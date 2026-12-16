@@ -209,7 +209,7 @@ export class TerminationsService {
 
   /** التسوية: قيد P-06 ثم دفع الصافي (مدين 2229 / دائن النقدية). */
   async settle(session: ServerSession, input: SettleTerminationDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.termination.manage");
       const termination = await this.repo.get(tx, input.id);
       if (termination.status === "SETTLED") {

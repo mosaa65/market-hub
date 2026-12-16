@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { resolveWritablePaymentMethod } from "../../../core/database/payment-method-resolver";
 import { resolveBusinessTimestamp } from "../../../core/database/business-time";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 
 export interface InsertPurchaseArgs {
   invoiceNumber: string;
@@ -11,6 +12,7 @@ export interface InsertPurchaseArgs {
   cashboxId: string | null;
   bankAccountId: string | null;
   paymentMethodId: string | null;
+  paymentReference?: string | null;
   subtotal: number;
   tax: number;
   discount: number;
@@ -45,11 +47,11 @@ export class PurchasingRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoices
          (invoice_number, supplier_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
           tax_recoverable)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
-               $7, $8::numeric, $9::numeric, $10::numeric, $11::numeric, $12::numeric,
-               $13, $14, $15::uuid, coalesce($16::timestamptz, now()), $17)
+               $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
+               $14, $15, $16::uuid, coalesce($17::timestamptz, now()), $18)
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
@@ -59,6 +61,7 @@ export class PurchasingRepository {
         a.cashboxId,
         a.bankAccountId,
         a.paymentMethod === "split" ? null : a.paymentMethodId,
+        a.paymentReference ?? null,
         String(a.subtotal),
         String(a.tax),
         String(a.discount),
@@ -393,22 +396,32 @@ export class PurchasingRepository {
         `SELECT a.code
            FROM public.company_bank_accounts b
            JOIN public.accounts a ON a.id = b.account_id
-          WHERE b.id = $1::uuid AND a.is_active AND a.is_postable
+          WHERE b.id = $1::uuid AND b.is_active AND a.is_active AND a.is_postable
           LIMIT 1`,
         [opts.bankAccountId],
       );
-      return rows[0]?.code ?? "1111";
+      if (!rows[0]?.code) {
+        throw new BusinessRuleError(
+          "الحساب البنكي / المحفظة المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return rows[0].code;
     }
     if (opts.cashboxId) {
       const { rows } = await tx.query<{ code: string }>(
         `SELECT a.code
            FROM public.cashboxes cb
            JOIN public.accounts a ON a.id = cb.account_id
-          WHERE cb.id = $1::uuid AND a.is_active AND a.is_postable
+          WHERE cb.id = $1::uuid AND cb.is_active AND a.is_active AND a.is_postable
           LIMIT 1`,
         [opts.cashboxId],
       );
-      return rows[0]?.code ?? "1101";
+      if (!rows[0]?.code) {
+        throw new BusinessRuleError(
+          "الصندوق المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return rows[0].code;
     }
     if (opts.paymentMethodId) {
       const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);

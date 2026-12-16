@@ -1,4 +1,4 @@
-﻿import { Injectable } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
@@ -1094,6 +1094,7 @@ export class MillingService {
           cashboxId: input.cashboxId ?? null,
           bankAccountId: input.bankAccountId ?? null,
           paymentMethodId: input.paymentMethodId ?? null,
+          paymentReference: input.paymentReference ?? null,
           subtotal: gross,
           tax: 0,
           discount,

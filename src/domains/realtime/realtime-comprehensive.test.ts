@@ -1,4 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mockChannel = {
+  on: vi.fn().mockReturnThis(),
+  subscribe: vi.fn().mockImplementation((cb: (status: string) => void) => {
+    cb("SUBSCRIBED");
+    return mockChannel;
+  }),
+};
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    channel: vi.fn(() => mockChannel),
+    removeChannel: vi.fn().mockResolvedValue("ok"),
+  },
+}));
+
 import { RealtimeManager } from "./realtime-manager";
 import { realtimeStatusStore } from "./realtime-status";
 

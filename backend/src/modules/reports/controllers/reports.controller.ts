@@ -54,4 +54,14 @@ export class ReportsController {
       .header("Content-Length", String(bytes.length))
       .send(bytes);
   }
+
+  @Get("financial-reconciliation")
+  @ApiOperation({
+    summary: "تقرير المطابقة المالية الشامل (العملاء، الموردون، طبقات المخزون، الصناديق والبنوك مقابل الأستاذ)",
+  })
+  @ApiResponse({ status: 200, description: "تم جلب تقرير المطابقة المالية بنجاح" })
+  async getFinancialReconciliation(@CurrentUser() session: ServerSession) {
+    const reconciliation = await this.reportsService.getFinancialReconciliation(session);
+    return { ok: true, reconciliation };
+  }
 }

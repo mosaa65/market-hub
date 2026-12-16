@@ -554,6 +554,10 @@ export async function createMillingServiceDocument(input: {
         serviceTotal: input.serviceUnitPrice ?? 0,
         discount: input.discount ?? 0,
         paymentMethod: input.paymentMethod,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: input.paymentReference ?? null,
         paid: input.paid ?? 0,
         notes: input.notes ?? null,
         billingBasis: (input.bags ?? 0) > 0 ? "PER_BAG" : "PER_KG",
@@ -562,24 +566,6 @@ export async function createMillingServiceDocument(input: {
     });
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
-  }
-  if (
-    created?.invoice_id &&
-    (input.cashboxId || input.bankAccountId || input.paymentMethodId || input.paymentReference)
-  ) {
-    try {
-      await db
-        .from("sales_invoices")
-        .update({
-          cashbox_id: input.cashboxId || null,
-          bank_account_id: input.bankAccountId || null,
-          payment_method_id: input.paymentMethodId || null,
-          payment_reference: input.paymentReference || null,
-        })
-        .eq("id", created.invoice_id);
-    } catch (e) {
-      console.warn("Could not set treasury keys on milling sales_invoice:", e);
-    }
   }
 
   return { ok: true, data: created };

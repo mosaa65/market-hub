@@ -1,6 +1,5 @@
 import { useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { recordCustomerPaymentFn } from "@/functions/treasury/record-customer-payment";
 import { recordCustomerAdvancePaymentFn as recordAdvanceFn } from "@/functions/treasury/record-customer-advance-payment";
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
@@ -139,6 +138,7 @@ export function useFinancialPosting() {
                 cashboxId: params.cashboxId || null,
                 bankAccountId: params.bankAccountId || null,
                 paymentMethodId: params.paymentMethodId || method || null,
+                paymentReference: params.reference || null,
                 chequeNumber: params.chequeNumber || null,
                 chequeBank: params.chequeBank || null,
                 chequeDueDate: params.chequeDueDate || null,
@@ -164,26 +164,6 @@ export function useFinancialPosting() {
                 : "The collection returned no receipt ID. Verify the customer ledger before retrying.",
             );
           }
-
-          // Persist treasury link into customer_payments row
-          if (
-            paymentId &&
-            (params.cashboxId || params.bankAccountId || params.paymentMethodId || params.reference)
-          ) {
-            try {
-              await (supabase as any)
-                .from("customer_payments")
-                .update({
-                  cashbox_id: params.cashboxId || null,
-                  bank_account_id: params.bankAccountId || null,
-                  payment_method_id: params.paymentMethodId || params.method || null,
-                  payment_reference: params.reference || null,
-                })
-                .eq("id", paymentId);
-            } catch (e) {
-              console.warn("Could not set treasury keys on customer_payments:", e);
-            }
-          }
         } else {
           if (type !== "supplier_payment") {
             throw new Error(
@@ -194,43 +174,20 @@ export function useFinancialPosting() {
           }
 
           // المرحلة 7: سند صرف المورد عبر server function ذرّية (Dr 2111 / Cr الصندوق/البنك).
-          try {
-            const res = await recordSupplierPaymentFn({
-              data: {
-                supplierId: partyId,
-                amount: amount,
-                paymentMethod: toLegacyPaymentValue(method).toUpperCase(),
-                accountCode: params.accountId || null,
-                paymentDate: paymentDate,
-                notes: fullNote || null,
-                cashboxId: params.cashboxId || null,
-                bankAccountId: params.bankAccountId || null,
-              },
-            });
-            paymentId = res.paymentId;
-            voucherNumber = res.voucherNumber;
-          } catch (rpcErr) {
-            console.warn("record_supplier_payment fallback to direct insert:", rpcErr);
-            const dbMethod = toLegacyPaymentValue(method);
-            const { data, error } = await (supabase as any)
-              .from("supplier_payments")
-              .insert({
-                supplier_id: partyId,
-                amount: amount,
-                payment_method: dbMethod,
-                payment_date: paymentDate,
-                notes: fullNote || null,
-                cashbox_id: params.cashboxId || null,
-                bank_account_id: params.bankAccountId || null,
-                payment_method_id: params.paymentMethodId || params.method || null,
-              })
-              .select("id, voucher_number")
-              .single();
-
-            if (error) throw error;
-            paymentId = data?.id;
-            voucherNumber = data?.voucher_number;
-          }
+          const res = await recordSupplierPaymentFn({
+            data: {
+              supplierId: partyId,
+              amount: amount,
+              paymentMethod: toLegacyPaymentValue(method).toUpperCase(),
+              accountCode: params.accountId || null,
+              paymentDate: paymentDate,
+              notes: fullNote || null,
+              cashboxId: params.cashboxId || null,
+              bankAccountId: params.bankAccountId || null,
+            },
+          });
+          paymentId = res.paymentId;
+          voucherNumber = res.voucherNumber;
         }
 
         const receiptNumber = voucherNumber

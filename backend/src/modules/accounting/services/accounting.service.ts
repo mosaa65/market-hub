@@ -17,6 +17,7 @@ import {
 } from "../infrastructure/accounting.repository";
 import {
   CreateJournalEntryDto,
+  type CreateJournalEntryInnerInput,
   ReverseJournalEntryDto,
   SetPeriodStatusDto,
 } from "../dto/journal-entry.dto";
@@ -34,17 +35,23 @@ export class AccountingService {
     input: CreateJournalEntryDto,
   ): Promise<{ entryId: string; entryNumber: string }> {
     return this.txRunner.withTransaction(async (tx) => {
-      if (!input.isSystem) {
-        const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
-        const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
-        const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-        if (!isOwner && !isManager && !isAccountant) {
-          throw new AuthorizationError(
-            "Only an owner, manager or accountant may create manual journal entries",
-          );
-        }
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError(
+          "Only an owner, manager or accountant may create manual journal entries",
+        );
       }
-      return this.createJournalEntryInner(tx, session, input);
+      return this.createJournalEntryInner(tx, session, {
+        memo: input.memo,
+        entryDate: input.entryDate ?? null,
+        sourceType: input.sourceType ?? null,
+        sourceId: input.sourceId ?? null,
+        isSystem: false,
+        isReversal: false,
+        lines: input.lines,
+      });
     });
   }
 
@@ -54,7 +61,7 @@ export class AccountingService {
   async createJournalEntryInner(
     tx: PoolClient,
     session: ServerSession,
-    input: CreateJournalEntryDto,
+    input: CreateJournalEntryInnerInput,
   ): Promise<{ entryId: string; entryNumber: string }> {
     const memo = input.memo?.trim();
     if (!memo) throw new ValidationError("Memo is required");
@@ -73,12 +80,16 @@ export class AccountingService {
     const cleanLines: JournalLineInput[] = [];
 
     for (const l of input.lines) {
+      const accountCode = l.account_code?.trim();
       const d = roundN(Number(l.debit ?? 0), 2);
       const c = roundN(Number(l.credit ?? 0), 2);
-      if (d < 0 || c < 0) {
-        throw new ValidationError("Debit and credit amounts cannot be negative");
+      if (!Number.isFinite(d) || !Number.isFinite(c) || d < 0 || c < 0) {
+        throw new ValidationError("Debit and credit amounts must be non-negative finite numbers");
       }
       if (d === 0 && c === 0) continue;
+      if (!accountCode) {
+        throw new ValidationError("Account code is required on non-zero journal lines");
+      }
       if (d > 0 && c > 0) {
         throw new ValidationError("A single journal line cannot have both debit and credit");
       }
@@ -159,6 +170,11 @@ export class AccountingService {
 
       const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
       if (!entry) throw new NotFoundError("journal entry", input.entryId);
+      if (entry.is_system) {
+        throw new BusinessRuleError(
+          "لا يمكن عكس قيد نظامي آلي من شاشة القيود مباشرة — يجب عكس أو تعديل المستند المصدر",
+        );
+      }
       if (entry.status !== "POSTED") {
         throw new BusinessRuleError(
           `Only posted entries can be reversed (status: ${entry.status})`,

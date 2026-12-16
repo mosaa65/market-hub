@@ -35,6 +35,7 @@ export interface CreatePurchaseUnifiedArgs {
       amount: number;
       taxRate?: number | null;
       paymentMethod?: string | null;
+      paymentMethodId?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentReference?: string | null;
@@ -92,10 +93,7 @@ export async function executePurchase(args: CreatePurchaseUnifiedArgs): Promise<
     (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
     (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
 
-  // The standalone Nest endpoint does not yet create and post landed-cost
-  // vouchers atomically with the invoice. Keep this flow on the unified
-  // internal transaction rather than silently dropping inline cost data.
-  if (isNestConfigured && !args.inlineLandedCosts?.costItems?.length) {
+  if (isNestConfigured) {
     try {
       const res = await nestApi.purchasing.createPurchase(args);
       return res;
@@ -134,6 +132,7 @@ export async function executeUpdatePurchase(
           amount: Number(c.amount),
           taxRate: c.taxRate ?? 0,
           paymentMethod: c.paymentMethod ?? "cash",
+          paymentMethodId: c.paymentMethodId ?? null,
           cashboxId: c.cashboxId ?? null,
           bankAccountId: c.bankAccountId ?? null,
           paymentReference: c.paymentReference ?? null,

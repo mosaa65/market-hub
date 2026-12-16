@@ -93,6 +93,9 @@ export class PurchasingService {
       });
 
       const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
@@ -126,6 +129,7 @@ export class PurchasingService {
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
         paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: input.paymentReference ?? null,
         subtotal,
         tax: totalTax,
         discount,
@@ -146,13 +150,13 @@ export class PurchasingService {
       // حساب تكاليف المشتريات الإضافية وتوزيعها على السطور (Landed Costs)
       const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
       const totalLandedCost = round2(
-        inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
+        inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
       const allocationCosts = inlineLandedCostItems.map((cost) => {
         if (cost.amount == null) {
           throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
         }
-        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+        return { amount: round2(Number(cost.amount) || 0), targetLineIndex: cost.targetLineIndex };
       });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
@@ -168,6 +172,7 @@ export class PurchasingService {
       const insertedItemIds: string[] = [];
       // تجميع مدين كل سطر حسب دور الصنف (مخزون أم مصروف) بدل 1311 دائمًا.
       const costByAccount = new Map<string, number>();
+      let valuationVariance = 0;
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
@@ -196,11 +201,10 @@ export class PurchasingService {
         // الخصم يُطبَّق على إجمالي البنود لاحقًا مرة واحدة لتجنّب فروق التقريب.
         const lineGross = round2(line.quantity * line.unitCost);
         const lineWithLanded = round2(lineGross + alloc.allocatedCost);
-        costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded));
 
         // توريد المخزون للأصناف المخزنية مع احتساب التكلفة الفعلية المحملة (Landed Unit Cost)
         if (line.productId && !line.isService) {
-          await this.stockEngine.postStockDelta(tx, {
+          const stockVal = await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
@@ -214,6 +218,14 @@ export class PurchasingService {
             actorId: session.userId,
             movementTypeLegacy: "purchase",
           });
+          const layerDelta = round2(stockVal.layerDelta);
+          costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
+          valuationVariance = round2(valuationVariance + round2(lineWithLanded - layerDelta));
+        } else {
+          costByAccount.set(
+            debitCode,
+            round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded),
+          );
         }
       }
 
@@ -260,26 +272,34 @@ export class PurchasingService {
         credit?: number;
         memo?: string | null;
       }> = [];
-      // تبقى تكلفة الصنف/المخزون بالقيمة الأصلية. يثبت خصم الفاتورة
-      // في حساب خصم مكتسب مستقل حتى تتطابق قيمة المخزون مع حركة الاستلام.
-      const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
-      const targetDebit = grossSum;
-      if (targetDebit > 0) {
-        const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
-        let allocated = 0;
-        entries.forEach(([accountCode, amount], idx) => {
-          const isLast = idx === entries.length - 1;
-          const debit = isLast ? round2(targetDebit - allocated) : round2(amount);
-          allocated = round2(allocated + debit);
-          if (debit <= 0) return;
+      // تبقى قيمة المخزون في الأستاذ العام مطابقة تمامًا لقيمة الطبقات (layerDelta).
+      // وأي فرق تسوية مخزون سالب أو تقريب وحدة يُثبت في 5112 (فروق تقييم المخزون).
+      for (const [accountCode, amount] of costByAccount.entries()) {
+        const rounded = round2(amount);
+        if (rounded > 0) {
           journalLines.push({
             account_code: accountCode,
-            debit,
+            debit: rounded,
             memo:
               accountCode === "5911"
                 ? `مصروف/تكلفة خدمة مشتراة (غير مخزنية) — ${invoiceNumber}`
                 : `مخزون بضاعة مشتريات (شامل تكاليف الشحن) — ${invoiceNumber}`,
           });
+        } else if (rounded < 0) {
+          journalLines.push({
+            account_code: accountCode,
+            credit: Math.abs(rounded),
+            memo: `تسوية مخزون سالب مشتريات — ${invoiceNumber}`,
+          });
+        }
+      }
+      if (Math.abs(valuationVariance) >= 0.01) {
+        journalLines.push({
+          account_code: "5112",
+          ...(valuationVariance > 0
+            ? { debit: valuationVariance }
+            : { credit: Math.abs(valuationVariance) }),
+          memo: `فروق تسوية تكلفة مخزون سالب / تقريب التقييم — ${invoiceNumber}`,
         });
       }
       if (discount > 0) {
@@ -375,15 +395,12 @@ export class PurchasingService {
         } else {
           // نفس منطق مسار التعديل: الصندوق/البنك المختار لكل بند يحدد حساب الدائن،
           // وعند غيابه نعود للحساب العام حسب نوع التسوية.
-          const lcAccount =
-            cost.cashboxId || cost.bankAccountId
-              ? await this.purchasingRepo.resolveVesselAccountCode(tx, {
-                  bankAccountId: cost.bankAccountId,
-                  cashboxId: cost.cashboxId,
-                })
-              : pMethod === "bank"
-                ? "1103"
-                : "1101";
+          const lcAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId:
+              cost.paymentMethodId ?? (pMethod === "bank" ? "bank_transfer" : "cash"),
+            bankAccountId: cost.bankAccountId,
+            cashboxId: cost.cashboxId,
+          });
           journalLines.push({
             account_code: lcAccount,
             credit: cAmount,
@@ -1003,6 +1020,9 @@ export class PurchasingService {
       });
 
       const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remainingBeforeAdvance = round2(total - cashPaid);
@@ -1126,13 +1146,13 @@ export class PurchasingService {
       // ٥. حساب تكاليف المشتريات الإضافية المدمجة الجديدة
       const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
       const totalLandedCost = round2(
-        inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
+        inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
       const allocationCosts = inlineLandedCostItems.map((cost) => {
         if (cost.amount == null) {
           throw new ValidationError("مبلغ بند التكلفة الإضافية مطلوب");
         }
-        return { amount: cost.amount, targetLineIndex: cost.targetLineIndex };
+        return { amount: round2(Number(cost.amount) || 0), targetLineIndex: cost.targetLineIndex };
       });
       const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
 
@@ -1190,6 +1210,7 @@ export class PurchasingService {
       // ٧. إدراج السطور الجديدة وترحيل حركات المخزون الجديدة
       const insertedItemIds: string[] = [];
       const costByAccount = new Map<string, number>();
+      let valuationVariance = 0;
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
@@ -1215,10 +1236,9 @@ export class PurchasingService {
         );
         const lineGross = round2(line.quantity * line.unitCost);
         const lineWithLanded = round2(lineGross + alloc.allocatedCost);
-        costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded));
 
         if (line.productId && !line.isService) {
-          await this.stockEngine.postStockDelta(tx, {
+          const stockVal = await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
@@ -1232,6 +1252,14 @@ export class PurchasingService {
             actorId: session.userId,
             movementTypeLegacy: "purchase",
           });
+          const layerDelta = round2(stockVal.layerDelta);
+          costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
+          valuationVariance = round2(valuationVariance + round2(lineWithLanded - layerDelta));
+        } else {
+          costByAccount.set(
+            debitCode,
+            round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded),
+          );
         }
       }
 
@@ -1250,24 +1278,32 @@ export class PurchasingService {
 
       // ٩. بناء القيد المحاسبي الجديد المتوازن
       const journalLines: JournalLineInput[] = [];
-      const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
-      const targetDebit = grossSum;
-      if (targetDebit > 0) {
-        const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
-        let allocated = 0;
-        entries.forEach(([accountCode, amount], idx) => {
-          const isLast = idx === entries.length - 1;
-          const debit = isLast ? round2(targetDebit - allocated) : round2(amount);
-          allocated = round2(allocated + debit);
-          if (debit <= 0) return;
+      for (const [accountCode, amount] of costByAccount.entries()) {
+        const rounded = round2(amount);
+        if (rounded > 0) {
           journalLines.push({
             account_code: accountCode,
-            debit,
+            debit: rounded,
             memo:
               accountCode === "5911"
                 ? `مصروف/تكلفة خدمة مشتراة معدّلة — ${header.invoice_number} (v${nextRevision})`
                 : `مخزون بضاعة مشتريات معدّلة — ${header.invoice_number} (v${nextRevision})`,
           });
+        } else if (rounded < 0) {
+          journalLines.push({
+            account_code: accountCode,
+            credit: Math.abs(rounded),
+            memo: `تسوية مخزون سالب مشتريات معدّلة — ${header.invoice_number} (v${nextRevision})`,
+          });
+        }
+      }
+      if (Math.abs(valuationVariance) >= 0.01) {
+        journalLines.push({
+          account_code: "5112",
+          ...(valuationVariance > 0
+            ? { debit: valuationVariance }
+            : { credit: Math.abs(valuationVariance) }),
+          memo: `فروق تسوية تكلفة مخزون سالب / تقريب التقييم — ${header.invoice_number} (v${nextRevision})`,
         });
       }
       if (discount > 0) {
@@ -1356,15 +1392,12 @@ export class PurchasingService {
           });
           await this.purchasingRepo.addSupplierBalance(tx, cost.supplierId, cAmount);
         } else {
-          const lcAccount =
-            cost.cashboxId || cost.bankAccountId
-              ? await this.purchasingRepo.resolveVesselAccountCode(tx, {
-                  bankAccountId: cost.bankAccountId,
-                  cashboxId: cost.cashboxId,
-                })
-              : pMethod === "bank"
-                ? "1103"
-                : "1101";
+          const lcAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId:
+              cost.paymentMethodId ?? (pMethod === "bank" ? "bank_transfer" : "cash"),
+            bankAccountId: cost.bankAccountId,
+            cashboxId: cost.cashboxId,
+          });
           journalLines.push({
             account_code: lcAccount,
             credit: cAmount,

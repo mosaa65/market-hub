@@ -46,7 +46,7 @@ export class PaymentsService {
   }
 
   async pay(session: ServerSession, input: PayRunDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.payroll.pay");
 
       // idempotency — نفس المفتاح يعيد النتيجة القائمة.

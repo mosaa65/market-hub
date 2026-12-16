@@ -4,6 +4,7 @@ import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
 } from "../../../core/database/payment-method-resolver";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 
 export interface ExpenseRow {
   id: string;
@@ -312,31 +313,41 @@ export class ExpensesRepository {
       cashboxId?: string | null;
     },
   ): Promise<string> {
-    if (opts.paymentMethodId) {
-      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
-      if (pmCode) return pmCode;
-    }
     if (opts.bankAccountId) {
       const { rows } = await tx.query<{ code: string }>(
         `SELECT a.code
            FROM public.company_bank_accounts b
            JOIN public.accounts a ON a.id = b.account_id
-          WHERE b.id = $1::uuid AND a.is_active AND a.is_postable
+          WHERE b.id = $1::uuid AND b.is_active AND a.is_active AND a.is_postable
           LIMIT 1`,
         [opts.bankAccountId],
       );
-      return rows[0]?.code ?? "1111";
+      if (!rows[0]?.code) {
+        throw new BusinessRuleError(
+          "الحساب البنكي / المحفظة المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return rows[0].code;
     }
     if (opts.cashboxId) {
       const { rows } = await tx.query<{ code: string }>(
         `SELECT a.code
            FROM public.cashboxes cb
            JOIN public.accounts a ON a.id = cb.account_id
-          WHERE cb.id = $1::uuid AND a.is_active AND a.is_postable
+          WHERE cb.id = $1::uuid AND cb.is_active AND a.is_active AND a.is_postable
           LIMIT 1`,
         [opts.cashboxId],
       );
-      return rows[0]?.code ?? "1101";
+      if (!rows[0]?.code) {
+        throw new BusinessRuleError(
+          "الصندوق المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return rows[0].code;
+    }
+    if (opts.paymentMethodId) {
+      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
+      if (pmCode) return pmCode;
     }
     return "1101";
   }

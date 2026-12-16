@@ -23,14 +23,22 @@ export const createJournalEntrySchema = z.object({
     .optional(),
   sourceType: z.string().nullable().optional(),
   sourceId: z.string().uuid().nullable().optional(),
-  isSystem: z.boolean().optional().default(false),
-  isReversal: z.boolean().optional().default(false),
   lines: z
     .array(journalLineSchema)
     .min(2, { message: "القيد المحاسبي يتطلب على الأقل سطرين متوازنين" }),
 });
 
 export class CreateJournalEntryDto extends createZodDto(createJournalEntrySchema) {}
+
+export interface CreateJournalEntryInnerInput {
+  memo: string;
+  entryDate?: string | null;
+  sourceType?: string | null;
+  sourceId?: string | null;
+  isSystem?: boolean;
+  isReversal?: boolean;
+  lines: Array<z.infer<typeof journalLineSchema>>;
+}
 
 export const reverseJournalEntrySchema = z.object({
   entryId: z.string().uuid({ message: "معرف القيد مطلوب" }),

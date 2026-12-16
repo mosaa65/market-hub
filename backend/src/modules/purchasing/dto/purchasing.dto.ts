@@ -32,6 +32,7 @@ export const inlineLandedCostItemSchema = z.object({
   amount: z.number().positive({ message: "مبلغ التكلفة يجب أن يكون أكبر من صفر" }),
   taxRate: z.number().min(0).max(100).optional(),
   paymentMethod: z.string().optional(),
+  paymentMethodId: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentReference: z.string().nullable().optional(),

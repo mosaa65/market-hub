@@ -259,7 +259,7 @@ export class StockService {
         });
 
         // حركة المخزون الذرية
-        await this.stockEngine.postStockDelta(tx, {
+        const stockResult = await this.stockEngine.postStockDelta(tx, {
           productId: item.productId,
           warehouseId: input.warehouseId,
           ownerType: "COMPANY",
@@ -274,39 +274,55 @@ export class StockService {
           movementTypeLegacy: "adjustment",
         });
 
-        // إعداد أطراف القيد المحاسبي (حساب الصنف 1311 وحساب فروق الجرد 5911)
+        // إعداد أطراف القيد المحاسبي (حساب الصنف 131x وحساب فروق الجرد 5911 مع تسوية 5112 إن وُجد فرق مخزون سالب/صفري)
         const stockAccount = await this.stockRepo.stockItemClassCode(tx, item.productId);
-        if (item.quantity > 0) {
-          // زيادة مخزون: Dr المخزون / Cr فروق الجرد
+        const layerDelta = roundN(stockResult.layerDelta, 2);
+        const desiredSignedDelta = item.quantity > 0 ? lineTotal : -lineTotal;
+        const valuationVariance = roundN(desiredSignedDelta - layerDelta, 2);
+
+        if (layerDelta > 0) {
           journalLines.push({
             account_code: stockAccount,
-            debit: lineTotal,
+            debit: layerDelta,
             memo: `زيادة جرد: ${item.productId}`,
           });
+        } else if (layerDelta < 0) {
+          journalLines.push({
+            account_code: stockAccount,
+            credit: Math.abs(layerDelta),
+            memo: `نقص مخزون: ${item.productId}`,
+          });
+        }
+
+        if (item.quantity > 0 && lineTotal > 0) {
           journalLines.push({
             account_code: "5911",
             credit: lineTotal,
             memo: `فروق جرد: ${item.productId}`,
           });
-        } else {
-          // عجز مخزون: Dr فروق الجرد / Cr المخزون
+        } else if (lineTotal > 0) {
           journalLines.push({
             account_code: "5911",
             debit: lineTotal,
             memo: `عجز جرد: ${item.productId}`,
           });
+        }
+
+        if (Math.abs(valuationVariance) >= 0.01) {
           journalLines.push({
-            account_code: stockAccount,
-            credit: lineTotal,
-            memo: `نقص مخزون: ${item.productId}`,
+            account_code: "5112",
+            ...(valuationVariance > 0
+              ? { debit: valuationVariance }
+              : { credit: Math.abs(valuationVariance) }),
+            memo: `فروق تسوية تكلفة/تقريب جرد: ${item.productId}`,
           });
         }
       }
 
       await this.stockRepo.updateStockAdjustmentTotal(tx, adjustmentId, totalValue);
 
-      // إنشاء القيد المحاسبي المتوازن إذا كانت هناك قيمة
-      if (totalValue > 0 && journalLines.length >= 2) {
+      // إنشاء القيد المحاسبي المتوازن إذا كانت هناك قيمة أو فرق تقييم مخزون
+      if (journalLines.length >= 2) {
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `تسوية مخزنية ${documentNumber} — ${input.reason}`,
           entryDate: effectiveDate,

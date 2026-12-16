@@ -639,6 +639,7 @@ export class ProductionService {
 
     // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──
     let actualOutputTotal = 0;
+    let outputLayerVariance = 0;
     const outputGroupTotals = new Map<string, number>();
 
     for (let i = 0; i < preparedOutputs.length; i++) {
@@ -671,7 +672,7 @@ export class ProductionService {
         expiryDate: po.expiryDate,
       });
 
-      await this.stockEngine.postStockDelta(tx, {
+      const outStockVal = await this.stockEngine.postStockDelta(tx, {
         productId: po.product.id,
         warehouseId,
         ownerType: "COMPANY",
@@ -719,10 +720,12 @@ export class ProductionService {
 
       actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
       const invCode = po.product.inventory_account_code || "1313";
+      const invDelta = roundN(outStockVal?.layerDelta ?? allocated, 2);
       outputGroupTotals.set(
         invCode,
-        roundN((outputGroupTotals.get(invCode) ?? 0) + allocated, 2),
+        roundN((outputGroupTotals.get(invCode) ?? 0) + invDelta, 2),
       );
+      outputLayerVariance = roundN(outputLayerVariance + roundN(allocated - invDelta, 2), 2);
     }
 
     // ── 6. القيد المحاسبي الختامي: إقفال الإنتاج تحت التشغيل (WIP) والاعتراف بالمنتج التام ──
@@ -734,10 +737,28 @@ export class ProductionService {
     }> = [];
 
     for (const [code, amount] of outputGroupTotals.entries()) {
+      if (amount > 0) {
+        finalLines.push({
+          account_code: code,
+          debit: amount,
+          memo: `استلام ناتج تشغيلة ${orderNumber}${revSuffix}`,
+        });
+      } else if (amount < 0) {
+        finalLines.push({
+          account_code: code,
+          credit: Math.abs(amount),
+          memo: `تسوية مخزون سالب ناتج تشغيلة ${orderNumber}${revSuffix}`,
+        });
+      }
+    }
+
+    if (Math.abs(outputLayerVariance) >= 0.01) {
       finalLines.push({
-        account_code: code,
-        debit: amount,
-        memo: `استلام ناتج تشغيلة ${orderNumber}${revSuffix}`,
+        account_code: "5112",
+        ...(outputLayerVariance > 0
+          ? { debit: outputLayerVariance }
+          : { credit: Math.abs(outputLayerVariance) }),
+        memo: `فروق تسوية مخزون/تقريب استلام الإنتاج - ${orderNumber}${revSuffix}`,
       });
     }
 

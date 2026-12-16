@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 
 export function roundN(value: number, digits: number): number {
   const f = Math.pow(10, digits);
-  const r = Math.round(Math.abs(value) * f) / f;
+  const r = Math.round((Math.abs(value) + Number.EPSILON) * f) / f;
   return value < 0 ? -r : r;
 }
 

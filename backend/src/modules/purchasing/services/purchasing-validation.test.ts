@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ValidationError } from "../../../core/errors/domain-error";
+import type { ServerSession } from "../../../core/auth/session-context";
+import { PurchasingService } from "./purchasing.service";
+
+function makeSession(): ServerSession {
+  return {
+    userId: "u-owner",
+    role: "owner",
+    email: "owner@example.com",
+    claims: { sub: "u-owner" },
+  } as unknown as ServerSession;
+}
+
+test("(M3) PurchasingService.createPurchase rejects discount greater than subtotal", async () => {
+  const txRunner = {
+    withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
+  };
+  const identityRepo = {
+    hasRole: async () => true,
+  };
+  const service = new PurchasingService(
+    txRunner as never,
+    {} as never,
+    {} as never,
+    identityRepo as never,
+    {} as never,
+  );
+
+  await assert.rejects(
+    () =>
+      service.createPurchase(makeSession(), {
+        warehouseId: "11111111-1111-4111-8111-111111111111",
+        supplierId: "33333333-3333-4333-8333-333333333333",
+        paymentMethod: "cash",
+        discount: 120,
+        paid: 0,
+        items: [{ productId: "22222222-2222-4222-8222-222222222222", quantity: 1, unitCost: 100, taxRate: 15 }],
+      } as never),
+    ValidationError,
+  );
+});

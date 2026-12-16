@@ -105,6 +105,8 @@ export interface CreateSalesInvoiceInput {
         method: string;
         amount: number;
         payment_method_id?: string;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
         reference?: string | null;
       }[]
     | null;
@@ -401,6 +403,10 @@ export async function createSalesInvoice(
       warehouseId: input.warehouseId,
       customerId: input.customerId || null,
       paymentMethod: paymentSplits.length > 1 ? "split" : input.paymentMethod,
+      cashboxId: paymentSplits.length > 1 ? null : (input.cashboxId || null),
+      bankAccountId: paymentSplits.length > 1 ? null : (input.bankAccountId || null),
+      paymentMethodId: paymentSplits.length > 1 ? null : (input.paymentMethodId || null),
+      paymentReference: input.paymentReference || null,
       paid,
       discount: Number(input.discount ?? 0),
       note: input.note ?? null,
@@ -409,33 +415,15 @@ export async function createSalesInvoice(
         method: line.method,
         amount: Number(line.amount),
         paymentMethodId: line.payment_method_id || line.method,
+        cashboxId: line.cashboxId || null,
+        bankAccountId: line.bankAccountId || null,
         reference: line.reference || null,
       })),
       items,
     };
-    // مسار موحد عبر العميل الجديد مع دعم fallback التلقائي
+    // مسار موحد عبر العميل الجديد — الخادم يحفظ الصندوق/البنك/المرجع ذرياً مع الفاتورة
     const res = await executeSale(saleArgs as any);
     const invoiceId = res.invoiceId;
-
-    // Update invoice with specific treasury & settlement routing metadata
-    if (
-      paymentSplits.length === 0 &&
-      (input.cashboxId || input.bankAccountId || input.paymentMethodId || input.paymentReference)
-    ) {
-      try {
-        await db
-          .from("sales_invoices")
-          .update({
-            cashbox_id: input.cashboxId || null,
-            bank_account_id: input.bankAccountId || null,
-            payment_method_id: input.paymentMethodId || null,
-            payment_reference: input.paymentReference || null,
-          })
-          .eq("id", invoiceId);
-      } catch (metaErr) {
-        console.warn("Settlement metadata update skipped or column not ready:", metaErr);
-      }
-    }
 
     // Register cheque if payment is cheque and cheque number was provided
     if (

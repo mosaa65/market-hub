@@ -1132,6 +1132,13 @@ export function SalesInvoiceComposer({
     if (lines.length === 0) {
       return toast.error(isRtl ? "أضف بندًا واحدًا على الأقل" : "Add at least one line item");
     }
+    if (discountN > subtotal) {
+      return toast.error(
+        isRtl
+          ? "الخصم لا يمكن أن يتجاوز إجمالي البنود قبل الضريبة"
+          : "Discount cannot exceed subtotal before tax",
+      );
+    }
     if (total <= 0) {
       return toast.error(
         isRtl
@@ -1221,6 +1228,8 @@ export function SalesInvoiceComposer({
                 method: split.method,
                 amount: split.amount,
                 payment_method_id: split.payment_method_id,
+                cashboxId: split.cashboxId ?? null,
+                bankAccountId: split.bankAccountId ?? null,
                 reference: split.reference ?? null,
               }))
             : null,

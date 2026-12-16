@@ -1094,6 +1094,10 @@ export function PurchaseInvoiceComposer({
             supplierId,
             invoiceDate,
             paymentMethod: toLegacyPaymentValue(paymentMethod),
+            cashboxId: settlement.cashboxId || null,
+            bankAccountId: settlement.bankAccountId || null,
+            paymentReference: settlement.reference || settlement.paymentReference || null,
+            paymentMethodId: settlement.paymentMethodId || paymentMethod,
             paid: paidNum,
             discount: discountNum,
             note: note || null,
@@ -1117,6 +1121,7 @@ export function PurchaseInvoiceComposer({
                       amount: Math.round(Number(cost.amount) * 100) / 100,
                       taxRate: Number(cost.taxRate) || 0,
                       paymentMethod: cost.paymentMethod,
+                      paymentMethodId: cost.paymentMethodId || null,
                       cashboxId: cost.cashboxId || null,
                       bankAccountId: cost.bankAccountId || null,
                       paymentReference: cost.paymentReference || null,
@@ -1146,23 +1151,6 @@ export function PurchaseInvoiceComposer({
             isRtl ? "تعذر تسجيل فاتورة المشتريات" : "Failed to record purchase invoice",
           ),
         );
-      }
-
-      // Optional settlement metadata update
-      if (
-        settlement.cashboxId ||
-        settlement.bankAccountId ||
-        settlement.reference ||
-        settlement.paymentMethodId
-      ) {
-        await (supabase.from("purchase_invoices") as any)
-          .update({
-            cashbox_id: settlement.cashboxId || null,
-            bank_account_id: settlement.bankAccountId || null,
-            payment_reference: settlement.reference || settlement.paymentReference || null,
-            payment_method_id: settlement.paymentMethodId || paymentMethod,
-          })
-          .eq("id", purchaseId);
       }
 
       // Fetch created invoice number
@@ -1297,6 +1285,7 @@ export function PurchaseInvoiceComposer({
                   amount: Math.round(Number(cost.amount) * 100) / 100,
                   taxRate: Number(cost.taxRate) || 0,
                   paymentMethod: cost.paymentMethod,
+                  paymentMethodId: cost.paymentMethodId || null,
                   cashboxId: cost.cashboxId || null,
                   bankAccountId: cost.bankAccountId || null,
                   paymentReference: cost.paymentReference || null,

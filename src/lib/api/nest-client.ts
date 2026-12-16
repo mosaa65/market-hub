@@ -722,6 +722,23 @@ export const nestApi = {
       paymentMethodId?: string | null;
       /** ظ‡ظ„ ط¶ط±ظٹط¨ط© ط§ظ„ظ…ط¯ط®ظ„ط§طھ ظ‚ط§ط¨ظ„ط© ظ„ظ„ط§ط³طھط±ط¯ط§ط¯طں ط§ظپطھط±ط§ط¶ظٹ true. ط¹ظ†ط¯ false طھظڈط±ط³ظ…ظ„ ظپظٹ ط§ظ„طھظƒظ„ظپط©. */
       taxRecoverable?: boolean;
+      inlineLandedCosts?: {
+        splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
+        costItems: Array<{
+          costTypeId?: string | null;
+          description: string;
+          supplierId?: string | null;
+          amount: number;
+          taxRate?: number | null;
+          paymentMethod?: string | null;
+          paymentMethodId?: string | null;
+          cashboxId?: string | null;
+          bankAccountId?: string | null;
+          paymentReference?: string | null;
+          sourceExpenseId?: string | null;
+          targetLineIndex?: number | null;
+        }>;
+      } | null;
       paymentSplits?: Array<{
         method: string;
         amount: number;
@@ -828,6 +845,7 @@ export const nestApi = {
             amount: number;
             taxRate: number;
             paymentMethod: string;
+            paymentMethodId?: string | null;
             cashboxId: string | null;
             bankAccountId: string | null;
             paymentReference: string | null;
@@ -896,8 +914,9 @@ export const nestApi = {
             description: string;
             supplierId?: string | null;
             amount: number;
-            taxRate?: number;
-            paymentMethod?: string;
+            taxRate?: number | null;
+            paymentMethod?: string | null;
+            paymentMethodId?: string | null;
             cashboxId?: string | null;
             bankAccountId?: string | null;
             paymentReference?: string | null;
@@ -1190,7 +1209,6 @@ export const nestApi = {
       entryDate?: string | null;
       sourceType?: string | null;
       sourceId?: string | null;
-      isSystem?: boolean;
       lines: Array<{
         account_code: string;
         debit?: number;
@@ -1973,6 +1991,72 @@ export const nestApi = {
       }),
 
     getBackupStatus: () => request<{ ok: true; status: any }>("reports/backup-status"),
+
+    getFinancialReconciliation: () =>
+      request<{
+        ok: true;
+        reconciliation: {
+          generatedAt: string;
+          overallStatus: "matched" | "attention_required";
+          mismatchCount: number;
+          parties: {
+            receivables: {
+              accountCode: string;
+              subledgerTableBalance: number;
+              ledgerEntriesBalance: number;
+              glBalance: number;
+              deltaSubledgerVsGl: number;
+              deltaLedgerVsGl: number;
+              deltaSubledgerVsLedger: number;
+              status: "matched" | "mismatch";
+            };
+            payables: {
+              accountCode: string;
+              subledgerTableBalance: number;
+              ledgerEntriesBalance: number;
+              glBalance: number;
+              deltaSubledgerVsGl: number;
+              deltaLedgerVsGl: number;
+              deltaSubledgerVsLedger: number;
+              status: "matched" | "mismatch";
+            };
+          };
+          inventory: {
+            totalLayersValue: number;
+            totalGlValue: number;
+            totalDelta: number;
+            status: "matched" | "mismatch";
+            accounts: Array<{
+              accountCode: string;
+              accountNameAr: string;
+              layersValue: number;
+              glBalance: number;
+              delta: number;
+              status: "matched" | "mismatch";
+            }>;
+          };
+          treasury: {
+            status: "healthy" | "warning";
+            vessels: Array<{
+              kind: "cashbox" | "bank";
+              id: string;
+              code: string;
+              nameAr: string;
+              isActive: boolean;
+              isDefault: boolean;
+              accountId: string | null;
+              accountCode: string | null;
+              accountNameAr: string | null;
+              accountActive: boolean;
+              accountPostable: boolean;
+              sharedByCount: number;
+              glBalance: number;
+              issueFlags: string[];
+              status: "healthy" | "warning";
+            }>;
+          };
+        };
+      }>("reports/financial-reconciliation"),
   },
 
   // HR Domain â€” ط§ظ„ظ…ظˆط§ط±ط¯ ط§ظ„ط¨ط´ط±ظٹط©

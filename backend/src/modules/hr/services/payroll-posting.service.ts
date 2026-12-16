@@ -103,7 +103,7 @@ export class PayrollPostingService {
   /* ============================ P-01 الترحيل ============================ */
 
   async postRun(session: ServerSession, input: PostPayrollRunDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.payroll.post");
 
       const run = await this.repo.getRunAccounting(tx, input.id);
@@ -227,7 +227,7 @@ export class PayrollPostingService {
   /* ============================ P-07 العكس ============================ */
 
   async reverseRun(session: ServerSession, input: ReversePayrollRunDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.payroll.reverse");
 
       const reason = input.reason?.trim();
@@ -293,7 +293,7 @@ export class PayrollPostingService {
   /* ============================ P-03/P-04 التسوية ============================ */
 
   async remitStatutory(session: ServerSession, input: RemittanceDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.payroll.pay");
 
       if (input.si_employee <= 0 && input.si_employer <= 0 && input.income_tax <= 0) {
@@ -358,7 +358,7 @@ export class PayrollPostingService {
   /* ============================ P-05 صرف القرض ============================ */
 
   async disburseLoan(session: ServerSession, input: LoanDisbursementDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.loan.manage");
 
       const { rows } = await tx.query<{ id: string; full_name_ar: string }>(
@@ -421,7 +421,7 @@ export class PayrollPostingService {
   /* ============================ P-06 مكافأة نهاية الخدمة ============================ */
 
   async postEosProvision(session: ServerSession, input: EosProvisionDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.payroll.post");
       const { roles } = await this.repo.resolveMapping(tx);
 
@@ -464,7 +464,7 @@ export class PayrollPostingService {
   }
 
   async postEosSettlement(session: ServerSession, input: EosSettlementDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.termination.manage");
 
       const { rows } = await tx.query<{ id: string; full_name_ar: string }>(

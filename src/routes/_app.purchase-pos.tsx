@@ -1199,10 +1199,17 @@ function PurchasePOSPage() {
   }, [cart, warehouseId, supplierId, paymentMethod, paid, discount, note]);
 
   // Financial calculations
-  const subtotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity, 0);
-  const taxTotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity * (l.tax_rate / 100), 0);
-  const discountN = Number(discount || 0);
-  const total = Math.max(0, subtotal + taxTotal - discountN);
+  const round2 = (v: number) =>
+    (Math.round((Math.abs(v) + Number.EPSILON) * 100) / 100) * (v < 0 ? -1 : 1);
+  const subtotal = round2(cart.reduce((s, l) => s + round2(l.unit_cost * l.quantity), 0));
+  const taxTotal = round2(
+    cart.reduce(
+      (s, l) => s + round2(round2(l.unit_cost * l.quantity) * ((Number(l.tax_rate) || 0) / 100)),
+      0,
+    ),
+  );
+  const discountN = round2(Number(discount || 0));
+  const total = round2(Math.max(0, subtotal + taxTotal - discountN));
   const splitPaidN =
     Math.round(
       splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
@@ -1391,6 +1398,13 @@ function PurchasePOSPage() {
     if (cart.length === 0) {
       return toast.error(lang === "ar" ? "سلة المشتريات فارغة" : "Purchase cart is empty");
     }
+    if (discountN > subtotal) {
+      return toast.error(
+        lang === "ar"
+          ? "الخصم لا يمكن أن يتجاوز إجمالي البنود قبل الضريبة"
+          : "Discount cannot exceed subtotal before tax",
+      );
+    }
     if (!Number.isFinite(paidN) || paidN < 0 || isOverpaid) {
       return toast.error(
         lang === "ar"
@@ -1425,6 +1439,8 @@ function PurchasePOSPage() {
           ? {
               method: method.legacyValue,
               paymentMethodId: method.id,
+              cashboxId: line.cashboxId ?? null,
+              bankAccountId: line.bankAccountId ?? null,
               amount: Math.round((Number(line.amount) || 0) * 100) / 100,
               reference: line.reference?.trim() || null,
             }
@@ -1496,6 +1512,15 @@ function PurchasePOSPage() {
             paymentMethod === "split"
               ? "split"
               : (selectedPurchasePaymentMethod?.legacyValue ?? toLegacyPaymentValue(paymentMethod)),
+          cashboxId: paymentMethod === "split" ? null : paymentSelection.cashboxId || null,
+          bankAccountId: paymentMethod === "split" ? null : paymentSelection.bankAccountId || null,
+          paymentMethodId:
+            paymentMethod === "split" ? null : paymentSelection.paymentMethodId || paymentMethod,
+          paymentReference:
+            paymentSelection.reference ||
+            paymentSelection.paymentReference ||
+            transferRef.trim() ||
+            null,
           paid: paidN,
           discount: discountN,
           note: composedNote as any,
@@ -1536,27 +1561,6 @@ function PurchasePOSPage() {
           invoiceNumber = invRow?.invoice_number ?? null;
         } catch {
           invoiceNumber = null;
-        }
-      }
-
-      // Attach treasury settlement details if provided
-      if (invoiceId && paymentMethod !== "split") {
-        try {
-          await (supabase as any)
-            .from("purchase_invoices")
-            .update({
-              cashbox_id: paymentSelection.cashboxId || null,
-              bank_account_id: paymentSelection.bankAccountId || null,
-              payment_method_id: paymentSelection.paymentMethodId || paymentMethod,
-              payment_reference:
-                paymentSelection.reference ||
-                paymentSelection.paymentReference ||
-                transferRef.trim() ||
-                null,
-            })
-            .eq("id", invoiceId);
-        } catch (updateErr) {
-          console.warn("Could not attach treasury metadata to purchase_invoice:", updateErr);
         }
       }
 

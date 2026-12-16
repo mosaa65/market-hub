@@ -158,6 +158,9 @@ function buildServiceFixture(overrides?: {
         unitCost: input.unitCost,
         sourceType: input.sourceType,
       });
+      const unitCost = Number(input.unitCost ?? 0);
+      const layerDelta = Math.round((Number(input.signedQty) * unitCost + Number.EPSILON) * 100) / 100;
+      return { unitCost, totalCost: Math.abs(layerDelta), layerDelta };
     },
   } as any;
 

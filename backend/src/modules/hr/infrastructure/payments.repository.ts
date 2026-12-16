@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { NotFoundError } from "../../../core/errors/domain-error";
+import { BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
 import { allocateHrDocumentNumber } from "./hr-numbering";
 
 function num(value: unknown): number {
@@ -158,19 +158,27 @@ export class PaymentsRepository {
   ): Promise<string | null> {
     if (opts.method === "cheque") return "1221";
 
-    if (opts.payment_method_id) {
-      const code = await this.paymentMethodAccount(tx, opts.payment_method_id);
-      if (code) return code;
-    }
     if (opts.bank_account_id) {
       const code = await this.bankAccountCode(tx, opts.bank_account_id);
-      if (code) return code;
-      return "1111";
+      if (!code) {
+        throw new BusinessRuleError(
+          "الحساب البنكي / المحفظة المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return code;
     }
     if (opts.cashbox_id) {
       const code = await this.cashboxAccountCode(tx, opts.cashbox_id);
+      if (!code) {
+        throw new BusinessRuleError(
+          "الصندوق المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return code;
+    }
+    if (opts.payment_method_id) {
+      const code = await this.paymentMethodAccount(tx, opts.payment_method_id);
       if (code) return code;
-      return "1101";
     }
     if (opts.method && opts.method !== "cash") {
       const code = await this.paymentMethodAccount(tx, opts.method);
@@ -181,8 +189,10 @@ export class PaymentsRepository {
 
   private async cashboxAccountCode(tx: PoolClient, id: string): Promise<string | null> {
     const { rows } = await tx.query(
-      `SELECT a.code FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id
-        WHERE c.id = $1::uuid`,
+      `SELECT a.code
+         FROM public.cashboxes c
+         JOIN public.accounts a ON a.id = c.account_id
+        WHERE c.id = $1::uuid AND c.is_active AND a.is_active AND a.is_postable`,
       [id],
     );
     return rows[0]?.code ?? null;
@@ -190,8 +200,10 @@ export class PaymentsRepository {
 
   private async bankAccountCode(tx: PoolClient, id: string): Promise<string | null> {
     const { rows } = await tx.query(
-      `SELECT a.code FROM public.company_bank_accounts b JOIN public.accounts a ON a.id = b.account_id
-        WHERE b.id = $1::uuid`,
+      `SELECT a.code
+         FROM public.company_bank_accounts b
+         JOIN public.accounts a ON a.id = b.account_id
+        WHERE b.id = $1::uuid AND b.is_active AND a.is_active AND a.is_postable`,
       [id],
     );
     return rows[0]?.code ?? null;

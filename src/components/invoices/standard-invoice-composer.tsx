@@ -438,12 +438,15 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
       .slice(0, 5);
   }, [products, search, sales, ar]);
   useEffect(() => setSelectedIndex(0), [search]);
-  const subtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0);
-  const tax = cart.reduce(
-    (s, l) => s + (l.price * l.quantity * (Number(l.product.tax_rate) || 0)) / 100,
-    0,
+  const round2 = (v: number) => Math.round((Math.abs(v) + Number.EPSILON) * 100) / 100 * (v < 0 ? -1 : 1);
+  const subtotal = round2(cart.reduce((s, l) => s + round2(l.price * l.quantity), 0));
+  const tax = round2(
+    cart.reduce(
+      (s, l) => s + round2((round2(l.price * l.quantity) * (Number(l.product.tax_rate) || 0)) / 100),
+      0,
+    ),
   );
-  const total = Math.max(0, subtotal + tax - (discount ?? 0));
+  const total = round2(Math.max(0, subtotal + tax - (discount ?? 0)));
   const credit = paymentMethod === "credit" || settlement.method === "credit";
   const effectivePaid = credit ? 0 : (paid ?? total);
   const remaining = Math.max(0, total - effectivePaid);
@@ -577,9 +580,9 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
           : "Choose a batch for each item requiring manual dispatch",
       );
     }
-    if (discount && discount > subtotal + tax)
+    if (discount && discount > subtotal)
       return toast.error(
-        ar ? "الخصم أكبر من قيمة الفاتورة" : "Discount cannot exceed invoice value",
+        ar ? "الخصم لا يمكن أن يتجاوز المجموع الفرعي قبل الضريبة" : "Discount cannot exceed subtotal before tax",
       );
     const requestedBaseByProduct = cart.reduce<Record<string, number>>((totals, line) => {
       totals[line.product.id] = (totals[line.product.id] ?? 0) + line.quantity * line.uom_factor;
@@ -674,6 +677,10 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
                 warehouseId,
                 supplierId: partyId,
                 paymentMethod: toLegacyPaymentValue(paymentMethod),
+                cashboxId: settlement.cashboxId || null,
+                bankAccountId: settlement.bankAccountId || null,
+                paymentReference: settlement.reference || settlement.paymentReference || null,
+                paymentMethodId: settlement.paymentMethodId || paymentMethod,
                 paid: credit ? 0 : (paid ?? total),
                 discount: discount ?? 0,
                 note: note || null,
@@ -699,23 +706,6 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
               ar ? "تعذر تسجيل فاتورة المشتريات" : "Failed to record purchase invoice",
             ),
           );
-        }
-        if (
-          settlement.cashboxId ||
-          settlement.bankAccountId ||
-          settlement.reference ||
-          settlement.paymentMethodId
-        ) {
-          const { error: settlementError } = await (supabase.from("purchase_invoices") as any)
-            .update({
-              cashbox_id: settlement.cashboxId || null,
-              bank_account_id: settlement.bankAccountId || null,
-              payment_reference: settlement.reference || settlement.paymentReference || null,
-              payment_method_id: settlement.paymentMethodId || paymentMethod,
-            })
-            .eq("id", purchaseId);
-          if (settlementError)
-            throw new Error(translateRpcError(settlementError, ar ? "ar" : "en"));
         }
         invoiceId = String(purchaseId ?? "");
         const { data: invoiceRow } = await (supabase.from("purchase_invoices") as any)

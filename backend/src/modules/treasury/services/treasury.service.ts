@@ -1,4 +1,4 @@
-﻿import { Injectable } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { PgService } from "../../../core/database/pg.service";
 import { ServerSession } from "../../../core/auth/session-context";
@@ -1004,8 +1004,10 @@ export class TreasuryService {
 
   async cashboxAccountCode(tx: any, id: string): Promise<string | null> {
     const { rows } = await tx.query(
-      `SELECT a.code FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id
-        WHERE c.id = $1::uuid`,
+      `SELECT a.code
+         FROM public.cashboxes c
+         JOIN public.accounts a ON a.id = c.account_id
+        WHERE c.id = $1::uuid AND c.is_active AND a.is_active AND a.is_postable`,
       [id],
     );
     return rows[0]?.code ?? null;
@@ -1013,8 +1015,10 @@ export class TreasuryService {
 
   async bankAccountCode(tx: any, id: string): Promise<string | null> {
     const { rows } = await tx.query(
-      `SELECT a.code FROM public.company_bank_accounts b JOIN public.accounts a ON a.id = b.account_id
-        WHERE b.id = $1::uuid`,
+      `SELECT a.code
+         FROM public.company_bank_accounts b
+         JOIN public.accounts a ON a.id = b.account_id
+        WHERE b.id = $1::uuid AND b.is_active AND a.is_active AND a.is_postable`,
       [id],
     );
     return rows[0]?.code ?? null;
@@ -1036,11 +1040,21 @@ export class TreasuryService {
     // قد تشير إلى الصندوق الافتراضي بينما cashboxId يحدد صندوقًا آخر.
     if (opts.bankAccountId) {
       const code = await this.bankAccountCode(tx, opts.bankAccountId);
-      if (code) return code;
+      if (!code) {
+        throw new BusinessRuleError(
+          "الحساب البنكي / المحفظة المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return code;
     }
     if (opts.cashboxId) {
       const code = await this.cashboxAccountCode(tx, opts.cashboxId);
-      if (code) return code;
+      if (!code) {
+        throw new BusinessRuleError(
+          "الصندوق المختار غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
+      return code;
     }
     if (opts.paymentMethodId) {
       const code = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
@@ -1050,7 +1064,7 @@ export class TreasuryService {
       const code = await this.paymentMethodLedgerAccount(tx, opts.method);
       if (code) return code;
     }
-    return opts.bankAccountId ? "1111" : "1101";
+    return "1101";
   }
 
   private validateVoucherInput(input: TreasuryVoucherInput) {

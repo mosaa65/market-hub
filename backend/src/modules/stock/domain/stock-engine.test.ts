@@ -333,7 +333,7 @@ async function main() {
       layerQty: -20,
       layerVal: -200,
     });
-    await engine.postStockDelta(tx, {
+    const res = await engine.postStockDelta(tx, {
       productId: PRODUCT_ID,
       warehouseId: WAREHOUSE_ID,
       ownerType: "COMPANY",
@@ -351,6 +351,62 @@ async function main() {
     assert.equal(state.layerQty, 15);
     assert.equal(state.layerVal, 180);
     assert.equal(state.movements[0].totalCost, 380);
+    assert.equal(res.layerDelta, 380);
+  }
+
+  // 6. (H4) توريد مشتريات يغلق سالباً مسعّراً بتكلفة قديمة (-20 بقيمة -150 + شراء 35 بسعر 12 = +180)
+  // الفارق 420 - 330 = 90 يُكتشف من خلال (lineCost - layerDelta) ليرحّل إلى حساب فروق التكلفة 5112
+  {
+    const { engine, state, tx } = createFixture({
+      inventoryQty: -20,
+      layerQty: -20,
+      layerVal: -150,
+    });
+    const res = await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: 35,
+      unitCost: 12,
+      movementKind: "RECEIPT",
+      sourceType: "purchase_invoice",
+      sourceId: "55555555-5555-4555-8555-555555555555",
+      note: "توريد مشتريات على سالب",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.layerQty, 15);
+    assert.equal(state.layerVal, 180);
+    // layerDelta = val1 (180) - val0 (-150) = 330
+    assert.equal(res.layerDelta, 330);
+    assert.equal(420 - res.layerDelta, 90);
+  }
+
+  // 7. (M5) صرف يصفر الكمية بالكامل يُرجع تغير الطبقة الفعلي (-val0) حتى مع وجود كسر سنت في الطبقة
+  {
+    const { engine, state, tx } = createFixture({
+      inventoryQty: 3,
+      layerQty: 3,
+      layerVal: 30.01,
+    });
+    const res = await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -3,
+      unitCost: null,
+      movementKind: "ISSUE",
+      sourceType: "sales_invoice",
+      sourceId: "66666666-6666-4666-8666-666666666666",
+      note: "تصفير طبقة مع كسر سنت",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.layerQty, 0);
+    assert.equal(state.layerVal, 0);
+    assert.equal(res.layerDelta, -30.01);
   }
 
   console.log("All StockEngine negative-balance & return tests passed!");

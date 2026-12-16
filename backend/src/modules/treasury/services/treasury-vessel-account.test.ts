@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 import { TreasuryService } from "./treasury.service";
 
 function service() {
@@ -38,4 +39,34 @@ test("keeps the generic method fallback when no explicit vessel is selected", as
   });
 
   assert.equal(account, "1101");
+});
+
+test("throws BusinessRuleError when an explicit bankAccountId lacks an active postable account", async () => {
+  const tx = {
+    query: async () => ({ rows: [] }),
+  };
+
+  await assert.rejects(
+    () =>
+      (service() as any).resolveVesselAccount(tx, {
+        bankAccountId: "bank-unlinked",
+        method: "bank_transfer",
+      }),
+    BusinessRuleError,
+  );
+});
+
+test("throws BusinessRuleError when an explicit cashboxId lacks an active postable account", async () => {
+  const tx = {
+    query: async () => ({ rows: [] }),
+  };
+
+  await assert.rejects(
+    () =>
+      (service() as any).resolveVesselAccount(tx, {
+        cashboxId: "cashbox-unlinked",
+        method: "cash",
+      }),
+    BusinessRuleError,
+  );
 });

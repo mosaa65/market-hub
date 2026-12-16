@@ -16,7 +16,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Printer, Scale, FileSpreadsheet } from "lucide-react";
+import {
+  Printer,
+  Scale,
+  FileSpreadsheet,
+  ShieldCheck,
+  AlertTriangle,
+  RefreshCw,
+} from "lucide-react";
+import { nestApi } from "@/lib/api/nest-client";
+import { useAuth } from "@/lib/auth";
 
 /**
  * T-13: ميزان المراجعة من دفتر الأستاذ — لا من جداول تشغيلية.
@@ -47,9 +56,16 @@ interface TrialBalanceRow {
 
 function TrialBalancePage() {
   const { t, lang } = useI18n();
+  const { hasRole } = useAuth();
+  const canViewReconciliation = hasRole("accountant");
   const [rows, setRows] = useState<TrialBalanceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [recon, setRecon] = useState<
+    Awaited<ReturnType<typeof nestApi.reports.getFinancialReconciliation>>["reconciliation"] | null
+  >(null);
+  const [reconLoading, setReconLoading] = useState(false);
+  const [reconError, setReconError] = useState<string | null>(null);
 
   const loadTrialBalance = useCallback(async () => {
     setLoading(true);
@@ -69,9 +85,24 @@ function TrialBalancePage() {
     setLoading(false);
   }, []);
 
+  const loadReconciliation = useCallback(async () => {
+    if (!canViewReconciliation) return;
+    setReconLoading(true);
+    setReconError(null);
+    try {
+      const res = await nestApi.reports.getFinancialReconciliation();
+      setRecon(res.reconciliation);
+    } catch (err: any) {
+      setReconError(err?.message || "تعذر تحميل تقرير المطابقة المالية");
+    } finally {
+      setReconLoading(false);
+    }
+  }, [canViewReconciliation]);
+
   useEffect(() => {
     void loadTrialBalance();
-  }, [loadTrialBalance]);
+    void loadReconciliation();
+  }, [loadTrialBalance, loadReconciliation]);
 
   const totals = useMemo(() => {
     const totalDebit = rows.reduce((a, r) => a + Number(r.total_debit), 0);
@@ -342,6 +373,205 @@ function TrialBalancePage() {
             </Table>
           </div>
         </div>
+
+        {/* Financial Integrity & Subledger Reconciliation Report */}
+        {canViewReconciliation && (
+          <div className="panel-elevated p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
+              <div className="flex items-center gap-3">
+                {recon?.overallStatus === "matched" ? (
+                  <ShieldCheck className="h-5 w-5 text-emerald-500" />
+                ) : (
+                  <AlertTriangle className="h-5 w-5 text-amber-500" />
+                )}
+                <div>
+                  <h3 className="font-bold text-sm">
+                    {lang === "ar"
+                      ? "تقرير مطابقة السجلات التشغيلية مع دفتر الأستاذ العام"
+                      : "Operational Subledgers vs General Ledger Reconciliation"}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {lang === "ar"
+                      ? "مطابقة العملاء (1211)، الموردين (2111)، طبقات المخزون (1311–1315)، وسلامة ربط الصناديق والبنوك"
+                      : "Reconciles Receivables (1211), Payables (2111), Inventory Layers (1311–1315), and Treasury Vessels"}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void loadReconciliation()}
+                disabled={reconLoading}
+                className="gap-2"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${reconLoading ? "animate-spin" : ""}`} />
+                {lang === "ar" ? "تحديث المطابقة" : "Refresh"}
+              </Button>
+            </div>
+
+            {reconError ? (
+              <div className="text-xs text-rose-500 py-2">{reconError}</div>
+            ) : !recon ? (
+              <div className="text-xs text-muted-foreground py-4 text-center">
+                {reconLoading ? t("common.loading") : "—"}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-3 md:grid-cols-2">
+                  {[
+                    {
+                      title:
+                        lang === "ar" ? "الذمم المدينة — العملاء (1211)" : "Receivables (1211)",
+                      data: recon.parties.receivables,
+                    },
+                    {
+                      title: lang === "ar" ? "الذمم الدائنة — الموردون (2111)" : "Payables (2111)",
+                      data: recon.parties.payables,
+                    },
+                  ].map((party) => (
+                    <div
+                      key={party.data.accountCode}
+                      className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                        party.data.status === "matched"
+                          ? "border-emerald-500/30 bg-emerald-500/5"
+                          : "border-rose-500/40 bg-rose-500/5"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-bold">
+                        <span>{party.title}</span>
+                        <span
+                          className={
+                            party.data.status === "matched" ? "text-emerald-500" : "text-rose-500"
+                          }
+                        >
+                          {party.data.status === "matched"
+                            ? lang === "ar"
+                              ? "متطابق"
+                              : "Matched"
+                            : lang === "ar"
+                              ? "يوجد فارق"
+                              : "Mismatch"}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-1 font-mono">
+                        <div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {lang === "ar" ? "بطاقات الأطراف" : "Subledger Table"}
+                          </div>
+                          <div>{money(party.data.subledgerTableBalance)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {lang === "ar" ? "كشوف الدفتر" : "Ledger Entries"}
+                          </div>
+                          <div>{money(party.data.ledgerEntriesBalance)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {lang === "ar" ? "دفتر الأستاذ" : "GL Balance"}
+                          </div>
+                          <div>{money(party.data.glBalance)}</div>
+                        </div>
+                      </div>
+                      {party.data.status !== "matched" && (
+                        <div className="text-[11px] font-mono text-rose-500 pt-1">
+                          Δ Subledger-GL: {money(party.data.deltaSubledgerVsGl)} | Δ Ledger-GL:{" "}
+                          {money(party.data.deltaLedgerVsGl)}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{lang === "ar" ? "حساب المخزون" : "Inventory GL"}</TableHead>
+                        <TableHead className="text-end">
+                          {lang === "ar" ? "قيمة طبقات التكلفة" : "Cost Layers"}
+                        </TableHead>
+                        <TableHead className="text-end">
+                          {lang === "ar" ? "رصيد الأستاذ" : "GL Balance"}
+                        </TableHead>
+                        <TableHead className="text-end">
+                          {lang === "ar" ? "الفارق" : "Delta"}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {recon.inventory.accounts.map((row) => (
+                        <TableRow key={row.accountCode}>
+                          <TableCell className="text-xs font-medium">
+                            <span className="font-mono text-primary me-2">{row.accountCode}</span>
+                            {row.accountNameAr}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs">
+                            {money(row.layersValue)}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs">
+                            {money(row.glBalance)}
+                          </TableCell>
+                          <TableCell
+                            className={`text-end font-mono text-xs font-bold ${
+                              row.status === "matched" ? "text-emerald-500" : "text-rose-500"
+                            }`}
+                          >
+                            {money(row.delta)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{lang === "ar" ? "الوعاء (صندوق / بنك)" : "Vessel"}</TableHead>
+                        <TableHead>{lang === "ar" ? "الحساب المرتبط" : "Linked GL"}</TableHead>
+                        <TableHead className="text-end">
+                          {lang === "ar" ? "رصيد الأستاذ" : "GL Balance"}
+                        </TableHead>
+                        <TableHead>{lang === "ar" ? "حالة الربط" : "Integrity"}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {recon.treasury.vessels.map((v) => (
+                        <TableRow key={`${v.kind}-${v.id}`}>
+                          <TableCell className="text-xs font-medium">
+                            {v.nameAr}{" "}
+                            <span className="text-[11px] text-muted-foreground">
+                              ({v.kind === "cashbox" ? "صندوق" : "بنك"})
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-xs font-mono">
+                            {v.accountCode ? `${v.accountCode} — ${v.accountNameAr}` : "—"}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs">
+                            {money(v.glBalance)}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {v.status === "healthy" ? (
+                              <span className="text-emerald-500">
+                                {lang === "ar" ? "سليم" : "Healthy"}
+                              </span>
+                            ) : (
+                              <span className="text-amber-500 font-mono">
+                                {v.issueFlags.join(", ")}
+                              </span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

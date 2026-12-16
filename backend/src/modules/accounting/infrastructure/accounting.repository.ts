@@ -22,7 +22,7 @@ export interface JournalLineInput {
 
 export function roundN(value: number, digits: number): number {
   const f = Math.pow(10, digits);
-  const r = Math.round(Math.abs(value) * f) / f;
+  const r = Math.round((Math.abs(value) + Number.EPSILON) * f) / f;
   return value < 0 ? -r : r;
 }
 
@@ -101,7 +101,7 @@ export class AccountingRepository {
               l.cost_center_id::uuid,
               l.project_id::uuid
          FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid)
-         JOIN public.accounts a ON a.code = l.account_code
+         JOIN public.accounts a ON a.code = l.account_code AND a.is_active AND a.is_postable
         WHERE l.debit IS DISTINCT FROM 0 OR l.credit IS DISTINCT FROM 0`,
       [entryId, JSON.stringify(lines)],
     );
@@ -131,6 +131,7 @@ export class AccountingRepository {
     entry_date: string;
     status: string;
     memo: string;
+    is_system: boolean;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -138,8 +139,9 @@ export class AccountingRepository {
       entry_date: string;
       status: string;
       memo: string;
+      is_system: boolean;
     }>(
-      `SELECT id::text, entry_number, entry_date::text, status::text, memo
+      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system
          FROM public.journal_entries WHERE id = $1::uuid FOR UPDATE`,
       [entryId],
     );

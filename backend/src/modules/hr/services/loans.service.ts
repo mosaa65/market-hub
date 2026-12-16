@@ -115,7 +115,7 @@ export class LoansService {
 
   /** الصرف P-05: مدين 1232 (أصل) / دائن النقدية — ثم ACTIVE. */
   async disburse(session: ServerSession, input: DisburseLoanDto) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.loan.manage");
 
       const loan = await this.repo.getLoan(tx, input.id);

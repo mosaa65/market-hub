@@ -96,6 +96,9 @@ export class SalesService {
       });
 
       const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
@@ -177,6 +180,7 @@ export class SalesService {
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
         paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: input.paymentReference ?? null,
         subtotal,
         tax: totalTax,
         discount,
@@ -347,9 +351,10 @@ export class SalesService {
         let allocated = 0;
         entries.forEach(([accountCode, gross], idx) => {
           const isLast = idx === entries.length - 1;
+          const rawNet = round2(gross * (1 - discountRatio));
           const net = isLast
             ? round2(targetNetRevenue - allocated)
-            : round2(gross * (1 - discountRatio));
+            : Math.min(rawNet, round2(targetNetRevenue - allocated));
           allocated = round2(allocated + net);
           if (net <= 0) return;
           journalLines.push({
@@ -484,6 +489,7 @@ export class SalesService {
         lineSubtotal: number;
         lineTax: number;
         revenueCode: string;
+        inventoryCode: string;
       };
       const priced: PricedLine[] = [];
       for (const item of input.items) {
@@ -542,6 +548,14 @@ export class SalesService {
             : origin.item_class === "BY_PRODUCT"
               ? "4211"
               : "4111";
+        const inventoryCode =
+          origin.item_class === "RAW_MATERIAL"
+            ? "1311"
+            : origin.item_class === "BY_PRODUCT"
+              ? "1314"
+              : origin.item_class === "PACKAGING"
+                ? "1315"
+                : "1313";
         priced.push({
           item,
           baseQuantity,
@@ -549,6 +563,7 @@ export class SalesService {
           lineSubtotal,
           lineTax,
           revenueCode,
+          inventoryCode,
         });
       }
 
@@ -595,6 +610,7 @@ export class SalesService {
       });
 
       const revenueByAccount = new Map<string, number>();
+      const returnInventoryDeltaByAccount = new Map<string, number>();
       for (const line of priced) {
         const { item, baseQuantity } = line;
         revenueByAccount.set(
@@ -622,7 +638,7 @@ export class SalesService {
             input.invoiceId,
             item.productId,
           );
-          await this.stockEngine.postStockDelta(tx, {
+          const stockVal = await this.stockEngine.postStockDelta(tx, {
             productId: item.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
@@ -636,6 +652,10 @@ export class SalesService {
             actorId: session.userId,
             movementTypeLegacy: null,
           });
+          returnInventoryDeltaByAccount.set(
+            line.inventoryCode,
+            round2((returnInventoryDeltaByAccount.get(line.inventoryCode) ?? 0) + stockVal.layerDelta),
+          );
         }
       }
 
@@ -669,36 +689,32 @@ export class SalesService {
           memo: `استرداد مرتجع ${returnNumber}`,
         });
 
-      const { rows: costRows } = await tx.query<{ item_class: string; cost: string }>(
-        `SELECT p.item_class::text, coalesce(sum(sm.total_cost), 0)::text AS cost
-           FROM public.stock_movements sm
-           JOIN public.products p ON p.id = sm.product_id
-          WHERE sm.source_type = 'sales_return' AND sm.source_id = $1::uuid
-          GROUP BY p.item_class HAVING sum(sm.total_cost) > 0`,
-        [returnId],
-      );
-      for (const row of costRows) {
-        const inventoryCode =
-          row.item_class === "RAW_MATERIAL"
-            ? "1311"
-            : row.item_class === "BY_PRODUCT"
-              ? "1314"
-              : row.item_class === "FINISHED_GOOD"
-                ? "1313"
-                : row.item_class === "PACKAGING"
-                  ? "1315"
-                  : "1313";
-        const cost = Number(row.cost);
-        journalLines.push({
-          account_code: inventoryCode,
-          debit: cost,
-          memo: `مخزون مرتجع ${returnNumber}`,
-        });
-        journalLines.push({
-          account_code: "5111",
-          credit: cost,
-          memo: `عكس تكلفة المبيعات ${returnNumber}`,
-        });
+      for (const [inventoryCode, rawDelta] of returnInventoryDeltaByAccount.entries()) {
+        const delta = round2(rawDelta);
+        if (delta > 0) {
+          journalLines.push({
+            account_code: inventoryCode,
+            debit: delta,
+            memo: `مخزون مرتجع ${returnNumber}`,
+          });
+          journalLines.push({
+            account_code: "5111",
+            credit: delta,
+            memo: `عكس تكلفة المبيعات ${returnNumber}`,
+          });
+        } else if (delta < 0) {
+          const absDelta = Math.abs(delta);
+          journalLines.push({
+            account_code: "5111",
+            debit: absDelta,
+            memo: `تسوية تكلفة المبيعات لمرتجع ${returnNumber}`,
+          });
+          journalLines.push({
+            account_code: inventoryCode,
+            credit: absDelta,
+            memo: `تسوية مخزون مرتجع ${returnNumber}`,
+          });
+        }
       }
 
       await this.accountingService.createJournalEntryInner(tx, session, {
@@ -896,6 +912,9 @@ export class SalesService {
       });
 
       const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
@@ -1210,9 +1229,10 @@ export class SalesService {
         let allocated = 0;
         entries.forEach(([accountCode, gross], idx) => {
           const isLast = idx === entries.length - 1;
+          const rawNet = round2(gross * (1 - discountRatio));
           const net = isLast
             ? round2(targetNetRevenue - allocated)
-            : round2(gross * (1 - discountRatio));
+            : Math.min(rawNet, round2(targetNetRevenue - allocated));
           allocated = round2(allocated + net);
           if (net <= 0) return;
           journalLines.push({
