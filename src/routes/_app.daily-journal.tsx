@@ -55,12 +55,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   AlertCircle,
@@ -815,20 +815,24 @@ function DailyJournalPage() {
         ) : null}
       </div>
 
-      <Dialog open={Boolean(selectedRow)} onOpenChange={(open) => !open && setSelectedRow(null)}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto rounded-2xl">
+      <Sheet open={Boolean(selectedRow)} onOpenChange={(open) => !open && setSelectedRow(null)}>
+        <SheetContent
+          side="left"
+          className="w-full overflow-y-auto bg-background/95 p-0 backdrop-blur-xl sm:max-w-xl md:max-w-2xl"
+          dir={ar ? "rtl" : "ltr"}
+        >
           {selectedRow ? (
             <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
+              <SheetHeader className="border-b border-border/60 bg-muted/20 p-5 sm:p-6">
+                <SheetTitle className="flex items-center gap-2 pe-8 text-base sm:text-lg">
                   <BookOpen className="size-5 text-primary" />
                   {ar ? "تفاصيل القيد" : "Journal entry details"}
-                </DialogTitle>
-                <DialogDescription className="sr-only">
+                </SheetTitle>
+                <SheetDescription className="sr-only">
                   {selectedRow.entry.entry_number}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4">
+                </SheetDescription>
+              </SheetHeader>
+              <div className="space-y-4 p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border/70 bg-surface-2/40 p-3">
                   <RecordIdentityCell
                     number={selectedRow.entry.entry_number}
@@ -931,8 +935,8 @@ function DailyJournalPage() {
               </div>
             </>
           ) : null}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
     </>
   );
 }

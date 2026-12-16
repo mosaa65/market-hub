@@ -419,16 +419,11 @@ export function PartyPicker({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {selected?.is_system ? (
               <SystemPartyIcon name={selected.name} className="size-7 text-[11px]" />
+            ) : selected ? (
+              <PartyAvatar name={selected.name} className="size-7 text-[11px]" />
             ) : (
-              <span
-                className={cn(
-                  "grid size-7 shrink-0 place-items-center overflow-hidden rounded-full text-[11px] font-extrabold text-white shadow-xs ring-1 ring-black/5",
-                  selected
-                    ? `${nameColorClass(selected.name)} bg-gradient-to-br`
-                    : "bg-primary/10 text-primary",
-                )}
-              >
-                {selected ? nameInitial(selected.name) : <PartyIcon className="size-4" />}
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+                <PartyIcon className="size-4" />
               </span>
             )}
             <span className="truncate text-xs font-bold text-foreground leading-normal">
