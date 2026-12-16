@@ -14,6 +14,7 @@ import {
 import {
   RecordCustomerPaymentDto,
   RecordSupplierPaymentDto,
+  RecordTreasuryTransferDto,
   ClearChequeDto,
   BounceChequeDto,
   RecalcCustomerBalanceDto,
@@ -162,6 +163,18 @@ export class TreasuryController {
     @Body() dto: RecordSupplierPaymentDto,
   ) {
     const result = await this.treasuryService.recordSupplierPayment(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("transfers")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تحويل مالي بين الصناديق والحسابات البنكية والمحافظ مع القيد" })
+  @ApiResponse({ status: 201, description: "تم تسجيل التحويل المالي بنجاح" })
+  async recordTreasuryTransfer(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RecordTreasuryTransferDto,
+  ) {
+    const result = await this.treasuryService.recordTreasuryTransfer(session, dto);
     return { ok: true, ...result };
   }
 

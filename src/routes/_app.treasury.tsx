@@ -1,11 +1,12 @@
 /**
- * /treasury — سجل الحركات والكشوفات متعددة الأوعية.
- * الأرصدة والمؤشرات اليومية محجوبة إلى حين اعتماد دفتر الحركات والتحقق من مطابقته.
+ * /treasury — الصناديق والخزينة: الأوعية المالية (صناديق، حسابات بنكية، محافظ)
+ * وسجل ما دخل وخرج من كل وعاء، مع اختصارات السندات المعتمدة في النظام:
+ * سند قبض عميل، سند صرف مورد، مصروف، وسند تحويل مالي بين الأوعية.
  */
 
 import { createFileRoute, useNavigate, useRouterState, Outlet } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Wallet,
   Building2,
@@ -15,11 +16,24 @@ import {
   Eye,
   SlidersHorizontal,
   Layers,
-  FileText,
   ArrowLeftRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Receipt,
+  HandCoins,
+  Scale,
 } from "lucide-react";
 
-import { PageHeader } from "@/components/page-header";
+import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
+import { PartyPicker } from "@/components/commerce/party-picker";
+import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
+import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
+import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
+import { TreasuryTransferDialog } from "@/components/treasury/treasury-transfer-dialog";
+import type { VoucherVesselPreset } from "@/components/vouchers/party-voucher-form";
+import { supabase } from "@/integrations/supabase/client";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
@@ -59,7 +73,7 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 
 export const Route = createFileRoute("/_app/treasury")({
-  head: () => ({ meta: [{ title: "السجلات والكشوفات — الصناديق والخزينة | فورتيكس ERP" }] }),
+  head: () => ({ meta: [{ title: "الصناديق والخزينة | فورتيكس ERP" }] }),
   component: TreasuryRouteWrapper,
 });
 
@@ -78,7 +92,10 @@ export interface TreasuryMovementRow {
   dateOnly: string;
   kind: string;
   kindText: string;
+  /** رقم المستند الموحد (RCV-/SPV-/TRF-...). فارغ إن لم يُرقَّم المصدر. */
   reference: string;
+  /** نوع المستند المصدر (customer_payment, treasury_transfer...). */
+  referenceType: string;
   description: string;
   party: string;
   vesselId: string;
@@ -172,16 +189,21 @@ export function TreasuryRegistersPage() {
           "-";
 
         const rawMethod = (meta.paymentMethod as string) || "";
+        const documentDate = typeof meta.documentDate === "string" ? meta.documentDate : null;
 
         return {
           id: entry.id,
           occurredAt: entry.occurredAt,
-          dateOnly: /^\d{4}-\d{2}-\d{2}$/.test(entry.occurredAt.trim())
-            ? entry.occurredAt.trim()
-            : toDateKey(new Date(entry.occurredAt)) || entry.occurredAt.slice(0, 10),
+          dateOnly:
+            documentDate ??
+            (/^\d{4}-\d{2}-\d{2}$/.test(entry.occurredAt.trim())
+              ? entry.occurredAt.trim()
+              : toDateKey(new Date(entry.occurredAt)) || entry.occurredAt.slice(0, 10)),
           kind: entry.kind,
           kindText: kindLabel(entry.kind as StatementEntryKind, "cash", lang),
-          reference: entry.reference || entry.referenceId || "-",
+          // لا يُعرض معرّف UUID أبدًا: رقم المستند الموحد أو لا شيء.
+          reference: entry.reference?.trim() || "",
+          referenceType: entry.referenceType ?? "",
           description: entry.description || "-",
           party,
           vesselId,
@@ -214,6 +236,10 @@ export function TreasuryRegistersPage() {
     if (filters.kind && filters.kind !== "all") {
       result = result.filter((m) => m.kind === filters.kind);
     }
+
+    // فلترة باتجاه الحركة
+    if (filters.direction === "in") result = result.filter((m) => m.debit > 0);
+    else if (filters.direction === "out") result = result.filter((m) => m.credit > 0);
 
     // فلترة بالتاريخ
     if (filters.dateRange === "today") {
@@ -274,11 +300,21 @@ export function TreasuryRegistersPage() {
       type: "select",
       options: [
         { label: isRtl ? "كل العمليات" : "All kinds", value: "all" },
-        { label: isRtl ? "مبيعات" : "Sales", value: "sale" },
-        { label: isRtl ? "تحصيل عملاء" : "Customer payments", value: "payment" },
-        { label: isRtl ? "سداد موردين" : "Supplier payments", value: "supplier_payment" },
+        { label: isRtl ? "فواتير مبيعات / مشتريات" : "Invoices", value: "sale" },
+        { label: isRtl ? "سندات قبض وصرف" : "Vouchers", value: "payment" },
         { label: isRtl ? "مصروفات" : "Expenses", value: "expense" },
-        { label: isRtl ? "أرصدة افتتاحية" : "Opening balances", value: "opening_balance" },
+        { label: isRtl ? "تحويلات مالية" : "Transfers", value: "transfer" },
+        { label: isRtl ? "مرتجعات" : "Returns", value: "return" },
+      ],
+    },
+    {
+      key: "direction",
+      label: isRtl ? "اتجاه الحركة" : "Direction",
+      type: "select",
+      options: [
+        { label: isRtl ? "الوارد والصادر" : "In & out", value: "all" },
+        { label: isRtl ? "وارد فقط" : "Inflow only", value: "in" },
+        { label: isRtl ? "صادر فقط" : "Outflow only", value: "out" },
       ],
     },
     {
@@ -304,36 +340,36 @@ export function TreasuryRegistersPage() {
   // أعمدة جدول السجل
   const columns: DataTableColumn<TreasuryMovementRow>[] = [
     {
-      key: "occurredAt",
-      header: isRtl ? "التاريخ والوقت" : "Date & Time",
-      cell: (row) => (
-        <div className="flex flex-col text-xs font-mono">
-          <span className="font-semibold text-foreground">
-            {row.occurredAt ? row.occurredAt.replace("T", " ").slice(0, 16) : "-"}
-          </span>
-        </div>
-      ),
-    },
-    {
       key: "reference",
-      header: isRtl ? "رقم المرجع / السند" : "Reference",
-      cell: (row) => (
-        <span className="font-mono text-xs font-bold text-primary">{row.reference}</span>
-      ),
+      header: isRtl ? "رقم السند والتاريخ" : "Document & Date",
+      cell: (row) =>
+        row.reference ? (
+          <RecordIdentityCell
+            number={row.reference}
+            date={row.dateOnly}
+            timestamp={row.occurredAt}
+            isRtl={isRtl}
+          />
+        ) : (
+          <RecordIdentityCell
+            number={isRtl ? "غير مرقّم" : "Unnumbered"}
+            date={row.dateOnly}
+            timestamp={row.occurredAt}
+            isRtl={isRtl}
+            copyable={false}
+          />
+        ),
     },
     {
       key: "kind",
       header: isRtl ? "نوع العملية" : "Type",
       cell: (row) => {
-        let badgeColor = "bg-muted text-muted-foreground";
-        if (row.kind === "sale" || row.kind === "payment") {
-          badgeColor =
-            "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20";
-        } else if (row.kind === "expense" || row.kind === "supplier_payment") {
-          badgeColor = "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/20";
-        } else if (row.kind === "opening_balance") {
-          badgeColor = "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/20";
-        }
+        const badgeColor =
+          row.kind === "transfer"
+            ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/20"
+            : row.debit > 0
+              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
+              : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/20";
         return (
           <Badge variant="outline" className={`text-[11px] font-medium border ${badgeColor}`}>
             {row.kindText}
@@ -433,263 +469,331 @@ export function TreasuryRegistersPage() {
     },
   ];
 
+  /* ─── أرصدة وحركات كل وعاء من السجل (وارد − صادر) ─── */
+  const vesselStats = useMemo(() => {
+    const map = new Map<string, { inflow: number; outflow: number; count: number }>();
+    for (const m of movements) {
+      const cur = map.get(m.vesselId) ?? { inflow: 0, outflow: 0, count: 0 };
+      cur.inflow += m.debit;
+      cur.outflow += m.credit;
+      cur.count += 1;
+      map.set(m.vesselId, cur);
+    }
+    return map;
+  }, [movements]);
+
+  const totals = useMemo(() => {
+    let inflow = 0;
+    let outflow = 0;
+    for (const m of filteredMovements) {
+      inflow += m.debit;
+      outflow += m.credit;
+    }
+    return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
+  }, [filteredMovements]);
+
+  /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
+  const vessels = useMemo(
+    () => [
+      ...activeCashboxes.map((box) => ({
+        vId: treasuryEntityId("cashbox", box.id),
+        kind: "cashbox" as const,
+        id: box.id,
+        name: isRtl ? box.name_ar : box.name_en || box.name_ar,
+        code: box.code,
+        accountId: box.account_id ?? null,
+        isDefault: box.is_default,
+      })),
+      ...banks.map((acc) => ({
+        vId: treasuryEntityId("account", acc.id),
+        kind: "bank" as const,
+        id: acc.id,
+        name: isRtl ? acc.name_ar : acc.name_en || acc.name_ar,
+        code: acc.account?.code ?? acc.bank_name ?? "",
+        accountId: acc.account_id ?? null,
+        isDefault: acc.is_default,
+      })),
+      ...wallets.map((w) => ({
+        vId: treasuryEntityId("account", w.id),
+        kind: "wallet" as const,
+        id: w.id,
+        name: isRtl ? w.name_ar : w.name_en || w.name_ar,
+        code: w.account?.code ?? "",
+        accountId: w.account_id ?? null,
+        isDefault: w.is_default,
+      })),
+    ],
+    [activeCashboxes, banks, wallets, isRtl],
+  );
+  const selectedVessel = vessels.find((v) => v.vId === selectedVesselFilter) ?? null;
+  const vesselPreset: VoucherVesselPreset | null = selectedVessel
+    ? {
+        kind:
+          selectedVessel.kind === "cashbox"
+            ? "CASH"
+            : selectedVessel.kind === "wallet"
+              ? "WALLET"
+              : "BANK",
+        cashboxId: selectedVessel.kind === "cashbox" ? selectedVessel.id : null,
+        bankAccountId: selectedVessel.kind === "cashbox" ? null : selectedVessel.id,
+        name: selectedVessel.name,
+        accountId: selectedVessel.accountId,
+      }
+    : null;
+
+  /* ─── السندات المعتمدة (بدون مغادرة الشاشة) ─── */
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [supplierPaymentOpen, setSupplierPaymentOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [receiptCustomerId, setReceiptCustomerId] = useState("");
+  const [customers, setCustomers] = useState<
+    Array<{ id: string; name: string; phone: string | null; balance: number }>
+  >([]);
+  const [suppliers, setSuppliers] = useState<
+    Array<{ id: string; name: string; phone: string | null; balance: number }>
+  >([]);
+
+  const loadParties = useCallback(async () => {
+    const [cRes, sRes] = await Promise.all([
+      (supabase as any)
+        .from("customers")
+        .select("id, name, phone, balance, is_active")
+        .order("name"),
+      (supabase as any)
+        .from("suppliers")
+        .select("id, name, phone, balance, is_active, is_system, system_key")
+        .order("name"),
+    ]);
+    setCustomers(
+      ((cRes.data ?? []) as any[])
+        .filter((c) => c.is_active !== false)
+        .map((c) => ({ id: c.id, name: c.name, phone: c.phone, balance: Number(c.balance || 0) })),
+    );
+    setSuppliers(
+      ((sRes.data ?? []) as any[])
+        .filter(
+          (x) =>
+            x.is_active !== false &&
+            !x.is_system &&
+            x.system_key !== "CASH_SUPPLIER" &&
+            !isSystemCashSupplierName(x.name),
+        )
+        .map((x) => ({ id: x.id, name: x.name, phone: x.phone, balance: Number(x.balance || 0) })),
+    );
+  }, []);
+
+  useEffect(() => {
+    if (receiptOpen || supplierPaymentOpen) void loadParties();
+  }, [receiptOpen, supplierPaymentOpen, loadParties]);
+
+  const receiptCustomer = customers.find((c) => c.id === receiptCustomerId) ?? null;
+
+  const afterVoucher = () => {
+    void refetch();
+  };
+
+  const openExpense = () => {
+    navigate({
+      to: "/expenses/new",
+      search: {
+        returnTo: "treasury",
+        ...(vesselPreset
+          ? {
+              vesselKind: vesselPreset.kind,
+              cashboxId: vesselPreset.cashboxId ?? undefined,
+              bankAccountId: vesselPreset.bankAccountId ?? undefined,
+            }
+          : {}),
+      } as never,
+    });
+  };
+
+  const vesselIcon = (kind: "cashbox" | "bank" | "wallet") =>
+    kind === "bank" ? (
+      <Building2 className="size-5" />
+    ) : kind === "wallet" ? (
+      <CreditCard className="size-5" />
+    ) : (
+      <Wallet className="size-5" />
+    );
+
   return (
-    <div className="flex flex-col gap-6 p-4 md:p-8 max-w-7xl mx-auto w-full">
-      {/* ─── الترويسة الرئيسية ─── */}
-      <PageHeader
-        title={isRtl ? "السجلات والكشوفات — الصناديق والخزينة" : "Cashbox & Treasury Registers"}
-        subtitle={
-          isRtl
-            ? "متابعة أرصدة وحركات الصناديق النقدية والحسابات البنكية والمحافظ الإلكترونية بدقة دمج متكاملة"
-            : "Monitor cashbox, bank, and wallet balances with unified multi-vessel running ledger"
-        }
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="gap-2"
-            >
-              <RefreshCw className={`size-4 ${isFetching ? "animate-spin" : ""}`} />
-              {isRtl ? "تحديث" : "Refresh"}
-            </Button>
-
-            <Button
-              size="sm"
-              className="gap-2"
-              onClick={() => {
-                const entityParam =
-                  selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
-                navigate({ to: `/statements/cash${entityParam}` as never });
-              }}
-            >
-              <FileSpreadsheet className="size-4" />
-              {isRtl ? "فتح الكشف التفصيلي" : "Open Statement"}
-            </Button>
+    <div className="min-w-0 space-y-4 pb-12">
+      {/* ─── الترويسة الموحدة وأزرار السندات ─── */}
+      <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
+              {isRtl ? "الصناديق والخزينة" : "Cashboxes & Treasury"}
+            </h1>
+            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+              {toSystemDigits(String(vessels.length))}
+            </span>
           </div>
-        }
-      />
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {selectedVessel
+              ? isRtl
+                ? `السندات الجديدة ستُسجَّل على: ${selectedVessel.name}`
+                : `New vouchers will use: ${selectedVessel.name}`
+              : isRtl
+                ? "الصناديق والحسابات البنكية والمحافظ، وسجل ما دخل وخرج من كل وعاء"
+                : "Cashboxes, bank accounts and wallets with every inflow and outflow"}
+          </p>
+        </div>
 
-      {/* ─── مجموعة الصناديق والخزينة ─── */}
-      <div className="flex items-center gap-2 border-b border-border pb-3 flex-wrap">
-        <button
-          type="button"
-          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-primary text-primary-foreground shadow-sm transition-all"
-        >
-          <Wallet className="size-4" />
-          {isRtl ? "السجلات والكشوفات" : "Registers & Statements"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate({ to: "/treasury/vouchers" as never })}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-all border border-border/50"
-        >
-          <FileText className="size-4" />
-          {isRtl ? "سندات القبض والصرف" : "Receipt & Payment Vouchers"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate({ to: "/transfers" as never })}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-all border border-border/50"
-        >
-          <ArrowLeftRight className="size-4" />
-          {isRtl ? "التحويلات المالية" : "Transfers"}
-        </button>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto">
+          <Button size="sm" className="gap-1.5" onClick={() => setReceiptOpen(true)}>
+            <Receipt className="size-4" />
+            {isRtl ? "سند قبض" : "Receipt"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => setSupplierPaymentOpen(true)}
+          >
+            <HandCoins className="size-4" />
+            {isRtl ? "سند صرف مورد" : "Supplier payment"}
+          </Button>
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={openExpense}>
+            <ArrowUpFromLine className="size-4" />
+            {isRtl ? "مصروف" : "Expense"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => setTransferOpen(true)}
+          >
+            <ArrowLeftRight className="size-4" />
+            {isRtl ? "تحويل مالي" : "Transfer"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="size-9 p-0"
+            title={isRtl ? "تحديث" : "Refresh"}
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            <RefreshCw className={cn("size-4", isFetching && "animate-spin")} />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="size-9 p-0"
+            title={isRtl ? "فتح الكشف التفصيلي" : "Open statement"}
+            onClick={() => {
+              const entityParam =
+                selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
+              navigate({ to: `/statements/cash${entityParam}` as never });
+            }}
+          >
+            <FileSpreadsheet className="size-4" />
+          </Button>
+        </div>
       </div>
 
-      {/* لا تُعرض أرصدة أو مؤشرات يومية قبل اعتماد دفتر الحركات ومطابقته. */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+      {/* ─── البطاقات الإجمالية (حسب التصفية الحالية) ─── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <VortexMetricCard
-          title={isRtl ? "إجمالي الحركات" : "Total Movements"}
-          value={movements.length}
-          subtitle={isRtl ? "حركات مسجلة بالنظام" : "Recorded movements"}
+          title={isRtl ? "إجمالي الوارد" : "Total inflow"}
+          value={totals.inflow}
+          type="currency"
+          currency={currencySymbol}
+          icon={<ArrowDownToLine className="size-5" />}
+          tone="success"
+          loading={loadingMovements}
+        />
+        <VortexMetricCard
+          title={isRtl ? "إجمالي الصادر" : "Total outflow"}
+          value={totals.outflow}
+          type="currency"
+          currency={currencySymbol}
+          icon={<ArrowUpFromLine className="size-5" />}
+          tone="danger"
+          loading={loadingMovements}
+        />
+        <VortexMetricCard
+          title={isRtl ? "الصافي حسب السجل" : "Net per register"}
+          value={totals.net}
+          type="currency"
+          currency={currencySymbol}
+          icon={<Scale className="size-5" />}
+          tone={totals.net >= 0 ? "info" : "warning"}
+          loading={loadingMovements}
+        />
+        <VortexMetricCard
+          title={isRtl ? "عدد الحركات" : "Movements"}
+          value={totals.count}
           type="count"
           currency={false}
           icon={<Layers className="size-5" />}
-          tone="info"
+          tone="default"
+          loading={loadingMovements}
         />
       </div>
 
-      {/* ─── بطاقات الأوعية النقدية والبنكية (الصناديق والبنوك والمحافظ) ─── */}
-      <div className="space-y-3">
+      {/* ─── الأوعية المالية: صندوق / حساب بنكي / محفظة ─── */}
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
             <SlidersHorizontal className="size-4 text-primary" />
-            {isRtl ? "الأوعية المالية" : "Financial Vessels"}
+            {isRtl ? "الأوعية المالية" : "Financial vessels"}
           </h2>
           {selectedVesselFilter !== "all" && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setSelectedVesselFilter("all")}
-              className="text-xs text-primary"
+              className="h-7 text-xs text-primary"
             >
-              {isRtl ? "إلغاء التحديد وعرض الكل" : "Reset & Show All"}
+              {isRtl ? "عرض كل الأوعية" : "Show all"}
             </Button>
           )}
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* خيار عرض كل الأوعية */}
-          <div
-            onClick={() => setSelectedVesselFilter("all")}
-            role="button"
-            tabIndex={0}
-            className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-              selectedVesselFilter === "all"
-                ? "border-primary bg-primary/5 shadow-md shadow-primary/5"
-                : "border-border/70 bg-card hover:border-border"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-muted-foreground">
-                {isRtl ? "كافة الصناديق والبنوك" : "All vessels"}
-              </span>
-              <Layers className="size-4 text-primary" />
-            </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              {isRtl ? `${movements.length} حركة مسجلة` : `${movements.length} movements`}
-            </div>
-          </div>
-
-          {/* بطاقات الصناديق النقدية */}
-          {activeCashboxes.map((box) => {
-            const vId = treasuryEntityId("cashbox", box.id);
-            const isSelected = selectedVesselFilter === vId;
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+          {vessels.map((v) => {
+            const stats = vesselStats.get(v.vId) ?? { inflow: 0, outflow: 0, count: 0 };
+            const isSelected = selectedVesselFilter === v.vId;
+            const kindText =
+              v.kind === "cashbox"
+                ? isRtl
+                  ? "صندوق"
+                  : "Cashbox"
+                : v.kind === "bank"
+                  ? isRtl
+                    ? "حساب بنكي"
+                    : "Bank"
+                  : isRtl
+                    ? "محفظة"
+                    : "Wallet";
             return (
-              <div
-                key={box.id}
-                onClick={() => setSelectedVesselFilter(isSelected ? "all" : vId)}
-                role="button"
-                tabIndex={0}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                  isSelected
-                    ? "border-primary bg-primary/5 shadow-md shadow-primary/5"
-                    : "border-border/70 bg-card hover:border-border"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <Wallet className="size-4 text-emerald-600 shrink-0" />
-                    <span className="text-xs font-bold text-foreground truncate">
-                      {isRtl ? box.name_ar : box.name_en || box.name_ar}
-                    </span>
-                  </div>
-                  {box.is_default && (
-                    <Badge
-                      variant="secondary"
-                      className="text-[9px] px-1.5 py-0 font-bold shrink-0"
-                    >
-                      {isRtl ? "افتراضي" : "Default"}
-                    </Badge>
-                  )}
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>{box.code}</span>
-                  <span className="text-primary font-semibold hover:underline">
-                    {isSelected
-                      ? isRtl
-                        ? "محدد حالياً"
-                        : "Selected"
-                      : isRtl
-                        ? "تصفية السجل"
-                        : "Filter"}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* بطاقات الحسابات البنكية */}
-          {banks.map((acc) => {
-            const vId = treasuryEntityId("account", acc.id);
-            const isSelected = selectedVesselFilter === vId;
-            return (
-              <div
-                key={acc.id}
-                onClick={() => setSelectedVesselFilter(isSelected ? "all" : vId)}
-                role="button"
-                tabIndex={0}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                  isSelected
-                    ? "border-primary bg-primary/5 shadow-md shadow-primary/5"
-                    : "border-border/70 bg-card hover:border-border"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <Building2 className="size-4 text-sky-600 shrink-0" />
-                    <span className="text-xs font-bold text-foreground truncate">
-                      {isRtl ? acc.name_ar : acc.name_en || acc.name_ar}
-                    </span>
-                  </div>
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-medium shrink-0">
-                    {isRtl ? "بنك" : "Bank"}
-                  </Badge>
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>{isRtl ? "حساب مصرفي" : "Bank account"}</span>
-                  <span className="text-primary font-semibold hover:underline">
-                    {isSelected
-                      ? isRtl
-                        ? "محدد حالياً"
-                        : "Selected"
-                      : isRtl
-                        ? "تصفية السجل"
-                        : "Filter"}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* بطاقات المحافظ الإلكترونية */}
-          {wallets.map((wallet) => {
-            const vId = treasuryEntityId("account", wallet.id);
-            const isSelected = selectedVesselFilter === vId;
-            return (
-              <div
-                key={wallet.id}
-                onClick={() => setSelectedVesselFilter(isSelected ? "all" : vId)}
-                role="button"
-                tabIndex={0}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                  isSelected
-                    ? "border-primary bg-primary/5 shadow-md shadow-primary/5"
-                    : "border-border/70 bg-card hover:border-border"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <CreditCard className="size-4 text-purple-600 shrink-0" />
-                    <span className="text-xs font-bold text-foreground truncate">
-                      {isRtl ? wallet.name_ar : wallet.name_en || wallet.name_ar}
-                    </span>
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className="text-[9px] px-1.5 py-0 font-medium shrink-0 bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20"
-                  >
-                    {isRtl ? "محفظة" : "Wallet"}
-                  </Badge>
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>{paymentMethodLabel("wallet", isRtl ? "ar" : "en")}</span>
-                  <span className="text-primary font-semibold hover:underline">
-                    {isSelected
-                      ? isRtl
-                        ? "محدد حالياً"
-                        : "Selected"
-                      : isRtl
-                        ? "تصفية السجل"
-                        : "Filter"}
-                  </span>
-                </div>
-              </div>
+              <VortexMetricCard
+                key={v.vId}
+                title={v.name}
+                value={stats.inflow - stats.outflow}
+                type="currency"
+                currency={currencySymbol}
+                subtitle={
+                  isRtl
+                    ? `وارد ${formatSystemNumber(stats.inflow, { decimals: 2 })} · صادر ${formatSystemNumber(stats.outflow, { decimals: 2 })}`
+                    : `In ${formatSystemNumber(stats.inflow, { decimals: 2 })} · Out ${formatSystemNumber(stats.outflow, { decimals: 2 })}`
+                }
+                badge={
+                  v.isDefault
+                    ? isRtl
+                      ? `${kindText} · افتراضي`
+                      : `${kindText} · Default`
+                    : kindText
+                }
+                icon={vesselIcon(v.kind)}
+                tone={v.kind === "cashbox" ? "success" : v.kind === "bank" ? "info" : "warning"}
+                highlight={isSelected}
+                loading={loadingMovements}
+                className={cn("cursor-pointer transition", isSelected && "ring-2 ring-primary/60")}
+                onClick={() => setSelectedVesselFilter(isSelected ? "all" : v.vId)}
+              />
             );
           })}
         </div>
@@ -751,15 +855,16 @@ export function TreasuryRegistersPage() {
           <div
             key={row.id}
             onClick={() => setSelectedMovement(row)}
-            className="p-4 rounded-2xl border border-border/80 bg-card hover:border-primary/50 transition-all cursor-pointer flex flex-col justify-between gap-3 shadow-sm hover:shadow-md"
+            className="p-3 rounded-2xl border border-border/80 bg-card hover:border-primary/50 transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm hover:shadow-md"
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-col">
-                <span className="font-mono text-xs font-bold text-primary">{row.reference}</span>
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  {row.occurredAt.replace("T", " ").slice(0, 16)}
-                </span>
-              </div>
+              <RecordIdentityCell
+                number={row.reference || (isRtl ? "غير مرقّم" : "Unnumbered")}
+                date={row.dateOnly}
+                timestamp={row.occurredAt}
+                isRtl={isRtl}
+                copyable={Boolean(row.reference)}
+              />
               <Badge variant="outline" className="text-[10px]">
                 {row.kindText}
               </Badge>
@@ -811,7 +916,9 @@ export function TreasuryRegistersPage() {
               <Eye className="size-5 text-primary" />
               {isRtl ? "تفاصيل حركة الخزينة" : "Movement Details"}
             </DialogTitle>
-            <DialogDescription>{selectedMovement?.reference}</DialogDescription>
+            <DialogDescription>
+              {selectedMovement?.reference || (isRtl ? "حركة غير مرقّمة" : "Unnumbered movement")}
+            </DialogDescription>
           </DialogHeader>
 
           {selectedMovement && (
@@ -821,9 +928,13 @@ export function TreasuryRegistersPage() {
                   <span className="text-muted-foreground block text-[11px]">
                     {isRtl ? "التاريخ والوقت:" : "Date:"}
                   </span>
-                  <span className="font-mono font-semibold">
-                    {selectedMovement.occurredAt.replace("T", " ")}
-                  </span>
+                  <RecordIdentityCell
+                    number={selectedMovement.reference || "—"}
+                    date={selectedMovement.dateOnly}
+                    timestamp={selectedMovement.occurredAt}
+                    isRtl={isRtl}
+                    copyable={Boolean(selectedMovement.reference)}
+                  />
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[11px]">
@@ -900,6 +1011,58 @@ export function TreasuryRegistersPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* ─── سند قبض عميل (النموذج الموحد) ─── */}
+      <VortexCollectionSheet
+        open={receiptOpen}
+        onOpenChange={(open) => {
+          setReceiptOpen(open);
+          if (!open) setReceiptCustomerId("");
+        }}
+        customer={receiptCustomer}
+        presetVessel={vesselPreset}
+        onSuccess={afterVoucher}
+        partySelection={
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-foreground">
+              {isRtl ? "العميل *" : "Customer *"}
+            </label>
+            <PartyPicker
+              kind="customer"
+              lang={isRtl ? "ar" : "en"}
+              label={isRtl ? "اختر العميل" : "Select customer"}
+              value={receiptCustomerId}
+              onChange={setReceiptCustomerId}
+              options={customers}
+              className="w-full"
+            />
+          </div>
+        }
+      />
+
+      {/* ─── سند صرف مورد (النموذج الموحد) ─── */}
+      <SupplierPaymentVoucherDialog
+        open={supplierPaymentOpen}
+        onOpenChange={setSupplierPaymentOpen}
+        supplier={null}
+        suppliers={suppliers}
+        presetVessel={vesselPreset}
+        onSuccess={afterVoucher}
+      />
+
+      {/* ─── سند تحويل مالي بين الأوعية ─── */}
+      <TreasuryTransferDialog
+        open={transferOpen}
+        onOpenChange={setTransferOpen}
+        initialFrom={
+          selectedVessel
+            ? selectedVessel.kind === "cashbox"
+              ? `cashbox:${selectedVessel.id}`
+              : `account:${selectedVessel.id}`
+            : null
+        }
+        onSuccess={afterVoucher}
+      />
     </div>
   );
 }

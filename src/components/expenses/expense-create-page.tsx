@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { AmountInput } from "@/components/commerce/amount-input";
 import {
   PosLabeledField,
@@ -132,7 +133,23 @@ function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
-export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: string }) {
+/** وعاء مالي محدد مسبقًا عند فتح المصروف من شاشة الصناديق والخزينة. */
+export interface ExpenseVesselPreset {
+  kind: "CASH" | "BANK" | "WALLET";
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+}
+
+export function ExpenseCreatePage({
+  initialCategoryId,
+  presetVessel,
+  returnTo,
+}: {
+  initialCategoryId?: string;
+  presetVessel?: ExpenseVesselPreset | null;
+  /** المسار الذي يُعاد إليه بعد الحفظ (افتراضيًا سجل المصروفات). */
+  returnTo?: "/expenses" | "/treasury";
+}) {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const navigate = useNavigate();
@@ -157,6 +174,31 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
   /** المصدر الوحيد لطريقة الدفع: الاختيار الفعلي في `settlement`. */
   const effectiveMethod = settlement.paymentMethodId || settlement.method || paymentMethod;
   const idempotencyKeyRef = useRef(createRequestKey());
+
+  /* ─── تثبيت الوعاء المالي المحدد مسبقًا (من شاشة الصناديق والخزينة) ─── */
+  const { methods: expenseMethods } = usePaymentMethodsForContext("expenses", {
+    includeCredit: false,
+  });
+  const presetAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!presetVessel || presetAppliedRef.current || expenseMethods.length === 0) return;
+    const method =
+      expenseMethods.find((m) => m.ledgerKind === presetVessel.kind) ??
+      (presetVessel.kind === "BANK"
+        ? expenseMethods.find((m) => m.ledgerKind === "CARD")
+        : undefined);
+    if (!method) return;
+    presetAppliedRef.current = true;
+    setPaymentMethod(method.id);
+    setSettlement({
+      method: method.legacyValue,
+      paymentMethodId: method.id,
+      cashboxId: presetVessel.kind === "CASH" ? (presetVessel.cashboxId ?? null) : null,
+      bankAccountId: presetVessel.kind === "CASH" ? null : (presetVessel.bankAccountId ?? null),
+      chartAccountId: null,
+      reference: "",
+    });
+  }, [presetVessel, expenseMethods]);
 
   /* ─── التركيز ─── */
   const focusLineCategory = useCallback(
@@ -466,7 +508,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
               ? "تم حفظ مسودة المصروف"
               : "Expense draft saved",
       );
-      void navigate({ to: "/expenses" as any });
+      void navigate({ to: (returnTo ?? "/expenses") as any });
     } catch (e: any) {
       toast.error(e?.message || (ar ? "تعذر حفظ المصروف" : "Failed to save expense"));
     }

@@ -21,6 +21,7 @@ import {
   RecordCustomerPaymentSplitsDto,
   RefundCustomerCreditDto,
   RecordCustomerAdvancePaymentDto,
+  RecordTreasuryTransferDto,
 } from "../dto/treasury.dto";
 import type { TreasuryVoucherInput } from "../dto/vouchers.dto";
 import { CreatePaymentMethodDto, UpdatePaymentMethodIdentityDto } from "../dto/payment-methods.dto";
@@ -871,6 +872,104 @@ export class TreasuryService {
       const balance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");
       return { customerId: input.customerId, balance };
+    });
+  }
+
+  /* ================= التحويلات المالية بين الأوعية ================= */
+
+  /**
+   * تحويل مالي بين وعاءين (صندوق ↔ بنك ↔ محفظة) بمستند مرقّم مركزياً.
+   * القيد: مدين حساب الوعاء الوجهة / دائن حساب الوعاء المصدر.
+   */
+  async recordTreasuryTransfer(
+    session: ServerSession,
+    input: RecordTreasuryTransferDto,
+  ): Promise<{ transferId: string; transferNumber: string; journalEntryId: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+
+      const amount = round2(Number(input.amount));
+      if (!(amount > 0)) throw new BusinessRuleError("مبلغ التحويل يجب أن يكون أكبر من صفر");
+
+      const vessel = async (cashboxId?: string | null, bankAccountId?: string | null) => {
+        if (cashboxId) {
+          if (!(await this.isCashboxActive(tx, cashboxId))) {
+            throw new BusinessRuleError("الصندوق المحدد غير موجود أو غير نشط");
+          }
+          const code = await this.cashboxAccountCode(tx, cashboxId);
+          if (!code) throw new BusinessRuleError("الصندوق المحدد غير مربوط بحساب في شجرة الحسابات");
+          return code;
+        }
+        if (bankAccountId) {
+          if (!(await this.isBankAccountActive(tx, bankAccountId))) {
+            throw new BusinessRuleError("الحساب البنكي / المحفظة المحددة غير موجودة أو غير نشطة");
+          }
+          const code = await this.bankAccountCode(tx, bankAccountId);
+          if (!code) {
+            throw new BusinessRuleError("الحساب البنكي / المحفظة غير مربوطة بحساب في شجرة الحسابات");
+          }
+          return code;
+        }
+        throw new BusinessRuleError("يجب تحديد الوعاء المالي");
+      };
+
+      const fromCode = await vessel(input.fromCashboxId, input.fromBankAccountId);
+      const toCode = await vessel(input.toCashboxId, input.toBankAccountId);
+      if (fromCode === toCode) {
+        throw new BusinessRuleError("الوعاءان مربوطان بنفس الحساب المحاسبي؛ لا أثر محاسبي للتحويل");
+      }
+
+      const transferDate = input.transferDate ?? businessTodayKey();
+      const { rows: numRows } = await tx.query(
+        "SELECT public.fn_next_document_number('treasury_transfer') AS n",
+      );
+      const transferNumber: string = numRows[0].n;
+
+      const { rows } = await tx.query(
+        `INSERT INTO public.treasury_transfers
+           (transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id,
+            to_cashbox_id, to_bank_account_id, reference, notes, created_by)
+         VALUES ($1, $2::date, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8, $9, $10::uuid)
+         RETURNING id`,
+        [
+          transferNumber,
+          transferDate,
+          amount,
+          input.fromCashboxId ?? null,
+          input.fromBankAccountId ?? null,
+          input.toCashboxId ?? null,
+          input.toBankAccountId ?? null,
+          this.clean(input.reference),
+          this.clean(input.notes),
+          session.userId,
+        ],
+      );
+      const transferId: string = rows[0].id;
+
+      const memo = `سند تحويل مالي ${transferNumber}`;
+      const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: input.notes?.trim() ? `${memo} — ${input.notes.trim()}` : memo,
+        entryDate: transferDate,
+        sourceType: "treasury_transfer",
+        sourceId: transferId,
+        isSystem: true,
+        lines: [
+          { account_code: toCode, debit: amount, memo: `وارد تحويل ${transferNumber}` },
+          { account_code: fromCode, credit: amount, memo: `صادر تحويل ${transferNumber}` },
+        ],
+      });
+      await tx.query(
+        "UPDATE public.treasury_transfers SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
+        [transferId, entryId],
+      );
+      await this.insertAudit(tx, session.userId, "treasury_transfer.create", "treasury_transfer", transferId, {
+        transferNumber,
+        amount,
+        fromCode,
+        toCode,
+      });
+
+      return { transferId, transferNumber, journalEntryId: entryId };
     });
   }
 

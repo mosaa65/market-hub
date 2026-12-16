@@ -25,7 +25,7 @@ import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { HrMoney } from "@/components/hr/hr-money";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
-import { tafqit } from "@/lib/treasury/vouchers";
+import { tafqit } from "@/lib/format/tafqit";
 import { cn } from "@/lib/utils";
 import {
   PAYROLL_KIND_META,

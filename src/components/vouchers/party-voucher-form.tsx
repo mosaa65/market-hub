@@ -35,6 +35,47 @@ const CONTEXT_BY_KIND: Record<PartyVoucherKind, VoucherPaymentContext> = {
 
 const EMPTY_SETTLEMENT: PaymentSettlementSelection = { method: "cash", paymentMethodId: "cash" };
 
+/**
+ * وعاء مالي محدد مسبقًا (عند فتح السند من شاشة الصناديق والخزينة): يُختار
+ * أول طريقة دفع من نفس نوع الوعاء، ويُثبَّت الصندوق / الحساب البنكي / المحفظة.
+ */
+export interface VoucherVesselPreset {
+  kind: "CASH" | "BANK" | "WALLET";
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  name?: string | null;
+  accountId?: string | null;
+}
+
+function presetSettlement(
+  methods: ReadonlyArray<{
+    id: string;
+    legacyValue: string;
+    ledgerKind?: string | null;
+    defaultAccount?: { id: string } | null;
+  }>,
+  preset: VoucherVesselPreset,
+): PaymentSettlementSelection | null {
+  const method =
+    methods.find((m) => m.ledgerKind === preset.kind) ??
+    (preset.kind === "BANK" ? methods.find((m) => m.ledgerKind === "CARD") : undefined);
+  if (!method) return null;
+  const base = clearedFor(EMPTY_SETTLEMENT, method);
+  return preset.kind === "CASH"
+    ? {
+        ...base,
+        cashboxId: preset.cashboxId ?? null,
+        cashboxName: preset.name ?? null,
+        chartAccountId: preset.accountId ?? base.chartAccountId,
+      }
+    : {
+        ...base,
+        bankAccountId: preset.bankAccountId ?? null,
+        bankAccountName: preset.name ?? null,
+        chartAccountId: preset.accountId ?? base.chartAccountId,
+      };
+}
+
 /** يمسح كل ما يخص الطريقة السابقة عند تغيير الطريقة. */
 function clearedFor(
   current: PaymentSettlementSelection,
@@ -85,9 +126,20 @@ export function useVoucherSettlement(
     methods[0];
   const needsReference = resolvedMethod?.requiresReference ?? requiresPaymentReference(methodId);
 
+  const presetRef = React.useRef<VoucherVesselPreset | null>(null);
+
   // اختيار أول طريقة متاحة عندما لا تطابق الطريقة الحالية قائمة السياق.
   React.useEffect(() => {
     if (editing || methods.length === 0) return;
+    if (presetRef.current) {
+      const preset = presetRef.current;
+      presetRef.current = null;
+      const next = presetSettlement(methods, preset);
+      if (next) {
+        setSettlement(next);
+        return;
+      }
+    }
     const active =
       methods.find(
         (m) => m.id === settlement.paymentMethodId || m.legacyValue === settlement.method,
@@ -117,9 +169,23 @@ export function useVoucherSettlement(
     [methods],
   );
 
-  const reset = React.useCallback(() => {
-    setSettlement(methods[0] ? clearedFor(EMPTY_SETTLEMENT, methods[0]) : EMPTY_SETTLEMENT);
-  }, [methods]);
+  /** إعادة التهيئة؛ مع `preset` يُثبَّت الوعاء المالي المختار مسبقًا. */
+  const reset = React.useCallback(
+    (preset?: VoucherVesselPreset | null) => {
+      if (preset) {
+        const next = methods.length > 0 ? presetSettlement(methods, preset) : null;
+        if (next) {
+          presetRef.current = null;
+          setSettlement(next);
+          return;
+        }
+        // الطرق لم تُحمَّل بعد: يُطبَّق الوعاء فور تحميلها.
+        presetRef.current = methods.length > 0 ? null : preset;
+      }
+      setSettlement(methods[0] ? clearedFor(EMPTY_SETTLEMENT, methods[0]) : EMPTY_SETTLEMENT);
+    },
+    [methods],
+  );
 
   return {
     context,

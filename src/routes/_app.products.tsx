@@ -1,4 +1,9 @@
 import { FormCombobox } from "@/components/products/product-form-combobox";
+import {
+  CatalogQuickAddDialog,
+  unitDimensionLabel,
+  type CatalogQuickAddKind,
+} from "@/components/products/catalog-quick-add-dialog";
 import { cn } from "@/lib/utils";
 import {
   VortexTextInput,
@@ -102,6 +107,8 @@ import {
 import { ProductFieldSettings } from "@/components/products/product-field-settings";
 import {
   ProductUomSettingsEditor,
+  buildConversionNote,
+  deriveConversion,
   type ProductUomDraft,
 } from "@/components/products/product-uom-settings-editor";
 import { useProductFieldVisibility } from "@/hooks/use-product-field-visibility";
@@ -2692,7 +2699,6 @@ function ProductDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  type QuickAddKind = "brand" | "unit" | "origin" | "quality" | "packagingType";
   const { t, lang } = useI18n();
   const { config } = useCatalogModules();
   const dialogQc = useQueryClient();
@@ -2714,18 +2720,7 @@ function ProductDialog({
         initial.name),
     ),
   );
-  const [categoryQuickAddOpen, setCategoryQuickAddOpen] = useState(false);
-  const [categoryNameAr, setCategoryNameAr] = useState("");
-  const [categoryNameEn, setCategoryNameEn] = useState("");
-  const [savingCategory, setSavingCategory] = useState(false);
-  const [quickAddKind, setQuickAddKind] = useState<QuickAddKind | null>(null);
-  const [quickAddNameAr, setQuickAddNameAr] = useState("");
-  const [quickAddNameEn, setQuickAddNameEn] = useState("");
-  const [quickAddCode, setQuickAddCode] = useState("");
-  const [quickAddShortName, setQuickAddShortName] = useState("");
-  const [quickAddUnitDimension, setQuickAddUnitDimension] = useState("CUSTOM");
-  const [quickAddUnitFactor, setQuickAddUnitFactor] = useState("1");
-  const [savingQuickAdd, setSavingQuickAdd] = useState(false);
+  const [quickAddKind, setQuickAddKind] = useState<CatalogQuickAddKind | null>(null);
   const policyFromProduct = (product: ProductRow): UserItemPolicyPreferences => {
     const inventoryPolicy = product.inventory_policy ?? "TRACKED";
     return {
@@ -2782,8 +2777,6 @@ function ProductDialog({
   const [alternateUoms, setAlternateUoms] = useState<ProductUomDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
-  const categoryQuickNameRef = useRef<HTMLInputElement | null>(null);
-  const quickAddNameRef = useRef<HTMLInputElement | null>(null);
   const formScopeRef = useFormNavigationScope<HTMLFormElement>();
 
   useEffect(() => {
@@ -2805,42 +2798,18 @@ function ProductDialog({
   }, []);
 
   useEffect(() => {
-    if (!categoryQuickAddOpen) return;
-    const raf = requestAnimationFrame(() => {
-      categoryQuickNameRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [categoryQuickAddOpen]);
-
-  useEffect(() => {
-    if (!quickAddKind) return;
-    const raf = requestAnimationFrame(() => {
-      quickAddNameRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [quickAddKind]);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (saving || scannerOpen || event.defaultPrevented) return;
       if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
-      if (quickAddKind) {
-        event.preventDefault();
-        setQuickAddKind(null);
-        return;
-      }
-      if (categoryQuickAddOpen) {
-        event.preventDefault();
-        setCategoryQuickAddOpen(false);
-        return;
-      }
+      // نافذة الإضافة السريعة تغلق نفسها بـ Esc؛ لا نغلق نموذج الصنف خلفها.
+      if (quickAddKind) return;
       event.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [saving, scannerOpen, quickAddKind, categoryQuickAddOpen, onClose]);
+  }, [saving, scannerOpen, quickAddKind, onClose]);
 
   const productUomSchemaQuery = useQuery({
     queryKey: ["product-uom-schema-ready"],
@@ -3156,11 +3125,27 @@ function ProductDialog({
           },
           ...alternateUoms
             .filter((row) => row.unit_id && row.unit_id !== form.unit_id)
-            .map((row) => ({
+            .map((row) => {
+              // نوع التحويل يُشتق من نوعي الوحدتين كما يفرضه إجراء القاعدة؛
+              // والتحويل غير القياسي يحتاج بيانًا، فنكتبه تلقائيًا إن تُرك فارغًا.
+              const rowUnit = meta.units.find((unit) => unit.id === row.unit_id);
+              const derived = deriveConversion(rowUnit as any, baseUnit as any);
+              const basis = derived?.basis ?? row.conversion_basis;
+              const factor = basis === "STANDARD" && derived?.factor ? derived.factor : row.factor_to_base;
+              const note =
+                basis === "STANDARD"
+                  ? null
+                  : row.conversion_note.trim() ||
+                    buildConversionNote(
+                      rowUnit?.name_ar || rowUnit?.name || "",
+                      String(Number(factor)),
+                      baseUnit?.name_ar || baseUnit?.name || "",
+                    );
+              return {
               unit_id: row.unit_id,
-              factor_to_base: Number(row.factor_to_base),
-              conversion_basis: row.conversion_basis,
-              conversion_note: row.conversion_note.trim() || null,
+              factor_to_base: Number(factor),
+              conversion_basis: basis,
+              conversion_note: note,
               quantity_increment: Number(row.quantity_increment),
               can_sell: policy.is_sellable && row.can_sell,
               can_purchase: policy.is_purchasable && row.can_purchase,
@@ -3170,7 +3155,8 @@ function ProductDialog({
               is_base: false,
               sale_price: row.sale_price.trim() === "" ? null : Number(row.sale_price),
               purchase_price: row.purchase_price.trim() === "" ? null : Number(row.purchase_price),
-            })),
+              };
+            }),
         ];
         const barcodePayload = [
           ...(form.barcode.trim()
@@ -3260,324 +3246,42 @@ function ProductDialog({
 
   const labelOf = (en: string, ar: string | null) => (lang === "ar" ? ar || en : en || ar || "");
 
-  async function addCategoryQuickly() {
-    if (savingCategory) return;
-    if (!categoryNameAr.trim() && !categoryNameEn.trim()) {
-      toast.error(lang === "ar" ? "أدخل اسم التصنيف" : "Enter a category name");
-      return;
-    }
-    setSavingCategory(true);
-    try {
-      const payload = {
-        name: categoryNameEn.trim() || categoryNameAr.trim(),
-        name_ar: categoryNameAr.trim() || null,
-      };
-      const { data, error } = await supabase
-        .from("categories")
-        .insert(payload)
-        .select("id, name, name_ar")
-        .single();
-      if (error) throw error;
-      const category = data as { id: string; name: string; name_ar: string | null };
-      dialogQc.setQueryData(productKeys.meta(), (current: typeof meta) => ({
-        ...(current ?? meta),
-        categories: [...(current?.categories ?? meta.categories), category],
-      }));
-      setForm((current) => ({ ...current, category_id: category.id }));
-      setCategoryNameAr("");
-      setCategoryNameEn("");
-      setCategoryQuickAddOpen(false);
-      toast.success(lang === "ar" ? "تمت إضافة التصنيف واختياره" : "Category added and selected");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : lang === "ar"
-            ? "تعذرت إضافة التصنيف"
-            : "Could not add category",
-      );
-    } finally {
-      setSavingCategory(false);
-    }
+  function openQuickAdd(kind: CatalogQuickAddKind) {
+    setQuickAddKind(kind);
   }
 
-  function openQuickAdd(kind: QuickAddKind) {
-    setQuickAddKind((current) => (current === kind ? null : kind));
-    setQuickAddNameAr("");
-    setQuickAddNameEn("");
-    setQuickAddCode("");
-    setQuickAddShortName("");
-    setQuickAddUnitDimension("CUSTOM");
-    setQuickAddUnitFactor("1");
-  }
-
-  async function addCatalogOptionQuickly() {
-    const kind = quickAddKind;
-    if (!kind || savingQuickAdd) return;
-    if (!quickAddNameAr.trim() && !quickAddNameEn.trim()) {
-      toast.error(lang === "ar" ? "أدخل اسمًا للعنصر" : "Enter a name");
-      return;
-    }
-    if (kind === "unit" && !quickAddShortName.trim()) {
-      toast.error(lang === "ar" ? "أدخل اختصار الوحدة" : "Enter the unit abbreviation");
-      return;
-    }
-    if (
-      kind === "unit" &&
-      !["PACKAGING", "CUSTOM"].includes(quickAddUnitDimension) &&
-      (!Number.isFinite(Number(quickAddUnitFactor)) || Number(quickAddUnitFactor) <= 0)
-    ) {
-      toast.error(
-        lang === "ar"
-          ? "أدخل معامل تحويل قياسيًا أكبر من صفر"
-          : "Enter a positive standard conversion factor.",
-      );
-      return;
-    }
-    if (kind === "origin" && !/^[a-z]{2}$/i.test(quickAddCode.trim())) {
-      toast.error(lang === "ar" ? "أدخل رمز بلد من حرفين" : "Enter a two-letter country code");
-      return;
-    }
-    if (kind === "quality" && !quickAddCode.trim()) {
-      toast.error(lang === "ar" ? "أدخل رمز درجة الجودة" : "Enter a quality grade code");
-      return;
-    }
-    if (kind === "packagingType" && !/^[a-z0-9_-]{1,20}$/i.test(quickAddCode.trim())) {
-      toast.error(
-        lang === "ar"
-          ? "أدخل رمزًا لنوع العبوة من 1 إلى 20 حرفًا أو رقمًا أو شرطة"
-          : "Enter a package type code using 1–20 letters, numbers, underscores or hyphens",
-      );
-      return;
-    }
-    if (
-      kind === "packagingType" &&
-      ((quickAddNameAr.trim() || quickAddNameEn.trim()).length > 60 ||
-        quickAddNameEn.trim().length > 60)
-    ) {
-      toast.error(
-        lang === "ar"
-          ? "يجب ألا يتجاوز اسم نوع العبوة 60 حرفًا"
-          : "Package type names must be 60 characters or fewer",
-      );
-      return;
-    }
-
-    const tableByKind: Record<QuickAddKind, string> = {
+  /** يضيف الصف الجديد إلى بيانات النموذج المرجعية ويختاره مباشرة. */
+  function handleQuickAddCreated(kind: CatalogQuickAddKind, row: Record<string, any>) {
+    const metaKeyByKind: Record<CatalogQuickAddKind, keyof typeof meta> = {
+      category: "categories",
       brand: "brands",
       unit: "units",
-      origin: "countries_of_origin",
-      quality: "quality_grades",
-      packagingType: "packaging_types",
+      origin: "origins",
+      quality: "qualities",
+      packagingType: "packagingTypes",
     };
-    const nameAr = quickAddNameAr.trim() || quickAddNameEn.trim();
-    const name = quickAddNameEn.trim() || quickAddNameAr.trim();
-    const payload: Record<string, unknown> =
-      kind === "packagingType"
-        ? {
-            code: quickAddCode.trim().toUpperCase(),
-            name_ar: nameAr,
-            name_en: quickAddNameEn.trim() || nameAr,
-            is_active: true,
-            sort_order: Math.max(0, ...meta.packagingTypes.map((item) => item.sort_order)) + 1,
-          }
-        : { name, name_ar: nameAr };
-    if (kind === "unit") {
-      payload.short_name = quickAddShortName.trim();
-      payload.dimension_code = quickAddUnitDimension;
-      payload.factor_to_reference = ["PACKAGING", "CUSTOM"].includes(quickAddUnitDimension)
-        ? null
-        : Number(quickAddUnitFactor);
-    }
-    if (kind === "origin") payload.code = quickAddCode.trim().toUpperCase();
-    if (kind === "quality") {
-      payload.code = quickAddCode.trim();
-      payload.sort_order = Math.max(0, ...meta.qualities.map((item) => item.sort_order ?? 0)) + 1;
-    }
-
-    setSavingQuickAdd(true);
-    try {
-      const { data, error } = await (supabase as any)
-        .from(tableByKind[kind])
-        .insert(payload)
-        .select("*")
-        .single();
-      if (error) throw error;
-      const inserted = data as { id: string; name: string; name_ar: string | null };
-      const metaKeyByKind: Record<QuickAddKind, keyof typeof meta> = {
-        brand: "brands",
-        unit: "units",
-        origin: "origins",
-        quality: "qualities",
-        packagingType: "packagingTypes",
-      };
-      const metaKey = metaKeyByKind[kind];
-      dialogQc.setQueryData(productKeys.meta(), (current: typeof meta | undefined) => {
-        const next = { ...(current ?? meta) };
-        const rows = [...(next[metaKey] as unknown[]), data] as any[];
-        rows.sort((a: any, b: any) => {
-          if (kind === "quality" || kind === "packagingType") {
-            return (a.sort_order ?? 0) - (b.sort_order ?? 0);
-          }
-          return String(a.name_ar || a.name).localeCompare(String(b.name_ar || b.name), "ar");
-        });
-        (next as any)[metaKey] = rows;
-        return next;
+    const metaKey = metaKeyByKind[kind];
+    dialogQc.setQueryData(productKeys.meta(), (current: typeof meta | undefined) => {
+      const next = { ...(current ?? meta) };
+      const rows = [...((next[metaKey] as unknown[]) ?? []), row] as any[];
+      rows.sort((a: any, b: any) => {
+        if (kind === "quality" || kind === "packagingType") {
+          return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        }
+        return String(a.name_ar || a.name).localeCompare(String(b.name_ar || b.name), "ar");
       });
-      setForm((current) => ({
-        ...current,
-        ...(kind === "brand" ? { brand_id: inserted.id } : {}),
-        ...(kind === "unit" ? { unit_id: inserted.id } : {}),
-        ...(kind === "origin" ? { origin_id: inserted.id } : {}),
-        ...(kind === "quality" ? { quality_grade_id: inserted.id } : {}),
-        ...(kind === "packagingType" ? { package_type_id: inserted.id } : {}),
-      }));
-      setQuickAddKind(null);
-      toast.success(lang === "ar" ? "تمت الإضافة واختيار العنصر" : "Added and selected");
-    } catch (error) {
-      toast.error(
-        (error as { message?: string })?.message ||
-          (lang === "ar" ? "تعذرت إضافة العنصر" : "Could not add the item"),
-      );
-    } finally {
-      setSavingQuickAdd(false);
-    }
-  }
-
-  function quickAddPanel(kind: QuickAddKind) {
-    if (quickAddKind !== kind) return null;
-    return (
-      <div className="mt-2 space-y-2 rounded-2xl border border-primary/20 bg-primary/[0.035] p-3">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <VortexTextInput
-            ref={quickAddNameRef}
-            data-form-nav=""
-            value={quickAddNameAr}
-            onChange={(event) => setQuickAddNameAr(event.target.value)}
-            dir="rtl"
-            placeholder={lang === "ar" ? "الاسم بالعربية" : "Arabic name"}
-            aria-label={lang === "ar" ? "الاسم بالعربية" : "Arabic name"}
-          />
-          <VortexTextInput
-            data-form-nav=""
-            value={quickAddNameEn}
-            onChange={(event) => setQuickAddNameEn(event.target.value)}
-            dir="ltr"
-            placeholder={lang === "ar" ? "الاسم بالإنجليزية (اختياري)" : "English name (optional)"}
-            aria-label={lang === "ar" ? "الاسم بالإنجليزية" : "English name"}
-          />
-          {kind === "unit" && (
-            <>
-              <VortexTextInput
-                data-form-nav=""
-                value={quickAddShortName}
-                onChange={(event) => setQuickAddShortName(event.target.value)}
-                dir="auto"
-                placeholder={
-                  lang === "ar" ? "اختصار الوحدة، مثل كجم" : "Unit abbreviation, e.g. kg"
-                }
-                aria-label={lang === "ar" ? "اختصار الوحدة" : "Unit abbreviation"}
-              />
-              <FormCombobox
-                title={lang === "ar" ? "بُعد الوحدة" : "Unit dimension"}
-                value={quickAddUnitDimension}
-                onChange={(val) => setQuickAddUnitDimension(val)}
-                placeholder={lang === "ar" ? "اختر بُعد الوحدة..." : "Select unit dimension..."}
-                clearable={false}
-                lang={lang}
-                options={[
-                  { id: "CUSTOM", label: lang === "ar" ? "مخصص للصنف" : "Item-specific" },
-                  { id: "PACKAGING", label: lang === "ar" ? "عبوة" : "Packaging" },
-                  { id: "COUNT", label: lang === "ar" ? "عدد" : "Count" },
-                  { id: "MASS", label: lang === "ar" ? "كتلة" : "Mass" },
-                  { id: "VOLUME", label: lang === "ar" ? "حجم" : "Volume" },
-                  { id: "LENGTH", label: lang === "ar" ? "طول" : "Length" },
-                  { id: "AREA", label: lang === "ar" ? "مساحة" : "Area" },
-                ]}
-                className="h-10"
-              />
-              {!["CUSTOM", "PACKAGING"].includes(quickAddUnitDimension) && (
-                /*
-                 * معامل تحويل الوحدة رقم مخزون حقيقي لا يُكتب بالخطأ: حقل
-                 * `type="number"` يتغيّر بعجلة الفاوس فوقه بلا إرادة المستخدم،
-                 * فيفسد معامل كل كمية تُرحَّل بهذه الوحدة. `QuantityInput`
-                 * يمنع ذلك ويضبط الخانات العشرية والحد الأدنى.
-                 */
-                <QuantityInput
-                  value={quickAddUnitFactor === "" ? null : Number(quickAddUnitFactor)}
-                  onValueChange={(next) => setQuickAddUnitFactor(next == null ? "" : String(next))}
-                  decimals={6}
-                  min={0.000000000001}
-                  dir="ltr"
-                  placeholder={
-                    lang === "ar"
-                      ? "المعامل إلى وحدة البعد المرجعية"
-                      : "Factor to the dimension reference unit"
-                  }
-                  aria-label={
-                    lang === "ar" ? "معامل التحويل القياسي" : "Standard conversion factor"
-                  }
-                />
-              )}
-              {["CUSTOM", "PACKAGING"].includes(quickAddUnitDimension) && (
-                <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
-                  {lang === "ar"
-                    ? "حدد محتوى هذه العبوة أو معاملها الخاص لكل صنف في قسم الوحدات أدناه."
-                    : "Set this package's contents or item-specific factor in the unit settings below."}
-                </p>
-              )}
-            </>
-          )}
-          {(kind === "origin" || kind === "quality" || kind === "packagingType") && (
-            <VortexTextInput
-              data-form-nav=""
-              value={quickAddCode}
-              onChange={(event) => setQuickAddCode(event.target.value)}
-              dir="ltr"
-              placeholder={
-                kind === "origin"
-                  ? "رمز البلد (YE)"
-                  : kind === "quality"
-                    ? "رمز الجودة"
-                    : lang === "ar"
-                      ? "رمز نوع العبوة (BAG)"
-                      : "Package type code (BAG)"
-              }
-              aria-label={
-                kind === "origin"
-                  ? "رمز البلد"
-                  : kind === "quality"
-                    ? "رمز الجودة"
-                    : lang === "ar"
-                      ? "رمز نوع العبوة"
-                      : "Package type code"
-              }
-              maxLength={kind === "origin" ? 2 : kind === "packagingType" ? 20 : undefined}
-            />
-          )}
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-form-nav=""
-            onClick={() => setQuickAddKind(null)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-form-nav=""
-            loading={savingQuickAdd}
-            onClick={() => void addCatalogOptionQuickly()}
-          >
-            {lang === "ar" ? "إضافة واختيار" : "Add and select"}
-          </Button>
-        </div>
-      </div>
-    );
+      (next as any)[metaKey] = rows;
+      return next;
+    });
+    const fieldByKind: Record<CatalogQuickAddKind, keyof typeof form> = {
+      category: "category_id",
+      brand: "brand_id",
+      unit: "unit_id",
+      origin: "origin_id",
+      quality: "quality_grade_id",
+      packagingType: "package_type_id",
+    };
+    setForm((current) => ({ ...current, [fieldByKind[kind]]: row.id }));
   }
 
   function movePastGroup(from: HTMLElement, groupName: string, direction: "next" | "previous") {
@@ -3749,53 +3453,10 @@ function ProductDialog({
                         variant="outline"
                         tooltip
                         ariaLabel={lang === "ar" ? "إضافة تصنيف" : "Add category"}
-                        onClick={() => setCategoryQuickAddOpen((open) => !open)}
+                        onClick={() => openQuickAdd("category")}
                         icon={<Plus className="size-4" />}
                       />
                     </div>
-                    {categoryQuickAddOpen && (
-                      <div className="mt-2 space-y-2 rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
-                        <div className="grid grid-cols-2 gap-2">
-                          <VortexTextInput
-                            ref={categoryQuickNameRef}
-                            data-form-nav=""
-                            value={categoryNameAr}
-                            onChange={(event) => setCategoryNameAr(event.target.value)}
-                            dir="rtl"
-                            placeholder={
-                              lang === "ar" ? "اسم التصنيف بالعربية" : "Arabic category name"
-                            }
-                          />
-                          <VortexTextInput
-                            data-form-nav=""
-                            value={categoryNameEn}
-                            onChange={(event) => setCategoryNameEn(event.target.value)}
-                            dir="ltr"
-                            placeholder={lang === "ar" ? "الاسم بالإنجليزية" : "English name"}
-                          />
-                        </div>
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            data-form-nav=""
-                            onClick={() => setCategoryQuickAddOpen(false)}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            data-form-nav=""
-                            loading={savingCategory}
-                            onClick={() => void addCategoryQuickly()}
-                          >
-                            {lang === "ar" ? "إضافة واختيار" : "Add and select"}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
                 {config.enableUnits && showForm("unit") && (
@@ -3817,7 +3478,7 @@ function ProductDialog({
                           id: item.id,
                           label: labelOf(item.name, item.name_ar),
                           sublabel: item.short_name || null,
-                          badge: item.dimension_code,
+                          badge: unitDimensionLabel(item.dimension_code),
                         }))}
                         className="flex-1"
                       />
@@ -3832,7 +3493,6 @@ function ProductDialog({
                         icon={<Plus className="size-4" />}
                       />
                     </div>
-                    {quickAddPanel("unit")}
                   </div>
                 )}
               </div>
@@ -3954,7 +3614,6 @@ function ProductDialog({
                           lang === "ar"
                             ? ITEM_ROLE_STYLES[role].labelAr
                             : ITEM_ROLE_STYLES[role].labelEn,
-                        badge: role,
                       }))}
                     />
                   </div>
@@ -4140,6 +3799,7 @@ function ProductDialog({
                           canSell={policy.is_sellable}
                           canPurchase={policy.is_purchasable}
                           disabled={saving || productUomSchemaQuery.isLoading}
+                          baseSalePrice={form.sale_price === "" ? null : Number(form.sale_price)}
                         />
                       )}
                     </div>
@@ -4177,7 +3837,6 @@ function ProductDialog({
                             icon={<Plus className="size-4" />}
                           />
                         </div>
-                        {quickAddPanel("brand")}
                       </div>
                     )}
                     {config.enableOrigins && (
@@ -4198,7 +3857,6 @@ function ProductDialog({
                             options={meta.origins.map((item) => ({
                               id: item.id,
                               label: lang === "ar" ? item.name_ar : item.name,
-                              badge: item.code,
                             }))}
                             className="flex-1"
                           />
@@ -4213,7 +3871,6 @@ function ProductDialog({
                             icon={<Plus className="size-4" />}
                           />
                         </div>
-                        {quickAddPanel("origin")}
                       </div>
                     )}
                     {showForm("packageWeight") &&
@@ -4240,8 +3897,7 @@ function ProductDialog({
                                     lang === "ar"
                                       ? item.name_ar || item.name_en || item.code
                                       : item.name_en || item.name_ar || item.code,
-                                  badge: item.code,
-                                }))}
+                                    }))}
                                 className="flex-1"
                               />
                               {canManageReferenceData && (
@@ -4259,7 +3915,6 @@ function ProductDialog({
                                 />
                               )}
                             </div>
-                            {quickAddPanel("packagingType")}
                           </div>
                           <label className="block space-y-1">
                             <span className="text-xs font-medium">
@@ -4322,7 +3977,6 @@ function ProductDialog({
                             options={meta.qualities.map((item) => ({
                               id: item.id,
                               label: lang === "ar" ? item.name_ar : item.name,
-                              badge: item.code,
                             }))}
                             className="flex-1"
                           />
@@ -4337,7 +3991,6 @@ function ProductDialog({
                             icon={<Plus className="size-4" />}
                           />
                         </div>
-                        {quickAddPanel("quality")}
                       </div>
                     )}
                     {showForm("tax") && (
@@ -4512,6 +4165,17 @@ function ProductDialog({
           }}
         />
       )}
+      <CatalogQuickAddDialog
+        kind={quickAddKind}
+        onClose={() => setQuickAddKind(null)}
+        context={{
+          units: meta.units,
+          origins: meta.origins,
+          qualities: meta.qualities,
+          packagingTypes: meta.packagingTypes,
+        }}
+        onCreated={handleQuickAddCreated}
+      />
     </div>
   );
 }

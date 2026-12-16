@@ -37,6 +37,7 @@ const KIND_RANK: Record<Exclude<StatementEntryKind, "opening">, number> = {
   payment: 2,
   adjustment: 3,
   expense: 4,
+  transfer: 5,
 };
 
 /** فرق مسموح به للتقريب (نصف سنت) */
@@ -452,6 +453,8 @@ export function kindLabel(
       return ar ? "تسوية" : "Adjustment";
     case "expense":
       return ar ? "مصروف" : "Expense";
+    case "transfer":
+      return ar ? "تحويل مالي" : "Transfer";
     default:
       return String(kind);
   }

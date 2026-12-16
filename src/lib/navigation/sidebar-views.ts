@@ -12,6 +12,12 @@ export interface SidebarViewGroup {
 
 interface GroupDefinition extends Omit<SidebarViewGroup, "entries"> {
   matches: (entry: RouteSearchEntry) => boolean;
+  /**
+   * مسارات تظهر في هذه المجموعة حتى لو ظهرت في مجموعة سابقة. مثال: «سندات القبض»
+   * تبقى في مجموعة السندات وتظهر أيضًا بجوار العملاء والديون لأنها واجهة تسديد
+   * الديون. الإظهار فقط — صلاحيات المسار لا تتغير.
+   */
+  sharedIds?: string[];
 }
 
 const DAILY_GROUPS: GroupDefinition[] = [
@@ -48,7 +54,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
     titleAr: "فواتير المبيعات",
     titleEn: "Sales Invoices",
     styleCategory: "sales",
-    matches: (entry) => entry.category === "sales",
+    matches: (entry) => entry.category === "sales" || entry.id === "payments",
+    sharedIds: ["payments"],
   },
   {
     key: "inventory",
@@ -152,6 +159,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
       ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
         entry.id,
       ),
+    sharedIds: ["payments"],
   },
   {
     key: "inventory",
@@ -195,7 +203,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
 ];
 
 const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
-  customers: ["customers", "payments", "debts", "statement-customers", "reports-customers"],
+  customers: ["customers", "debts", "payments", "statement-customers", "reports-customers"],
   suppliers: [
     "suppliers",
     "payment-vouchers",
@@ -211,6 +219,9 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
     "sales-returns-new",
     "loyalty",
     "reports-sales",
+    "customers",
+    "debts",
+    "payments",
   ],
   procurement: [
     "purchase-pos",
@@ -281,9 +292,10 @@ function materializeGroups(
   const assigned = new Set<string>();
 
   return definitions
-    .map(({ matches, ...group }) => {
+    .map(({ matches, sharedIds, ...group }) => {
       const groupEntries = entries.filter((entry) => {
-        if (!allowOverlap && assigned.has(entry.id)) return false;
+        const shared = sharedIds?.includes(entry.id) ?? false;
+        if (!allowOverlap && assigned.has(entry.id) && !shared) return false;
         if (!matches(entry)) return false;
         if (!allowOverlap) assigned.add(entry.id);
         return true;
