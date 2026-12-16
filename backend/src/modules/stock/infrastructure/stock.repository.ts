@@ -428,17 +428,24 @@ export class StockRepository {
     );
   }
 
+  /**
+   * حساب المخزون للصنف في قيد التسوية — نفس خريطة المشتريات والمبيعات
+   * (purchaseDebitAccountForProduct / getSalesCogsByInventoryAccount):
+   * مواد أولية 1311، منتج تام 1313، ناتج ثانوي 1314، تغليف 1315.
+   *
+   * سابقًا كان الـCASE يقارن بقيمة 'WIP' غير الموجودة في نوع item_class فيرفض
+   * PostgreSQL الاستعلام كله ("invalid input value for enum item_class") وتفشل
+   * كل تسوية. والمقارنة الآن على النص (item_class::text) فلا تُكسر بقيمة غير معرفة.
+   */
   async stockItemClassCode(tx: PoolClient, productId: string): Promise<string> {
     const { rows } = await tx.query<{ code: string | null }>(
-      `SELECT coalesce(
-         case p.item_class
-           when 'RAW_MATERIAL' then '1312'
-           when 'PACKAGING' then '1313'
-           when 'WIP' then '1314'
-           when 'FINISHED_GOOD' then '1315'
-           else '1311'
-         end, '1311') as code
-       FROM public.products p WHERE p.id = $1::uuid`,
+      `SELECT case p.item_class::text
+                when 'RAW_MATERIAL' then '1311'
+                when 'BY_PRODUCT'   then '1314'
+                when 'PACKAGING'    then '1315'
+                else '1313'
+              end as code
+         FROM public.products p WHERE p.id = $1::uuid`,
       [productId],
     );
     return rows[0]?.code ?? "1311";
