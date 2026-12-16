@@ -1,5 +1,4 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
-import { InvoiceSectionTabs } from "@/components/invoices/invoice-section-tabs";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
@@ -251,7 +250,6 @@ function PurchasesPage() {
     isLoading: loading,
     isFetching,
     error: purchasesError,
-    refetch: load,
   } = useQuery<Invoice[]>({
     queryKey: purchaseKeys.list(),
     queryFn: async () => {
@@ -1058,13 +1056,12 @@ function PurchasesPage() {
   ]);
 
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex items-start gap-3">
       {/* شريط التنقل الجانبي لصفحات قسم المشتريات — يظهر من lg لأعلى */}
       <SectionSideNav section="procurement" />
-      <div className="min-w-0 flex-1 space-y-5 pb-12">
-        <InvoiceSectionTabs kind="purchase" active="list" />
+      <div className="min-w-0 flex-1 space-y-3 pb-8">
         {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between w-full">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
@@ -1082,8 +1079,8 @@ function PurchasesPage() {
             </p>
           </div>
 
-          {/* Quick action buttons row: stretched full width on mobile with refresh on the left */}
-          <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2">
+          {/* Quick action buttons row */}
+          <div className="flex w-full sm:w-auto items-center justify-end gap-2">
             {/* Main action buttons */}
             <div className="flex items-center gap-1.5 sm:gap-2">
               <Link
@@ -1111,28 +1108,11 @@ function PurchasesPage() {
                 <span className="xs:hidden sm:hidden">{isRtl ? "جديدة" : "New"}</span>
               </button>
             </div>
-
-            {/* Refresh Button placed on the left edge (end in RTL) */}
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={isFetching}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 sm:px-3.5 text-xs font-medium text-foreground transition hover:bg-surface-2 hover:border-primary/40 disabled:opacity-50 shadow-xs"
-              title={t("common.refresh") || (isRtl ? "تحديث الفواتير" : "Refresh")}
-              aria-label={t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5 shrink-0", isFetching && "animate-spin text-primary")}
-              />
-              <span className="hidden sm:inline font-semibold">
-                {t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
-              </span>
-            </button>
           </div>
         </div>
 
         {/* ─── Luxury Vortex KPI Metrics Cards (2 columns on mobile, 4 on desktop) ─── */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           <VortexMetricCard
             title={isRtl ? "إجمالي المشتريات" : "Total Purchases"}
             value={toSystemDigits(money(metrics.totalValue))}
