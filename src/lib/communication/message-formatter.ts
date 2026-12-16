@@ -937,7 +937,8 @@ function extractMessageData(
           payment?.remainingBalance != null
         ) {
           financialSummary.push({
-            label: ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance",
+            // «الرصيد المتبقي» هنا رصيد السند المستقل — لا يُخفى مع رصيد حساب العميل العام.
+            label: ar ? "الرصيد المتبقي على حسابكم" : "Remaining account balance",
             value: amount(payment.remainingBalance),
           });
         }
@@ -966,8 +967,8 @@ function extractMessageData(
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد الإجمالي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Total account balance: ${amount(payment?.remainingBalance)}.`;
+        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${amount(payment?.remainingBalance)}.`;
 
       return {
         title,
@@ -1806,7 +1807,7 @@ export function formatConfiguredMessage(
     context.event === "milling_delivery";
   if (data.financialSummary?.length && !isMillingEvent) {
     const finTitle =
-      context.event === "payment_received"
+      context.event === "payment_received" || context.event === "customer_payment_received"
         ? ar
           ? "💳 *تفاصيل العملية:*"
           : "💳 *Transaction details:*"
