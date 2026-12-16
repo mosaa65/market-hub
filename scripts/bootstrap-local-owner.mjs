@@ -45,11 +45,13 @@ let createdUserId;
 try {
   const state = await database.query(`
     SELECT
-      (SELECT count(*)::int FROM public.profiles) AS profiles,
-      (SELECT count(*)::int FROM public.user_roles) AS roles
+      (SELECT count(*)::int FROM public.profiles p
+       WHERE NOT EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = p.id)) AS customer_profiles,
+      (SELECT count(*)::int FROM public.user_roles r
+       WHERE NOT EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = r.user_id)) AS customer_roles
   `);
-  if (state.rows[0]?.profiles !== 0 || state.rows[0]?.roles !== 0) {
-    throw new Error("First-owner bootstrap is allowed only before any app profile or role exists.");
+  if (state.rows[0]?.customer_profiles !== 0 || state.rows[0]?.customer_roles !== 0) {
+    throw new Error("First-owner bootstrap is allowed only before any customer profile or role exists.");
   }
 
   const response = await fetch(`${apiUrl}/auth/v1/admin/users`, {
@@ -78,7 +80,11 @@ try {
     "SELECT id FROM public.profiles WHERE id = $1::uuid AND is_active = true",
     [createdUserId],
   );
-  const roles = await database.query("SELECT count(*)::int AS count FROM public.user_roles");
+  const roles = await database.query(`
+    SELECT count(*)::int AS count
+    FROM public.user_roles r
+    WHERE NOT EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = r.user_id)
+  `);
   if (profile.rowCount !== 1 || roles.rows[0]?.count !== 0) {
     throw new Error("The new Auth account did not produce the expected clean profile state.");
   }

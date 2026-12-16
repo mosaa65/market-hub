@@ -163,15 +163,22 @@ foreach ($migration in $pending) {
     }
 
     $beginPattern = '(?s)\A(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/))*BEGIN\s*;'
-    $commitPattern = '(?s)COMMIT\s*;\s*(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*))*\z'
+    # Some historical migrations notify PostgREST after their own COMMIT.
+    # Remove only the wrapper COMMIT and retain those legal post-commit NOTIFYs
+    # inside the transaction this runner adds around the migration.
+    $commitPattern = '(?ims)^\s*COMMIT\s*;\s*(?<post>(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:NOTIFY\b[^;]*;\s*))*)\z'
     $beginMatch = [regex]::Match($sql, $beginPattern)
     $commitMatch = [regex]::Match($sql, $commitPattern)
     if ($beginMatch.Success -xor $commitMatch.Success) {
         throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
     }
     if ($beginMatch.Success) {
-        $sql = $sql.Substring($beginMatch.Length)
-        $sql = [regex]::Replace($sql, $commitPattern, "")
+        if (-not $commitMatch.Success) {
+            throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
+        }
+        $postCommitSql = $commitMatch.Groups['post'].Value
+        $commitStartAfterOuterBegin = $commitMatch.Index - $beginMatch.Length
+        $sql = $sql.Substring($beginMatch.Length, $commitStartAfterOuterBegin) + $postCommitSql
     }
 
     $escapedName = $migration.Name.Replace("'", "''")

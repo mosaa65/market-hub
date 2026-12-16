@@ -105,6 +105,13 @@ if (-not $sourceBranch) { $sourceBranch = "detached" }
 
 & docker info *> $null
 if ($LASTEXITCODE -ne 0) { throw "Docker Engine is not ready. Start Docker Desktop before building a customer release." }
+if ($IncludeSupabaseImages) {
+    $denoCacheVolume = "supabase_deno-cache"
+    $denoCacheVolumeInspection = Invoke-DockerCaptured @("volume", "inspect", $denoCacheVolume)
+    if ($denoCacheVolumeInspection.ExitCode -ne 0) {
+        throw "The local Supabase Deno cache volume '$denoCacheVolume' is missing. Start the pinned local Edge Runtime and resolve the customer function dependencies before exporting an offline installer."
+    }
+}
 
 $applicationImages = @(
     "vortex-erp-frontend:$ReleaseTag",
@@ -155,6 +162,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Application image build failed. No customer archive was produced." }
 
     $images = @($applicationImages)
+    $edgeRuntimeImage = $null
     foreach ($image in $applicationImages) { Assert-LinuxAmd64Image $image }
     if ($IncludeSupabaseImages) {
         $supabaseArgs = @(
@@ -166,6 +174,9 @@ try {
         $supabaseImages = @(& docker compose @supabaseArgs config --images)
         if ($LASTEXITCODE -ne 0 -or $supabaseImages.Count -eq 0) { throw "Could not resolve the pinned Supabase image list." }
         $supabaseImages = @($supabaseImages | Where-Object { $_ } | Select-Object -Unique)
+        $edgeRuntimeMatches = @($supabaseImages | Where-Object { $_ -match '^supabase/edge-runtime:' })
+        if ($edgeRuntimeMatches.Count -ne 1) { throw "Could not identify the single pinned Supabase Edge Runtime image." }
+        $edgeRuntimeImage = $edgeRuntimeMatches[0]
         foreach ($supabaseImage in $supabaseImages) {
             $imagePlatform = Get-DockerImagePlatform $supabaseImage
             if ($imagePlatform -ne "linux/amd64") {
@@ -216,6 +227,36 @@ try {
     Copy-Item -LiteralPath $CustomerCompose -Destination (Join-Path $deployOutput "compose.customer.yaml")
     Copy-Item -LiteralPath (Join-Path $DeployDirectory "app.local-production.env.example") -Destination (Join-Path $deployOutput "app.local-production.env.example")
     Copy-Item -LiteralPath (Join-Path $DeployDirectory "update-customer-images.ps1") -Destination (Join-Path $deployOutput "update-customer-images.ps1")
+    $installLauncher = @'
+@echo off
+setlocal
+for /f "usebackq delims=" %%T in (`powershell.exe -NoProfile -Command "(Get-Content -Raw '%~dp0release.json' | ConvertFrom-Json).release_tag"`) do set "RELEASE_TAG=%%T"
+if not defined RELEASE_TAG (
+  echo Could not read release_tag from release.json.
+  pause
+  exit /b 1
+)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\install-new-customer.ps1" -ReleaseTag "%RELEASE_TAG%"
+set "EXIT_CODE=%ERRORLEVEL%"
+pause
+exit /b %EXIT_CODE%
+'@
+    $updateLauncher = @'
+@echo off
+setlocal
+for /f "usebackq delims=" %%T in (`powershell.exe -NoProfile -Command "(Get-Content -Raw '%~dp0release.json' | ConvertFrom-Json).release_tag"`) do set "RELEASE_TAG=%%T"
+if not defined RELEASE_TAG (
+  echo Could not read release_tag from release.json.
+  pause
+  exit /b 1
+)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy\update-customer-images.ps1" -ReleaseTag "%RELEASE_TAG%"
+set "EXIT_CODE=%ERRORLEVEL%"
+pause
+exit /b %EXIT_CODE%
+'@
+    Set-Content -LiteralPath (Join-Path $releaseDirectory "install.bat") -Value $installLauncher -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $releaseDirectory "update.bat") -Value $updateLauncher -Encoding ascii
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "push-local-admin-migrations.ps1") -Destination (Join-Path $scriptsOutput "push-local-admin-migrations.ps1")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "backup-local-production.ps1") -Destination (Join-Path $scriptsOutput "backup-local-production.ps1")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "protect-local-production-env.ps1") -Destination (Join-Path $scriptsOutput "protect-local-production-env.ps1")
@@ -231,14 +272,39 @@ try {
     New-Item -ItemType Directory -Force -Path $systemSeedsOutput | Out-Null
     $customerSeedNames = @(
         "01_modules.sql", "02_plans.sql", "03_chart_of_accounts.sql", "04_units.sql",
-        "05_expense_categories.sql", "07_document_numbering.sql", "08_payment_methods.sql",
+        "05_expense_categories.sql", "06_platform_admins.sql", "07_document_numbering.sql", "08_payment_methods.sql",
         "09_essential_partners.sql", "10_production_expense_defaults.sql",
         "11_accounting_periods.sql", "12_milling_reference.sql", "13_storage_buckets.sql"
     )
     foreach ($seedName in $customerSeedNames) {
         $seedSource = Join-Path $RepoRoot "supabase/seeds/01_system/$seedName"
         if (-not (Test-Path -LiteralPath $seedSource -PathType Leaf)) { throw "Required customer reference seed is missing: $seedName" }
-        Copy-Item -LiteralPath $seedSource -Destination (Join-Path $systemSeedsOutput $seedName)
+        $seedDestination = Join-Path $systemSeedsOutput $seedName
+        if ($seedName -eq "06_platform_admins.sql") {
+            $seedSql = [System.IO.File]::ReadAllText($seedSource)
+            $passwordFallbackPattern = "COALESCE\(NULLIF\(current_setting\('vortex\.platform_admin_password_(?<number>[1-4])',\s*true\),\s*''\),\s*'[^']*'\)"
+            $fallbackMatches = [regex]::Matches($seedSql, $passwordFallbackPattern)
+            if ($fallbackMatches.Count -ne 4) { throw "Platform-admin seed must have exactly four local password fallbacks before customer sanitization." }
+            $seedSql = [regex]::Replace($seedSql, $passwordFallbackPattern, "NULLIF(current_setting('vortex.platform_admin_password_`$1', true), '')")
+            $firstBegin = [regex]::Match($seedSql, '(?im)^BEGIN\s*;')
+            if (-not $firstBegin.Success) { throw "Platform-admin seed has no transaction boundary for customer validation." }
+            $credentialGuard = @'
+DO $$
+BEGIN
+  IF NULLIF(current_setting('vortex.platform_admin_password_1', true), '') IS NULL
+     OR NULLIF(current_setting('vortex.platform_admin_password_2', true), '') IS NULL
+     OR NULLIF(current_setting('vortex.platform_admin_password_3', true), '') IS NULL
+     OR NULLIF(current_setting('vortex.platform_admin_password_4', true), '') IS NULL THEN
+    RAISE EXCEPTION 'Customer platform-admin passwords must be generated by the installer.';
+  END IF;
+END $$;
+
+'@
+            $seedSql = $seedSql.Insert($firstBegin.Index + $firstBegin.Length, "`r`n`r`n$credentialGuard")
+            [System.IO.File]::WriteAllText($seedDestination, $seedSql, [System.Text.UTF8Encoding]::new($false))
+        } else {
+            Copy-Item -LiteralPath $seedSource -Destination $seedDestination
+        }
     }
 
     $supabaseTemplateIncluded = $false
@@ -272,6 +338,37 @@ try {
         $functionsOutput = Join-Path $stackTemplate "volumes/functions"
         New-Item -ItemType Directory -Force -Path $functionsOutput, (Join-Path $stackTemplate "volumes/snippets"), (Join-Path $stackTemplate "volumes/storage") | Out-Null
         Copy-Item -Path (Join-Path $RepoRoot "supabase/functions/*") -Destination $functionsOutput -Recurse -Force
+        foreach ($functionRuntimePath in @("main/index.ts", "deno.jsonc")) {
+            $functionRuntimeSource = Join-Path $StackDirectory "volumes/functions/$functionRuntimePath"
+            if (-not (Test-Path -LiteralPath $functionRuntimeSource -PathType Leaf)) {
+                throw "Pinned Supabase Edge Runtime input is missing: volumes/functions/$functionRuntimePath"
+            }
+            $functionRuntimeDestination = Join-Path $functionsOutput $functionRuntimePath
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $functionRuntimeDestination) | Out-Null
+            Copy-Item -LiteralPath $functionRuntimeSource -Destination $functionRuntimeDestination -Force
+        }
+
+        # Preserve the already-resolved Deno modules from the local, pinned
+        # Edge Runtime volume. Customer first-install machines can therefore
+        # boot the functions offline without pulling jsr:/esm.sh dependencies.
+        $cacheHelperName = "vortex-deno-cache-export-$([guid]::NewGuid().ToString('N'))"
+        $cacheHelperCommand = 'mkdir -p /tmp/vortex-deno-cache && cp -a /root/.cache/deno/. /tmp/vortex-deno-cache/ && test -n "$(find /tmp/vortex-deno-cache -type f -print -quit)"'
+        $cacheHelper = Invoke-DockerCaptured @(
+            "run", "--name", $cacheHelperName, "--pull=never",
+            "--mount", "type=volume,source=$denoCacheVolume,target=/root/.cache/deno",
+            "--entrypoint", "sh", $edgeRuntimeImage, "-c", $cacheHelperCommand
+        )
+        if ($cacheHelper.ExitCode -ne 0) {
+            & docker rm -f $cacheHelperName *> $null
+            throw "The local Deno cache is empty or could not be read. Resolve the Edge Runtime's customer function dependencies before exporting an offline installer."
+        }
+        try {
+            $denoCacheOutput = Join-Path $stackTemplate "deno-cache"
+            New-Item -ItemType Directory -Force -Path $denoCacheOutput | Out-Null
+            & docker cp "${cacheHelperName}:/tmp/vortex-deno-cache/." $denoCacheOutput
+            if ($LASTEXITCODE -ne 0) { throw "Could not copy the Deno dependency cache into the customer template." }
+        }
+        finally { & docker rm -f $cacheHelperName *> $null }
         $supabaseTemplateIncluded = $true
     }
 
@@ -302,6 +399,7 @@ try {
         archive_format = "one-image-per-tar; FAT32-safe"
         contains_supabase_images = [bool]$IncludeSupabaseImages
         supabase_template_included = $supabaseTemplateIncluded
+        deno_cache_included = [bool]$IncludeSupabaseImages
         migration_files = @($migrationFileRecords | ForEach-Object { $_.name })
         migration_file_records = $migrationFileRecords
         customer_system_seed_files = $customerSeedNames
@@ -322,7 +420,8 @@ Vortex ERP customer release: $ReleaseTag
 - The customer update script expects an existing Vortex installation under C:\ProgramData\VortexERP by default.
 - The package contains no Git checkout, Node/npm installer, private environment file, database data, or Supabase Storage data.
 - For a schema-changing release, the updater creates a database and Storage backup, previews the bundled SQL, and asks before applying it.
-- Use -IncludeSupabaseImages to add pinned Supabase images and a clean stack template for first-time installations. The installer generates unique secrets inside the bundled backend image, keeps database and Storage in stable host directories, applies system references without developer accounts or demo company/product data, then creates a customer owner.
+- Run install.bat for a clean customer installation or update.bat to load and activate this release; database migrations still require review and confirmation.
+- Use -IncludeSupabaseImages to add pinned Supabase images, the warmed Deno dependency cache, and a clean stack template for first-time installations. The installer generates unique secrets inside the bundled backend image, keeps database and Storage in stable host directories, applies system references and platform-admin accounts with installation-specific random passwords, then creates a customer owner. The platform-admin credentials are written to the protected data directory.
 - Never place customer .env files, database dumps, or Storage folders in this release directory.
 
 See deploy/update-customer-images.ps1 and release.json for the supported update path and exact image tags.

@@ -45,6 +45,7 @@ $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrati
 $SeedRunner = Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.ps1"
 $OwnerScript = Join-Path $InstallDirectory "scripts/bootstrap-local-owner.mjs"
 $EnvGenerator = Join-Path $InstallDirectory "scripts/initialize-customer-docker-env.mjs"
+$PlatformAdminCredentials = Join-Path $DataDirectory "platform-admin-credentials.txt"
 
 foreach ($path in @($ManifestPath, $HashPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release package is incomplete: $path" }
@@ -52,6 +53,8 @@ foreach ($path in @($ManifestPath, $HashPath)) {
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 if ($manifest.release_tag -ne $ReleaseTag -or $manifest.contains_supabase_images -ne $true -or
     $manifest.supabase_template_included -ne $true -or
+    $manifest.deno_cache_included -ne $true -or
+    $manifest.customer_system_seed_files -notcontains "06_platform_admins.sql" -or
     $manifest.images -notcontains "vortex-erp-frontend:$ReleaseTag" -or
     $manifest.images -notcontains "vortex-erp-backend:$ReleaseTag" -or
     $manifest.images -notcontains "vortex-erp-backup-worker:$ReleaseTag") {
@@ -63,9 +66,16 @@ if (-not (Test-Path -LiteralPath $ImageArchiveVerifier -PathType Leaf)) { throw 
 $imageArchivePaths = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $ReleaseDirectory -Manifest $manifest)
 Assert-ReleaseDatabasePayload -ReleaseDirectory $ReleaseDirectory -Manifest $manifest
 $templateDirectory = Join-Path $ReleaseDirectory "deploy/supabase-stack-template"
+$platformAdminSeed = Join-Path $ReleaseDirectory "supabase/seeds/01_system/06_platform_admins.sql"
+if (-not (Test-Path -LiteralPath $platformAdminSeed -PathType Leaf)) {
+    throw "The first-install package is missing the required platform-admin seed."
+}
 if (-not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.yml") -PathType Leaf) -or
     -not (Test-Path -LiteralPath (Join-Path $templateDirectory ".env.example") -PathType Leaf) -or
-    -not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.local-production.override.yaml") -PathType Leaf)) {
+    -not (Test-Path -LiteralPath (Join-Path $templateDirectory "docker-compose.local-production.override.yaml") -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $templateDirectory "volumes/functions/main/index.ts") -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $templateDirectory "volumes/functions/deno.jsonc") -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $templateDirectory "deno-cache") -PathType Container)) {
     throw "The pinned Supabase stack template is incomplete."
 }
 
@@ -91,7 +101,7 @@ foreach ($path in @(
 )) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing installation material: $path" }
 }
-New-Item -ItemType Directory -Force -Path $DeployDirectory, (Join-Path $InstallDirectory "scripts"), (Join-Path $InstallDirectory "supabase/migrations"), (Join-Path $InstallDirectory "supabase/seeds/01_system") | Out-Null
+New-Item -ItemType Directory -Force -Path $DeployDirectory, $StackDirectory, (Join-Path $InstallDirectory "scripts"), (Join-Path $InstallDirectory "supabase/migrations"), (Join-Path $InstallDirectory "supabase/seeds/01_system") | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $templateDirectory -Force) {
     Copy-Item -LiteralPath $item.FullName -Destination $StackDirectory -Recurse -Force
 }
@@ -124,20 +134,31 @@ foreach ($imageArchivePath in $imageArchivePaths) {
 }
 Assert-ReleaseImagesLoaded $manifest
 
+$edgeRuntimeImages = @($manifest.images | Where-Object { $_ -match '^supabase/edge-runtime:' })
+if ($edgeRuntimeImages.Count -ne 1) { throw "The first-install package must contain exactly one pinned Edge Runtime image." }
+$denoCacheSource = (Join-Path $StackDirectory "deno-cache").Replace('\', '/')
+& docker volume create supabase_deno-cache *> $null
+if ($LASTEXITCODE -ne 0) { throw "Could not prepare the persistent Supabase Deno dependency cache volume." }
+& docker run --rm --pull=never --network none `
+    --mount "type=volume,source=supabase_deno-cache,target=/root/.cache/deno" `
+    --mount "type=bind,source=$denoCacheSource,target=/seed,readonly" `
+    --entrypoint sh $edgeRuntimeImages[0] -c "mkdir -p /root/.cache/deno && cp -a /seed/. /root/.cache/deno/"
+if ($LASTEXITCODE -ne 0) { throw "Could not seed the Supabase Deno dependency cache from the offline release package." }
+
 $backendImage = "vortex-erp-backend:$ReleaseTag"
 $stackSource = $StackDirectory.Replace('\', '/')
 $deploySource = $DeployDirectory.Replace('\', '/')
-$releaseSource = $ReleaseDirectory.Replace('\', '/')
+$scriptSource = (Join-Path $InstallDirectory "scripts").Replace('\', '/')
 $dataPath = $DataDirectory.Replace('\', '/').TrimEnd('/')
 & docker run --rm `
     --mount "type=bind,source=$stackSource,target=/stack" `
     --mount "type=bind,source=$deploySource,target=/deploy" `
-    --mount "type=bind,source=$releaseSource,target=/release,readonly" `
+    --mount "type=bind,source=$scriptSource,target=/app/scripts,readonly" `
     --env "VORTEX_RELEASE=$ReleaseTag" `
     --env "VORTEX_DATA_DIR=$dataPath" `
     --env "VORTEX_STACK_DIRECTORY=/stack" `
     --env "VORTEX_DEPLOY_DIRECTORY=/deploy" `
-    --entrypoint node $backendImage /release/scripts/initialize-customer-docker-env.mjs
+    --entrypoint node $backendImage /app/scripts/initialize-customer-docker-env.mjs
 if ($LASTEXITCODE -ne 0) { throw "Could not generate private customer configuration. No Supabase containers were started." }
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory "scripts/protect-local-production-env.ps1")
@@ -171,9 +192,9 @@ if ($migrationConfirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $MigrationRunner -Yes
 if ($LASTEXITCODE -ne 0) { throw "Schema initialization failed. Preserve the generated data directory and review the migration ledger." }
 
-$seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS to add reference data (no platform admins or sample company/products)").Trim()
-if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SeedRunner -Yes
+$seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS to add references and platform accounts (no sample company/products)").Trim()
+if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SeedRunner -Yes -IncludePlatformAdmins -PlatformAdminCredentialsPath $PlatformAdminCredentials
 if ($LASTEXITCODE -ne 0) { throw "Customer reference seeds failed. Preserve the database and review the seed transaction before continuing." }
 
 $appArgs = @(
@@ -227,9 +248,9 @@ try {
     $ownerInputSource = $ownerInputPath.Replace('\', '/')
     & docker run --rm --network supabase_default `
         --mount "type=bind,source=$ownerInputSource,target=/run/secrets/owner-bootstrap.json,readonly" `
-        --mount "type=bind,source=$releaseSource,target=/release,readonly" `
+        --mount "type=bind,source=$scriptSource,target=/app/scripts,readonly" `
         --env "SUPABASE_BOOTSTRAP_INPUT_FILE=/run/secrets/owner-bootstrap.json" `
-        --entrypoint node $backendImage /release/scripts/bootstrap-local-owner.mjs
+        --entrypoint node $backendImage /app/scripts/bootstrap-local-owner.mjs
     if ($LASTEXITCODE -ne 0) { throw "Owner account setup failed. Keep the installation data intact and inspect the Auth user before retrying." }
 }
 finally {
@@ -243,4 +264,5 @@ finally {
 Write-Host "New customer installation is ready at http://localhost:3000." -ForegroundColor Green
 Write-Host "Persistent PostgreSQL data: $dataPath/supabase-postgres"
 Write-Host "Persistent Supabase Storage: $dataPath/supabase-storage"
+Write-Host "Initial platform-admin credentials: $PlatformAdminCredentials (keep private; change after first sign-in)."
 Write-Host "These data directories are outside the image archive; back them up with scripts/backup-local-production.ps1."
