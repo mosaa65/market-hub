@@ -426,6 +426,7 @@ export function VortexWelcomeOnboarding() {
                   </div>
                   <Link
                     to="/inventory"
+                    search={{ productId: undefined }}
                     onClick={handleFinish}
                     className="mt-3 text-xs font-bold text-amber-500 hover:underline inline-flex items-center gap-1"
                   >

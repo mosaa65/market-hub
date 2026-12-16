@@ -48,22 +48,10 @@ import { COUNTRIES } from "@/lib/country-data";
 import { toSystemDigits } from "@/lib/format-preferences";
 
 export type CatalogQuickAddKind =
-  | "category"
-  | "brand"
-  | "unit"
-  | "origin"
-  | "quality"
-  | "packagingType";
+  "category" | "brand" | "unit" | "origin" | "quality" | "packagingType";
 
 export type UnitDimension =
-  | "PACKAGING"
-  | "COUNT"
-  | "MASS"
-  | "VOLUME"
-  | "LENGTH"
-  | "AREA"
-  | "TIME"
-  | "CUSTOM";
+  "PACKAGING" | "COUNT" | "MASS" | "VOLUME" | "LENGTH" | "AREA" | "TIME" | "CUSTOM";
 
 export interface QuickAddUnitRef {
   id: string;
@@ -257,19 +245,20 @@ export function CatalogQuickAddDialog({
   useEffect(() => {
     if (!dimensionMeta.standard) return;
     setRefUnitId((current) =>
-      sameDimensionUnits.some((u) => u.id === current) ? current : (sameDimensionUnits[0]?.id ?? ""),
+      sameDimensionUnits.some((u) => u.id === current)
+        ? current
+        : (sameDimensionUnits[0]?.id ?? ""),
     );
   }, [dimensionMeta.standard, sameDimensionUnits]);
 
   const refUnit = sameDimensionUnits.find((u) => u.id === refUnitId);
-  const computedFactor =
-    !dimensionMeta.standard
-      ? null
-      : isFirstOfDimension
-        ? 1
-        : refUnit && factor && factor > 0
-          ? Number(refUnit.factor_to_reference) * factor
-          : null;
+  const computedFactor = !dimensionMeta.standard
+    ? null
+    : isFirstOfDimension
+      ? 1
+      : refUnit && factor && factor > 0
+        ? Number(refUnit.factor_to_reference) * factor
+        : null;
 
   const usedCountryCodes = useMemo(
     () => new Set(context.origins.map((o) => String(o.code).toUpperCase())),
@@ -343,9 +332,17 @@ export function CatalogQuickAddDialog({
     setSaving(true);
     try {
       const table = KIND_META[kind].table;
-      let { data, error } = await (supabase as any).from(table).insert(payload).select("*").single();
+      let { data, error } = await (supabase as any)
+        .from(table)
+        .insert(payload)
+        .select("*")
+        .single();
       // قواعد قديمة بلا أعمدة نوع الوحدة: نحفظ الوحدة بدونها بدل أن يفشل الحفظ.
-      if (error && kind === "unit" && /dimension_code|factor_to_reference|42703/.test(String(error.message ?? error.code))) {
+      if (
+        error &&
+        kind === "unit" &&
+        /dimension_code|factor_to_reference|42703/.test(String(error.message ?? error.code))
+      ) {
         const { dimension_code: _d, factor_to_reference: _f, ...legacy } = payload;
         ({ data, error } = await (supabase as any).from(table).insert(legacy).select("*").single());
       }
@@ -356,7 +353,9 @@ export function CatalogQuickAddDialog({
     } catch (err) {
       const e = err as { code?: string; message?: string };
       if (e?.code === "23505" || /duplicate|unique/i.test(e?.message ?? "")) {
-        toast.error(kind === "origin" ? "هذا البلد مضاف مسبقًا" : "هذا الاسم موجود مسبقًا، اختره من القائمة");
+        toast.error(
+          kind === "origin" ? "هذا البلد مضاف مسبقًا" : "هذا الاسم موجود مسبقًا، اختره من القائمة",
+        );
       } else if (e?.code === "42501" || /permission|row-level security/i.test(e?.message ?? "")) {
         toast.error("لا تملك صلاحية إضافة هذا العنصر");
       } else {
@@ -430,6 +429,7 @@ export function CatalogQuickAddDialog({
           data-form-nav-scope=""
           onSubmit={(event) => {
             event.preventDefault();
+            event.stopPropagation();
             void save();
           }}
           onKeyDown={(event) => {
@@ -465,7 +465,11 @@ export function CatalogQuickAddDialog({
             <Field
               label={meta.nameLabel}
               required
-              hint={kind === "packagingType" ? `${toSystemDigits(String(name.trim().length))} / ${toSystemDigits("60")}` : undefined}
+              hint={
+                kind === "packagingType"
+                  ? `${toSystemDigits(String(name.trim().length))} / ${toSystemDigits("60")}`
+                  : undefined
+              }
             >
               <div className="relative">
                 <Icon className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -518,16 +522,25 @@ export function CatalogQuickAddDialog({
                           <span
                             className={cn(
                               "grid size-6 place-items-center rounded-full transition",
-                              selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                              selected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground",
                             )}
                           >
                             <DIcon className="size-3.5" />
                           </span>
-                          <span className={cn("text-xs font-black", selected ? "text-primary" : "text-foreground")}>
+                          <span
+                            className={cn(
+                              "text-xs font-black",
+                              selected ? "text-primary" : "text-foreground",
+                            )}
+                          >
                             {d.label}
                           </span>
                         </span>
-                        <span className="line-clamp-1 text-[10px] text-muted-foreground">{d.examples}</span>
+                        <span className="line-clamp-1 text-[10px] text-muted-foreground">
+                          {d.examples}
+                        </span>
                         {selected && (
                           <Check className="absolute end-2 top-2 size-3.5 text-primary" />
                         )}
@@ -545,8 +558,8 @@ export function CatalogQuickAddDialog({
               {dimensionMeta.standard &&
                 (isFirstOfDimension ? (
                   <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] p-3 text-[11px] leading-5 text-emerald-700 dark:text-emerald-300">
-                    هذه أول وحدة من نوع «{dimensionMeta.label}»، وستُعتمد وحدةً مرجعية تُحسب بها وحدات
-                    هذا النوع التي تضيفها لاحقًا.
+                    هذه أول وحدة من نوع «{dimensionMeta.label}»، وستُعتمد وحدةً مرجعية تُحسب بها
+                    وحدات هذا النوع التي تضيفها لاحقًا.
                   </div>
                 ) : (
                   <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3">

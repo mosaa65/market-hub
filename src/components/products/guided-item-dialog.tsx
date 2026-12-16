@@ -187,7 +187,9 @@ export function GuidedItemDialog({ onClose, onCreated, units, categories }: Guid
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto"
-      onClick={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
       <div
         onClick={(event) => event.stopPropagation()}

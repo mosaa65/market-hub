@@ -3131,7 +3131,8 @@ function ProductDialog({
               const rowUnit = meta.units.find((unit) => unit.id === row.unit_id);
               const derived = deriveConversion(rowUnit as any, baseUnit as any);
               const basis = derived?.basis ?? row.conversion_basis;
-              const factor = basis === "STANDARD" && derived?.factor ? derived.factor : row.factor_to_base;
+              const factor =
+                basis === "STANDARD" && derived?.factor ? derived.factor : row.factor_to_base;
               const note =
                 basis === "STANDARD"
                   ? null
@@ -3142,19 +3143,20 @@ function ProductDialog({
                       baseUnit?.name_ar || baseUnit?.name || "",
                     );
               return {
-              unit_id: row.unit_id,
-              factor_to_base: Number(factor),
-              conversion_basis: basis,
-              conversion_note: note,
-              quantity_increment: Number(row.quantity_increment),
-              can_sell: policy.is_sellable && row.can_sell,
-              can_purchase: policy.is_purchasable && row.can_purchase,
-              default_sale: policy.is_sellable && row.can_sell && allowedSalesId === row.unit_id,
-              default_purchase:
-                policy.is_purchasable && row.can_purchase && allowedPurchaseId === row.unit_id,
-              is_base: false,
-              sale_price: row.sale_price.trim() === "" ? null : Number(row.sale_price),
-              purchase_price: row.purchase_price.trim() === "" ? null : Number(row.purchase_price),
+                unit_id: row.unit_id,
+                factor_to_base: Number(factor),
+                conversion_basis: basis,
+                conversion_note: note,
+                quantity_increment: Number(row.quantity_increment),
+                can_sell: policy.is_sellable && row.can_sell,
+                can_purchase: policy.is_purchasable && row.can_purchase,
+                default_sale: policy.is_sellable && row.can_sell && allowedSalesId === row.unit_id,
+                default_purchase:
+                  policy.is_purchasable && row.can_purchase && allowedPurchaseId === row.unit_id,
+                is_base: false,
+                sale_price: row.sale_price.trim() === "" ? null : Number(row.sale_price),
+                purchase_price:
+                  row.purchase_price.trim() === "" ? null : Number(row.purchase_price),
               };
             }),
         ];
@@ -3306,7 +3308,11 @@ function ProductDialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={() => !saving && onClose()}
+      onClick={(event) => {
+        // أغلق فقط عند النقر على الخلفية نفسها، لا عند نقرات النوافذ الفرعية.
+        if (event.target !== event.currentTarget) return;
+        if (!saving) onClose();
+      }}
     >
       <div
         className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-border/70 bg-background shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl"
@@ -3897,7 +3903,7 @@ function ProductDialog({
                                     lang === "ar"
                                       ? item.name_ar || item.name_en || item.code
                                       : item.name_en || item.name_ar || item.code,
-                                    }))}
+                                }))}
                                 className="flex-1"
                               />
                               {canManageReferenceData && (
