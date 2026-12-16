@@ -115,6 +115,8 @@ export const reverseMillingOperationSchema = z.object({
   reason: z.string().min(3, { message: "سبب العكس إلزامي" }),
 });
 
+export type ReverseMillingOperationInput = z.infer<typeof reverseMillingOperationSchema>;
+
 export class ReverseMillingOperationDto extends createZodDto(reverseMillingOperationSchema) {}
 
 export const custodyLinkInvoiceSchema = z.object({

@@ -124,6 +124,8 @@ export function MillingDocumentWorkflow({
         dieselProductId: operationCosts.dieselProductId || "",
         dieselQuantity: Number(operationCosts.dieselQuantity) || 0.001,
         directLaborCost: Number(operationCosts.directLaborCost) || 0,
+        // مستند الطحن محمي بحالة المستند داخل معاملة، والمفتاح هنا حماية إضافية من أي إعادة إرسال.
+        idempotencyKey: `doc-${document.document_id.slice(0, 8)}-${Number(bagsOut) || 0}-${Number(kgOut) || 0}`,
         notes: millingNotes || undefined,
       }),
     onSuccess: (result) => {
@@ -424,7 +426,7 @@ export function MillingDocumentWorkflow({
                   label="نواتج الطحن المسجلة للعميل (دقيق / نخالة / إلخ)"
                 />
 
-                {costsSettings.enabled ? (
+                {costsSettings.data?.enabled ? (
                   <MillingOperationCosts
                     key={document.document_id}
                     warehouseId={details?.warehouse_id ?? ""}
@@ -453,7 +455,7 @@ export function MillingDocumentWorkflow({
               </>
             )}
 
-                {details?.operationCosts && details.operationCosts.length > 0 && (
+            {details?.operationCosts && details.operationCosts.length > 0 && (
               <div className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
                 <span className="text-[11px] font-bold text-muted-foreground block">
                   تكاليف عمليات الطحن على هذا المستند:

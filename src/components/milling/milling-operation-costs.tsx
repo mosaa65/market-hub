@@ -143,29 +143,16 @@ export function MillingOperationCosts({
     },
     staleTime: 30_000,
   });
-  // الميزة معطّلة في إعدادات المنشأة: البطاقة لا تُعرض إطلاقاً
-  if (millingRate.data && !millingRate.data.enabled) return null;
+  const millingCostsEnabled = millingRate.data?.enabled !== false;
   const millingRatePerBag = millingRate.data?.autoCalculate
-    ? millingRate.data?.ratePerBag ?? 0
+    ? (millingRate.data?.ratePerBag ?? 0)
     : 0;
   /** الاحتساب التلقائي الاختياري: أكياس العملية × معدل المنشأة (لتر/كيس). */
   const autoQuantity = useMemo(() => {
     if (!value.dieselProductId || millingRatePerBag <= 0 || milledBags <= 0) return 0;
     return Math.round(milledBags * millingRatePerBag * 1000) / 1000;
   }, [value.dieselProductId, millingRatePerBag, milledBags]);
-  const estimatedDieselCost =
-    selectedFuel && Number(value.dieselQuantity) > 0
-      ? Math.round(selectedFuel.price * Number(value.dieselQuantity) * 100) / 100
-      : 0;
-  const estimatedOperationCost =
-    estimatedDieselCost + (Number(value.directLaborCost) > 0 ? Number(value.directLaborCost) : 0);
-  const fuelShort =
-    selectedFuel && Number(value.dieselQuantity) > selectedFuel.balanceKg
-      ? selectedFuel.balanceKg
-      : null;
-
-  // عبّئ الحقل تلقائياً بالقيمة المقترحة من معدل المنشأة عند اختيار الصنف،
-  // فقط إذا كان الحقل فارغاً — الإدخال اليدوي له الأولوية دائماً.
+  // الاحتساب التلقائي: تعبئة الكمية من معدل المنشأة عند اختيار الصنف أو تغيّر الأكياس — تبقى قابلة للتعديل.
   useEffect(() => {
     if (autoQuantity <= 0) return;
     if (value.dieselQuantity === "" || Number(value.dieselQuantity) === 0) {
@@ -173,6 +160,16 @@ export function MillingOperationCosts({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoQuantity]);
+
+  const estimatedDieselCost =
+    selectedFuel && Number(value.dieselQuantity) > 0
+      ? Math.round(selectedFuel.price * Number(value.dieselQuantity) * 100) / 100
+      : 0;
+  const estimatedOperationCost =
+    estimatedDieselCost + (Number(value.directLaborCost) > 0 ? Number(value.directLaborCost) : 0);
+  const fuelShort = selectedFuel && Number(value.dieselQuantity) > selectedFuel.balanceKg + 0.0005;
+
+  if (!millingCostsEnabled) return null;
 
   return (
     <div className="grid gap-3 rounded-xl border-amber-500/20 bg-amber-500/5 p-3 sm:grid-cols-2">
@@ -282,7 +279,8 @@ export function MillingOperationCosts({
           >
             <Wand2 className="size-3" />
             <span>
-              احتساب تلقائي حسب معدل المنشأة: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} ({millingRatePerBag} لتر/كيس × {milledBags} كيس)
+              احتساب تلقائي حسب معدل المنشأة: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} (
+              {millingRatePerBag} لتر/كيس × {milledBags} كيس)
             </span>
           </button>
         )}

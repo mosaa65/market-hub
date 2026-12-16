@@ -491,7 +491,7 @@ function MillingMillPage() {
         dieselProductId: operationCosts.dieselProductId || "",
         dieselQuantity: Number(operationCosts.dieselQuantity) || 0.001,
         directLaborCost: Number(operationCosts.directLaborCost) || 0,
-        requestId: submitRequestIdRef.current,
+        idempotencyKey: submitRequestIdRef.current,
         notes: combinedNotes || undefined,
       });
     },
@@ -1604,7 +1604,7 @@ function MillingMillPage() {
                 )}
               </div>
 
-              {costsSettings.enabled ? (
+              {costsSettings.data?.enabled ? (
                 <MillingOperationCosts
                   key={warehouseId}
                   warehouseId={warehouseId}

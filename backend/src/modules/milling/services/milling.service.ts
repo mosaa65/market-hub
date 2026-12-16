@@ -33,6 +33,7 @@ import {
   MillingServiceDocumentDto,
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
+  ReverseMillingOperationInput,
 } from "../dto/milling.dto";
 
 @Injectable()
@@ -268,11 +269,7 @@ export class MillingService {
     laborCost: number;
   } | null> {
     if (!idempotencyKey) return null;
-    const { rows } = await tx.query<{
-      operation_number: string;
-      diesel_total_cost: string;
-      direct_labor_cost: string;
-    }>(
+    const { rows } = await tx.query(
       `SELECT c.operation_number, c.diesel_total_cost, c.direct_labor_cost
          FROM public.milling_operation_requests r
          JOIN public.milling_operation_costs c ON c.operation_id = r.operation_id
@@ -322,8 +319,13 @@ export class MillingService {
    */
   async reverseMillingOperation(
     session: ServerSession,
-    input: { operationNumber: string; reason: string },
-  ): Promise<{ ok: boolean; operationNumber: string; fuelRestocked: number; laborReversed: number }> {
+    input: ReverseMillingOperationInput,
+  ): Promise<{
+    ok: boolean;
+    operationNumber: string;
+    fuelRestocked: number;
+    laborReversed: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingEditRole(session, tx);
       const reason = (input.reason ?? "").trim();
@@ -436,10 +438,10 @@ export class MillingService {
   }
 
   /**
-  * مفتاح تكرار (idempotency) لمسارات الطحن المباشرة: إعادة إرسال الطلب نفسه
-  * تعيد رقم العملية الأصلي بدل إنشاء صرف وقود/قيد ثاني. يُنفّذ داخل نفس المعاملة
-  * فأي تزامن يفشل بقيد المفتاح الأساسي ويرجع المعاملة كلها.
-  */
+   * مفتاح تكرار (idempotency) لمسارات الطحن المباشرة: إعادة إرسال الطلب نفسه
+   * تعيد رقم العملية الأصلي بدل إنشاء صرف وقود/قيد ثاني. يُنفّذ داخل نفس المعاملة
+   * فأي تزامن يفشل بقيد المفتاح الأساسي ويرجع المعاملة كلها.
+   */
   private async registerOperationRequest(
     tx: any,
     idempotencyKey: string,

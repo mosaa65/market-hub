@@ -220,6 +220,8 @@ export interface MillingDocumentDetails extends MillingServiceDocument {
     diesel_unit_cost: number;
     diesel_total_cost: number;
     direct_labor_cost: number;
+    reversed_at?: string | null;
+    reversal_reason?: string | null;
     products?: { name: string; name_ar: string | null } | null;
   }>;
   totalDieselCost: number;
@@ -1174,7 +1176,7 @@ export async function custodyMillingMulti(input: {
         dieselProductId: input.dieselProductId,
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost ?? 0,
-        requestId: input.requestId,
+        idempotencyKey: input.idempotencyKey ?? null,
         notes: input.notes ?? null,
       },
     });

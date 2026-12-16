@@ -512,16 +512,14 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                       "Auto diesel consumption (liters per bag)",
                     )}
                   </Label>
-                  <Input
+                  <QuantityInput
                     id="milling-fuel-rate"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    value={millingFuelRatePerBag}
+                    decimals={3}
+                    min={0}
+                    value={Number(millingFuelRatePerBag) || 0}
                     disabled={!canEdit}
-                    onChange={(e) => setMillingFuelRatePerBag(e.target.value)}
-                    placeholder="0.700"
-                    className="h-9 rounded-lg font-mono text-xs font-bold"
+                    onValueChange={(v) => setMillingFuelRatePerBag(String(v ?? 0))}
+                    className="h-9 font-mono text-xs font-bold"
                   />
                   <p className="text-[10px] leading-4 text-muted-foreground">
                     {t(
