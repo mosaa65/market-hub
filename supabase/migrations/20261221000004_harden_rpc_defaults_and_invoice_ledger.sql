@@ -75,26 +75,42 @@ $$;
 
 -- Number allocators are backend-only. Nest transactions set service_role before
 -- calling them; authenticated clients do not need direct EXECUTE privileges.
-REVOKE ALL ON FUNCTION public.next_treasury_voucher_number(text)
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.next_treasury_voucher_number(text) TO service_role;
-
-REVOKE ALL ON FUNCTION public.fn_next_treasury_transfer_number()
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_next_treasury_transfer_number() TO service_role;
+-- تُنفّذ فقط إذا كانت الدالة موجودة فعلاً (قد يكون ترحيلها الأساسي غير مطبَّق).
+DO $allocator_privs$
+BEGIN
+  IF to_regprocedure('public.next_treasury_voucher_number(text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.next_treasury_voucher_number(text)
+      FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.next_treasury_voucher_number(text) TO service_role;
+  END IF;
+  IF to_regprocedure('public.fn_next_treasury_transfer_number()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.fn_next_treasury_transfer_number()
+      FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_next_treasury_transfer_number() TO service_role;
+  END IF;
+END
+$allocator_privs$;
 
 REVOKE ALL ON SEQUENCE public.treasury_receipt_voucher_seq FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON SEQUENCE public.treasury_payment_voucher_seq FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SEQUENCE public.treasury_transfer_seq FROM PUBLIC, anon, authenticated;
 GRANT USAGE, SELECT ON SEQUENCE public.treasury_receipt_voucher_seq TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.treasury_payment_voucher_seq TO service_role;
-GRANT USAGE, SELECT ON SEQUENCE public.treasury_transfer_seq TO service_role;
 
--- Remove default anon/authenticated table rights from the transfer table;
--- finance users retain read access through its RLS policy, writes stay backend-only.
-REVOKE ALL ON TABLE public.treasury_transfers FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.treasury_transfers TO authenticated;
-GRANT ALL PRIVILEGES ON TABLE public.treasury_transfers TO service_role;
+DO $transfer_privs$
+BEGIN
+  IF to_regclass('public.treasury_transfers') IS NOT NULL THEN
+    -- Remove default anon/authenticated table rights from the transfer table;
+    -- finance users retain read access through its RLS policy, writes stay backend-only.
+    REVOKE ALL ON TABLE public.treasury_transfers FROM PUBLIC, anon, authenticated;
+    GRANT SELECT ON TABLE public.treasury_transfers TO authenticated;
+    GRANT ALL PRIVILEGES ON TABLE public.treasury_transfers TO service_role;
+  END IF;
+  IF to_regclass('public.treasury_transfer_seq') IS NOT NULL THEN
+    REVOKE ALL ON SEQUENCE public.treasury_transfer_seq FROM PUBLIC, anon, authenticated;
+    GRANT USAGE, SELECT ON SEQUENCE public.treasury_transfer_seq TO service_role;
+  END IF;
+END
+$transfer_privs$;
 
 -- The original sequence synchronization marks an untouched sequence as called
 -- at value 1, which makes its first generated number 2. Correct only that exact
