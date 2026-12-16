@@ -20,7 +20,16 @@ for (const mode of ["daily", "activity"] as const) {
     `${mode} mode keeps every visible route`,
     sourceIds.every((id) => shownIds.includes(id)),
   );
-  check(`${mode} mode does not duplicate routes`, new Set(shownIds).size === shownIds.length);
+  // «سندات القبض» مشتركة عمدًا: في السندات وبجوار العملاء والديون.
+  const intentionallyShared = new Set(["payments"]);
+  const uniqueIds = shownIds.filter((id) => !intentionallyShared.has(id));
+  check(`${mode} mode does not duplicate routes`, new Set(uniqueIds).size === uniqueIds.length);
+  const paymentGroups = groups.filter((group) => group.entries.some((e) => e.id === "payments"));
+  check(
+    `${mode} mode shows receipt vouchers with customers/sales`,
+    !sourceIds.includes("payments") ||
+      paymentGroups.some((group) => group.key === "sales" || group.key === "customers"),
+  );
 }
 
 const daily = buildSidebarView(sections, "daily").groups;

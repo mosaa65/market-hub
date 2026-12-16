@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Search, X, Loader2 } from "lucide-react";
+import { handleSlashFocus } from "@/lib/keyboard/slash-search";
 import { cn } from "@/lib/utils";
 import { pillFieldSurface, FieldSize, fieldSize } from "@/design/styles";
 
@@ -90,14 +91,7 @@ export const VortexSearchInput = React.forwardRef<HTMLInputElement, VortexSearch
     React.useEffect(() => {
       if (!enableSlashShortcut) return;
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (
-          e.key === "/" &&
-          document.activeElement?.tagName !== "INPUT" &&
-          document.activeElement?.tagName !== "TEXTAREA"
-        ) {
-          e.preventDefault();
-          inputRef.current?.focus();
-        }
+        handleSlashFocus(e, inputRef.current);
       };
       window.addEventListener("keydown", handleKeyDown);
       return () => window.removeEventListener("keydown", handleKeyDown);

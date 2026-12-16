@@ -1,6 +1,7 @@
 import { useModules } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
 import { activateProfile } from "@/functions/identity/set-profile-active";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -61,6 +62,7 @@ import {
   Filter,
   CheckCircle2,
   XCircle,
+  X,
 } from "lucide-react";
 import { RolePermissionsDialog } from "@/components/role-permissions-dialog";
 import { VortexMetricCard, VortexSearchInput, VortexDateBadge } from "@/components/vortex-ui";
@@ -180,6 +182,28 @@ function UsersPage() {
   const [editLanguage, setEditLanguage] = useState("ar");
   const [editSaving, setEditSaving] = useState(false);
   const [copiedField, setCopiedField] = useState<"password" | "all" | null>(null);
+  const createFormRef = useRef<HTMLFormElement | null>(null);
+
+  // التنقل بلوحة المفاتيح بين حقول نموذج الإنشاء (Enter للتالي) كنماذج العميل والمورد.
+  useEffect(() => {
+    if (!addOpen || issued || !createFormRef.current) return;
+    return attachFormNavigation(createFormRef.current);
+  }, [addOpen, issued]);
+
+  // Esc يغلق النموذج، لكن لا يغلق شاشة بيانات الدخول قبل أن يضغط المستخدم «تم».
+  useEffect(() => {
+    if (!addOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || issued || addSaving) return;
+      if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      event.preventDefault();
+      setAddOpen(false);
+      resetCreateDialog();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addOpen, issued, addSaving]);
 
   async function load() {
     setLoading(true);
@@ -1254,302 +1278,403 @@ function UsersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Create-User Dialog */}
-      <Dialog
-        open={addOpen}
-        onOpenChange={(open) => {
-          if (!open && issued) return;
-          setAddOpen(open);
-          if (!open) resetCreateDialog();
-        }}
-      >
-        <DialogContent
-          className="max-w-md rounded-3xl"
-          onEscapeKeyDown={(e) => {
-            if (issued) e.preventDefault();
-          }}
-          onPointerDownOutside={(e) => {
-            if (issued) e.preventDefault();
-          }}
-          onInteractOutside={(e) => {
-            if (issued) e.preventDefault();
+      {/* Create-User Dialog — بنفس أسلوب نماذج العميل والمورد والموظف */}
+      {addOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/60 p-0 backdrop-blur-sm animate-in fade-in duration-200 sm:items-center sm:p-4"
+          onClick={() => {
+            if (issued || addSaving) return;
+            setAddOpen(false);
+            resetCreateDialog();
           }}
         >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-black">
-              <UserPlus className="size-5 text-primary" />
-              <span>
-                {issued
-                  ? isAr
-                    ? "بيانات دخول الموظف الجديد"
-                    : "Staff Sign-in Credentials"
-                  : isAr
-                    ? "إضافة موظف جديد للمتجر"
-                    : "Add Store Staff Member"}
-              </span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {issued
-                ? isAr
-                  ? "انسخ بيانات الدخول وسلّمها للموظف. لن يتم عرض كلمة المرور مرة أخرى لدواعي الأمان."
-                  : "Copy these credentials and hand them to the user. The password is not shown again."
-                : isAr
-                  ? "سيتم إنشاء الحساب وتعيين الدور التشغيلي فوراً دون الحاجة لتسجيل مسبق."
-                  : "The account and its store role are provisioned immediately."}
-            </DialogDescription>
-          </DialogHeader>
-
-          {issued ? (
-            /* Success View */
-            <div className="space-y-4 py-2">
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-400 flex items-start gap-2.5">
-                <Check className="size-4 shrink-0 mt-0.5 text-emerald-600" />
-                <span className="font-semibold">
-                  {isAr
-                    ? "تم إنشاء الحساب بنجاح وتعيين الصلاحيات! سلّم البيانات التالية للموظف الآن."
-                    : "Account created and role assigned successfully."}
-                </span>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-user-title"
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border/80 bg-background/95 p-5 shadow-2xl backdrop-blur-md animate-in slide-in-from-bottom-3 duration-200 sm:max-h-[90dvh] sm:rounded-3xl sm:p-7 sm:zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+            dir={isAr ? "rtl" : "ltr"}
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/60 pb-4">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <div
+                  className={cn(
+                    "grid size-11 shrink-0 place-items-center rounded-full border shadow-sm",
+                    issued
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600"
+                      : "border-primary/20 bg-primary/10 text-primary",
+                  )}
+                >
+                  {issued ? <KeyRound className="size-5" /> : <UserPlus className="size-5" />}
+                </div>
+                <div className="min-w-0">
+                  <h3 id="create-user-title" className="truncate text-lg font-bold tracking-tight text-foreground">
+                    {issued
+                      ? isAr
+                        ? "بيانات دخول المستخدم الجديد"
+                        : "New user sign-in credentials"
+                      : isAr
+                        ? "إضافة مستخدم للنظام"
+                        : "Add a system user"}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {issued
+                      ? isAr
+                        ? "انسخها وسلّمها الآن؛ لن تُعرض كلمة المرور مرة أخرى"
+                        : "Copy them now; the password is not shown again"
+                      : isAr
+                        ? "حساب دخول ودور تشغيلي يُفعَّلان فورًا"
+                        : "Sign-in account and role, active immediately"}
+                  </p>
+                </div>
               </div>
+              {!issued && (
+                <button
+                  type="button"
+                  aria-label={isAr ? "إغلاق" : "Close"}
+                  onClick={() => {
+                    setAddOpen(false);
+                    resetCreateDialog();
+                  }}
+                  disabled={addSaving}
+                  className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-surface-2 text-muted-foreground transition hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
 
-              <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
-                <CredentialRow label={isAr ? "الاسم" : "Name"} value={issued.full_name} />
-                {issued.phone && (
-                  <CredentialRow label={isAr ? "رقم الهاتف" : "Phone"} value={issued.phone} />
-                )}
-                <CredentialRow
-                  label={isAr ? "معرف الدخول / البريد" : "Login Identifier / Email"}
-                  value={issued.email}
-                />
-                <div className="flex items-center justify-between gap-3 pt-1 border-t border-border/40">
-                  <span className="text-[11px] font-bold text-muted-foreground">
-                    {isAr ? "كلمة المرور" : "Password"}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <code className="rounded-xl bg-background px-2.5 py-1 font-mono text-xs text-foreground font-black border border-border/70">
-                      {issued.password}
-                    </code>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 rounded-xl px-2 text-[11px]"
-                      onClick={() => void copyToClipboard(issued.password, "password")}
-                    >
-                      {copiedField === "password" ? (
-                        <Check className="size-3 text-emerald-500" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
-                      <span>{isAr ? "نسخ" : "Copy"}</span>
-                    </Button>
+            {issued ? (
+              <div className="mt-4 flex min-h-0 flex-1 flex-col">
+                <div className="flex-1 space-y-4 overflow-y-auto pe-1">
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-400">
+                    <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                    <span className="font-semibold">
+                      {isAr
+                        ? "تم إنشاء الحساب وتعيين الدور بنجاح. سلّم البيانات التالية للمستخدم."
+                        : "Account created and role assigned successfully."}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3 rounded-2xl border border-border/70 bg-surface/60 p-4">
+                    <CredentialRow label={isAr ? "الاسم" : "Name"} value={issued.full_name} />
+                    {issued.phone && (
+                      <CredentialRow label={isAr ? "رقم الهاتف" : "Phone"} value={issued.phone} />
+                    )}
+                    <CredentialRow
+                      label={isAr ? "معرّف الدخول" : "Login identifier"}
+                      value={issued.email}
+                    />
+                    <CredentialRow
+                      label={isAr ? "الدور" : "Role"}
+                      value={getRoleMeta(issued.role).labelAr}
+                    />
+                    <div className="flex items-center justify-between gap-3 border-t border-border/40 pt-3">
+                      <span className="text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "كلمة المرور" : "Password"}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <code className="rounded-xl border border-border/70 bg-background px-2.5 py-1 font-mono text-xs font-black text-foreground" dir="ltr">
+                          {issued.password}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void copyToClipboard(issued.password, "password")}
+                          className="inline-flex h-8 items-center gap-1 rounded-full border border-border/70 bg-background px-3 text-[11px] font-bold transition hover:border-primary/40 hover:text-primary"
+                        >
+                          {copiedField === "password" ? (
+                            <Check className="size-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="size-3.5" />
+                          )}
+                          <span>{isAr ? "نسخ" : "Copy"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-primary/30 bg-primary/5 text-xs font-bold text-primary transition hover:bg-primary/10"
+                    onClick={() =>
+                      void copyToClipboard(
+                        isAr
+                          ? `مرحباً بك في نظام فورتكس!\nبيانات الدخول لحسابك:\n${issued.phone ? `الهاتف: ${issued.phone}\n` : ""}معرف الدخول: ${issued.email}\nكلمة المرور: ${issued.password}\nرابط الدخول: ${window.location.origin}/auth`
+                          : `Welcome to Vortex ERP!\nYour sign-in credentials:\n${issued.phone ? `Phone: ${issued.phone}\n` : ""}Login: ${issued.email}\nPassword: ${issued.password}\nLink: ${window.location.origin}/auth`,
+                        "all",
+                      )
+                    }
+                  >
+                    {copiedField === "all" ? (
+                      <Check className="size-4 text-emerald-500" />
+                    ) : (
+                      <MessageCircle className="size-4" />
+                    )}
+                    <span>
+                      {isAr ? "نسخ رسالة الترحيب مع بيانات الدخول" : "Copy full welcome message"}
+                    </span>
+                  </button>
+                </div>
+                <div className="mt-3 flex w-full items-center gap-2 border-t border-border/60 pt-4">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => {
+                      setAddOpen(false);
+                      resetCreateDialog();
+                    }}
+                    className="flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-foreground text-xs font-bold text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] sm:text-sm"
+                  >
+                    <Check className="size-4 text-primary" />
+                    <span>{isAr ? "تم، إنهاء" : "Done"}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                ref={createFormRef}
+                data-form-nav-scope
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())) return;
+                  void createStoreUser();
+                }}
+                className="mt-4 flex min-h-0 flex-1 flex-col"
+              >
+                <div className="flex-1 space-y-5 overflow-y-auto pe-1">
+                  {/* القسم 1: الهوية */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground">
+                      <Sparkles className="size-3.5 text-primary" />
+                      <span>{isAr ? "البيانات الأساسية" : "Primary information"}</span>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-foreground">
+                        {isAr ? "الاسم الكامل" : "Full name"} <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <UserPlus className="pointer-events-none absolute start-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                          data-form-nav
+                          autoFocus
+                          required
+                          value={addName}
+                          onChange={(e) => setAddName(e.target.value)}
+                          placeholder={isAr ? "مثال: عبد الرحمن محمد" : "e.g. Ahmed Ali"}
+                          maxLength={120}
+                          disabled={addSaving}
+                          className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 ps-11 pe-4 text-sm font-medium transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* القسم 2: الدخول */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground">
+                      <Phone className="size-3.5 text-primary" />
+                      <span>{isAr ? "بيانات الدخول" : "Sign-in details"}</span>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-foreground">
+                        {isAr ? "رقم الهاتف" : "Phone number"}
+                      </label>
+                      <div className="flex gap-2">
+                        <CountrySelector value={addCountry} onChange={setAddCountry} disabled={addSaving} />
+                        <div className="relative flex-1">
+                          <Phone className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                          <input
+                            data-form-nav
+                            type="tel"
+                            dir="ltr"
+                            value={addPhone}
+                            onChange={(e) => setAddPhone(e.target.value)}
+                            placeholder={addCountry.placeholder}
+                            maxLength={addCountry.maxLength + 4}
+                            disabled={addSaving}
+                            className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 pl-11 pr-4 text-left font-mono text-sm font-medium transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
+                      </div>
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        {isAr
+                          ? "يسجل المستخدم دخوله برقم الهاتف مباشرة."
+                          : "The user signs in with this phone number."}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-foreground">
+                        {isAr ? "البريد الإلكتروني (إن لم يُستخدم الهاتف)" : "Email (if no phone)"}
+                      </label>
+                      <div className="relative">
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                          data-form-nav
+                          type="email"
+                          dir="ltr"
+                          value={addEmail}
+                          onChange={(e) => setAddEmail(e.target.value)}
+                          placeholder="employee@vortex.app"
+                          maxLength={255}
+                          disabled={addSaving}
+                          className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 pl-11 pr-4 text-left text-sm font-medium transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* القسم 3: الدور */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground">
+                      <ShieldCheck className="size-3.5 text-primary" />
+                      <span>{isAr ? "الدور التشغيلي" : "Store role"}</span>
+                    </div>
+                    <div role="radiogroup" aria-label={isAr ? "الدور" : "Role"} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {STORE_ROLES.map((ro) => {
+                        const roleMeta = getRoleMeta(ro);
+                        const RoleIcon = roleMeta.icon;
+                        const selected = addRole === ro;
+                        return (
+                          <button
+                            key={ro}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            data-form-nav
+                            disabled={addSaving}
+                            onClick={() => setAddRole(ro)}
+                            className={cn(
+                              "relative flex h-12 items-center gap-2 rounded-2xl border px-3 text-start text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                              selected
+                                ? "border-primary/60 bg-primary/[0.08] text-foreground shadow-sm"
+                                : "border-border/70 bg-surface/60 text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                            )}
+                          >
+                            <span className={cn("grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border/60", roleMeta.colorClass)}>
+                              <RoleIcon className="size-3.5" />
+                            </span>
+                            <span className="truncate">{roleMeta.labelAr}</span>
+                            {selected && <Check className="absolute end-2 top-2 size-3 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* القسم 4: كلمة المرور */}
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground">
+                      <KeyRound className="size-3.5 text-primary" />
+                      <span>{isAr ? "كلمة المرور" : "Password"}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded-2xl bg-muted/60 p-1">
+                      {[
+                        { generated: true, label: isAr ? "توليد تلقائي آمن" : "Generate securely" },
+                        { generated: false, label: isAr ? "كتابة يدوية" : "Enter manually" },
+                      ].map((option) => (
+                        <button
+                          key={String(option.generated)}
+                          type="button"
+                          data-form-nav
+                          disabled={addSaving}
+                          aria-pressed={useGeneratedPassword === option.generated}
+                          onClick={() => setUseGeneratedPassword(option.generated)}
+                          className={cn(
+                            "h-10 rounded-xl text-xs font-bold transition",
+                            useGeneratedPassword === option.generated
+                              ? "bg-background text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    {!useGeneratedPassword && (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <input
+                          data-form-nav
+                          type="password"
+                          value={addPassword}
+                          onChange={(e) => setAddPassword(e.target.value)}
+                          placeholder={isAr ? "8 أحرف على الأقل" : "At least 8 characters"}
+                          aria-label={isAr ? "كلمة المرور" : "Password"}
+                          autoComplete="new-password"
+                          maxLength={128}
+                          disabled={addSaving}
+                          className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-4 text-sm font-medium transition placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        />
+                        <input
+                          data-form-nav
+                          type="password"
+                          value={addConfirmPassword}
+                          onChange={(e) => setAddConfirmPassword(e.target.value)}
+                          placeholder={isAr ? "تأكيد كلمة المرور" : "Confirm password"}
+                          aria-label={isAr ? "تأكيد كلمة المرور" : "Confirm password"}
+                          autoComplete="new-password"
+                          maxLength={128}
+                          disabled={addSaving}
+                          className={cn(
+                            "h-12 w-full rounded-2xl border bg-surface/80 px-4 text-sm font-medium transition placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20",
+                            addConfirmPassword && addConfirmPassword !== addPassword
+                              ? "border-rose-500/60 focus:border-rose-500"
+                              : "border-border/80 focus:border-primary",
+                          )}
+                        />
+                      </div>
+                    )}
+                    <p className="text-[10px] leading-relaxed text-muted-foreground">
+                      {useGeneratedPassword
+                        ? isAr
+                          ? "تُولَّد كلمة مرور آمنة في الخادم وتُعرض مرة واحدة بعد الإنشاء."
+                          : "A secure password is generated on the server and shown once."
+                        : isAr
+                          ? "لن تُحفظ كلمة المرور أو تُعرض بعد إنشاء الحساب."
+                          : "The password is not stored or shown after creation."}
+                    </p>
                   </div>
                 </div>
-                <CredentialRow
-                  label={isAr ? "الدور" : "Role"}
-                  value={getRoleMeta(issued.role).labelAr}
-                />
-              </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full gap-2 rounded-2xl text-xs h-10 font-bold border-primary/30 text-primary hover:bg-primary/10"
-                onClick={() =>
-                  void copyToClipboard(
-                    isAr
-                      ? `مرحباً بك في نظام فورتكس!\nبيانات الدخول لحسابك:\n${issued.phone ? `الهاتف: ${issued.phone}\n` : ""}معرف الدخول: ${issued.email}\nكلمة المرور: ${issued.password}\nرابط الدخول: ${window.location.origin}/auth`
-                      : `Welcome to Vortex ERP!\nYour sign-in credentials:\n${issued.phone ? `Phone: ${issued.phone}\n` : ""}Login: ${issued.email}\nPassword: ${issued.password}\nLink: ${window.location.origin}/auth`,
-                    "all",
-                  )
-                }
-              >
-                {copiedField === "all" ? (
-                  <Check className="size-4 text-emerald-500" />
-                ) : (
-                  <MessageCircle className="size-4" />
-                )}
-                <span>
-                  {isAr ? "نسخ رسالة الترحيب وبيانات الدخول كاملة" : "Copy Full Welcome Message"}
-                </span>
-              </Button>
-            </div>
-          ) : (
-            /* Input Form */
-            <div className="space-y-4 py-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">
-                  {isAr ? "الاسم الكامل للموظف" : "Full Name"}
-                </label>
-                <Input
-                  value={addName}
-                  onChange={(e) => setAddName(e.target.value)}
-                  placeholder={isAr ? "مثال: عبد الرحمن محمد" : "e.g. Ahmed Ali"}
-                  className="h-10 text-xs rounded-2xl border-border/70"
-                  maxLength={120}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">
-                  {isAr ? "رقم الهاتف (لتسجيل الدخول الفوري)" : "Phone number (for sign in)"}
-                </label>
-                <div className="flex gap-2">
-                  <CountrySelector
-                    value={addCountry}
-                    onChange={setAddCountry}
+                <div className="mt-3 flex w-full items-center gap-2 border-t border-border/60 pt-4">
+                  <button
+                    data-form-nav
+                    type="submit"
+                    disabled={addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())}
+                    className="flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-foreground text-xs font-bold text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] disabled:opacity-50 sm:text-sm"
+                  >
+                    {addSaving ? (
+                      <Loader2 className="size-4 animate-spin text-primary" />
+                    ) : (
+                      <Check className="size-4 text-primary" />
+                    )}
+                    <span>
+                      {addSaving
+                        ? isAr
+                          ? "جارٍ إنشاء الحساب..."
+                          : "Creating..."
+                        : isAr
+                          ? "إنشاء الحساب"
+                          : "Create account"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={addSaving}
-                  />
-                  <Input
-                    type="tel"
-                    value={addPhone}
-                    onChange={(e) => setAddPhone(e.target.value)}
-                    placeholder={addCountry.placeholder}
-                    className="h-10 text-xs rounded-2xl border-border/70 flex-1 dir-ltr text-right"
-                    maxLength={addCountry.maxLength + 4}
-                  />
+                    onClick={() => {
+                      setAddOpen(false);
+                      resetCreateDialog();
+                    }}
+                    className="flex h-12 cursor-pointer items-center justify-center rounded-2xl bg-muted/80 px-5 text-xs font-bold text-muted-foreground transition hover:text-foreground active:scale-[0.98] sm:px-6 sm:text-sm"
+                  >
+                    {isAr ? "إلغاء" : "Cancel"}
+                  </button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {isAr
-                    ? "يُستخدم رقم الهاتف لتسجيل الدخول مباشرة بدون تعقيد."
-                    : "Used directly to sign in by phone number."}
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">
-                  {isAr
-                    ? "البريد الإلكتروني (اختياري، في حال عدم استخدام الهاتف)"
-                    : "Email (optional, if no phone)"}
-                </label>
-                <Input
-                  type="email"
-                  value={addEmail}
-                  onChange={(e) => setAddEmail(e.target.value)}
-                  placeholder="employee@vortex.app"
-                  className="h-10 text-xs rounded-2xl border-border/70"
-                  dir="ltr"
-                  maxLength={255}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">
-                  {isAr ? "الدور التشغيلي الأولي" : "Store Role"}
-                </label>
-                <Select value={addRole} onValueChange={(v) => setAddRole(v as StoreRole)}>
-                  <SelectTrigger className="w-full h-10 text-xs rounded-2xl border-border/70">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STORE_ROLES.map((ro) => (
-                      <SelectItem key={ro} value={ro} className="text-xs">
-                        {getRoleMeta(ro).labelAr}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="rounded-2xl border border-border/60 bg-muted/20 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                <div className="flex items-center justify-between gap-3">
-                  <label className="text-xs font-bold text-foreground">
-                    {isAr ? "كلمة المرور" : "Password"}
-                  </label>
-                  <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={useGeneratedPassword}
-                      onChange={(e) => setUseGeneratedPassword(e.target.checked)}
-                      className="accent-primary"
-                    />
-                    <span>{isAr ? "توليد تلقائي" : "Generate automatically"}</span>
-                  </label>
-                </div>
-                {!useGeneratedPassword && (
-                  <>
-                    <label className="block pt-2 text-[11px] font-semibold text-foreground">
-                      {isAr ? "كلمة المرور" : "Password"}
-                    </label>
-                    <Input
-                      type="password"
-                      value={addPassword}
-                      onChange={(e) => setAddPassword(e.target.value)}
-                      placeholder={isAr ? "8 أحرف على الأقل" : "At least 8 characters"}
-                      className="h-10 text-xs rounded-2xl border-border/70"
-                      autoComplete="new-password"
-                      maxLength={128}
-                    />
-                    <label className="block pt-2 text-[11px] font-semibold text-foreground">
-                      {isAr ? "تأكيد كلمة المرور" : "Confirm Password"}
-                    </label>
-                    <Input
-                      type="password"
-                      value={addConfirmPassword}
-                      onChange={(e) => setAddConfirmPassword(e.target.value)}
-                      placeholder={isAr ? "أعد كتابة كلمة المرور" : "Re-enter password"}
-                      className="h-10 text-xs rounded-2xl border-border/70"
-                      autoComplete="new-password"
-                      maxLength={128}
-                    />
-                  </>
-                )}
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  {useGeneratedPassword
-                    ? isAr
-                      ? "سيتم توليد كلمة مرور آمنة في السيرفر وعرضها مرة واحدة بعد نجاح الإنشاء."
-                      : "A secure password will be generated on the server and shown once after creation."
-                    : isAr
-                      ? "لن يتم حفظ كلمة المرور أو عرضها بعد إنشاء الحساب."
-                      : "The password will not be stored or shown after account creation."}
-                </p>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter className="gap-2">
-            {issued ? (
-              <Button
-                size="sm"
-                className="rounded-2xl h-10 px-6 font-bold"
-                onClick={() => {
-                  setAddOpen(false);
-                  resetCreateDialog();
-                }}
-              >
-                {isAr ? "تم، إنهاء" : "Done"}
-              </Button>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-2xl h-10 px-4"
-                  onClick={() => setAddOpen(false)}
-                >
-                  {isAr ? "إلغاء" : "Cancel"}
-                </Button>
-                <Button
-                  size="sm"
-                  className="rounded-2xl h-10 px-5 gap-1.5 font-bold"
-                  disabled={addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())}
-                  onClick={() => void createStoreUser()}
-                >
-                  {addSaving && <Loader2 className="size-4 animate-spin" />}
-                  <span>
-                    {addSaving
-                      ? isAr
-                        ? "جارٍ إنشاء الحساب..."
-                        : "Creating..."
-                      : isAr
-                        ? "إنشاء الحساب فوراً"
-                        : "Create Account"}
-                  </span>
-                </Button>
-              </>
+              </form>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
