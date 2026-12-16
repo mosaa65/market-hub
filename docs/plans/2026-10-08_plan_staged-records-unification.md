@@ -40,15 +40,15 @@
 
 | المهمة | المكوّنات المعروفة | إرشاد الاستخدام |
 |---|---|---|
-| الشريط العام للبحث/الفلاتر/الترتيب والإجراءات | [table-toolbar.tsx](../src/components/ui/table-toolbar.tsx) | مستخدم في صفحات سجلات متعددة. طوّره أو أنشئ wrapper توافق له؛ لا تنشئ نسخة لكل صفحة. |
-| حقل البحث داخل هذا الشريط | [search-input.tsx](../src/components/ui/search-input.tsx) | يدعم debounce اختياريًا. لا تفعّل debounce محليًا بلا حاجة؛ للبحث الخادمي استخدم تأخيرًا واعرض الحالة بوضوح. |
-| الجدول العام | [data-table.tsx](../src/components/ui/data-table.tsx) | هو خيار الجدول الأساسي الحالي. الصفحة تزوده بالأعمدة والبيانات، ولا ينبغي أن يحتوي قواعد المورد أو المنتج. |
-| scaffold سجلات عام قديم/غير مستخدم من الصفحات | [list-page.tsx](../src/components/ui/list-page.tsx) | يركب toolbar وجدولًا فقط؛ لا يفترض أنه يحل البطاقات/القائمة. طوّره أو استبدله بقرار واضح، لا تترك scaffold متنافسًا. |
-| حقل بحث Vortex بديل | [vortex-search-input.tsx](../src/components/vortex-ui/inputs/vortex-search-input.tsx) | مستخدم في شاشات أخرى خارج `TableToolbar`. لا توحّد/تحذف دون حصر API والمستخدمين واختبار الترحيل. |
-| بدائل Vortex للرأس والجدول والـRealtime | [vortex-table-header.tsx](../src/components/vortex-ui/table/vortex-table-header.tsx)، [vortex-streaming-table.tsx](../src/components/vortex-ui/table/vortex-streaming-table.tsx)، [use-vortex-table-cache.ts](../src/components/vortex-ui/state/use-vortex-table-cache.ts) | لا توجد استخدامات routes مؤكدة في التدقيق السابق. لا تضف مستخدمين لها قبل مقارنة النواقص والاتفاق على مكوّن مرجعي واحد. |
-| Realtime المستخدم | [realtime.ts](../src/lib/realtime.ts) | مسار مشترك مؤثر على الصفحات التي تستدعي `useRealtimeTable`. لا تصلح مشكلة Realtime بpatch محلي داخل route إذا كانت المشكلة عامة. |
-| مفاتيح البيانات وسياسة Query | [query-keys.ts](../src/lib/query-keys.ts)، [router.tsx](../src/router.tsx) | تحقّق من نطاق المستخدم/الشركة ومعايير query قبل reuse أو invalidation. إعداد cache في الذاكرة ليس تخزينًا دائمًا. |
-| أغلفة ونماذج قابلة لإعادة الاستخدام | [modal.tsx](../src/components/ui/modal.tsx)، [vortex-drawer-dialog.tsx](../src/components/vortex-ui/form/vortex-drawer-dialog.tsx)، ومكونات الحقول | استخدم shell مشتركًا للتركيز/الإغلاق/التمرير/RTL، لكن أبقِ الحقول والتحقق والـCRUD الخاصة بالكيان في الشاشة أو hook المجال. |
+| الشريط العام للبحث/الفلاتر/الترتيب والإجراءات | [table-toolbar.tsx](../../src/components/ui/table-toolbar.tsx) | مستخدم في صفحات سجلات متعددة. طوّره أو أنشئ wrapper توافق له؛ لا تنشئ نسخة لكل صفحة. |
+| حقل البحث داخل هذا الشريط | [search-input.tsx](../../src/components/ui/search-input.tsx) | يدعم debounce اختياريًا. لا تفعّل debounce محليًا بلا حاجة؛ للبحث الخادمي استخدم تأخيرًا واعرض الحالة بوضوح. |
+| الجدول العام | [data-table.tsx](../../src/components/ui/data-table.tsx) | هو خيار الجدول الأساسي الحالي. الصفحة تزوده بالأعمدة والبيانات، ولا ينبغي أن يحتوي قواعد المورد أو المنتج. |
+| scaffold سجلات عام قديم/غير مستخدم من الصفحات | [list-page.tsx](../../src/components/ui/list-page.tsx) | يركب toolbar وجدولًا فقط؛ لا يفترض أنه يحل البطاقات/القائمة. طوّره أو استبدله بقرار واضح، لا تترك scaffold متنافسًا. |
+| حقل بحث Vortex بديل | [vortex-search-input.tsx](../../src/components/vortex-ui/inputs/vortex-search-input.tsx) | مستخدم في شاشات أخرى خارج `TableToolbar`. لا توحّد/تحذف دون حصر API والمستخدمين واختبار الترحيل. |
+| بدائل Vortex للرأس والجدول والـRealtime | [vortex-table-header.tsx](../../src/components/vortex-ui/table/vortex-table-header.tsx)، [vortex-streaming-table.tsx](../../src/components/vortex-ui/table/vortex-streaming-table.tsx)، [use-vortex-table-cache.ts](../../src/components/vortex-ui/state/use-vortex-table-cache.ts) | لا توجد استخدامات routes مؤكدة في التدقيق السابق. لا تضف مستخدمين لها قبل مقارنة النواقص والاتفاق على مكوّن مرجعي واحد. |
+| Realtime المستخدم | [realtime.ts](../../src/lib/realtime.ts) | مسار مشترك مؤثر على الصفحات التي تستدعي `useRealtimeTable`. لا تصلح مشكلة Realtime بpatch محلي داخل route إذا كانت المشكلة عامة. |
+| مفاتيح البيانات وسياسة Query | [query-keys.ts](../../src/lib/query-keys.ts)، [router.tsx](../../src/router.tsx) | تحقّق من نطاق المستخدم/الشركة ومعايير query قبل reuse أو invalidation. إعداد cache في الذاكرة ليس تخزينًا دائمًا. |
+| أغلفة ونماذج قابلة لإعادة الاستخدام | [modal.tsx](../../src/components/ui/modal.tsx)، [vortex-drawer-dialog.tsx](../../src/components/vortex-ui/form/vortex-drawer-dialog.tsx)، ومكونات الحقول | استخدم shell مشتركًا للتركيز/الإغلاق/التمرير/RTL، لكن أبقِ الحقول والتحقق والـCRUD الخاصة بالكيان في الشاشة أو hook المجال. |
 
 ## 4. الخطة المرحلية
 
@@ -118,7 +118,7 @@
 
 #### عند تنفيذ صفحة الموردين تحديدًا
 
-- اقرأ [suppliers route](../src/routes/_app.suppliers.tsx) واستخرج query والمفاتيح والـpermissions ومصدر الأرصدة وعمليات الإضافة/التعديل والحذف.
+- اقرأ [suppliers route](../../src/routes/_app.suppliers.tsx) واستخرج query والمفاتيح والـpermissions ومصدر الأرصدة وعمليات الإضافة/التعديل والحذف.
 - استخدم toolbar/records shell العام بعد تثبيت عقده؛ لا تنشئ `SupplierToolbar` و`SupplierTable` يعيدان نفس الواجهة.
 - عرّف renderer خاصًا بالمورد، ولا تعرض رصيدًا أو تفاصيل مالية إلا للمصرح لهم. تحقق إن كان الرصيد لكل منشأة/عملة/تاريخ أو نطاق آخر.
 - تأكد أن الفلترة والعدادات تحترم RLS ومعايير query نفسها، وأن عمليات CRUD لم تتغير بسبب إعادة الهيكلة.
@@ -196,15 +196,15 @@
 
 ## 8. مراجع المصدر الأساسية
 
-- [TableToolbar](../src/components/ui/table-toolbar.tsx)
-- [SearchInput](../src/components/ui/search-input.tsx)
-- [DataTable](../src/components/ui/data-table.tsx)
-- [ListPage scaffold](../src/components/ui/list-page.tsx)
-- [Query key definitions](../src/lib/query-keys.ts)
-- [QueryClient configuration](../src/router.tsx)
-- [Realtime hook/cache updater](../src/lib/realtime.ts)
-- [Auth lifecycle](../src/lib/auth.tsx)
-- [Products route](../src/routes/_app.products.tsx)
-- [Suppliers route](../src/routes/_app.suppliers.tsx)
-- [Customers route](../src/routes/_app.customers.tsx)
-- [Inventory route](../src/routes/_app.inventory.tsx)
+- [TableToolbar](../../src/components/ui/table-toolbar.tsx)
+- [SearchInput](../../src/components/ui/search-input.tsx)
+- [DataTable](../../src/components/ui/data-table.tsx)
+- [ListPage scaffold](../../src/components/ui/list-page.tsx)
+- [Query key definitions](../../src/lib/query-keys.ts)
+- [QueryClient configuration](../../src/router.tsx)
+- [Realtime hook/cache updater](../../src/lib/realtime.ts)
+- [Auth lifecycle](../../src/lib/auth.tsx)
+- [Products route](../../src/routes/_app.products.tsx)
+- [Suppliers route](../../src/routes/_app.suppliers.tsx)
+- [Customers route](../../src/routes/_app.customers.tsx)
+- [Inventory route](../../src/routes/_app.inventory.tsx)

@@ -39,20 +39,19 @@ supabase/seeds/
 │   ├── README.md
 │   └── customer-template.sql.example
 │
-├── 03_samples/                  ← يدوي، بيانات عرض لكل نشاط
-│   ├── README.md
-│   └── sample-mill.sql          مطحنة دقيق
+├── 03_samples/                  ← (فارغ حاليًا) بيانات عرض لكل نشاط
+│   └── README.md
 │
 ├── 04_tests/                    ← يدوي، من الاختبارات الآلية
 │   ├── README.md
 │   └── fixtures.sql.example
 │
 └── 05_local_production/         ← مخصص لبذور Docker المحلية فقط
-    ├── 01_milling_catalog.sql   كتالوج المطحنة بلا بيانات تشغيلية
+    ├── 01_milling_catalog.sql   كتالوج المطحنة المعتمد (مصدر وحيد — لا نسخة عيّنة موازية)
     └── 02_company_defaults.sql هوية وإعدادات نسخة Docker المحلية
 ```
 
-يشغّل `scripts/apply-selfhosted-seeds.mjs` بذرة `05_local_production` على قاعدة
+يشغّل `scripts/db/apply-selfhosted-seeds.mjs` بذرة `05_local_production` على قاعدة
 Docker المحلية فقط. كما يشغّل بذرة `06_platform_admins.sql` لهذا الهدف وحده.
 لا تُدرج أيًا منهما في `supabase/config.toml` أو مسار بذور السحابة.
 
@@ -134,17 +133,10 @@ WHEN 'SERVICE'      THEN '4311';              -- الإيراد
 
 ## تشغيل ملفات العيّنات
 
-ملفات `03_samples/` اختيارية و**لا تُشغَّل تلقائيًا**:
-
-```bash
-# مطحنة
-psql "$DATABASE_URL" -f supabase/seeds/03_samples/sample-mill.sql
-```
-
-أو الصق الملف في Supabase Studio ← محرر SQL ← تشغيل.
-
-> **تحذير:** لا تُشغّل أي ملف من `03_samples/` على قاعدة عميل حقيقي. سيُدخل
-> منتجات وعملاء وهميين في دفاتره.
+مجلد `03_samples/` فارغ حاليًا: كتالوج المطحنة اعتمد مصدره الوحيد
+`05_local_production/01_milling_catalog.sql` (يُشغَّل عبر `npm run db:rebuild` أو
+`scripts/db/apply-selfhosted-seeds.mjs`)، وحُذفت نسخة العيّنة `sample-mill.sql`
+لأنها كانت مكرّرة وأقدم (بلا نسخ 10 كجم وبأسماء بصيغة قديمة).
 
 ### نشاط غير موجود في القائمة؟
 
@@ -154,8 +146,7 @@ psql "$DATABASE_URL" -f supabase/seeds/03_samples/sample-mill.sql
 
 ## قواعد كتابة أي ملف بيانات
 
-هذه القواعد ملزمة لكل ملف في هذا المجلد. المرجع الكامل:
-`supabase/docs/2026-10-12_guide_migrations-rules.md`.
+هذه القواعد ملزمة لكل ملف في هذا المجلد. المرجع الكامل: `supabase/MIGRATIONS_RULES.md` (والنسخة المؤرشفة: `docs/archive/database/supabase/2026-10-12_guide_migrations-rules.md`).
 
 ### 1. ثابت (Idempotent)
 كل `INSERT` ينتهي بـ `ON CONFLICT` على **مفتاح أعمال حقيقي** — اسم أو رمز أو
@@ -219,6 +210,6 @@ npx supabase db query --linked --file supabase/seeds/01_system/06_platform_admin
 
 ## المراجع
 
-- `supabase/docs/2026-10-12_guide_migrations-rules.md` — قانون الترحيلات والبيانات (ملزم)
-- `supabase/SEEDS_AND_REFERENCE_REFACTOR_PLAN.md` — خطة هذا التنظيم
+- `supabase/MIGRATIONS_RULES.md` — قانون الترحيلات والبيانات (ملزم)
 - `supabase/migrations/README.md` — دليل البنية
+- `../docs/database/README.md` — فهرس قاعدة البيانات

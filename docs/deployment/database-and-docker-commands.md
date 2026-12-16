@@ -157,7 +157,7 @@ npm run db:backup
 المسار الافتراضي `%USERPROFILE%\MarketHubBackups\<timestamp>\`. تحتوي الحزمة `database.dump` وملفات Supabase Storage وملفي البيئة و`manifest.json`. ملفات البيئة أسرار؛ احتفظ بمجلد النسخة كاملًا في مكان آمن، وانسخ نسخة مشفرة إلى وسيط خارج الجهاز. لتحديد قرص آخر:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-local-production.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup/backup-local-production.ps1 `
   -DestinationRoot "E:\MarketHubBackups"
 ```
 
@@ -176,6 +176,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-local-product
 ```
 
 تأكد أن الهدف `127.0.0.1:5433` وأن الإصدارات المعلّقة هي المتوقعة. إذا ظهر إصدار غير متوقع، أو إصدار مسجل لا يوجد ملفه، توقف ولا تطبق.
+إذا كان سجل الترحيلات مفقودًا أو فارغًا لكن مخطط `public` يحتوي كائنات، يرفض المشغّل تطبيق السلسلة كاملة؛ لا تتجاوز هذا الحاجز، وافحص سجل القاعدة ومخططها قبل أي إصلاح.
 
 ### ب. تطبيق الترحيلات بعد مراجعة المعاينة
 
@@ -236,7 +237,7 @@ npm run update:customer:local
 أو مباشرة دون npm:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-customer.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/update-development-customer.ps1
 ```
 
 استخدم صيغة `npm run` فقط على جهاز عليه Node.js وnpm.
@@ -246,7 +247,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-c
 يمكن تحديد مكان النسخة الاحتياطية:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-development-customer.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/update-development-customer.ps1 `
   -BackupRoot 'E:\MarketHubBackups'
 ```
 
@@ -312,7 +313,7 @@ docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait
 
 ## 8. تغييرات Supabase Cloud
 
-`npm run db:cloud:push` هو المساعد المخصص للسحابة. يتحقق من المشروع والرابط وسجل الترحيلات؛ لا تخلطه مع أوامر Docker المحلية. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
+`npm run db:cloud:push` هو المساعد المخصص للسحابة. يحتاج `SUPABASE_MIGRATION_DB_URL` في `.env` إلى رابط PostgreSQL المباشر للمشروع المرتبط. اترك `SUPABASE_DB_URL` لاتصال التطبيق عبر Pooler؛ لا يمرر هذا الرابط إلى أداة الترحيل. يتحقق المساعد من المضيف وسجل الترحيلات قبل أن يطلب تأكيدًا يدويًا، ويرفض التاريخ غير المطابق لبادئة ملفات `supabase/migrations/` النشطة. هذا المسار منفصل عن Docker المحلي. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
 
 ## 9. سياسة كاش Docker والبناء بدون استهلاك إنترنت (Offline Build Policy)
 
@@ -352,8 +353,8 @@ docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait
 
 ## مراجع متخصصة
 
-- [سياق بنية الإنتاج المحلي](2026-11-04-local-production-docker-runbook.md).
-- [قواعد كاش Docker والبناء بدون إنترنت](DOCKER_CACHE_POLICY.md).
+- [سياق بنية الإنتاج المحلي](./local-production-docker-runbook.md).
+- [قواعد كاش Docker والبناء بدون إنترنت](./docker-cache-policy.md).
 - [تجهيز جهاز عميل جديد](windows-customer-installation.md).
 - [ملفات Compose المحلية](../../deploy/README.md).
 - [قائمة أوامر npm](../../package.json).

@@ -1,8 +1,8 @@
-# 01_system — بيانات النظام
+﻿# 01_system — بيانات النظام
 
 الملفات المدرجة صراحةً في `supabase/config.toml` تُشغَّل تلقائيًا عند `db reset`.
 ملف مسؤولي المنصة `06_platform_admins.sql` مستثنى ولا يُشغَّل تلقائيًا.
-استثناءً، يشغّله `scripts/apply-selfhosted-seeds.mjs` لقاعدة Docker المحلية
+استثناءً، يشغّله `scripts/db/apply-selfhosted-seeds.mjs` لقاعدة Docker المحلية
 بعد تأكيد العبارة المطلوبة؛ لا يشغّله `supabase db reset` ولا بذور السحابة.
 كل صف فيه يجب أن يجتاز سؤالًا واحدًا:
 
@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | منتجات (قمح، دقيق، نخالة) | منتجات منشأة بعينها | `03_samples/` |
 | تصنيفات المنتجات (قمح، شعير) | خاصة بمطحنة | `03_samples/` |
-| «كيس 10 كجم»، «شوال 50 كجم» كوحدات | عبوات لا وحدات قياس | `03_samples/sample-mill.sql` |
+| «كيس 10 كجم»، «شوال 50 كجم» كوحدات | عبوات لا وحدات قياس | كتالوج المنتجات `05_local_production/01_milling_catalog.sql` |
 | مستودع «المحل الرئيسي» | موقع فيزيائي لمنشأة | `02_company/` |
 | عملاء وموردون | أطراف تجارية لمنشأة | `03_samples/` |
 | `company_settings` (اسم الشركة، العملة) | هوية العميل | العميل يحرّرها من الشاشة |
@@ -65,7 +65,7 @@
 
 ## قواعد ملزمة
 
-كل ملف هنا يتبع `supabase/docs/2026-10-12_guide_migrations-rules.md`. أهم أربع:
+كل ملف هنا يتبع `supabase/MIGRATIONS_RULES.md`. أهم أربع:
 
 1. **ثابت (Idempotent).** كل `INSERT` ينتهي بـ `ON CONFLICT` على مفتاح أعمال
    حقيقي — رمز أو اسم — لا على UUID عشوائي.
@@ -107,4 +107,4 @@
 ## المراجع
 
 - `supabase/seeds/README.md` — الدليل الرئيسي
-- `supabase/docs/2026-10-12_guide_migrations-rules.md` — القانون الملزم
+- `supabase/MIGRATIONS_RULES.md` — القانون الملزم

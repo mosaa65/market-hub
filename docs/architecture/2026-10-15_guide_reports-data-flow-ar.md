@@ -47,16 +47,16 @@ flowchart LR
 
 | الطبقة | المسؤولية | أمثلة الملفات |
 |---|---|---|
-| المسارات والحماية | فتح مجال التقرير، حماية وحدة التحليلات، تركيب الصفحة | [مسار التقارير الأب](../src/routes/_app.reports.tsx)، [مسار المبيعات](../src/routes/_app.reports.sales.tsx)، [مسار المخزون](../src/routes/_app.reports.inventory.tsx) |
-| تعريف التقرير | اسم التقرير، المجال، القالب، مصدر البيانات، الفلاتر، الأعمدة، المؤشرات والتصدير | [سجل تعريفات التقارير](../src/lib/reports/registry/index.ts)، [الأنواع والعقود](../src/lib/reports/types.ts) |
-| تعريف الفلاتر المشتركة | نوع كل عنصر إدخال ومفتاحه وقائمة خياراته | [سجل الفلاتر](../src/lib/reports/registry/filter-registry.ts) |
-| عناصر الواجهة | شريط الفلاتر، الجدول، مؤشرات الملخص، الترقيم، حالات الخطأ والفراغ | [شريط الفلاتر](../src/components/reports/shared/report-filters-bar.tsx)، [جدول البيانات](../src/components/reports/shared/report-data-table.tsx)، [بطاقات الملخص](../src/components/reports/shared/report-summary-deck.tsx)، [الترقيم](../src/components/reports/shared/report-pagination.tsx) |
-| قوالب العرض | اختيار هيكل التقرير بحسب نوعه | [موجّه القوالب](../src/components/reports/report-template-renderer.tsx)، [قوالب التقارير](../src/components/reports/templates) |
-| مزودات البيانات | تعريف شكل الصفوف والتحقق الأولي من الفلاتر ثم تمرير الطلب للخادم | [مجلد مزودات البيانات](../src/lib/reports/data-providers) |
-| التنفيذ الخادمي | المصادقة والتحقق النهائي، تنفيذ الاستعلام، الحساب والترقيم | [دوال تنفيذ التقارير](../src/lib/reports/report-execution.functions.ts)، [وسيط مصادقة Supabase](../src/integrations/supabase/auth-middleware.ts) |
-| مخطط قاعدة البيانات | عروض وسجلات القراءة المخصصة للتقارير | [عروض التقارير SQL](../supabase/migrations/12_reporting_views.sql) |
-| قواعد الحساب | قواعد خالصة للتقريب والهامش والرصيد المتسلسل | [قواعد التقارير](../src/lib/reports/rules.ts) |
-| الطباعة والتصدير | تكوين مخرجات الطباعة وExcel وCSV والإيصال الحراري | [محرك التصدير والطباعة](../src/lib/reports/export) |
+| المسارات والحماية | فتح مجال التقرير، حماية وحدة التحليلات، تركيب الصفحة | [مسار التقارير الأب](../../src/routes/_app.reports.tsx)، [مسار المبيعات](../../src/routes/_app.reports.sales.tsx)، [مسار المخزون](../../src/routes/_app.reports.inventory.tsx) |
+| تعريف التقرير | اسم التقرير، المجال، القالب، مصدر البيانات، الفلاتر، الأعمدة، المؤشرات والتصدير | [سجل تعريفات التقارير](../../src/lib/reports/registry/index.ts)، [الأنواع والعقود](../../src/lib/reports/types.ts) |
+| تعريف الفلاتر المشتركة | نوع كل عنصر إدخال ومفتاحه وقائمة خياراته | [سجل الفلاتر](../../src/lib/reports/registry/filter-registry.ts) |
+| عناصر الواجهة | شريط الفلاتر، الجدول، مؤشرات الملخص، الترقيم، حالات الخطأ والفراغ | [شريط الفلاتر](../../src/components/reports/shared/report-filters-bar.tsx)، [جدول البيانات](../../src/components/reports/shared/report-data-table.tsx)، [بطاقات الملخص](../../src/components/reports/shared/report-summary-deck.tsx)، [الترقيم](../../src/components/reports/shared/report-pagination.tsx) |
+| قوالب العرض | اختيار هيكل التقرير بحسب نوعه | [موجّه القوالب](../../src/components/reports/report-template-renderer.tsx)، [قوالب التقارير](../../src/components/reports/templates) |
+| مزودات البيانات | تعريف شكل الصفوف والتحقق الأولي من الفلاتر ثم تمرير الطلب للخادم | [مجلد مزودات البيانات](../../src/lib/reports/data-providers) |
+| التنفيذ الخادمي | المصادقة والتحقق النهائي، تنفيذ الاستعلام، الحساب والترقيم | [دوال تنفيذ التقارير](../../src/lib/reports/report-execution.functions.ts)، [وسيط مصادقة Supabase](../../src/integrations/supabase/auth-middleware.ts) |
+| مخطط قاعدة البيانات | عروض وسجلات القراءة المخصصة للتقارير | [عروض التقارير SQL](../../supabase/migrations_legacy/12_reporting_views.sql) |
+| قواعد الحساب | قواعد خالصة للتقريب والهامش والرصيد المتسلسل | [قواعد التقارير](../../src/lib/reports/rules.ts) |
+| الطباعة والتصدير | تكوين مخرجات الطباعة وExcel وCSV والإيصال الحراري | [محرك التصدير والطباعة](../../src/lib/reports/export) |
 
 ---
 
@@ -123,7 +123,7 @@ flowchart LR
 4. يعيد الخادم تجميع الصفوف حسب المنتج، ويحسب الكمية، والإجمالي الخام، والخصومات، وصافي المبيعات، والتكلفة والهامش ونسبته؛ ثم يفرز المجموعات ويجزئ **المجموعات** إلى الصفحة المطلوبة.
 5. تصل إلى الواجهة النتائج المجمعة ومؤشرات الفترة. لا تُرسل البنود الخام إلى المتصفح لهذا التقرير.
 
-**مصدر قاعدة البيانات:** العرض `public.sales_register` في [ترحيل عروض التقارير](../supabase/migrations/12_reporting_views.sql). العرض يربط `sales_invoice_items` مع `sales_invoices` و`products`، ويضم نوع البند وتأثيره على المخزون و`line_cost`. دالة `sales_line_cost` المضمنة في تعريف العرض تحاول استخدام تكلفة حركة الصرف الفعلية، ثم تكلفة معيارية مصرحاً بها، وتترك التكلفة غير معروفة `NULL` بدلاً من اختلاق قيمة.
+**مصدر قاعدة البيانات:** العرض `public.sales_register` في [ترحيل عروض التقارير](../../supabase/migrations_legacy/12_reporting_views.sql). العرض يربط `sales_invoice_items` مع `sales_invoices` و`products`، ويضم نوع البند وتأثيره على المخزون و`line_cost`. دالة `sales_line_cost` المضمنة في تعريف العرض تحاول استخدام تكلفة حركة الصرف الفعلية، ثم تكلفة معيارية مصرحاً بها، وتترك التكلفة غير معروفة `NULL` بدلاً من اختلاق قيمة.
 
 **الفلاتر الفعلية:** تاريخ الإنشاء، العميل، المنتج، الحالة، طريقة الدفع، والبحث في رقم الفاتورة/اسم الصنف/SKU. تجميع العملاء يستخدم نفس دالة الخادم لكن `groupBy=customer`، ويعرض اسم العميل وعدد الفواتير والكمية وصافي المبيعات.
 
@@ -152,7 +152,7 @@ flowchart LR
 4. يحول أنواع الحركة إلى وارد/صادر وفق `mapDbMovementTypeToKind`، ويحسب الرصيد التراكمي بواسطة `calculateRunningInventoryMovements`، ثم يرجع إجمالي الوارد والصادر والافتتاحي والختامي.
 5. الترقيم في هذا المسار يتم بعد قراءة الحركات وحساب الرصيد، عبر تقطيع الصفوف في الخادم. لذلك قد يقرأ الخادم كل الحركات المطابقة قبل إرجاع الصفحة؛ وهو مختلف عن `.range()` داخل استعلام سجل المبيعات.
 
-**قاعدة الحساب:** `runningBalance = openingBalance + inbound - outbound`. أنواع الشراء والمرتجع الوارد والتسوية الموجبة والتحويل الوارد تزيد الرصيد؛ البيع ومرتجع الشراء والتسوية السالبة والتحويل الصادر تنقصه. تعتمد النتيجة على قواعد [الحسابات النقية](../src/lib/reports/rules.ts).
+**قاعدة الحساب:** `runningBalance = openingBalance + inbound - outbound`. أنواع الشراء والمرتجع الوارد والتسوية الموجبة والتحويل الوارد تزيد الرصيد؛ البيع ومرتجع الشراء والتسوية السالبة والتحويل الصادر تنقصه. تعتمد النتيجة على قواعد [الحسابات النقية](../../src/lib/reports/rules.ts).
 
 ### 5.5 المقارنة بين الفترات
 
@@ -166,7 +166,7 @@ flowchart LR
 
 ### 5.7 تعريفات التقارير ليست مرادفاً لتنفيذ مستقل لكل تقرير
 
-يسجل [ReportRegistry](../src/lib/reports/registry/index.ts) 12 تعريفاً موزعة على المبيعات والمخزون والمشتريات والعملاء والموردين والرقابة. التعريف يحدد العرض والحقول والفلاتر و`dataProviderId`؛ لكنه وحده لا ينشئ اتصالاً بقاعدة البيانات. المزودات الموجودة حالياً هي سجل المبيعات، سجل المشتريات وحركة المخزون. لذلك عند مراجعة تقرير بعينه يجب تتبع السلسلة كاملة: Route ← قالب ← مزود/دالة خادم ← View/جدول، وعدم استنتاج توفر تنفيذه الكامل من ظهوره كبطاقة فقط.
+يسجل [ReportRegistry](../../src/lib/reports/registry/index.ts) 12 تعريفاً موزعة على المبيعات والمخزون والمشتريات والعملاء والموردين والرقابة. التعريف يحدد العرض والحقول والفلاتر و`dataProviderId`؛ لكنه وحده لا ينشئ اتصالاً بقاعدة البيانات. المزودات الموجودة حالياً هي سجل المبيعات، سجل المشتريات وحركة المخزون. لذلك عند مراجعة تقرير بعينه يجب تتبع السلسلة كاملة: Route ← قالب ← مزود/دالة خادم ← View/جدول، وعدم استنتاج توفر تنفيذه الكامل من ظهوره كبطاقة فقط.
 
 ---
 
@@ -193,7 +193,7 @@ flowchart LR
 
 - عمليات قراءة المحرك الحديث تتم في دوال خادمية، وتتحقق من جلسة المستخدم ومن شكل البيانات قبل الاستعلام.
 - تستخدم الاستعلامات `context.supabase` مع المستخدم المصادق عليه؛ سياسات RLS في PostgreSQL هي حد عزل البيانات الفعلي.
-- حسابات المبيعات والهامش والتقريب وقواعد حركة المخزون موجودة في [rules.ts](../src/lib/reports/rules.ts). `round2` للأموال و`round3` للكميات.
+- حسابات المبيعات والهامش والتقريب وقواعد حركة المخزون موجودة في [rules.ts](../../src/lib/reports/rules.ts). `round2` للأموال و`round3` للكميات.
 - تكلفة المبيعات في `sales_register` ليست تقديراً تلقائياً من سعر الكتالوج؛ مصدر الحقيقة للتكلفة موضح عبر `sales_line_cost`. لكن `classifyCostBasis` يميز أساس التكلفة الذي تعيده واجهة التقرير، ولذلك ينبغي عرض الشارة وعدم وصف تكلفة مرجعية بأنها تكلفة فعلية.
 - التصدير لا ينبغي أن يعيد الحساب التجاري. إنه يأخذ الصفوف والمؤشرات الجاهزة من نتيجة التقرير ويهيئها بصيغة الإخراج.
 
@@ -216,9 +216,9 @@ flowchart LR
 
 ### 9.1 مركز الكشوفات `/statements`
 
-هذا محرك مختلف عن `/reports`. نقطة دخوله البرمجية `useStatement` في [use-statement.ts](../src/hooks/use-statement.ts):
+هذا محرك مختلف عن `/reports`. نقطة دخوله البرمجية `useStatement` في [use-statement.ts](../../src/hooks/use-statement.ts):
 
-1. يطلب `loadStatementSource(entityType, entityId)` من سجل المحولات [adapters/index.ts](../src/lib/statements/adapters/index.ts).
+1. يطلب `loadStatementSource(entityType, entityId)` من سجل المحولات [adapters/index.ts](../../src/lib/statements/adapters/index.ts).
 2. محول العميل يقرأ بيانات العميل وقيوده من `customers` و`customer_ledger`، ويرتبها ويثري مراجعها. محول المورد يشتق الحركات من `purchase_invoices` و`purchase_returns` لعدم وجود دفتر مورد مستقل حسب تعليق المحول. محول الخزينة يجمع التحصيلات والفواتير/المدفوعات والمصروفات من مصادرها.
 3. يحول كل محول النتائج إلى `LedgerEntry` موحد. لا يحسب المحول الرصيد النهائي.
 4. `buildStatement` في محرك الكشوف يطبق الفترة وخيار إظهار الحركات الصفرية، يرتب الحركات، يحسب الرصيد الافتتاحي وحركة الفترة والرصيد المتسلسل والختامي، ويقارن رصيد الدفتر بالرصيد المخزن عند توفره.
@@ -228,11 +228,11 @@ flowchart LR
 
 ### 9.2 القيود والفجوات في كشف المورد
 
-يوضح [supplier adapter](../src/lib/statements/adapters/supplier.ts) أن رصيد المورد مشتق من فواتير التوريد والمرتجعات، وأن قيمة `purchase_invoices.paid` تراكمية ولا تحمل تاريخ سداد مستقل. لهذا تُعرض دفعة المورد على أنها سداد مرافق للفاتورة، ولا يصح التعامل معها كحركة نقدية مستقلة بتاريخ مؤكد.
+يوضح [supplier adapter](../../src/lib/statements/adapters/supplier.ts) أن رصيد المورد مشتق من فواتير التوريد والمرتجعات، وأن قيمة `purchase_invoices.paid` تراكمية ولا تحمل تاريخ سداد مستقل. لهذا تُعرض دفعة المورد على أنها سداد مرافق للفاتورة، ولا يصح التعامل معها كحركة نقدية مستقلة بتاريخ مؤكد.
 
 ### 9.3 التقارير التشغيلية القديمة في Reports Hub
 
-يعرض `reports-hub-tab.tsx` تقارير متعددة ويستخدم مكونات مثل [operational-reports.tsx](../src/components/statements/operational-reports.tsx)، [purchases-report.tsx](../src/components/statements/purchases-report.tsx)، و[profit-sales-report.tsx](../src/components/statements/profit-sales-report.tsx). هذه الواجهات تختلف عن التنفيذ الخادمي الحديث:
+يعرض `reports-hub-tab.tsx` تقارير متعددة ويستخدم مكونات مثل [operational-reports.tsx](../../src/components/statements/operational-reports.tsx)، [purchases-report.tsx](../../src/components/statements/purchases-report.tsx)، و[profit-sales-report.tsx](../../src/components/statements/profit-sales-report.tsx). هذه الواجهات تختلف عن التنفيذ الخادمي الحديث:
 
 - تقرير الفواتير يقرأ `sales_invoices` مباشرة، والشراء يقرأ `purchase_invoices` مباشرة.
 - المصروفات التشغيلية القديمة تقرأ `expense_entries` مباشرة؛ وحركة المخزون تقرأ `stock_movements` مباشرة؛ والمرتجعات تقرأ `sales_returns` و`purchase_returns` مباشرة.
@@ -244,7 +244,7 @@ flowchart LR
 
 ### 9.4 المصروفات الحديثة
 
-وحدة المصروفات لها طبقة قراءة مستقلة في [use-expenses.ts](../src/hooks/use-expenses.ts):
+وحدة المصروفات لها طبقة قراءة مستقلة في [use-expenses.ts](../../src/hooks/use-expenses.ts):
 
 - `useExpenseList` يستدعي RPC `list_expenses` مع البحث والحالة والتصنيف والمستودع ومركز التكلفة والمشروع والمورد والموظف وحالة الدفع والتاريخ والمبلغ، ويستخدم **keyset pagination** بصفحات حجمها 50.
 - `useExpenseSummary` يستدعي `expense_summary`؛ المجاميع تحسب في SQL ضمن الفترة/المستودع.
@@ -261,7 +261,7 @@ flowchart LR
 - `fetchIntakeHealth` لسلامة ربط سند الاستلام بالفحص/درجة الحبوب.
 - `fetchPricingDiagnostics` لكشف غياب الأجرة أو وجود أساسَي تسعير معاً.
 
-المصادر معرفة في `12_reporting_views.sql` كالعروض `milling_efficiency_report`, `milling_intake_health`, و`milling_pricing_diagnostics`. الشاشة تحسب بعض بطاقات الأرقام من الصفوف العائدة في المتصفح، وتبني CSV محلياً من صفوف الكفاءة. توجد أيضاً شاشة كشف أمانات العميل التي تفصل بين الكميات العينية والذمم المالية؛ تعرض [صفحة كشف المطحنة](../src/routes/_app.milling.customer-statement.tsx) هذا الفصل وتستخدم قراءات `milling_customer_custody`, `milling_output_balances` و`milling_service_money` عبر مكتبة المطحنة.
+المصادر معرفة في `12_reporting_views.sql` كالعروض `milling_efficiency_report`, `milling_intake_health`, و`milling_pricing_diagnostics`. الشاشة تحسب بعض بطاقات الأرقام من الصفوف العائدة في المتصفح، وتبني CSV محلياً من صفوف الكفاءة. توجد أيضاً شاشة كشف أمانات العميل التي تفصل بين الكميات العينية والذمم المالية؛ تعرض [صفحة كشف المطحنة](../../src/routes/_app.milling.customer-statement.tsx) هذا الفصل وتستخدم قراءات `milling_customer_custody`, `milling_output_balances` و`milling_service_money` عبر مكتبة المطحنة.
 
 ---
 

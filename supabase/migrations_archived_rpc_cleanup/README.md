@@ -31,4 +31,4 @@
 
 لا. أي قاعدة قائمة فيها هذه الإصدارات مسجلة تحتاج خطة انتقال ومطابقة مستقلة،
 وليس إعادة تطبيق Archival. التفاصيل في
-`docs/architecture/adr/DECISIONS-LOG.md` (2026-11-09).
+`docs/decisions/DECISIONS-LOG.md` (2026-11-09).

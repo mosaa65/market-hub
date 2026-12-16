@@ -58,7 +58,7 @@
 ### 3.1 المنصة وحدود البنية الخلفية
 
 - `package.json`: React 19، TanStack Start/Router، TanStack Query 5، Supabase JS، Kysely و`pg`، Tailwind 4. يوجد lint باسم `npm run lint`.
-- `docs/architecture/adr/ADR-001-backend-in-tanstack-start.md`: قرار معتمد بأن Backend الداخلي يستخدم `createServerFn` بطبقات، وأن route/component لا يستدعي DB/RPC مباشرة حسب القواعد المعمارية المستهدفة.
+- `docs/decisions/ADR-001-backend-in-tanstack-start.md`: قرار معتمد بأن Backend الداخلي يستخدم `createServerFn` بطبقات، وأن route/component لا يستدعي DB/RPC مباشرة حسب القواعد المعمارية المستهدفة.
 - `ADR-004-database-access-kysely.md`: Kysely + `pg` في طبقة infrastructure؛ Supabase-js يبقى للـAuth/Storage وقراءات REST بسيطة أثناء الانتقال، ولا SQL خارج infrastructure.
 - `ADR-005-authorization.md`: authorization في Backend وRLS طبقة دفاع ثانية.
 - `ADR-006-testing-strategy.md`: اختبار domain/use case، التكامل، التكافؤ، وقبول SQL.
@@ -566,7 +566,7 @@ flowchart TD
 **وصف المشكلة:** ADRs تنص على Server Functions/Kysely layer، بينما routes الفعلية في النطاق تستدعي Supabase مباشرة وتنفذ local processing؛ service coverage متفاوتة.  
 **الهدف:** خارطة انتقال data queries/aggregates بلا backend موازي ولا bypass للصلاحيات.  
 **نطاق التنفيذ:** map كل list/count/detail function إلى `src/functions`, `src/server`, repository, SQL schema/RLS ومجالها.  
-**الملفات المحتمل تأثرها:** `docs/architecture/adr/ADR-001...`, `ADR-004...`, `ADR-005...`; code changes لاحقًا في routes وexisting functions/domain/repositories حسب موجود.  
+**الملفات المحتمل تأثرها:** `docs/decisions/ADR-001...`, `ADR-004...`, `ADR-005...`; code changes لاحقًا في routes وexisting functions/domain/repositories حسب موجود.  
 **الخطوات التنفيذية:**
 1. ربط queries بكل server function الحالية/repository/infrastructure؛ لا تستنتج من وجود folder فقط.
 2. افحص ownership, authorization, tenant/company/warehouse scope, RLS, aggregates current source.

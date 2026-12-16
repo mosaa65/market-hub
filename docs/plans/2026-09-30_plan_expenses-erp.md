@@ -72,7 +72,7 @@ Created in `supabase/migrations/20260622160803_dab210bc-01da-4e25-9dd9-a572bfd9a
 - `_app.trial-balance.tsx` loads all expense amounts and inserts fixed account `5020`; the report is not a database trial balance and its balancing is a derived calculation.
 - `_app.balance-sheet.tsx`, `_app.dashboard.tsx`, `_app.analytics.tsx`, and `_app.reports.tsx` also derive totals in JavaScript. `analytics` groups rows by day/category in the browser.
 - `src/lib/statements/` has operational report/adaptor architecture and explicitly describes cash as derived from `customer_payments`, `purchase_invoices.paid`, and `expenses`; `src/lib/statements/adapters/index.ts` is the registry. A dedicated expenses adapter is **not present** (the earlier plan mentions one but no file exists).
-- Seeds `docs/seed/yemen_stationery_seed.sql` and `docs/seed/yemen_grocery_seed.sql` insert legacy categories/expenses directly. Migration `20260912111000_reset_for_meters_shop.sql` truncates expenses/categories in a reset scenario; this is not a production migration strategy.
+- Seeds `supabase/seeds/06_demo/yemen_stationery_seed.sql` and `docs/seed/yemen_grocery_seed.sql` insert legacy categories/expenses directly. Migration `20260912111000_reset_for_meters_shop.sql` truncates expenses/categories in a reset scenario; this is not a production migration strategy.
 
 ## 4. Existing Files / Tables / RPCs / Policies
 ### Direct expense evidence

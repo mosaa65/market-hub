@@ -1,7 +1,7 @@
 # خطة تطوير منظومة الكشوف — Market Hub (Vortex ERP)
 
 > **⏩ حالة التنفيذ:** نُفِّذت المراحل **S1–S8** كاملة على الفرع `feat/unified-statement-engine`.
-> راجع **[تقرير التنفيذ](statements-implementation-report.md)** للنتائج والتحقق.
+> راجع **[تقرير التنفيذ](../reports/2026-10-01_report_statements-implementation.md)** للنتائج والتحقق.
 > ✅ صفر تغيير في قاعدة البيانات · ✅ 81/81 اختبارًا · ✅ `npm run build` ينجح.
 >
 > ---

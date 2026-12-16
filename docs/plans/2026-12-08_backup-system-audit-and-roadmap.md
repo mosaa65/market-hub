@@ -52,7 +52,7 @@
 1. اسم الملف الحالي بصيغة `vortex_backup_YYYYMMDD_HHMMSS.vortexbak`؛ التاريخ UTC والوقت محلي، بدقة ثانية واحدة، ولا يوجد رقم تسلسلي مقروء. هذا قد يسبب التباسًا أو تصادمًا.
 2. واجهة واحدة تجمع التفعيل والجدولة والتنزيل والتخزين والسجل والاستعادة وقائمة ملفات Storage، مع مصطلحات محلي/سحابي لا تشرح مكان التخزين الحقيقي. كذلك توحي منطقة الاستعادة بدعم السحب والإفلات دون ربط أحداثه.
 3. يوجد تحذير عن إنشاء نسخة أمان قبل الاستعادة، لكن مسار الاستعادة لا ينشئها ولا يسجل حدث الاستعادة بصورة موثوقة.
-4. الخطة القديمة [2026-10-01_plan_backup.md](2026-10-01_plan_backup.md) والوثائق [2026-10-18_backup-system-v3.1-docs.md](../backup/2026-10-18_backup-system-v3.1-docs.md) و[2026-10-18_guide_backup-engine-v3-server-side.md](../backup/2026-10-18_guide_backup-engine-v3-server-side.md) تحتوي حالات مستقبلية أو وصفًا لم يعد مطابقًا للكود؛ لا ينبغي اعتبار Edge Function أو التشفير الخادمي أو الاستعادة المعزولة ميزات مكتملة.
+4. الخطة القديمة [2026-10-01_plan_backup.md](2026-10-01_plan_backup.md) والوثائق [2026-10-18_backup-system-v3.1-docs.md](../operations/backup/2026-10-18_backup-system-v3.1-docs.md) و[2026-10-18_guide_backup-engine-v3-server-side.md](../operations/backup/2026-10-18_guide_backup-engine-v3-server-side.md) تحتوي حالات مستقبلية أو وصفًا لم يعد مطابقًا للكود؛ لا ينبغي اعتبار Edge Function أو التشفير الخادمي أو الاستعادة المعزولة ميزات مكتملة.
 
 ## 4. تعريف المنتج المستهدف
 
@@ -159,7 +159,7 @@
 
 - الكود المنتجّي: `src/lib/backup/engine.ts`، `src/lib/backup/auto-scheduler.ts`، `src/components/backup-settings-card.tsx`، `src/components/backup-restore-dialog.tsx`، ودوال `src/functions/reports/backup.ts`.
 - قاعدة البيانات والنشر: `supabase/migrations/`، سياسات Storage، `deploy/supabase-stack/docker-compose.yml`، وإعدادات البيئة/الخدمة الخلفية.
-- وثائق النسخ القديمة: `docs/plans/2026-10-01_plan_backup.md`، `docs/plans/2026-10-01_report_backup-implementation-notes.md`، وملفات `docs/backup/`.
+- وثائق النسخ القديمة: `docs/plans/2026-10-01_plan_backup.md`، `docs/plans/2026-10-01_report_backup-implementation-notes.md`، وملفات `docs/operations/backup/`.
 - توثيق التشغيل: `docs/deployment/database-and-docker-commands.md` و`docs/OPERATIONS_RUNBOOK.md` لتوضيح وظيفة `db:backup` وموقع النسخ الذاتي والاستعادة.
 
 ## 10. حدود هذه المراجعة

@@ -27,7 +27,7 @@
 
 ## Table of Contents | فهرس المحتويات
 
-- 📖 **[دليل التشغيل الموحد وأوامر Docker والترحيلات (Master Runbook)](docs/OPERATIONS_RUNBOOK.md)**
+- 📖 **[دليل التشغيل الموحد وأوامر Docker والترحيلات (Master Runbook)](./docs/operations/operations-runbook.md)**
 - 📚 **[Documentation Center | مركز التوثيق والخطط الهندسية](docs/README.md)**
 - [Overview](#overview--نظرة-عامة)
 - [Quick Start](#quick-start--بدء-سريع)

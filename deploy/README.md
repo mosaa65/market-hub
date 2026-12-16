@@ -9,6 +9,12 @@
 - `deploy/app.local-production.env.example`: مثال للتهيئة الأولى فقط؛ قيمه التوضيحية لا تستخدم للتشغيل.
 - `.env.backup.local` و`.env.backup.example` و`deploy/supabase-stack/.env.old`: نسخ محلية قديمة لا يقرأها Compose. لا تستخدمها؛ إعدادات التطبيق والباك اند والنسخ موجودة في `deploy/.env.local-production`، وإعداد Supabase الحالي في `deploy/supabase-stack/.env`.
 
+المتغير المعتمد لمفتاح الخادم هو `SUPABASE_SECRET_KEY`. يقبل Compose اسم
+`SUPABASE_SERVICE_ROLE_KEY` القديم كخيار توافق فقط؛ إذا احتوى الملفان على
+المفتاحين، فليكونا من مكدس Supabase نفسه. يولّد كل تثبيت مستقل مفاتيحه الخاصة،
+لذلك تتوحد أسماء المتغيرات ومسارات الملفات بين العملاء، بينما تبقى قيم الأسرار
+مطابقة لمكدس Supabase الخاص بذلك العميل ولا تُنسخ من جهاز إلى آخر.
+
 ## مسؤولية كل ملف
 
 - `compose.production.yaml`: المسار المحلي الذي يبني صور التطبيق والباكند وعامل النسخ ويشغّلها. أسماء الصور موحدة، والوسم الافتراضي `local-production`.
@@ -25,15 +31,15 @@
 
 **كل أوامر PowerShell الخاصة بالتطوير وDocker وقاعدة البيانات موجودة في مرجع واحد:** [دليل أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md). يبدأ المرجع باختيار البيئة ثم يتدرج إلى التهيئة والتشغيل والنسخ الاحتياطي والترحيل وتحديث التطبيق.
 
-للتثبيت على جهاز عميل جديد، راجع [دليل تثبيت العميل على Windows](../docs/deployment/windows-customer-installation.md). لفهم بنية الإنتاج المحلي وحدود الوصول، راجع [مرجع بيئة الإنتاج المحلية](../docs/deployment/2026-11-04-local-production-docker-runbook.md).
+للتثبيت على جهاز عميل جديد، راجع [دليل تثبيت العميل على Windows](../docs/deployment/windows-customer-installation.md). لفهم بنية الإنتاج المحلي وحدود الوصول، راجع [مرجع بيئة الإنتاج المحلية](../docs/deployment/local-production-docker-runbook.md).
 
-لتصدير تحديث صور جاهزة، استخدم `scripts/export-customer-release.ps1` على جهاز البناء، ثم شغّل سكربت التحديث الموجود داخل الحزمة على جهاز عميل مهيأ. تفاصيل النقل والترحيلات في [مرجع أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md).
+لتصدير تحديث صور جاهزة، استخدم `scripts/release/export-customer-release.ps1` على جهاز البناء، ثم شغّل سكربت التحديث الموجود داخل الحزمة على جهاز عميل مهيأ. تفاصيل النقل والترحيلات في [مرجع أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md).
 
 لا تشغّل `docker compose down -v`، ولا تحذف `deploy/supabase-stack/volumes/`، ولا تستخدم `supabase db reset` على قاعدة تحتوي بيانات مطلوبة.
 
 لتهيئة عامل النسخ الخادمي المستقل وجدولته ووجهاته، راجع [دليل تشغيل عامل النسخ الاحتياطي](../docs/deployment/backup-worker.md). العامل غير مفعل افتراضيًا؛ يتطلب إعداد أسرار وصلاحيات قاعدة البيانات وتفعيل Compose profile `backup`.
 
 **تنبيه سياسة الكاش والفاليومات:**
-- راجع [قواعد كاش Docker والبناء بدون إنترنت](../docs/deployment/DOCKER_CACHE_POLICY.md).
+- راجع [قواعد كاش Docker والبناء بدون إنترنت](../docs/deployment/docker-cache-policy.md).
 - ممنوع نهائياً تشغيل `docker builder prune -a` أو البناء بـ `--no-cache` لمنع استهلاك الإنترنت.
 - ممنوع حذف فاليومات `nexora_*` أو فاليومات قاعدة البيانات.

@@ -1,5 +1,5 @@
 // Architecture Review v2: تصنيف كل دالة SQL وفق القرار الجديد
-// (Backend هو مركز منطق الأعمال). المخرج: supabase/arch-fn-classification.md
+// (Backend هو مركز منطق الأعمال). المخرج: docs/archive/database-analysis/arch-fn-classification.md
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -170,7 +170,7 @@ out += sec("تبقى في قاعدة البيانات", cat.stay, true);
 out += sec("تنتقل مع إعادة تصميم", cat.moveRedesign);
 out += sec("تنتقل كما هي (منطق قابل للترجمة مباشرة)", cat.move);
 out += sec("مرشحة للحذف", cat.deleteCandidate, true);
-writeFileSync("supabase/arch-fn-classification.md", out);
+writeFileSync("docs/archive/database-analysis/arch-fn-classification.md", out);
 console.log(
   `stay=${cat.stay.length} move=${cat.move.length} moveRedesign=${cat.moveRedesign.length} delete=${cat.deleteCandidate.length}`,
 );

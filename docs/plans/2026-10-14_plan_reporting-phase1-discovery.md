@@ -69,7 +69,7 @@
 تم فحص الكود المصدري ومخططات قاعدة البيانات في الملفات التالية:
 
 ### أ. ملفات قاعدة البيانات وترحيلات SQL (`supabase/`)
-- `supabase/SCHEMA_REFERENCE.md`: المرجع البشري الشامل لبنية قاعدة البيانات.
+- `docs/database/company-production-schema-reference.md`: المرجع البشري الشامل لبنية قاعدة البيانات.
 - `supabase/migrations/README.md`: الدليل المعماري لترحيلات النظام وقوانين الفصل.
 - `supabase/migrations/01_core_enums_and_helpers.sql`: الأنواع والـ Enums والدوال المساعدة.
 - `supabase/migrations/02_core_identity_and_settings.sql`: المستخدمون، الأدوار، إعدادات الشركة، والمستودعات.

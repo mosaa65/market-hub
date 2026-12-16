@@ -1,0 +1,201 @@
+# تقرير إعادة تنظيم المستودع (Repository Reorganization Report)
+
+> **نوع المستند:** تقرير مكتمل · **التاريخ:** 2026-12-16
+> **الخطة المرجعية:** [`../plans/2026-12-16_plan_project-reorganization.md`](../plans/2026-12-16_plan_project-reorganization.md)
+> **القيد المُلتزم به:** لم يُغيَّر أي منطق برمجي أو سلوك نظام؛ التعديلات على الكود محصورة في تحديث مسارات السكربتات والمراجع فقط.
+
+---
+
+## 1. ملخص تنفيذي
+
+| المحور | قبل | بعد |
+| :-- | :-- | :-- |
+| ملفات Markdown في جذر المشروع | 8 (خطط + إعلان + خطة مصروفات) | **0** (يبقى `README.md` فقط) |
+| ملفات `.md` في `docs/` الجذري | 10 مبعثرة | **0** (فهرس واحد + 17 فئة) |
+| مجلدات التوثيق | 17 بلا فهرس موحّد | 17 فئة + **14 فهرس `README.md`** |
+| سكربتات في `scripts/` الجذري | 52 مسطّحة | 4 مجلدات مصنّفة + الأرشيف + `README` |
+| سجلات ومؤقتات في المستودع | 13 ملفًا | **0** |
+| أرشيف موحّد | 4 مواقع متفرقة | `docs/archive/` بمجلدات فرعية |
+| روابط Markdown | مكسورة في الفهارس القديمة | **158+ رابطًا** أُصلح تلقائيًا + روابط يدوية |
+| `tsc --noEmit` | ✅ | ✅ (0 أخطاء) |
+| `vitest` | 14 ملف / 77 اختبار ✅ | ✅ (14 / 77) |
+| `test:scripts` (tsx) | 40 ناجح / 1 فشل سابق | 40 ناجح / 1 فشل سابق (نفسه) |
+
+---
+
+## 2. ما الذي تم نقله
+
+### 2.1 من جذر المشروع إلى التوثيق
+| من | إلى |
+| :-- | :-- |
+| `EXPENSES_REDESIGN_PLAN.md` | `docs/plans/expenses/expenses-redesign-plan.md` |
+| `HRM_SYSTEM_IMPLEMENTATION_PLAN.md` | `docs/plans/hrm/hrm-implementation-plan.md` |
+| `HRM_SYSTEM_IMPLEMENTATION_PLAN_AR.md` | `docs/plans/hrm/hrm-implementation-plan-ar.md` |
+| `HRM_IMPLEMENTATION_STATUS.md` | `docs/plans/hrm/hrm-implementation-status.md` |
+| `Vortex ERP Cinematic Art Direction Bible.md` | `docs/product/marketing/cinematic-art-direction-bible.md` |
+| `Vortex ERP Final Shooting Blueprint.md` | `docs/product/marketing/final-shooting-blueprint.md` |
+| `🎬 وثيقة الإنتاج الرسمية … — إعلان Vortex ERP.md` | `docs/product/marketing/production-bible.md` |
+| `src/تقرير وخطه اعاده تصميم المصروفات.md` | `docs/archive/superseded/expenses-redesign-plan-ar-draft.md` |
+| `db-control.bat` | `scripts/dev/dev-menu.bat` (مع تصحيح مساراته) |
+
+### 2.2 من `docs/` الجذري إلى فئاته
+| من | إلى |
+| :-- | :-- |
+| `docs/ARCHITECTURE_REVIEW.md` | `docs/architecture/reviews/architecture-review.md` |
+| `docs/ARCHITECTURE_REVIEW_V2.md` | `docs/architecture/reviews/architecture-review-v2.md` |
+| `docs/DATABASE_MASTER_GUIDE.md` | `docs/database/README.md` |
+| `docs/ENVIRONMENT_VARIABLES.md` | `docs/development/environment/environment-variables.md` |
+| `docs/OPERATIONS_RUNBOOK.md` | `docs/operations/operations-runbook.md` |
+| `docs/hr-simplification-plan.md` | `docs/plans/hrm/hr-simplification-plan.md` |
+| `docs/rebuild-plan.md` | `docs/plans/rebuild/rebuild-plan.md` |
+| `docs/rebuild-plan-v2-product-count.md` | `docs/plans/rebuild/rebuild-plan-v2-product-count.md` |
+| `docs/خطه_حقل -الارقام -الموحده.md` | `docs/archive/superseded/amount-input-unified-plan-ar.md` |
+
+### 2.3 مجلدات وفئات
+| من | إلى |
+| :-- | :-- |
+| `docs/configuration/*` | `docs/development/environment/` (دمج) |
+| `docs/agent_instructions/*` | `docs/development/agent-instructions/` |
+| `docs/backup/*` | `docs/operations/backup/` |
+| `docs/audit/*` | `docs/audits/` (دمج `audit` في `audits`) |
+| `docs/architecture/adr/*` | `docs/decisions/` |
+| `docs/architecture/2026-09-30_*offline-first*` (6 ملفات) | `docs/archive/offline-first/` |
+| `docs/database/archive/*` | `docs/archive/database/` |
+| `supabase/docs/archive/*` (13 ملفًا) | `docs/archive/database/supabase/` |
+| `docs/archive/*` القديم | `docs/archive/original-archive/` |
+| `docs/plans/2026-12-1{3,4,5}_*whatsapp*` (3) | `docs/integrations/whatsapp/` |
+| `docs/audits/2026-10-26_payment-methods-branch-merge-plan.md` | `docs/plans/` |
+| `docs/deployment/2026-11-26-backend-porting-audit.md` | `docs/audits/` |
+| `docs/deployment/customer-install-*.md` | `docs/deployment/releases/` |
+| `docs/milling/2026-10-13_guide_milling-analysis-ar.md` | `docs/archive/milling/` |
+| `docs/plans/amount-input-unified-plan.md` | `docs/archive/superseded/` |
+| `docs/deployment/help.md` | `docs/archive/misc/deployment-help-session.md` |
+| `supabase/SCHEMA_REFERENCE.md` | `docs/database/company-production-schema-reference.md` |
+| `supabase/arch-*.md` | `docs/archive/database-analysis/` |
+| `supabase/MIGRATIONS_REBUILD_PLAN.md` | `docs/archive/database/` |
+| `docs/seed/yemen_stationery_seed.sql` | `supabase/seeds/06_demo/` |
+| `supabase/tests/{form_fix,pos_split_cheque,purchase_split_advance}_acceptance.sql` | `supabase/tests/archive/` |
+
+### 2.4 السكربتات → تصنيف `scripts/`
+- `scripts/db/` (20 ملفًا): الترحيلات، البذر، التأسيس، إعادة البناء، تحديث الأنواع.
+- `scripts/backup/` (2): `backup-local-production.ps1`, `local_backup.ps1`.
+- `scripts/checks/` (6): `check-*`, `run-tsx-tests.mjs`, `audit-customer-balances.mjs`.
+- `scripts/release/` (3): `export-customer-release.ps1`, `update-development-customer.ps1`, `verify-release-images.ps1`.
+- `scripts/dev/` (3): `dev-menu.bat`, سكربتات الوصول من الجوال.
+- `scripts/archive/legacy-utilities/` (13) · `scripts/archive/diagnostics/` (3) · `scripts/archive/acceptance-tests/` (1).
+
+---
+
+## 3. ما الذي تم دمجه
+
+| الدمج | النتيجة |
+| :-- | :-- |
+| `docs/audit/` + `docs/audits/` | فئة واحدة `docs/audits/` + فهرس. |
+| `docs/configuration/` + `ENVIRONMENT_VARIABLES.md` | `docs/development/environment/` + فهرس. |
+| `docs/backup/` + مرجع النسخ | `docs/operations/backup/`. |
+| `docs/archive/` + `database/archive` + `supabase/docs/archive` | أرشيف موحّد `docs/archive/` بمجلدات فرعية. |
+| `docs/development/` | دليل تطوير مستقل خارج `plans/` و`reports/`. |
+
+## 4. ما الذي تم تقسيمه
+
+- `docs/README.md` أُعيد كتابته كفهرس مركزي (بدل قائمة مسطّحة طويلة)، مع فهرس مستقل لكل فئة (`architecture`, `development`, `decisions`, `database`, `deployment`, `operations`, `integrations`, `api`, `archive`, `accounting`, `audits`, `reports`, `plans`, `product`, `returns`, `security`).
+- `scripts/` قُسّم من مجلد مسطّح واحد إلى 5 مجلدات وظيفية + أرشيف.
+
+## 5. ما الذي تمت إعادة تسميته
+
+| قبل | بعد | السبب |
+| :-- | :-- | :-- |
+| `docs/ARCHITECTURE_REVIEW*.md` | `architecture-review*.md` | kebab-case + فئة المراجعات. |
+| `docs/OPERATIONS_RUNBOOK.md` | `operations-runbook.md` | فصل التشغيل. |
+| `docs/ENVIRONMENT_VARIABLES.md` | `environment-variables.md` | توحيد الأسلوب. |
+| `docs/deployment/DOCKER_CACHE_POLICY.md` | `docker-cache-policy.md` | توحيد الأسلوب. |
+| `docs/deployment/2026-11-04-local-production-docker-runbook.md` | `local-production-docker-runbook.md` | وثيقة دائمة بلا تاريخ. |
+| `docs/plans/rebuild-plan.md` (تحليل طباعة) | `invoice-printing-system-analysis.md` | إزالة الالتباس مع `rebuild-plan.md`. |
+| `docs/archive/📋 تقرير تدقيق شامل …` | `2026-10-21_report_unimplemented-rebuild-audit-ar.md` | إزالة الرموز/المسافات. |
+| `db-control.bat` | `scripts/dev/dev-menu.bat` | تسمية واضحة + تجميع. |
+| `docs/architecture/adr/` | `docs/decisions/` | تسمية الفئة المتعارف عليها (ADR). |
+| وثائق الإعلان الثلاث | أسماء kebab-case | توحيد الأسلوب. |
+
+## 6. ما الذي تم أرشفته
+
+- 6 وثائق **Offline-First / Desktop Offline** (ميزة Offline ERP مُزالة).
+- وثيقة المطحنة المُلغاة + أرشيف قاعدة البيانات (`docs/database/archive` + `supabase/docs/archive`) + مخرجات التحليل المولّدة (`arch-dep-scan`, `arch-fn-classification`).
+- `MIGRATIONS_REBUILD_PLAN.md` و`SCHEMA_REFERENCE.md` القديم.
+- الخطط المُستبدلة: `amount-input-unified-plan.md`, `amount-input-unified-plan-ar.md`, مسودة المصروفات العربية.
+- `deployment/help.md` (جلسة مساعدة بمسارات مطلقة).
+- 17 سكربتًا غير مستخدم في `scripts/archive/` (legacy utilities، diagnostics، acceptance test).
+- 3 اختبارات SQL غير مستخدمة في `supabase/tests/archive/`.
+
+## 7. ما الذي تم حذفه (مع التبرير)
+
+| الملف | التبرير |
+| :-- | :-- |
+| `.app-build.log` | سجل بناء غير متتبع (333KB). |
+| `backend/backend.log`, `backend_debug.log`, `backend_debug_err.log`, `backend_err.log`, `backend_run.log`, `srv2.log` | سجلات تشغيل/تصحيح قابلة لإعادة التوليد (بعضها فارغ). |
+| `.hr-qa-login.mjs`, `.hr-qa-login2.mjs` | سكربتات QA مؤقتة، والثاني **يحتوي بيانات دخول المالك** — خطر أمني. |
+| `.tsc-check.ps1` | سكربت مؤقت بمسار مطلق لجهاز المؤلف. |
+| `scripts/read-vitest.ps1` | يقرأ ملفًا مؤقتًا في `%TEMP%` — مؤقت. |
+| `scripts/validate-parser.ps1` | يشير إلى `C:\market-hup\scripts\start-site.ps1` غير الموجود. |
+| `scripts/inspect-enums.mjs` | تشخيص لمرة واحدة يحتوي كلمة مرور PostgreSQL صلبة. |
+| مجلدات فارغة: `src/lib/offline/{db,repositories,services}`, `src/components/offline/` | بقايا Offline ERP المحذوفة. |
+| `docs/configuration`, `docs/agent_instructions`, `docs/backup`, `docs/audit`, `docs/database/archive`, `docs/seed`, `supabase/docs` (بعد النقل) | مجلدات أصبحت فارغة. |
+
+> **لم يُحذف** أي ملف برمجي أو SQL أو اختبار نشط. `video-production/` و`screenshots/` و`deploy/backups/` و`deploy/supabase-stack/` خارج النطاق ولم تُمسّ.
+
+## 8. الهيكل الجديد
+
+```text
+market-hup/
+├── README.md
+├── docs/
+│   ├── README.md                     # مركز التوثيق الموحد
+│   ├── architecture/  (+reviews/, README)
+│   ├── decisions/     (ADR-001..008 + DECISIONS-LOG + README)
+│   ├── development/   (README, environment/, agent-instructions/)   ← مستقل
+│   ├── database/      (README, company-production-schema-reference.md)
+│   ├── deployment/    (README, runbook, docker-cache-policy, backup-worker,
+│   │                   windows-customer-installation, releases/)
+│   ├── operations/    (README, operations-runbook, backup/)
+│   ├── accounting/  audits/  reports/  product/  returns/  security/  milling/
+│   ├── plans/         (README, hrm/, expenses/, rebuild/, ...)
+│   ├── integrations/  (README, whatsapp/)
+│   ├── api/           (README)
+│   └── archive/       (README, database/, database-analysis/, offline-first/,
+│                       milling/, superseded/, original-archive/, misc/)
+└── scripts/
+    ├── README.md
+    ├── db/  backup/  checks/  release/  dev/
+    └── archive/ (legacy-utilities/, diagnostics/, acceptance-tests/, ...)
+```
+
+## 9. تحديث المراجع (تفاصيل تقنية)
+
+- **`package.json`:** كل أوامر `npm run` تشير إلى المسارات الجديدة (تحقق آلي: 0 مسار مفقود عدا مرجع قديم `db:build` — انظر §11).
+- **السكربتات المنقولة:** حُدِّث حساب جذر المستودع (`$RepoRoot`/`$root`/`repoRoot`) من مستوى واحد إلى مستويين، وحُدِّثت المسارات الحرفية داخل السكربتات (`push-cloud`, `push-local-production-migrations`, `seed-local-production-additions`, `bootstrap-local-owner`, `db-rebuild-local`, `db-rebuild-seeds`, `export-customer-release`, `update-development-customer`, `dev-menu.bat`).
+- **`export-customer-release.ps1`:** ينسخ السكربتات من مواقعها الجديدة إلى حزمة الإصدار **بالمستوى المسطّح كما كان** (`scripts/` داخل الحزمة) — لا تغيير في تخطيط حزمة العميل.
+- **الوثائق:** أُصلح 158+ رابط Markdown نسبي تلقائيًا (بالبحث عن اسم الملف الفريد وإعادة حساب المسار النسبي)، مع إصلاحات يدوية للروابط المتشعبة (`operations-runbook`, `database/README`, `statements-engine-plan`) وتحديث مراجع `supabase/README`, `supabase/MIGRATIONS_RULES`, `supabase/seeds/README`, `supabase/migrations_legacy/README`.
+- **ملفات `supabase/migrations*` و`src/` و`backend/`:** لم يُعدَّل محتواها إطلاقًا (حماية سلوك قاعدة البيانات والتطبيق).
+
+## 10. التحقق النهائي
+
+| الفحص | النتيجة |
+| :-- | :-- |
+| `tsc --noEmit` | ✅ 0 أخطاء |
+| `vitest run` | ✅ 14 ملف / 77 اختبار |
+| `scripts/checks/run-tsx-tests.mjs` | 40 ناجح / 1 فشل **سابق** (`communication-engine.test.ts`) — مطابق لخط الأساس |
+| مسارات `package.json` | ✅ كلها موجودة (عدا `db:build` القديم) |
+| فهرس التوثيق | ✅ روابط الفئات صحيحة |
+| ESLint | أخطاء Prettier تنسيقية **سابقة** في `src/` (لم يُمسّ `src/`)، وتحذير من `video-production` غير المتتبع |
+
+## 11. ملاحظات وتحسينات مستقبلية مقترحة
+
+1. **مراجع مكسورة سابقة (ليست من هذا العمل):**
+   - `npm run db:build` / `db:build:check` يشيران إلى `supabase/database/_build/build.mjs` غير الموجود.
+   - `scripts/db/update-supabase-types.mjs` يستورد `./db-run.mjs` وهو موجود فقط في `scripts/archive/temporary/db-run.mjs` → `npm run db:types` معطّل حاليًا.
+   - `src/lib/communication/__tests__/communication-engine.test.ts` فاشل قبل إعادة التنظيم.
+2. **`scripts/archive/`** يحتوي ملفات قديمة إضافية من أرشفة سابقة (مجلدات `temporary/`, `one-off/`, `pre-docker/`, `deploy-scripts/`); يمكن لاحقًا توحيد تسميتها مع `legacy-utilities/`.
+3. **الوثائق المؤرخة في `docs/plans/`** (~50 خطة) يمكن لاحقًا تمييز المكتمل منها بوسم `COMPLETED`/نقل المكتمل إلى `archive/` — يحتاج مراجعة بشرية لكل خطة.
+4. **`docs/milling/04_...`** ترقيم `04_` مكرر لملفين مختلفين؛ يُفضّل إعادة ترقيم عند تحديث تلك الوثائق.
+5. **ESLint/Prettier:** تشغيل `npm run format` (أو إصلاح CRLF) لتنظيف أخطاء التنسيق السابقة.
+6. **`supabase/tests/archive/`** و**`supabase/seeds/06_demo/`** موثّقان كغير تلقائيين؛ أضِف ذكرهما في `supabase/seeds/README.md` إن رغبت بتشغيل بيانات العرض.
+7. **`.gitignore`:** يمكن إضافة `docs/archive/**` للاستثناء من فحوصات lint لاحقًا إن أردت.

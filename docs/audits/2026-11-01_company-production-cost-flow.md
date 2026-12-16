@@ -40,8 +40,8 @@
 | `src/routes/_app.milling.operations-guide.tsx` | تحديث الدليل ليشرح تصنيع مخزون المنشأة لأي نشاط وفصل أمانات العميل. |
 | `src/integrations/supabase/types.ts` | تعريف الجداول ودوال RPC الجديدة للعميل المولّد. |
 | `supabase/migrations/README.md` | تصحيح حالة مخطط الإنتاج وتوثيق تبعية دورة التصنيع. |
-| `supabase/SCHEMA_REFERENCE.md` | إضافة الجداول والعلاقات وقيود الترحيل الجديدة. |
-| `scripts/check-company-production-cycle.mjs` | فحص قبول محلي داخل معاملة قابلة للتراجع: شراء، تشغيل، فاقد طبيعي وغير طبيعي، عكس قبل/بعد حركة لاحقة، استلام، بيع، ميزان القيود وتكلفة البيع. |
+| `docs/database/company-production-schema-reference.md` | إضافة الجداول والعلاقات وقيود الترحيل الجديدة. |
+| `scripts/checks/check-company-production-cycle.mjs` | فحص قبول محلي داخل معاملة قابلة للتراجع: شراء، تشغيل، فاقد طبيعي وغير طبيعي، عكس قبل/بعد حركة لاحقة، استلام، بيع، ميزان القيود وتكلفة البيع. |
 
 ## مراجعة ما بعد التنفيذ — 2026-11-02
 

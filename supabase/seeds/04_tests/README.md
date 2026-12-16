@@ -1,4 +1,4 @@
-# 04_tests — مثبتات الاختبارات
+﻿# 04_tests — مثبتات الاختبارات
 
 هذا المجلد لـ **مثبتات الاختبارات الآلية** (Test Fixtures): بيانات ثابتة تجعل
 نتيجة الاختبار قابلة للتكرار. يُشغَّل **من الاختبارات فقط**، ولا يُشغَّل على
@@ -86,4 +86,4 @@ psql "$DATABASE_URL" -f supabase/seeds/04_tests/fixtures.sql
 ## المراجع
 
 - `supabase/seeds/README.md` — الدليل الرئيسي
-- `supabase/docs/2026-10-12_guide_migrations-rules.md` — القاعدة R-08
+- `supabase/MIGRATIONS_RULES.md` — القاعدة R-08

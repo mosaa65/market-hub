@@ -82,7 +82,7 @@ END $$;
 WITH seed(user_id, email, phone, password, full_name, role) AS (VALUES
   ('a0000000-0000-4000-a000-000000000001'::uuid, 'mousa.mc13@gmail.com',     '+967772217218', COALESCE(NULLIF(current_setting('vortex.platform_admin_password_1', true), ''), 'Super#2004'),   'موسى العواضي',  'superadmin'),
   ('a0000000-0000-4000-a000-000000000002'::uuid, 'shoeabvv@gmail.com',       '+967772317950', COALESCE(NULLIF(current_setting('vortex.platform_admin_password_2', true), ''), 'Super#2004'),   'يونس العفيف',   'superadmin'),
-  ('a0000000-0000-4000-a000-000000000003'::uuid, 'emadfasill2001@gmail.com', '+967784795104', COALESCE(NULLIF(current_setting('vortex.platform_admin_password_3', true), ''), 'Super#2004'), 'عماد الجماعي', 'support'),
+  ('a0000000-0000-4000-a000-000000000003'::uuid, 'emadfasill2001@gmail.com', '+967784795104', COALESCE(NULLIF(current_setting('vortex.platform_admin_password_3', true), ''), 'Super#2004'), 'عماد الجماعي', 'superadmin'),
   ('a0000000-0000-4000-a000-000000000004'::uuid, 'ahmedhetar15@gmail.com',   '+967779121636', COALESCE(NULLIF(current_setting('vortex.platform_admin_password_4', true), ''), 'Super#2004'), 'أحمد الهتار', 'superadmin')
 )
 INSERT INTO auth.users (
@@ -246,7 +246,7 @@ ON CONFLICT (id) DO UPDATE
 WITH seed(user_id, role, mfa_required) AS (VALUES
   ('a0000000-0000-4000-a000-000000000001'::uuid, 'superadmin', false),
   ('a0000000-0000-4000-a000-000000000002'::uuid, 'superadmin', false),
-  ('a0000000-0000-4000-a000-000000000003'::uuid, 'support',    false),
+  ('a0000000-0000-4000-a000-000000000003'::uuid, 'superadmin', false),
   ('a0000000-0000-4000-a000-000000000004'::uuid, 'superadmin', false)
 )
 INSERT INTO public.platform_admins (user_id, role, is_active, mfa_required)

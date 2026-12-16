@@ -3,7 +3,7 @@
 > **تنبيه الحالة (2026-11-05):** هذا الدليل يحتوي سجلًا تاريخيًا وخريطة لم تعد
 > مطابقة بالكامل لمجلد الترحيلات الحالي. يحتوي المجلد 104 ملفات SQL، مع تكرار
 > إصداري 9917 و9918. بدأ إعداد خط أساس مختصر لإعادة بناء قاعدة جديدة؛ راجع
-> `../MIGRATIONS_REBUILD_PLAN.md` للخطة و`../MIGRATIONS_RULES.md` للقواعد الحية.
+> `docs/archive/database/MIGRATIONS_REBUILD_PLAN.md` للخطة و`../MIGRATIONS_RULES.md` للقواعد الحية.
 > لا تستخدم الخرائط التاريخية أدناه باعتبارها جردًا حاليًا قبل تحديثها.
 
 > **آخر تحديث:** 2026-11-02 (ضوابط مواد الإنتاج وإعدادات مراكز وتكاليف الإنتاج الافتراضية)
@@ -11,8 +11,8 @@
 > **الحالة:** طُبق الترحيلان 9911 و9912 وبذرة إعدادات الإنتاج رقم 10 على قاعدة Docker المحلية فقط، دون إعادة تهيئتها أو حذف بياناتها. لم يُطبق شيء منها على السحابة. يضيف 9912 حارسًا يرفض أمانات العملاء والمنتجات التامة من مدخلات الإنتاج؛ وتضيف البذرة مركز «الإنتاج» وتصنيفات واضحة للتكاليف المؤهلة، مع إبقاء التصنيفات العامة غير مؤهلة.
 >
 > قبل أي عمل جديد على قاعدة البيانات، اقرأ `../MIGRATIONS_RULES.md` ثم
-> `../MIGRATIONS_REBUILD_PLAN.md`. القانون المؤرشف
-> `../docs/archive/2026-10-12_guide_migrations-rules.md` مرجع تاريخي فقط.
+> `docs/archive/database/MIGRATIONS_REBUILD_PLAN.md`. القانون المؤرشف
+> `docs/archive/database/supabase/2026-10-12_guide_migrations-rules.md` مرجع تاريخي فقط.
 
 ---
 
@@ -552,9 +552,9 @@ SELECT p.proname, count(DISTINCT n.nspname)
 
 | الملف | الدور |
 |---|---|
-| `../docs/2026-10-12_guide_migrations-rules.md` | **القانون الملزم** — يُقرأ قبل أي عمل |
-| `../MIGRATIONS_REFACTOR_PLAN.md` | خطة إعادة البناء ونتائج التحقق |
-| `../SEEDS_AND_REFERENCE_REFACTOR_PLAN.md` | خطة تنظيم البيانات |
-| `../SCHEMA_REFERENCE.md` | مرجع الجداول والدوال والعروض |
+| `../MIGRATIONS_RULES.md` | **القانون الملزم** — يُقرأ قبل أي عمل |
+| `docs/archive/database/MIGRATIONS_REBUILD_PLAN.md` | خطة إعادة البناء ونتائج التحقق |
+| `docs/archive/database/supabase/2026-10-12_plan_seeds-reference-refactor.md` | خطة تنظيم البيانات |
+| `docs/database/company-production-schema-reference.md` | مرجع الجداول والدوال والعروض |
 | `../seeds/README.md` | دليل البيانات |
 | `../../ACCOUNTING_GAPS_AUDIT_REPORT.md` | الفجوات المحاسبية المعروفة |

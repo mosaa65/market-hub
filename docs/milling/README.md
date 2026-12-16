@@ -36,7 +36,7 @@
 | الملف | متى تقرأه |
 | :--- | :--- |
 | `supabase/MIGRATIONS_RULES.md` | **قبل أي لمس لقاعدة البيانات** (R-15) |
-| `supabase/MIGRATIONS_REFACTOR_PLAN.md` + `supabase/SCHEMA_REFERENCE.md` | بعد أي تغيير بنية — يجب تحديثهما (R-16) |
+| `supabase/MIGRATIONS_REFACTOR_PLAN.md` + `docs/database/company-production-schema-reference.md` | بعد أي تغيير بنية — يجب تحديثهما (R-16) |
 
 ## أول إجراء عملي دائماً
 

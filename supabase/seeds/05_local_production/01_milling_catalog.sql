@@ -5,6 +5,69 @@
 
 BEGIN;
 
+-- ============================================================================
+-- القسم 0 — تنظيف أصناف «بر مطحون أبيض» (أُلغيت حسب طلب المالك)
+-- ============================================================================
+-- تُحذف من القاعدة إن لم تُشَر في حركات (فواتير أو أمانات)، وتُعطَّل غير ذلك.
+WITH obsolete AS (
+  SELECT id FROM public.products
+  WHERE name_ar LIKE 'كيس بر مطحون أبيض%'
+     OR name_ar LIKE 'قطمة بر مطحون أبيض%'
+     OR name_ar LIKE 'بر مطحون أبيض%'
+), blocked AS (
+  SELECT p.id FROM obsolete p
+  WHERE EXISTS (SELECT 1 FROM public.sales_invoice_items s  WHERE s.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.purchase_invoice_items s WHERE s.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.sales_return_items s     WHERE s.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.purchase_return_items s  WHERE s.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.custody_ledger l         WHERE l.item_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.opening_balance_lines l  WHERE l.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.milling_custody_opening_lines l WHERE l.item_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.production_order_materials m WHERE m.product_id = p.id)
+     OR EXISTS (SELECT 1 FROM public.production_order_outputs o    WHERE o.product_id = p.id)
+)
+DELETE FROM public.products p
+WHERE p.id IN (SELECT id FROM obsolete)
+  AND p.id NOT IN (SELECT id FROM blocked);
+
+UPDATE public.products SET is_active = false
+WHERE is_active
+  AND (name_ar LIKE 'كيس بر مطحون أبيض%'
+    OR name_ar LIKE 'قطمة بر مطحون أبيض%'
+    OR name_ar LIKE 'بر مطحون أبيض%');
+
+-- ============================================================================
+-- القسم 0ب — توحيد صيغة أسماء المنتجات التامة (مثل صيغة الحبوب)
+-- ============================================================================
+-- الصيغة المعتمدة: «بر مطحون <الصنف> <العبوة> <الوزن> كجم» — النوع أولًا
+-- والعبوة (كيس/قطمة) في النهاية، لا العكس. مثال:
+--   «كيس بر مطحون الكبوس 50 كجم» → «بر مطحون الكبوس كيس 50 كجم».
+UPDATE public.products
+SET name    = new.name_ar,
+    name_ar = new.name_ar,
+    updated_at = now()
+FROM (VALUES
+  ('كيس بر مطحون الكبوس 50 كجم',  'بر مطحون الكبوس كيس 50 كجم'),
+  ('قطمة بر مطحون الكبوس 25 كجم', 'بر مطحون الكبوس قطمة 25 كجم'),
+  ('قطمة بر مطحون الكبوس 10 كجم', 'بر مطحون الكبوس قطمة 10 كجم'),
+  ('كيس بر مطحون السعيد 50 كجم',  'بر مطحون السعيد كيس 50 كجم'),
+  ('قطمة بر مطحون السعيد 25 كجم', 'بر مطحون السعيد قطمة 25 كجم'),
+  ('قطمة بر مطحون السعيد 10 كجم', 'بر مطحون السعيد قطمة 10 كجم'),
+  ('كيس بر مطحون الخريف 50 كجم',  'بر مطحون الخريف كيس 50 كجم'),
+  ('قطمة بر مطحون الخريف 25 كجم', 'بر مطحون الخريف قطمة 25 كجم'),
+  ('قطمة بر مطحون الخريف 10 كجم', 'بر مطحون الخريف قطمة 10 كجم'),
+  ('كيس بر مطحون الحصان 50 كجم',  'بر مطحون الحصان كيس 50 كجم'),
+  ('قطمة بر مطحون الحصان 25 كجم', 'بر مطحون الحصان قطمة 25 كجم'),
+  ('قطمة بر مطحون الحصان 10 كجم', 'بر مطحون الحصان قطمة 10 كجم'),
+  ('كيس بر مطحون الخيول 50 كجم',  'بر مطحون الخيول كيس 50 كجم'),
+  ('قطمة بر مطحون الخيول 25 كجم', 'بر مطحون الخيول قطمة 25 كجم'),
+  ('قطمة بر مطحون الخيول 10 كجم', 'بر مطحون الخيول قطمة 10 كجم'),
+  ('كيس بر مطحون أبيض 50 كجم',    'بر مطحون أبيض كيس 50 كجم'),
+  ('قطمة بر مطحون أبيض 25 كجم',   'بر مطحون أبيض قطمة 25 كجم'),
+  ('قطمة بر مطحون أبيض 10 كجم',   'بر مطحون أبيض قطمة 10 كجم')
+) AS new(old_name, name_ar)
+WHERE public.products.name_ar = new.old_name;
+
 -- القسم 2 — تصنيفات المنتجات
 -- ============================================================================
 -- التصنيفات المستخدمة فقط (2 خام + 2 نواتج).
@@ -47,19 +110,19 @@ SELECT
   -- التصنيف يُحلّ بالاسم العربي (LIMIT 1 = دفاع ضد أي صف مكرر قديم)
   (SELECT id FROM public.categories WHERE name_ar = v.category LIMIT 1),
   -- الوحدة: كيس أو قطمة (القطب) بحسب نوع الصنف بدلاً من الكيلوجرام
-  (SELECT id FROM public.units 
+  (SELECT id FROM public.units
    WHERE (v.name_ar LIKE '%قطمة%' AND (name_ar = 'قطمة' OR name = 'قطمة'))
       OR (v.name_ar NOT LIKE '%قطمة%' AND (name_ar = 'كيس' OR name = 'كيس' OR name = 'Bag'))
    LIMIT 1),
-  (SELECT id FROM public.units 
+  (SELECT id FROM public.units
    WHERE (v.name_ar LIKE '%قطمة%' AND (name_ar = 'قطمة' OR name = 'قطمة'))
       OR (v.name_ar NOT LIKE '%قطمة%' AND (name_ar = 'كيس' OR name = 'كيس' OR name = 'Bag'))
    LIMIT 1),
-  (SELECT id FROM public.units 
+  (SELECT id FROM public.units
    WHERE (v.name_ar LIKE '%قطمة%' AND (name_ar = 'قطمة' OR name = 'قطمة'))
       OR (v.name_ar NOT LIKE '%قطمة%' AND (name_ar = 'كيس' OR name = 'كيس' OR name = 'Bag'))
    LIMIT 1),
-  (SELECT id FROM public.units 
+  (SELECT id FROM public.units
    WHERE (v.name_ar LIKE '%قطمة%' AND (name_ar = 'قطمة' OR name = 'قطمة'))
       OR (v.name_ar NOT LIKE '%قطمة%' AND (name_ar = 'كيس' OR name = 'كيس' OR name = 'Bag'))
    LIMIT 1),
@@ -129,64 +192,56 @@ FROM (VALUES
    'حبوب بر الخيول — نسخة قطمة 10 كجم.', 'بر حبوب',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', false, true, 'RAW_MATERIAL', 10),
 
-  -- ── ناتجان × ثلاث نسخ (50 / 25 / 10) — مخزون الشركة؛ قابل للبيع فقط ───────────────
-  ('كيس بر مطحون أبيض 50 كجم',
-   'بر مطحون أبيض من البر — سلعة مخزونة للشركة قابلة للبيع.', 'بر مطحون',
-   0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون أبيض 25 كجم',
-   'بر مطحون أبيض من البر — نسخة نصف قطمة.', 'بر مطحون',
-   0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون أبيض 10 كجم',
-   'بر مطحون أبيض من البر — نسخة قطمة 10 كجم.', 'بر مطحون',
-   0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
-
-  ('كيس بر مطحون الكبوس 50 كجم',
+  -- ── منتجات تامة × ثلاث نسخ (50 / 25 / 10) — مخزون الشركة؛ قابل للبيع فقط ─────
+  -- الصيغة: «بر مطحون <الصنف> <العبوة> <الوزن> كجم» — النوع أولًا والعبوة في النهاية،
+  -- مثل صيغة الحبوب «حبوب بر <الصنف> <العبوة> <الوزن> كجم».
+  ('بر مطحون الكبوس كيس 50 كجم',
    'بر مطحون الكبوس — منتج نهائي مخزون للشركة قابِل للبيع.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون الكبوس 25 كجم',
+  ('بر مطحون الكبوس قطمة 25 كجم',
    'بر مطحون الكبوس — نسخة نصف قطمة.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون الكبوس 10 كجم',
+  ('بر مطحون الكبوس قطمة 10 كجم',
    'بر مطحون الكبوس — نسخة قطمة 10 كجم.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
 
-  ('كيس بر مطحون السعيد 50 كجم',
+  ('بر مطحون السعيد كيس 50 كجم',
    'بر مطحون السعيد — منتج نهائي مخزون للشركة قابِل للبيع.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون السعيد 25 كجم',
+  ('بر مطحون السعيد قطمة 25 كجم',
    'بر مطحون السعيد — نسخة نصف قطمة.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون السعيد 10 كجم',
+  ('بر مطحون السعيد قطمة 10 كجم',
    'بر مطحون السعيد — نسخة قطمة 10 كجم.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
 
-  ('كيس بر مطحون الخريف 50 كجم',
+  ('بر مطحون الخريف كيس 50 كجم',
    'بر مطحون الخريف — منتج نهائي مخزون للشركة قابِل للبيع.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون الخريف 25 كجم',
+  ('بر مطحون الخريف قطمة 25 كجم',
    'بر مطحون الخريف — نسخة نصف قطمة.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون الخريف 10 كجم',
+  ('بر مطحون الخريف قطمة 10 كجم',
    'بر مطحون الخريف — نسخة قطمة 10 كجم.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
 
-  ('كيس بر مطحون الحصان 50 كجم',
+  ('بر مطحون الحصان كيس 50 كجم',
    'بر مطحون الحصان — منتج نهائي مخزون للشركة قابِل للبيع.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون الحصان 25 كجم',
+  ('بر مطحون الحصان قطمة 25 كجم',
    'بر مطحون الحصان — نسخة نصف قطمة.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون الحصان 10 كجم',
+  ('بر مطحون الحصان قطمة 10 كجم',
    'بر مطحون الحصان — نسخة قطمة 10 كجم.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
 
-  ('كيس بر مطحون الخيول 50 كجم',
+  ('بر مطحون الخيول كيس 50 كجم',
    'بر مطحون الخيول — منتج نهائي مخزون للشركة قابِل للبيع.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 50),
-  ('قطمة بر مطحون الخيول 25 كجم',
+  ('بر مطحون الخيول قطمة 25 كجم',
    'بر مطحون الخيول — نسخة نصف قطمة.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 25),
-  ('قطمة بر مطحون الخيول 10 كجم',
+  ('بر مطحون الخيول قطمة 10 كجم',
    'بر مطحون الخيول — نسخة قطمة 10 كجم.', 'بر مطحون',
    0, 0, false, 'GOOD', 'TRACKED', 'NONE', 'MOVING_AVERAGE', true, false, 'FINISHED_GOOD', 10),
 

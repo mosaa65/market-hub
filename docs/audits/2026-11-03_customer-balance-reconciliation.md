@@ -115,7 +115,7 @@ customerStoredBalance = Σ(customer_ledger.debit − customer_ledger.credit)
 | تقرير مطابقة كامل  | `rpc: customer_balance_reconciliation_report()`  | الحالات: `matched` · `mismatch` · `ledger_empty` · `ledger_only` · `broken_documents` |
 | إصلاح جماعي بضوابط | `rpc: recalculate_all_customer_balances(reason)` | يتطلب سبباً + دور مالي + يُسجّل كل تصحيح                                              |
 
-**لم أشغّل التصحيح الجماعي على قاعدة الإنتاج.** القاعدة المرتبطة (`omdqecqiklnabqsjpfgh`) فحصتها قراءةً فقط؛ أنشئت `scripts/audit-customer-balances.mjs` لتنفيذها قبل التصحيح والتحقق من `customer_balance_adjustments` بعده.
+**لم أشغّل التصحيح الجماعي على قاعدة الإنتاج.** القاعدة المرتبطة (`omdqecqiklnabqsjpfgh`) فحصتها قراءةً فقط؛ أنشئت `scripts/checks/audit-customer-balances.mjs` لتنفيذها قبل التصحيح والتحقق من `customer_balance_adjustments` بعده.
 
 ---
 
