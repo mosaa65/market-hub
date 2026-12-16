@@ -69,6 +69,7 @@ interface CustomerPaymentRow {
   bank_account_id?: string | null;
   payment_method_id?: string | null;
   transaction_type?: "receipt" | "advance" | "refund" | null;
+  receipt_number?: string | null;
   customers: { name: string } | null;
   customer_payment_splits?: CustomerPaymentSplitRow[] | null;
 }
@@ -165,7 +166,7 @@ export function customerPaymentToCashEntry(
     kind: "payment",
     debit: isRefund ? 0 : Number(row.amount ?? 0),
     credit: isRefund ? Number(row.amount ?? 0) : 0,
-    reference: null,
+    reference: row.receipt_number?.trim() || null,
     description:
       row.note ||
       (isRefund
@@ -263,7 +264,7 @@ export function supplierVoucherToCashEntry(
   const amt = Number(row.amount ?? 0);
   if (amt <= 0) return null;
   const who = row.suppliers?.name ?? (lang === "ar" ? "مورد" : "Supplier");
-  const ref = row.voucher_number || row.id.slice(0, 8);
+  const ref = row.voucher_number?.trim() || null;
   const settlementId = movementSettlementId(row);
   return {
     id: `sp-cash:${row.id}`,
@@ -347,6 +348,73 @@ export function treasuryVoucherToCashEntry(
       entityId: settlementId ?? CASH_ENTITY_ID,
     },
   };
+}
+
+export interface TreasuryTransferRow {
+  id: string;
+  transfer_number: string;
+  transfer_date: string;
+  amount: number | null;
+  from_cashbox_id: string | null;
+  from_bank_account_id: string | null;
+  to_cashbox_id: string | null;
+  to_bank_account_id: string | null;
+  reference: string | null;
+  notes: string | null;
+  status: string;
+  created_at: string;
+}
+
+/**
+ * التحويل المالي حركتان: صادر من الوعاء المصدر ووارد إلى الوعاء الوجهة،
+ * بنفس رقم السند (TRF) — فيظهر في كشف كل وعاء بأثره الصحيح.
+ */
+export function treasuryTransferToCashEntries(
+  row: TreasuryTransferRow,
+  lang: "ar" | "en" = "ar",
+  names: { from: string; to: string },
+): LedgerEntry[] {
+  const amount = Number(row.amount ?? 0);
+  if (!(amount > 0)) return [];
+  const occurredAt = row.created_at || `${row.transfer_date}T00:00:00Z`;
+  const side = (direction: "out" | "in"): LedgerEntry => {
+    const cashboxId = direction === "out" ? row.from_cashbox_id : row.to_cashbox_id;
+    const bankAccountId = direction === "out" ? row.from_bank_account_id : row.to_bank_account_id;
+    const settlementId = movementSettlementId({
+      cashbox_id: cashboxId,
+      bank_account_id: bankAccountId,
+    });
+    const counterparty = direction === "out" ? names.to : names.from;
+    return {
+      id: `trf:${row.id}:${direction}`,
+      occurredAt,
+      kind: "transfer",
+      debit: direction === "in" ? amount : 0,
+      credit: direction === "out" ? amount : 0,
+      reference: row.transfer_number,
+      description:
+        row.notes?.trim() ||
+        (lang === "ar"
+          ? direction === "out"
+            ? `تحويل إلى ${names.to}`
+            : `تحويل من ${names.from}`
+          : direction === "out"
+            ? `Transfer to ${names.to}`
+            : `Transfer from ${names.from}`),
+      referenceId: row.id,
+      referenceType: "treasury_transfer",
+      meta: {
+        entitySource: "treasury_transfers",
+        documentDate: row.transfer_date,
+        cashboxId,
+        bankAccountId,
+        settlementId,
+        counterparty,
+        entityId: settlementId ?? CASH_ENTITY_ID,
+      },
+    };
+  };
+  return [side("out"), side("in")];
 }
 
 export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
@@ -472,6 +540,7 @@ export async function loadCashStatement(
     expensePaymentsRes,
     supplierPaymentsRes,
     treasuryVouchersRes,
+    treasuryTransfersRes,
   ] = await Promise.all([
     (supabase as any)
       .from("cashboxes")
@@ -485,7 +554,7 @@ export async function loadCashStatement(
     (supabase as any)
       .from("customer_payments")
       .select(
-        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, customers(name)",
+        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, customers(name)",
       )
       .order("created_at", { ascending: true }),
     (supabase as any)
@@ -549,6 +618,13 @@ export async function loadCashStatement(
       .from("treasury_vouchers")
       .select(
         "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id",
+      )
+      .eq("status", "POSTED")
+      .order("created_at", { ascending: true }),
+    (supabase as any)
+      .from("treasury_transfers")
+      .select(
+        "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
       )
       .eq("status", "POSTED")
       .order("created_at", { ascending: true }),
@@ -742,6 +818,30 @@ export async function loadCashStatement(
     const entry = treasuryVoucherToCashEntry(row, lang);
     if (!entry) continue;
     entries.push(entry);
+  }
+  {
+    const vesselName = (cashboxId: string | null, bankAccountId: string | null) => {
+      if (cashboxId) {
+        return (
+          ((cashboxesRes.data ?? []) as Array<{ id: string; name_ar: string }>).find(
+            (c) => c.id === cashboxId,
+          )?.name_ar ?? (lang === "ar" ? "صندوق" : "Cashbox")
+        );
+      }
+      return (
+        ((bankAccountsRes.data ?? []) as Array<{ id: string; name_ar: string }>).find(
+          (b) => b.id === bankAccountId,
+        )?.name_ar ?? (lang === "ar" ? "حساب بنكي / محفظة" : "Bank / wallet")
+      );
+    };
+    for (const row of (treasuryTransfersRes?.data ?? []) as unknown as TreasuryTransferRow[]) {
+      entries.push(
+        ...treasuryTransferToCashEntries(row, lang, {
+          from: vesselName(row.from_cashbox_id, row.from_bank_account_id),
+          to: vesselName(row.to_cashbox_id, row.to_bank_account_id),
+        }),
+      );
+    }
   }
   for (const row of legacyRows) {
     if (bridgedLegacyIds.has(row.id)) continue;

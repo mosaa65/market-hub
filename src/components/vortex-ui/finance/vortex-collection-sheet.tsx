@@ -21,6 +21,7 @@ import {
   PartyVoucherForm,
   toNumberOrNull,
   useVoucherSettlement,
+  type VoucherVesselPreset,
 } from "@/components/vouchers/party-voucher-form";
 import { useFinancialPosting } from "@/hooks/use-financial-posting";
 import { refundCustomerCreditFn } from "@/functions/treasury/refund-customer-credit";
@@ -83,6 +84,8 @@ export interface VortexCollectionSheetProps {
   partySelection?: React.ReactNode;
   /** Optional slot to pick/allocate an invoice directly inside the sheet. */
   invoiceSelection?: React.ReactNode;
+  /** وعاء مالي محدد مسبقًا (يُفتح السند من شاشة الصناديق والخزينة). */
+  presetVessel?: VoucherVesselPreset | null;
 }
 
 export function VortexCollectionSheet({
@@ -96,6 +99,7 @@ export function VortexCollectionSheet({
   invoices = [],
   partySelection,
   invoiceSelection,
+  presetVessel,
 }: VortexCollectionSheetProps) {
   const { postPayment, isPosting } = useFinancialPosting();
   const qc = useQueryClient();
@@ -114,7 +118,7 @@ export function VortexCollectionSheet({
     setPaymentDate(todayKey());
     setNotes("");
     setReceipt(null);
-    resetPayment();
+    resetPayment(presetVessel ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customer?.id, voucherKind, initialInvoiceId]);
 

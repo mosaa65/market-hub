@@ -1847,8 +1847,8 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "treasury-registers",
     path: "/treasury",
-    titleAr: "السجلات والكشوفات",
-    titleEn: "Registers & Statements",
+    titleAr: "الصناديق والخزينة",
+    titleEn: "Cashboxes & Treasury",
     descriptionAr: "بطاقات الصناديق والبنوك وسجل الحركات المالي وكشوف الأوعية",
     descriptionEn: "Cashbox, bank & wallet registers and movement log",
     keywords: withSynonyms(
@@ -1859,22 +1859,6 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "payments",
     requiredRoles: FINANCE,
     i18nKey: "nav.treasury_registers",
-  },
-  {
-    id: "treasury-vouchers",
-    path: "/treasury/vouchers",
-    titleAr: "سندات القبض والصرف العامة",
-    titleEn: "General Receipt & Payment Vouchers",
-    descriptionAr: "إصدار وإدارة واعتماد سندات القبض والصرف وترحيلها محاسبياً",
-    descriptionEn: "Issue, manage and post general receipt and payment vouchers",
-    keywords: withSynonyms(
-      ["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"],
-      SEARCH_SYNONYMS.statement,
-    ),
-    category: "treasury",
-    moduleId: "payments",
-    requiredRoles: FINANCE,
-    i18nKey: "nav.treasury_vouchers",
   },
 ];
 

@@ -144,3 +144,34 @@ export const recordCustomerPaymentSplitsSchema = z.object({
 export class RecordCustomerPaymentSplitsDto extends createZodDto(
   recordCustomerPaymentSplitsSchema,
 ) {}
+
+export const recordTreasuryTransferSchema = z
+  .object({
+    amount: z.number().positive({ message: "مبلغ التحويل يجب أن يكون أكبر من صفر" }),
+    fromCashboxId: z.string().uuid().nullable().optional(),
+    fromBankAccountId: z.string().uuid().nullable().optional(),
+    toCashboxId: z.string().uuid().nullable().optional(),
+    toBankAccountId: z.string().uuid().nullable().optional(),
+    transferDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    reference: z.string().max(120).nullable().optional(),
+    notes: z.string().max(1000).nullable().optional(),
+  })
+  .refine((v) => Boolean(v.fromCashboxId) !== Boolean(v.fromBankAccountId), {
+    message: "حدد وعاءً مصدرًا واحدًا (صندوق أو حساب بنكي / محفظة)",
+    path: ["fromCashboxId"],
+  })
+  .refine((v) => Boolean(v.toCashboxId) !== Boolean(v.toBankAccountId), {
+    message: "حدد وعاءً وجهةً واحدًا (صندوق أو حساب بنكي / محفظة)",
+    path: ["toCashboxId"],
+  })
+  .refine(
+    (v) =>
+      (v.fromCashboxId ?? v.fromBankAccountId) !== (v.toCashboxId ?? v.toBankAccountId),
+    { message: "لا يمكن التحويل إلى نفس الوعاء المالي", path: ["toCashboxId"] },
+  );
+
+export class RecordTreasuryTransferDto extends createZodDto(recordTreasuryTransferSchema) {}

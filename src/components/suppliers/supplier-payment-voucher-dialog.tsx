@@ -9,6 +9,7 @@ import {
   PartyVoucherForm,
   toNumberOrNull,
   useVoucherSettlement,
+  type VoucherVesselPreset,
 } from "@/components/vouchers/party-voucher-form";
 import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
@@ -54,6 +55,8 @@ export interface SupplierPaymentVoucherDialogProps {
   initialInvoiceId?: string | null;
   invoices?: SupplierPaymentInvoice[];
   onSuccess?: () => void;
+  /** وعاء مالي محدد مسبقًا (يُفتح السند من شاشة الصناديق والخزينة). */
+  presetVessel?: VoucherVesselPreset | null;
 }
 
 interface SupplierPaymentInvoice {
@@ -76,6 +79,7 @@ export function SupplierPaymentVoucherDialog({
   initialInvoiceId,
   invoices = [],
   onSuccess,
+  presetVessel,
 }: SupplierPaymentVoucherDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -122,7 +126,7 @@ export function SupplierPaymentVoucherDialog({
     setSelectedSupplierId(supplier?.id ?? "");
     setSelectedInvoiceId(initialInvoiceId ?? "");
     setAmount("");
-    payment.reset();
+    payment.reset(presetVessel ?? null);
     setPaymentDate(todayKey());
     setNotes("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
