@@ -921,7 +921,7 @@ export class TreasuryService {
 
       const transferDate = input.transferDate ?? businessTodayKey();
       const { rows: numRows } = await tx.query(
-        "SELECT public.fn_next_document_number('treasury_transfer') AS n",
+        "SELECT public.fn_next_treasury_transfer_number() AS n",
       );
       const transferNumber: string = numRows[0].n;
 
