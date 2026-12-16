@@ -436,7 +436,7 @@ export function OpeningBalancesPage() {
   const sortOptions: SortOption[] = useMemo(
     () => [
       { value: "", label: "الافتراضي (الأحدث أولاً)" },
-      { value: "document_number", label: "رقم السند والتاريخ والوقت" },
+      { value: "document_number", label: "رقم السند" },
       { value: "effective_date", label: "تاريخ السريان" },
       { value: "status", label: "الحالة" },
       { value: "total_debits", label: "إجمالي المدين" },
@@ -540,12 +540,7 @@ export function OpeningBalancesPage() {
   const allColumns: DataTableColumn<OpeningLogRow>[] = [
     {
       key: "document_number",
-      header: (
-        <div className="flex flex-col leading-tight">
-          <span>رقم السند</span>
-          <span className="text-[10px] font-normal text-muted-foreground">والتاريخ والوقت</span>
-        </div>
-      ),
+      header: <span>رقم السند</span>,
       sortable: true,
       cell: (row) => {
         const dateTime = row.created_at
