@@ -19,18 +19,22 @@ import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import {
+  buildUnifiedContext,
+  renderMessage,
+  shareUnifiedDocumentImageToWhatsApp,
+} from "@/lib/communication";
 import {
   renderUnifiedDocument,
   printUnifiedDocument,
   getUnifiedPrintSettings,
+  exportUnifiedDocumentToPng,
   PRINT_PAPERS,
   PRINTING_LABELS,
   type PrintRequest,
   type PrintPaperId,
   type PrintTheme,
   type PrintingDocumentType,
-  sanitizePdfFilename,
 } from "@/lib/printing";
 import { openPrintWindow } from "@/lib/print/print-window";
 import type { InvoiceLabels } from "@/lib/templates/types";
@@ -265,7 +269,7 @@ export function LuxuryPrintPreviewModal({
   );
   const [zoomLevel, setZoomLevel] = useState(100);
   const [isPrinting, setIsPrinting] = useState(false);
-  const [isSharingPdf, setIsSharingPdf] = useState(false);
+  const [isSharingImage, setIsSharingImage] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [profileSellerName, setProfileSellerName] = useState("");
   const previewFrameRef = useRef<HTMLIFrameElement>(null);
@@ -579,61 +583,84 @@ export function LuxuryPrintPreviewModal({
     window.open(renderedInvoiceMessage.smsUrl, "_blank", "noopener,noreferrer");
   };
 
-  const handlePdfShare = async () => {
-    setIsSharingPdf(true);
+  const resolvedRecipientPhone = useMemo(() => {
+    const rawDoc = activeDoc as Record<string, unknown> | null | undefined;
+    const rawCustomer =
+      rawDoc?.customer && typeof rawDoc.customer === "object"
+        ? (rawDoc.customer as Record<string, unknown>)
+        : null;
+    const candidates = [
+      customerPhone,
+      unifiedDoc.partyPhone,
+      typeof rawDoc?.customer_phone === "string" ? rawDoc.customer_phone : null,
+      typeof rawCustomer?.phone === "string" ? rawCustomer.phone : null,
+    ];
+    for (const candidate of candidates) {
+      if (typeof candidate === "string" && candidate.trim().length > 0) {
+        return candidate.trim();
+      }
+    }
+    return null;
+  }, [activeDoc, customerPhone, unifiedDoc.partyPhone]);
+
+  const handleImageShare = async () => {
+    setIsSharingImage(true);
     try {
       const rawNumber = String(unifiedDoc.number || "").trim();
       const docTitle = String(modalTitle || unifiedDoc.title || "مستند").trim();
-      const cleanTitle = `${docTitle} ${rawNumber && rawNumber !== "—" ? rawNumber : ""}`.trim();
-
-      // 1. إذا كان المتصفح يدعم مشاركة النظام (Web Share API على الجوال والأجهزة الذكية)
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          await navigator.share({
-            title: cleanTitle,
-            text: renderedInvoiceMessage.text,
-          });
-          toast.success(rtl ? "تمت المشاركة بنجاح." : "Shared successfully.");
-          return;
-        } catch (err) {
-          if (err instanceof Error && err.name === "AbortError") {
-            return; // إلغاء المستخدم لا يعتبر خطأ
-          }
-        }
-      }
-
-      // 2. نسخ ملخص الفاتورة التلقائي للحافظة للمشاركة السريعة
-      if (typeof navigator !== "undefined" && navigator.clipboard) {
-        try {
-          await navigator.clipboard.writeText(renderedInvoiceMessage.text);
-          toast.success(
-            rtl
-              ? "تم نسخ ملخص المستند للحافظة لمشاركته بسهولة."
-              : "Document summary copied to clipboard for easy sharing.",
-          );
-        } catch {
-          // ignore
-        }
-      }
-
-      // 3. فتح نافذة الطباعة عالية الدقة للمشاركة أو الحفظ كـ PDF متقن
       const cleanFileName =
         rawNumber && rawNumber !== "—"
           ? `${docTitle}_${rawNumber}`
           : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
-      openPrintWindow(previewHtml, { title: cleanFileName });
-      toast.info(
-        rtl
-          ? "يمكنك اختيار «حفظ بتنسيق PDF» أو مشاركته كملف من خيارات الطباعة."
-          : "You can select 'Save as PDF' or share as file from print options.",
-        { duration: 6000 },
-      );
+
+      const result = await shareUnifiedDocumentImageToWhatsApp({
+        recipientPhone: resolvedRecipientPhone,
+        rtl,
+        png: () =>
+          exportUnifiedDocumentToPng({
+            html: previewHtml,
+            paperId: activePaper,
+            orientation: activeRequest.orientation,
+            filename: cleanFileName,
+            title: docTitle,
+          }),
+      });
+
+      if (result.status === "canceled") {
+        return;
+      }
+
+      if (result.status === "popup_blocked" && result.webUrl) {
+        toast.info(result.message, {
+          duration: 10000,
+          action: {
+            label: rtl ? "فتح واتساب ويب" : "Open WhatsApp Web",
+            onClick: () => {
+              window.open(result.webUrl!, "_blank", "noopener,noreferrer");
+            },
+          },
+        });
+        return;
+      }
+
+      if (!result.ok) {
+        if (result.status === "missing_phone" || result.status === "invalid_phone") {
+          toast.warning(result.message);
+        } else {
+          toast.error(result.message);
+        }
+        return;
+      }
+
+      toast.success(result.message, { duration: 6500 });
     } catch (error) {
       const message = error instanceof Error ? error.message : "خطأ غير متوقع";
-      console.error("PDF share error:", error);
-      toast.error(`تعذر تجهيز المشاركة: ${message}`);
+      console.error("WhatsApp PNG share error:", error);
+      toast.error(
+        rtl ? `تعذر مشاركة صورة المستند: ${message}` : `Failed to share document image: ${message}`,
+      );
     } finally {
-      setIsSharingPdf(false);
+      setIsSharingImage(false);
     }
   };
 
@@ -1041,18 +1068,22 @@ export function LuxuryPrintPreviewModal({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={isSharingPdf || isDownloadingPdf}
-                  onClick={handlePdfShare}
+                  disabled={isSharingImage || isDownloadingPdf}
+                  onClick={handleImageShare}
                   className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
-                  title="مشاركة تفاصيل الفاتورة ومستند الـ PDF"
+                  title={
+                    rtl
+                      ? "مشاركة صورة الفاتورة (PNG) عبر واتساب"
+                      : "Share invoice PNG image via WhatsApp"
+                  }
                 >
                   <Share2 className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                  <span className="truncate">{isSharingPdf ? "جارٍ المشاركة…" : "مشاركة"}</span>
+                  <span className="truncate">{isSharingImage ? "جارٍ التجهيز…" : "مشاركة"}</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={isSharingPdf || isDownloadingPdf}
+                  disabled={isSharingImage || isDownloadingPdf}
                   onClick={handlePdfDownload}
                   className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
                   title="حفظ كملف PDF عالي الجودة (Save as PDF)"
@@ -1137,17 +1168,17 @@ export function LuxuryPrintPreviewModal({
               </button>
               <button
                 type="button"
-                disabled={isSharingPdf || isDownloadingPdf}
-                onClick={handlePdfShare}
-                aria-label={isSharingPdf ? "جارٍ المشاركة…" : "مشاركة الفاتورة"}
-                title={isSharingPdf ? "جارٍ المشاركة…" : "مشاركة الفاتورة"}
+                disabled={isSharingImage || isDownloadingPdf}
+                onClick={handleImageShare}
+                aria-label={isSharingImage ? "جارٍ التجهيز…" : "مشاركة صورة الفاتورة عبر واتساب"}
+                title={isSharingImage ? "جارٍ التجهيز…" : "مشاركة صورة الفاتورة عبر واتساب"}
                 className="flex size-11 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-50 text-sky-700 transition hover:bg-sky-100 active:scale-[0.98] disabled:opacity-50 dark:bg-sky-950/30 dark:text-sky-400"
               >
                 <Share2 className="size-4.5" />
               </button>
               <button
                 type="button"
-                disabled={isSharingPdf || isDownloadingPdf}
+                disabled={isSharingImage || isDownloadingPdf}
                 onClick={handlePdfDownload}
                 aria-label={isDownloadingPdf ? "جارٍ الفتح…" : "حفظ / تنزيل PDF"}
                 title={isDownloadingPdf ? "جارٍ الفتح…" : "حفظ كملف PDF عالي الجودة"}

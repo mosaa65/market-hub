@@ -12,4 +12,6 @@ export * from "./escpos";
 export * from "./thermal-escpos";
 export * from "./samples";
 export * from "./engine";
+export * from "./html-capture";
 export * from "./pdf-export";
+export * from "./image-export";
