@@ -1,5 +1,4 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
-import { InvoiceSectionTabs } from "@/components/invoices/invoice-section-tabs";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
@@ -115,6 +114,10 @@ import {
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
 import { PartyAvatar } from "@/components/commerce/party-picker";
+import {
+  SupplierPaymentVoucherDialog,
+  type PaymentVoucherSupplier,
+} from "@/components/suppliers/supplier-payment-voucher-dialog";
 
 export const Route = createFileRoute("/_app/purchases")({
   validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
@@ -247,7 +250,6 @@ function PurchasesPage() {
     isLoading: loading,
     isFetching,
     error: purchasesError,
-    refetch: load,
   } = useQuery<Invoice[]>({
     queryKey: purchaseKeys.list(),
     queryFn: async () => {
@@ -313,6 +315,61 @@ function PurchasesPage() {
   );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/purchase-returns/new", search: { invoiceId: inv.id } });
+  };
+
+  // زر «سداد سريع» في عمود الإجراءات — نفس فكرة «تحصيل سريع» في المبيعات:
+  // يفتح سند صرف المورد الموحد على الفاتورة مباشرة، ويُمنع على المسددة أو المرتجعة بالكامل.
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentTarget, setPaymentTarget] = useState<{
+    invoiceId: string;
+    invoiceNumber: string;
+    total: number;
+    paid: number;
+    supplier: PaymentVoucherSupplier;
+  } | null>(null);
+
+  const triggerQuickPay = async (inv: Invoice) => {
+    const breakdown = breakdownOf(inv);
+    if (!breakdown.canCollect) {
+      toast.info(
+        breakdown.documentStatus === "fully_returned"
+          ? isRtl
+            ? "الفاتورة مرتجعة بالكامل ولا يمكن السداد عليها."
+            : "Invoice is fully returned and cannot be paid."
+          : isRtl
+            ? "هذه الفاتورة مسددة بالكامل ولا تحتاج إلى أي سداد إضافي."
+            : "Invoice is fully settled and requires no additional payment.",
+      );
+      return;
+    }
+    if (!inv.supplier_id) {
+      toast.warning(
+        isRtl ? "لا يوجد مورد مرتبط بهذه الفاتورة." : "No supplier is linked to this invoice.",
+      );
+      return;
+    }
+    const remaining = breakdown.financials.remainingDue;
+    // رصيد المورد الفعلي لمعاينة «المتبقي للمورد بعد السند»؛ عند التعذر نكتفي بمتبقي الفاتورة.
+    const { data: sup } = await supabase
+      .from("suppliers")
+      .select("balance")
+      .eq("id", inv.supplier_id)
+      .maybeSingle();
+    const supplierBalance = Number((sup as { balance?: number | null } | null)?.balance);
+    setPaymentTarget({
+      invoiceId: inv.id,
+      invoiceNumber: inv.invoice_number,
+      // المتبقي بعد المرتجعات: نمرره كإجمالي حتى يكون سقف السداد صحيحاً.
+      total: Number(inv.paid) + remaining,
+      paid: Number(inv.paid),
+      supplier: {
+        id: inv.supplier_id,
+        name: inv.suppliers?.name || (isRtl ? "المورد" : "Supplier"),
+        phone: inv.suppliers?.phone ?? null,
+        balance: Number.isFinite(supplierBalance) ? supplierBalance : remaining,
+      },
+    });
+    setPaymentOpen(true);
   };
 
   const openEditInvoice = useCallback(
@@ -939,6 +996,17 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
+            {breakdownOf(inv).canCollect && (
+              <button
+                type="button"
+                onClick={() => void triggerQuickPay(inv)}
+                className="rounded-lg p-1.5 text-amber-500 hover:bg-amber-500/10 transition"
+                title={isRtl ? "سداد سريع للمورد" : "Quick pay supplier"}
+                aria-label={isRtl ? "سداد سريع للمورد" : "Quick pay supplier"}
+              >
+                <Wallet className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -988,13 +1056,12 @@ function PurchasesPage() {
   ]);
 
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex items-start gap-3">
       {/* شريط التنقل الجانبي لصفحات قسم المشتريات — يظهر من lg لأعلى */}
       <SectionSideNav section="procurement" />
-      <div className="min-w-0 flex-1 space-y-5 pb-12">
-        <InvoiceSectionTabs kind="purchase" active="list" />
+      <div className="min-w-0 flex-1 space-y-3 pb-8">
         {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between w-full">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
@@ -1012,8 +1079,8 @@ function PurchasesPage() {
             </p>
           </div>
 
-          {/* Quick action buttons row: stretched full width on mobile with refresh on the left */}
-          <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2">
+          {/* Quick action buttons row */}
+          <div className="flex w-full sm:w-auto items-center justify-end gap-2">
             {/* Main action buttons */}
             <div className="flex items-center gap-1.5 sm:gap-2">
               <Link
@@ -1041,28 +1108,11 @@ function PurchasesPage() {
                 <span className="xs:hidden sm:hidden">{isRtl ? "جديدة" : "New"}</span>
               </button>
             </div>
-
-            {/* Refresh Button placed on the left edge (end in RTL) */}
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={isFetching}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 sm:px-3.5 text-xs font-medium text-foreground transition hover:bg-surface-2 hover:border-primary/40 disabled:opacity-50 shadow-xs"
-              title={t("common.refresh") || (isRtl ? "تحديث الفواتير" : "Refresh")}
-              aria-label={t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5 shrink-0", isFetching && "animate-spin text-primary")}
-              />
-              <span className="hidden sm:inline font-semibold">
-                {t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
-              </span>
-            </button>
           </div>
         </div>
 
         {/* ─── Luxury Vortex KPI Metrics Cards (2 columns on mobile, 4 on desktop) ─── */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           <VortexMetricCard
             title={isRtl ? "إجمالي المشتريات" : "Total Purchases"}
             value={toSystemDigits(money(metrics.totalValue))}
@@ -1887,6 +1937,29 @@ function PurchasesPage() {
             customerName={directPrintInvoice.suppliers?.name ?? undefined}
           />
         )}
+
+        {/* سند صرف مورد على الفاتورة مباشرة (سداد سريع) */}
+        <SupplierPaymentVoucherDialog
+          open={paymentOpen}
+          onOpenChange={setPaymentOpen}
+          supplier={paymentTarget?.supplier ?? null}
+          initialInvoiceId={paymentTarget?.invoiceId}
+          invoices={
+            paymentTarget
+              ? [
+                  {
+                    id: paymentTarget.invoiceId,
+                    invoiceNumber: paymentTarget.invoiceNumber,
+                    total: paymentTarget.total,
+                    paid: paymentTarget.paid,
+                  },
+                ]
+              : []
+          }
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
+          }}
+        />
 
         {creating && (
           <CreateDialog
