@@ -739,6 +739,7 @@ function SalesReturnsPage() {
       date: r.created_at,
       partyLabel: isRtl ? "العميل" : "Customer",
       partyName: customerName(r),
+      partyPhone: r.customers?.phone || undefined,
       warehouse: hasMultiWarehouse ? whName(r.warehouses) : undefined,
       payment: refundLabel(r.refund_method),
       status: isRtl ? "معتمد ومسترد" : "Approved & Refunded",

@@ -2149,6 +2149,7 @@ function POSPage() {
         date: saleDate,
         partyLabel: lang === "ar" ? "العميل" : "Bill To",
         partyName: customer?.name ?? (lang === "ar" ? "عميل نقدي" : "Walk-in Customer"),
+        partyPhone: customer?.phone || undefined,
         warehouse: lang === "ar" ? (warehouse as any)?.name_ar || warehouse?.name : warehouse?.name,
         //
         // الاسم من الكتالوج لا من خريطة محلية.
@@ -2368,6 +2369,7 @@ function POSPage() {
         date: saleDate,
         partyLabel: lang === "ar" ? "العميل" : "Bill To",
         partyName: customer?.name ?? (lang === "ar" ? "عميل نقدي" : "Walk-in Customer"),
+        partyPhone: customer?.phone || undefined,
         warehouse:
           lang === "ar"
             ? (warehouses.find((w) => w.id === warehouseId) as any)?.name_ar ||
