@@ -71,6 +71,98 @@ function Invoke-AdminPsql([string[]]$PsqlArguments) {
     return Invoke-Docker $arguments
 }
 
+function Assert-LocalMigrationSecurity {
+    $verificationSql = @'
+SELECT 'anon-executable|' || count(*)::text
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public'
+   AND p.prokind = 'f'
+   AND has_function_privilege('anon', p.oid, 'EXECUTE')
+UNION ALL
+SELECT 'service-role-missing|' || count(*)::text
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public'
+   AND p.prokind = 'f'
+   AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE')
+UNION ALL
+SELECT 'default-anon-or-public-execute|' || count(*)::text
+  FROM pg_default_acl d
+  JOIN pg_namespace n ON n.oid = d.defaclnamespace
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+ WHERE n.nspname = 'public'
+   AND d.defaclobjtype = 'f'
+   AND a.privilege_type = 'EXECUTE'
+   AND a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'anon'))
+UNION ALL
+SELECT 'default-anon-or-public-table-sequence|' || count(*)::text
+  FROM pg_default_acl d
+  JOIN pg_namespace n ON n.oid = d.defaclnamespace
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+ WHERE n.nspname = 'public'
+   AND d.defaclobjtype IN ('r', 'S')
+   AND a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'anon'))
+UNION ALL
+SELECT 'numbering-rpc-authenticated|' || count(*)::text
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public'
+   AND p.proname IN ('next_treasury_voucher_number', 'fn_next_treasury_transfer_number')
+   AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+UNION ALL
+SELECT 'anon-table-privileges|' || count(*)::text
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public'
+   AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+   AND (
+     has_table_privilege('anon', c.oid, 'SELECT')
+     OR has_table_privilege('anon', c.oid, 'INSERT')
+     OR has_table_privilege('anon', c.oid, 'UPDATE')
+     OR has_table_privilege('anon', c.oid, 'DELETE')
+     OR has_any_column_privilege('anon', c.oid, 'SELECT')
+     OR has_any_column_privilege('anon', c.oid, 'INSERT')
+     OR has_any_column_privilege('anon', c.oid, 'UPDATE')
+     OR has_any_column_privilege('anon', c.oid, 'REFERENCES')
+   )
+UNION ALL
+SELECT 'anon-sequence-privileges|' || count(*)::text
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public'
+   AND c.relkind = 'S'
+   AND (
+     has_sequence_privilege('anon', c.oid, 'USAGE')
+     OR has_sequence_privilege('anon', c.oid, 'SELECT')
+     OR has_sequence_privilege('anon', c.oid, 'UPDATE')
+   )
+UNION ALL
+SELECT 'public-table-rls-off|' || count(*)::text
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public'
+   AND c.relkind IN ('r', 'p')
+   AND NOT c.relrowsecurity;
+'@
+    $rows = @(Invoke-AdminPsql @("-Atqc", $verificationSql) | ForEach-Object { $_.Trim() })
+    $expected = @(
+        "anon-executable|0",
+        "service-role-missing|0",
+        "default-anon-or-public-execute|0",
+        "default-anon-or-public-table-sequence|0",
+        "numbering-rpc-authenticated|0",
+        "anon-table-privileges|0",
+        "anon-sequence-privileges|0",
+        "public-table-rls-off|0"
+    )
+    $missing = @($expected | Where-Object { $rows -notcontains $_ })
+    if ($missing.Count -gt 0) {
+        $actual = if ($rows.Count -gt 0) { $rows -join "; " } else { "<no verification output>" }
+        throw "Post-migration permission verification failed. Expected [$($expected -join '; ')]; got [$actual]."
+    }
+}
+
 foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $MigrationPath)) {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "Local Docker migration setup is incomplete: $path"
@@ -134,6 +226,7 @@ $appliedVersions = @{}
 foreach ($version in $ledgerVersions) { $appliedVersions[$version] = $true }
 $pending = @($migrations | Where-Object { -not $appliedVersions.ContainsKey($_.Version) })
 if ($pending.Count -eq 0) {
+    Assert-LocalMigrationSecurity
     Write-Host "Local Docker database is up to date (connected as supabase_admin)." -ForegroundColor Green
     return
 }
@@ -214,4 +307,5 @@ ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name 
     }
 }
 
+Assert-LocalMigrationSecurity
 Write-Host "Applied $($pending.Count) migration(s) as supabase_admin." -ForegroundColor Green

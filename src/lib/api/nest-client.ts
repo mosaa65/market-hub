@@ -1697,6 +1697,7 @@ export const nestApi = {
       dieselProductId: string;
       dieselQuantity: number;
       directLaborCost?: number;
+      requestId?: string;
       notes?: string | null;
     }) =>
       request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(

@@ -165,43 +165,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-local-product
 
 ## 6. ترحيل أمامي على قاعدة Docker قائمة
 
-لا تستخدم `db:selfhosted:bootstrap:local` أو `db:selfhosted:push:local` على قاعدة فيها بيانات. أنشئ ملف migration أماميًا معتمدًا وراجع SQL، ثم نفّذ الخطوات التالية. الرابط مقيد صراحةً بقاعدة Docker المحلية؛ لا تضف `--linked`.
+لا تستخدم `db:selfhosted:bootstrap:local` أو `db:selfhosted:push:local` على قاعدة فيها بيانات. أنشئ ملف migration أماميًا وراجع SQL، ثم استخدم المشغّل المحلي الذي يتحقق من هوية Docker وسجل الترحيلات وصلاحيات الدوال بعد التطبيق. لا توجّه هذه الخطوات إلى Supabase Cloud.
 
 ### أ. معاينة الترحيلات دون تطبيق
 
-حمّل كلمة المرور من ملف Docker المحلي إلى متغير مؤقت، من دون طباعتها أو تضمينها في الرابط:
+اعرض الترحيلات التي ستُطبّق على قاعدة Docker المحلية دون تشغيل SQL:
 
 ```powershell
-$entry = Get-Content deploy/supabase-stack/.env |
-  Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } |
-  Select-Object -First 1
-if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
-$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
-try {
-  npx supabase db push --dry-run `
-    --db-url 'postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable'
-} finally {
-  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-}
+.\scripts\push-local-admin-migrations.ps1 -DryRun
 ```
 
-راجع أسماء الترحيلات التي يعرضها CLI. إذا ظهر إصدار غير متوقع، أو غاب الترحيل المطلوب، توقف ولا تطبق.
+تأكد أن الهدف `127.0.0.1:5433` وأن الإصدارات المعلّقة هي المتوقعة. إذا ظهر إصدار غير متوقع، أو إصدار مسجل لا يوجد ملفه، توقف ولا تطبق.
 
 ### ب. تطبيق الترحيلات بعد مراجعة المعاينة
 
 ```powershell
-$entry = Get-Content deploy/supabase-stack/.env |
-  Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } |
-  Select-Object -First 1
-if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
-$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
-try {
-  npx supabase db push `
-    --db-url 'postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable'
-} finally {
-  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-}
+.\scripts\push-local-admin-migrations.ps1
 ```
+
+يطلب المشغّل تأكيدًا قبل التطبيق، ثم يتحقق من عدم وجود دوال `public` قابلة للتنفيذ من `anon`، أو منح افتراضية لـ`anon` و`PUBLIC`، أو وصول مجهول إلى جداول/تسلسلات `public`، ومن وجود RLS على جداول التطبيق واكتمال صلاحيات `service_role`. لا تستخدم `-Yes` في التشغيل اليدوي.
 
 ### ج. التحقق من سجل الترحيلات
 
@@ -209,7 +191,7 @@ try {
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.yml `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml `
-  exec -T db psql -U postgres -d postgres -c `
+  exec -T db psql -U supabase_admin -d postgres -c `
   "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;"
 ```
 

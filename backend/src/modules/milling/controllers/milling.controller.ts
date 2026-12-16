@@ -28,6 +28,7 @@ import {
   MillingServiceDocumentDto,
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
+  ReverseMillingOperationDto,
 } from "../dto/milling.dto";
 
 @ApiTags("Milling")
@@ -36,6 +37,18 @@ import {
 @Controller("milling")
 export class MillingController {
   constructor(private readonly millingService: MillingService) {}
+
+  @Post("operations/reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "عكس عملية طحن: إعادة الوقود للمخزون + عكس القيود ووسم التكلفة",
+  })
+  async reverseOperation(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: ReverseMillingOperationDto,
+  ) {
+    return this.millingService.reverseMillingOperation(session, dto);
+  }
 
   @Post("custody/intake")
   @HttpCode(HttpStatus.CREATED)

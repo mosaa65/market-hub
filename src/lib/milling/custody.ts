@@ -769,7 +769,7 @@ export async function fetchMillingDocumentDetails(
   const { data: rawCosts, error: costsError } = await db
     .from("milling_operation_costs")
     .select(
-      "operation_id, operation_number, diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost, direct_labor_cost, products(name, name_ar)",
+      "operation_id, operation_number, diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost, direct_labor_cost, reversed_at, reversal_reason, products(name, name_ar)",
     )
     .eq("milling_document_id", documentId)
     .order("created_at", { ascending: true });
@@ -883,8 +883,14 @@ export async function fetchMillingDocumentDetails(
     ...doc,
     lines,
     operationCosts,
-    totalDieselCost: operationCosts.reduce((sum, row) => sum + row.diesel_total_cost, 0),
-    totalDirectLaborCost: operationCosts.reduce((sum, row) => sum + row.direct_labor_cost, 0),
+    totalDieselCost: operationCosts.reduce(
+      (sum: number, row: any) => sum + Number(row.diesel_total_cost ?? 0),
+      0,
+    ),
+    totalDirectLaborCost: operationCosts.reduce(
+      (sum: number, row: any) => sum + Number(row.direct_labor_cost ?? 0),
+      0,
+    ),
     intakeGrains,
     intakeGrain,
     outputsSummary,
@@ -1132,6 +1138,8 @@ export async function custodyMillingMulti(input: {
   dieselProductId: string;
   dieselQuantity: number;
   directLaborCost?: number;
+  /** مفتاح تكرار يمنع إنشاء عملية ثانية عند إعادة إرسال نفس الطلب. */
+  idempotencyKey?: string;
   notes?: string;
 }): Promise<OpResult> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
@@ -1166,6 +1174,7 @@ export async function custodyMillingMulti(input: {
         dieselProductId: input.dieselProductId,
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost ?? 0,
+        requestId: input.requestId,
         notes: input.notes ?? null,
       },
     });
@@ -1185,6 +1194,7 @@ export async function processMillingServiceDocument(input: {
   dieselQuantity: number;
   directLaborCost?: number;
   notes?: string;
+  idempotencyKey?: string;
 }): Promise<OpResult> {
   const validOutputs = (input.outputs ?? []).filter(
     (line) => line.itemId && ((line.bags ?? 0) > 0 || (line.kg ?? 0) > 0),
@@ -1215,6 +1225,7 @@ export async function processMillingServiceDocument(input: {
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost ?? 0,
         notes: input.notes ?? null,
+        idempotencyKey: input.idempotencyKey ?? null,
       },
     });
     return { ok: true, data: id };

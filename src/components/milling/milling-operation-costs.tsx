@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+﻿import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { Fuel, Users } from "lucide-react";
+import { Fuel, Users, Wand2, Info } from "lucide-react";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { ProductPicker } from "@/components/products/product-picker";
@@ -22,10 +22,13 @@ const EMPTY_COSTS: MillingOperationCostInput = {
 
 export function MillingOperationCosts({
   warehouseId,
+  milledBags = 0,
   value = EMPTY_COSTS,
   onChange,
 }: {
   warehouseId: string;
+  /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
+  milledBags?: number;
   value?: MillingOperationCostInput;
   onChange: (value: MillingOperationCostInput) => void;
 }) {
@@ -123,12 +126,53 @@ export function MillingOperationCosts({
     [products.data, inventoryByProduct, unitById],
   );
   const selectedFuel = fuelItems.find((item: any) => item.id === value.dieselProductId);
+  const millingRate = useQuery({
+    queryKey: ["company-settings", "milling-costs"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("company_settings")
+        .select("milling_costs_enabled, milling_fuel_rate_per_bag")
+        .eq("id", 1)
+        .maybeSingle();
+      if (error) throw error;
+      return {
+        enabled: data?.milling_costs_enabled !== false,
+        autoCalculate: Boolean(data?.milling_fuel_auto_calculate),
+        ratePerBag: Number(data?.milling_fuel_rate_per_bag ?? 0),
+      };
+    },
+    staleTime: 30_000,
+  });
+  // الميزة معطّلة في إعدادات المنشأة: البطاقة لا تُعرض إطلاقاً
+  if (millingRate.data && !millingRate.data.enabled) return null;
+  const millingRatePerBag = millingRate.data?.autoCalculate
+    ? millingRate.data?.ratePerBag ?? 0
+    : 0;
+  /** الاحتساب التلقائي الاختياري: أكياس العملية × معدل المنشأة (لتر/كيس). */
+  const autoQuantity = useMemo(() => {
+    if (!value.dieselProductId || millingRatePerBag <= 0 || milledBags <= 0) return 0;
+    return Math.round(milledBags * millingRatePerBag * 1000) / 1000;
+  }, [value.dieselProductId, millingRatePerBag, milledBags]);
   const estimatedDieselCost =
     selectedFuel && Number(value.dieselQuantity) > 0
       ? Math.round(selectedFuel.price * Number(value.dieselQuantity) * 100) / 100
       : 0;
   const estimatedOperationCost =
     estimatedDieselCost + (Number(value.directLaborCost) > 0 ? Number(value.directLaborCost) : 0);
+  const fuelShort =
+    selectedFuel && Number(value.dieselQuantity) > selectedFuel.balanceKg
+      ? selectedFuel.balanceKg
+      : null;
+
+  // عبّئ الحقل تلقائياً بالقيمة المقترحة من معدل المنشأة عند اختيار الصنف،
+  // فقط إذا كان الحقل فارغاً — الإدخال اليدوي له الأولوية دائماً.
+  useEffect(() => {
+    if (autoQuantity <= 0) return;
+    if (value.dieselQuantity === "" || Number(value.dieselQuantity) === 0) {
+      onChange({ ...value, dieselQuantity: String(autoQuantity) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoQuantity]);
 
   return (
     <div className="grid gap-3 rounded-xl border-amber-500/20 bg-amber-500/5 p-3 sm:grid-cols-2">
@@ -202,17 +246,46 @@ export function MillingOperationCosts({
           />
         </div>
       </MillingField>
-      <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-xs">
-        <span className="text-muted-foreground">
-          تقدير هذه العملية (الديزل بحسب تكلفة الصنف الحالية + العمالة المدخلة):
-        </span>
-        <strong className="tabular-nums">
-          {estimatedOperationCost.toLocaleString(undefined, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}{" "}
-          {currency}
-        </strong>
+      <div className="sm:col-span-2 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs">
+          <span className="text-muted-foreground">
+            تقدير هذه العملية (الديزل بحسب تكلفة الصنف الحالية + العمالة المدخلة):
+          </span>
+          <strong className="tabular-nums">
+            {estimatedOperationCost.toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}{" "}
+            {currency}
+          </strong>
+        </div>
+        <p className="flex items-start gap-1.5 text-[10px] leading-4 text-muted-foreground">
+          <Info className="mt-0.5 size-3 shrink-0 text-amber-500" />
+          <span>
+            المبلغ المعروض <strong className="text-foreground">تقديري</strong>؛ التكلفة النهائية
+            تُحسم من محرك تقييم المخزون عند اعتماد العملية وقد تختلف قليلاً. راجع رصيد الوقود أعلاه
+            قبل الاعتماد.
+          </span>
+        </p>
+        {fuelShort && (
+          <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[10px] font-semibold text-destructive">
+            الكمية المطلوبة أعلى من رصيد الوقود في هذا المستودع ({selectedFuel?.balanceKg}{" "}
+            {selectedFuel?.baseUnit}) — يتطلب تفعيل «السماح بصرف ديزل الطحن بالسالب» أو تعديل
+            الكمية.
+          </p>
+        )}
+        {autoQuantity > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, dieselQuantity: String(autoQuantity) })}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-700 transition hover:bg-amber-500/20 active:scale-95 dark:text-amber-300 cursor-pointer"
+          >
+            <Wand2 className="size-3" />
+            <span>
+              احتساب تلقائي حسب معدل المنشأة: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} ({millingRatePerBag} لتر/كيس × {milledBags} كيس)
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

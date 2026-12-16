@@ -59,6 +59,28 @@ export class StockRepository {
     return rows[0]?.allow_negative_milling_fuel ?? false;
   }
 
+  /** إعداد تفعيل ميزة تكاليف الطحن (ديزل + عمالة) — اختياري حسب المنشأة. */
+  async companyMillingCostsEnabled(tx: PoolClient): Promise<boolean> {
+    const { rows } = await tx.query<{ milling_costs_enabled: boolean | null }>(
+      "SELECT milling_costs_enabled FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return rows[0]?.milling_costs_enabled ?? true;
+  }
+
+  /** معدل الاستهلاك التلقائي (لتر لكل كيس) — للتوثيق فقط؛ القيمة الفعلية من الشاشة. */
+  async companyMillingFuelRate(tx: PoolClient): Promise<{ auto: boolean; ratePerBag: number }> {
+    const { rows } = await tx.query<{
+      milling_fuel_auto_calculate: boolean | null;
+      milling_fuel_rate_per_bag: string | null;
+    }>(
+      "SELECT milling_fuel_auto_calculate, milling_fuel_rate_per_bag FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return {
+      auto: rows[0]?.milling_fuel_auto_calculate ?? false,
+      ratePerBag: Number(rows[0]?.milling_fuel_rate_per_bag ?? 0),
+    };
+  }
+
   async itemNatureAndPolicy(tx: PoolClient, productId: string): Promise<ItemPolicyFacts> {
     const { rows } = await tx.query<{ nature: string | null; policy: string | null }>(
       `SELECT p.item_nature::text AS nature, public.item_effective_policy(p.id)::text AS policy

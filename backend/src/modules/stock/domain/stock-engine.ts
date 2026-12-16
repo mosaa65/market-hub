@@ -7,12 +7,20 @@ export interface StockDeltaArgs extends StockKeys {
   signedQty: number;
   unitCost: number | null;
   movementKind:
-    "RECEIPT" | "ISSUE" | "ADJUSTMENT" | "OPENING" | "TRANSFER_IN" | "TRANSFER_OUT" | "PRODUCTION";
+    | "RECEIPT"
+    | "ISSUE"
+    | "ADJUSTMENT"
+    | "OPENING"
+    | "TRANSFER_IN"
+    | "TRANSFER_OUT"
+    | "PRODUCTION";
   sourceType: string | null;
   sourceId: string | null;
   note: string | null;
   actorId: string | null;
   movementTypeLegacy: string | null;
+  /** الطبقة التقييمية المعروضة عند العكس — يُطلب مطابقتها كما هي بدون متوسط جديد. */
+  exactUnitCost?: number | null;
 }
 
 function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
@@ -43,6 +51,8 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
     case "sales_invoice":
       return "sale";
     case "milling_fuel":
+      return "adjustment";
+    case "milling_fuel_reversal":
       return "adjustment";
     case "sales_return":
       return "sale_return";
@@ -118,6 +128,7 @@ export class StockEngine {
       const isExactReversalSource =
         a.sourceType === "purchase_invoice_edit_reversal" ||
         a.sourceType === "production_order_edit_reversal" ||
+        a.sourceType === "milling_fuel_reversal" ||
         a.sourceType === "production_reversal_output";
       const requestedReversalCost =
         isExactReversalSource &&
@@ -234,7 +245,7 @@ export class StockEngine {
 
     const allowNegativeSales = await this.stockRepo.companyAllowsNegativeSales(tx);
     const allowNegativeMillingFuel =
-      a.sourceType === "milling_fuel" &&
+      (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.ownerType === "COMPANY" &&
       (await this.stockRepo.companyAllowsNegativeMillingFuel(tx));
     const permittedNegativeIssue =
@@ -243,7 +254,10 @@ export class StockEngine {
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
       (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE");
-    if (a.sourceType === "milling_fuel" && a.movementKind !== "ISSUE") {
+    if (
+      (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
+      a.movementKind !== "ISSUE"
+    ) {
       throw new BusinessRuleError("Milling fuel can only be posted as an inventory issue");
     }
 
@@ -286,7 +300,10 @@ export class StockEngine {
         warehouseId: a.warehouseId,
         movementType,
         signedQty: a.signedQty,
-        unitCost: a.unitCost,
+        unitCost:
+          a.sourceType === "milling_fuel_reversal" && a.exactUnitCost != null
+            ? a.exactUnitCost
+            : a.unitCost,
         reference: (a.sourceType ?? "") + (a.sourceId ? ":" + a.sourceId : ""),
         note: a.note,
         createdBy: a.actorId,
@@ -301,7 +318,15 @@ export class StockEngine {
             : null,
       });
 
-      const valuation = await this.applyCostMovement(tx, a);
+      const valuation = await this.applyCostMovement(tx, {
+        ...a,
+        // عند عكس صرف وقود الطحن نطلب تكلفة الوحدة الأصلية نفسها حتى لا ينزاح
+        // المتوسط المرجح بعكس تكلفة الحركة الجديدة.
+        unitCost:
+          a.sourceType === "milling_fuel_reversal" && a.exactUnitCost != null
+            ? a.exactUnitCost
+            : a.unitCost,
+      });
 
       const val1 = await this.stockRepo.costLayerValue(tx, a);
       totalCost =

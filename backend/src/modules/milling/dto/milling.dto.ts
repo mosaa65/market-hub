@@ -1,4 +1,4 @@
-import { createZodDto } from "nestjs-zod";
+﻿import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
 export const custodyIntakeSchema = z.object({
@@ -25,8 +25,9 @@ export const custodyMillingSchema = z.object({
   dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
+  /** مفتاح تكرار اختياري من الواجهة: يعيد العملية الأصلية بدل إنشاء عملية ثانية. */
+  requestId: z.string().min(8).max(120).nullable().optional(),
 });
-
 export class CustodyMillingDto extends createZodDto(custodyMillingSchema) {}
 
 export const custodyDeliverySchema = z.object({
@@ -84,6 +85,8 @@ export const custodyMillingMultiSchema = z.object({
   dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
+  /** مفتاح تكرار اختياري من الواجهة: يعيد رقم العملية الأصلية بدل إنشاء عملية ثانية. */
+  requestId: z.string().min(8).max(120).nullable().optional(),
 });
 
 export class CustodyMillingMultiDto extends createZodDto(custodyMillingMultiSchema) {}
@@ -107,6 +110,13 @@ export const custodyAdjustmentSchema = z.object({
 
 export class CustodyAdjustmentDto extends createZodDto(custodyAdjustmentSchema) {}
 
+export const reverseMillingOperationSchema = z.object({
+  operationNumber: z.string().min(1, { message: "رقم عملية الطحن مطلوب" }),
+  reason: z.string().min(3, { message: "سبب العكس إلزامي" }),
+});
+
+export class ReverseMillingOperationDto extends createZodDto(reverseMillingOperationSchema) {}
+
 export const custodyLinkInvoiceSchema = z.object({
   documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
   invoiceId: z.string().uuid({ message: "معرف الفاتورة مطلوب" }),
@@ -126,6 +136,7 @@ export const millingDocumentProcessSchema = z.object({
   dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
+  requestId: z.string().min(8).max(120).nullable().optional(),
 });
 
 export class MillingDocumentProcessDto extends createZodDto(millingDocumentProcessSchema) {}

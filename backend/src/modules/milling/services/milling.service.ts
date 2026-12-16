@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+﻿import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
@@ -17,6 +17,7 @@ import { AccountingService } from "../../accounting/services/accounting.service"
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../../sales/infrastructure/sales.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
+import { StockRepository } from "../../stock/infrastructure/stock.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
 import {
   CustodyIntakeDto,
@@ -45,7 +46,21 @@ export class MillingService {
     private readonly salesRepo: SalesRepository,
     private readonly cacheService: CacheService,
     private readonly stockEngine: StockEngine,
+    private readonly stockRepo: StockRepository,
   ) {}
+
+  private async millingCostsSettings(tx: any): Promise<{ enabled: boolean; ratePerBag: number }> {
+    const { rows } = await tx.query(
+      `SELECT milling_costs_enabled, milling_fuel_rate_per_bag
+         FROM public.company_settings
+        WHERE id = 1
+        LIMIT 1`,
+    );
+    return {
+      enabled: rows[0]?.milling_costs_enabled !== false,
+      ratePerBag: Number(rows[0]?.milling_fuel_rate_per_bag ?? 0),
+    };
+  }
 
   private async assertMillingModeActive(tx: any): Promise<void> {
     const { rows } = await tx.query(
@@ -93,6 +108,8 @@ export class MillingService {
     args: {
       operationId: string;
       operationNumber: string;
+      requestId?: string | null;
+      idempotencyKey?: string | null;
       millingDocumentId?: string | null;
       customerId: string;
       warehouseId: string;
@@ -102,9 +119,16 @@ export class MillingService {
       entryDate?: string | null;
     },
   ): Promise<{ dieselCost: number; laborCost: number }> {
+    const settings = await this.millingCostsSettings(tx);
+    if (!settings.enabled) {
+      throw new BusinessRuleError(
+        "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن صرف وقود أو تسجيل أجور على عمليات الطحن",
+      );
+    }
     const productId = args.dieselProductId ?? null;
     const quantity = Number(args.dieselQuantity ?? 0);
     const laborCost = round2(Number(args.directLaborCost ?? 0));
+
     if (!Number.isFinite(quantity) || quantity < 0) {
       throw new BusinessRuleError("كمية الديزل يجب أن تكون رقمًا موجبًا");
     }
@@ -201,15 +225,16 @@ export class MillingService {
 
     await tx.query(
       `INSERT INTO public.milling_operation_costs
-         (operation_id, operation_number, milling_document_id, customer_id, warehouse_id,
+         (operation_id, operation_number, request_id, milling_document_id, customer_id, warehouse_id,
           diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost,
           direct_labor_cost, created_by)
-       VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::numeric,
-               CASE WHEN $7::numeric > 0 THEN round($8::numeric / $7::numeric, 4) ELSE 0 END,
-               $8::numeric, $9::numeric, $10::uuid)`,
+       VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8::numeric,
+               CASE WHEN $8::numeric > 0 THEN round($9::numeric / $8::numeric, 4) ELSE 0 END,
+               $9::numeric, $10::numeric, $11::uuid)`,
       [
         args.operationId,
         args.operationNumber,
+        args.requestId ?? args.idempotencyKey ?? null,
         args.millingDocumentId ?? null,
         args.customerId,
         args.warehouseId,
@@ -220,7 +245,47 @@ export class MillingService {
         session.userId,
       ],
     );
+    // حفظ تكلفة الوحدة الفعلية على العملية لاستخدامها حرفياً عند أي عكس لاحق
+    await tx.query(
+      `UPDATE public.milling_operation_costs
+          SET diesel_unit_cost = CASE WHEN $2::numeric > 0
+                                      THEN round($3::numeric / $2::numeric, 4) ELSE 0 END
+        WHERE operation_id = $1::uuid`,
+      [args.operationId, String(quantity), String(dieselCost)],
+    );
     return { dieselCost, laborCost };
+  }
+
+  /**
+   * منع التكرار: يعيد العملية القائمة المرتبطة بمفتاح الطلب، أو null إذا لم يوجد.
+   */
+  private async findOperationByIdempotencyKey(
+    tx: any,
+    idempotencyKey: string | null | undefined,
+  ): Promise<{
+    referenceNumber: string;
+    dieselCost: number;
+    laborCost: number;
+  } | null> {
+    if (!idempotencyKey) return null;
+    const { rows } = await tx.query<{
+      operation_number: string;
+      diesel_total_cost: string;
+      direct_labor_cost: string;
+    }>(
+      `SELECT c.operation_number, c.diesel_total_cost, c.direct_labor_cost
+         FROM public.milling_operation_requests r
+         JOIN public.milling_operation_costs c ON c.operation_id = r.operation_id
+        WHERE r.idempotency_key = $1
+        FOR SHARE OF r`,
+      [idempotencyKey],
+    );
+    if (!rows[0]) return null;
+    return {
+      referenceNumber: rows[0].operation_number,
+      dieselCost: Number(rows[0].diesel_total_cost),
+      laborCost: Number(rows[0].direct_labor_cost),
+    };
   }
 
   async custodyIntake(
@@ -247,12 +312,179 @@ export class MillingService {
     });
   }
 
+  /**
+   * عكس كامل لعملية طحن مسجّلة:
+   * 1) يعيد الوقود المصروف إلى مخزون المنشأة بالتكلفة الفعلية المخزنة على العملية.
+   * 2) يعكس قيد تكلفة الوقود وقيد أجور العمالة المرتبطين بـ operation_id.
+   * 3) يوسم صف التكلفة بالعكس حتى لا يظهر مرة أخرى في تقارير الأداء.
+   * حركة أمانات الحبوب/النواتج لا يلمسها العكس تلقائياً — هي عمل العميل
+   * الفعلي (طحن + تسليم)، ويكفي أن يُعاد الوقود والتكلفة فقط عند الخطأ.
+   */
+  async reverseMillingOperation(
+    session: ServerSession,
+    input: { operationNumber: string; reason: string },
+  ): Promise<{ ok: boolean; operationNumber: string; fuelRestocked: number; laborReversed: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingEditRole(session, tx);
+      const reason = (input.reason ?? "").trim();
+      if (!reason) throw new BusinessRuleError("سبب العكس إلزامي");
+
+      const { rows: ops } = await tx.query<{
+        operation_id: string;
+        operation_number: string;
+        diesel_product_id: string;
+        diesel_quantity: string;
+        diesel_unit_cost: string;
+        diesel_total_cost: string;
+        direct_labor_cost: string;
+        warehouse_id: string;
+        reversed_at: string | null;
+      }>(
+        `SELECT operation_id::text, operation_number, diesel_product_id::text,
+                diesel_quantity, diesel_unit_cost, diesel_total_cost,
+                direct_labor_cost, warehouse_id::text, reversed_at
+           FROM public.milling_operation_costs
+          WHERE operation_number = $1
+          FOR UPDATE`,
+        [input.operationNumber],
+      );
+      const op = ops[0];
+      if (!op) throw new NotFoundError("عملية الطحن", input.operationNumber);
+      if (op.reversed_at) {
+        throw new BusinessRuleError(
+          `عملية الطحن ${op.operation_number} معكوسة مسبقاً — لا يمكن عكسها مرتين`,
+        );
+      }
+
+      // 1) إعادة الوقود إلى المخزون بالتكلفة المخزنة على العملية (حركة عكس حرفية).
+      let fuelRestocked = 0;
+      const qty = Number(op.diesel_quantity);
+      const unitCost = Number(op.diesel_unit_cost);
+      if (op.diesel_product_id && qty > 0) {
+        const { totalCost } = await this.stockEngine.postStockDelta(tx, {
+          productId: op.diesel_product_id,
+          warehouseId: op.warehouse_id,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: qty,
+          // تكلفة العكس الحرفية: التكلفة الفعلية التي خرجت عند الصرف
+          unitCost: unitCost > 0 ? unitCost : null,
+          exactUnitCost: unitCost > 0 ? unitCost : null,
+          movementKind: "ISSUE",
+          sourceType: "milling_fuel_reversal",
+          sourceId: op.operation_id,
+          note: `إعادة وقود عكس عملية الطحن ${op.operation_number}: ${reason}`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+        fuelRestocked = round2(totalCost);
+      }
+
+      // 2) عكس قيود العملية المحاسبية (وقود 5352/مخزون + عمالة 5351/2221)
+      const { rows: entries } = await tx.query<{ id: string }>(
+        `SELECT e.id::text AS id
+           FROM public.journal_entries e
+          WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
+            AND e.source_id = $1::uuid
+            AND e.status = 'POSTED'
+            AND NOT EXISTS (
+              SELECT 1 FROM public.journal_entries r
+               WHERE r.reverses_id = e.id::uuid
+                 OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
+            )`,
+        [op.operation_id],
+      );
+      for (const e of entries) {
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: e.id,
+          reason: `عكس عملية الطحن ${op.operation_number}: ${reason}`,
+        });
+      }
+
+      // 3) وسم صف التكلفة بالعكس
+      await tx.query(
+        `UPDATE public.milling_operation_costs
+            SET reversed_at = now(), reversal_reason = $2, reversed_by = $3::uuid
+          WHERE operation_id = $1::uuid`,
+        [op.operation_id, reason, session.userId],
+      );
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'milling.operation.reversed', 'milling_operation_cost', $2::uuid,
+           jsonb_build_object('operation_number', $3::text, 'reason', $4::text,
+                              'fuel_restocked', $5::numeric, 'labor_reversed', $6::numeric,
+                              'reversed_entries', $7::int))`,
+        [
+          session.userId,
+          op.operation_id,
+          op.operation_number,
+          reason,
+          String(fuelRestocked),
+          String(round2(Number(op.direct_labor_cost))),
+          entries.length,
+        ],
+      );
+
+      return {
+        ok: true,
+        operationNumber: op.operation_number,
+        fuelRestocked,
+        laborReversed: round2(Number(op.direct_labor_cost)),
+      };
+    });
+  }
+
+  /**
+  * مفتاح تكرار (idempotency) لمسارات الطحن المباشرة: إعادة إرسال الطلب نفسه
+  * تعيد رقم العملية الأصلي بدل إنشاء صرف وقود/قيد ثاني. يُنفّذ داخل نفس المعاملة
+  * فأي تزامن يفشل بقيد المفتاح الأساسي ويرجع المعاملة كلها.
+  */
+  private async registerOperationRequest(
+    tx: any,
+    idempotencyKey: string,
+    operationId: string,
+  ): Promise<void> {
+    const { rows } = await tx.query(
+      `SELECT operation_id::text FROM public.milling_operation_requests
+        WHERE idempotency_key = $1
+        FOR UPDATE`,
+      [idempotencyKey],
+    );
+    if (rows[0]) {
+      const { rows: op } = await tx.query(
+        `SELECT operation_number FROM public.milling_operation_costs WHERE operation_id = $1::uuid`,
+        [rows[0].operation_id],
+      );
+      throw new BusinessRuleError(
+        op[0]?.operation_number
+          ? `تم تسجيل هذه العملية مسبقاً تحت الرقم ${op[0].operation_number} — لن تُكرر التكلفة`
+          : "تم تسجيل هذه العملية مسبقاً — لن تُكرر التكلفة",
+      );
+    }
+    await tx.query(
+      `INSERT INTO public.milling_operation_requests (idempotency_key, operation_id)
+       VALUES ($1, $2::uuid)`,
+      [idempotencyKey, operationId],
+    );
+  }
+
   async custodyMilling(
     session: ServerSession,
     input: CustodyMillingDto,
   ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
+
+      const existing = await this.findOperationByIdempotencyKey(tx, input.requestId);
+      if (existing) {
+        return {
+          ok: true,
+          referenceNumber: existing.referenceNumber,
+          dieselCost: existing.dieselCost,
+          laborCost: existing.laborCost,
+        };
+      }
 
       const currentBalance = await this.custodyRepo.lockCustodyBalance(
         tx,
@@ -273,6 +505,9 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
@@ -454,6 +689,8 @@ export class MillingService {
   /**
    * B1: طحن متعدد — عدة أنواع حبوب تُصرف وتدخل نواتج عدة في العملية نفسها.
    * كل صنف حبوب يُحاجب برصيده (أكياس + وزن) قبل الصرف.
+   * منع التكرار: request_id المرسل من العميل — إعادة الطلب نفسه
+   * تعيد العملية القائمة بدل إنشاء صرف وتكلفة مكررين.
    */
   async custodyMillingMulti(
     session: ServerSession,
@@ -461,6 +698,17 @@ export class MillingService {
   ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
+
+      // منع التكرار أولاً: نفس مفتاح الطلب يعيد العملية القائمة (حتى وسط سباق).
+      const existing = await this.findOperationByIdempotencyKey(tx, input.requestId);
+      if (existing) {
+        return {
+          ok: true,
+          referenceNumber: existing.referenceNumber,
+          dieselCost: existing.dieselCost,
+          laborCost: existing.laborCost,
+        };
+      }
 
       // اجمع السطور المكررة للصنف نفسه قبل فحص الرصيد، مع الاحتفاظ بكل سطر في دفتر الحركة.
       const requestedByGrain = new Map<string, { bags: number; kg: number }>();
@@ -486,9 +734,13 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
+        requestId: input.requestId ?? null,
         customerId: input.customerId,
         warehouseId: input.warehouseId,
         dieselProductId: input.dieselProductId,
@@ -642,6 +894,16 @@ export class MillingService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
+      const existing = await this.findOperationByIdempotencyKey(tx, input.requestId);
+      if (existing) {
+        return {
+          ok: true,
+          referenceNumber: existing.referenceNumber,
+          dieselCost: existing.dieselCost,
+          laborCost: existing.laborCost,
+        };
+      }
+
       const doc = await this.custodyDocRepo.getDocumentForUpdate(tx, input.documentId);
       if (!doc) throw new NotFoundError("مستند الطحن غير موجود");
       if (doc.status !== "RECEIVED") {
@@ -666,10 +928,14 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
         millingDocumentId: doc.id,
+        requestId: input.requestId ?? null,
         customerId: doc.customer_id,
         warehouseId: doc.warehouse_id,
         dieselProductId: input.dieselProductId,

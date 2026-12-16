@@ -44,11 +44,13 @@ import {
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { ProductPicker } from "@/components/products/product-picker";
 import { UniversalPrintPreview } from "@/components/universal-print-preview";
+import { cn } from "@/lib/utils";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { type MillingTicketStage } from "@/components/milling/unified-print-modal";
 import { DocumentShareDialog } from "@/components/communication/document-share-dialog";
 import type { PrintRequest } from "@/lib/printing";
 import { useNegativeCustodySetting } from "@/hooks/use-negative-custody-setting";
+import { useMillingCostsSettings } from "@/hooks/use-milling-costs-settings";
 import {
   MillingOperationCosts,
   type MillingOperationCostInput,
@@ -63,6 +65,7 @@ export function MillingDocumentWorkflow({
 }) {
   const qc = useQueryClient();
   const negativeCustody = useNegativeCustodySetting();
+  const costsSettings = useMillingCostsSettings();
   const allowNegativeCustodyDelivery = negativeCustody.data === true;
   const [grainItemId, setGrainItemId] = useState("");
   const [bagsOut, setBagsOut] = useState("");
@@ -118,8 +121,8 @@ export function MillingDocumentWorkflow({
         bagsOut: Number(bagsOut) || 0,
         kgOut: Number(kgOut) || 0,
         outputs,
-        dieselProductId: operationCosts.dieselProductId || null,
-        dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
+        dieselProductId: operationCosts.dieselProductId || "",
+        dieselQuantity: Number(operationCosts.dieselQuantity) || 0.001,
         directLaborCost: Number(operationCosts.directLaborCost) || 0,
         notes: millingNotes || undefined,
       }),
@@ -421,12 +424,15 @@ export function MillingDocumentWorkflow({
                   label="نواتج الطحن المسجلة للعميل (دقيق / نخالة / إلخ)"
                 />
 
-                <MillingOperationCosts
-                  key={document.document_id}
-                  warehouseId={details?.warehouse_id ?? ""}
-                  value={operationCosts}
-                  onChange={setOperationCosts}
-                />
+                {costsSettings.enabled ? (
+                  <MillingOperationCosts
+                    key={document.document_id}
+                    warehouseId={details?.warehouse_id ?? ""}
+                    milledBags={Number(bagsOut) || 0}
+                    value={operationCosts}
+                    onChange={setOperationCosts}
+                  />
+                ) : null}
 
                 <MillingField label="ملاحظات الطحن">
                   <MillingTextarea
@@ -447,7 +453,7 @@ export function MillingDocumentWorkflow({
               </>
             )}
 
-            {details?.operationCosts && details.operationCosts.length > 0 && (
+                {details?.operationCosts && details.operationCosts.length > 0 && (
               <div className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
                 <span className="text-[11px] font-bold text-muted-foreground block">
                   تكاليف عمليات الطحن على هذا المستند:
@@ -455,11 +461,21 @@ export function MillingDocumentWorkflow({
                 {details.operationCosts.map((cost) => (
                   <div
                     key={cost.operation_id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/5 px-2.5 py-1.5 text-xs"
+                    className={cn(
+                      "flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs",
+                      cost.reversed_at
+                        ? "bg-destructive/5 line-through opacity-70"
+                        : "bg-amber-500/5",
+                    )}
                   >
                     <span>
                       {cost.products?.name_ar || cost.products?.name || "ديزل"} ·{" "}
                       {fmtNum(cost.diesel_quantity)} × {fmtNum(cost.diesel_unit_cost)}
+                      {cost.reversed_at && (
+                        <span className="ms-2 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-bold text-destructive no-underline">
+                          معكوسة
+                        </span>
+                      )}
                     </span>
                     <span className="font-bold">
                       وقود: {fmtNum(cost.diesel_total_cost)} · عمالة:{" "}

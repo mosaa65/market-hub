@@ -65,6 +65,10 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
   const [savedAllowNegativeCustodyDelivery, setSavedAllowNegativeCustodyDelivery] = useState(false);
   const [allowNegativeMillingFuel, setAllowNegativeMillingFuel] = useState(false);
   const [savedAllowNegativeMillingFuel, setSavedAllowNegativeMillingFuel] = useState(false);
+  const [millingCostsEnabled, setMillingCostsEnabled] = useState(true);
+  const [savedMillingCostsEnabled, setSavedMillingCostsEnabled] = useState(true);
+  const [millingFuelRatePerBag, setMillingFuelRatePerBag] = useState("0.700");
+  const [savedMillingFuelRatePerBag, setSavedMillingFuelRatePerBag] = useState("0.700");
   const [isSaving, setIsSaving] = useState(false);
 
   // Costing method state
@@ -86,7 +90,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       JSON.stringify(settings) !== JSON.stringify(savedSnapshot) ||
       allowNegativeSales !== savedAllowNegativeSales ||
       allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery ||
-      allowNegativeMillingFuel !== savedAllowNegativeMillingFuel,
+      allowNegativeMillingFuel !== savedAllowNegativeMillingFuel ||
+      millingCostsEnabled !== savedMillingCostsEnabled ||
+      millingFuelRatePerBag !== savedMillingFuelRatePerBag,
     [
       settings,
       savedSnapshot,
@@ -96,6 +102,10 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       savedAllowNegativeCustodyDelivery,
       allowNegativeMillingFuel,
       savedAllowNegativeMillingFuel,
+      millingCostsEnabled,
+      savedMillingCostsEnabled,
+      millingFuelRatePerBag,
+      savedMillingFuelRatePerBag,
     ],
   );
 
@@ -111,7 +121,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const { data, error } = await (supabase as any)
         .from("company_settings")
         .select(
-          "allow_negative_sales, allow_negative_custody_delivery, allow_negative_milling_fuel",
+          "allow_negative_sales, allow_negative_custody_delivery, allow_negative_milling_fuel, milling_costs_enabled, milling_fuel_rate_per_bag",
         )
         .eq("id", 1)
         .maybeSingle();
@@ -125,6 +135,12 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const millingFuelEnabled = Boolean(data?.allow_negative_milling_fuel);
       setAllowNegativeMillingFuel(millingFuelEnabled);
       setSavedAllowNegativeMillingFuel(millingFuelEnabled);
+      const costsEnabled = data?.milling_costs_enabled !== false;
+      setMillingCostsEnabled(costsEnabled);
+      setSavedMillingCostsEnabled(costsEnabled);
+      const rate = Number(data?.milling_fuel_rate_per_bag ?? 0.7);
+      setMillingFuelRatePerBag(String(rate));
+      setSavedMillingFuelRatePerBag(String(rate));
     })();
     return () => {
       active = false;
@@ -169,6 +185,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           allow_negative_sales: allowNegativeSales,
           allow_negative_custody_delivery: allowNegativeCustodyDelivery,
           allow_negative_milling_fuel: allowNegativeMillingFuel,
+          milling_costs_enabled: millingCostsEnabled,
+          milling_fuel_rate_per_bag: Number(millingFuelRatePerBag) || 0,
         },
         { onConflict: "id" },
       );
@@ -179,6 +197,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSavedAllowNegativeSales(allowNegativeSales);
       setSavedAllowNegativeCustodyDelivery(allowNegativeCustodyDelivery);
       setSavedAllowNegativeMillingFuel(allowNegativeMillingFuel);
+      setSavedMillingCostsEnabled(millingCostsEnabled);
+      setSavedMillingFuelRatePerBag(millingFuelRatePerBag);
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-sales"],
       });
@@ -186,7 +206,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
         queryKey: ["company-settings", "allow-negative-custody-delivery"],
       });
       await queryClient.invalidateQueries({
-        queryKey: ["company-settings", "allow-negative-milling-fuel"],
+        queryKey: ["company-settings", "milling-costs"],
       });
       toast.success(
         isAr ? "تم حفظ إعدادات وسياسات المخزون بنجاح" : "Stock settings saved successfully",
@@ -470,19 +490,48 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
             />
           )}
           {isMillingActive && (
-            <SettingsSwitchRow
-              id="allow-negative-milling-fuel"
-              icon={allowNegativeMillingFuel ? <ShieldAlert /> : <ShieldCheck />}
-              tone={allowNegativeMillingFuel ? "warning" : "success"}
-              label={t("السماح بصرف ديزل الطحن بالسالب", "Allow negative milling fuel stock")}
-              hint={t(
-                "يسمح بسالب صنف الوقود عند تسجيل عملية طحن فقط؛ لا يغير سياسة البيع أو الإنتاج أو بقية الحركات.",
-                "Allows fuel stock to go negative only when posting a milling operation; sales, production and other issues are unchanged.",
+            <>
+              <SettingsSwitchRow
+                id="milling-costs-enabled"
+                icon={<Layers />}
+                tone={millingCostsEnabled ? "success" : "neutral"}
+                label={t("تفعيل تكاليف الطحن", "Milling operation costs")}
+                hint={t(
+                  "عند الإيقاف تُخفى بطاقة الوقود والأجور من شاشات الطحن ولا يُرحّل أي صرف وقود أو قيد تكلفة مع العمليات.",
+                  "When off, the fuel and labor card is hidden from milling screens and no fuel issue or cost entry is posted.",
+                )}
+                checked={millingCostsEnabled}
+                disabled={!canEdit}
+                onChange={setMillingCostsEnabled}
+              />
+              {millingCostsEnabled && (
+                <div className="grid gap-1.5 px-2 pt-1">
+                  <Label htmlFor="milling-fuel-rate" className="text-xs font-semibold">
+                    {t(
+                      "معدل استهلاك الديزل التلقائي (لتر لكل كيس)",
+                      "Auto diesel consumption (liters per bag)",
+                    )}
+                  </Label>
+                  <Input
+                    id="milling-fuel-rate"
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={millingFuelRatePerBag}
+                    disabled={!canEdit}
+                    onChange={(e) => setMillingFuelRatePerBag(e.target.value)}
+                    placeholder="0.700"
+                    className="h-9 rounded-lg font-mono text-xs font-bold"
+                  />
+                  <p className="text-[10px] leading-4 text-muted-foreground">
+                    {t(
+                      "يُستخدم لتعبئة كمية الوقود تلقائياً في شاشات الطحن (عدد الأكياس × المعدل)، وتبقى الكمية قابلة للتعديل يدوياً قبل الاعتماد.",
+                      "Pre-fills the fuel quantity on milling screens (bags × rate); always editable before posting.",
+                    )}
+                  </p>
+                </div>
               )}
-              checked={allowNegativeMillingFuel}
-              disabled={!canEdit}
-              onChange={setAllowNegativeMillingFuel}
-            />
+            </>
           )}
           <p className="flex items-start gap-1.5 px-2 pt-1 text-[11px] leading-4 text-muted-foreground">
             <Info className="mt-0.5 size-3 shrink-0 text-primary" />

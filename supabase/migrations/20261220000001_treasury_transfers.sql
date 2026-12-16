@@ -12,10 +12,8 @@ BEGIN;
 
 CREATE SEQUENCE IF NOT EXISTS public.treasury_transfer_seq;
 
--- الدالة مستقلة لهذا المستند، فلا يتطلب الترحيل ملكية دالة الترقيم العامة.
--- DROP + CREATE يجعل هذا الترحيل قابلاً لإعادة التشغيل إذا أُعيد بعد فشل سابق؛
--- لا نحذف/نستبدل أي دالة عامة مشتركة أو نغيّر ملكيتها.
-DROP FUNCTION IF EXISTS public.fn_next_treasury_transfer_number();
+-- الدالة خاصة بتحويلات الخزينة ولا تعتمد على تغيير ملكية دوال الترقيم المشتركة.
+-- تُنشأ بعد التسلسل مباشرة حتى يعمل الترحيل عند التثبيت الجديد من الصفر.
 CREATE FUNCTION public.fn_next_treasury_transfer_number()
 RETURNS text
 LANGUAGE plpgsql
@@ -50,9 +48,12 @@ BEGIN
 END
 $$;
 
-REVOKE ALL ON FUNCTION public.fn_next_treasury_transfer_number() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_next_treasury_transfer_number() TO authenticated, service_role;
-GRANT USAGE, SELECT ON SEQUENCE public.treasury_transfer_seq TO authenticated, service_role;
+-- This allocator is called by the Nest backend after SET LOCAL ROLE service_role.
+-- Do not expose a SECURITY DEFINER sequence allocator to direct API callers.
+REVOKE ALL ON FUNCTION public.fn_next_treasury_transfer_number() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_next_treasury_transfer_number() TO service_role;
+REVOKE ALL ON SEQUENCE public.treasury_transfer_seq FROM PUBLIC, anon, authenticated;
+GRANT USAGE, SELECT ON SEQUENCE public.treasury_transfer_seq TO service_role;
 
 INSERT INTO public.document_numbering
   (document_type, section, label_ar, label_en, prefix, separator, format_tokens, padding, date_part)
@@ -98,6 +99,9 @@ CREATE POLICY treasury_transfers_read_finance
   USING (public.can_read_finance(auth.uid()));
 
 -- الكتابة حصراً عبر خادم Nest (endpoint treasury/transfers) لضمان القيد المحاسبي.
-GRANT SELECT ON public.treasury_transfers TO authenticated;
+REVOKE ALL ON TABLE public.treasury_transfers FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.treasury_transfers TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.treasury_transfers TO service_role;
 
 COMMIT;
+NOTIFY pgrst, 'reload schema';
