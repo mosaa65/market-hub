@@ -11,6 +11,7 @@ import {
   type EditCustomerPaymentInput,
   type EditSupplierPaymentInput,
   type EditPostedTreasuryVoucherInput,
+  type TreasuryTransferInput,
 } from "@/lib/api/nest-client";
 
 export async function executeCustomerPayment(data: {
@@ -77,4 +78,9 @@ export async function executeEditSupplierPayment(data: EditSupplierPaymentInput)
 
 export async function executeEditPostedTreasuryVoucher(data: EditPostedTreasuryVoucherInput) {
   return nestApi.treasury.editPostedTreasuryVoucher(data);
+}
+
+/** تحويل مالي بين الصناديق والحسابات البنكية والمحافظ (مستند TRF + قيد). */
+export async function executeTreasuryTransfer(data: TreasuryTransferInput) {
+  return nestApi.treasury.recordTreasuryTransfer(data);
 }

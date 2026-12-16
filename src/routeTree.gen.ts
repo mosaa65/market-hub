@@ -114,7 +114,6 @@ import { Route as AppSalesInvoiceNewRouteImport } from './routes/_app.sales-invo
 import { Route as AppSalesReturnsNewRouteImport } from './routes/_app.sales-returns.new'
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
 import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
-import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
 import { Route as AppHrAttendanceImportRouteImport } from './routes/_app.hr.attendance.import'
 import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.employees.$employeeId'
 import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.payroll.adjustments'
@@ -654,11 +653,6 @@ const AppSuppliersSupplierIdRoute = AppSuppliersSupplierIdRouteImport.update({
   path: '/$supplierId',
   getParentRoute: () => AppSuppliersRoute,
 } as any)
-const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
-  id: '/vouchers',
-  path: '/vouchers',
-  getParentRoute: () => AppTreasuryRoute,
-} as any)
 const AppHrAttendanceImportRoute = AppHrAttendanceImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -744,7 +738,7 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
-  '/treasury': typeof AppTreasuryRouteWithChildren
+  '/treasury': typeof AppTreasuryRoute
   '/trial-balance': typeof AppTrialBalanceRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
@@ -796,7 +790,6 @@ export interface FileRoutesByFullPath {
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
-  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -857,7 +850,7 @@ export interface FileRoutesByTo {
   '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
-  '/treasury': typeof AppTreasuryRouteWithChildren
+  '/treasury': typeof AppTreasuryRoute
   '/trial-balance': typeof AppTrialBalanceRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
@@ -909,7 +902,6 @@ export interface FileRoutesByTo {
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
-  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -972,7 +964,7 @@ export interface FileRoutesById {
   '/_app/suppliers': typeof AppSuppliersRouteWithChildren
   '/_app/tax-declarations': typeof AppTaxDeclarationsRoute
   '/_app/transfers': typeof AppTransfersRoute
-  '/_app/treasury': typeof AppTreasuryRouteWithChildren
+  '/_app/treasury': typeof AppTreasuryRoute
   '/_app/trial-balance': typeof AppTrialBalanceRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/vortex-ui': typeof AppVortexUiRoute
@@ -1024,7 +1016,6 @@ export interface FileRoutesById {
   '/_app/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
-  '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/_app/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/_app/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/_app/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -1139,7 +1130,6 @@ export interface FileRouteTypes {
     | '/sales-returns/new'
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
-    | '/treasury/vouchers'
     | '/hr/attendance/import'
     | '/hr/employees/$employeeId'
     | '/hr/payroll/adjustments'
@@ -1252,7 +1242,6 @@ export interface FileRouteTypes {
     | '/sales-returns/new'
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
-    | '/treasury/vouchers'
     | '/hr/attendance/import'
     | '/hr/employees/$employeeId'
     | '/hr/payroll/adjustments'
@@ -1366,7 +1355,6 @@ export interface FileRouteTypes {
     | '/_app/sales-returns/new'
     | '/_app/statements/$entityType'
     | '/_app/suppliers/$supplierId'
-    | '/_app/treasury/vouchers'
     | '/_app/hr/attendance/import'
     | '/_app/hr/employees/$employeeId'
     | '/_app/hr/payroll/adjustments'
@@ -2119,13 +2107,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSuppliersSupplierIdRouteImport
       parentRoute: typeof AppSuppliersRoute
     }
-    '/_app/treasury/vouchers': {
-      id: '/_app/treasury/vouchers'
-      path: '/vouchers'
-      fullPath: '/treasury/vouchers'
-      preLoaderRoute: typeof AppTreasuryVouchersRouteImport
-      parentRoute: typeof AppTreasuryRoute
-    }
     '/_app/hr/attendance/import': {
       id: '/_app/hr/attendance/import'
       path: '/import'
@@ -2411,18 +2392,6 @@ const AppSuppliersRouteWithChildren = AppSuppliersRoute._addFileChildren(
   AppSuppliersRouteChildren,
 )
 
-interface AppTreasuryRouteChildren {
-  AppTreasuryVouchersRoute: typeof AppTreasuryVouchersRoute
-}
-
-const AppTreasuryRouteChildren: AppTreasuryRouteChildren = {
-  AppTreasuryVouchersRoute: AppTreasuryVouchersRoute,
-}
-
-const AppTreasuryRouteWithChildren = AppTreasuryRoute._addFileChildren(
-  AppTreasuryRouteChildren,
-)
-
 interface AppRouteChildren {
   AppAnalyticsRoute: typeof AppAnalyticsRoute
   AppAuditRoute: typeof AppAuditRoute
@@ -2473,7 +2442,7 @@ interface AppRouteChildren {
   AppSuppliersRoute: typeof AppSuppliersRouteWithChildren
   AppTaxDeclarationsRoute: typeof AppTaxDeclarationsRoute
   AppTransfersRoute: typeof AppTransfersRoute
-  AppTreasuryRoute: typeof AppTreasuryRouteWithChildren
+  AppTreasuryRoute: typeof AppTreasuryRoute
   AppTrialBalanceRoute: typeof AppTrialBalanceRoute
   AppUsersRoute: typeof AppUsersRoute
   AppVortexUiRoute: typeof AppVortexUiRoute
@@ -2531,7 +2500,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSuppliersRoute: AppSuppliersRouteWithChildren,
   AppTaxDeclarationsRoute: AppTaxDeclarationsRoute,
   AppTransfersRoute: AppTransfersRoute,
-  AppTreasuryRoute: AppTreasuryRouteWithChildren,
+  AppTreasuryRoute: AppTreasuryRoute,
   AppTrialBalanceRoute: AppTrialBalanceRoute,
   AppUsersRoute: AppUsersRoute,
   AppVortexUiRoute: AppVortexUiRoute,
@@ -2550,3 +2519,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

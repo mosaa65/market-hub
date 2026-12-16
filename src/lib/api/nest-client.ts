@@ -992,6 +992,12 @@ export const nestApi = {
         },
       ),
 
+    recordTreasuryTransfer: (dto: TreasuryTransferInput) =>
+      request<{ ok: true; transferId: string; transferNumber: string; journalEntryId: string }>(
+        "treasury/transfers",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
     recordSupplierPayment: (dto: {
       supplierId: string;
       invoiceId?: string | null;
@@ -1076,38 +1082,6 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    saveTreasuryVoucher: (dto: {
-      id?: string;
-      voucherNumber?: string;
-      voucherType: "RECEIPT" | "PAYMENT";
-      voucherDate?: string;
-      vesselType?: "cashbox" | "bank" | "wallet";
-      cashboxId?: string | null;
-      bankAccountId?: string | null;
-      paymentMethod?: string;
-      paymentReference?: string | null;
-      counterAccountId: string;
-      counterAccountCode?: string | null;
-      partyName: string;
-      amount: number;
-      description: string;
-      attachmentUrl?: string | null;
-      notes?: string | null;
-    }) =>
-      request<{ ok: true; voucherId: string; voucherNumber: string }>("treasury/vouchers", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
-
-    postTreasuryVoucher: (dto: { voucherId: string }) =>
-      request<{ ok: true; voucherId: string; voucherNumber: string; journalEntryId: string }>(
-        "treasury/vouchers/post",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
-
     /* â”€â”€â”€â”€â”€ طھط¹ط¯ظٹظ„ ط§ظ„ط³ظ†ط¯ط§طھ ط§ظ„ظ…ط¹طھظ…ط¯ط© (ط¹ظƒط³ ط§ظ„ظ‚ظٹط¯ ظˆط¥ط¹ط§ط¯ط© ط§ظ„طھط±ط­ظٹظ„) â”€â”€â”€â”€â”€ */
     getVoucherEditContext: (dto: { documentType: VoucherDocumentType; documentId: string }) =>
       request<{ ok: true; context: VoucherEditContext }>("treasury/voucher-edits/context", {
@@ -1137,15 +1111,6 @@ export const nestApi = {
       request<{ ok: true } & VoucherEditResult & { voucherId: string; voucherNumber: string }>(
         "treasury/vouchers/edit-posted",
         { method: "POST", body: JSON.stringify(dto) },
-      ),
-
-    reverseTreasuryVoucher: (dto: { voucherId: string; reason: string }) =>
-      request<{ ok: true; voucherId: string; reversalJournalEntryId?: string }>(
-        "treasury/vouchers/reverse",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
       ),
 
     recordCustomerPaymentSplits: (dto: {
@@ -2690,5 +2655,17 @@ export interface EditPostedTreasuryVoucherInput {
   amount?: number;
   description?: string;
   attachmentUrl?: string | null;
+  notes?: string | null;
+}
+
+/** تحويل مالي بين وعاءين (صندوق / حساب بنكي / محفظة). */
+export interface TreasuryTransferInput {
+  amount: number;
+  fromCashboxId?: string | null;
+  fromBankAccountId?: string | null;
+  toCashboxId?: string | null;
+  toBankAccountId?: string | null;
+  transferDate?: string | null;
+  reference?: string | null;
   notes?: string | null;
 }
