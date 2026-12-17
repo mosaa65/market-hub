@@ -2232,9 +2232,8 @@ const AppHelpRouteChildren: AppHelpRouteChildren = {
   AppHelpSlugRoute: AppHelpSlugRoute,
 }
 
-const AppHelpRouteWithChildren = AppHelpRoute._addFileChildren(
-  AppHelpRouteChildren,
-)
+const AppHelpRouteWithChildren =
+  AppHelpRoute._addFileChildren(AppHelpRouteChildren)
 
 interface AppHrAttendanceRouteChildren {
   AppHrAttendanceImportRoute: typeof AppHrAttendanceImportRoute

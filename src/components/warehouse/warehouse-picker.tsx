@@ -17,7 +17,7 @@ export interface WarehouseOption {
   name: string;
   name_ar?: string | null;
   code?: string | null;
-  is_default?: boolean;
+  is_default?: boolean | null;
 }
 
 interface WarehousePickerProps {
@@ -103,6 +103,7 @@ export function WarehousePicker({
               <Warehouse className="size-4" />
             </span>
             <span
+              data-wh-label
               className={cn(
                 "truncate text-xs font-bold text-foreground leading-normal",
                 compactOnSmall && "hidden sm:inline",
@@ -116,6 +117,7 @@ export function WarehousePicker({
           <div className="flex shrink-0 items-center gap-1.5">
             {selected?.is_default && (
               <span
+                data-wh-badge
                 className={cn(
                   "rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 shadow-2xs dark:text-amber-300",
                   compactOnSmall && "hidden sm:inline",
@@ -124,7 +126,10 @@ export function WarehousePicker({
                 {isArabic ? "افتراضي" : "Default"}
               </span>
             )}
-            <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2/70 text-muted-foreground/80 transition-colors group-hover:bg-muted group-hover:text-foreground">
+            <span
+              data-wh-chevron
+              className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2/70 text-muted-foreground/80 transition-colors group-hover:bg-muted group-hover:text-foreground"
+            >
               <ChevronDown
                 className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")}
               />
