@@ -13,6 +13,7 @@ const en: Dict = {
   // Navigation
   "nav.dashboard": "Dashboard",
   "nav.analytics": "Analytics",
+  "nav.help_center": "Help Center",
   "nav.pos": "POS",
   "nav.products": "Products",
   "nav.inventory": "Inventory",
@@ -1471,6 +1472,7 @@ const ar: Dict = {
   // التنقل
   "nav.dashboard": "لوحة التحكم",
   "nav.analytics": "تحليل الأداء والأرباح",
+  "nav.help_center": "مركز المساعدة",
   "nav.pos": "نقطة البيع",
   "nav.products": "المنتجات والأسعار",
   "nav.inventory": "المخزون والجرد",

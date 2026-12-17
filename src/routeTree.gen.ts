@@ -30,6 +30,7 @@ import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-perio
 import { Route as AppFiscalYearCloseRouteImport } from './routes/_app.fiscal-year-close'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
+import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppHrRouteImport } from './routes/_app.hr'
 import { Route as AppIncomeStatementRouteImport } from './routes/_app.income-statement'
 import { Route as AppInfrastructureRouteImport } from './routes/_app.infrastructure'
@@ -74,6 +75,7 @@ import { Route as AppExpensesGuideRouteImport } from './routes/_app.expenses.gui
 import { Route as AppExpensesNewRouteImport } from './routes/_app.expenses.new'
 import { Route as AppExpensesServiceCostsRouteImport } from './routes/_app.expenses.service-costs'
 import { Route as AppExpensesSetupRouteImport } from './routes/_app.expenses.setup'
+import { Route as AppHelpSlugRouteImport } from './routes/_app.help.$slug'
 import { Route as AppHrAssetsRouteImport } from './routes/_app.hr.assets'
 import { Route as AppHrAttendanceRouteImport } from './routes/_app.hr.attendance'
 import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
@@ -223,6 +225,11 @@ const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
 const AppGeneralLedgerRoute = AppGeneralLedgerRouteImport.update({
   id: '/general-ledger',
   path: '/general-ledger',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHelpRoute = AppHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHrRoute = AppHrRouteImport.update({
@@ -444,6 +451,11 @@ const AppExpensesSetupRoute = AppExpensesSetupRouteImport.update({
   id: '/setup',
   path: '/setup',
   getParentRoute: () => AppExpensesRoute,
+} as any)
+const AppHelpSlugRoute = AppHelpSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => AppHelpRoute,
 } as any)
 const AppHrAssetsRoute = AppHrAssetsRouteImport.update({
   id: '/assets',
@@ -706,6 +718,7 @@ export interface FileRoutesByFullPath {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
@@ -750,6 +763,7 @@ export interface FileRoutesByFullPath {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/help/$slug': typeof AppHelpSlugRoute
   '/hr/assets': typeof AppHrAssetsRoute
   '/hr/attendance': typeof AppHrAttendanceRouteWithChildren
   '/hr/departments': typeof AppHrDepartmentsRoute
@@ -818,6 +832,7 @@ export interface FileRoutesByTo {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
@@ -862,6 +877,7 @@ export interface FileRoutesByTo {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/help/$slug': typeof AppHelpSlugRoute
   '/hr/assets': typeof AppHrAssetsRoute
   '/hr/attendance': typeof AppHrAttendanceRouteWithChildren
   '/hr/departments': typeof AppHrDepartmentsRoute
@@ -932,6 +948,7 @@ export interface FileRoutesById {
   '/_app/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
+  '/_app/help': typeof AppHelpRouteWithChildren
   '/_app/hr': typeof AppHrRouteWithChildren
   '/_app/income-statement': typeof AppIncomeStatementRoute
   '/_app/infrastructure': typeof AppInfrastructureRoute
@@ -976,6 +993,7 @@ export interface FileRoutesById {
   '/_app/expenses/new': typeof AppExpensesNewRoute
   '/_app/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/_app/expenses/setup': typeof AppExpensesSetupRoute
+  '/_app/help/$slug': typeof AppHelpSlugRoute
   '/_app/hr/assets': typeof AppHrAssetsRoute
   '/_app/hr/attendance': typeof AppHrAttendanceRouteWithChildren
   '/_app/hr/departments': typeof AppHrDepartmentsRoute
@@ -1046,6 +1064,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/help'
     | '/hr'
     | '/income-statement'
     | '/infrastructure'
@@ -1090,6 +1109,7 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/help/$slug'
     | '/hr/assets'
     | '/hr/attendance'
     | '/hr/departments'
@@ -1158,6 +1178,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/help'
     | '/hr'
     | '/income-statement'
     | '/infrastructure'
@@ -1202,6 +1223,7 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/help/$slug'
     | '/hr/assets'
     | '/hr/attendance'
     | '/hr/departments'
@@ -1271,6 +1293,7 @@ export interface FileRouteTypes {
     | '/_app/fiscal-year-close'
     | '/_app/fixed-assets'
     | '/_app/general-ledger'
+    | '/_app/help'
     | '/_app/hr'
     | '/_app/income-statement'
     | '/_app/infrastructure'
@@ -1315,6 +1338,7 @@ export interface FileRouteTypes {
     | '/_app/expenses/new'
     | '/_app/expenses/service-costs'
     | '/_app/expenses/setup'
+    | '/_app/help/$slug'
     | '/_app/hr/assets'
     | '/_app/hr/attendance'
     | '/_app/hr/departments'
@@ -1517,6 +1541,13 @@ declare module '@tanstack/react-router' {
       path: '/general-ledger'
       fullPath: '/general-ledger'
       preLoaderRoute: typeof AppGeneralLedgerRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/help': {
+      id: '/_app/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof AppHelpRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/hr': {
@@ -1826,6 +1857,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/expenses/setup'
       preLoaderRoute: typeof AppExpensesSetupRouteImport
       parentRoute: typeof AppExpensesRoute
+    }
+    '/_app/help/$slug': {
+      id: '/_app/help/$slug'
+      path: '/$slug'
+      fullPath: '/help/$slug'
+      preLoaderRoute: typeof AppHelpSlugRouteImport
+      parentRoute: typeof AppHelpRoute
     }
     '/_app/hr/assets': {
       id: '/_app/hr/assets'
@@ -2186,6 +2224,18 @@ const AppExpensesRouteWithChildren = AppExpensesRoute._addFileChildren(
   AppExpensesRouteChildren,
 )
 
+interface AppHelpRouteChildren {
+  AppHelpSlugRoute: typeof AppHelpSlugRoute
+}
+
+const AppHelpRouteChildren: AppHelpRouteChildren = {
+  AppHelpSlugRoute: AppHelpSlugRoute,
+}
+
+const AppHelpRouteWithChildren = AppHelpRoute._addFileChildren(
+  AppHelpRouteChildren,
+)
+
 interface AppHrAttendanceRouteChildren {
   AppHrAttendanceImportRoute: typeof AppHrAttendanceImportRoute
 }
@@ -2410,6 +2460,7 @@ interface AppRouteChildren {
   AppFiscalYearCloseRoute: typeof AppFiscalYearCloseRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
+  AppHelpRoute: typeof AppHelpRouteWithChildren
   AppHrRoute: typeof AppHrRouteWithChildren
   AppIncomeStatementRoute: typeof AppIncomeStatementRoute
   AppInfrastructureRoute: typeof AppInfrastructureRoute
@@ -2468,6 +2519,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFiscalYearCloseRoute: AppFiscalYearCloseRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
+  AppHelpRoute: AppHelpRouteWithChildren,
   AppHrRoute: AppHrRouteWithChildren,
   AppIncomeStatementRoute: AppIncomeStatementRoute,
   AppInfrastructureRoute: AppInfrastructureRoute,

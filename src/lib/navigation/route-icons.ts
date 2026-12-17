@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Route Icons — ربط سجل المسارات بأيقونات lucide.
  * يفصل بيانات المسارات (نقية، بلا React) عن الأيقونات (طبقة عرض).
  */
@@ -59,6 +59,7 @@ import {
   MessageSquare,
   PackageCheck,
   Wheat,
+  HelpCircle,
   type LucideIcon,
 } from "lucide-react";
 
@@ -66,6 +67,7 @@ import {
 const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   analytics: LineChart,
+  "help-center": HelpCircle,
   reports: BarChart3,
   pos: ScanBarcode,
   sales: Receipt,
