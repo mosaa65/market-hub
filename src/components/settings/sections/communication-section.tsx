@@ -1016,42 +1016,43 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             <ul className="grid gap-px bg-border/50 lg:grid-cols-2">
               {MODULE_PAGES.filter((mod) => isMillingActive || mod.key !== "milling_custody").map(
                 (mod) => {
-                const Icon = mod.icon;
-                const value = draft.moduleStyles[mod.key] || draft.defaultStyle;
-                const custom = value !== draft.defaultStyle;
-                return (
-                  <li
-                    key={mod.key}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-card px-3 py-2 transition-colors hover:bg-muted/30 lg:last:odd:col-span-2"
-                  >
-                    <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
-                      <Icon aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-foreground">
-                          {t(mod.ar, mod.en)}
-                        </span>
-                        {custom ? (
-                          <span className="rounded bg-tone-primary px-1 text-[10px] font-medium text-tone-primary-fg">
-                            {t("مخصص", "Custom")}
+                  const Icon = mod.icon;
+                  const value = draft.moduleStyles[mod.key] || draft.defaultStyle;
+                  const custom = value !== draft.defaultStyle;
+                  return (
+                    <li
+                      key={mod.key}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-card px-3 py-2 transition-colors hover:bg-muted/30 lg:last:odd:col-span-2"
+                    >
+                      <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground [&_svg]:size-3.5">
+                        <Icon aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-medium text-foreground">
+                            {t(mod.ar, mod.en)}
                           </span>
-                        ) : null}
+                          {custom ? (
+                            <span className="rounded bg-tone-primary px-1 text-[10px] font-medium text-tone-primary-fg">
+                              {t("مخصص", "Custom")}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                          {t(mod.descAr, mod.descEn)}
+                        </p>
                       </div>
-                      <p className="truncate text-[11px] leading-4 text-muted-foreground">
-                        {t(mod.descAr, mod.descEn)}
-                      </p>
-                    </div>
-                    <StyleSegment
-                      value={value}
-                      onChange={(style) => setModuleStyle(mod.key, style)}
-                      disabled={disabled}
-                      isArabic={isArabic}
-                      label={t(mod.ar, mod.en)}
-                    />
-                  </li>
-                );
-              })}
+                      <StyleSegment
+                        value={value}
+                        onChange={(style) => setModuleStyle(mod.key, style)}
+                        disabled={disabled}
+                        isArabic={isArabic}
+                        label={t(mod.ar, mod.en)}
+                      />
+                    </li>
+                  );
+                },
+              )}
             </ul>
           </Panel>
 
@@ -1377,24 +1378,24 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               {Object.values(COMMUNICATION_PREVIEW_SCENARIOS)
                 .filter((scenario) => isMillingActive || !scenario.event.startsWith("milling_"))
                 .map((scenario) => {
-                const active = previewTab === scenario.event;
-                return (
-                  <button
-                    key={scenario.event}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setPreviewTab(scenario.event)}
-                    className={cn(
-                      "flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition-all truncate",
-                      active
-                        ? "border-primary/50 bg-primary/10 text-foreground"
-                        : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                    )}
-                  >
-                    {t(scenario.titleAr, scenario.titleEn)}
-                  </button>
-                );
-              })}
+                  const active = previewTab === scenario.event;
+                  return (
+                    <button
+                      key={scenario.event}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPreviewTab(scenario.event)}
+                      className={cn(
+                        "flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition-all truncate",
+                        active
+                          ? "border-primary/50 bg-primary/10 text-foreground"
+                          : "border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                      )}
+                    >
+                      {t(scenario.titleAr, scenario.titleEn)}
+                    </button>
+                  );
+                })}
             </div>
 
             {/* Style override */}

@@ -297,8 +297,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("سند استلام دفعة (قبض)"));
     assert.ok(rendered.text.includes("مؤسسة النور"));
     assert.ok(rendered.text.includes("نقدًا"));
-    assert.ok(rendered.text.includes("الرصيد الإجمالي على حسابكم"));
-    assert.equal(rendered.text.split("الرصيد الإجمالي على حسابكم").length - 1, 1);
+    assert.ok(rendered.text.includes("الرصيد المتبقي على حسابكم"));
+    assert.equal(rendered.text.split("الرصيد المتبقي على حسابكم").length - 1, 1);
     assert.equal(rendered.text.split("نقدًا").length - 1, 1);
 
     const withoutPriceSummary = renderMessage(ctx, {

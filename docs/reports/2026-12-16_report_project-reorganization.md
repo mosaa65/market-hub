@@ -199,3 +199,50 @@ market-hup/
 5. **ESLint/Prettier:** تشغيل `npm run format` (أو إصلاح CRLF) لتنظيف أخطاء التنسيق السابقة.
 6. **`supabase/tests/archive/`** و**`supabase/seeds/06_demo/`** موثّقان كغير تلقائيين؛ أضِف ذكرهما في `supabase/seeds/README.md` إن رغبت بتشغيل بيانات العرض.
 7. **`.gitignore`:** يمكن إضافة `docs/archive/**` للاستثناء من فحوصات lint لاحقًا إن أردت.
+
+---
+
+## 12. المرحلة الثانية — الإصلاحات وفصل دليل التطوير (تحديث 2026-12-16)
+
+### 12.1 المشاكل التي أُصلحت
+| المشكلة | الإصلاح | النتيجة |
+| :-- | :-- | :-- |
+| `db:build` / `db:build:check` يشيران إلى `supabase/database/_build/build.mjs` غير الموجود (مُلغى مع Architecture v2) | حُذف السكربتان الميتان من `package.json`. | ✅ `package.json` صالح ولا أوامر ميتة. |
+| `db:types` يستورد `./db-run.mjs` غير الموجود في `scripts/db/` | نُقل المساعد `db-run.mjs` إلى `scripts/db/db-run.mjs` (مع تحديث تعليق الاستخدام). | ✅ `npm run db:types` أصبح قابلًا للتشغيل. |
+| اختبار `communication-engine.test.ts` فاشل (يتوقع نصًا قديمًا «الرصيد الإجمالي على حسابكم» في ملخص الدفعة بينما الكود يطبع «الرصيد المتبقي على حسابكم») | حُدّثت توقعات الاختبار لتطابق السلوك الحالي دون أي تغيير في الكود. | ✅ `test:scripts` 41/41 ناجح. |
+| أخطاء ESLint/Prettier تنسيقية في `src/` | تشغيل `eslint src --fix` (تنسيق فقط). | ✅ 0 أخطاء في `src` (تحذيرات فقط). |
+
+### 12.2 تنظيف سكربتات الترحيل والأرشيف غير المشرفة
+- **حُذف مجلد `scripts/archive/` بالكامل** (legacy-utilities، diagnostics، acceptance-tests، temporary، one-off، pre-docker، deploy-scripts) — سكربتات مهجورة غير مشرفة لا يستخدمها أي مسار نشط.
+- حُدّث `scripts/README.md` و`docs/decisions/DECISIONS-LOG.md` و`docs/plans/hrm/hr-simplification-plan.md` للإشارة إلى أن هذه السكربتات أُزيلت (مع الإبقاء على السجل التاريخي للتوثيق فقط).
+
+### 12.3 فصل تعليمات التطوير والشروحات عن `docs/`
+أُنشئ مجلد مستقل في جذر المشروع: **`development/`**، ونُقلت إليه كل تعليمات التطوير والشروحات:
+
+```text
+development/
+├── README.md                        # فهرس دليل التطوير والشروحات
+├── environment/                     # environment-variables, env-cloud-guide, env-local-guide
+├── agent-instructions/              # قواعد الـ Agent (3 ملفات)
+└── guides/
+    ├── architecture/                # 8 أدلة (system-overview, ui guidelines, routing, printing, reports, expenses, product units)
+    ├── accounting/                  # 3 أدلة (testing-operations, production-milling-expenses, user guide)
+    ├── milling/                     # 5 شروحات (workflows, manufacturing, comparison, info v1/v2)
+    ├── operations/                  # backup-engine v3 guide
+    └── product/                     # product-inventory service design guide
+```
+
+- **`docs/` بقي مخصصًا للخطط والتقارير والتوثيق والتدقيق والأرشيف فقط**، وأُزيل منه مجلد `docs/development/`.
+- حُدّثت فهارس `docs/README.md`, `docs/architecture/README.md`, `docs/accounting/README.md`, `docs/milling/README.md`, `docs/operations/README.md`, `docs/product/README.md` للربط بالمسار الجديد `../../development/...`.
+- أُصلحت جميع الروابط النسبية للملفات المنقولة تلقائيًا (54 رابطًا) + إصلاحات يدوية.
+
+### 12.4 التحقق بعد المرحلة الثانية
+| الفحص | النتيجة |
+| :-- | :-- |
+| `tsc --noEmit` | ✅ 0 أخطاء |
+| `vitest run` | ✅ 14 ملف / 77 اختبار |
+| `test:scripts` (tsx) | ✅ 41/41 ناجح |
+| `eslint src` | ✅ 0 أخطاء (تحذيرات فقط) |
+| `package.json` | ✅ JSON صالح ولا أوامر ميتة |
+| `scripts/archive/` | ✅ محذوف |
+| `docs/development/` | ✅ محذوف (انتقل إلى `development/`) |

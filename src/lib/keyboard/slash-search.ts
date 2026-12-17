@@ -41,7 +41,9 @@ export function canReceiveSlashFocus(input: HTMLInputElement | null): input is H
   if (rect.width === 0 || rect.height === 0) return false;
   if (getComputedStyle(input).visibility === "hidden") return false;
   const dialogs = Array.from(
-    document.querySelectorAll<HTMLElement>("[role='dialog'][aria-modal='true'], [role='dialog'][data-state='open']"),
+    document.querySelectorAll<HTMLElement>(
+      "[role='dialog'][aria-modal='true'], [role='dialog'][data-state='open']",
+    ),
   );
   if (dialogs.length > 0 && !dialogs.some((dialog) => dialog.contains(input))) return false;
   return true;

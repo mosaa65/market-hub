@@ -6,4 +6,4 @@
 
 ## ذات صلة
 - [القرار ADR-005 — الصلاحيات](../decisions/ADR-005-authorization.md)
-- [متغيرات البيئة والأسرار](../development/environment/environment-variables.md)
+- [متغيرات البيئة والأسرار](../../development/environment/environment-variables.md)

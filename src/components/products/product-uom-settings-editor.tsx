@@ -109,7 +109,10 @@ function stepIsExact(factor: string, step: string): boolean {
   return Math.abs(product - Math.round(product)) < 1e-6;
 }
 
-const BASIS_META: Record<ProductUomDraft["conversion_basis"], { label: string; hint: string; cls: string }> = {
+const BASIS_META: Record<
+  ProductUomDraft["conversion_basis"],
+  { label: string; hint: string; cls: string }
+> = {
   STANDARD: {
     label: "تحويل قياسي",
     hint: "محسوب تلقائيًا من نوع الوحدتين",
@@ -351,7 +354,9 @@ export function ProductUomSettingsEditor({
                     })}
                 />
               </label>
-              <span className="hidden pb-2.5 text-sm font-black text-muted-foreground sm:block">=</span>
+              <span className="hidden pb-2.5 text-sm font-black text-muted-foreground sm:block">
+                =
+              </span>
               <label className="space-y-1 text-[11px] font-bold text-muted-foreground">
                 <span>{ar ? `كم ${baseLabel || "وحدة أساس"} تحتوي؟` : "Base units inside"}</span>
                 <div className="flex items-center gap-1.5">
@@ -465,7 +470,9 @@ export function ProductUomSettingsEditor({
               className="flex w-full items-center justify-between rounded-xl px-1 py-1 text-[11px] font-bold text-muted-foreground transition hover:text-foreground"
             >
               <span>
-                {ar ? "خيارات متقدمة: الباركود، أصغر كمية، البيان" : "Advanced: barcodes, step, note"}
+                {ar
+                  ? "خيارات متقدمة: الباركود، أصغر كمية، البيان"
+                  : "Advanced: barcodes, step, note"}
               </span>
               <ChevronDown className={cn("size-4 transition", open && "rotate-180")} />
             </button>
@@ -512,7 +519,9 @@ export function ProductUomSettingsEditor({
                   </label>
                 )}
                 <label className="space-y-1 text-[11px] font-bold text-muted-foreground sm:col-span-2">
-                  <span>{ar ? "باركود هذه الوحدة (كل رمز في سطر)" : "Barcodes (one per line)"}</span>
+                  <span>
+                    {ar ? "باركود هذه الوحدة (كل رمز في سطر)" : "Barcodes (one per line)"}
+                  </span>
                   <textarea
                     data-form-nav=""
                     value={row.barcodes}
@@ -520,7 +529,10 @@ export function ProductUomSettingsEditor({
                     disabled={disabled}
                     rows={2}
                     dir="ltr"
-                    className={cn(fieldSurfaceClass, "min-h-16 w-full resize-y rounded-xl px-3 py-2 text-sm")}
+                    className={cn(
+                      fieldSurfaceClass,
+                      "min-h-16 w-full resize-y rounded-xl px-3 py-2 text-sm",
+                    )}
                   />
                 </label>
               </div>

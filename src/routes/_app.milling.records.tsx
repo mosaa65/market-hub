@@ -1062,9 +1062,7 @@ export function MillingRecordsPage() {
             </span>
             {r.linked_milling_doc_number && (
               <span className="font-mono text-[10px] text-muted-foreground">
-                {isRtl
-                  ? `مستند ${r.linked_milling_doc_number}`
-                  : `${r.linked_milling_doc_number}`}
+                {isRtl ? `مستند ${r.linked_milling_doc_number}` : `${r.linked_milling_doc_number}`}
               </span>
             )}
           </div>

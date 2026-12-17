@@ -156,7 +156,8 @@ export function useFinancialPosting() {
           paymentId = typeof data === "string" ? data : data?.paymentId || data?.id || undefined;
           // استخدم الرقم الذي ولّده الخادم؛ لا تستخدم معرّف الدفع كبديل ما دام
           // رقم السند الرسمي عاد مع نتيجة عملية التسجيل.
-          voucherNumber = typeof data === "string" ? undefined : data?.receiptNumber || data?.voucherNumber;
+          voucherNumber =
+            typeof data === "string" ? undefined : data?.receiptNumber || data?.voucherNumber;
           if (!paymentId) {
             throw new Error(
               lang === "ar"

@@ -108,7 +108,7 @@ Posting contract in code: `AccountingService.createJournalEntry(session, dto)` �
 | `expense_cost_centers`, `expense_projects` | Standalone tables used by expense lines | **Reuse as the HR cost-centre / project dimension.** Do not create `hr_cost_centers`. |
 | `warehouses` | `name`, `code`, `address`, `is_default`, `is_active` — the de-facto **branch** table | Employees reference a branch through `warehouse_id`. |
 | `company_settings` (singleton `id=1`) | Company profile, currency, numbering, JSON feature blocks | HR settings live here as an `hr` JSON block, consistent with `catalog_modules`. |
-| Docs | `docs/architecture/2026-09-30_guide_expenses-module.md` §7 explicitly states: *"تعويضات الموظفين … لا يوجد ربط بالأجور لأن بنية HR غير موجودة"* | This plan closes that documented gap. |
+| Docs | `development/guides/architecture/2026-09-30_guide_expenses-module.md` §7 explicitly states: *"تعويضات الموظفين … لا يوجد ربط بالأجور لأن بنية HR غير موجودة"* | This plan closes that documented gap. |
 
 ### 2.6 Document numbering & i18n
 

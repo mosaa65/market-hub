@@ -74,7 +74,9 @@ export async function addReturnableQuantities<
     const originalEntered = Number(line.entered_quantity ?? line.quantity) || 0;
     const increment =
       Number(line.uom_quantity_increment) ||
-      (["COUNT", "PACKAGING", "CUSTOM"].includes(String(line.uom?.dimension_code ?? "").toUpperCase())
+      (["COUNT", "PACKAGING", "CUSTOM"].includes(
+        String(line.uom?.dimension_code ?? "").toUpperCase(),
+      )
         ? 1
         : 0.001);
     const possibleEntered = Math.min(originalEntered, remainingBase / factor);

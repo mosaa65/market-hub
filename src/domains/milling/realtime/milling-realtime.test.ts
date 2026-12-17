@@ -37,17 +37,15 @@ function makeHandle(): RealtimeSubscriptionHandle {
 function runSubscriptionLifecycle() {
   const calls: RecordedSubscribe[] = [];
   const handle = makeHandle();
-  const spy = vi
-    .spyOn(realtimeManager, "subscribe")
-    .mockImplementation(((config: any) => {
-      calls.push({
-        domain: config.domain,
-        table: config.table,
-        mode: config.mode,
-        queryKeys: config.queryKeys,
-      });
-      return handle;
-    }) as never);
+  const spy = vi.spyOn(realtimeManager, "subscribe").mockImplementation(((config: any) => {
+    calls.push({
+      domain: config.domain,
+      table: config.table,
+      mode: config.mode,
+      queryKeys: config.queryKeys,
+    });
+    return handle;
+  }) as never);
 
   realtimeManager.setQueryClient(mockQueryClient);
   const keys: unknown[][] = [["milling"], ["milling", "operations"]];

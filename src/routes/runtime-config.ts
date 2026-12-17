@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 function asJavaScriptString(value: string | undefined): string {
-  return JSON.stringify(value ?? "").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return JSON.stringify(value ?? "")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 export const Route = createFileRoute("/runtime-config")({

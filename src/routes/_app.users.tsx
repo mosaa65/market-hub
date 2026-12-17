@@ -202,7 +202,6 @@ function UsersPage() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addOpen, issued, addSaving]);
 
   async function load() {
@@ -1309,7 +1308,10 @@ function UsersPage() {
                   {issued ? <KeyRound className="size-5" /> : <UserPlus className="size-5" />}
                 </div>
                 <div className="min-w-0">
-                  <h3 id="create-user-title" className="truncate text-lg font-bold tracking-tight text-foreground">
+                  <h3
+                    id="create-user-title"
+                    className="truncate text-lg font-bold tracking-tight text-foreground"
+                  >
                     {issued
                       ? isAr
                         ? "بيانات دخول المستخدم الجديد"
@@ -1375,7 +1377,10 @@ function UsersPage() {
                         {isAr ? "كلمة المرور" : "Password"}
                       </span>
                       <div className="flex items-center gap-2">
-                        <code className="rounded-xl border border-border/70 bg-background px-2.5 py-1 font-mono text-xs font-black text-foreground" dir="ltr">
+                        <code
+                          className="rounded-xl border border-border/70 bg-background px-2.5 py-1 font-mono text-xs font-black text-foreground"
+                          dir="ltr"
+                        >
                           {issued.password}
                         </code>
                         <button
@@ -1437,7 +1442,8 @@ function UsersPage() {
                 data-form-nav-scope
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())) return;
+                  if (addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim()))
+                    return;
                   void createStoreUser();
                 }}
                 className="mt-4 flex min-h-0 flex-1 flex-col"
@@ -1451,7 +1457,8 @@ function UsersPage() {
                     </div>
                     <div>
                       <label className="mb-1.5 block text-xs font-medium text-foreground">
-                        {isAr ? "الاسم الكامل" : "Full name"} <span className="text-rose-500">*</span>
+                        {isAr ? "الاسم الكامل" : "Full name"}{" "}
+                        <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
                         <UserPlus className="pointer-events-none absolute start-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1481,7 +1488,11 @@ function UsersPage() {
                         {isAr ? "رقم الهاتف" : "Phone number"}
                       </label>
                       <div className="flex gap-2">
-                        <CountrySelector value={addCountry} onChange={setAddCountry} disabled={addSaving} />
+                        <CountrySelector
+                          value={addCountry}
+                          onChange={setAddCountry}
+                          disabled={addSaving}
+                        />
                         <div className="relative flex-1">
                           <Phone className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                           <input
@@ -1530,7 +1541,11 @@ function UsersPage() {
                       <ShieldCheck className="size-3.5 text-primary" />
                       <span>{isAr ? "الدور التشغيلي" : "Store role"}</span>
                     </div>
-                    <div role="radiogroup" aria-label={isAr ? "الدور" : "Role"} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <div
+                      role="radiogroup"
+                      aria-label={isAr ? "الدور" : "Role"}
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                    >
                       {STORE_ROLES.map((ro) => {
                         const roleMeta = getRoleMeta(ro);
                         const RoleIcon = roleMeta.icon;
@@ -1551,11 +1566,18 @@ function UsersPage() {
                                 : "border-border/70 bg-surface/60 text-muted-foreground hover:border-primary/30 hover:text-foreground",
                             )}
                           >
-                            <span className={cn("grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border/60", roleMeta.colorClass)}>
+                            <span
+                              className={cn(
+                                "grid size-7 shrink-0 place-items-center rounded-full bg-background ring-1 ring-border/60",
+                                roleMeta.colorClass,
+                              )}
+                            >
                               <RoleIcon className="size-3.5" />
                             </span>
                             <span className="truncate">{roleMeta.labelAr}</span>
-                            {selected && <Check className="absolute end-2 top-2 size-3 text-primary" />}
+                            {selected && (
+                              <Check className="absolute end-2 top-2 size-3 text-primary" />
+                            )}
                           </button>
                         );
                       })}
@@ -1640,7 +1662,9 @@ function UsersPage() {
                   <button
                     data-form-nav
                     type="submit"
-                    disabled={addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())}
+                    disabled={
+                      addSaving || !addName.trim() || (!addPhone.trim() && !addEmail.trim())
+                    }
                     className="flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-foreground text-xs font-bold text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] disabled:opacity-50 sm:text-sm"
                   >
                     {addSaving ? (

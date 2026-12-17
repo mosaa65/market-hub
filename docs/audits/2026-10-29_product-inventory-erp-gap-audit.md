@@ -72,7 +72,7 @@
 
 ## ملحق 29 أكتوبر: فجوة الوحدات والأسعار والباركودات
 
-أُجري بحث تصميمي في توثيق Microsoft Dynamics 365 Business Central وSupply Chain، وOdoo، وSAP Business One. التصميم التفصيلي ومراجع المصادر ومعيار الاكتمال في [تصميم وحدات الصنف وأسعاره وباركوداته](../architecture/product-units-pricing-barcodes.md).
+أُجري بحث تصميمي في توثيق Microsoft Dynamics 365 Business Central وSupply Chain، وOdoo، وSAP Business One. التصميم التفصيلي ومراجع المصادر ومعيار الاكتمال في [تصميم وحدات الصنف وأسعاره وباركوداته](../../development/guides/architecture/product-units-pricing-barcodes.md).
 
 ### فجوات مؤكدة إضافية
 

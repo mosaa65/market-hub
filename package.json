@@ -15,8 +15,6 @@
     "lint": "eslint . && node scripts/checks/check-react-hook-imports.mjs src",
     "check:payment-unification": "node scripts/checks/check-payment-unification.mjs",
     "verify:payments": "node scripts/checks/check-payment-unification.mjs && npx tsx src/lib/payments/__tests__/payment-methods.test.ts && npx tsx src/lib/payments/__tests__/payment-rules.test.ts",
-    "db:build": "node supabase/database/_build/build.mjs",
-    "db:build:check": "node supabase/database/_build/build.mjs --check",
     "test:company-production-cycle": "node scripts/checks/check-company-production-cycle.mjs",
     "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup/local_backup.ps1",
     "db:types": "node scripts/db/update-supabase-types.mjs",

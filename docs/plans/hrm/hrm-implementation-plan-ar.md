@@ -108,7 +108,7 @@ backend/src/modules/<domain>/
 | `expense_cost_centers`، `expense_projects` | جداول مستقلة تستخدمها بنود المصروفات | **تُعاد استخدامها كبعد مراكز التكلفة/المشاريع لـ HR.** لا تُنشأ `hr_cost_centers`. |
 | `warehouses` | `name`، `code`، `address`، `is_default`، `is_active` — وهي **جدول الفرع** الفعلي | الموظف يُحال إلى فرع عبر `warehouse_id`. |
 | `company_settings` (صف وحيد `id=1`) | ملف الشركة، العملة، الترقيم، كتل JSON للميزات | إعدادات HR تعيش هنا ككتلة JSON باسم `hr`، بما يتسق مع `catalog_modules`. |
-| التوثيق | `docs/architecture/2026-09-30_guide_expenses-module.md` §7 ينص صراحةً: *«تعويضات الموظفين … لا يوجد ربط بالأجور لأن بنية HR غير موجودة»* | هذه الخطة تغلق هذه الفجوة الموثّقة. |
+| التوثيق | `development/guides/architecture/2026-09-30_guide_expenses-module.md` §7 ينص صراحةً: *«تعويضات الموظفين … لا يوجد ربط بالأجور لأن بنية HR غير موجودة»* | هذه الخطة تغلق هذه الفجوة الموثّقة. |
 
 ### 2.6 ترقيم المستندات والترجمة
 

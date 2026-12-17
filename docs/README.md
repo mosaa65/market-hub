@@ -4,7 +4,9 @@
 
 > **للتشغيل اليومي:** [دليل التشغيل الموحد (Operations Runbook)](operations/operations-runbook.md)
 > **لأوامر قاعدة البيانات وDocker:** [مرجع أوامر قواعد البيانات وDocker](deployment/database-and-docker-commands.md)
-> **لبدء التطوير:** [دليل التطوير (Development Guide)](development/README.md)
+> **للتطوير والشروحات:** مجلد [`development/`](../development/README.md) — **مستقل تماماً عن هذا المجلد** (تعليمات التطوير، البيئة، والـ Agent، وكل الشروحات `*_guide_*`).
+>
+> هذا المجلد (`docs/`) مخصص لـ **الخطط والتقارير والتوثيق والتدقيق والأرشيف** فقط.
 
 ---
 
@@ -12,9 +14,8 @@
 
 | المجلد | الفئة | ماذا تجد فيه |
 | :-- | :-- | :-- |
-| [`architecture/`](architecture/README.md) | المعمارية والأدلة الهندسية | النظرة العامة، معايير الواجهات والتوجيه، محرك الطباعة، مراجعات المعمارية. |
+| [`architecture/`](architecture/README.md) | المعمارية والمراجعات | مراجعات المعمارية، مخاطر NestJS، وتدقيق الطباعة. (الأدلة الشارحة في `development/guides/architecture/`). |
 | [`decisions/`](decisions/README.md) | القرارات المعمارية (ADR) | `ADR-001`…`ADR-008` + سجل القرارات `DECISIONS-LOG.md`. |
-| [`development/`](development/README.md) | **دليل التطوير (مستقل)** | متغيرات البيئة، قواعد الـ Agent، وإرشادات التطوير. |
 | [`database/`](database/README.md) | قاعدة البيانات | مرجع مخطط التصنيع، وروابط قواعد الترحيلات والبذور. |
 | [`deployment/`](deployment/README.md) | النشر | Docker، التثبيت على Windows، سياسة الكاش، عامل النسخ، إصدارات العملاء. |
 | [`operations/`](operations/README.md) | التشغيل | دليل التشغيل الموحد، وثائق النسخ الاحتياطي. |
@@ -51,6 +52,7 @@ YYYY-MM-DD_<الحالة>_<الموضوع>.md
 
 ## ملفات مرجعية خارج `docs/`
 
+- [`../development/README.md`](../development/README.md) — **دليل التطوير والشروحات** (مستقل عن الخطط والتقارير).
 - `supabase/README.md`, `supabase/MIGRATIONS_RULES.md`, `supabase/migrations/README.md`, `supabase/seeds/README.md` — قواعد تشغيلية ملاصقة لقاعدة البيانات.
 - `deploy/README.md` — ملفات Compose والبيئة المحلية.
 - `scripts/README.md` — فهرس السكربتات المصنّفة.

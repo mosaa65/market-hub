@@ -3,7 +3,7 @@
 **النظام:** Market Hub / Vortex ERP
 **الفرع:** الفرع الحالي المفتوح فقط (لم يُنشأ فرع جديد، ولم يُدمج شيء مع `main`)
 **التاريخ:** 4 نوفمبر 2026
-**المرجع:** `EXPENSES_AND_PRODUCTION_COSTING_COMPREHENSIVE_AUDIT_AR.md` + قواعد التطوير في `docs/development/agent-instructions/2026-10-05_guide_vortex-ai-development-rules.md`
+**المرجع:** `EXPENSES_AND_PRODUCTION_COSTING_COMPREHENSIVE_AUDIT_AR.md` + قواعد التطوير في `development/agent-instructions/2026-10-05_guide_vortex-ai-development-rules.md`
 
 > **الحالة:** لم تُنفَّذ أي عملية على قاعدة بيانات، ولا migrations، ولا backfill، ولم يُشغَّل أي اختبار يتصل بقاعدة بيانات. كل ما في هذا التقرير هو تغيير في الملفات المصدرية + اختبارات محلية معزولة.
 

@@ -43,24 +43,10 @@ import { ReportActions } from "@/components/ui/report-actions";
 import { DayNavigator } from "@/components/ui/day-navigator";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
-import { ActionButton, quietChipClass } from "@/components/ui/action-button";
-import type { Tone } from "@/design/styles";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { quietChipClass } from "@/components/ui/action-button";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   AlertCircle,
@@ -74,6 +60,7 @@ import {
   Printer,
   Scale,
 } from "lucide-react";
+import type { Tone } from "@/design/styles";
 
 export const Route = createFileRoute("/_app/daily-journal")({
   head: () => ({ meta: [{ title: "دفتر اليومية — Vortex ERP" }] }),
@@ -818,29 +805,40 @@ function DailyJournalPage() {
       <Sheet open={Boolean(selectedRow)} onOpenChange={(open) => !open && setSelectedRow(null)}>
         <SheetContent
           side="left"
-          className="w-full overflow-y-auto bg-background/95 p-0 backdrop-blur-xl sm:max-w-xl md:max-w-2xl"
+          className="h-full w-full overflow-hidden border-s border-border/80 bg-background/95 p-0 shadow-2xl backdrop-blur-xl sm:max-w-xl md:max-w-2xl"
           dir={ar ? "rtl" : "ltr"}
         >
           {selectedRow ? (
-            <>
-              <SheetHeader className="border-b border-border/60 bg-muted/20 p-5 sm:p-6">
-                <SheetTitle className="flex items-center gap-2 pe-8 text-base sm:text-lg">
-                  <BookOpen className="size-5 text-primary" />
-                  {ar ? "تفاصيل القيد" : "Journal entry details"}
-                </SheetTitle>
-                <SheetDescription className="sr-only">
-                  {selectedRow.entry.entry_number}
-                </SheetDescription>
-              </SheetHeader>
-              <div className="space-y-4 p-5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border/70 bg-surface-2/40 p-3">
-                  <RecordIdentityCell
-                    number={selectedRow.entry.entry_number}
-                    date={selectedRow.entry.entry_date}
-                    timestamp={selectedRow.entry.created_at}
-                    isRtl={ar}
-                  />
-                  <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex h-full flex-col">
+              <div className="shrink-0 border-b border-border/60 bg-muted/20 p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/30 bg-primary/10 text-primary shadow-xs">
+                      <BookOpen className="size-6 stroke-[2.2]" />
+                    </div>
+                    <div className="min-w-0">
+                      <SheetTitle className="truncate font-mono text-lg font-black tracking-tight text-foreground sm:text-xl">
+                        {selectedRow.entry.entry_number}
+                      </SheetTitle>
+                      <SheetDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="font-semibold text-foreground">
+                          {ar ? "قيد يومية" : "Journal entry"}
+                        </span>
+                        <span>•</span>
+                        <VortexDateBadge
+                          date={selectedRow.entry.created_at}
+                          variant="formal"
+                          showTime
+                        />
+                      </SheetDescription>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/70 bg-card/80 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge tone={sourceTone(selectedRow.entry.source_type)}>
                       {sourceLabel(
                         selectedRow.entry.source_type,
@@ -868,72 +866,203 @@ function DailyJournalPage() {
                     </StatusBadge>
                   </div>
                 </div>
-                <div className="rounded-xl border border-border/70 p-3 text-sm">
-                  <span className="text-muted-foreground">{ar ? "البيان: " : "Memo: "}</span>
-                  {selectedRow.entry.memo || (ar ? "بدون بيان" : "No memo")}
-                </div>
-                <div className="overflow-x-auto rounded-xl border border-border/70">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="text-xs">
-                        <TableHead>{ar ? "الحساب" : "Account"}</TableHead>
-                        <TableHead>{ar ? "الكود" : "Code"}</TableHead>
-                        <TableHead className="text-end text-destructive">
-                          {ar ? "مدين" : "Debit"}
-                        </TableHead>
-                        <TableHead className="text-end text-success">
-                          {ar ? "دائن" : "Credit"}
-                        </TableHead>
-                        <TableHead>{ar ? "البيان" : "Line memo"}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {(selectedRow.entry.journal_lines ?? []).map((line, index) => (
-                        <TableRow key={`${selectedRow.id}-${index}`} className="text-xs">
-                          <TableCell className="font-medium">
-                            {line.accounts?.name_ar ?? "—"}
-                          </TableCell>
-                          <TableCell className="font-mono text-muted-foreground" dir="ltr">
-                            {line.accounts?.code ?? "—"}
-                          </TableCell>
-                          <TableCell className="text-end font-mono tabular-nums text-destructive">
-                            {Number(line.debit ?? 0) > 0 ? money(Number(line.debit)) : "—"}
-                          </TableCell>
-                          <TableCell className="text-end font-mono tabular-nums text-success">
-                            {Number(line.credit ?? 0) > 0 ? money(Number(line.credit)) : "—"}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {line.memo || "—"}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                    <TableFooter>
-                      <TableRow className="text-xs font-bold">
-                        <TableCell colSpan={2}>{ar ? "الإجمالي" : "Total"}</TableCell>
-                        <TableCell className="text-end font-mono tabular-nums">
-                          {money(selectedRow.debit)}
-                        </TableCell>
-                        <TableCell className="text-end font-mono tabular-nums">
-                          {money(selectedRow.credit)}
-                        </TableCell>
-                        <TableCell />
-                      </TableRow>
-                    </TableFooter>
-                  </Table>
-                </div>
-                <div className="flex justify-end">
-                  <ActionButton
-                    tone="outline"
-                    size="sm"
-                    icon={<Printer />}
-                    onClick={() => printEntry(selectedRow)}
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-destructive/25 bg-card p-3.5">
+                    <span className="block text-[11px] font-bold text-muted-foreground">
+                      {ar ? "إجمالي المدين" : "Total debit"}
+                    </span>
+                    <p className="mt-0.5 font-mono text-lg font-black text-destructive sm:text-xl">
+                      {money(selectedRow.debit)}{" "}
+                      <span className="text-xs font-normal">{currency}</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-500/25 bg-card p-3.5">
+                    <span className="block text-[11px] font-bold text-muted-foreground">
+                      {ar ? "إجمالي الدائن" : "Total credit"}
+                    </span>
+                    <p className="mt-0.5 font-mono text-lg font-black text-emerald-500 sm:text-xl">
+                      {money(selectedRow.credit)}{" "}
+                      <span className="text-xs font-normal">{currency}</span>
+                    </p>
+                  </div>
+                  <div
+                    className={cn(
+                      "col-span-2 rounded-2xl border p-3.5 sm:col-span-1",
+                      selectedRow.balanced
+                        ? "border-emerald-500/25 bg-card"
+                        : "border-amber-500/25 bg-amber-500/5",
+                    )}
                   >
-                    {ar ? "طباعة القيد" : "Print entry"}
-                  </ActionButton>
+                    <span className="block text-[11px] font-bold text-muted-foreground">
+                      {ar ? "حالة التوازن" : "Balance status"}
+                    </span>
+                    <p
+                      className={cn(
+                        "mt-1 flex items-center gap-1.5 font-bold",
+                        selectedRow.balanced ? "text-emerald-500" : "text-amber-500",
+                      )}
+                    >
+                      {selectedRow.balanced ? (
+                        <CheckCircle2 className="size-4" />
+                      ) : (
+                        <AlertTriangle className="size-4" />
+                      )}
+                      {selectedRow.balanced
+                        ? ar
+                          ? "متوازن"
+                          : "Balanced"
+                        : money(selectedRow.difference)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2 rounded-2xl border border-border/70 bg-card p-4">
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                      <CalendarDays className="size-4 text-primary" />
+                      {ar ? "تاريخ القيد" : "Entry date"}
+                    </span>
+                    <p className="text-sm font-bold text-foreground">
+                      {formatFormalDate(selectedRow.entry.entry_date, { isRtl: ar })}
+                    </p>
+                    <p className="border-t border-border/40 pt-2 font-mono text-xs text-muted-foreground">
+                      {
+                        formatFormalDateTime(selectedRow.entry.created_at, {
+                          showTime: true,
+                          isRtl: ar,
+                        }).time
+                      }
+                    </p>
+                  </div>
+                  <div className="space-y-2 rounded-2xl border border-border/70 bg-card p-4">
+                    <span className="text-xs font-bold text-foreground">
+                      {ar ? "مصدر القيد" : "Entry source"}
+                    </span>
+                    <p className="text-sm font-bold text-foreground">
+                      {sourceLabel(
+                        selectedRow.entry.source_type,
+                        selectedRow.entry.source_party_name,
+                      )}
+                    </p>
+                    <p
+                      className="border-t border-border/40 pt-2 font-mono text-xs text-muted-foreground"
+                      dir="ltr"
+                    >
+                      #{selectedRow.entry.entry_number}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1 rounded-2xl border border-border/70 bg-card p-4 text-xs">
+                  <span className="font-bold text-foreground">{ar ? "البيان" : "Memo"}</span>
+                  <p className="leading-relaxed text-muted-foreground">
+                    {selectedRow.entry.memo || (ar ? "بدون بيان" : "No memo")}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                      <Scale className="size-4 text-primary" />
+                      {ar ? "بنود القيد" : "Journal lines"}
+                    </span>
+                    <span className="rounded-md border border-border/50 bg-muted/50 px-2 py-0.5 font-mono text-[11px] font-bold text-muted-foreground">
+                      {(selectedRow.entry.journal_lines ?? []).length} {ar ? "بنود" : "lines"}
+                    </span>
+                  </div>
+
+                  <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="border-b border-border/60 bg-muted/40 text-muted-foreground">
+                          <tr>
+                            <th className="w-8 px-3.5 py-2.5 text-start font-semibold">م</th>
+                            <th className="px-3.5 py-2.5 text-start font-semibold">
+                              {ar ? "الحساب" : "Account"}
+                            </th>
+                            <th className="px-3.5 py-2.5 text-start font-semibold">
+                              {ar ? "الكود" : "Code"}
+                            </th>
+                            <th className="px-3.5 py-2.5 text-end font-semibold text-destructive">
+                              {ar ? "مدين" : "Debit"}
+                            </th>
+                            <th className="px-3.5 py-2.5 text-end font-semibold text-emerald-500">
+                              {ar ? "دائن" : "Credit"}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/40">
+                          {(selectedRow.entry.journal_lines ?? []).map((line, index) => (
+                            <tr
+                              key={`${selectedRow.id}-${index}`}
+                              className="transition-colors hover:bg-muted/20"
+                            >
+                              <td className="px-3.5 py-3 font-mono text-muted-foreground">
+                                {index + 1}
+                              </td>
+                              <td className="px-3.5 py-3">
+                                <span className="block font-bold text-foreground">
+                                  {line.accounts?.name_ar ?? "—"}
+                                </span>
+                                {line.memo && (
+                                  <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                                    {line.memo}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-3 font-mono text-muted-foreground" dir="ltr">
+                                {line.accounts?.code ?? "—"}
+                              </td>
+                              <td className="px-3.5 py-3 text-end font-mono font-bold tabular-nums text-destructive">
+                                {Number(line.debit ?? 0) > 0 ? money(Number(line.debit)) : "—"}
+                              </td>
+                              <td className="px-3.5 py-3 text-end font-mono font-bold tabular-nums text-emerald-500">
+                                {Number(line.credit ?? 0) > 0 ? money(Number(line.credit)) : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t border-border/60 bg-muted/30">
+                          <tr className="text-xs font-bold">
+                            <td colSpan={3} className="px-3.5 py-3">
+                              {ar ? "الإجمالي" : "Total"}
+                            </td>
+                            <td className="px-3.5 py-3 text-end font-mono text-destructive">
+                              {money(selectedRow.debit)}
+                            </td>
+                            <td className="px-3.5 py-3 text-end font-mono text-emerald-500">
+                              {money(selectedRow.credit)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </>
+
+              <div className="shrink-0 border-t border-border/60 bg-muted/20 p-4">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => printEntry(selectedRow)}
+                    className="h-9 flex-1 rounded-xl gap-1.5 text-xs font-bold sm:flex-initial"
+                  >
+                    <Printer className="size-3.5 shrink-0" />
+                    {ar ? "طباعة القيد" : "Print entry"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedRow(null)}
+                    className="h-9 rounded-xl text-xs"
+                  >
+                    {ar ? "إغلاق" : "Close"}
+                  </Button>
+                </div>
+              </div>
+            </div>
           ) : null}
         </SheetContent>
       </Sheet>

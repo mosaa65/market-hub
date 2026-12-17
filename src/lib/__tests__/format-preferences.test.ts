@@ -1,5 +1,10 @@
 import { formatQuantity, money } from "../format";
-import { formatFormalDateTime, formatRevisionVersion, setDigitPreference, toSystemDigits } from "../format-preferences";
+import {
+  formatFormalDateTime,
+  formatRevisionVersion,
+  setDigitPreference,
+  toSystemDigits,
+} from "../format-preferences";
 
 const values = new Map<string, string>();
 

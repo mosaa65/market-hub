@@ -158,7 +158,9 @@ function WarehousesPage() {
           .select("id, name, name_ar, code, is_default, is_active");
         if (freshError || !fresh) return;
 
-        const rows = fresh as Array<Pick<Row, "id" | "name" | "name_ar" | "code" | "is_default" | "is_active">>;
+        const rows = fresh as Array<
+          Pick<Row, "id" | "name" | "name_ar" | "code" | "is_default" | "is_active">
+        >;
 
         // قاعدة بيانات بلا مستودعات: أنشئ المستودع الرئيسي.
         if (!rows.length) {

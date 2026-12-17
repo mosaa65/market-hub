@@ -12,4 +12,4 @@
 ## ذات صلة
 - [`../../deploy/README.md`](../../deploy/README.md) — ملفات Compose والبيئة المحلية.
 - [`../operations/operations-runbook.md`](../operations/operations-runbook.md) — دليل التشغيل الموحد.
-- [`../development/environment/environment-variables.md`](../development/environment/environment-variables.md) — متغيرات البيئة.
+- [`../development/environment/environment-variables.md`](../../development/environment/environment-variables.md) — متغيرات البيئة.

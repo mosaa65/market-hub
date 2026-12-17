@@ -141,9 +141,7 @@ export function InvoicePicker({
                 >
                   <FileText className="size-4 shrink-0 text-primary" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold">
-                      {option.invoiceNumber}
-                    </span>
+                    <span className="block truncate text-xs font-bold">{option.invoiceNumber}</span>
                     <span className="block text-[10px] text-muted-foreground">
                       {isAr ? "الإجمالي" : "Total"}: {money(option.total)} ·{" "}
                       {isAr ? "المدفوع" : "Paid"}: {money(option.paid)}

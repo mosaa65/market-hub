@@ -438,11 +438,13 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
       .slice(0, 5);
   }, [products, search, sales, ar]);
   useEffect(() => setSelectedIndex(0), [search]);
-  const round2 = (v: number) => Math.round((Math.abs(v) + Number.EPSILON) * 100) / 100 * (v < 0 ? -1 : 1);
+  const round2 = (v: number) =>
+    (Math.round((Math.abs(v) + Number.EPSILON) * 100) / 100) * (v < 0 ? -1 : 1);
   const subtotal = round2(cart.reduce((s, l) => s + round2(l.price * l.quantity), 0));
   const tax = round2(
     cart.reduce(
-      (s, l) => s + round2((round2(l.price * l.quantity) * (Number(l.product.tax_rate) || 0)) / 100),
+      (s, l) =>
+        s + round2((round2(l.price * l.quantity) * (Number(l.product.tax_rate) || 0)) / 100),
       0,
     ),
   );
@@ -582,7 +584,9 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
     }
     if (discount && discount > subtotal)
       return toast.error(
-        ar ? "الخصم لا يمكن أن يتجاوز المجموع الفرعي قبل الضريبة" : "Discount cannot exceed subtotal before tax",
+        ar
+          ? "الخصم لا يمكن أن يتجاوز المجموع الفرعي قبل الضريبة"
+          : "Discount cannot exceed subtotal before tax",
       );
     const requestedBaseByProduct = cart.reduce<Record<string, number>>((totals, line) => {
       totals[line.product.id] = (totals[line.product.id] ?? 0) + line.quantity * line.uom_factor;
