@@ -40,6 +40,7 @@ export function HelpCenterSearchModal({
 }) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
+  const activeItemRef = useRef<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState(initialQuery);
   const [role, setRole] = useState<TenantRole | "all">("all");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -61,6 +62,10 @@ export function HelpCenterSearchModal({
   useEffect(() => {
     setActiveIndex(0);
   }, [query, role]);
+
+  useEffect(() => {
+    activeItemRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -201,6 +206,7 @@ export function HelpCenterSearchModal({
                 return (
                   <li key={res.article.slug}>
                     <button
+                      ref={isActive ? activeItemRef : undefined}
                       type="button"
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => {

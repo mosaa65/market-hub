@@ -25,7 +25,7 @@ function HelpCenterArticleRoute() {
     return (
       <div
         dir="rtl"
-        className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-6 py-16 text-center"
+        className="mx-auto flex h-full min-h-0 max-w-xl flex-col items-center justify-center overflow-y-auto px-6 py-12 text-center"
       >
         <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
           <BookOpen className="h-7 w-7" />

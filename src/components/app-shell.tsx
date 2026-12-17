@@ -849,6 +849,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/milling/delivery" ||
     pathname.startsWith("/milling/delivery");
   const isSettingsRoute = pathname === "/settings";
+  const isHelpRoute = pathname === "/help" || pathname.startsWith("/help/");
+  const isFullBleedWorkspace = isSettingsRoute || isHelpRoute;
 
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -1145,7 +1147,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main
           className={cn(
             "flex-1 min-h-0 overflow-x-hidden",
-            isSettingsRoute ? "overflow-hidden" : "overflow-y-auto custom-scrollbar",
+            isFullBleedWorkspace ? "overflow-hidden" : "overflow-y-auto custom-scrollbar",
             isPosRoute ? "flex flex-col" : "",
           )}
         >
@@ -1155,20 +1157,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               className={cn(
                 "flex min-h-full w-full flex-col",
-                isSettingsRoute && "h-full min-h-0 overflow-hidden",
+                isFullBleedWorkspace && "h-full min-h-0 overflow-hidden",
               )}
             >
               <div
                 className={cn(
                   "mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6",
-                  isSettingsRoute && "h-full min-h-0 max-w-none p-0",
+                  isFullBleedWorkspace && "h-full min-h-0 max-w-none p-0 sm:p-0 lg:p-0",
                 )}
               >
                 {children}
               </div>
               {/* Company identity (name, address, contacts, tax number) read from
                   company_settings — the same source as every printed document. */}
-              {!isSettingsRoute && <SiteFooter className="mt-auto" />}
+              {!isFullBleedWorkspace && <SiteFooter className="mt-auto" />}
             </div>
           )}
         </main>
