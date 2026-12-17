@@ -27,6 +27,7 @@ const SALES: TenantRole[] = ["owner", "manager", "accountant", "cashier"];
 export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   // لوحة القيادة
   "/analytics": { allowedRoles: FINANCE },
+  "/help": { allowedRoles: ["owner", "manager", "accountant", "cashier", "warehouse"] },
   "/reports": { allowedRoles: FINANCE },
   "/statements": { allowedRoles: FINANCE },
 
