@@ -47,6 +47,12 @@ import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-pi
 import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useExpenseLookups } from "@/hooks/use-expenses";
+import {
+  pickDefaultFuel,
+  roundQty,
+  useFuelProducts,
+  useMillingCostsSettings,
+} from "@/hooks/use-milling-costs-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
@@ -241,6 +247,78 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     if (!warehouseId)
       setWarehouseId(data.warehouses.find((w) => w.is_default)?.id ?? data.warehouses[0]?.id ?? "");
   }, [data, warehouseId, isEditMode]);
+
+  /* ── التعبئة التلقائية لتكاليف التشغيلة (ديزل + أجور عمالة مباشرة) ──
+   * - العمالة: سطر تكلفة مباشرة على 5251 بالقيمة الافتراضية من الإعدادات (100).
+   * - الديزل: صنف مخزني، فيُصرف كمادة من المخزون (يدخل تكلفة التشغيلة عبر 1312)
+   *   لا كمصروف نقدي، وكميته = أكياس المواد الخام × معدل الإنتاج (لتر/كيس).
+   * كلاهما يبقى قابلاً للتعديل أو الحذف، ولا يُطبّق في وضع التعديل. */
+  const costsSettings = useMillingCostsSettings();
+  const fuelProducts = useFuelProducts(warehouseId);
+  const laborSeeded = useRef(false);
+  const dieselManual = useRef(false);
+  const autoDieselId = useMemo(() => {
+    if (isEditMode || costsSettings.data?.enabled === false) return "";
+    const fuel = pickDefaultFuel(fuelProducts.items, costsSettings.data?.defaultDieselProductId);
+    return fuel?.id ?? "";
+  }, [isEditMode, costsSettings.data, fuelProducts.items]);
+
+  useEffect(() => {
+    if (isEditMode || laborSeeded.current || !canDirectPostCosts) return;
+    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
+    const laborDefault = costsSettings.data.productionLaborDefault;
+    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
+    if (!laborCategory || !(laborDefault > 0)) return;
+    laborSeeded.current = true;
+    setDirectCosts((current) =>
+      current.length > 0
+        ? current
+        : [
+            {
+              ...blankDirectCost(laborCategory.id),
+              amount: String(laborDefault),
+              note: "أجور عمالة مباشرة",
+            },
+          ],
+    );
+  }, [
+    isEditMode,
+    canDirectPostCosts,
+    costsSettings.isSuccess,
+    costsSettings.data,
+    eligibleCostCategories,
+  ]);
+
+  const rawBagsForFuel = useMemo(() => {
+    const byId = new Map((data?.products ?? []).map((p) => [p.id, p]));
+    return materials.reduce((sum, line) => {
+      const product = byId.get(line.productId);
+      if (!product || product.id === autoDieselId || product.item_class !== "RAW_MATERIAL")
+        return sum;
+      const qty = Number(line.quantity) || 0;
+      const uom = product.uoms.find((u) => u.unit_id === line.uomId);
+      const baseQty = qty * (uom ? Number(uom.factor_to_base) || 1 : 1);
+      const pkg = Number(product.package_weight_kg) || 0;
+      return sum + (pkg > 0 ? baseQty / pkg : baseQty);
+    }, 0);
+  }, [materials, data?.products, autoDieselId]);
+
+  useEffect(() => {
+    if (!autoDieselId || dieselManual.current) return;
+    const rate = costsSettings.data?.productionFuelRatePerBag ?? 0;
+    const qty = rate > 0 && rawBagsForFuel > 0 ? roundQty(rawBagsForFuel * rate) : 0;
+    setMaterials((current) => {
+      const idx = current.findIndex((m) => m.productId === autoDieselId);
+      if (qty <= 0) return idx >= 0 ? current.filter((_, i) => i !== idx) : current;
+      if (idx < 0)
+        return [
+          ...current,
+          { productId: autoDieselId, quantity: String(qty), uomId: "", batchId: "" },
+        ];
+      if (current[idx].quantity === String(qty)) return current;
+      return current.map((m, i) => (i === idx ? { ...m, quantity: String(qty) } : m));
+    });
+  }, [autoDieselId, rawBagsForFuel, costsSettings.data?.productionFuelRatePerBag]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -878,6 +956,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     products.find((p) => p.id === selfReferencingMaterial?.productId)?.name_ar ?? "";
 
   function handleResetCounter() {
+    laborSeeded.current = false;
+    dieselManual.current = false;
     setMaterials([]);
     setOutputs([]);
     setDirectCosts([]);
@@ -920,10 +1000,14 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     action: { label: "إعادة المحاولة", onClick: () => void query.refetch() },
   });
 
-  const updateMaterial = (index: number, values: Partial<MaterialDraft>) =>
+  const updateMaterial = (index: number, values: Partial<MaterialDraft>) => {
+    if (materials[index]?.productId === autoDieselId && "quantity" in values) {
+      dieselManual.current = true;
+    }
     setMaterials((current) =>
       current.map((line, i) => (i === index ? { ...line, ...values } : line)),
     );
+  };
   const updateOutput = (index: number, values: Partial<OutputDraft>) =>
     setOutputs((current) =>
       current.map((line, i) => (i === index ? { ...line, ...values } : line)),
@@ -1390,9 +1474,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                               <button
                                 type="button"
                                 aria-label="حذف المادة"
-                                onClick={() =>
-                                  setMaterials((current) => current.filter((_, i) => i !== index))
-                                }
+                                onClick={() => {
+                                  if (materials[index]?.productId === autoDieselId) {
+                                    dieselManual.current = true;
+                                  }
+                                  setMaterials((current) => current.filter((_, i) => i !== index));
+                                }}
                                 className="rounded-full p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
