@@ -181,11 +181,7 @@ export class AccountingService {
         );
       }
 
-      const reversalDate = await this.resolveReversalDate(
-        tx,
-        input.reversalDate,
-        entry.entry_date,
-      );
+      const reversalDate = await this.resolveReversalDate(tx, input.reversalDate, entry.entry_date);
 
       const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
       // Flip lines: debit becomes credit, credit becomes debit

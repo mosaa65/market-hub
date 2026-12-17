@@ -128,8 +128,13 @@ export class ReportsService {
   }
 
   async getFinancialReconciliation(session: ServerSession) {
-    if (!session?.userId || !(await this.reportsRepo.canViewFinancialReconciliation(session.userId))) {
-      throw new AuthorizationError("صلاحية المالك أو المدير أو المحاسب مطلوبة لتقرير المطابقة المالية");
+    if (
+      !session?.userId ||
+      !(await this.reportsRepo.canViewFinancialReconciliation(session.userId))
+    ) {
+      throw new AuthorizationError(
+        "صلاحية المالك أو المدير أو المحاسب مطلوبة لتقرير المطابقة المالية",
+      );
     }
 
     const round2 = (value: number) =>
@@ -142,17 +147,13 @@ export class ReportsService {
     const recDeltaLedgerVsGl = round2(raw.customerLedgerBalance - raw.receivablesGlBalance);
     const recDeltaSubVsLedger = round2(raw.customersBalance - raw.customerLedgerBalance);
     const receivablesMatched =
-      isMatched(recDeltaSubVsGl) &&
-      isMatched(recDeltaLedgerVsGl) &&
-      isMatched(recDeltaSubVsLedger);
+      isMatched(recDeltaSubVsGl) && isMatched(recDeltaLedgerVsGl) && isMatched(recDeltaSubVsLedger);
 
     const payDeltaSubVsGl = round2(raw.suppliersBalance - raw.payablesGlBalance);
     const payDeltaLedgerVsGl = round2(raw.supplierLedgerBalance - raw.payablesGlBalance);
     const payDeltaSubVsLedger = round2(raw.suppliersBalance - raw.supplierLedgerBalance);
     const payablesMatched =
-      isMatched(payDeltaSubVsGl) &&
-      isMatched(payDeltaLedgerVsGl) &&
-      isMatched(payDeltaSubVsLedger);
+      isMatched(payDeltaSubVsGl) && isMatched(payDeltaLedgerVsGl) && isMatched(payDeltaSubVsLedger);
 
     const inventoryAccounts = raw.inventoryAccounts.map((row) => {
       const layersValue = round2(row.layersValue);
@@ -168,16 +169,11 @@ export class ReportsService {
       };
     });
 
-    const totalLayersValue = round2(
-      inventoryAccounts.reduce((acc, r) => acc + r.layersValue, 0),
-    );
-    const totalGlInventory = round2(
-      inventoryAccounts.reduce((acc, r) => acc + r.glBalance, 0),
-    );
+    const totalLayersValue = round2(inventoryAccounts.reduce((acc, r) => acc + r.layersValue, 0));
+    const totalGlInventory = round2(inventoryAccounts.reduce((acc, r) => acc + r.glBalance, 0));
     const totalInventoryDelta = round2(totalLayersValue - totalGlInventory);
     const inventoryMatched =
-      isMatched(totalInventoryDelta) &&
-      inventoryAccounts.every((row) => row.status === "matched");
+      isMatched(totalInventoryDelta) && inventoryAccounts.every((row) => row.status === "matched");
 
     const activeAccountCounts = new Map<string, number>();
     for (const vessel of raw.treasuryVessels) {
@@ -190,9 +186,7 @@ export class ReportsService {
     }
 
     const treasuryVessels = raw.treasuryVessels.map((vessel) => {
-      const sharedByCount = vessel.accountId
-        ? (activeAccountCounts.get(vessel.accountId) ?? 0)
-        : 0;
+      const sharedByCount = vessel.accountId ? (activeAccountCounts.get(vessel.accountId) ?? 0) : 0;
       const issueFlags: string[] = [];
       if (!vessel.accountId || !vessel.accountCode) {
         issueFlags.push("MISSING_ACCOUNT");

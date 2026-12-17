@@ -36,7 +36,14 @@ test("(M3) SalesService.createSale rejects discount greater than subtotal", asyn
         paymentMethod: "cash",
         discount: 105,
         paid: 0,
-        items: [{ productId: "22222222-2222-4222-8222-222222222222", quantity: 1, unitPrice: 100, taxRate: 15 }],
+        items: [
+          {
+            productId: "22222222-2222-4222-8222-222222222222",
+            quantity: 1,
+            unitPrice: 100,
+            taxRate: 15,
+          },
+        ],
       } as never),
     ValidationError,
   );

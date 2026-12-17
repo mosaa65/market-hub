@@ -360,3 +360,36 @@ supabase/
 | `test:scripts` (tsx) | ✅ 41/41 |
 | روابط الوثائق (خارج الأرشيف) | ✅ 0 كسور جديدة |
 | `npm run clean` | ✅ يعمل |
+
+---
+
+## 15. المرحلة الخامسة — حذف الكود الميت والتحقق النهائي (تحديث 2026-12-16)
+
+### 15.1 أدوات وأوامر جديدة
+- أُضيف `knip.json` (إعداد فحص الكود الميت: يتعامل مع TanStack routes والاختبارات كـ entry points، ويستثني `backend/`, `scripts/`, `supabase/`, `docs/`).
+- أُضيف أمر `npm run check:dead-code` (`npx --yes knip@5 --include files --reporter compact`).
+- أُصلحت أخطاء Prettier التنسيقية السابقة في `backend/src`, `vite.config.ts` وبعض الاختبارات (تنسيق فقط، لا منطق) → `eslint .` أصبح **0 errors**.
+
+### 15.2 الملفات الميتة المحذوفة (94 ملفًا من `src/`)
+بعد التأكيد بـ `knip` والتحقق من عدم وجود أي استيراد (ساكن أو عبر aliases):
+- **مكوّنات `src/components/ui/*` غير المستخدمة** (shadcn primitives: sidebar, checkbox, form, accordion, popover, …).
+- **مكوّنات مجالات قديمة**: `components/statements/*`, `components/payroll/*`, `components/voice/*`, `components/milling/*`, `components/catalog/packaging-bags-catalog.tsx`, `components/invoices/standard-invoice-composer.tsx`, ….
+- **Server functions غير مستدعاة**: `src/functions/accounting/create-journal-entry.ts`, `src/functions/health/db-health.ts`, `src/functions/reports/backup.ts`, `src/functions/inventory/direct-stock-in.ts`, ….
+- **Barrels/helpers غير مستوردة**: `lib/reports/index.ts`, `lib/statements/index.ts`, `components/reports/index.ts`, `lib/company-credit.ts` (القديم)، `lib/whatsapp.ts`, `lib/view-mode-storage.ts`, `domains/treasury/realtime/treasury-realtime.ts`, ….
+- **اختبارات أُزيلت** لأنها تخصّ مكوّنات محذوفة: `components/item-role-badge.test.tsx`, `lib/retention/__tests__/retention-policy.test.ts`, `lib/statements/__tests__/format.test.ts`, `lib/line-items/__tests__/line-items.test.ts`.
+- حُذفت المجلدات التي أصبحت فارغة تلقائيًا.
+
+> **مُستثنى مقصود:** `src/types/vitest.d.ts` (إعلان أنواع مشار إليه في `tsconfig.json`) — أبقيناه.
+
+### 15.3 إصلاح ضروري
+أُصلح `src/routes/_app.dashboard.tsx` (بطاقة «منتجات على وشك النفاد»): كان `empty` مختصرًا بدون `emptyLabel` المطلوب → أُعيد `empty={(data?.lowStock.length ?? 0) === 0}` و`emptyLabel` (حالة المخزون الجيدة).
+
+### 15.4 التحقق النهائي
+| الفحص | النتيجة |
+| :-- | :-- |
+| `tsc --noEmit` | ✅ 0 أخطاء |
+| `vitest run` | ✅ 77/77 |
+| `test:scripts` (tsx) | ✅ 41/41 |
+| `eslint .` | ✅ 0 errors (149 تحذيرات سابقة) |
+| `vite build` | ✅ نجح (`✓ built`) ثم نُظّفت المخرجات بـ `npm run clean` |
+| `knip --include files` | ✅ لا يبقى إلا `src/types/vitest.d.ts` (مقصود) |

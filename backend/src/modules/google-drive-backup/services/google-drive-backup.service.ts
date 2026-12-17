@@ -271,8 +271,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
   private async resolveOAuthCredentials(): Promise<OAuthCredentials | null> {
     const rawEnvClientId =
-      process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ||
-      process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
+      process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() || process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
     const envClientId = normalizeGoogleClientId(rawEnvClientId);
     if (rawEnvClientId && !envClientId) {
       this.logger.warn(
@@ -667,8 +666,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     const client = await this.pg.connect();
     try {
       const existing = await this.getUserConfigRow(client, userId);
-      const folderName =
-        preferredFolderName?.trim() || existing?.drive_folder_name || "vortex";
+      const folderName = preferredFolderName?.trim() || existing?.drive_folder_name || "vortex";
       const folder = await this.driveApi.ensureBackupFolder(
         directAccessToken,
         folderName,
@@ -920,8 +918,6 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
     throw new ValidationError("حساب Google Drive غير مربوط. يرجى ربط الحساب أولاً.");
   }
-
-
 
   async createLocalBackupPackage(session: ServerSession): Promise<{
     fileName: string;

@@ -22,6 +22,9 @@ test("does not bypass the period check when the date is empty", async () => {
     },
   };
 
-  await assert.rejects(repository.assertPeriodOpen(tx as never, ""), /لا توجد فترة مالية تغطي التاريخ/);
+  await assert.rejects(
+    repository.assertPeriodOpen(tx as never, ""),
+    /لا توجد فترة مالية تغطي التاريخ/,
+  );
   assert.match(checkedDate, /^\d{4}-\d{2}-\d{2}$/);
 });

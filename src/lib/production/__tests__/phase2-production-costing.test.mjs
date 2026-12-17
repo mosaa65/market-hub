@@ -26,7 +26,8 @@ const root = resolve(here, "../../../..");
 
 const read = (...parts) => readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n");
 
-const M9917 = "supabase/archive/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
+const M9917 =
+  "supabase/archive/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
 const M9923 =
   "supabase/archive/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
 const M9906 = "supabase/archive/migrations_legacy/9906_company_production_orders_and_costing.sql";

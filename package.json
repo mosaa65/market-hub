@@ -14,6 +14,7 @@
     "clean": "node scripts/dev/clean-build-artifacts.mjs",
     "preview": "vite preview",
     "lint": "eslint . && node scripts/checks/check-react-hook-imports.mjs src",
+    "check:dead-code": "npx --yes knip@5 --include files --reporter compact",
     "check:payment-unification": "node scripts/checks/check-payment-unification.mjs",
     "verify:payments": "node scripts/checks/check-payment-unification.mjs && npx tsx src/lib/payments/__tests__/payment-methods.test.ts && npx tsx src/lib/payments/__tests__/payment-rules.test.ts",
     "test:company-production-cycle": "node scripts/checks/check-company-production-cycle.mjs",

@@ -36,8 +36,18 @@ test("getFinancialReconciliation reports matched status when GL, subledgers, cos
       supplierLedgerBalance: 820.5,
       payablesGlBalance: 820.5,
       inventoryAccounts: [
-        { accountCode: "1311", accountNameAr: "مخزون المواد الأولية", layersValue: 5000, glBalance: 5000 },
-        { accountCode: "1313", accountNameAr: "مخزون البضائع", layersValue: 3200.4, glBalance: 3200.4 },
+        {
+          accountCode: "1311",
+          accountNameAr: "مخزون المواد الأولية",
+          layersValue: 5000,
+          glBalance: 5000,
+        },
+        {
+          accountCode: "1313",
+          accountNameAr: "مخزون البضائع",
+          layersValue: 3200.4,
+          glBalance: 3200.4,
+        },
       ],
       treasuryVessels: [
         {

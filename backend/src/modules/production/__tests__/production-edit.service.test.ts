@@ -159,7 +159,8 @@ function buildServiceFixture(overrides?: {
         sourceType: input.sourceType,
       });
       const unitCost = Number(input.unitCost ?? 0);
-      const layerDelta = Math.round((Number(input.signedQty) * unitCost + Number.EPSILON) * 100) / 100;
+      const layerDelta =
+        Math.round((Number(input.signedQty) * unitCost + Number.EPSILON) * 100) / 100;
       return { unitCost, totalCost: Math.abs(layerDelta), layerDelta };
     },
   } as any;
@@ -433,7 +434,8 @@ async function main() {
   await check("3. التحقق من صحة المدخلات (السبب، الصرف الذاتي، وجود الأمر)", async () => {
     const { service } = buildServiceFixture();
     await assert.rejects(
-      () => service.updateProductionOrder(session, ORDER_ID, { ...validDto, editReason: "  " } as any),
+      () =>
+        service.updateProductionOrder(session, ORDER_ID, { ...validDto, editReason: "  " } as any),
       ValidationError,
     );
     await assert.rejects(
@@ -476,76 +478,82 @@ async function main() {
     );
   });
 
-  await check("6. التنفيذ الذري الكامل للتعديل: عكس القيود والمخزون ثم إعادة الترحيل وحفظ المراجعة", async () => {
-    const { service, calls, periodChecks, reversedJournals, createdJournals, stockDeltas } =
-      buildServiceFixture();
+  await check(
+    "6. التنفيذ الذري الكامل للتعديل: عكس القيود والمخزون ثم إعادة الترحيل وحفظ المراجعة",
+    async () => {
+      const { service, calls, periodChecks, reversedJournals, createdJournals, stockDeltas } =
+        buildServiceFixture();
 
-    const result = await service.updateProductionOrder(session, ORDER_ID, validDto as any);
+      const result = await service.updateProductionOrder(session, ORDER_ID, validDto as any);
 
-    assert.equal(result.orderNumber, "PO-00042");
-    assert.equal(result.revisionNumber, 2);
-    assert.equal(result.materialCost, 1500);
-    assert.equal(result.conversionCost, 250);
-    assert.equal(result.totalCost, 1750);
-    assert.equal(result.outputCost, 1750);
+      assert.equal(result.orderNumber, "PO-00042");
+      assert.equal(result.revisionNumber, 2);
+      assert.equal(result.materialCost, 1500);
+      assert.equal(result.conversionCost, 250);
+      assert.equal(result.totalCost, 1750);
+      assert.equal(result.outputCost, 1750);
 
-    // تم فحص الفترات المالية لكل من التاريخ الأصلي والتاريخ الجديد
-    assert.deepEqual(periodChecks, ["2026-04-01", "2026-04-02"]);
+      // تم فحص الفترات المالية لكل من التاريخ الأصلي والتاريخ الجديد
+      assert.deepEqual(periodChecks, ["2026-04-01", "2026-04-02"]);
 
-    // تم عكس 3 قيود تشغيلة + 1 قيد سداد تكلفة مباشرة
-    assert.equal(reversedJournals.length, 4);
-    assert.ok(reversedJournals.every((j) => j.reason.includes("مراجعة 2")));
+      // تم عكس 3 قيود تشغيلة + 1 قيد سداد تكلفة مباشرة
+      assert.equal(reversedJournals.length, 4);
+      assert.ok(reversedJournals.every((j) => j.reason.includes("مراجعة 2")));
 
-    // تم تفعيل وإطفاء app.production_edit داخل المعاملة
-    const gucCalls = calls.filter(
-      (c) => c.name === "tx.query" && c.args.sql.includes("set_config('app.production_edit'"),
-    );
-    assert.equal(gucCalls.length, 2);
+      // تم تفعيل وإطفاء app.production_edit داخل المعاملة
+      const gucCalls = calls.filter(
+        (c) => c.name === "tx.query" && c.args.sql.includes("set_config('app.production_edit'"),
+      );
+      assert.equal(gucCalls.length, 2);
 
-    // ترتيب الحذف قبل عكس expense_entries
-    const idxDelete = calls.findIndex((c) => c.name === "restoreBatchesAndDeleteOrderDetails");
-    const idxRevExp = calls.findIndex((c) => c.name === "markDirectCostExpensesReversed");
-    assert.ok(idxDelete > 0 && idxRevExp > idxDelete, "يجب حذف التخصيصات قبل عكس مصروف التكلفة المباشرة");
+      // ترتيب الحذف قبل عكس expense_entries
+      const idxDelete = calls.findIndex((c) => c.name === "restoreBatchesAndDeleteOrderDetails");
+      const idxRevExp = calls.findIndex((c) => c.name === "markDirectCostExpensesReversed");
+      assert.ok(
+        idxDelete > 0 && idxRevExp > idxDelete,
+        "يجب حذف التخصيصات قبل عكس مصروف التكلفة المباشرة",
+      );
 
-    // عكس المخزون بالدقة المحاسبية: سحب 8 بتكلفة 150 وإرجاع 10 بتكلفة 100
-    assert.equal(stockDeltas[0].sourceType, "production_order_edit_reversal");
-    assert.equal(stockDeltas[0].signedQty, -8);
-    assert.equal(stockDeltas[0].unitCost, 150);
-    assert.equal(stockDeltas[1].sourceType, "production_order_edit_reversal");
-    assert.equal(stockDeltas[1].signedQty, 10);
-    assert.equal(stockDeltas[1].unitCost, 100);
+      // عكس المخزون بالدقة المحاسبية: سحب 8 بتكلفة 150 وإرجاع 10 بتكلفة 100
+      assert.equal(stockDeltas[0].sourceType, "production_order_edit_reversal");
+      assert.equal(stockDeltas[0].signedQty, -8);
+      assert.equal(stockDeltas[0].unitCost, 150);
+      assert.equal(stockDeltas[1].sourceType, "production_order_edit_reversal");
+      assert.equal(stockDeltas[1].signedQty, 10);
+      assert.equal(stockDeltas[1].unitCost, 100);
 
-    // وسم الحركات القديمة كـ superseded
-    const supCall = calls.find((c) => c.name === "markProductionMovementsSuperseded");
-    assert.deepEqual(supCall?.args.movementIds, ["mov-mat-old-1", "mov-out-old-1"]);
+      // وسم الحركات القديمة كـ superseded
+      const supCall = calls.find((c) => c.name === "markProductionMovementsSuperseded");
+      assert.deepEqual(supCall?.args.movementIds, ["mov-mat-old-1", "mov-out-old-1"]);
 
-    // الفاقد العددي حُلَّت وحدته دون null حتى لا يفشل قيد NOT NULL
-    const lossCall = calls.find((c) => c.name === "insertProductionLoss");
-    assert.equal(lossCall?.args.uomId, UOM_KG);
+      // الفاقد العددي حُلَّت وحدته دون null حتى لا يفشل قيد NOT NULL
+      const lossCall = calls.find((c) => c.name === "insertProductionLoss");
+      assert.equal(lossCall?.args.uomId, UOM_KG);
 
-    // القيود الجديدة: صرف مواد + سداد تكلفة مباشرة + رسملة تكلفة + إقفال التشغيلة
-    assert.deepEqual(
-      createdJournals.map((j) => j.sourceType),
-      [
-        "production_material_issue",
-        "production_direct_cost_payment",
-        "production_expense_allocation",
-        "production_completion",
-      ],
-    );
+      // القيود الجديدة: صرف مواد + سداد تكلفة مباشرة + رسملة تكلفة + إقفال التشغيلة
+      assert.deepEqual(
+        createdJournals.map((j) => j.sourceType),
+        [
+          "production_material_issue",
+          "production_direct_cost_payment",
+          "production_expense_allocation",
+          "production_completion",
+        ],
+      );
 
-    // لقطة المراجعة في invoice_revisions + سجل التدقيق audit_logs
-    const revInsert = calls.find((c) => c.name === "insertOrderRevision");
-    assert.equal(revInsert?.args.documentNumber, "PO-00042");
-    assert.equal(revInsert?.args.revisionNumber, 2);
-    assert.ok(revInsert?.args.beforeSnapshot.order);
-    assert.ok(revInsert?.args.afterSnapshot.order);
+      // لقطة المراجعة في invoice_revisions + سجل التدقيق audit_logs
+      const revInsert = calls.find((c) => c.name === "insertOrderRevision");
+      assert.equal(revInsert?.args.documentNumber, "PO-00042");
+      assert.equal(revInsert?.args.revisionNumber, 2);
+      assert.ok(revInsert?.args.beforeSnapshot.order);
+      assert.ok(revInsert?.args.afterSnapshot.order);
 
-    const auditCall = calls.find(
-      (c) => c.name === "tx.query" && c.args.sql.includes("INSERT INTO public.audit_logs"),
-    );
-    assert.ok(auditCall, "يجب تسجيل حدث التعديل في audit_logs");
-  });
+      const auditCall = calls.find(
+        (c) => c.name === "tx.query" && c.args.sql.includes("INSERT INTO public.audit_logs"),
+      );
+      assert.ok(auditCall, "يجب تسجيل حدث التعديل في audit_logs");
+    },
+  );
 
   await check("7. إطفاء app.production_edit حتى عند حدوث خطأ أثناء إعادة الترحيل", async () => {
     const { service, calls } = buildServiceFixture({ postFailAfterGuc: true });
@@ -556,7 +564,11 @@ async function main() {
     const gucCalls = calls.filter(
       (c) => c.name === "tx.query" && c.args.sql.includes("set_config('app.production_edit'"),
     );
-    assert.equal(gucCalls.length, 2, "يجب استدعاء set_config('app.production_edit','off',true) في finally");
+    assert.equal(
+      gucCalls.length,
+      2,
+      "يجب استدعاء set_config('app.production_edit','off',true) في finally",
+    );
   });
 
   if (failures > 0) {

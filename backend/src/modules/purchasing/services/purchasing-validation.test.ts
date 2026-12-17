@@ -36,7 +36,14 @@ test("(M3) PurchasingService.createPurchase rejects discount greater than subtot
         paymentMethod: "cash",
         discount: 120,
         paid: 0,
-        items: [{ productId: "22222222-2222-4222-8222-222222222222", quantity: 1, unitCost: 100, taxRate: 15 }],
+        items: [
+          {
+            productId: "22222222-2222-4222-8222-222222222222",
+            quantity: 1,
+            unitCost: 100,
+            taxRate: 15,
+          },
+        ],
       } as never),
     ValidationError,
   );

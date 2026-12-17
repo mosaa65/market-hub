@@ -4,7 +4,14 @@ import { BusinessRuleError } from "../../../core/errors/domain-error";
 import { TreasuryService } from "./treasury.service";
 
 function service() {
-  return new TreasuryService(undefined as never, undefined as never, undefined as never, undefined as never, undefined as never, undefined as never);
+  return new TreasuryService(
+    undefined as never,
+    undefined as never,
+    undefined as never,
+    undefined as never,
+    undefined as never,
+    undefined as never,
+  );
 }
 
 test("uses the explicitly selected cashbox account before the generic cash method", async () => {

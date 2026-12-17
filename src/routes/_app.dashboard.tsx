@@ -1433,7 +1433,8 @@ function DashboardPage() {
               <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </Link>
           }
-          empty
+          empty={(data?.lowStock.length ?? 0) === 0}
+          emptyLabel={`✓ ${isAr ? "المخزون بحالة جيدة" : "All stock is healthy"}`}
           emptyTone="good"
         >
           {(data?.lowStock ?? []).map((p: any) => {
