@@ -121,7 +121,7 @@ export interface ProductionOrderSummary {
   last_edit_reason?: string | null;
 }
 export async function loadProductionLookups() {
-  const [warehouses, products, units, productUoms, inventory, costLayers] = await Promise.all([
+  const [warehouses, products, units, productUoms, inventory, costLayers, centers] = await Promise.all([
     db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
     db
       .from("products")
@@ -143,9 +143,14 @@ export async function loadProductionLookups() {
       .from("item_cost_layers")
       .select("product_id,warehouse_id,quantity,total_value")
       .eq("owner_type", "COMPANY"),
+    db
+      .from("expense_cost_centers")
+      .select("id,code,name,name_ar")
+      .eq("is_active", true)
+      .order("code"),
   ]);
 
-  const critical = [warehouses, products, units, inventory];
+  const critical = [warehouses, products, units, inventory, centers];
   const failure = critical.find((item) => item.error);
   if (failure?.error) {
     const err = failure.error as { message?: string };
@@ -167,7 +172,7 @@ export async function loadProductionLookups() {
    */
   return {
     warehouses: (warehouses.data ?? []) as ProductionWarehouse[],
-    centers: [] as ProductionCostCenter[],
+    centers: (centers.error ? [] : (centers.data ?? [])) as ProductionCostCenter[],
     products: ((products.data ?? []) as Omit<ProductionProduct, "uoms">[]).map((product) => ({
       ...product,
       uoms: uomsByProduct.get(product.id) ?? [],
@@ -290,7 +295,7 @@ export interface ProductionLossInput {
 
 export async function createAndPostProductionOrder(input: {
   warehouse_id: string;
-  cost_center_id?: string | null;
+  cost_center_id: string;
   production_date: string;
   notes?: string | null;
   materials: ProductionMaterialInput[];
@@ -302,7 +307,7 @@ export async function createAndPostProductionOrder(input: {
   const res = await createAndPostProductionOrderFn({
     data: {
       warehouseId: input.warehouse_id,
-      costCenterId: input.cost_center_id ?? null,
+      costCenterId: input.cost_center_id,
       productionDate: input.production_date ?? null,
       notes: input.notes ?? null,
       materials: input.materials,

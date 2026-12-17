@@ -96,7 +96,7 @@ export class AccountingService {
       totalDebit = roundN(totalDebit + d, 2);
       totalCredit = roundN(totalCredit + c, 2);
       cleanLines.push({
-        account_code: l.account_code,
+        account_code: accountCode,
         debit: d,
         credit: c,
         partner_type: l.partner_type ?? null,
@@ -132,7 +132,10 @@ export class AccountingService {
 
     const insertedCount = await this.accountingRepo.insertJournalLines(tx, entryId, cleanLines);
     if (insertedCount !== cleanLines.length) {
-      throw new BusinessRuleError("Some account codes could not be resolved or are invalid");
+      const requestedCodes = [...new Set(cleanLines.map((line) => line.account_code))];
+      throw new BusinessRuleError(
+        `Some account codes could not be resolved or are inactive/non-postable: ${requestedCodes.join(", ")}`,
+      );
     }
 
     await this.accountingRepo.finalizeEntry(tx, entryId, totalDebit, totalCredit);

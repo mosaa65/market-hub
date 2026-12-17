@@ -828,6 +828,9 @@ export class ProductionService {
   ): Promise<{ orderId: string; orderNumber: string; totalCost: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
+      if (!input.costCenterId) {
+        throw new ValidationError("مركز التكلفة مطلوب لإنشاء تشغيلة إنتاج");
+      }
 
       // منع التشغيلة التي تعيد إنتاج الصنف نفسه المستخدم كمدخل
       const materialProductIds = new Set(input.materials.map((m) => m.product_id));

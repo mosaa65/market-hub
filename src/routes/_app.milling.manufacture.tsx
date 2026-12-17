@@ -174,6 +174,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const editContext = editContextQuery.data;
 
   const [warehouseId, setWarehouseId] = useState("");
+  const [costCenterId, setCostCenterId] = useState("");
   const [productionDate, setProductionDate] = useState(localDate);
   const [notes, setNotes] = useState("");
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
@@ -240,7 +241,11 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     if (!data || isEditMode) return;
     if (!warehouseId)
       setWarehouseId(data.warehouses.find((w) => w.is_default)?.id ?? data.warehouses[0]?.id ?? "");
-  }, [data, warehouseId, isEditMode]);
+    if (!costCenterId)
+      setCostCenterId(
+        data.centers.find((center) => center.code === "PROD")?.id ?? data.centers[0]?.id ?? "",
+      );
+  }, [data, warehouseId, costCenterId, isEditMode]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -370,6 +375,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     hydratedKeyRef.current = revKey;
 
     setWarehouseId(editContext.order.warehouse_id);
+    setCostCenterId(editContext.order.cost_center_id ?? "");
     setProductionDate(String(editContext.order.production_date ?? "").slice(0, 10) || localDate());
     setNotes(editContext.order.notes ?? "");
 
@@ -762,7 +768,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
       const orderId = await createAndPostProductionOrder({
         warehouse_id: warehouseId,
-        cost_center_id: null,
+        cost_center_id: costCenterId,
         production_date: productionDate,
         notes: notes.trim() || null,
         materials: cleanMaterials,
@@ -851,6 +857,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
   const formValid = Boolean(
     warehouseId &&
+    costCenterId &&
     productionDate &&
     materials.length > 0 &&
     materials.every((line) => line.productId && Number(line.quantity) > 0) &&
@@ -2326,6 +2333,22 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         <Plus className="h-4 w-4" />
                       </button>
                     </div>
+                  </MillingField>
+
+                  <MillingField label="مركز التكلفة *">
+                    <MillingSelect
+                      value={costCenterId}
+                      onChange={(event) => setCostCenterId(event.target.value)}
+                      disabled={isEditMode || !(data?.centers.length)}
+                      className="h-10 rounded-xl border-amber-500/20 bg-amber-500/[0.035] text-xs"
+                    >
+                      <option value="">اختر مركز تكلفة</option>
+                      {(data?.centers ?? []).map((center) => (
+                        <option key={center.id} value={center.id}>
+                          {center.name_ar || center.name}
+                        </option>
+                      ))}
+                    </MillingSelect>
                   </MillingField>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">

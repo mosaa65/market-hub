@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo } from "react";
+﻿import { useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { Fuel, Users, Wand2, Info } from "lucide-react";
@@ -19,6 +19,8 @@ const EMPTY_COSTS: MillingOperationCostInput = {
   dieselQuantity: "",
   directLaborCost: "",
 };
+const DIESEL_LITERS_PER_BAG = 0.7;
+const DEFAULT_DIRECT_LABOR_COST = 100;
 
 export function MillingOperationCosts({
   warehouseId,
@@ -33,6 +35,8 @@ export function MillingOperationCosts({
   onChange: (value: MillingOperationCostInput) => void;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
+  const autoValues = useRef({ dieselQuantity: "", directLaborCost: "" });
+  const manuallyEdited = useRef({ dieselQuantity: false, directLaborCost: false });
   const products = useQuery({
     queryKey: ["milling", "tracked-fuel-products"],
     queryFn: async () => {
@@ -131,35 +135,59 @@ export function MillingOperationCosts({
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("company_settings")
-        .select("milling_costs_enabled, milling_fuel_rate_per_bag")
+        .select("milling_costs_enabled")
         .eq("id", 1)
         .maybeSingle();
       if (error) throw error;
-      return {
-        enabled: data?.milling_costs_enabled !== false,
-        autoCalculate: Boolean(data?.milling_fuel_auto_calculate),
-        ratePerBag: Number(data?.milling_fuel_rate_per_bag ?? 0),
-      };
+      return { enabled: data?.milling_costs_enabled !== false };
     },
     staleTime: 30_000,
   });
   const millingCostsEnabled = millingRate.data?.enabled !== false;
-  const millingRatePerBag = millingRate.data?.autoCalculate
-    ? (millingRate.data?.ratePerBag ?? 0)
-    : 0;
-  /** الاحتساب التلقائي الاختياري: أكياس العملية × معدل المنشأة (لتر/كيس). */
+  /** الكمية الافتراضية: 0.7 لتر لكل كيس حبوب في العملية. */
   const autoQuantity = useMemo(() => {
-    if (!value.dieselProductId || millingRatePerBag <= 0 || milledBags <= 0) return 0;
-    return Math.round(milledBags * millingRatePerBag * 1000) / 1000;
-  }, [value.dieselProductId, millingRatePerBag, milledBags]);
-  // الاحتساب التلقائي: تعبئة الكمية من معدل المنشأة عند اختيار الصنف أو تغيّر الأكياس — تبقى قابلة للتعديل.
+    if (!value.dieselProductId || milledBags <= 0) return 0;
+    return Math.round(milledBags * DIESEL_LITERS_PER_BAG * 1000) / 1000;
+  }, [value.dieselProductId, milledBags]);
+
+  // عند بدء عملية جديدة، أعد تفعيل التعبئة التلقائية للقيم الافتراضية.
   useEffect(() => {
-    if (autoQuantity <= 0) return;
-    if (value.dieselQuantity === "" || Number(value.dieselQuantity) === 0) {
-      onChange({ ...value, dieselQuantity: String(autoQuantity) });
+    if (milledBags > 0 || value.dieselProductId || value.dieselQuantity || value.directLaborCost) {
+      return;
+    }
+    autoValues.current = { dieselQuantity: "", directLaborCost: "" };
+    manuallyEdited.current = { dieselQuantity: false, directLaborCost: false };
+  }, [milledBags, value.dieselProductId, value.dieselQuantity, value.directLaborCost]);
+
+  // أعد الحساب مع تغيّر كمية الأكياس ما دام المستخدم لم يغيّر قيمة الديزل يدويًا.
+  useEffect(() => {
+    if (autoQuantity <= 0 || manuallyEdited.current.dieselQuantity) return;
+    const currentQuantity = Number(value.dieselQuantity);
+    const previousAutoQuantity = Number(autoValues.current.dieselQuantity);
+    if (!value.dieselQuantity || currentQuantity === previousAutoQuantity) {
+      const nextQuantity = String(autoQuantity);
+      autoValues.current.dieselQuantity = nextQuantity;
+      if (value.dieselQuantity !== nextQuantity) {
+        onChange({ ...value, dieselQuantity: nextQuantity });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoQuantity]);
+  }, [autoQuantity, value.dieselQuantity]);
+
+  // أجر افتراضي للعملية: 100، ويظل قابلًا للتعديل يدويًا.
+  useEffect(() => {
+    if (milledBags <= 0 || manuallyEdited.current.directLaborCost) return;
+    const currentLaborCost = Number(value.directLaborCost);
+    const previousAutoLaborCost = Number(autoValues.current.directLaborCost);
+    if (!value.directLaborCost || currentLaborCost === previousAutoLaborCost) {
+      const nextLaborCost = String(DEFAULT_DIRECT_LABOR_COST);
+      autoValues.current.directLaborCost = nextLaborCost;
+      if (value.directLaborCost !== nextLaborCost) {
+        onChange({ ...value, directLaborCost: nextLaborCost });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [milledBags, value.directLaborCost]);
 
   const estimatedDieselCost =
     selectedFuel && Number(value.dieselQuantity) > 0
@@ -183,13 +211,15 @@ export function MillingOperationCosts({
             items={fuelItems}
             classes={["RAW_MATERIAL"]}
             loading={products.isLoading}
-            onChange={(item) =>
+            onChange={(item) => {
+              manuallyEdited.current.dieselQuantity = false;
+              autoValues.current.dieselQuantity = "";
               onChange({
                 ...value,
                 dieselProductId: item.id,
                 dieselQuantity: "",
-              })
-            }
+              });
+            }}
             placeholder="اختر صنف الديزل…"
             ariaLabel="صنف الديزل المصروف للطحن"
             showBalance
@@ -201,9 +231,10 @@ export function MillingOperationCosts({
               <QuantityInput
                 id="milling-diesel-quantity"
                 value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
-                onValueChange={(quantity) =>
-                  onChange({ ...value, dieselQuantity: quantity == null ? "" : String(quantity) })
-                }
+                onValueChange={(quantity) => {
+                  manuallyEdited.current.dieselQuantity = true;
+                  onChange({ ...value, dieselQuantity: quantity == null ? "" : String(quantity) });
+                }}
                 decimals={3}
                 min={0.001}
                 placeholder={`الكمية (${fuelItems.find((item: any) => item.id === value.dieselProductId)?.baseUnit || "وحدة"})`}
@@ -225,15 +256,16 @@ export function MillingOperationCosts({
       </MillingField>
       <MillingField
         label="أجور عمال طحن مباشرة (اختياري)"
-        hint="تسجل كتكلفة 5351 ومستحق أجور 2221؛ اتركها فارغة إن لم تُقَس لهذه العملية."
+        hint="تُعبأ افتراضيًا بـ 100 للعملية، ويمكن تعديلها؛ تسجل كتكلفة 5351 ومستحق أجور 2221."
       >
         <div className="relative">
           <Users className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <AmountInput
             value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
-            onValueChange={(amount) =>
-              onChange({ ...value, directLaborCost: amount == null ? "" : String(amount) })
-            }
+            onValueChange={(amount) => {
+              manuallyEdited.current.directLaborCost = true;
+              onChange({ ...value, directLaborCost: amount == null ? "" : String(amount) });
+            }}
             min={0}
             currencySymbol=""
             showInWords={false}
@@ -279,8 +311,8 @@ export function MillingOperationCosts({
           >
             <Wand2 className="size-3" />
             <span>
-              احتساب تلقائي حسب معدل المنشأة: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} (
-              {millingRatePerBag} لتر/كيس × {milledBags} كيس)
+              احتساب تلقائي: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} (
+              {DIESEL_LITERS_PER_BAG} لتر/كيس × {milledBags} كيس)
             </span>
           </button>
         )}
