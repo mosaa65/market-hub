@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
+  HelpCircle,
   LogOut,
   Menu,
   Moon,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
+import { getHelpSlugForAppRoute } from "@/lib/help-center";
 import { useI18n } from "@/lib/i18n";
 import { canAccessRoute, getRouteRule } from "@/lib/route-access";
 import { useAuth } from "@/lib/auth";
@@ -820,6 +822,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     select: (s) => s.location.pathname,
   });
 
+  const currentSearch = useRouterState({
+    select: (s) => s.location.searchStr ?? "",
+  });
+
+  const contextualHelpSlug = useMemo(
+    () => getHelpSlugForAppRoute(pathname, currentSearch),
+    [pathname, currentSearch],
+  );
+
   const isPosRoute =
     pathname === "/pos" ||
     pathname.startsWith("/pos/") ||
@@ -838,6 +849,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/milling/delivery" ||
     pathname.startsWith("/milling/delivery");
   const isSettingsRoute = pathname === "/settings";
+  const isHelpRoute = pathname === "/help" || pathname.startsWith("/help/");
+  const isFullBleedWorkspace = isSettingsRoute || isHelpRoute;
 
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -887,13 +900,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setPaletteOpen((x) => !x);
+        return;
+      }
+
+      // اختصار مركز المساعدة السياقي: F1
+      if (e.key === "F1" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (contextualHelpSlug) {
+          navigate({ to: "/help/$slug", params: { slug: contextualHelpSlug } });
+        } else {
+          navigate({ to: "/help" });
+        }
       }
     };
 
     window.addEventListener("keydown", handler);
 
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [contextualHelpSlug, navigate]);
 
   const sideEdge = dir === "rtl" ? "border-l" : "border-r";
 
@@ -1007,7 +1031,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               searchFocused
                 ? // أثناء البحث على الجوال والـ iPad تنطوي الأزرار ليتسع الحقل؛ تبقى ظاهرة من lg
                   "max-w-0 overflow-hidden opacity-0 pointer-events-none scale-90 lg:max-w-none lg:opacity-100 lg:pointer-events-auto lg:scale-100"
-                : "max-w-[300px] opacity-100 scale-100",
+                : "max-w-[350px] opacity-100 scale-100",
             )}
           >
             {/* زر تحديث الصفحة الحالية في نفس المكان بدون انتقال */}
@@ -1019,6 +1043,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label={dir === "rtl" ? "تحديث الصفحة" : "Refresh"}
             >
               <RotateCw className="h-4 w-4 transition-all duration-300" />
+            </button>
+
+            {/* زر مركز المساعدة السياقي للشاشة الحالية (F1) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (contextualHelpSlug) {
+                  navigate({ to: "/help/$slug", params: { slug: contextualHelpSlug } });
+                } else {
+                  navigate({ to: "/help" });
+                }
+              }}
+              className={cn(
+                "grid h-10 w-10 place-items-center rounded-full border transition-all active:scale-95",
+                pathname.startsWith("/help")
+                  ? "border-primary/50 bg-primary/15 text-primary"
+                  : "border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2",
+              )}
+              title={
+                contextualHelpSlug
+                  ? dir === "rtl"
+                    ? "دليل الشاشة الحالية (F1)"
+                    : "Contextual Help (F1)"
+                  : dir === "rtl"
+                    ? "مركز المساعدة (F1)"
+                    : "Help Center (F1)"
+              }
+              aria-label={dir === "rtl" ? "مركز المساعدة" : "Help Center"}
+            >
+              <HelpCircle className="h-4 w-4" />
             </button>
 
             {/* زر اختيار ثيم ولون النظام السريع */}
@@ -1093,7 +1147,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main
           className={cn(
             "flex-1 min-h-0 overflow-x-hidden",
-            isSettingsRoute ? "overflow-hidden" : "overflow-y-auto custom-scrollbar",
+            isFullBleedWorkspace ? "overflow-hidden" : "overflow-y-auto custom-scrollbar",
             isPosRoute ? "flex flex-col" : "",
           )}
         >
@@ -1103,20 +1157,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div
               className={cn(
                 "flex min-h-full w-full flex-col",
-                isSettingsRoute && "h-full min-h-0 overflow-hidden",
+                isFullBleedWorkspace && "h-full min-h-0 overflow-hidden",
               )}
             >
               <div
                 className={cn(
                   "mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6",
-                  isSettingsRoute && "h-full min-h-0 max-w-none p-0",
+                  isFullBleedWorkspace && "h-full min-h-0 max-w-none p-0 sm:p-0 lg:p-0",
                 )}
               >
                 {children}
               </div>
               {/* Company identity (name, address, contacts, tax number) read from
                   company_settings — the same source as every printed document. */}
-              {!isSettingsRoute && <SiteFooter className="mt-auto" />}
+              {!isFullBleedWorkspace && <SiteFooter className="mt-auto" />}
             </div>
           )}
         </main>
