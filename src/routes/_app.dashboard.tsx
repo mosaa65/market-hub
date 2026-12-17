@@ -39,6 +39,8 @@ import {
   startOfDay,
 } from "@/components/dashboard/dashboard-period";
 import { useDashboardOverview } from "@/components/dashboard/use-dashboard-overview";
+import { DashboardPeriodNavigator } from "@/components/dashboard/dashboard-period-navigator";
+import { DashboardAttentionCard } from "@/components/dashboard/dashboard-attention-card";
 import {
   ShoppingCart,
   Users,
@@ -283,6 +285,12 @@ function DashboardPage() {
 
   const GreetingIcon = greeting.icon;
 
+  // الساعة الحية + التاريخ الميلادي والهجري (تُعرض داخل حاوية الموجز)
+  const gregorianFull = formatGregorianFull(now, isAr);
+  const hijri = formatHijri(now, isAr);
+  const clockH = now.getHours();
+  const clockTime = `${String(clockH % 12 || 12).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")} ${isAr ? (clockH >= 12 ? "م" : "ص") : clockH >= 12 ? "PM" : "AM"}`;
+
   /*
    * Metric cards live inside the executive deck grid so that, on tablet-width
    * content (iPad, or a desktop with the sidebar collapsed), they sit beside the
@@ -334,45 +342,26 @@ function DashboardPage() {
         />
       </Link>
 
-      <Link
-        to="/inventory"
-        search={{ productId: undefined }}
-        className="block focus:outline-none h-full"
-      >
+      <Link to="/debts" className="block focus:outline-none h-full">
         <VortexMetricCard
-          title={isAr ? "تنبيهات المخزون" : "Stock alerts"}
-          value={num(data?.inventory.lowStockCount ?? 0)}
+          title={isAr ? "الذمم المستحقة" : "Receivables"}
+          value={money(data?.fixed.receivables ?? 0)}
           subtitle={
-            (data?.inventory.lowStockCount ?? 0) > 0
-              ? isAr
-                ? "منتجات تحت حد الطلب"
-                : "Items below min stock"
-              : isAr
-                ? "المخزون بمستوى ممتاز"
-                : "Stock level healthy"
+            isAr
+              ? `أرصدة ${num(data?.fixed.topDebtors.length ?? 0)} عملاء · تراكمي`
+              : `${num(data?.fixed.topDebtors.length ?? 0)} customers · cumulative`
           }
+          badge={isAr ? "تحصيل" : "Collect"}
           currency=""
           loading={isLoading}
           className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-          icon={<AlertTriangle className="size-4 sm:size-5" />}
+          icon={<CircleDollarSign className="size-4 sm:size-5" />}
           iconClassName={
-            (data?.inventory.lowStockCount ?? 0) > 0
-              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+            (data?.fixed.receivables ?? 0) > 0
+              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
               : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
           }
-          trend={{
-            value:
-              (data?.inventory.lowStockCount ?? 0) > 0
-                ? `${num(data?.inventory.lowStockCount ?? 0)}`
-                : isAr
-                  ? "سليم ✓"
-                  : "Optimal ✓",
-            direction: (data?.inventory.lowStockCount ?? 0) > 0 ? "down" : "up",
-            isPositive: (data?.inventory.lowStockCount ?? 0) === 0,
-            label:
-              (data?.inventory.lowStockCount ?? 0) > 0 ? (isAr ? "نواقص" : "items") : undefined,
-          }}
-          highlight={(data?.inventory.lowStockCount ?? 0) > 0}
+          highlight={(data?.fixed.receivables ?? 0) > 0}
         />
       </Link>
     </div>
@@ -511,423 +500,139 @@ function DashboardPage() {
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════
-          EXECUTIVE WORKFLOW DECK: (OPERATIONS BRIEFING + CLOCK + QUICK ACTIONS) + (LUXURY CHRONOS)
+          EXECUTIVE DECK — ثلاث حاويات: (الموجز + الساعة + الإطلاق) · (نبض الفترة) · (التنقّل الزمني)
           ═══════════════════════════════════════════════════════════════════════ */}
       <div className="@container mb-6 space-y-4">
-        {(() => {
-          // Calendar grid for the anchor month
-          const calYear = anchorDate.getFullYear();
-          const calMonth = anchorDate.getMonth();
-          const firstDayOfMonth = new Date(calYear, calMonth, 1);
-          const lastDayOfMonth = new Date(calYear, calMonth + 1, 0);
-          const daysInMonth = lastDayOfMonth.getDate();
-
-          // Week starts on Saturday (0) through Friday (6)
-          const startOffset = (firstDayOfMonth.getDay() + 1) % 7;
-          const prevMonthLastDate = new Date(calYear, calMonth, 0).getDate();
-
-          const calendarCells: Array<{ day: number; date: Date; isCurrentMonth: boolean }> = [];
-          for (let i = startOffset - 1; i >= 0; i--) {
-            const d = prevMonthLastDate - i;
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth - 1, d),
-              isCurrentMonth: false,
-            });
-          }
-          for (let d = 1; d <= daysInMonth; d++) {
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth, d),
-              isCurrentMonth: true,
-            });
-          }
-          const targetTotal = calendarCells.length > 35 ? 42 : 35;
-          const nextDaysNeeded = targetTotal - calendarCells.length;
-          for (let d = 1; d <= nextDaysNeeded; d++) {
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth + 1, d),
-              isCurrentMonth: false,
-            });
-          }
-
-          const monthNamesAr = [
-            "يناير",
-            "فبراير",
-            "مارس",
-            "أبريل",
-            "مايو",
-            "يونيو",
-            "يوليو",
-            "أغسطس",
-            "سبتمبر",
-            "أكتوبر",
-            "نوفمبر",
-            "ديسمبر",
-          ];
-          const monthNamesEn = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-          ];
-
-          const weekHeadersAr = ["سبت", "أحد", "إثن", "ثلا", "أرب", "خمي", "جمع"];
-          const weekHeadersEn = ["Sa", "Su", "Mo", "Tu", "We", "Th", "Fr"];
-          const weekHeaders = isAr ? weekHeadersAr : weekHeadersEn;
-
-          const selectedFormalDate = formatFormalDate(anchorDate, { isRtl: isAr });
-          const gregorianFull = formatGregorianFull(now, isAr);
-          const hijri = formatHijri(now, isAr);
-
-          const clockH = now.getHours();
-          const clockM = String(now.getMinutes()).padStart(2, "0");
-          const clockS = String(now.getSeconds()).padStart(2, "0");
-          const clockH12 = String(clockH % 12 || 12).padStart(2, "0");
-          const clockPeriod = isAr ? (clockH >= 12 ? "م" : "ص") : clockH >= 12 ? "PM" : "AM";
-          const clockTime = `${clockH12}:${clockM}:${clockS} ${clockPeriod}`;
-
-          const PERIOD_MODES: DashboardPeriodMode[] = ["day", "week", "month", "year"];
-
-          return (
-            <>
-              <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 @2xl:grid-cols-2 @4xl:grid-cols-12">
-                {/* Card 1: Operational Briefing + Live Clock + Quick Launchers (4 cols) */}
-                <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-4 dark:bg-card">
-                  <div className="relative space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="grid size-8 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 sm:size-9 dark:text-amber-400">
-                          <Activity className="size-4 sm:size-4.5" />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-bold tracking-tight text-foreground sm:text-[15px]">
-                            {isAr
-                              ? "الموجز التنفيذي والجاهزية اليومية"
-                              : "Executive Operations Briefing"}
-                          </h3>
-                          <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
-                            {isAr
-                              ? "كفاءة حركة النقد ومسارات الإنجاز الفوري"
-                              : "Cash velocity & rapid execution paths"}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="hidden items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 sm:inline-flex dark:text-emerald-400">
-                        <CheckCircle2 className="size-3" />
-                        <span>{isAr ? "تشغيلي" : "Optimal"}</span>
-                      </span>
-                    </div>
-
-                    {/* Live Clock — يملأ المكان بين الموجز وأزرار الإطلاق */}
-                    <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-border/60 bg-gradient-to-b from-zinc-50/80 to-white px-3 py-4 text-center dark:from-zinc-900/60 dark:to-card">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
-                        <Clock className="size-3 animate-pulse text-amber-500" />
-                        <span>{isAr ? "التوقيت المحلي" : "Local time"}</span>
-                        <Radio className="size-1.5 animate-pulse text-emerald-500" />
-                      </div>
-                      <div
-                        dir="ltr"
-                        className="mt-1.5 font-mono text-3xl font-black leading-none tracking-widest text-foreground sm:text-[38px]"
-                      >
-                        {clockTime}
-                      </div>
-                      <div className="mt-3 space-y-1 text-[11px] font-semibold text-muted-foreground">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <CalendarCheck className="size-3 shrink-0 text-amber-500" />
-                          <span>{gregorianFull}</span>
-                        </div>
-                        {hijri && (
-                          <div className="flex items-center justify-center gap-1.5 text-[10.5px]">
-                            <Moon className="size-3 shrink-0 text-primary" />
-                            <span>{hijri}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+        <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 @2xl:grid-cols-2 @4xl:grid-cols-12">
+          {/* Card 1: Operational Briefing + Live Clock + Quick Launchers (4 cols) */}
+          <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-4 dark:bg-card">
+            <div className="relative space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="grid size-8 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 sm:size-9 dark:text-amber-400">
+                    <Activity className="size-4 sm:size-4.5" />
                   </div>
-
-                  {/* Fast Launchers Dock — زران في كل صف يملآن الحاوية */}
-                  <div className="relative mt-3 border-t border-border/50 pt-2.5">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-muted-foreground sm:text-xs">
-                        {isAr ? "مسارات الإطلاق السريع:" : "Fast Actions:"}
-                      </span>
-                      <span className="text-[10px] font-medium text-muted-foreground/80">
-                        {isAr ? "اختصارات سريعة" : "Shortcuts"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Link
-                        to="/pos"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 px-2.5 text-[11.5px] font-bold text-white shadow-xs transition-all hover:from-amber-600 hover:to-amber-700 active:scale-95 sm:text-xs"
-                      >
-                        <Zap className="size-3 sm:size-3.5" />
-                        <span>{isAr ? "نقطة البيع" : "POS"}</span>
-                        <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[9px] font-mono">
-                          F2
-                        </kbd>
-                      </Link>
-
-                      <Link
-                        to="/sales"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Receipt className="size-3 text-muted-foreground sm:size-3.5" />
-                        <span>{isAr ? "الفواتير" : "Invoices"}</span>
-                      </Link>
-
-                      <Link
-                        to="/debts"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Wallet className="size-3 text-amber-500 sm:size-3.5" />
-                        <span>{isAr ? "الديون" : "Debts"}</span>
-                      </Link>
-
-                      <Link
-                        to={"/products" as any}
-                        search={{ barcode: undefined } as any}
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Package className="size-3 text-muted-foreground sm:size-3.5" />
-                        <span>{isAr ? "المنتجات" : "Products"}</span>
-                      </Link>
-                    </div>
+                  <div>
+                    <h3 className="text-sm font-bold tracking-tight text-foreground sm:text-[15px]">
+                      {isAr ? "الموجز التنفيذي والجاهزية اليومية" : "Executive Operations Briefing"}
+                    </h3>
+                    <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+                      {isAr
+                        ? "كفاءة حركة النقد ومسارات الإنجاز الفوري"
+                        : "Cash velocity & rapid execution paths"}
+                    </p>
                   </div>
                 </div>
-
-                {/* Card 2: Luxury Executive Chronos & Full Month Calendar (8 cols) — full-width nav header */}
-                <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-8 dark:bg-card">
-                  <div className="space-y-2.5">
-                    {/* Full-width Period Navigation Header */}
-                    <div className="space-y-2 border-b border-border/50 pb-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => stepPeriod(-1)}
-                          className="grid size-8 shrink-0 place-items-center rounded-full border border-border/70 bg-zinc-50 text-foreground shadow-2xs transition-all hover:bg-zinc-100 active:scale-95 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                          title={
-                            periodMode === "day"
-                              ? isAr
-                                ? "اليوم السابق"
-                                : "Previous day"
-                              : periodMode === "week"
-                                ? isAr
-                                  ? "الأسبوع السابق"
-                                  : "Previous week"
-                                : periodMode === "month"
-                                  ? isAr
-                                    ? "الشهر السابق"
-                                    : "Previous month"
-                                  : isAr
-                                    ? "السنة السابقة"
-                                    : "Previous year"
-                          }
-                        >
-                          <ChevronRight className="size-4 rotate-180 rtl:rotate-0" />
-                        </button>
-
-                        <div className="min-w-0 flex-1 text-center">
-                          <div className="truncate text-sm font-black tracking-tight text-foreground sm:text-base">
-                            {periodLabel}
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-muted-foreground sm:text-[11px]">
-                            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
-                              {periodModeLabel(periodMode, isAr)}
-                            </span>
-                            {isSelectedToday && (
-                              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-                                {isAr ? "مباشر" : "Live"}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => stepPeriod(1)}
-                          className="grid size-8 shrink-0 place-items-center rounded-full border border-border/70 bg-zinc-50 text-foreground shadow-2xs transition-all hover:bg-zinc-100 active:scale-95 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                          title={
-                            periodMode === "day"
-                              ? isAr
-                                ? "اليوم التالي"
-                                : "Next day"
-                              : periodMode === "week"
-                                ? isAr
-                                  ? "الأسبوع التالي"
-                                  : "Next week"
-                                : periodMode === "month"
-                                  ? isAr
-                                    ? "الشهر التالي"
-                                    : "Next month"
-                                  : isAr
-                                    ? "السنة التالية"
-                                    : "Next year"
-                          }
-                        >
-                          <ChevronLeft className="size-4 rotate-180 rtl:rotate-0" />
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={goToday}
-                            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-bold transition-all active:scale-95 ${
-                              isSelectedToday
-                                ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                : "border-border/70 bg-zinc-50 text-foreground hover:bg-zinc-100 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                            }`}
-                          >
-                            <CalendarCheck className="size-3" />
-                            {isAr ? "اليوم" : "Today"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={goYesterday}
-                            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-bold transition-all active:scale-95 ${
-                              isSelectedYesterday
-                                ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                : "border-border/70 bg-zinc-50 text-foreground hover:bg-zinc-100 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                            }`}
-                          >
-                            {isAr ? "أمس" : "Yesterday"}
-                          </button>
-                          {!isSelectedToday && (
-                            <button
-                              type="button"
-                              onClick={goToday}
-                              className="grid size-7 place-items-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-500 shadow-2xs transition-all hover:bg-amber-500/20 active:scale-95"
-                              title={isAr ? "العودة لتاريخ اليوم" : "Reset to Today"}
-                            >
-                              <RotateCcw className="size-3" />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="inline-flex items-center gap-0.5 rounded-full border border-border/70 bg-zinc-50 p-0.5 dark:bg-zinc-900/60">
-                          {PERIOD_MODES.map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => setPeriodMode(m)}
-                              className={`h-6 rounded-full px-2.5 text-[10px] font-bold transition-all ${
-                                periodMode === m
-                                  ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {periodModeLabel(m, isAr)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Full Month Calendar Grid */}
-                    <div className="rounded-xl border border-border/50 bg-zinc-50/50 p-2 dark:bg-zinc-900/40">
-                      <div className="mb-1 grid grid-cols-7 gap-1 text-center">
-                        {weekHeaders.map((w, idx) => (
-                          <span
-                            key={idx}
-                            className="py-0.5 text-[10px] font-bold text-muted-foreground/80 sm:text-[10.5px]"
-                          >
-                            {w}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div className="grid grid-cols-7 place-items-center gap-1">
-                        {calendarCells.map((cell, idx) => {
-                          const cellDateKey = `${cell.date.getFullYear()}-${String(cell.date.getMonth() + 1).padStart(2, "0")}-${String(cell.date.getDate()).padStart(2, "0")}`;
-                          const isSelected = periodMode === "day" && cellDateKey === anchorKey;
-                          const isTodayCell = cellDateKey === todayKey;
-                          const inRange =
-                            !!data &&
-                            periodMode !== "day" &&
-                            cell.date >= data.range.start &&
-                            cell.date < data.range.end;
-
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                setPeriodMode("day");
-                                setAnchorDate(startOfDay(cell.date));
-                              }}
-                              className={`grid size-6 place-items-center rounded-full font-mono text-[10px] font-semibold transition-all sm:size-6.5 sm:text-[11px] ${
-                                isSelected
-                                  ? "scale-105 bg-gradient-to-tr from-amber-500 to-amber-600 font-black text-white shadow-xs ring-2 ring-amber-500/50"
-                                  : inRange
-                                    ? "border border-primary/40 bg-primary/10 font-bold text-primary hover:bg-primary/20"
-                                    : isTodayCell
-                                      ? "border border-amber-500/60 bg-amber-500/10 font-bold text-amber-500 hover:bg-amber-500/20"
-                                      : cell.isCurrentMonth
-                                        ? "text-foreground hover:scale-105 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                                        : "text-[9px] text-muted-foreground/35 hover:text-muted-foreground/60"
-                              }`}
-                              title={formatFormalDate(cell.date, { isRtl: isAr })}
-                            >
-                              {cell.day}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Selected Period Feedback */}
-                    <div className="flex items-center justify-between pt-1 text-[10.5px] text-muted-foreground sm:text-[11.5px]">
-                      <div className="flex min-w-0 items-center gap-1.5 font-medium">
-                        <CalendarCheck className="size-3 shrink-0 text-amber-500" />
-                        <span className="truncate font-mono font-bold text-foreground">
-                          {selectedFormalDate}
-                        </span>
-                        <span className="hidden shrink-0 text-border/70 sm:inline">•</span>
-                        <span className="hidden shrink-0 truncate sm:inline">
-                          {calYear} {isAr ? "—" : "·"} {monthNamesAr[calMonth]}
-                        </span>
-                        {periodMode !== "day" && (
-                          <span className="inline-flex shrink-0 items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.2 text-[8px] font-bold text-primary">
-                            {periodModeLabel(periodMode, isAr)}
-                          </span>
-                        )}
-                        {!isSelectedToday && periodMode === "day" && (
-                          <span className="inline-flex shrink-0 items-center rounded-md border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.2 text-[8px] font-bold text-amber-600 dark:text-amber-400">
-                            {isAr ? "مفلتر" : "Filtered"}
-                          </span>
-                        )}
-                      </div>
-
-                      <Link
-                        to="/daily-journal"
-                        className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-bold text-amber-500 hover:text-amber-600 hover:underline sm:text-[11.5px] dark:hover:text-amber-400"
-                      >
-                        {isAr ? "دفتر اليومية" : "Journal"}
-                        <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="min-w-0 @4xl:col-span-12">{metricCards}</div>
+                <span className="hidden items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 sm:inline-flex dark:text-emerald-400">
+                  <CheckCircle2 className="size-3" />
+                  <span>{isAr ? "تشغيلي" : "Optimal"}</span>
+                </span>
               </div>
-            </>
-          );
-        })()}
+
+              {/* Live Clock — يملأ المكان بين الموجز وأزرار الإطلاق */}
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-border/60 bg-gradient-to-b from-zinc-50/80 to-white px-3 py-4 text-center dark:from-zinc-900/60 dark:to-card">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
+                  <Clock className="size-3 animate-pulse text-amber-500" />
+                  <span>{isAr ? "التوقيت المحلي" : "Local time"}</span>
+                  <Radio className="size-1.5 animate-pulse text-emerald-500" />
+                </div>
+                <div
+                  dir="ltr"
+                  className="mt-1.5 font-mono text-3xl font-black leading-none tracking-widest text-foreground sm:text-[38px]"
+                >
+                  {clockTime}
+                </div>
+                <div className="mt-3 space-y-1 text-[11px] font-semibold text-muted-foreground">
+                  <div className="flex items-center justify-center gap-1.5">
+                    <CalendarCheck className="size-3 shrink-0 text-amber-500" />
+                    <span>{gregorianFull}</span>
+                  </div>
+                  {hijri && (
+                    <div className="flex items-center justify-center gap-1.5 text-[10.5px]">
+                      <Moon className="size-3 shrink-0 text-primary" />
+                      <span>{hijri}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Fast Launchers Dock — زران في كل صف يملآن الحاوية */}
+            <div className="relative mt-3 border-t border-border/50 pt-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-muted-foreground sm:text-xs">
+                  {isAr ? "مسارات الإطلاق السريع:" : "Fast Actions:"}
+                </span>
+                <span className="text-[10px] font-medium text-muted-foreground/80">
+                  {isAr ? "اختصارات سريعة" : "Shortcuts"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  to="/pos"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 px-2.5 text-[11.5px] font-bold text-white shadow-xs transition-all hover:from-amber-600 hover:to-amber-700 active:scale-95 sm:text-xs"
+                >
+                  <Zap className="size-3 sm:size-3.5" />
+                  <span>{isAr ? "نقطة البيع" : "POS"}</span>
+                  <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[9px] font-mono">F2</kbd>
+                </Link>
+
+                <Link
+                  to="/sales"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Receipt className="size-3 text-muted-foreground sm:size-3.5" />
+                  <span>{isAr ? "الفواتير" : "Invoices"}</span>
+                </Link>
+
+                <Link
+                  to="/debts"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Wallet className="size-3 text-amber-500 sm:size-3.5" />
+                  <span>{isAr ? "الديون" : "Debts"}</span>
+                </Link>
+
+                <Link
+                  to={"/products" as any}
+                  search={{ barcode: undefined } as any}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Package className="size-3 text-muted-foreground sm:size-3.5" />
+                  <span>{isAr ? "المنتجات" : "Products"}</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: نبض الفترة — أهم ما يحتاج الانتباه (الوسط) */}
+          <DashboardAttentionCard
+            data={data}
+            loading={isLoading}
+            isAr={isAr}
+            isCurrentDay={isSelectedToday}
+            periodLabel={periodLabel}
+            className="@2xl:order-last @2xl:col-span-2 @4xl:order-none @4xl:col-span-4"
+          />
+
+          {/* Card 3: التنقّل الزمني المتكيّف (يوم/أسبوع/شهر/سنة) */}
+          <DashboardPeriodNavigator
+            mode={periodMode}
+            anchor={anchorDate}
+            now={now}
+            isAr={isAr}
+            onChange={(m, a) => {
+              setPeriodMode(m);
+              setAnchorDate(startOfDay(a));
+            }}
+            className="@4xl:col-span-4"
+          />
+
+          <div className="min-w-0 @2xl:order-last @2xl:col-span-2 @4xl:order-none @4xl:col-span-12">
+            {metricCards}
+          </div>
+        </div>
       </div>
 
       {/* Charts row */}
