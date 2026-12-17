@@ -55,9 +55,9 @@
 | الملف | السبب |
 | :-- | :-- |
 | `docs/archive/superseded/expenses-redesign-plan-ar-draft.md` + `docs/plans/expenses/expenses-redesign-plan.md` | خطتان لنفس محور إعادة تصميم المصروفات (الثانية أحدث/أشمل). |
-| `docs/archive/superseded/amount-input-unified-plan-ar.md` + `docs/plans/amount-and-quantity-input-unified-plan.md` | الأولى (2026-10-18) سابقة للثانية (2026-10-19). |
-| `docs/archive/superseded/amount-input-unified-plan.md` + `docs/plans/amount-and-quantity-input-unified-plan.md` | الأولى تخص المبالغ وحدها، استُبدلت بخطة المبالغ+الكميات. |
-| `docs/plans/invoice-printing-system-analysis.md` (تحليل طباعة) + `docs/plans/rebuild/rebuild-plan.md` (تقرير إعادة بناء) | اسمان متطابقان لمحتوى مختلف — تضليل شديد. |
+| `docs/archive/superseded/amount-input-unified-plan-ar.md` + `docs/archive/plans/completed/amount-and-quantity-input-unified-plan.md` | الأولى (2026-10-18) سابقة للثانية (2026-10-19). |
+| `docs/archive/superseded/amount-input-unified-plan.md` + `docs/archive/plans/completed/amount-and-quantity-input-unified-plan.md` | الأولى تخص المبالغ وحدها، استُبدلت بخطة المبالغ+الكميات. |
+| `docs/plans/invoice-printing-system-analysis.md` (تحليل طباعة) + `docs/archive/plans/completed/rebuild-plan.md` (تقرير إعادة بناء) | اسمان متطابقان لمحتوى مختلف — تضليل شديد. |
 | `docs/audit/` + `docs/audits/` | نفس الفئة باسمين. |
 | `docs/archive/offline-first/2026-09-30_guide_offline-first-architecture.md` + `...-v2.md` + `audit` + `report` | سلسلة وثائق Offline ERP المُزال. |
 | `docs/milling/04_القرارات_التكميلية.md` + `04_..._والثغرات.md` | ترقيم `04_` مكرر بمحتويين مختلفين. |
@@ -113,7 +113,7 @@
 
 ## 6. الملفات القديمة (Legacy)
 
-- `docs/architecture/2026-09-30_*offline-first*` (6 ملفات) — ميزة Offline ERP **أُزيلت** حسب `docs/plans/OFFLINE_PWA_REMOVAL_PLAN.md`.
+- `docs/architecture/2026-09-30_*offline-first*` (6 ملفات) — ميزة Offline ERP **أُزيلت** حسب `docs/archive/plans/completed/OFFLINE_PWA_REMOVAL_PLAN.md`.
 - `docs/archive/milling/2026-10-13_guide_milling-analysis-ar.md` — مُعلَّم «⚠️ وثيقة مُلغاة».
 - `docs/archive/misc/deployment-help-session.md` — محتوى جلسة مساعدة بمسارات مطلقة (`C:/Users/...`) ليس وثيقة رسمية.
 - `docs/archive/*` — أرشيف قائم (يبقى تحت أرشيف موحّد).
@@ -166,9 +166,9 @@
 | `docs/database/README.md` | `docs/database/README.md` | هو أصلاً صفحة توجيه لقاعدة البيانات. |
 | `docs/deployment/docker-cache-policy.md` | `docs/deployment/docker-cache-policy.md` | منهجية. |
 | `docs/deployment/local-production-docker-runbook.md` | `docs/deployment/local-production-docker-runbook.md` | إزالة التاريخ من وثيقة دائمة. |
-| `docs/plans/invoice-printing-system-analysis.md` | `docs/plans/invoice-printing-system-analysis.md` | كان يلتبس مع `docs/plans/rebuild/rebuild-plan.md`. |
-| `docs/plans/rebuild/rebuild-plan.md` | `docs/plans/rebuild/rebuild-plan.md` | نقل لفئة الخطط. |
-| `docs/plans/rebuild/rebuild-plan-v2-product-count.md` | `docs/plans/rebuild/rebuild-plan-v2-product-count.md` | نقل. |
+| `docs/plans/invoice-printing-system-analysis.md` | `docs/plans/invoice-printing-system-analysis.md` | كان يلتبس مع `docs/archive/plans/completed/rebuild-plan.md`. |
+| `docs/archive/plans/completed/rebuild-plan.md` | `docs/archive/plans/completed/rebuild-plan.md` | نقل لفئة الخطط. |
+| `docs/archive/plans/completed/rebuild-plan-v2-product-count.md` | `docs/archive/plans/completed/rebuild-plan-v2-product-count.md` | نقل. |
 | `docs/plans/hrm/hrm-implementation-plan.md` | `docs/plans/hrm/hrm-implementation-plan.md` | نقل + kebab-case. |
 | `docs/plans/hrm/hrm-implementation-plan-ar.md` | `docs/plans/hrm/hrm-implementation-plan-ar.md` | نفسه. |
 | `docs/plans/hrm/hrm-implementation-status.md` | `docs/plans/hrm/hrm-implementation-status.md` | نفسه. |

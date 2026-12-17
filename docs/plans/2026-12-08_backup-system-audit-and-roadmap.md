@@ -159,7 +159,7 @@
 
 - الكود المنتجّي: `src/lib/backup/engine.ts`، `src/lib/backup/auto-scheduler.ts`، `src/components/backup-settings-card.tsx`، `src/components/backup-restore-dialog.tsx`، ودوال `src/functions/reports/backup.ts`.
 - قاعدة البيانات والنشر: `supabase/migrations/`، سياسات Storage، `deploy/supabase-stack/docker-compose.yml`، وإعدادات البيئة/الخدمة الخلفية.
-- وثائق النسخ القديمة: `docs/plans/2026-10-01_plan_backup.md`، `docs/plans/2026-10-01_report_backup-implementation-notes.md`، وملفات `docs/operations/backup/`.
+- وثائق النسخ القديمة: `docs/plans/2026-10-01_plan_backup.md`، `docs/reports/2026-10-01_report_backup-implementation-notes.md`، وملفات `docs/operations/backup/`.
 - توثيق التشغيل: `docs/deployment/database-and-docker-commands.md` و`docs/OPERATIONS_RUNBOOK.md` لتوضيح وظيفة `db:backup` وموقع النسخ الذاتي والاستعادة.
 
 ## 10. حدود هذه المراجعة

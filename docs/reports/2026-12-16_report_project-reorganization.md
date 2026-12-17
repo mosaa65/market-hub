@@ -47,8 +47,8 @@
 | `docs/ENVIRONMENT_VARIABLES.md` | `docs/development/environment/environment-variables.md` |
 | `docs/OPERATIONS_RUNBOOK.md` | `docs/operations/operations-runbook.md` |
 | `docs/hr-simplification-plan.md` | `docs/plans/hrm/hr-simplification-plan.md` |
-| `docs/rebuild-plan.md` | `docs/plans/rebuild/rebuild-plan.md` |
-| `docs/rebuild-plan-v2-product-count.md` | `docs/plans/rebuild/rebuild-plan-v2-product-count.md` |
+| `docs/rebuild-plan.md` | `docs/archive/plans/completed/rebuild-plan.md` |
+| `docs/rebuild-plan-v2-product-count.md` | `docs/archive/plans/completed/rebuild-plan-v2-product-count.md` |
 | `docs/خطه_حقل -الارقام -الموحده.md` | `docs/archive/superseded/amount-input-unified-plan-ar.md` |
 
 ### 2.3 مجلدات وفئات
@@ -298,3 +298,65 @@ supabase/
 | روابط Markdown داخل `supabase/` | ✅ 0 روابط مكسورة جديدة |
 
 > **ملاحظة:** `supabase/.temp/` لم يُمسّ لأنه حالة CLI محلية (gitignored) ويقرأها `scripts/db/db-run.mjs`.
+
+---
+
+## 14. المرحلة الرابعة — التنظيف النهائي وإعادة التصنيف (تحديث 2026-12-16)
+
+### 14.1 حذف مخرجات البناء المحلية (gitignored — تُولَّد من جديد)
+| المجلد | الحجم | الإجراء |
+| :-- | :-- | :-- |
+| `.output/` | 28.7 MB | حُذف |
+| `backend/dist/` | 3.6 MB | حُذف |
+| `dist/` | 0.1 MB | حُذف |
+| `.wrangler/`, `.tanstack/`, `.nitro/`, `.vinxi/` | — | حُذفت إن وُجدت |
+
+وأُضيف أمر `npm run clean` (`scripts/dev/clean-build-artifacts.mjs`) لحذف هذه المخرجات بأمر واحد.
+
+### 14.2 إعادة تصنيف الوثائق (بين `reports` / `audits` / `plans`)
+| الملف | من | إلى |
+| :-- | :-- | :-- |
+| `2026-10-01_audit_component-inventory.md` | reports | audits |
+| `2026-10-01_audit_design-system.md` | reports | audits |
+| `2026-10-05_audit_printing-post-merge.md` | reports | audits |
+| `2026-11-07_printing-audit-status-review-ar.md` | reports | audits |
+| `2026-11-07_voice-recording-comprehensive-audit-ar.md` | reports | audits |
+| `2026-10-05_audit_printing-unused-settings.md` | architecture | audits |
+| `2026-10-01_report_backup-implementation-notes.md` | plans | reports |
+| `2026-10-03_report_handoff.md` | plans | reports |
+| `2026-10-04_report_handoff-next.md` | plans | reports |
+| `2026-10-06_report_handoff-next-2.md` | plans | reports |
+| `REALTIME_BASELINE_AUDIT_REPORT.md` | plans | audits |
+| `REALTIME_REDESIGN_FINAL_EXECUTION_REPORT.md` | plans | reports |
+
+### 14.3 أرشفة الخطط المكتملة
+نُقلت إلى `docs/archive/plans/completed/` مع فهرس `README.md`:
+- `rebuild-plan-v2-product-count.md` · `rebuild-plan.md` (نموذج عدّ المنتجات — منفَّذ V1–V5)
+- `OFFLINE_PWA_REMOVAL_PLAN.md` (إزالة Offline ERP — منفَّذة)
+- `settings-ui-plan.md` (منفَّذة)
+- `amount-and-quantity-input-unified-plan.md` (كل المراحل مكتملة)
+
+وحُذف مجلد `docs/plans/rebuild/` بعد أن أصبح فارغًا.
+
+### 14.4 تحديث الفهارس والروابط
+- أُعيدت كتابة: `docs/plans/README.md` · `docs/reports/README.md` · `docs/audits/README.md` · `docs/archive/README.md` + `docs/archive/plans/completed/README.md` (جديد).
+- حُدّثت كل المراجع النصية والروابط النسبية آليًا بعد النقل.
+
+### 14.5 فحص الكود الميت (تقرير فقط — لم يُحذف أي كود)
+أُجري فحص استدلالي للملفات غير المستوردة في `src/` (باستثناء `routes/`، الاختبارات، والملفات المولّدة).
+النتيجة: **~65 ملفًا مرشّحًا** غير مرجوع إليه نصيًا، أبرزها:
+- مكوّنات `src/components/ui/*` غير مستخدمة (shadcn primitives متاحة للاستخدام المستقبلي).
+- ملفات `src/components/statements/*` و`src/components/payroll/*` (تقارير/بطاقات قديمة).
+- ملفات `src/functions/*` (server functions لم تعد مستدعاة).
+- `src/lib/*` وحدات مساعدة غير مستوردة (مثل `db-health`, `view-mode-storage`).
+
+> **لم يُحذف أي منها** لأن الفحص الاستدلالي قد يخطئ (استيرادات ديناميكية، واجهات UI مقصودة للاستخدام لاحقًا). يُنصح بمراجعتها لاحقًا بأداة متخصصة (مثل `knip`/`ts-prune`) وحذفها في دفعة منفصلة مع اختبارات.
+
+### 14.6 التحقق بعد المرحلة الرابعة
+| الفحص | النتيجة |
+| :-- | :-- |
+| `tsc --noEmit` | ✅ 0 أخطاء |
+| `vitest run` | ✅ 77/77 |
+| `test:scripts` (tsx) | ✅ 41/41 |
+| روابط الوثائق (خارج الأرشيف) | ✅ 0 كسور جديدة |
+| `npm run clean` | ✅ يعمل |

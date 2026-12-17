@@ -128,7 +128,7 @@
 
 ## 6. الإعدادات: المستخدمة وغير المستخدمة
 
-التفصيل الكامل في [`docs/PRINTING_UNUSED_SETTINGS.md`](./PRINTING_UNUSED_SETTINGS.md).
+التفصيل الكامل في [`docs/audits/2026-10-05_audit_printing-unused-settings.md`](./2026-10-05_audit_printing-unused-settings.md).
 
 ### مستخدمة فعليًا
 - `vortex_print_settings_v2` — behavior, method, preview, copies, paperId,
@@ -167,4 +167,4 @@
 | 13. الأداء (snapshot للمعاينة، عدم إعادة الجلب) | ✅ |
 | 14. الاختبارات | ✅ 81 اختبار محرك طباعة + اختبار السجل |
 | 15. Browser QA | ✅ `npm run build` + lint نظيف على الملفات المعدّلة |
-| 16. ESC/POS Transport + Branding + Company Profile (جولة لاحقة) | ✅ [PRINTING_REMAINING_ISSUES.md](./PRINTING_REMAINING_ISSUES.md) |
+| 16. ESC/POS Transport + Branding + Company Profile (جولة لاحقة) | ✅ [PRINTING_REMAINING_ISSUES.md](../reports/2026-10-05_report_printing-remaining-issues.md) |

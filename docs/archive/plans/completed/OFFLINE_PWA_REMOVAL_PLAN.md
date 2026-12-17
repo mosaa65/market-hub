@@ -46,7 +46,7 @@ PWA تختصر الواجهة في تطبيق مثبت على الجهاز ول�
 
 ### Offline ERP
 
-Offline ERP الحالي هو طبقة أخرى داخل [src/lib/offline](../src/lib/offline)، وتتضمن:
+Offline ERP الحالي هو طبقة أخرى داخل `src/lib/offline` (أُزيلت لاحقًا)، وتتضمن:
 
 - outbox عمليات.
 - مخزن LocalStorage للمفتاح `markethub_outbox`.

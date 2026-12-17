@@ -60,6 +60,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 const DashboardCharts = lazy(() => import("@/components/dashboard/dashboard-charts"));
+import { nestApi } from "@/lib/api/nest-client";
 
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({ meta: [{ title: "Dashboard — Vortex ERP" }] }),
@@ -1432,8 +1433,7 @@ function DashboardPage() {
               <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </Link>
           }
-          empty={(data?.lowStock.length ?? 0) === 0}
-          emptyLabel={`✓ ${isAr ? "المخزون بحالة جيدة" : "All stock is healthy"}`}
+          empty
           emptyTone="good"
         >
           {(data?.lowStock ?? []).map((p: any) => {

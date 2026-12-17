@@ -283,7 +283,7 @@ Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
 
 تم اعتماد قرار توثيقي منفصل لحذف ميزة Offline ERP وعدم الخلط بينها وبين PWA والتثبيت أو كاش Docker.
 
-- الخطة المعتمدة والتفصيلية: [خطة حذف Offline وإبقاء PWA](../plans/OFFLINE_PWA_REMOVAL_PLAN.md)
+- الخطة المعتمدة والتفصيلية: [خطة حذف Offline وإبقاء PWA](../archive/plans/completed/OFFLINE_PWA_REMOVAL_PLAN.md)
 - النظام يعمل داخليًا على Docker وSupabase وNestJS عند توفر الشبكة المحلية، ولا يعتمد على نت خارجي لتشغيل الخوادم المحلية.
 - لا تبدأ عملية حذف Offline دون نسخ احتياطي ومراجعة استعمالات `sync_apply_operation` وحقول الطابور.
 - لا تمسح PWA أو manifest أو Docker cache policy في مرحلة حذف Offline؛ هذه آليات منفصلة.

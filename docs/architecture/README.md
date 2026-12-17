@@ -10,7 +10,7 @@
 
 ## المخططات والتدقيقات المعمارية
 - [`NESTJS_MIGRATION_MASTER_PLAN.md`](NESTJS_MIGRATION_MASTER_PLAN.md) — المخطط المعماري للباكند NestJS.
-- [`2026-10-05_audit_printing-unused-settings.md`](2026-10-05_audit_printing-unused-settings.md) — تحليل إعدادات الطباعة المهجورة.
+- [`2026-10-05_audit_printing-unused-settings.md`](../audits/2026-10-05_audit_printing-unused-settings.md) — تحليل إعدادات الطباعة المهجورة.
 
 ## ذات صلة
 - [دليل التطوير والشروحات](../../development/README.md)

@@ -1,7 +1,7 @@
 # خطة: حقل الأرقام الموحد — `AmountInput` (المبالغ) + `QuantityInput` (الكميات)
 
 > **الحالة العامة:** ✅ مكتملة — المكوّنان مبنيان ومستخدمان في كل شاشات النظام، **ولا يوجد أي `type="number"` في `src/`**، وقاعدة eslint تمنعه مستقبلًا.
-> **الوثيقة التفصيلية:** [`docs/plans/amount-and-quantity-input-unified-plan.md`](../../plans/amount-and-quantity-input-unified-plan.md)
+> **الوثيقة التفصيلية:** [`docs/archive/plans/completed/amount-and-quantity-input-unified-plan.md`](../plans/completed/amount-and-quantity-input-unified-plan.md)
 > **آخر تحديث:** 2026-10-18
 >
 > **الهدف:** مكوّنان فقط لكل حقول الأرقام في النظام، كلاهما `type="text"` + `inputMode="decimal"` فلا يتغيّر الرقم بعجلة الماوس إطلاقًا، مع فاصلة آلاف وتفقيط للمال، وحدود وكسر عشري للكميات. **أزرار الزيادة/النقصان تبقى كما هي** في شاشاتها.

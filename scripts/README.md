@@ -25,7 +25,7 @@
 | `backup/` | النسخ الاحتياطي المحلي (`backup-local-production.ps1`, `local_backup.ps1`). |
 | `checks/` | فحوصات الجودة والاختبارات (`check-*`, `run-tsx-tests.mjs`, `audit-customer-balances.mjs`). |
 | `release/` | تصدير وتحديث إصدارات العملاء (`export-customer-release.ps1`, `update-development-customer.ps1`, `verify-release-images.ps1`). |
-| `dev/` | أدوات التطوير المحلية (`dev-menu.bat`, سكربتات الوصول من الجوال). |
+| `dev/` | أدوات التطوير المحلية (`dev-menu.bat`, سكربتات الوصول من الجوال، و`clean-build-artifacts.mjs` عبر `npm run clean`). |
 
 > السكربتات النشطة تحسب جذر المستودع تلقائياً (`$RepoRoot` / `process.cwd()`)، لذا شغّلها من جذر المشروع أو عبر أوامر `npm run`.
 > تم حذف مجلد `scripts/archive/` (سكربتات مهجورة/تشخيصية/ترحيل قديمة) لأنها لم تعد مشرفة ولا مستخدمة — لا تعتمد على أي مسار سابق له.
