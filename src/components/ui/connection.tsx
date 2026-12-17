@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
  * `useOnline()` reports connectivity; `ConnectionBanner` surfaces it at the top of
  * the app and offers a retry that refetches everything in the cache.
  */
-export function useOnline(): boolean {
+function useOnline(): boolean {
   const [online, setOnline] = React.useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -76,7 +76,7 @@ export function ConnectionBanner() {
  * Distinguishes "you are offline" from "the server refused" from "this record
  * does not exist", because the remedy is different in each case.
  */
-export function describeQueryError(error: unknown): {
+function describeQueryError(error: unknown): {
   title: string;
   description: string;
   canRetry: boolean;

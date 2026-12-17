@@ -88,7 +88,10 @@ const firstArticle = getHelpArticle("what-is-vortex-erp");
 assert.ok(firstArticle, "First article must exist");
 const secondArticle = firstArticle ? getNextArticle(firstArticle) : undefined;
 assert.equal(secondArticle?.slug, "login-and-interface");
-assert.equal(secondArticle ? getPreviousArticle(secondArticle)?.slug : undefined, "what-is-vortex-erp");
+assert.equal(
+  secondArticle ? getPreviousArticle(secondArticle)?.slug : undefined,
+  "what-is-vortex-erp",
+);
 
 // 6. Search & Arabic normalization checks
 assert.ok(searchHelpArticles("ديسمبر").length > 0, "Should find fiscal year December note");

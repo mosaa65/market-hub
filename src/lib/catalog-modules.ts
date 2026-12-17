@@ -55,7 +55,7 @@ function releaseLiveChannel(): void {
 }
 
 /** تسجيل مستمع على قناة الإعدادات المشتركة — يعيد دالة الفصل. */
-export function subscribeCatalogModulesLive(listener: (row: any) => void): () => void {
+function subscribeCatalogModulesLive(listener: (row: any) => void): () => void {
   liveListeners.add(listener);
   liveRefCount++;
   ensureLiveChannel();
@@ -66,7 +66,7 @@ export function subscribeCatalogModulesLive(listener: (row: any) => void): () =>
   };
 }
 
-export const DEFAULT_CATALOG_CONFIG: CatalogModulesConfig = {
+const DEFAULT_CATALOG_CONFIG: CatalogModulesConfig = {
   enableUnits: true,
   enableGrainGrades: true,
   enablePackagingBags: true,
@@ -109,7 +109,7 @@ function coerceConfig(raw: unknown): CatalogModulesConfig | null {
   };
 }
 
-export function getCatalogModulesConfig(): CatalogModulesConfig {
+function getCatalogModulesConfig(): CatalogModulesConfig {
   if (typeof window === "undefined") return { ...DEFAULT_CATALOG_CONFIG };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -123,7 +123,7 @@ export function getCatalogModulesConfig(): CatalogModulesConfig {
   }
 }
 
-export function saveCatalogModulesConfig(config: CatalogModulesConfig): void {
+function saveCatalogModulesConfig(config: CatalogModulesConfig): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));

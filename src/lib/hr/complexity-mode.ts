@@ -17,7 +17,7 @@ export type HrComplexityMode = "basic" | "advanced";
 const STORAGE_KEY = "hr_complexity_mode";
 
 /** معرّفات الواجهات المتقدمة — تُخفى في الوضع الأساسي. */
-export const HR_ADVANCED_ROUTE_IDS = new Set<string>([
+const HR_ADVANCED_ROUTE_IDS = new Set<string>([
   "hr-departments",
   "hr-positions",
   "hr-attendance",

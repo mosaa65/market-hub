@@ -20,7 +20,7 @@ export function normalizeGoogleOAuthClientId(raw?: string | null): string {
   return GOOGLE_CLIENT_ID_PATTERN.test(cleaned) ? cleaned : "";
 }
 
-export function isGoogleOAuthClientIdValid(raw?: string | null): boolean {
+function isGoogleOAuthClientIdValid(raw?: string | null): boolean {
   return Boolean(normalizeGoogleOAuthClientId(raw));
 }
 
@@ -101,9 +101,7 @@ export async function ensureGoogleIdentityScript(): Promise<void> {
   });
 }
 
-export async function fetchGoogleUserProfile(
-  accessToken: string,
-): Promise<DirectGoogleDriveProfile> {
+async function fetchGoogleUserProfile(accessToken: string): Promise<DirectGoogleDriveProfile> {
   const res = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
     headers: { Authorization: `Bearer ${accessToken}` },
   });

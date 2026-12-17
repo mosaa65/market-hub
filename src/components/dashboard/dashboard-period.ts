@@ -40,17 +40,17 @@ export function addDays(d: Date, n: number): Date {
 }
 
 /** الأسبوع يبدأ السبت (نفس ترتيب تقويم اللوحة). */
-export function startOfWeek(d: Date): Date {
+function startOfWeek(d: Date): Date {
   const base = startOfDay(d);
   const offset = (base.getDay() + 1) % 7; // Saturday -> 0
   return addDays(base, -offset);
 }
 
-export function startOfMonth(d: Date): Date {
+function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1);
 }
 
-export function startOfYear(d: Date): Date {
+function startOfYear(d: Date): Date {
   return new Date(d.getFullYear(), 0, 1);
 }
 

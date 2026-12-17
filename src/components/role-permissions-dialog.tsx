@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components -- يصدّر بيانات الأدوار (ROLE_DEFINITIONS و CAPABILITY_MATRIX) مع المكوّن عمداً */
 import { useState } from "react";
 import {
   Dialog,
@@ -42,7 +41,7 @@ export type RoleDefinition = {
   criticalRestrictions: { ar: string[]; en: string[] };
 };
 
-export const ROLE_DEFINITIONS: RoleDefinition[] = [
+const ROLE_DEFINITIONS: RoleDefinition[] = [
   {
     id: "superadmin",
     title: { ar: "سوبر أدمن (مدير المنصة)", en: "Platform Superadmin" },
@@ -278,7 +277,7 @@ type CapabilityGroup = {
   }[];
 };
 
-export const CAPABILITY_MATRIX: CapabilityGroup[] = [
+const CAPABILITY_MATRIX: CapabilityGroup[] = [
   {
     category: { ar: "إدارة المنصة والتراخيص (Platform & Licensing)", en: "Platform & Licensing" },
     features: [

@@ -10,12 +10,12 @@ export const DateRangeFilterSchema = z.object({
   endDate: z.string().optional(),
 });
 
-export const PaginationSchema = z.object({
+const PaginationSchema = z.object({
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(500).default(50),
 });
 
-export const SortSchema = z.object({
+const SortSchema = z.object({
   field: z.string(),
   order: z.enum(["asc", "desc"]).default("desc"),
 });

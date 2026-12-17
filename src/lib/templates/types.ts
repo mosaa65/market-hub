@@ -213,9 +213,9 @@ export interface PrintJobItem {
 // empty string) that risked re-introducing a hard-coded product-owner name in
 // printed documents. Company Profile (name, logo, footer) is the single source
 // of identity — see src/lib/printing/company-profile.ts.
-export const DEFAULT_COMPANY_LOGO = "/vortex-erp-wordmark.png";
+const DEFAULT_COMPANY_LOGO = "/vortex-erp-wordmark.png";
 
-export function getCompanyLogo(doc: UnifiedDocumentData): string {
+function getCompanyLogo(doc: UnifiedDocumentData): string {
   const logo = doc.company?.logo || (doc.company as Record<string, any>)?.logo_url;
   if (
     logo &&
@@ -238,7 +238,7 @@ export function escapeHtml(s: unknown): string {
 }
 
 /** Format money and quantities consistently with the POS digit preference. */
-export function formatPrintQuantity(value: number): string {
+function formatPrintQuantity(value: number): string {
   const quantity = Number(value);
   const formatted = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 3,

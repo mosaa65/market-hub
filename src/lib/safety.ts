@@ -72,9 +72,7 @@ export type DeleteOutcome =
 /* ------------------------------------------------------------------ */
 
 /** Returns `null` when reference counting is unavailable (never throws). */
-export async function getProductReferenceCounts(
-  productId: string,
-): Promise<ReferenceCounts | null> {
+async function getProductReferenceCounts(productId: string): Promise<ReferenceCounts | null> {
   // Backend (Use Case) — نقطة الدخول الوحيدة (ADR-001).
   try {
     const res = await productReferenceCountsFn({ data: { productId } });

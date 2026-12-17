@@ -6,7 +6,7 @@ export const createSalesReturnFn = async (args: { data: any }) => {
   return { ok: true as const, returnId, returnNumber, total };
 };
 
-export const createCatalogSalesReturnFn = async (args: { data: any }) => {
+const createCatalogSalesReturnFn = async (args: { data: any }) => {
   const { returnId, returnNumber, total } = await nestApi.sales.createSalesReturn({
     ...args.data,
     invoiceId: args.data.invoiceId ?? null,

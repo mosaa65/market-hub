@@ -120,7 +120,7 @@ export function generateReportCSV(payload: ReportExportPayload): string {
   return `\uFEFF${lines.join("\r\n")}`;
 }
 
-export function downloadReportCSV(payload: ReportExportPayload, filename?: string): void {
+function downloadReportCSV(payload: ReportExportPayload, filename?: string): void {
   const content = generateReportCSV(payload);
   const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");

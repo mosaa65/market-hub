@@ -186,7 +186,7 @@ export const inspectContainerFn = createServerFn({ method: "POST" })
     return inspectContainer(data.container);
   });
 
-export const runProbeFn = createServerFn({ method: "POST" })
+const runProbeFn = createServerFn({ method: "POST" })
   .validator(z.object({ container: z.string().min(1).max(200), probe: z.string().min(1).max(40) }))
   .middleware([requireSupabaseAuth])
   .handler(async ({ data, context }: any) => {

@@ -34,7 +34,7 @@ export function useMediaQuery(query: string): boolean {
 }
 
 /** Breakpoint used to split the workspace: `lg` (1024px), matching Tailwind. */
-export const DESKTOP_QUERY = "(min-width: 1024px)";
+const DESKTOP_QUERY = "(min-width: 1024px)";
 
 export function useIsDesktop(): boolean {
   return useMediaQuery(DESKTOP_QUERY);

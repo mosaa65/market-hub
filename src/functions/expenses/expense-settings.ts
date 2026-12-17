@@ -19,7 +19,7 @@ export const expenseCategoryAccountsFn = async () => {
   return data ?? [];
 };
 
-export const expenseLedgerAccountsFn = async () => {
+const expenseLedgerAccountsFn = async () => {
   const { data } = await (supabase as any)
     .from("accounts")
     .select("id, code, name_ar, name_en")
@@ -76,7 +76,7 @@ export const deleteExpenseCategoryFn = async (args: { data: { id: string } }) =>
   return data;
 };
 
-export const setExpenseCategoryAccountFn = async (args: {
+const setExpenseCategoryAccountFn = async (args: {
   data: { categoryId: string; accountId: string | null };
 }) => {
   const { data, error } = await supabase.rpc("set_expense_category_account", {
@@ -87,6 +87,6 @@ export const setExpenseCategoryAccountFn = async (args: {
   return data;
 };
 
-export const setExpenseLedgerAccountFn = async (args: { data: any }) => {
+const setExpenseLedgerAccountFn = async (args: { data: any }) => {
   return { ok: true as const };
 };

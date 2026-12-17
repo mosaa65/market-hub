@@ -40,7 +40,7 @@ export { Input };
 
 export type { FieldSize } from "@/design/styles";
 
-export const fieldSizeClass: Record<FieldSize, string> = {
+const fieldSizeClass: Record<FieldSize, string> = {
   sm: "h-8 px-3 text-[13px]",
   md: "h-9 px-3 text-sm",
   lg: "h-11 px-4 text-base sm:text-sm",
@@ -60,7 +60,7 @@ export const fieldSurfaceClass = cn(
 );
 
 /** Pill-shaped variant used by the global search bar. */
-export const pillFieldSurfaceClass = cn(
+const pillFieldSurfaceClass = cn(
   "w-full min-w-0 rounded-full border-border/60 bg-surface text-foreground",
   "shadow-[inset_0_1px_0_0_oklch(1_0_0/0.05),0_1px_2px_0_oklch(0_0_0/0.12)]",
   "transition-[border-color,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
@@ -70,7 +70,7 @@ export const pillFieldSurfaceClass = cn(
 );
 
 // Backward-compatible alias kept for existing imports.
-export const pillFieldSurface = pillFieldSurfaceClass;
+const pillFieldSurface = pillFieldSurfaceClass;
 
 /** Types whose value is a quantity/amount and is therefore digit-normalizable. */
 const NUMERIC_TYPES = new Set(["number", "decimal", "currency", "percent", "integer"]);
@@ -398,13 +398,13 @@ export interface CurrencyInputProps extends Omit<NumberInputProps, "suffix"> {
 }
 
 /** Money field: stores a number, shows the amount with a currency symbol. */
-export function CurrencyInput({ symbol, ...props }: CurrencyInputProps) {
+function CurrencyInput({ symbol, ...props }: CurrencyInputProps) {
   const resolved = symbol ?? getCompanyCurrencySymbol();
 
   return <NumberInput {...props} suffix={resolved} decimal />;
 }
 
 /** Percentage field, bounded to a sensible range (0–100 by default). */
-export function PercentInput({ max = 100, min = 0, ...props }: NumberInputProps) {
+function PercentInput({ max = 100, min = 0, ...props }: NumberInputProps) {
   return <NumberInput {...props} min={min} max={max} suffix="%" decimal />;
 }

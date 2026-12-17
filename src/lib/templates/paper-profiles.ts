@@ -56,7 +56,7 @@ export const PAPER_PROFILES: Record<PaperProfileId, PaperProfile> = {
   },
 };
 
-export function getPaperProfile(id: PaperProfileId): PaperProfile {
+function getPaperProfile(id: PaperProfileId): PaperProfile {
   return PAPER_PROFILES[id];
 }
 

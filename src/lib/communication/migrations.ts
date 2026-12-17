@@ -69,6 +69,6 @@ export function resolveSettingsSource(cloud: unknown, local: unknown): Communica
 }
 
 /** نوع مساعد للمستدعين الذين ما زالوا على واجهة V1. */
-export function v2FromV1Settings(settings: CommunicationSettings): CommunicationSettingsV2 {
+function v2FromV1Settings(settings: CommunicationSettings): CommunicationSettingsV2 {
   return migrateV1ToV2(settings as unknown as Record<string, unknown>);
 }

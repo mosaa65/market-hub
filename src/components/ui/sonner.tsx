@@ -383,5 +383,5 @@ const Toaster = ({ ...props }: ToasterProps) => {
   );
 };
 
-export { Toaster, sonnerToast as toast, getActiveToastsCount };
+export { Toaster, sonnerToast as toast };
 export * from "@/lib/toast-sound";

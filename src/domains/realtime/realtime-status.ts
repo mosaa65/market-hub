@@ -96,7 +96,7 @@ class RealtimeStatusStore {
 
 export const realtimeStatusStore = new RealtimeStatusStore();
 
-export function useRealtimeStatus(): RealtimeStatusSummary {
+function useRealtimeStatus(): RealtimeStatusSummary {
   const [summary, setSummary] = useState<RealtimeStatusSummary>(() =>
     realtimeStatusStore.getSummary(),
   );

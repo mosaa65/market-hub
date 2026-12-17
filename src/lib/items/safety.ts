@@ -37,7 +37,7 @@ export interface ItemHistorySummary {
  * Does this item already have a ledger? Returns zeroes when the counts cannot
  * be read, and treats "unknown" as "has history" for the caller's safety.
  */
-export async function getItemHistory(itemId: string): Promise<ItemHistorySummary> {
+async function getItemHistory(itemId: string): Promise<ItemHistorySummary> {
   const empty: ItemHistorySummary = {
     hasHistory: false,
     movementCount: 0,
@@ -84,7 +84,7 @@ export async function getItemHistory(itemId: string): Promise<ItemHistorySummary
  * Whether the current user may perform a governed policy change.
  * Mirrors the server check in `approve_item_policy_change()`.
  */
-export function canApprovePolicyChange(hasRole: (role: string) => boolean): boolean {
+function canApprovePolicyChange(hasRole: (role: string) => boolean): boolean {
   return hasRole("owner") || hasRole("manager");
 }
 
@@ -115,7 +115,7 @@ export interface SaveItemPolicyResult {
  * `products` directly. The RPC applies the same rules the database trigger
  * enforces and writes the audit entry.
  */
-export async function saveItemPolicy(input: SaveItemPolicyInput): Promise<SaveItemPolicyResult> {
+async function saveItemPolicy(input: SaveItemPolicyInput): Promise<SaveItemPolicyResult> {
   try {
     await saveItemPolicyFn({
       data: {
@@ -143,7 +143,7 @@ export async function saveItemPolicy(input: SaveItemPolicyInput): Promise<SaveIt
  * written reason, which is stored in the audit trail with the before/after
  * snapshot.
  */
-export async function approvePolicyChange(input: {
+async function approvePolicyChange(input: {
   itemId: string;
   nature: ItemNature;
   inventoryPolicy: InventoryPolicy;
@@ -169,7 +169,7 @@ export async function approvePolicyChange(input: {
 }
 
 /** Reads the effective policy the server will use, including any company override. */
-export async function fetchEffectivePolicy(itemId: string): Promise<InventoryPolicy | null> {
+async function fetchEffectivePolicy(itemId: string): Promise<InventoryPolicy | null> {
   const { data, error } = await db.rpc("item_effective_policy", { p_item_id: itemId });
   if (error) return null;
   return (data as InventoryPolicy) ?? null;
@@ -181,7 +181,7 @@ export async function fetchEffectivePolicy(itemId: string): Promise<InventoryPol
  * Explains, in the user's language, why a policy change is refused and what to
  * do instead. Used by the product form when the guard rejects a save.
  */
-export function explainPolicyBlock(
+function explainPolicyBlock(
   history: ItemHistorySummary,
   lang: string,
 ): { title: string; body: string } {
@@ -205,7 +205,7 @@ export function explainPolicyBlock(
 }
 
 /** The policy object a row should be read as, tolerating legacy rows. */
-export function policyFromRow(
+function policyFromRow(
   row: Partial<{
     item_nature: string | null;
     inventory_policy: string | null;

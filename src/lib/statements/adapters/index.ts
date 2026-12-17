@@ -74,9 +74,9 @@ export interface StatementPartyOption {
   balance: number;
 }
 
-export const SUPPORTED_ENTITY_TYPES: StatementEntityType[] = ["customer", "supplier", "cash"];
+const SUPPORTED_ENTITY_TYPES: StatementEntityType[] = ["customer", "supplier", "cash"];
 
-export const UNSUPPORTED_ENTITY_TYPES = [
+const UNSUPPORTED_ENTITY_TYPES = [
   {
     type: "representative",
     reasonAr: "لا يوجد كيان مندوب في النظام (لا جدول ولا حقل مرتبط بالمبيعات)",

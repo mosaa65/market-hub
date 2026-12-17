@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { LedgerEntry, StatementEntity } from "../types";
 
 export const CASH_ENTITY_ID = "treasury";
-export const CASH_ACCOUNT_PREFIX = "treasury:";
+const CASH_ACCOUNT_PREFIX = "treasury:";
 
 export type TreasuryStatementTarget =
   | { kind: "all"; id: typeof CASH_ENTITY_ID }
@@ -33,7 +33,7 @@ export function treasuryEntityId(kind: "cashbox" | "account", id: string): strin
   return `${CASH_ACCOUNT_PREFIX}${kind}:${id}`;
 }
 
-export function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget {
+function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget {
   if (entityId === CASH_ENTITY_ID) return { kind: "all", id: CASH_ENTITY_ID };
   if (entityId === `${CASH_ENTITY_ID}:unassigned`) {
     return { kind: "unassigned", id: `${CASH_ENTITY_ID}:unassigned` };
@@ -47,7 +47,7 @@ export function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget
   return { kind: match[1] as "cashbox" | "account", id: match[2] };
 }
 
-export function movementSettlementId(row: {
+function movementSettlementId(row: {
   cashbox_id?: string | null;
   bank_account_id?: string | null;
 }): string | null {
@@ -152,7 +152,7 @@ interface ExpensePaymentRow {
 }
 
 /** تحويل سداد عميل إلى وارد صندوق */
-export function customerPaymentToCashEntry(
+function customerPaymentToCashEntry(
   row: CustomerPaymentRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry {
@@ -192,7 +192,7 @@ export function customerPaymentToCashEntry(
 }
 
 /** تحويل سداد مورد إلى صادر صندوق */
-export function supplierPaymentToCashEntry(
+function supplierPaymentToCashEntry(
   row: PurchasePaidRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry | null {
@@ -225,7 +225,7 @@ export function supplierPaymentToCashEntry(
 }
 
 /** تحويل تحصيل فاتورة بيع إلى وارد الوعاء المالي */
-export function customerInvoicePaymentToCashEntry(
+function customerInvoicePaymentToCashEntry(
   row: PurchasePaidRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry | null {
@@ -257,7 +257,7 @@ export function customerInvoicePaymentToCashEntry(
   };
 }
 
-export function supplierVoucherToCashEntry(
+function supplierVoucherToCashEntry(
   row: SupplierPaymentRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry | null {
@@ -308,7 +308,7 @@ export interface TreasuryVoucherRow {
   bank_account_id?: string | null;
 }
 
-export function treasuryVoucherToCashEntry(
+function treasuryVoucherToCashEntry(
   row: TreasuryVoucherRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry | null {
@@ -369,7 +369,7 @@ export interface TreasuryTransferRow {
  * التحويل المالي حركتان: صادر من الوعاء المصدر ووارد إلى الوعاء الوجهة،
  * بنفس رقم السند (TRF) — فيظهر في كشف كل وعاء بأثره الصحيح.
  */
-export function treasuryTransferToCashEntries(
+function treasuryTransferToCashEntries(
   row: TreasuryTransferRow,
   lang: "ar" | "en" = "ar",
   names: { from: string; to: string },
@@ -417,7 +417,7 @@ export function treasuryTransferToCashEntries(
   return [side("out"), side("in")];
 }
 
-export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
+function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
   const cat =
     (lang === "ar" ? row.expense_categories?.name_ar : null) ??
     row.expense_categories?.name ??
@@ -466,7 +466,7 @@ export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): L
  *     payment produces no entry at all — which is exactly what the old adapter
  *     got wrong when it treated every expense amount as a cash outflow.
  */
-export function expensePaymentToCashEntry(
+function expensePaymentToCashEntry(
   row: ExpensePaymentRow,
   lang: "ar" | "en" = "ar",
 ): LedgerEntry | null {

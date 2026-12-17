@@ -177,7 +177,7 @@ export const REPORT_SALES_PRODUCT: ReportDefinition = {
   },
 };
 
-export const REPORT_SALES_CUSTOMER: ReportDefinition = {
+const REPORT_SALES_CUSTOMER: ReportDefinition = {
   id: "rep-sales-customer",
   domain: "sales",
   viewTemplate: "grouped_ranking",
@@ -253,7 +253,7 @@ export const REPORT_SALES_CUSTOMER: ReportDefinition = {
   },
 };
 
-export const REPORT_SALES_BRANCH: ReportDefinition = {
+const REPORT_SALES_BRANCH: ReportDefinition = {
   id: "rep-sales-branch",
   domain: "sales",
   viewTemplate: "grouped_ranking",
@@ -346,7 +346,7 @@ export const REPORT_SALES_BRANCH: ReportDefinition = {
   },
 };
 
-export const REPORT_SALES_WAREHOUSE: ReportDefinition = {
+const REPORT_SALES_WAREHOUSE: ReportDefinition = {
   id: "rep-sales-warehouse",
   domain: "sales",
   viewTemplate: "grouped_ranking",
@@ -564,7 +564,7 @@ export const REPORT_INVENTORY_ITEM_CARD: ReportDefinition = {
 };
 
 /** أصناف نفدت أو وصلت إلى رصيد صفري؛ الفحص والتنقيح يتمان داخل الخادم. */
-export const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
+const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
   id: "rep-inventory-low-stock",
   domain: "inventory",
   viewTemplate: "status_exceptions",
@@ -658,7 +658,7 @@ export const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
 };
 
 /** أصناف لها رصيد قائم دون حركة صرف ضمن الفترة المختارة. */
-export const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
+const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
   id: "rep-inventory-slow-moving",
   domain: "inventory",
   viewTemplate: "status_exceptions",
@@ -745,7 +745,7 @@ export const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
 };
 
 /** فجوات تصنيف المنتجات وسياسة المخزون، من عرض الخادم المخصص. */
-export const REPORT_ITEM_CLASSIFICATION_GAPS: ReportDefinition = {
+const REPORT_ITEM_CLASSIFICATION_GAPS: ReportDefinition = {
   id: "rep-item-classification-gaps",
   domain: "operations_audit",
   viewTemplate: "status_exceptions",
@@ -825,7 +825,7 @@ export const REPORT_ITEM_CLASSIFICATION_GAPS: ReportDefinition = {
 };
 
 /** ملخص تشغيلي يومي يستفيد من قالب الملخص ومصدر سجل المبيعات القائم. */
-export const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
+const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
   id: "rep-sales-daily-summary",
   domain: "sales",
   viewTemplate: "summary",
@@ -936,7 +936,7 @@ export const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
 };
 
 /** مقارنة المبيعات مع الفترة السابقة؛ كل الحسابات تتم في دالة الخادم. */
-export const REPORT_SALES_PERIOD_COMPARISON: ReportDefinition = {
+const REPORT_SALES_PERIOD_COMPARISON: ReportDefinition = {
   id: "rep-sales-period-comparison",
   domain: "sales",
   viewTemplate: "comparison",
@@ -1046,7 +1046,7 @@ export const REPORT_SALES_PERIOD_COMPARISON: ReportDefinition = {
 };
 
 /** الحالات التي تستلزم مراجعة تشغيلية: الملغاة والمرتجعة والمسودات. */
-export const REPORT_OPERATIONS_EXCEPTIONS: ReportDefinition = {
+const REPORT_OPERATIONS_EXCEPTIONS: ReportDefinition = {
   id: "rep-operations-exceptions",
   domain: "operations_audit",
   viewTemplate: "status_exceptions",

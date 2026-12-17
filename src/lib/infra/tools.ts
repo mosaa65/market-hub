@@ -139,7 +139,7 @@ export function assertSafeId(id: string): string {
   return id;
 }
 
-export class CommandError extends Error {
+class CommandError extends Error {
   exitCode: number | null;
   output: string;
   constructor(message: string, exitCode: number | null, output: string) {
@@ -164,7 +164,7 @@ export interface RunResult {
 }
 
 /** تنفيذ خام — يستخدم فقط داخل هذه الوحدة بوسائط ثابتة من القائمة البيضاء. */
-export async function runCommand(
+async function runCommand(
   exe: string,
   args: string[],
   options: RunOptions = {},
@@ -235,7 +235,7 @@ export async function docker(args: string[], options: RunOptions = {}): Promise<
 }
 
 // git ----------------------------------------------------------------------
-export function gitExe(): string {
+function gitExe(): string {
   const p = firstExisting(GIT_CANDIDATES) || whichGit();
   if (!p) throw new Error("Git غير مثبت أو غير موجود في PATH. ثبّت Git من git-scm.com");
   return p;
@@ -311,6 +311,6 @@ export function backupsDir(): string {
   return path.join(process.cwd(), "backups");
 }
 
-export function tempDir(): string {
+function tempDir(): string {
   return path.join(tmpdir(), "vortex-infra");
 }

@@ -13,8 +13,8 @@
  */
 
 /** محارف التحكم الأساسية. */
-export const ESC = 0x1b;
-export const GS = 0x1d;
+const ESC = 0x1b;
+const GS = 0x1d;
 
 export const CMD = {
   /** ESC @ — تهيئة الطابعة (تهيئة كاملة). */
@@ -58,7 +58,7 @@ export function charSize(size: EscPosFontSize): number[] {
 }
 
 /** ESC a n — محاذاة. */
-export function alignment(value: EscPosAlignment): number[] {
+function alignment(value: EscPosAlignment): number[] {
   if (value === "center") return [...CMD.ALIGN_CENTER];
   if (value === "right") return [...CMD.ALIGN_RIGHT];
   return [...CMD.ALIGN_LEFT];
@@ -82,12 +82,12 @@ const utf8Encoder = (text: string): number[] => Array.from(new TextEncoder().enc
  * ESC t n — اختيار جدول محارف الطابعة.
  * 0 = CP437، 16 = CP1252، 22 = CP858 … إلخ (حسب الطراز).
  */
-export function codeTable(index: number): number[] {
+function codeTable(index: number): number[] {
   return [ESC, 0x74, index];
 }
 
 /** ESC M n — خط الطابعة (A/B/C). */
-export function selectFont(font: "A" | "B" | "C"): number[] {
+function selectFont(font: "A" | "B" | "C"): number[] {
   const code = font === "B" ? 0x01 : font === "C" ? 0x02 : 0x00;
   return [ESC, 0x4d, code];
 }

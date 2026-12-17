@@ -63,57 +63,56 @@ export type ProductFieldVisibility = Record<ProductFieldKey, boolean>;
  * السريعة؛ أما الاسم الإنجليزي والـ SKU والباركود وموقع الرف فهي حقول
  * إدخال/بحث لا عرض، فلا تشغل مساحة على البطاقة إلا بمن يطلبها.
  */
-export const DEFAULT_PRODUCT_FIELD_VISIBILITY: Record<ProductFieldSurface, ProductFieldVisibility> =
-  {
-    view: {
-      nameAr: true,
-      nameEn: false,
-      category: true,
-      role: true,
-      sku: false,
-      barcode: false,
-      shelf: false,
-      brand: true,
-      unit: true,
-      cost: true,
-      minStock: true,
-      packageWeight: true,
-      tax: false,
-      status: true,
-    },
-    detail: {
-      nameAr: true,
-      nameEn: false,
-      category: true,
-      role: true,
-      sku: false,
-      barcode: false,
-      shelf: false,
-      brand: true,
-      unit: true,
-      cost: true,
-      minStock: true,
-      packageWeight: true,
-      tax: true,
-      status: true,
-    },
-    form: {
-      nameAr: true,
-      nameEn: false,
-      category: true,
-      role: true,
-      sku: false,
-      barcode: false,
-      shelf: false,
-      brand: true,
-      unit: true,
-      cost: true,
-      minStock: true,
-      packageWeight: false,
-      tax: false,
-      status: true,
-    },
-  };
+const DEFAULT_PRODUCT_FIELD_VISIBILITY: Record<ProductFieldSurface, ProductFieldVisibility> = {
+  view: {
+    nameAr: true,
+    nameEn: false,
+    category: true,
+    role: true,
+    sku: false,
+    barcode: false,
+    shelf: false,
+    brand: true,
+    unit: true,
+    cost: true,
+    minStock: true,
+    packageWeight: true,
+    tax: false,
+    status: true,
+  },
+  detail: {
+    nameAr: true,
+    nameEn: false,
+    category: true,
+    role: true,
+    sku: false,
+    barcode: false,
+    shelf: false,
+    brand: true,
+    unit: true,
+    cost: true,
+    minStock: true,
+    packageWeight: true,
+    tax: true,
+    status: true,
+  },
+  form: {
+    nameAr: true,
+    nameEn: false,
+    category: true,
+    role: true,
+    sku: false,
+    barcode: false,
+    shelf: false,
+    brand: true,
+    unit: true,
+    cost: true,
+    minStock: true,
+    packageWeight: false,
+    tax: false,
+    status: true,
+  },
+};
 
 const STORAGE_KEY = "market-hub:product-fields:v2";
 
@@ -186,5 +185,3 @@ export function resetProductFieldVisibility(): Record<ProductFieldSurface, Produ
   writeStored(fresh);
   return fresh;
 }
-
-export { isSurface };

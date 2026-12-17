@@ -10,7 +10,7 @@
  */
 
 /* ---------- Control sizes (mirror of --control-h-*) ---------- */
-export const controlHeight = {
+const controlHeight = {
   xs: 28,
   sm: 32,
   md: 36,
@@ -21,7 +21,7 @@ export const controlHeight = {
 export type ControlSize = keyof typeof controlHeight;
 
 /** Tailwind class per control size, used by Input/Select/Button so heights agree. */
-export const controlHeightClass: Record<ControlSize, string> = {
+const controlHeightClass: Record<ControlSize, string> = {
   xs: "h-7",
   sm: "h-8",
   md: "h-9",
@@ -30,13 +30,13 @@ export const controlHeightClass: Record<ControlSize, string> = {
 };
 
 /* ---------- Motion (mirror of --duration-* / --ease-*) ---------- */
-export const duration = {
+const duration = {
   fast: 120,
   normal: 200,
   slow: 320,
 } as const;
 
-export const easing = {
+const easing = {
   standard: "cubic-bezier(0.32, 0.72, 0, 1)",
   emphasized: "cubic-bezier(0.16, 1, 0.3, 1)",
   exit: "cubic-bezier(0.4, 0, 1, 1)",
@@ -55,7 +55,7 @@ export const breakpoints = {
 export type Breakpoint = keyof typeof breakpoints;
 
 /* ---------- Z-index layers (mirror of --z-*) ---------- */
-export const zIndex = {
+const zIndex = {
   header: 30,
   dropdown: 40,
   overlay: 50,
@@ -64,7 +64,7 @@ export const zIndex = {
 } as const;
 
 /* ---------- Table metrics (mirror of --table-*) ---------- */
-export const tableMetrics = {
+const tableMetrics = {
   cellX: 12,
   cellY: 10,
   headerHeight: 40,
@@ -72,7 +72,7 @@ export const tableMetrics = {
 } as const;
 
 /* ---------- Chart series ---------- */
-export const chartSeries = [
+const chartSeries = [
   "var(--chart-1)",
   "var(--chart-2)",
   "var(--chart-3)",

@@ -9,9 +9,7 @@ export function HelpCenterFlowDiagram({ flow }: { flow: HelpWorkflowDiagram }) {
     >
       <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
         <h3 className="text-sm font-bold text-foreground">{flow.title}</h3>
-        {flow.subtitle ? (
-          <p className="text-xs text-muted-foreground">{flow.subtitle}</p>
-        ) : null}
+        {flow.subtitle ? <p className="text-xs text-muted-foreground">{flow.subtitle}</p> : null}
       </div>
 
       {/* Horizontal directional RTL workflow on desktop, vertical flow on mobile */}
@@ -39,7 +37,9 @@ export function HelpCenterFlowDiagram({ flow }: { flow: HelpWorkflowDiagram }) {
                     ) : null}
                   </div>
                   <p className="text-xs font-bold leading-snug text-foreground">{node.title}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{node.detail}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {node.detail}
+                  </p>
                 </div>
 
                 {node.roleHint ? (

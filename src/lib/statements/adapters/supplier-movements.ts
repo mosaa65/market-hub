@@ -71,10 +71,7 @@ export interface SupplierMovementsResult {
 
 const round2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
 
-export function paymentStatusOfPurchase(
-  total: number,
-  paid: number,
-): SupplierMovement["paymentStatus"] {
+function paymentStatusOfPurchase(total: number, paid: number): SupplierMovement["paymentStatus"] {
   if (total <= 0) return "zero";
   if (paid + 0.005 >= total) return "paid";
   return paid > 0 ? "partial" : "unpaid";
@@ -95,7 +92,7 @@ const METHOD_LABELS_AR: Record<string, string> = {
   CREDIT: "آجل",
 };
 
-export function formatSupplierPaymentMethod(rawMethod?: string | null): string {
+function formatSupplierPaymentMethod(rawMethod?: string | null): string {
   if (!rawMethod) return "—";
   const trimmed = rawMethod.trim();
   return METHOD_LABELS_AR[trimmed] ?? trimmed;

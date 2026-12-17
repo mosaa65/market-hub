@@ -5,15 +5,7 @@ export type HelpArticleKind = "hub" | "core" | "analytics" | "reference";
 export type HelpCalloutTone = "tip" | "check" | "warning" | "danger" | "note" | "best";
 
 export type HelpAccentTone =
-  | "sapphire"
-  | "teal"
-  | "cyan"
-  | "emerald"
-  | "amber"
-  | "violet"
-  | "orange"
-  | "indigo"
-  | "rose";
+  "sapphire" | "teal" | "cyan" | "emerald" | "amber" | "violet" | "orange" | "indigo" | "rose";
 
 export interface HelpRouteRef {
   path: string;

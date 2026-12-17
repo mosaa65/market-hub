@@ -16,7 +16,7 @@ interface UseVortexTableRealtimeOptions<T extends { id: string | number }> {
  * Hook to handle real-time row-level updates inside TanStack Infinite Query cache
  * without refetching the whole list or causing full-table flicker.
  */
-export function useVortexTableRealtime<T extends { id: string | number }>({
+function useVortexTableRealtime<T extends { id: string | number }>({
   table,
   queryKey,
   schema = "public",

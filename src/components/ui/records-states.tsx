@@ -12,7 +12,7 @@ import type { RecordsViewMode } from "@/components/ui/records-view";
  */
 
 /** The unified cards grid — matches `RecordsView`'s default. */
-export const UNIFIED_CARDS_GRID = "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4";
+const UNIFIED_CARDS_GRID = "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4";
 
 /* ------------------------------------------------------------------ */
 /*  Skeleton                                                           */
@@ -246,7 +246,7 @@ export function RecordsEmpty({
 /*  Error                                                              */
 /* ------------------------------------------------------------------ */
 
-export function RecordsError({
+function RecordsError({
   error,
   onRetry,
   className,

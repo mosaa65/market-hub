@@ -430,6 +430,6 @@ export const COMMUNICATION_PREVIEW_SCENARIOS: Record<CommunicationEventKey, Prev
 };
 
 /** تُعيد سيناريو المعاينة لحدث، مع fallback رسالة عامة. */
-export function getPreviewScenario(key: CommunicationEventKey): PreviewScenario {
+function getPreviewScenario(key: CommunicationEventKey): PreviewScenario {
   return COMMUNICATION_PREVIEW_SCENARIOS[key];
 }

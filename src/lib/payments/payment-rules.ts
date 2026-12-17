@@ -74,7 +74,7 @@ export function roundMoney(value: number): number {
 }
 
 /** Final customer ledger balance after applying held credit and booking any remainder as debt. */
-export function projectCustomerBalance(
+function projectCustomerBalance(
   currentBalance: number,
   advanceApplied: number,
   remainingDebt: number,
@@ -121,7 +121,7 @@ export interface ResolvePaymentInput {
  *     can never be what the limit is protecting against.
  *   • Anything else                    → blocked.
  */
-export function creditLimitAllows({
+function creditLimitAllows({
   projectedBalance,
   creditLimit,
   balanceBeforeEdit,

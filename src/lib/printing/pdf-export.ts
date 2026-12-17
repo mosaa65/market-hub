@@ -58,9 +58,7 @@ export function sanitizePdfFilename(rawName?: string, defaultTitle = "document")
 /**
  * Generates a high-definition PDF Blob and File from unified HTML.
  */
-export async function exportUnifiedDocumentToPdf(
-  options: PdfExportOptions,
-): Promise<PdfExportResult> {
+async function exportUnifiedDocumentToPdf(options: PdfExportOptions): Promise<PdfExportResult> {
   if (typeof window === "undefined" || !window.document) {
     throw new Error("PDF export is only supported in browser environments.");
   }
@@ -158,7 +156,7 @@ export async function exportUnifiedDocumentToPdf(
 /**
  * Downloads a PDF Blob directly to user's device.
  */
-export function downloadPdfBlob(blob: Blob, filename: string): void {
+function downloadPdfBlob(blob: Blob, filename: string): void {
   if (typeof window === "undefined" || !window.document) return;
   const url = URL.createObjectURL(blob);
   const a = window.document.createElement("a");
@@ -177,7 +175,7 @@ export function downloadPdfBlob(blob: Blob, filename: string): void {
  * Shares a PDF file using navigator.share when available, with automatic
  * download fallback on desktop or when the user gesture times out.
  */
-export async function shareOrDownloadPdf(params: {
+async function shareOrDownloadPdf(params: {
   file: File;
   blob: Blob;
   filename: string;
@@ -228,11 +226,7 @@ export async function shareOrDownloadPdf(params: {
  * يفتح نافذة المتصفح المخصصة لحفظ المستند كملف PDF عالي الجودة والدقة.
  * يستفيد من محرك المتصفح الأصلي لضمان خطوط عربية سليمة 100% ورسوميات متجهة.
  */
-export function printDocumentAsPdf(options: {
-  html: string;
-  filename?: string;
-  title?: string;
-}): void {
+function printDocumentAsPdf(options: { html: string; filename?: string; title?: string }): void {
   const cleanTitle = sanitizePdfFilename(options.filename, options.title).replace(/\.pdf$/i, "");
   openPrintWindow(options.html, { title: cleanTitle });
 }

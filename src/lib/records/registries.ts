@@ -117,7 +117,7 @@ export const CUSTODY_PRODUCTS_COLUMNS: ColumnRegistry = {
 };
 
 /** Inventory movements / balances — the identifier is the product itself. */
-export const INVENTORY_COLUMNS: ColumnRegistry = {
+const INVENTORY_COLUMNS: ColumnRegistry = {
   id: "inventory",
   columns: [
     {
@@ -146,7 +146,7 @@ export const INVENTORY_COLUMNS: ColumnRegistry = {
 };
 
 /** Sales invoices. */
-export const SALES_COLUMNS: ColumnRegistry = {
+const SALES_COLUMNS: ColumnRegistry = {
   id: "sales",
   columns: [
     {
@@ -180,7 +180,7 @@ export const SALES_COLUMNS: ColumnRegistry = {
 };
 
 /** Purchase invoices. */
-export const PURCHASES_COLUMNS: ColumnRegistry = {
+const PURCHASES_COLUMNS: ColumnRegistry = {
   id: "purchases",
   columns: [
     {
@@ -208,7 +208,7 @@ export const PURCHASES_COLUMNS: ColumnRegistry = {
 };
 
 /** Customers directory. */
-export const CUSTOMERS_COLUMNS: ColumnRegistry = {
+const CUSTOMERS_COLUMNS: ColumnRegistry = {
   id: "customers",
   columns: [
     {
@@ -239,7 +239,7 @@ export const CUSTOMERS_COLUMNS: ColumnRegistry = {
 };
 
 /** Suppliers directory. */
-export const SUPPLIERS_COLUMNS: ColumnRegistry = {
+const SUPPLIERS_COLUMNS: ColumnRegistry = {
   id: "suppliers",
   columns: [
     {
@@ -264,7 +264,7 @@ export const SUPPLIERS_COLUMNS: ColumnRegistry = {
 };
 
 /** Payment methods — managed in Settings, but shares the same toolbar. */
-export const PAYMENT_METHODS_COLUMNS: ColumnRegistry = {
+const PAYMENT_METHODS_COLUMNS: ColumnRegistry = {
   id: "payment-methods",
   columns: [
     {
@@ -580,6 +580,6 @@ export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
   "opening-balances": OPENING_BALANCES_COLUMNS,
 };
 
-export function getColumnRegistry(screen: string): ColumnRegistry | undefined {
+function getColumnRegistry(screen: string): ColumnRegistry | undefined {
   return COLUMN_REGISTRIES[screen];
 }

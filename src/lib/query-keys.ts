@@ -83,7 +83,7 @@ export const customerKeys = {
   detail: (id: string) => [...customerKeys.all, "detail", id] as const,
 };
 
-export const catalogKeys = {
+const catalogKeys = {
   all: ["catalog"] as const,
   metrics: () => [...catalogKeys.all, "metrics"] as const,
   tab: (tab: string) => [...catalogKeys.all, tab] as const,
@@ -97,7 +97,7 @@ export const inventoryKeys = {
   list: (warehouseId?: string) => [...inventoryKeys.all, "list", warehouseId ?? "all"] as const,
 };
 
-export const transferKeys = {
+const transferKeys = {
   all: ["transfers"] as const,
   list: () => [...transferKeys.all, "list"] as const,
 };
@@ -148,7 +148,7 @@ export const accountingKeys = {
     [...accountingKeys.all, "trial-balance", range ?? "all"] as const,
 };
 
-export const treasuryKeys = {
+const treasuryKeys = {
   all: ["treasury"] as const,
   vouchers: (filters?: Record<string, unknown>) =>
     [...treasuryKeys.all, "vouchers", filters ?? {}] as const,

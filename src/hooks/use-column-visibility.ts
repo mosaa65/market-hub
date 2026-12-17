@@ -72,5 +72,3 @@ export function useColumnVisibility(
     available: registry.columns,
   };
 }
-
-export { defaultVisibility };

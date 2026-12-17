@@ -14,7 +14,7 @@ import type { OpeningLineDraft } from "@/lib/opening-balances";
 
 const DEBIT_NATURED = ["RECEIVABLE", "CASH", "BANK", "ASSET", "STOCK", "CURRENT_ASSET"];
 
-export function computeDraftTotals(lines: OpeningLineDraft[]) {
+function computeDraftTotals(lines: OpeningLineDraft[]) {
   let debit = 0;
   let credit = 0;
   for (const line of lines) {

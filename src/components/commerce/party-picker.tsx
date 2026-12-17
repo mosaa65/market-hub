@@ -72,7 +72,7 @@ const CASH_PARTY_COLOR = AVATAR_PALETTE[1];
 const CASH_PARTY_NAME =
   /^\s*(?:عميل|مورد|زبون)\s+نقدي\s*$|^\s*(?:cash|walk-?in)(?:\s+(?:customer|supplier|party))?\s*$/i;
 
-export function isCashPartyName(name: string | null | undefined): boolean {
+function isCashPartyName(name: string | null | undefined): boolean {
   return CASH_PARTY_NAME.test(name ?? "");
 }
 

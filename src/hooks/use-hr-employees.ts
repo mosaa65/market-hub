@@ -126,7 +126,7 @@ export function useHrComponentMutations() {
   return { save, remove };
 }
 
-export function useHrEmployeeComponents(employeeId: string | undefined) {
+function useHrEmployeeComponents(employeeId: string | undefined) {
   return useQuery({
     queryKey: employeeKeys.employeeComponents(employeeId ?? ""),
     queryFn: () => nestApi.hr.listEmployeeComponents(employeeId!),
@@ -135,7 +135,7 @@ export function useHrEmployeeComponents(employeeId: string | undefined) {
   });
 }
 
-export function useHrEmployeeComponentMutations(employeeId: string) {
+function useHrEmployeeComponentMutations(employeeId: string) {
   const qc = useQueryClient();
 
   const assign = useMutation({

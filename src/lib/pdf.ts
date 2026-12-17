@@ -138,12 +138,12 @@ export function generateInvoicePDF(doc: InvoiceDoc) {
   printInvoice(doc, "standard", labels, true);
 }
 
-export async function generateInvoicePdfBlob(doc: InvoiceDoc) {
+async function generateInvoicePdfBlob(doc: InvoiceDoc) {
   const pdf = await generateInvoicePdfDoc(doc);
   return pdf.output("blob");
 }
 
-export async function shareInvoicePDF(doc: InvoiceDoc) {
+async function shareInvoicePDF(doc: InvoiceDoc) {
   const blob = await generateInvoicePdfBlob(doc);
   const file = new File([blob], `${doc.number}.pdf`, { type: "application/pdf" });
 

@@ -44,7 +44,7 @@ function localizedCustomText(value: string, language: MessageLanguage, fallback:
  * نصوص حالة السداد الموحّدة لكل الرسائل (مبيعات، مشتريات، أجور الطحن…).
  * عبارات تُفهم من أول قراءة بدل «جزئي» أو «تم الاستلام».
  */
-export const PAYMENT_STATUS_TEXT = {
+const PAYMENT_STATUS_TEXT = {
   ar: {
     paid: "✅ مسددة بالكامل",
     paidFromCredit: "✅ مسددة بالكامل من رصيدكم الدائن",
@@ -60,7 +60,7 @@ export const PAYMENT_STATUS_TEXT = {
 } as const;
 
 /** عنوان سطر الحالة في الرسائل. */
-export const PAYMENT_STATUS_LABEL = { ar: "حالة السداد", en: "Payment status" } as const;
+const PAYMENT_STATUS_LABEL = { ar: "حالة السداد", en: "Payment status" } as const;
 
 /**
  * يستنتج حالة السداد من المبالغ نفسها (الإجمالي/المدفوع/المتبقي) لا من حقل

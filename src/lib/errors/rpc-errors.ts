@@ -421,6 +421,6 @@ export function translateRpcError(error: unknown, lang: RpcLang = "ar", fallback
 }
 
 /** هل الخطأ يعني أن العملية نجحت رغم رسالة الخطأ؟ (غير مستخدم حالياً، محفوظ للعقد) */
-export function isRpcErrorTranslated(message: string): boolean {
+function isRpcErrorTranslated(message: string): boolean {
   return RULES.some((r) => (typeof r.ar === "string" ? r.ar === message : false));
 }

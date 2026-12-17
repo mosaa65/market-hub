@@ -63,7 +63,7 @@ const MILLING_DOCUMENT: MovementDocumentTable = {
 };
 
 /** نوع المستند المصدري → الجدول الذي يحمل رقمه المعتمد. */
-export const MOVEMENT_DOCUMENT_TABLES: Record<string, MovementDocumentTable> = {
+const MOVEMENT_DOCUMENT_TABLES: Record<string, MovementDocumentTable> = {
   sales_invoice: SALES_INVOICE,
   sales_invoice_edit_reversal: SALES_INVOICE,
   sales_return: SALES_RETURN,

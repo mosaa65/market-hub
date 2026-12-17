@@ -18,7 +18,7 @@ const MODERN_COLOR_REGEX =
 /**
  * Resolves modern CSS color expressions to standard rgb/hex using an offscreen canvas context.
  */
-export function createColorSanitizer(): (cssText: string) => string {
+function createColorSanitizer(): (cssText: string) => string {
   if (typeof window === "undefined" || !window.document) {
     return (s) => s;
   }

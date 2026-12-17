@@ -151,9 +151,7 @@ export function HelpDocsSidebar({
             onClick={onNavigate}
             className={cn(
               "inline-flex flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold transition-colors",
-              !activeSlug
-                ? "bg-primary/12 text-primary"
-                : "text-foreground hover:bg-surface-2",
+              !activeSlug ? "bg-primary/12 text-primary" : "text-foreground hover:bg-surface-2",
             )}
           >
             <Home className="size-3.5 shrink-0" />
@@ -224,7 +222,8 @@ export function HelpDocsSidebar({
           </div>
         ) : (
           filteredChapters.map(({ chapter, articles }) => {
-            const isOpen = Boolean(normalizedFilter) || expandAll || Boolean(openChapters[chapter.id]);
+            const isOpen =
+              Boolean(normalizedFilter) || expandAll || Boolean(openChapters[chapter.id]);
             const isCurrentChapter = chapter.id === activeChapterId;
             const Icon = HELP_CHAPTER_ICONS[chapter.id] ?? BookOpen;
 

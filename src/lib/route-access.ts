@@ -24,7 +24,7 @@ const STOCK: TenantRole[] = ["owner", "manager", "accountant", "warehouse"];
 const STOCK_OPS: TenantRole[] = ["owner", "manager", "warehouse"];
 const SALES: TenantRole[] = ["owner", "manager", "accountant", "cashier"];
 
-export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
+const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   // لوحة القيادة
   "/analytics": { allowedRoles: FINANCE },
   "/help": { allowedRoles: ["owner", "manager", "accountant", "cashier", "warehouse"] },
@@ -177,7 +177,7 @@ export type AccessContext = {
   isActive?: boolean;
 };
 
-export function normalizeTenantRole(value: unknown): TenantRole | null {
+function normalizeTenantRole(value: unknown): TenantRole | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
   if (

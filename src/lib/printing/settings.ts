@@ -233,9 +233,7 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
   }
 }
 
-export function saveUnifiedPrintSettings(
-  patch: Partial<UnifiedPrintSettings>,
-): UnifiedPrintSettings {
+function saveUnifiedPrintSettings(patch: Partial<UnifiedPrintSettings>): UnifiedPrintSettings {
   const next = normalizePrintSettings({ ...getUnifiedPrintSettings(), ...patch });
   if (typeof window !== "undefined") {
     localStorage.setItem(PRINT_SETTINGS_KEY, JSON.stringify(next));

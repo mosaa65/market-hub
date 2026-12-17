@@ -104,7 +104,7 @@ export interface ErrorStateProps {
 }
 
 /** Error boundary representation with an optional retry action. */
-export function ErrorState({
+function ErrorState({
   title = "تعذّر إكمال العملية",
   description,
   onRetry,
@@ -140,7 +140,7 @@ export interface LoadingStateProps {
 }
 
 /** Full-section loading indicator (use DataTableSkeleton for table bodies). */
-export function LoadingState({ label, className }: LoadingStateProps) {
+function LoadingState({ label, className }: LoadingStateProps) {
   return (
     <div
       role="status"

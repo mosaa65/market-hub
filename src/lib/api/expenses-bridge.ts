@@ -48,6 +48,6 @@ export async function executeCreateExpense(args: {
   };
 }
 
-export async function executeSubmitExpense(entryId: string): Promise<{ ok: boolean }> {
+async function executeSubmitExpense(entryId: string): Promise<{ ok: boolean }> {
   return nestApi.expenses.submitExpense(entryId);
 }

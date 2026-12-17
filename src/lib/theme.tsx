@@ -158,7 +158,7 @@ function persistPreferencesLocally(userId: string | null, prefs: UserThemePrefer
 }
 
 /** يطبّق السمة واللون على عنصر الجذر */
-export function applyTheme(
+function applyTheme(
   theme: Theme,
   accentId: AccentThemeId = readStoredAccentTheme(),
   customHex: string = readStoredCustomHex(),

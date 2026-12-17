@@ -17,8 +17,8 @@ import { rawRest } from "../untyped";
 import type { LedgerEntry, StatementEntity } from "../types";
 
 /** اتجاه المورد: credit = المستحق للمورد (علينا)، debit = ما سُدِّد/أُرجع */
-export const SUPPLIER_PAID_TAG_AR = "سداد مرافق للفاتورة";
-export const SUPPLIER_PAID_TAG_EN = "Payment bundled with invoice";
+const SUPPLIER_PAID_TAG_AR = "سداد مرافق للفاتورة";
+const SUPPLIER_PAID_TAG_EN = "Payment bundled with invoice";
 
 interface PurchaseInvoiceRow {
   id: string;
@@ -62,7 +62,7 @@ interface PurchaseReturnRow {
  * الرصيد المستحق للمورد = total - paid (لأن جزءًا قد يكون مدفوعًا مقدَّمًا).
  * ونُولّد سطر سداد منفصل بقيمة paid مع وسم صريح حتى لا يُفهم كتاريخ سداد حقيقي.
  */
-export function purchaseInvoiceToEntries(
+function purchaseInvoiceToEntries(
   row: PurchaseInvoiceRow,
   lang: "ar" | "en" = "ar",
   items: InvoiceItemRow[] = [],
@@ -140,10 +140,7 @@ export function purchaseInvoiceToEntries(
 }
 
 /** تحويل مرتجع مشتريات إلى حركة واحدة (تخفيض المستحق للمورد) */
-export function purchaseReturnToEntries(
-  row: PurchaseReturnRow,
-  lang: "ar" | "en" = "ar",
-): LedgerEntry {
+function purchaseReturnToEntries(row: PurchaseReturnRow, lang: "ar" | "en" = "ar"): LedgerEntry {
   return {
     id: `pret:${row.id}`,
     occurredAt: row.created_at,

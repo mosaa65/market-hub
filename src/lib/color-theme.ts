@@ -487,8 +487,8 @@ export const MODE_VARIANTS: Record<ModeVariantId, ModeVariantDefinition> = {
 };
 
 export const MODE_VARIANT_STORAGE_KEY = "vortex_mode_variant";
-export const DEFAULT_MODE_VARIANT: ModeVariantId = "porcelain";
-export const DEFAULT_DARK_MODE_VARIANT: ModeVariantId = "slate";
+const DEFAULT_MODE_VARIANT: ModeVariantId = "porcelain";
+const DEFAULT_DARK_MODE_VARIANT: ModeVariantId = "slate";
 
 /** The approved default variant for each display mode. */
 export function defaultModeVariantFor(theme: "light" | "dark"): ModeVariantId {
@@ -697,7 +697,7 @@ export interface UserThemePreferences {
 }
 
 export const GUEST_PREFERENCES_KEY = "vortex_theme_guest_prefs";
-export const USER_PREFERENCES_PREFIX = "vortex_theme_user_";
+const USER_PREFERENCES_PREFIX = "vortex_theme_user_";
 export const THEME_SYNC_BROADCAST_CHANNEL = "vortex_theme_sync_channel";
 
 /** مفتاح التخزين المخصص لكل مستخدم لعزل الإعدادات محلياً */
@@ -870,7 +870,7 @@ export const FUNCTIONAL_STATUS_TOKENS = {
 };
 
 /** حساب اللمعان النسبي وفق معيار WCAG 2.1 */
-export function calculateRelativeLuminance(r: number, g: number, b: number): number {
+function calculateRelativeLuminance(r: number, g: number, b: number): number {
   const a = [r, g, b].map((v) => {
     v /= 255;
     return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);

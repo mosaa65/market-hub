@@ -77,7 +77,7 @@ const HR_ADMIN: TenantRole[] = ["owner"];
  * المرادفات العربية/الإنجليزية المشتركة — تُدمج في `keywords` لأي عنصر عند الطلب.
  * تخدم البحث التسامحي (تحويل/تحويلات/مخزون/كشف/مطحنة/طباعة/سجل الأحداث …).
  */
-export const SEARCH_SYNONYMS: Record<string, string[]> = {
+const SEARCH_SYNONYMS: Record<string, string[]> = {
   transfers: ["تحويل", "تحويلات", "مناقلة", "نقل", "transfer", "transfers"],
   settlements: ["تسوية", "تسويات", "جرد", "settlement", "adjustment"],
   statement: ["كشف", "كشف حساب", "كشوفات", "statement", "statements"],
@@ -1958,7 +1958,7 @@ export function getSidebarSections(filters: RouteRegistryFilters = {}): SidebarS
 }
 
 /** خريطة سريعة بالمسار (بدون query). */
-export function getRegistryEntryByPath(path: string): RouteSearchEntry | undefined {
+function getRegistryEntryByPath(path: string): RouteSearchEntry | undefined {
   const clean = path.split("?")[0].replace(/\/+$/, "") || "/";
   return ROUTE_REGISTRY.find((entry) => entry.path.split("?")[0] === clean);
 }

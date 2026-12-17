@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, BookOpen, Command, Search, X } from "lucide-react";
-import {
-  HELP_CHAPTERS,
-  searchHelpArticles,
-  type HelpSearchResult,
-} from "@/lib/help-center";
+import { HELP_CHAPTERS, searchHelpArticles, type HelpSearchResult } from "@/lib/help-center";
 import type { TenantRole } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 
@@ -145,25 +141,25 @@ export function HelpCenterSearchModal({
 
         {/* Interactive Role Filter Row */}
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 bg-surface px-4 py-2">
-          <span className="text-[11px] font-medium text-muted-foreground me-1">تصفية حسب الدور:</span>
-          {(["all", "owner", "manager", "accountant", "cashier", "warehouse"] as const).map(
-            (r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRole(r)}
-                aria-pressed={role === r}
-                className={cn(
-                  "rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                  role === r
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                {ROLE_LABELS[r]}
-              </button>
-            ),
-          )}
+          <span className="text-[11px] font-medium text-muted-foreground me-1">
+            تصفية حسب الدور:
+          </span>
+          {(["all", "owner", "manager", "accountant", "cashier", "warehouse"] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setRole(r)}
+              aria-pressed={role === r}
+              className={cn(
+                "rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                role === r
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+              )}
+            >
+              {ROLE_LABELS[r]}
+            </button>
+          ))}
         </div>
 
         {/* Suggestions when empty */}

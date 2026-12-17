@@ -8,7 +8,7 @@
 
 import type { UnifiedDocumentData } from "@/lib/templates";
 
-export const SAMPLE_CUSTOMER_INVOICE: UnifiedDocumentData = {
+const SAMPLE_CUSTOMER_INVOICE: UnifiedDocumentData = {
   docType: "customer_invoice",
   title: "فاتورة مبيعات نقدية",
   number: "INV-2026-0042",
@@ -56,7 +56,7 @@ export const SAMPLE_CUSTOMER_INVOICE: UnifiedDocumentData = {
   notes: "شكراً لتعاملكم مع مؤسستنا — البضاعة المباعة ترد وتستبدل وفق الشروط خلال 3 أيام.",
 };
 
-export const SAMPLE_PURCHASE_INVOICE: UnifiedDocumentData = {
+const SAMPLE_PURCHASE_INVOICE: UnifiedDocumentData = {
   docType: "purchase_invoice",
   title: "فاتورة مشتريات وتوريد",
   number: "PUR-2026-0118",
@@ -96,7 +96,7 @@ export const SAMPLE_PURCHASE_INVOICE: UnifiedDocumentData = {
   notes: "تم فحص نقاوة وجودة الحبوب بالمختبر واعتماد التوريد إلى الصوامع.",
 };
 
-export const SAMPLE_INVENTORY_DOC: UnifiedDocumentData = {
+const SAMPLE_INVENTORY_DOC: UnifiedDocumentData = {
   docType: "inventory_document",
   title: "إذن صرف مبيعات مخزني",
   number: "STK-2026-0089",
@@ -124,7 +124,7 @@ export const SAMPLE_INVENTORY_DOC: UnifiedDocumentData = {
   ],
 };
 
-export const SAMPLE_DELIVERY_NOTE: UnifiedDocumentData = {
+const SAMPLE_DELIVERY_NOTE: UnifiedDocumentData = {
   docType: "delivery_note",
   title: "فاتورة تسليم",
   number: "DEL-2026-0054",
@@ -165,7 +165,7 @@ export const SAMPLE_DELIVERY_NOTE: UnifiedDocumentData = {
   notes: "تم تسليم الدفعة كاملة للعميل بموجب إذن الصرف المعتمد.",
 };
 
-export const SAMPLE_RETURN_DOC: UnifiedDocumentData = {
+const SAMPLE_RETURN_DOC: UnifiedDocumentData = {
   docType: "sales_return",
   title: "إشعار دائن — مرتجع مبيعات",
   number: "RET-2026-0015",
@@ -198,7 +198,7 @@ export const SAMPLE_RETURN_DOC: UnifiedDocumentData = {
   notes: "تم فحص حالة الأكياس وإعادتها لرف المخزن وتسليم القيمة نقداً.",
 };
 
-export const SAMPLE_MILL_DOC: UnifiedDocumentData = {
+const SAMPLE_MILL_DOC: UnifiedDocumentData = {
   docType: "mill_document",
   title: "فاتورة استلام",
   number: "MIL-2026-0088",

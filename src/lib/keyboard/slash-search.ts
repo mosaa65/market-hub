@@ -10,7 +10,7 @@
  *   • إن كانت نافذة منبثقة مفتوحة فالحقل يجب أن يكون داخلها.
  */
 
-export const HEADER_SEARCH_ATTRIBUTE = "data-header-search";
+const HEADER_SEARCH_ATTRIBUTE = "data-header-search";
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -20,7 +20,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function isSlashShortcut(event: KeyboardEvent): boolean {
+function isSlashShortcut(event: KeyboardEvent): boolean {
   return (
     event.key === "/" &&
     !event.defaultPrevented &&
@@ -34,7 +34,7 @@ export function isSlashShortcut(event: KeyboardEvent): boolean {
 }
 
 /** هل يصلح هذا الحقل لاستقبال «/» الآن؟ */
-export function canReceiveSlashFocus(input: HTMLInputElement | null): input is HTMLInputElement {
+function canReceiveSlashFocus(input: HTMLInputElement | null): input is HTMLInputElement {
   if (!input || input.disabled || !input.isConnected) return false;
   if (input.closest(`[${HEADER_SEARCH_ATTRIBUTE}], [inert], [aria-hidden='true']`)) return false;
   const rect = input.getBoundingClientRect();

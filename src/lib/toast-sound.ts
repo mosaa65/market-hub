@@ -14,7 +14,7 @@ export type ToastSoundType = "success" | "error" | "warning" | "info";
 export type ToastPositionType =
   "top-center" | "top-right" | "top-left" | "bottom-center" | "bottom-right" | "bottom-left";
 
-export const TOAST_POSITIONS: readonly ToastPositionType[] = [
+const TOAST_POSITIONS: readonly ToastPositionType[] = [
   "top-center",
   "top-right",
   "top-left",

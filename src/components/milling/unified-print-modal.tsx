@@ -106,7 +106,7 @@ export interface UnifiedPrintModalProps {
 /**
  * تحويل تفاصيل مستند المطحنة MillingDocumentDetails إلى هيكل تذكرة الطباعة.
  */
-export function documentDetailsToTicketData(
+function documentDetailsToTicketData(
   details: MillingDocumentDetails,
   stage: MillingTicketStage = "intake",
 ): UnifiedTicketPrintData {
@@ -206,7 +206,7 @@ export function documentDetailsToTicketData(
 /**
  * تحويل UnifiedDocumentData إلى هيكل تذكرة المطحنة عند استخدامه من قوالب أخرى.
  */
-export function unifiedDocToTicketData(doc: UnifiedDocumentData): UnifiedTicketPrintData {
+function unifiedDocToTicketData(doc: UnifiedDocumentData): UnifiedTicketPrintData {
   const company = getCachedCompanyProfile();
   const subtotal = Number(doc.subtotal ?? doc.total ?? 0);
   const discount = Number(doc.discount ?? 0);
@@ -276,7 +276,7 @@ export function unifiedDocToTicketData(doc: UnifiedDocumentData): UnifiedTicketP
   };
 }
 
-export function UnifiedPrintModal({
+function UnifiedPrintModal({
   open,
   onClose,
   data: initialData,
@@ -1081,7 +1081,7 @@ export function UnifiedPrintModal({
 /**
  * دالة الطباعة السريعة غير الحاجبة عبر Hidden Iframe.
  */
-export function printUnifiedTicket(
+function printUnifiedTicket(
   data: UnifiedTicketPrintData,
   paper: "thermal" | "a4",
   thermalWidth: ThermalWidth = "80mm",

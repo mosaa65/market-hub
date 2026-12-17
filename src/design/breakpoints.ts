@@ -40,7 +40,7 @@ function resolve(): Breakpoint {
 }
 
 /** Convenience predicates for the two decisions that actually matter in this app. */
-export function useIsMobile(): boolean {
+function useIsMobile(): boolean {
   const bp = useBreakpoint();
   return bp === "xs";
 }

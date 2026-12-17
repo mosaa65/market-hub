@@ -36,7 +36,7 @@ export interface ReportDefinition {
   entityType?: "customer" | "supplier" | "cash";
 }
 
-export const REPORT_DEFINITIONS: ReportDefinition[] = [
+const REPORT_DEFINITIONS: ReportDefinition[] = [
   {
     type: "customer-account",
     title: { ar: "كشف حساب العميل", en: "Customer account" },
@@ -133,7 +133,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
 
 export const DEFAULT_REPORT_TYPE: ReportType = "customer-account";
 
-export function reportDefinition(type: ReportType): ReportDefinition {
+function reportDefinition(type: ReportType): ReportDefinition {
   return REPORT_DEFINITIONS.find((report) => report.type === type) ?? REPORT_DEFINITIONS[0];
 }
 

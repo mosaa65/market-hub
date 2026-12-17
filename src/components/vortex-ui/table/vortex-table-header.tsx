@@ -24,7 +24,7 @@ export interface VortexTableHeaderProps {
   className?: string;
 }
 
-export function VortexTableHeader({
+function VortexTableHeader({
   title,
   subtitle,
   searchValue,

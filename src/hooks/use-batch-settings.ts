@@ -14,7 +14,7 @@ export interface BatchSettings {
   auto_sync_inventory: boolean;
 }
 
-export const DEFAULT_BATCH_SETTINGS: BatchSettings = {
+const DEFAULT_BATCH_SETTINGS: BatchSettings = {
   dispatch_strategy: "FEFO",
   prevent_selling_expired: true,
   warning_days: 30,
@@ -25,7 +25,7 @@ export const DEFAULT_BATCH_SETTINGS: BatchSettings = {
 
 const LOCAL_STORAGE_KEY = "vortex_batch_settings";
 
-export function getLocalBatchSettings(): BatchSettings {
+function getLocalBatchSettings(): BatchSettings {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (raw) {
@@ -37,7 +37,7 @@ export function getLocalBatchSettings(): BatchSettings {
   return DEFAULT_BATCH_SETTINGS;
 }
 
-export function setLocalBatchSettings(settings: BatchSettings) {
+function setLocalBatchSettings(settings: BatchSettings) {
   try {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(settings));
   } catch {

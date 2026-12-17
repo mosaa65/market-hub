@@ -1,6 +1,6 @@
 import { InvoiceTemplateId, PrintSettings } from "./types";
 
-export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
+const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   defaultCustomerTemplate: "thermal",
   defaultInventoryTemplate: "thermal",
   defaultCustomerPaperProfile: "thermal-80",

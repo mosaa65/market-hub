@@ -138,9 +138,7 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inInput =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.isContentEditable;
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
       if (!inInput && e.key === "/") {
         e.preventDefault();
         setSearchOpen(true);
@@ -161,7 +159,8 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
     list.push({ id: "sec-impacts", label: "الأثر المحاسبي والمخزني" });
     list.push({ id: "sec-example", label: "مثال عملي بالـ ر.ي" });
     if (article.notes.length > 0) list.push({ id: "sec-notes", label: "تنبيهات ونصائح مهمة" });
-    if (article.commonErrors.length > 0) list.push({ id: "sec-errors", label: "الأخطاء الشائعة وحلها" });
+    if (article.commonErrors.length > 0)
+      list.push({ id: "sec-errors", label: "الأخطاء الشائعة وحلها" });
     if (article.faqs.length > 0) list.push({ id: "sec-faqs", label: "أسئلة متكررة" });
     return list;
   }, [article]);
@@ -287,17 +286,18 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
                 aria-label="مسار التنقل"
                 className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
               >
-                <Link
-                  to="/help"
-                  className="shrink-0 font-semibold text-primary hover:underline"
-                >
+                <Link to="/help" className="shrink-0 font-semibold text-primary hover:underline">
                   مركز المساعدة
                 </Link>
-                <span aria-hidden className="shrink-0 text-border">/</span>
+                <span aria-hidden className="shrink-0 text-border">
+                  /
+                </span>
                 <span className="hidden truncate sm:inline">
                   {String(chapter?.order ?? "").padStart(2, "0")}. {chapter?.title}
                 </span>
-                <span aria-hidden className="hidden shrink-0 text-border sm:inline">/</span>
+                <span aria-hidden className="hidden shrink-0 text-border sm:inline">
+                  /
+                </span>
                 <span className="truncate font-semibold text-foreground">
                   {article.title.split("(")[0].trim()}
                 </span>
@@ -480,7 +480,9 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
               className="scroll-mt-6 grid gap-5 rounded-xl border border-border/80 bg-surface/60 p-5 sm:grid-cols-2"
             >
               <div>
-                <h2 className="mb-2 text-xs font-bold text-primary">الهدف من هذه الشاشة والعملية</h2>
+                <h2 className="mb-2 text-xs font-bold text-primary">
+                  الهدف من هذه الشاشة والعملية
+                </h2>
                 <p className="text-sm leading-relaxed text-foreground">{article.goal}</p>
               </div>
               <div className="border-t border-border/60 pt-4 sm:border-s sm:border-t-0 sm:ps-5 sm:pt-0">
@@ -583,7 +585,9 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
             <section id="sec-steps" className="scroll-mt-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-extrabold text-foreground">خطوات التنفيذ العملية</h2>
+                  <h2 className="text-base font-extrabold text-foreground">
+                    خطوات التنفيذ العملية
+                  </h2>
                   <p className="text-xs text-muted-foreground">
                     انقر على أي خطوة لتعليمها كمكتملة أثناء تطبيقك العملي (تُحفظ تلقائيًا في متصفحك)
                   </p>
@@ -636,9 +640,7 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
                             <span
                               className={cn(
                                 "text-sm font-bold",
-                                done
-                                  ? "text-emerald-700 dark:text-emerald-300"
-                                  : "text-foreground",
+                                done ? "text-emerald-700 dark:text-emerald-300" : "text-foreground",
                               )}
                             >
                               {step.title}
@@ -739,10 +741,7 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
                   <table className="w-full text-xs">
                     <tbody>
                       {article.example.calculations.map((calc) => (
-                        <tr
-                          key={calc.label}
-                          className="border-b border-border/50 last:border-0"
-                        >
+                        <tr key={calc.label} className="border-b border-border/50 last:border-0">
                           <td className="p-2.5 font-medium text-muted-foreground">{calc.label}</td>
                           <td className="p-2.5 text-end font-mono font-bold tabular-nums text-foreground">
                             {calc.value}
@@ -911,9 +910,7 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 custom-scrollbar">
           {/* TOC Track */}
           <div>
-            <p className="mb-2.5 text-[11px] font-bold text-muted-foreground">
-              محتويات هذه الصفحة
-            </p>
+            <p className="mb-2.5 text-[11px] font-bold text-muted-foreground">محتويات هذه الصفحة</p>
             <ul className="space-y-0.5 border-s border-border/80">
               {tocSections.map((sec) => {
                 const active = activeSectionId === sec.id;

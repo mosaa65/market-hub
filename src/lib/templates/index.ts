@@ -35,12 +35,6 @@ export { renderThermalMillingTemplate } from "./thermal-milling";
 export { renderThermalQrTemplate } from "./thermal-qr";
 export { renderMillingCleanTemplate } from "./milling-clean";
 export { renderMillingMasterTemplate, renderMillingThermalTemplate } from "./milling-master";
-export { renderStandardTemplate } from "./standard";
-export { renderElegantTemplate } from "./elegant";
-export { renderInventoryThermalTemplate, renderInventoryStandardTemplate } from "./inventory";
-export { renderFormalTemplate } from "@/lib/printing/formal";
-export { numberToArabicWords } from "./tafqeet";
-
 interface RegisteredTemplate {
   meta: PrintTemplateMeta;
   renderer: TemplateRenderer;
@@ -51,17 +45,14 @@ const templateRegistry = new Map<InvoiceTemplateId, RegisteredTemplate>();
 /**
  * Register a new print template dynamically for any document type
  */
-export function registerTemplate(meta: PrintTemplateMeta, renderer: TemplateRenderer): void {
+function registerTemplate(meta: PrintTemplateMeta, renderer: TemplateRenderer): void {
   templateRegistry.set(meta.id, { meta, renderer });
 }
 
 /**
  * Get registered template renderer
  */
-export function getTemplateRenderer(
-  id: InvoiceTemplateId,
-  docType?: DocumentType,
-): TemplateRenderer {
+function getTemplateRenderer(id: InvoiceTemplateId, docType?: DocumentType): TemplateRenderer {
   // If document is an inventory document and default thermal/standard requested, use specialized inventory layout
   if (docType === "inventory_document") {
     if (id === "thermal") return renderInventoryThermalTemplate;
@@ -110,7 +101,7 @@ export function getTemplateRenderer(
 /**
  * Get list of all available print templates
  */
-export function getAvailableTemplates(): PrintTemplateMeta[] {
+function getAvailableTemplates(): PrintTemplateMeta[] {
   return Array.from(templateRegistry.values()).map((t) => t.meta);
 }
 
@@ -385,7 +376,7 @@ export function renderDocumentHTML(
 /**
  * Backward compatible renderInvoiceHTML
  */
-export function renderInvoiceHTML(
+function renderInvoiceHTML(
   firstArg: InvoiceTemplateId | UnifiedDocumentData,
   secondArg?: UnifiedDocumentData | InvoiceTemplateId,
   labels?: Partial<InvoiceLabels>,
@@ -408,7 +399,7 @@ export function renderInvoiceHTML(
 /**
  * Dispatch a single document print task via a hidden iframe
  */
-export function printDocument(
+function printDocument(
   doc: UnifiedDocumentData,
   templateId?: InvoiceTemplateId,
   labels?: Partial<InvoiceLabels>,
@@ -430,7 +421,7 @@ export function printDocument(
  * Multi-Document Print Job Manager:
  * Print multiple documents sequentially (e.g. Customer Invoice + Inventory Document)
  */
-export function printJob(items: PrintJobItem[], labels?: Partial<InvoiceLabels>, rtl = true): void {
+function printJob(items: PrintJobItem[], labels?: Partial<InvoiceLabels>, rtl = true): void {
   if (!items || items.length === 0) return;
 
   const settings = getPrintSettings();

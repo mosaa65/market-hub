@@ -154,7 +154,7 @@ ActionButton.displayName = "ActionButton";
  * chip, which made a filter row louder than the records it filters. This is the
  * shared recipe: a soft tinted pill with a readable label in both themes.
  */
-export const QUIET_CHIP_CLASS =
+const QUIET_CHIP_CLASS =
   "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export function quietChipClass(active: boolean, className?: string) {
@@ -166,5 +166,3 @@ export function quietChipClass(active: boolean, className?: string) {
     className,
   );
 }
-
-export { actionButtonVariants, badgeVariants };

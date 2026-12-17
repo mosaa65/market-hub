@@ -28,11 +28,7 @@ import type { TenantRole } from "@/lib/route-access";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { HelpCenterSearchModal } from "./help-center-search-modal";
-import {
-  HELP_CHAPTER_ICONS,
-  HELP_TONE_ICON_STYLES,
-  HelpDocsSidebar,
-} from "./help-center-sidebar";
+import { HELP_CHAPTER_ICONS, HELP_TONE_ICON_STYLES, HelpDocsSidebar } from "./help-center-sidebar";
 
 const ROLE_ICON: Record<TenantRole, typeof Crown> = {
   owner: Crown,
@@ -153,9 +149,7 @@ export function HelpCenterHub() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inInput =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.isContentEditable;
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
       if (!inInput && e.key === "/") {
         e.preventDefault();
         setSearchOpen(true);
@@ -172,8 +166,7 @@ export function HelpCenterHub() {
 
   const activeRolePath =
     ROLE_ONBOARDING_PATHS.find((p) => p.role === selectedRole) ?? ROLE_ONBOARDING_PATHS[0];
-  const activeComp =
-    KEY_COMPARISONS.find((c) => c.id === activeCompTab) ?? KEY_COMPARISONS[0];
+  const activeComp = KEY_COMPARISONS.find((c) => c.id === activeCompTab) ?? KEY_COMPARISONS[0];
 
   const totalReadMinutes = useMemo(
     () => ALL_HELP_ARTICLES.reduce((acc, a) => acc + a.readMinutes, 0),
@@ -297,9 +290,9 @@ export function HelpCenterHub() {
                     تعلّم تشغيل كل شاشات Vortex ERP خطوة بخطوة
                   </h1>
                   <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    دليل عملي مرتّب حسب دورة عملك اليومية — من تأسيس المنشأة وفتح الأرصدة
-                    الافتتاحية حتى نقطة البيع والمشتريات والمستودعات والتصنيع وأمانات المطحنة
-                    والرواتب وإقفال السنة المالية بأمثلة واضحة بالـ ر.ي.
+                    دليل عملي مرتّب حسب دورة عملك اليومية — من تأسيس المنشأة وفتح الأرصدة الافتتاحية
+                    حتى نقطة البيع والمشتريات والمستودعات والتصنيع وأمانات المطحنة والرواتب وإقفال
+                    السنة المالية بأمثلة واضحة بالـ ر.ي.
                   </p>
                 </div>
 
@@ -571,8 +564,8 @@ export function HelpCenterHub() {
                   محاور الدليل الشامل ({HELP_CHAPTERS.length} محورًا حسب رحلة العمل)
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  تصفح كافة أدلة Vortex ERP مرتّبة منطقيًا من البداية وحتى التقارير والإقفال
-                  السنوي، أو وسّع أي بطاقة لعرض جميع مقالاتها مباشرة.
+                  تصفح كافة أدلة Vortex ERP مرتّبة منطقيًا من البداية وحتى التقارير والإقفال السنوي،
+                  أو وسّع أي بطاقة لعرض جميع مقالاتها مباشرة.
                 </p>
               </div>
 

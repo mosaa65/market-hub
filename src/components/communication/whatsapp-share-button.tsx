@@ -24,7 +24,7 @@ export interface WhatsAppShareButtonProps {
   size?: "sm" | "md" | "lg";
 }
 
-export function WhatsAppShareButton({
+function WhatsAppShareButton({
   customer,
   invoice,
   payment,

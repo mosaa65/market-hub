@@ -34,7 +34,7 @@ export async function executeCustomerPayment(data: {
   return { paymentId: res.paymentId, receiptNumber: res.receiptNumber, newBalance: res.newBalance };
 }
 
-export async function executeSupplierPayment(data: {
+async function executeSupplierPayment(data: {
   supplierId: string;
   amount: number;
   paymentMethod?: string | null;
@@ -76,7 +76,7 @@ export async function executeEditSupplierPayment(data: EditSupplierPaymentInput)
   return nestApi.treasury.editSupplierPayment(data);
 }
 
-export async function executeEditPostedTreasuryVoucher(data: EditPostedTreasuryVoucherInput) {
+async function executeEditPostedTreasuryVoucher(data: EditPostedTreasuryVoucherInput) {
   return nestApi.treasury.editPostedTreasuryVoucher(data);
 }
 

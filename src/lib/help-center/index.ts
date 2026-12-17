@@ -106,9 +106,7 @@ export function searchHelpArticles(
     const errorsNorm = normalizeArabicSearch(
       article.commonErrors.map((e) => `${e.error} ${e.cause} ${e.solution}`).join(" "),
     );
-    const faqsNorm = normalizeArabicSearch(
-      article.faqs.map((f) => `${f.q} ${f.a}`).join(" "),
-    );
+    const faqsNorm = normalizeArabicSearch(article.faqs.map((f) => `${f.q} ${f.a}`).join(" "));
     const goalNorm = normalizeArabicSearch(article.goal);
 
     const combined = `${titleNorm} ${summaryNorm} ${keywordsNorm} ${routesNorm} ${goalNorm} ${stepsNorm} ${errorsNorm} ${faqsNorm}`;

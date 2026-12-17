@@ -18,7 +18,7 @@ export interface PrintTemplateOption {
   descEn: string;
 }
 
-export const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
+const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
   {
     id: "thermal-milling",
     family: "thermal",
@@ -97,7 +97,7 @@ export function templateOptionsFor(family: PrintTemplateFamily): PrintTemplateOp
   return PRINT_TEMPLATE_CATALOG.filter((t) => t.family === family);
 }
 
-export function getTemplateOption(id: string | undefined | null) {
+function getTemplateOption(id: string | undefined | null) {
   return PRINT_TEMPLATE_CATALOG.find((t) => t.id === id);
 }
 

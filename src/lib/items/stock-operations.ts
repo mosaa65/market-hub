@@ -87,7 +87,7 @@ export async function postStockAdjustment(input: {
  * customer. Because the inventory row is written under owner_type = CUSTOMER,
  * it is excluded from `company_stock_positions` and from company valuation.
  */
-export async function receiveCustomerOwnedStock(input: {
+async function receiveCustomerOwnedStock(input: {
   customerId: string;
   productId: string;
   warehouseId: string;
@@ -116,7 +116,7 @@ export async function receiveCustomerOwnedStock(input: {
  * Releases customer-owned material — a physical hand-over, not a sale. It
  * changes no revenue and no receivable.
  */
-export async function releaseCustomerOwnedStock(input: {
+async function releaseCustomerOwnedStock(input: {
   customerId: string;
   productId: string;
   warehouseId: string;
@@ -163,7 +163,7 @@ export interface StockPositionRow {
  * inventory report: it excludes services, untracked goods and — crucially —
  * customer-owned material.
  */
-export async function fetchCompanyStockPositions(): Promise<StockPositionRow[]> {
+async function fetchCompanyStockPositions(): Promise<StockPositionRow[]> {
   const { data, error } = await db
     .from("company_stock_positions")
     .select(
@@ -176,7 +176,7 @@ export async function fetchCompanyStockPositions(): Promise<StockPositionRow[]> 
 }
 
 /** Material held for customers. Its value is explicitly not company inventory. */
-export async function fetchCustomerOwnedPositions(): Promise<StockPositionRow[]> {
+async function fetchCustomerOwnedPositions(): Promise<StockPositionRow[]> {
   const { data, error } = await db
     .from("customer_owned_positions")
     .select(

@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components -- يصدّر badgeVariants مع المكوّن عمداً */
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -30,4 +29,4 @@ function Badge({ className, variant, ...props }: BadgeProps) {
   return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
 
-export { Badge, badgeVariants };
+export { Badge };

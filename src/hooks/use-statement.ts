@@ -159,6 +159,6 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
  * إعدادات الكشف الحالية بشكل متزامن (للاستخدام في المكوّنات التي لا تحتاج Hook).
  * مُغلَّف لتفادي استيراد قابل للخطأ في مسارات SSR.
  */
-export function currentStatementSettings() {
+function currentStatementSettings() {
   return getStatementSettings();
 }

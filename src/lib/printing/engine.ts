@@ -79,7 +79,7 @@ export interface PrintDiagnosticInfo {
  * يعيد تقريرًا بالقيم الفعلية التي سيستخدمها المحرك للمستند الحالي —
  * لأغراض التشخيص وعرضها في واجهة قبل المعاينة أو الطباعة.
  */
-export function diagnosePrintRequest(request: PrintRequest): PrintDiagnosticInfo {
+function diagnosePrintRequest(request: PrintRequest): PrintDiagnosticInfo {
   const settings = request.settings ?? getUnifiedPrintSettings();
   const type = request.documentType ?? request.doc.docType ?? "customer_invoice";
   const override = settings.overrides[type];
@@ -339,7 +339,7 @@ export async function printUnifiedDocument(
  * تُولّد البايتات فعليًا، ثم تُرسلها إن وُجد `context.agent`؛ وإلا تُرجع
  * `agent_required` **دون أن تطبع شيئًا**. لا يوجد أي مسار وهمي.
  */
-export async function printEscPos(
+async function printEscPos(
   request: PrintRequest,
   context?: PrintAdapterContext,
 ): Promise<PrintResult> {
@@ -354,17 +354,17 @@ export async function printEscPos(
 }
 
 /** يبني بايتات ESC/POS لمستند موحد — بلا أي اتصال (للاختبار والتشخيص). */
-export function buildEscPosForRequest(request: PrintRequest): Uint8Array {
+function buildEscPosForRequest(request: PrintRequest): Uint8Array {
   return buildEscPosBytes(renderThermalEscPos(request));
 }
 
 /** هل نقل ESC/POS قابل للاستخدام الآن؟ */
-export function isEscPosAvailable(context?: PrintAdapterContext): boolean {
+function isEscPosAvailable(context?: PrintAdapterContext): boolean {
   return Boolean(context?.agent);
 }
 
 export type { PrintTransportId };
 
-export function shouldPreview(settings = getUnifiedPrintSettings()): boolean {
+function shouldPreview(settings = getUnifiedPrintSettings()): boolean {
   return settings.preview;
 }

@@ -141,9 +141,9 @@ export const EXPENSE_STATUS_ORDER: ExpenseStatus[] = [
 ];
 
 /** Statuses that mean "still needs someone to do something" — used for the queue tab. */
-export const EXPENSE_OPEN_STATUSES: ExpenseStatus[] = ["SUBMITTED", "APPROVED"];
+const EXPENSE_OPEN_STATUSES: ExpenseStatus[] = ["SUBMITTED", "APPROVED"];
 
-export const EXPENSE_ENTRY_TYPES: ExpenseEntryType[] = [
+const EXPENSE_ENTRY_TYPES: ExpenseEntryType[] = [
   "DIRECT",
   "SUPPLIER",
   "EMPLOYEE",
@@ -152,9 +152,9 @@ export const EXPENSE_ENTRY_TYPES: ExpenseEntryType[] = [
 ];
 
 /** Active entry types with verified complete workflows in UI */
-export const ACTIVE_EXPENSE_ENTRY_TYPES: ExpenseEntryType[] = ["DIRECT", "SUPPLIER", "EMPLOYEE"];
+const ACTIVE_EXPENSE_ENTRY_TYPES: ExpenseEntryType[] = ["DIRECT", "SUPPLIER", "EMPLOYEE"];
 
-export const EXPENSE_TAX_MODES: ExpenseTaxMode[] = ["NONE", "INCLUSIVE", "EXCLUSIVE"];
+const EXPENSE_TAX_MODES: ExpenseTaxMode[] = ["NONE", "INCLUSIVE", "EXCLUSIVE"];
 
 /* ------------------------------------------------------------------ */
 /*  Money helpers                                                      */
@@ -206,7 +206,7 @@ export function parseAmount(
 }
 
 /** Arabic-Indic and Extended Arabic-Indic digits → ASCII. */
-export function toAsciiDigits(input: string): string {
+function toAsciiDigits(input: string): string {
   return input
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
@@ -221,7 +221,7 @@ export function toAsciiDigits(input: string): string {
  * and the quick-expense counter — the authoritative value always comes back
  * from the database, and is never written by this function.
  */
-export function settlementBucket(paid: number, total: number): ExpensePaymentState {
+function settlementBucket(paid: number, total: number): ExpensePaymentState {
   if (paid <= 0) return "unpaid";
   if (total > 0 && paid >= total - 0.005) return "paid";
   return "partial";
@@ -234,7 +234,7 @@ export function settlementBucket(paid: number, total: number): ExpensePaymentSta
  * exceed 1, and a progress bar rendered at 103% overflows its track and looks
  * like a bug in the layout rather than the data.
  */
-export function paymentProgress(paid: number, total: number): number {
+function paymentProgress(paid: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((paid / total) * 100)));
 }
@@ -257,7 +257,7 @@ export function isOverdue(
 /* ------------------------------------------------------------------ */
 
 /** Local `YYYY-MM-DD`. `toISOString()` would shift the day in a positive offset. */
-export function toDateInputValue(date: Date): string {
+function toDateInputValue(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");

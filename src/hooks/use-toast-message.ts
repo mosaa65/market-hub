@@ -51,7 +51,7 @@ export function useToastMessage(
 }
 
 /** Reads a human message out of any thrown value / query error. */
-export function errorText(err: unknown, fallback: string): string {
+function errorText(err: unknown, fallback: string): string {
   if (!err) return fallback;
   if (typeof err === "string") return err || fallback;
   if (err instanceof Error) return err.message || fallback;

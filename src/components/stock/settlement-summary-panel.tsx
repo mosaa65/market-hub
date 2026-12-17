@@ -22,7 +22,7 @@ import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 
-export const SETTLEMENT_REASONS = [
+const SETTLEMENT_REASONS = [
   { value: "shortfall", ar: "عجز جردي", en: "Shortfall" },
   { value: "surplus", ar: "فائض جردي", en: "Surplus" },
   { value: "damaged", ar: "تلف / كسر", en: "Damaged" },

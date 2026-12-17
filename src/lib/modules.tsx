@@ -422,7 +422,7 @@ export interface QuotaCheckResult {
  * في HMR) — إنشاء نسخة هنا يعيد كسر الصفحات المفتوحة برسالة
  * «useModules must be used within a ModulesProvider» بعد أي تعديل لهذا الملف.
  */
-export { ModulesContext, useModules, type ModulesContextType } from "@/lib/modules-context";
+export { useModules, type ModulesContextType } from "@/lib/modules-context";
 
 const STORAGE_KEY_PLAN = "vortex_active_plan";
 const STORAGE_KEY_EXTRAS = "vortex_extra_modules";
@@ -674,7 +674,7 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function ModuleLockedBanner({ moduleId }: { moduleId: string }) {
+function ModuleLockedBanner({ moduleId }: { moduleId: string }) {
   const { lang, dir } = useI18n();
   const isAr = lang === "ar";
   const { modules, currentPlan, plans, toggleExtraModule, setPlan } = useModules();

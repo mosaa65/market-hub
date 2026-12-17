@@ -74,7 +74,7 @@ function getDaysInMonth(year: number, month: number): number {
 }
 
 /** يحوّل أي ترتيب يوم/شهر/سنة مكتوب أو ملصوق إلى YYYY-MM-DD، أو null إن كان غير صالح. */
-export function normalizeTypedDate(raw: string): string | null {
+function normalizeTypedDate(raw: string): string | null {
   const latin = toLatinDigits(raw);
   const parts = latin
     .split(/[^\d]+/)

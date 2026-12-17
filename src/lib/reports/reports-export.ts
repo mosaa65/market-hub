@@ -261,5 +261,3 @@ export function lowStockPrintSection(rows: LowStockRow[], lang: Lang): PrintSect
     emptyLabel: t("كل المخزون بحالة جيدة", "All stock above minimum", lang),
   };
 }
-
-export { statusLabel, stripArabicLetterMark, paymentMethodLabel };

@@ -51,7 +51,7 @@ export interface DiagnosticResult {
  * Only the error's name, message and code are inspected — never the stack,
  * whose file paths and line numbers ("…:504:12") caused false matches.
  */
-export function isDelayError(error: any): boolean {
+function isDelayError(error: any): boolean {
   if (!error) return false;
   const name = (error?.name || "").toString().toLowerCase();
   const message = (error?.message || "").toString().toLowerCase();
@@ -94,7 +94,7 @@ export function isDelayError(error: any): boolean {
   ].some((needle) => text.includes(needle));
 }
 
-export function diagnoseSystemError(error: any): DiagnosticResult {
+function diagnoseSystemError(error: any): DiagnosticResult {
   const errName = (error?.name || "").toString();
   const errMsg = (error?.message || "").toString();
   const errStack = (error?.stack || "").toString();

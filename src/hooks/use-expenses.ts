@@ -83,7 +83,7 @@ const PAGE_SIZE = 50;
  * database error is replaced with a calm generic message, and the real text is
  * logged so it still reaches the developer console.
  */
-export function describeExpenseError(error: unknown, lang: "ar" | "en"): string {
+function describeExpenseError(error: unknown, lang: "ar" | "en"): string {
   /*
    * Supabase/PostgREST failures are plain objects (`{ message, details, code }`),
    * not Error instances. Reading `.message` explicitly — with a type guard,
@@ -250,7 +250,7 @@ export function useExpenseDetail(entryId: string | null) {
 }
 
 /** A grouped report. The grouping column is validated server-side. */
-export function useExpenseReport(
+function useExpenseReport(
   groupBy: ExpenseReportGroupBy,
   dateFrom: string | null,
   dateTo: string | null,
@@ -739,7 +739,7 @@ export function useExpenseMutations() {
 /*  Category management                                                */
 /* ------------------------------------------------------------------ */
 
-export function useExpenseCategoryMutations() {
+function useExpenseCategoryMutations() {
   const client = useQueryClient();
   const { lang } = useI18n();
   const ar = lang === "ar";
@@ -839,11 +839,10 @@ export { useExpenseRealtime };
 
 /** The default window for the register: the current month, which is the period
  *  an operator almost always wants, and which keeps the first load cheap. */
-export function useDefaultExpenseWindow() {
+function useDefaultExpenseWindow() {
   return useMemo(() => ({ from: startOfMonth(), to: today() }), []);
 }
 
-export { EMPTY_EXPENSE_FILTERS };
 export type { ExpenseListFilters };
 export type {
   ExpenseDetail,

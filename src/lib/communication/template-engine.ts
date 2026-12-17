@@ -35,7 +35,7 @@ export interface RenderOptions {
   forcedStyle?: MessageStyle;
 }
 
-export { buildWhatsAppLink, buildSmsLink, normalizeWhatsAppPhone, isValidWhatsAppPhone };
+export { isValidWhatsAppPhone };
 
 export function isCommunicationEventEnabled(
   context: UnifiedCommunicationContext,
@@ -77,7 +77,7 @@ export function isCommunicationEventEnabled(
 }
 
 /** يُعيد إعدادات V2 مع تحويل تلقائي من V1. */
-export function getSettingsV2(settings?: CommunicationSettings): CommunicationSettingsV2 {
+function getSettingsV2(settings?: CommunicationSettings): CommunicationSettingsV2 {
   return toSettingsV2(settings ?? getCommunicationSettings());
 }
 

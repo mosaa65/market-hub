@@ -57,8 +57,8 @@ export interface CommunicationSettingsV2 {
 
 /* ───────────────────────────── Defaults ─────────────────────────────────── */
 
-export const DEFAULT_GREETING = "السلام عليكم ورحمة الله وبركاته،";
-export const DEFAULT_CLOSING = "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨";
+const DEFAULT_GREETING = "السلام عليكم ورحمة الله وبركاته،";
+const DEFAULT_CLOSING = "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨";
 
 export function defaultEventConfig(eventKey: CommunicationEventKey): EventCommunicationConfig {
   const def = EVENT_DEFINITIONS[eventKey];

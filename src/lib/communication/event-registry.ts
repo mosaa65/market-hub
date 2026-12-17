@@ -450,7 +450,7 @@ export const EVENT_DEFINITIONS: Record<CommunicationEventKey, EventDefinition> =
 };
 
 /** تُعيد الحقول المتاحة لحدث معيّن. */
-export function eventFields(key: CommunicationEventKey): readonly CommunicationFieldKey[] {
+function eventFields(key: CommunicationEventKey): readonly CommunicationFieldKey[] {
   return EVENT_DEFINITIONS[key]?.fields ?? [];
 }
 
@@ -460,7 +460,7 @@ export function isFieldAllowed(key: CommunicationEventKey, field: CommunicationF
 }
 
 /** تسمية الحدث باللغة المطلوبة. */
-export function eventLabel(key: CommunicationEventKey, language: MessageLanguage): string {
+function eventLabel(key: CommunicationEventKey, language: MessageLanguage): string {
   const def = EVENT_DEFINITIONS[key];
   if (!def) return key;
   return language === "ar" ? def.ar : def.en;

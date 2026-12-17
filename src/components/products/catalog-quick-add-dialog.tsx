@@ -147,7 +147,7 @@ const KIND_META: Record<
   },
 };
 
-export const UNIT_DIMENSIONS: {
+const UNIT_DIMENSIONS: {
   id: UnitDimension;
   label: string;
   examples: string;

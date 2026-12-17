@@ -86,7 +86,7 @@ function normalizeMode(raw: string): MillingMode | null {
   return null;
 }
 
-export async function saveMillingMode(mode: MillingMode): Promise<MillingMode> {
+async function saveMillingMode(mode: MillingMode): Promise<MillingMode> {
   if (typeof window === "undefined") return mode;
   const res = await nestApi.catalog.setMillingMode(mode);
   const persistedMode = res.mode;

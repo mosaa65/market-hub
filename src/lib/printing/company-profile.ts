@@ -120,7 +120,7 @@ export function clearCompanyProfileCache(): void {
   if (typeof window !== "undefined") localStorage.removeItem(CACHE_KEY);
 }
 
-export async function loadCompanyProfile(): Promise<CompanyProfile> {
+async function loadCompanyProfile(): Promise<CompanyProfile> {
   const cached = getCachedCompanyProfile();
   const { data, error } = await supabase
     .from("company_settings")

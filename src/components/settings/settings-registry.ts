@@ -42,7 +42,7 @@ const registry = new Map<SettingsSectionId, SettingsSectionMeta>();
  * sidebar, the header search and the command palette therefore always show the
  * exact same name for the same screen — renaming happens in one place.
  */
-export function registerSettingsSection(meta: {
+function registerSettingsSection(meta: {
   id: SettingsSectionId;
   routeId: string;
   component: React.ComponentType<any>;

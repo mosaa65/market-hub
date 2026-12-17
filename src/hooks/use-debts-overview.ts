@@ -20,7 +20,7 @@ export interface UseDebtsOverviewOptions {
   enabled?: boolean;
 }
 
-export function useDebtsOverview(options: UseDebtsOverviewOptions = {}) {
+function useDebtsOverview(options: UseDebtsOverviewOptions = {}) {
   const { entityType = "customer", enabled = true } = options;
   const { lang } = useI18n();
 

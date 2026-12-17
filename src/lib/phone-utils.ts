@@ -28,7 +28,7 @@ export function phoneToAuthEmail(phoneE164OrDigits: string): string {
 /**
  * التحقق من صحة رقم الهاتف
  */
-export function isValidPhone(phone: string): boolean {
+function isValidPhone(phone: string): boolean {
   if (!phone || phone.trim().length === 0) return false;
   const cleaned = phone.replace(/\D/g, "");
   return cleaned.length >= 7 && cleaned.length <= 15;
@@ -37,7 +37,7 @@ export function isValidPhone(phone: string): boolean {
 /**
  * تنسيق الهاتف للعرض في الواجهة
  */
-export function formatPhoneDisplay(phone: string): string {
+function formatPhoneDisplay(phone: string): string {
   if (!phone) return "";
   const cleaned = phone.trim();
   return cleaned;

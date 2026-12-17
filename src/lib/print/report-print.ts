@@ -73,7 +73,7 @@ function esc(value: unknown): string {
 }
 
 /** U+061C reverses the minus sign of negative Arabic-formatted numbers. */
-export function stripArabicLetterMark(value: unknown): string {
+function stripArabicLetterMark(value: unknown): string {
   return String(value ?? "").replace(/\u061C/g, "");
 }
 
@@ -100,7 +100,7 @@ function cell(row: PrintRow, col: PrintTableColumn, lang: "ar" | "en"): string {
   return `<td style="${style}">${esc(cellValue(row, col.key))}</td>`;
 }
 
-export function reportPrintStyles(lang: "ar" | "en"): string {
+function reportPrintStyles(lang: "ar" | "en"): string {
   return `
 @page { size: A4 portrait; margin: 14mm 12mm 16mm; }
 * { box-sizing: border-box; }
@@ -251,6 +251,6 @@ export function buildReportHtml(options: ReportPrintOptions): string {
 </div></body></html>`;
 }
 
-export function printReportDocument(options: ReportPrintOptions): void {
+function printReportDocument(options: ReportPrintOptions): void {
   openPrintWindow(buildReportHtml(options));
 }

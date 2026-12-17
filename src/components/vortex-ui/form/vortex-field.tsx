@@ -16,7 +16,7 @@ export interface VortexFieldProps {
   children: React.ReactNode;
 }
 
-export function VortexField({
+function VortexField({
   label,
   id,
   required,

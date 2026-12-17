@@ -60,7 +60,7 @@ export function normalizeForSearch(input: string | null | undefined): string {
 }
 
 /** Split normalised text into searchable tokens. */
-export function tokenize(input: string | null | undefined): string[] {
+function tokenize(input: string | null | undefined): string[] {
   const normalized = normalizeForSearch(input);
   if (!normalized) return [];
   return normalized.split(" ").filter(Boolean);
@@ -121,7 +121,7 @@ export interface ScoredMatch<T> {
  * Levenshtein distance with an early-exit band — enough for typo tolerance on
  * short product names without the cost of a full matrix.
  */
-export function levenshtein(a: string, b: string, maxDistance = 3): number {
+function levenshtein(a: string, b: string, maxDistance = 3): number {
   if (a === b) return 0;
   if (a.length === 0) return b.length;
   if (b.length === 0) return a.length;
@@ -259,7 +259,7 @@ export interface HighlightSegment {
  * Split a string into matched/unmatched segments for rendering highlights.
  * Works on the *original* text so the user sees their own spelling.
  */
-export function highlightMatches(text: string, query: string): HighlightSegment[] {
+function highlightMatches(text: string, query: string): HighlightSegment[] {
   if (!text) return [];
   const queryTokens = tokenize(query);
   if (queryTokens.length === 0) return [{ text, match: false }];

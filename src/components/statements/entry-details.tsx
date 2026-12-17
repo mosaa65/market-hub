@@ -279,5 +279,3 @@ export function StatementEntryDetails({ entry, entityType, onClose }: StatementE
     </Sheet>
   );
 }
-
-export default StatementEntryDetails;

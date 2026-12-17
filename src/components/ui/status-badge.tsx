@@ -55,7 +55,7 @@ export function StatusBadge({
 /* ------------------------------------------------------------------ */
 
 /** Map an `is_active`-style boolean to a tone + label pair. */
-export function activeStatusTone(active: boolean | null | undefined): {
+function activeStatusTone(active: boolean | null | undefined): {
   tone: Tone;
   key: "common.active" | "common.inactive";
 } {
@@ -71,7 +71,7 @@ export function activeStatusTone(active: boolean | null | undefined): {
  * (see NON_UI_FINDINGS.md / DATABASE_CHANGE_NOTES.md — no status values are
  * changed, normalized or persisted by the UI).
  */
-export function documentStatusTone(status: string | null | undefined): Tone {
+function documentStatusTone(status: string | null | undefined): Tone {
   const s = (status ?? "").toLowerCase().trim();
   if (!s) return "neutral";
   if (
@@ -107,7 +107,7 @@ export function documentStatusTone(status: string | null | undefined): Tone {
 }
 
 /** Stock-level tone: out of stock / below minimum / healthy. */
-export function stockTone(quantity: number, minStock?: number | null): Tone {
+function stockTone(quantity: number, minStock?: number | null): Tone {
   if (quantity <= 0) return "danger";
   if (minStock != null && quantity <= minStock) return "warning";
   return "success";
