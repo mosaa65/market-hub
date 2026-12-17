@@ -360,15 +360,15 @@ export function DashboardPeriodNavigator({
           </button>
         </div>
 
-        {/* اختصارات سريعة في صف واحد قابل للتمرير */}
-        <div className="-mx-0.5 flex gap-1 overflow-x-auto px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* اختصارات سريعة — ممتدة على عرض الحاوية كاملًا */}
+        <div className="grid grid-cols-5 gap-1">
           {shortcuts.map((s) => (
             <button
               key={s.key}
               type="button"
               onClick={s.apply}
               className={cn(
-                "h-6 shrink-0 rounded-full border px-2.5 text-[10.5px] font-bold transition-all active:scale-95",
+                "h-7 min-w-0 truncate rounded-full border px-1 text-[10.5px] font-bold transition-all active:scale-95",
                 s.active
                   ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
                   : "border-border/60 bg-zinc-50 text-muted-foreground hover:text-foreground dark:bg-zinc-900/60",

@@ -76,12 +76,13 @@ export function DashboardStatCard({
   loading = false,
   trend,
 }: DashboardStatCardProps) {
+  // العدّادات (badge) أُلغيت من بطاقات الإجماليات؛ المعلومة تُكتب في سطر الوصف أسفل الخط.
+  void badge;
   const card = (
     <VortexMetricCard
       title={asText(title) ?? ""}
       value={asText(value) ?? ""}
       subtitle={asText(subtitle) ?? asText(footer)}
-      badge={asText(badge)}
       currency=""
       loading={loading}
       className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
@@ -111,7 +112,10 @@ export interface DashboardSectionProps {
   children: React.ReactNode;
 }
 
-/** قسم عملياتي: ترويسة + شبكة بطاقات (أربع بطاقات في الصف على الشاشات الواسعة). */
+/**
+ * قسم عملياتي — بلا حاوية: عنوان نصي مع أيقونة دائرية ووصف الفترة، ورابط «الكل»
+ * نصي في الطرف المقابل، ثم شبكة البطاقات مباشرة (أربع بطاقات في الصف على الواسعة).
+ */
 export function DashboardSection({
   title,
   subtitle,
@@ -122,33 +126,37 @@ export function DashboardSection({
   children,
 }: DashboardSectionProps) {
   return (
-    <section className="rounded-2xl border border-border/70 bg-white/60 p-2.5 shadow-xs sm:rounded-3xl sm:p-3.5 dark:bg-card/60">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+    <section className="space-y-2.5 sm:space-y-3">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {icon && (
             <span
               className={cn(
-                "grid size-8 shrink-0 place-items-center rounded-xl border shadow-xs",
+                "grid size-8 shrink-0 place-items-center rounded-full border shadow-xs sm:size-9 [&>svg]:size-4",
                 STAT_TONES[tone],
               )}
             >
               {icon}
             </span>
           )}
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-foreground">{title}</h3>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h3 className="truncate text-sm font-black tracking-tight text-foreground sm:text-[15px]">
+              {title}
+            </h3>
             {subtitle && (
-              <p className="truncate text-[11px] font-medium text-muted-foreground">{subtitle}</p>
+              <span className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs">
+                {subtitle}
+              </span>
             )}
           </div>
         </div>
         {to && (
           <Link
             to={to as any}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
+            className="group/all inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
           >
             {linkLabel ?? "الكل"}
-            <ChevronLeft className="size-3.5 ltr:rotate-180" />
+            <ChevronLeft className="size-3.5 transition-transform group-hover/all:-translate-x-0.5 ltr:rotate-180 ltr:group-hover/all:translate-x-0.5" />
           </Link>
         )}
       </div>
