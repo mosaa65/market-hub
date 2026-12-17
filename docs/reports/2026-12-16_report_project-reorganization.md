@@ -74,7 +74,7 @@
 | `supabase/arch-*.md` | `docs/archive/database-analysis/` |
 | `supabase/MIGRATIONS_REBUILD_PLAN.md` | `docs/archive/database/` |
 | `docs/seed/yemen_stationery_seed.sql` | `supabase/seeds/06_demo/` |
-| `supabase/tests/{form_fix,pos_split_cheque,purchase_split_advance}_acceptance.sql` | `supabase/tests/archive/` |
+| `supabase/tests/{form_fix,pos_split_cheque,purchase_split_advance}_acceptance.sql` | `supabase/archive/tests/` |
 
 ### 2.4 السكربتات → تصنيف `scripts/`
 - `scripts/db/` (20 ملفًا): الترحيلات، البذر، التأسيس، إعادة البناء، تحديث الأنواع.
@@ -124,7 +124,7 @@
 - الخطط المُستبدلة: `amount-input-unified-plan.md`, `amount-input-unified-plan-ar.md`, مسودة المصروفات العربية.
 - `deployment/help.md` (جلسة مساعدة بمسارات مطلقة).
 - 17 سكربتًا غير مستخدم في `scripts/archive/` (legacy utilities، diagnostics، acceptance test).
-- 3 اختبارات SQL غير مستخدمة في `supabase/tests/archive/`.
+- 3 اختبارات SQL غير مستخدمة في `supabase/archive/tests/`.
 
 ## 7. ما الذي تم حذفه (مع التبرير)
 
@@ -173,7 +173,7 @@ market-hup/
 - **`package.json`:** كل أوامر `npm run` تشير إلى المسارات الجديدة (تحقق آلي: 0 مسار مفقود عدا مرجع قديم `db:build` — انظر §11).
 - **السكربتات المنقولة:** حُدِّث حساب جذر المستودع (`$RepoRoot`/`$root`/`repoRoot`) من مستوى واحد إلى مستويين، وحُدِّثت المسارات الحرفية داخل السكربتات (`push-cloud`, `push-local-production-migrations`, `seed-local-production-additions`, `bootstrap-local-owner`, `db-rebuild-local`, `db-rebuild-seeds`, `export-customer-release`, `update-development-customer`, `dev-menu.bat`).
 - **`export-customer-release.ps1`:** ينسخ السكربتات من مواقعها الجديدة إلى حزمة الإصدار **بالمستوى المسطّح كما كان** (`scripts/` داخل الحزمة) — لا تغيير في تخطيط حزمة العميل.
-- **الوثائق:** أُصلح 158+ رابط Markdown نسبي تلقائيًا (بالبحث عن اسم الملف الفريد وإعادة حساب المسار النسبي)، مع إصلاحات يدوية للروابط المتشعبة (`operations-runbook`, `database/README`, `statements-engine-plan`) وتحديث مراجع `supabase/README`, `supabase/MIGRATIONS_RULES`, `supabase/seeds/README`, `supabase/migrations_legacy/README`.
+- **الوثائق:** أُصلح 158+ رابط Markdown نسبي تلقائيًا (بالبحث عن اسم الملف الفريد وإعادة حساب المسار النسبي)، مع إصلاحات يدوية للروابط المتشعبة (`operations-runbook`, `database/README`, `statements-engine-plan`) وتحديث مراجع `supabase/README`, `supabase/MIGRATIONS_RULES`, `supabase/seeds/README`, `supabase/archive/migrations_legacy/README`.
 - **ملفات `supabase/migrations*` و`src/` و`backend/`:** لم يُعدَّل محتواها إطلاقًا (حماية سلوك قاعدة البيانات والتطبيق).
 
 ## 10. التحقق النهائي
@@ -197,7 +197,7 @@ market-hup/
 3. **الوثائق المؤرخة في `docs/plans/`** (~50 خطة) يمكن لاحقًا تمييز المكتمل منها بوسم `COMPLETED`/نقل المكتمل إلى `archive/` — يحتاج مراجعة بشرية لكل خطة.
 4. **`docs/milling/04_...`** ترقيم `04_` مكرر لملفين مختلفين؛ يُفضّل إعادة ترقيم عند تحديث تلك الوثائق.
 5. **ESLint/Prettier:** تشغيل `npm run format` (أو إصلاح CRLF) لتنظيف أخطاء التنسيق السابقة.
-6. **`supabase/tests/archive/`** و**`supabase/seeds/06_demo/`** موثّقان كغير تلقائيين؛ أضِف ذكرهما في `supabase/seeds/README.md` إن رغبت بتشغيل بيانات العرض.
+6. **`supabase/archive/tests/`** و**`supabase/seeds/06_demo/`** موثّقان كغير تلقائيين؛ أضِف ذكرهما في `supabase/seeds/README.md` إن رغبت بتشغيل بيانات العرض.
 7. **`.gitignore`:** يمكن إضافة `docs/archive/**` للاستثناء من فحوصات lint لاحقًا إن أردت.
 
 ---
@@ -246,3 +246,55 @@ development/
 | `package.json` | ✅ JSON صالح ولا أوامر ميتة |
 | `scripts/archive/` | ✅ محذوف |
 | `docs/development/` | ✅ محذوف (انتقل إلى `development/`) |
+
+---
+
+## 13. المرحلة الثالثة — تنظيم مجلد `supabase/` (تحديث 2026-12-16)
+
+### 13.1 المشكلة قبل التنظيم
+جذر `supabase/` كان يحتوي مجلدات تاريخية/مبعثرة بجانب المسار النشط:
+`migrations_legacy/` (104 ملفًا)، `migrations_baseline/` (16 ملفًا)، `migrations_archived_rpc_cleanup/` (20 ملفًا)،
+`operations/` (سكربت يدوي قديم)، `tests/archive/` (3 اختبارات غير مستخدمة)، `apply_to_cloud.sql` (سكربت قديم)،
+`migrations_legacy` و`migrations_baseline` كانا **يشوشان** على `migrations/` النشط، إضافة إلى مجلد `snippets/` الفارغ و`.branches/` (حالة CLI محلية).
+
+### 13.2 ما تم عمله
+| الإجراء | التفاصيل |
+| :-- | :-- |
+| **أرشفة الترحيلات التاريخية** | `migrations_legacy/` · `migrations_baseline/` · `migrations_archived_rpc_cleanup/` → `supabase/archive/` |
+| **أرشفة سكربتات/اختبارات قديمة** | `operations/consolidate_payment_accounts.sql` · `tests/archive/*` → `supabase/archive/` · `apply_to_cloud.sql` → `supabase/archive/` |
+| **حذف مجلدات خربة** | `supabase/snippets/` (فارغ) · `supabase/.branches/` (حالة CLI محلية، gitignored) |
+| **إبقاء المسار النشط فقط في الجذر** | `migrations/` (100 ملف SQL) · `seeds/` · `tests/` · `functions/` · `config.toml` · `MIGRATIONS_RULES.md` · `archive/` |
+| **إعادة كتابة الفهرس** | `supabase/README.md` (المسار النشط والأرشيف) + `supabase/archive/README.md` جديد (جدول يشرح كل مجلد مؤرشف ولماذا). |
+| **إصلاح README البذور** | `seeds/README.md` كان يذكر مجلدات غير موجودة (`02_company`, `03_samples`) — أُصلح ليعكس الواقع (`01_system`, `04_tests`, `05_local_production`). |
+| **تحديث كل المراجع** | مسارات في `src/lib/.../__tests__` (اختبارات تقرأ `migrations_legacy`)، `docs/`، `scripts/`، `supabase/migrations/README.md`، وإشارات داخلة داخل الأرشيف. |
+
+### 13.3 الهيكل النهائي لـ `supabase/`
+```text
+supabase/
+├── README.md                  # فهرس المسار النشط والأرشيف
+├── MIGRATIONS_RULES.md        # قواعد ملزمة
+├── config.toml
+├── migrations/                # النشط فقط (100 SQL + README)
+├── seeds/                     # 01_system/ · 04_tests/ · 05_local_production/
+├── tests/                     # 5 اختبارات قبول SQL
+├── functions/                 # admin-create-user, raw-rest, tsconfig.json
+└── archive/                   # تاريخي فقط
+    ├── README.md
+    ├── migrations_legacy/
+    ├── migrations_baseline/
+    ├── migrations_archived_rpc_cleanup/
+    ├── operations/
+    ├── tests/
+    └── apply_to_cloud.sql
+```
+
+### 13.4 التحقق بعد المرحلة الثالثة
+| الفحص | النتيجة |
+| :-- | :-- |
+| `tsc --noEmit` | ✅ 0 أخطاء (أُصلح قوس ناقص في `src/routes/_app.dashboard.tsx` كان يكسر البناء) |
+| `vitest run` | ✅ 14 ملف / 77 اختبار |
+| `test:scripts` (tsx) | ✅ 41/41 ناجح |
+| مراجع قديمة لـ `supabase/*` في غير الأرشيف | ✅ 0 |
+| روابط Markdown داخل `supabase/` | ✅ 0 روابط مكسورة جديدة |
+
+> **ملاحظة:** `supabase/.temp/` لم يُمسّ لأنه حالة CLI محلية (gitignored) ويقرأها `scripts/db/db-run.mjs`.

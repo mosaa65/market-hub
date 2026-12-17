@@ -26,13 +26,13 @@ const root = resolve(here, "../../../..");
 
 const read = (...parts) => readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n");
 
-const M9917 = "supabase/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
+const M9917 = "supabase/archive/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
 const M9923 =
-  "supabase/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
-const M9906 = "supabase/migrations_legacy/9906_company_production_orders_and_costing.sql";
-const M43 = "supabase/migrations_legacy/43_audit_remediation_delivery_blockers.sql";
-const M48 = "supabase/migrations_legacy/48_convert_stock_unit_count.sql";
-const M33 = "supabase/migrations_legacy/33_milling_smart_manufacture_accounting.sql";
+  "supabase/archive/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
+const M9906 = "supabase/archive/migrations_legacy/9906_company_production_orders_and_costing.sql";
+const M43 = "supabase/archive/migrations_legacy/43_audit_remediation_delivery_blockers.sql";
+const M48 = "supabase/archive/migrations_legacy/48_convert_stock_unit_count.sql";
+const M33 = "supabase/archive/migrations_legacy/33_milling_smart_manufacture_accounting.sql";
 const PROD_LIB = "src/lib/production/production-orders.ts";
 const CUSTODY = "src/lib/milling/custody.ts";
 const DRAWER = "src/components/production/production-cost-detail-drawer.tsx";
@@ -433,7 +433,7 @@ test("9918 يُصلح تعارض v_factor في 9917 ولا يعيده", () => {
 
 /* ── 9. 9918: تقوية العقود بعد مراجعة 9917 ────────────────────────────────── */
 
-const M9918 = "supabase/migrations_legacy/9918_phase2_production_contract_hardening.sql";
+const M9918 = "supabase/archive/migrations_legacy/9918_phase2_production_contract_hardening.sql";
 const hardening = read(M9918);
 
 function smartHardened(sql) {

@@ -1,19 +1,23 @@
 # Supabase وقواعد البيانات
 
-هذا المجلد يحتوي ترحيلات المخطط والبذور ودوال Supabase. استخدم هذه الصفحات حسب المهمة:
+هذا المجلد يحتوي ترحيلات المخطط والبذور ودوال Supabase. تم تنظيم المجلد ليحتوي في جذره **المسار النشط فقط**، وكل ما هو تاريخي في `archive/`.
 
-- خريطة الترحيلات النشطة وقواعد مراجعتها: [`migrations/README.md`](migrations/README.md) و[`MIGRATIONS_RULES.md`](MIGRATIONS_RULES.md).
+## المسار النشط
+
+| المسار | الغرض |
+| :-- | :-- |
+| [`migrations/`](migrations/README.md) | تاريخ الترحيلات النشط كاملًا (خط الأساس `001–022` ثم الترحيلات الأمامية المؤرخة). كل ملف SQL هنا جزء من تاريخ القاعدة ويجب الحفاظ على ترتيب إصداره. |
+| [`seeds/`](seeds/README.md) | بيانات النظام (`01_system/`) والبذور المحلية (`05_local_production/`) واختبارات (`04_tests/`)، منفصلة تمامًا عن البنية. |
+| [`tests/`](tests/) | اختبارات قبول SQL (مثل `customer_balance_reconciliation_acceptance.sql`). |
+| [`functions/`](functions/) | دوال Edge (`admin-create-user`, `raw-rest`) و`tsconfig.json`. |
+| [`config.toml`](config.toml) | إعداد Supabase CLI/البيئة (يُقرأ من أدوات CLI). |
+| [`MIGRATIONS_RULES.md`](MIGRATIONS_RULES.md) | قواعد الترحيلات والبيانات الملزمة. |
+| [`archive/`](archive/README.md) | **تاريخي فقط** (لا يُطبَّق على أي قاعدة). |
+
+## إعدادات وأوامر
+
 - أوامر التطبيق المحلي والسحابي والنسخ الاحتياطي: [مرجع أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md).
 - ملفات Compose والبيئة المحلية: [دليل النشر](../deploy/README.md).
-
-## ما هو نشط؟
-
-- `migrations/`: تاريخ الترحيلات النشط كاملًا؛ يضم ملفات تأسيس المخطط وترحيلات أمامية مؤرخة. كل ملف SQL هنا جزء من تاريخ القاعدة ويجب الحفاظ على ترتيب إصداره.
-- `migrations_archived/` و`migrations_legacy/`: تاريخ مرجعي قديم لا يطبقه مشغّل الترحيلات الحالي تلقائيًا.
-- `seeds/01_system/`: بيانات النظام المرجعية التي يحتاجها كل تثبيت.
-- `seeds/02_company/`: بيانات إعداد المنشأة.
-- `seeds/03_samples/`: بيانات عينة للتطوير والعرض فقط.
-- `functions/` و`config.toml`: إعدادات Supabase Functions وبيئة CLI.
 
 ## اختيار مسار الترحيل
 

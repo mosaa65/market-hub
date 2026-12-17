@@ -108,7 +108,7 @@
 
 ## الترحيلات المؤرشفة
 
-`../migrations_archived_rpc_cleanup/` يحوي `0181` و`019..036` كما كانت: سلسلة
+`../archive/migrations_archived_rpc_cleanup/` يحوي `0181` و`019..036` كما كانت: سلسلة
 `DROP FUNCTION` بالاسم بعد إعادة البناء، ثم استدراك أخطائها. لا تُطبق على أي
 قاعدة. السبب في `docs/decisions/DECISIONS-LOG.md` (2026-11-09).
 

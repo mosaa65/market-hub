@@ -81,7 +81,7 @@
 
 ### ملفات اختبار SQL غير مستخدمة
 
-`supabase/tests/archive/form_fix_acceptance.sql`, `pos_split_cheque_acceptance.sql`, `purchase_split_advance_acceptance.sql` — لا مرجع لها. تُنقل إلى `supabase/tests/archive/` (مرشحة للتوثيق مستقبلًا، لا تُحذف).
+`supabase/archive/tests/form_fix_acceptance.sql`, `pos_split_cheque_acceptance.sql`, `purchase_split_advance_acceptance.sql` — لا مرجع لها. تُنقل إلى `supabase/archive/tests/` (مرشحة للتوثيق مستقبلًا، لا تُحذف).
 
 ### مجلدات فارغة
 

@@ -6,7 +6,7 @@
 
 هذا المسار هو **المجموعة التأسيسية الجديدة** بعد إعادة ترتيب وبناء ترحيلات
 `supabase/migrations/` القديمة (104 ملفات). حُفظت دون تعديل في
-`supabase/migrations_legacy/`، وأصبحت الملفات الـ15 هنا هي المسار النشط عبر
+`supabase/archive/migrations_legacy/`، وأصبحت الملفات الـ15 هنا هي المسار النشط عبر
 نسخها إلى `supabase/migrations/`.
 
 ## الملفات بالترتيب
@@ -91,7 +91,7 @@ compare_out3.txt، split.ps1، build_test.ps1، compare.ps1، rowcounts_exact.ps
 
 ## التفعيل الحالي والخطوة التالية
 
-- نُقلت الترحيلات التاريخية الـ104 كما هي إلى `supabase/migrations_legacy/`،
+- نُقلت الترحيلات التاريخية الـ104 كما هي إلى `supabase/archive/migrations_legacy/`،
   وأصبح `supabase/migrations/` يحتوي ملفات الخط الأساس الـ15 فقط.
 - طُبقت هذه الملفات على قاعدة Docker المحلية الجديدة؛ سجل Supabase يحتوي
   `001..015`، وdry-run اللاحق أعاد `upToDate=true`.
