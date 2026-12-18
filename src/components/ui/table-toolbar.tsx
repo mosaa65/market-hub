@@ -17,12 +17,25 @@ export interface FilterOption {
 export interface FilterDefinition {
   key: string;
   label: string;
-  type: "select" | "date-range" | "text" | "boolean";
+  type: "select" | "date-range" | "text" | "boolean" | "number-range";
   options?: FilterOption[];
   placeholder?: string;
 }
 
-export type FilterValues = Record<string, string | { from?: string; to?: string } | undefined>;
+/** معامل فهرس الأرقام: أكبر من / أصغر من / بين قيمتين. */
+export type NumberRangeOperator = "gt" | "lt" | "between";
+
+export type FilterValues = Record<
+  string,
+  | string
+  | {
+      from?: string;
+      to?: string;
+      /** لنوع `number-range` فقط: from = الحد الأدنى، to = الحد الأعلى. */
+      op?: NumberRangeOperator;
+    }
+  | undefined
+>;
 
 export interface SortOption {
   value: string;
