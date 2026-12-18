@@ -41,24 +41,50 @@ export function MillingOperationCosts({
   milledBags = 0,
   value = EMPTY_COSTS,
   onChange,
+  mode = "milling",
+  showLabor = true,
+  followBags = true,
+  unitWord = "كيس",
+  title,
+  subtitle,
 }: {
   warehouseId: string;
   /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
   milledBags?: number;
   value?: MillingOperationCostInput;
   onChange: (value: MillingOperationCostInput) => void;
+  /**
+   * «production»: يقرأ معدل الديزل/الأجر الخاص بالإنتاج من الإعدادات بدل معدل الطحن.
+   * البطاقة نفسها تُستخدم في شاشة تشغيلة الإنتاج لعرض الديزل في السلة كما في الطحن.
+   */
+  mode?: "milling" | "production";
+  /** إخفاء حقل الأجور (الإنتاج يرحّل الأجور كسطر تكلفة مباشرة بطريقة سداد). */
+  showLabor?: boolean;
+  /** false في وضع التعديل: تُحفظ الكمية المحمّلة ولا تُعاد حسابها حتى يطلب المستخدم. */
+  followBags?: boolean;
+  /** كلمة الوحدة في المعادلة («كيس» للطحن، «وحدة» للإنتاج). */
+  unitWord?: string;
+  title?: string;
+  subtitle?: string;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
   const settings = useMillingCostsSettings();
   const fuel = useFuelProducts(warehouseId);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const qtyTouched = useRef(false);
-  const laborTouched = useRef(false);
+  const qtyTouched = useRef(!followBags);
+  const laborTouched = useRef(!followBags);
 
   const enabled = settings.data?.enabled !== false;
-  const ratePerBag = settings.data?.autoCalculate ? (settings.data?.fuelRatePerBag ?? 0) : 0;
+  const ratePerBag =
+    mode === "production"
+      ? Math.max(0, settings.data?.productionFuelRatePerBag ?? 0)
+      : settings.data?.autoCalculate
+        ? (settings.data?.fuelRatePerBag ?? 0)
+        : 0;
   /** أجر العامل لكل كيس مطحون (الافتراضي 100). */
-  const laborPerBag = settings.data?.laborDefault ?? 100;
+  const laborPerBag =
+    (mode === "production" ? settings.data?.productionLaborDefault : settings.data?.laborDefault) ??
+    100;
   const autoLabor =
     milledBags > 0 && laborPerBag > 0 ? Math.round(milledBags * laborPerBag * 100) / 100 : 0;
   const defaultFuel = pickDefaultFuel(fuel.items, settings.data?.defaultDieselProductId);
@@ -68,15 +94,20 @@ export function MillingOperationCosts({
   // 1) تعبئة القيم الافتراضية عند فتح العملية أو بعد إعادة ضبطها من الشاشة الأم.
   useEffect(() => {
     if (!enabled || !settings.isSuccess || value.dieselProductId || !defaultFuel) return;
-    qtyTouched.current = false;
-    laborTouched.current = false;
+    qtyTouched.current = !followBags;
+    laborTouched.current = !followBags;
     onChange({
       dieselProductId: defaultFuel.id,
-      dieselQuantity: autoQuantity > 0 ? String(autoQuantity) : "",
-      directLaborCost:
-        value.directLaborCost !== ""
+      dieselQuantity: followBags
+        ? autoQuantity > 0
+          ? String(autoQuantity)
+          : ""
+        : value.dieselQuantity,
+      directLaborCost: !showLabor
+        ? ""
+        : value.directLaborCost !== ""
           ? value.directLaborCost
-          : autoLabor > 0
+          : autoLabor > 0 && followBags
             ? String(autoLabor)
             : "",
     });
@@ -93,14 +124,14 @@ export function MillingOperationCosts({
 
   // 3) أجور العمالة تتبع عدد الأكياس (أكياس × أجر الكيس) ما لم تُعدَّل يدوياً.
   useEffect(() => {
-    if (!enabled || !settings.isSuccess || laborTouched.current) return;
+    if (!showLabor || !enabled || !settings.isSuccess || laborTouched.current) return;
     const next = autoLabor > 0 ? String(autoLabor) : "";
     if (next !== value.directLaborCost) onChange({ ...value, directLaborCost: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLabor, enabled, settings.isSuccess]);
 
   const quantity = Number(value.dieselQuantity) || 0;
-  const labor = Number(value.directLaborCost) || 0;
+  const labor = showLabor ? Number(value.directLaborCost) || 0 : 0;
   const dieselCost = selectedFuel ? Math.round(selectedFuel.price * quantity * 100) / 100 : 0;
   const total = dieselCost + labor;
   const fuelShort = Boolean(selectedFuel && quantity > selectedFuel.balanceKg + 0.0005);
@@ -121,8 +152,12 @@ export function MillingOperationCosts({
             <Fuel className="size-4" />
           </div>
           <div className="min-w-0">
-            <span className="block truncate text-xs font-bold text-foreground">تكاليف التشغيل</span>
-            <span className="text-[10px] font-semibold text-primary">ديزل + أجور عمالة مباشرة</span>
+            <span className="block truncate text-xs font-bold text-foreground">
+              {title ?? "تكاليف التشغيل"}
+            </span>
+            <span className="text-[10px] font-semibold text-primary">
+              {subtitle ?? (showLabor ? "ديزل + أجور عمالة مباشرة" : "ديزل مصروف من المخزون")}
+            </span>
           </div>
         </div>
         <div className="shrink-0 rounded-lg border border-border/60 bg-background/80 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
@@ -131,7 +166,7 @@ export function MillingOperationCosts({
       </div>
 
       {/* الحقلان */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className={cn("grid gap-2.5", showLabor ? "grid-cols-2" : "grid-cols-1")}>
         <div>
           <label
             htmlFor="milling-diesel-quantity"
@@ -162,37 +197,39 @@ export function MillingOperationCosts({
             )}
           />
         </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-            أجور العمالة المباشرة
-          </label>
-          <AmountInput
-            value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
-            onValueChange={(next) => {
-              laborTouched.current = true;
-              onChange({ ...value, directLaborCost: next == null ? "" : String(next) });
-            }}
-            min={0}
-            currencySymbol=""
-            showInWords={false}
-            placeholder="0.00"
-            aria-label="أجور عمال الطحن المباشرة"
-            className="h-9 rounded-xl border-border/80 bg-background text-sm font-bold text-primary"
-          />
-          {autoLabor > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                laborTouched.current = false;
-                onChange({ ...value, directLaborCost: String(autoLabor) });
+        {showLabor && (
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+              أجور العمالة المباشرة
+            </label>
+            <AmountInput
+              value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
+              onValueChange={(next) => {
+                laborTouched.current = true;
+                onChange({ ...value, directLaborCost: next == null ? "" : String(next) });
               }}
-              className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
-              title="إعادة الاحتساب التلقائي"
-            >
-              {fmt(milledBags, 0)} كيس × {fmt(laborPerBag)} = {fmt(autoLabor)}
-            </button>
-          )}
-        </div>
+              min={0}
+              currencySymbol=""
+              showInWords={false}
+              placeholder="0.00"
+              aria-label="أجور عمال الطحن المباشرة"
+              className="h-9 rounded-xl border-border/80 bg-background text-sm font-bold text-primary"
+            />
+            {autoLabor > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  laborTouched.current = false;
+                  onChange({ ...value, directLaborCost: String(autoLabor) });
+                }}
+                className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
+                title="إعادة الاحتساب التلقائي"
+              >
+                {fmt(milledBags, 3)} {unitWord} × {fmt(laborPerBag)} = {fmt(autoLabor)}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* سطر الصنف والمعادلة — مختصر */}
@@ -221,7 +258,7 @@ export function MillingOperationCosts({
             className="tabular-nums hover:text-primary cursor-pointer"
             title="إعادة الاحتساب التلقائي"
           >
-            {fmt(milledBags, 0)} كيس × {fmt(ratePerBag, 3)} = {fmt(autoQuantity, 3)} {unit}
+            {fmt(milledBags, 3)} {unitWord} × {fmt(ratePerBag, 3)} = {fmt(autoQuantity, 3)} {unit}
           </button>
         )}
       </div>

@@ -41,6 +41,19 @@ export interface InvoiceProductFinderProps {
   /** الحد الأقصى لعدد النتائج المعروضة */
   limit?: number;
   className?: string;
+  /**
+   * اختيارية لإعادة استخدام المكوّن نفسه في شاشات مستندات أخرى (الإنتاج مثلاً)
+   * دون تغيير سلوكه في الفاتورة: مرجع حقل البحث، ومعرّف قائمة فريد عند وجود
+   * أكثر من باحث في الشاشة، ونص الحقل، والسعر المعروض لكل صنف.
+   */
+  inputRef?: React.Ref<HTMLInputElement>;
+  listId?: string;
+  placeholder?: string;
+  ariaLabel?: string;
+  priceOf?: (product: SellableProduct) => number | null;
+  /** نص صغير يُعرض بجانب السعر (مثلاً: «تكلفة»). */
+  priceHint?: string;
+  emptyTitle?: string;
 }
 
 /** بحث بسيط في الاسم والكود والباركود — الأسرع للأرقام الكبيرة. */
@@ -73,8 +86,24 @@ export function InvoiceProductFinder({
   onTabForward,
   limit = 50,
   className,
+  inputRef: externalInputRef,
+  listId = "invoice-product-results",
+  placeholder,
+  ariaLabel,
+  priceOf,
+  priceHint,
+  emptyTitle,
 }: InvoiceProductFinderProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const setInputRef = React.useCallback(
+    (el: HTMLInputElement | null) => {
+      inputRef.current = el;
+      if (typeof externalInputRef === "function") externalInputRef(el);
+      else if (externalInputRef)
+        (externalInputRef as React.MutableRefObject<HTMLInputElement | null>).current = el;
+    },
+    [externalInputRef],
+  );
   const listRef = React.useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -111,7 +140,7 @@ export function InvoiceProductFinder({
     node?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, open, results.length]);
 
-  const optionId = (index: number) => `invoice-product-option-${index}`;
+  const optionId = (index: number) => `${listId}-option-${index}`;
 
   function pick(product: SellableProduct) {
     const exactCode = query.trim().toLowerCase();
@@ -184,7 +213,7 @@ export function InvoiceProductFinder({
       >
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
-          ref={inputRef}
+          ref={setInputRef}
           value={query}
           disabled={disabled}
           dir={isRtl ? "rtl" : "ltr"}
@@ -204,12 +233,13 @@ export function InvoiceProductFinder({
           data-form-nav-skip
           role="combobox"
           aria-expanded={open}
-          aria-controls="invoice-product-results"
+          aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={open && results[activeIndex] ? optionId(activeIndex) : undefined}
-          aria-label={isRtl ? "ابحث عن صنف لإضافته" : "Search for an item to add"}
+          aria-label={ariaLabel ?? (isRtl ? "ابحث عن صنف لإضافته" : "Search for an item to add")}
           placeholder={
-            isRtl ? "ابحث باسم الصنف أو الباركود… ( / )" : "Search item or barcode… ( / )"
+            placeholder ??
+            (isRtl ? "ابحث باسم الصنف أو الباركود… ( / )" : "Search item or barcode… ( / )")
           }
           className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
         />
@@ -233,7 +263,7 @@ export function InvoiceProductFinder({
             <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
               <Package className="size-5 text-muted-foreground/50" />
               <p className="text-xs font-semibold text-foreground">
-                {isRtl ? "لا يوجد صنف مطابق" : "No matching item"}
+                {emptyTitle ?? (isRtl ? "لا يوجد صنف مطابق" : "No matching item")}
               </p>
               <p className="text-[11px] text-muted-foreground">
                 {isRtl ? "جرّب اسمًا آخر أو كود الصنف." : "Try another name or the item code."}
@@ -242,7 +272,7 @@ export function InvoiceProductFinder({
           ) : (
             <ul
               ref={listRef}
-              id="invoice-product-results"
+              id={listId}
               role="listbox"
               aria-label={isRtl ? "نتائج البحث" : "Search results"}
               onWheel={(e) => e.stopPropagation()}
@@ -350,8 +380,13 @@ export function InvoiceProductFinder({
 
                     <div className="shrink-0 text-end">
                       <div className="font-mono text-xs font-bold text-foreground">
-                        {toSystemDigits(money(product.sale_price))}
+                        {toSystemDigits(
+                          money(priceOf ? (priceOf(product) ?? 0) : product.sale_price),
+                        )}
                       </div>
+                      {priceHint && (
+                        <div className="text-[9px] text-muted-foreground">{priceHint}</div>
+                      )}
                     </div>
 
                     {active && (

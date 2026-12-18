@@ -57,6 +57,10 @@ import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import type { SellableProduct } from "@/lib/sales-invoice";
+import { ProductionLinesGrid } from "@/components/production/production-lines-grid";
+import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
 import type { PosTotalsRow } from "@/components/commerce/pos-totals-card";
 import {
   createAndPostProductionOrder,
@@ -128,7 +132,6 @@ const blankOutput = (): OutputDraft => ({
   batchNumber: "",
   expiryDate: "",
 });
-const PACKING_NAME_RE = /كيس|أكياس|اكياس|شوال|جونية|bag|sack/i;
 const blankDirectCost = (defaultCategoryId = ""): DirectCostDraft => ({
   categoryId: defaultCategoryId,
   amount: "",
@@ -198,19 +201,13 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const hydratedKeyRef = useRef<string | null>(null);
 
   // شريط البحث عن المواد المصروفة والنواتج (نفس تجربة الطحن والاستلام)
-  const [materialSearchQuery, setMaterialSearchQuery] = useState("");
-  const [materialSearchOpen, setMaterialSearchOpen] = useState(false);
-  const [materialHighlightIdx, setMaterialHighlightIdx] = useState(0);
+  // باحث الأصناف الموحّد (نفس مكوّن فاتورة المبيعات) للمواد المصروفة والنواتج
   const materialSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const materialSearchDropdownRef = useRef<HTMLDivElement | null>(null);
-  const materialQtyInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
-
-  const [outputSearchQuery, setOutputSearchQuery] = useState("");
-  const [outputSearchOpen, setOutputSearchOpen] = useState(false);
-  const [outputHighlightIdx, setOutputHighlightIdx] = useState(0);
   const outputSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const outputSearchDropdownRef = useRef<HTMLDivElement | null>(null);
-  const outputQtyInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const [focusMaterialKey, setFocusMaterialKey] = useState<string | null>(null);
+  const [focusMaterialRequest, setFocusMaterialRequest] = useState(0);
+  const [focusOutputKey, setFocusOutputKey] = useState<string | null>(null);
+  const [focusOutputRequest, setFocusOutputRequest] = useState(0);
 
   /**
    * مرجع زر الترحيل: يسمح لسلسلة Enter (منتج ← تكلفة ← زر الإنتاج) أن تنتهي
@@ -259,61 +256,90 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const costsSettings = useMillingCostsSettings();
   const fuelProducts = useFuelProducts(warehouseId);
   const laborSeeded = useRef(false);
-  const dieselManual = useRef(false);
-  const autoDieselId = useMemo(() => {
-    if (isEditMode || costsSettings.data?.enabled === false) return "";
-    const fuel = pickDefaultFuel(fuelProducts.items, costsSettings.data?.defaultDieselProductId);
-    return fuel?.id ?? "";
-  }, [isEditMode, costsSettings.data, fuelProducts.items]);
+  /** صنف الديزل المختار في بطاقة الديزل (قبل إدخال كمية له). */
+  const [dieselPickId, setDieselPickId] = useState("");
+  const dieselEnabled = costsSettings.data?.enabled !== false;
 
+  /* أصناف الوقود (ديزل…) تُدار من بطاقة الديزل في السلة لا من جدول المواد،
+   * لكنها تبقى سطراً مصروفاً من المخزون داخل materials عند الترحيل (1312). */
   const fuelIds = useMemo(
-    () => new Set([autoDieselId, ...fuelProducts.items.map((f) => f.id)].filter(Boolean)),
-    [autoDieselId, fuelProducts.items],
+    () => new Set(fuelProducts.items.map((f) => f.id).filter(Boolean)),
+    [fuelProducts.items],
   );
-  const rawBagsForFuel = useMemo(() => {
+  const isFuelLine = useCallback(
+    (productId: string) => Boolean(productId) && fuelIds.has(productId),
+    [fuelIds],
+  );
+
+  /**
+   * عدد وحدات المواد الأولية = مجموع الكميات المُدخلة لأصناف «مادة خام» كما هي
+   * (كيس أو قطعة أو أي وحدة — لا فرق، المهم الكمية). يُستثنى منها الديزل/الوقود
+   * ومواد التعبئة والتغليف (شوالات، جواني، أكياس) حسب دور الصنف لا اسمه.
+   * هذا العدد هو أساس احتساب الديزل (× معدل الإعدادات 0.7) وأجور العمالة.
+   */
+  const rawUnitsCount = useMemo(() => {
     const byId = new Map((data?.products ?? []).map((p) => [p.id, p]));
-    return materials.reduce((sum, line) => {
+    const total = materials.reduce((sum, line) => {
       const product = byId.get(line.productId);
-      // تُعدّ أكياس الحبوب فقط: يُستثنى الديزل/الوقود ومواد التعبئة (أكياس، شوالات).
-      if (
-        !product ||
-        product.item_class !== "RAW_MATERIAL" ||
-        fuelIds.has(product.id) ||
-        PACKING_NAME_RE.test(`${product.name_ar ?? ""} ${product.name ?? ""}`)
-      )
-        return sum;
-      const qty = Number(line.quantity) || 0;
-      const uom = product.uoms.find((u) => u.unit_id === line.uomId);
-      const baseQty = qty * (uom ? Number(uom.factor_to_base) || 1 : 1);
-      const pkg = Number(product.package_weight_kg) || 0;
-      return sum + (pkg > 0 ? baseQty / pkg : baseQty);
+      if (!product || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id)) return sum;
+      return sum + Math.max(0, Number(line.quantity) || 0);
     }, 0);
+    return Math.round(total * 1000) / 1000;
   }, [materials, data?.products, fuelIds]);
 
-  useEffect(() => {
-    if (!autoDieselId || dieselManual.current) return;
-    const rate = costsSettings.data?.productionFuelRatePerBag ?? 0;
-    const qty = rate > 0 && rawBagsForFuel > 0 ? roundQty(rawBagsForFuel * rate) : 0;
-    setMaterials((current) => {
-      const idx = current.findIndex((m) => m.productId === autoDieselId);
-      if (qty <= 0) return idx >= 0 ? current.filter((_, i) => i !== idx) : current;
-      if (idx < 0)
-        return [
-          ...current,
-          { productId: autoDieselId, quantity: String(qty), uomId: "", batchId: "" },
-        ];
-      if (current[idx].quantity === String(qty)) return current;
-      return current.map((m, i) => (i === idx ? { ...m, quantity: String(qty) } : m));
-    });
-  }, [autoDieselId, rawBagsForFuel, costsSettings.data?.productionFuelRatePerBag]);
+  const dieselLine = materials.find((m) => isFuelLine(m.productId));
+  const dieselCardValue = useMemo(
+    () => ({
+      dieselProductId: dieselLine?.productId || dieselPickId,
+      dieselQuantity: dieselLine?.quantity ?? "",
+      directLaborCost: "",
+    }),
+    [dieselLine?.productId, dieselLine?.quantity, dieselPickId],
+  );
+  const handleDieselChange = useCallback(
+    (next: { dieselProductId: string; dieselQuantity: string }) => {
+      setDieselPickId(next.dieselProductId);
+      const qty = Number(next.dieselQuantity) || 0;
+      setMaterials((current) => {
+        const idx = current.findIndex((m) => fuelIds.has(m.productId));
+        if (!next.dieselProductId || qty <= 0) {
+          return idx >= 0 ? current.filter((_, i) => i !== idx) : current;
+        }
+        if (idx < 0) {
+          return [
+            ...current,
+            {
+              productId: next.dieselProductId,
+              quantity: next.dieselQuantity,
+              uomId: "",
+              batchId: "",
+            },
+          ];
+        }
+        const prev = current[idx];
+        if (prev.productId === next.dieselProductId && prev.quantity === next.dieselQuantity)
+          return current;
+        return current.map((m, i) =>
+          i === idx
+            ? {
+                ...m,
+                productId: next.dieselProductId,
+                quantity: next.dieselQuantity,
+                uomId: prev.productId === next.dieselProductId ? m.uomId : "",
+                batchId: prev.productId === next.dieselProductId ? m.batchId : "",
+              }
+            : m,
+        );
+      });
+    },
+    [fuelIds],
+  );
 
-  /* أجور العمالة المباشرة = أكياس المواد الخام × أجر الكيس (الافتراضي 100).
-   * يُنشأ السطر مرة واحدة، ثم يتبع مبلغه عدد الأكياس حتى يعدّله المستخدم. */
+  /* أجور العمالة المباشرة = عدد وحدات المواد الأولية × أجر الوحدة (الافتراضي 100).
+   * يُنشأ السطر مرة واحدة، ثم يتبع مبلغه العدد حتى يعدّله المستخدم يدوياً. */
   const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
   const autoLaborAmount =
-    laborPerBag > 0 && rawBagsForFuel > 0
-      ? Math.round(rawBagsForFuel * laborPerBag * 100) / 100
-      : 0;
+    laborPerBag > 0 && rawUnitsCount > 0 ? Math.round(rawUnitsCount * laborPerBag * 100) / 100 : 0;
   useEffect(() => {
     if (isEditMode || !canDirectPostCosts) return;
     if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
@@ -361,7 +387,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ["RAW_MATERIAL", "PACKAGING"].includes(product.item_class ?? "") &&
       product.item_nature !== "SERVICE" &&
       product.inventory_policy === "TRACKED" &&
-      !product.is_custody_item,
+      !product.is_custody_item &&
+      // الديزل/الوقود يُصرف من بطاقة الديزل المستقلة في السلة.
+      !(dieselEnabled && fuelIds.has(product.id)),
   );
   // السياسة المطبقة في الخادم (9918 production_allocate_joint_cost/complete_production_order):
   // الناتج التام مخزني مملوك، والناتج الجانبي يشترط قابلية البيع (تكلفته لا تُعطى
@@ -551,7 +579,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const estimatedMaterialMass = materials.reduce((sum, line, index) => {
     const product = selectedProducts[index];
     const qty = Number(line.quantity) || 0;
+    // الكتلة للمواد الأولية فقط: لا يدخل فيها الديزل ولا مواد التعبئة والتغليف.
     if (!product || qty <= 0) return sum;
+    if (product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id)) return sum;
     const uom = selectedUom(product, line.uomId);
     const baseQty = qty * Number(uom?.factor ?? 1);
     const baseUnit = unitById.get(product.base_uom_id ?? product.unit_id ?? "");
@@ -604,6 +634,16 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     return sum + baseQty * materialUnitCost(product);
   }, 0);
 
+  /** تكلفة الديزل التقديرية (تُعرض منفصلة في السلة، وهي جزء من تكلفة المواد المصروفة). */
+  const estimatedDieselCost = materials.reduce((sum, line, index) => {
+    const product = selectedProducts[index];
+    const qty = Number(line.quantity) || 0;
+    if (!product || qty <= 0 || !fuelIds.has(product.id)) return sum;
+    const uom = selectedUom(product, line.uomId);
+    return sum + qty * Number(uom?.factor ?? 1) * materialUnitCost(product);
+  }, 0);
+  const visibleMaterialCount = materials.filter((m) => !isFuelLine(m.productId)).length;
+
   const estimatedLossMass = losses.reduce((sum, line) => {
     const qty = Number(line.quantity) || 0;
     if (qty <= 0) return sum;
@@ -630,47 +670,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     return sum;
   }, 0);
 
-  const filteredMaterials = useMemo(() => {
-    const q = materialSearchQuery.trim();
-    if (!q) return materialProducts;
-    return materialProducts.filter((item) =>
-      fuzzyMatch(`${item.name_ar || ""} ${item.name || ""} ${item.sku || ""}`, q),
-    );
-  }, [materialProducts, materialSearchQuery]);
-
-  const filteredOutputs = useMemo(() => {
-    const q = outputSearchQuery.trim();
-    if (!q) return outputProducts;
-    return outputProducts.filter((item) =>
-      fuzzyMatch(`${item.name_ar || ""} ${item.name || ""} ${item.sku || ""}`, q),
-    );
-  }, [outputProducts, outputSearchQuery]);
-
-  // إغلاق قوائم البحث عند النقر خارجها
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      const target = e.target as Node;
-      if (
-        materialSearchDropdownRef.current &&
-        !materialSearchDropdownRef.current.contains(target) &&
-        materialSearchInputRef.current &&
-        !materialSearchInputRef.current.contains(target)
-      ) {
-        setMaterialSearchOpen(false);
-      }
-      if (
-        outputSearchDropdownRef.current &&
-        !outputSearchDropdownRef.current.contains(target) &&
-        outputSearchInputRef.current &&
-        !outputSearchInputRef.current.contains(target)
-      ) {
-        setOutputSearchOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   // اختصار المفتاح / للانتقال السريع لشريط البحث
   useEffect(() => {
     function handleSlashKey(e: KeyboardEvent) {
@@ -681,7 +680,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
         if (!isInput) {
           e.preventDefault();
-          if (materials.length === 0) {
+          if (visibleMaterialCount === 0) {
             materialSearchInputRef.current?.focus();
             materialSearchInputRef.current?.select();
           } else {
@@ -693,15 +692,16 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     }
     window.addEventListener("keydown", handleSlashKey);
     return () => window.removeEventListener("keydown", handleSlashKey);
-  }, [materials.length]);
+  }, [visibleMaterialCount]);
+
+  const materialLineKey = (productId: string, index: number) => `m:${productId}:${index}`;
+  const outputLineKey = (productId: string, index: number) => `o:${productId}:${index}`;
 
   const handlePickMaterial = (product: ProductionProduct) => {
     const existingIdx = materials.findIndex((m) => m.productId === product.id);
     if (existingIdx >= 0) {
-      setMaterialSearchQuery("");
-      setMaterialSearchOpen(false);
-      materialQtyInputRefs.current.get(existingIdx)?.focus();
-      materialQtyInputRefs.current.get(existingIdx)?.select();
+      setFocusMaterialKey(materialLineKey(product.id, existingIdx));
+      setFocusMaterialRequest((n) => n + 1);
       return;
     }
     const newIdx = materials.length;
@@ -709,15 +709,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ...current,
       { productId: product.id, quantity: "", uomId: "", batchId: "" },
     ]);
-    setMaterialSearchQuery("");
-    setMaterialSearchOpen(false);
-    setTimeout(() => {
-      const el = materialQtyInputRefs.current.get(newIdx);
-      if (el) {
-        el.focus();
-        el.select();
-      }
-    }, 60);
+    setFocusMaterialKey(materialLineKey(product.id, newIdx));
+    setFocusMaterialRequest((n) => n + 1);
   };
 
   const handlePickOutput = (product: ProductionProduct) => {
@@ -726,16 +719,52 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ...current,
       { productId: product.id, quantity: "", uomId: "", batchNumber: "", expiryDate: "" },
     ]);
-    setOutputSearchQuery("");
-    setOutputSearchOpen(false);
-    setTimeout(() => {
-      const el = outputQtyInputRefs.current.get(newIdx);
-      if (el) {
-        el.focus();
-        el.select();
-      }
-    }, 60);
+    setFocusOutputKey(outputLineKey(product.id, newIdx));
+    setFocusOutputRequest((n) => n + 1);
   };
+
+  /** تحويل صنف الإنتاج إلى نموذج الصنف الذي يعرضه باحث فاتورة المبيعات كما هو. */
+  const toFinderProduct = useCallback(
+    (product: ProductionProduct, onHand: number): SellableProduct => {
+      const baseId = product.base_uom_id ?? product.unit_id ?? null;
+      const baseUnit = baseId ? unitById.get(baseId) : undefined;
+      return {
+        id: product.id,
+        name_ar: product.name_ar,
+        // الباحث يعرض ويبحث بحقل name: نعرض الاسم العربي كما في الفاتورة.
+        name: product.name_ar || product.name || "",
+        base_unit_label: unitLabel(baseUnit),
+        default_unit_label: unitLabel(baseUnit),
+        default_sales_factor: 1,
+        sale_uoms: [],
+        sku: product.sku ?? null,
+        barcode: null,
+        sale_price: Number(product.sale_price ?? 0) || 0,
+        cost_price: Number(product.cost_price ?? 0) || 0,
+        unit_id: product.unit_id ?? null,
+        base_uom_id: baseId,
+        base_unit_name_ar: baseUnit?.name_ar ?? null,
+        base_unit_short_name: baseUnit?.short_name ?? null,
+        on_hand: onHand,
+        item_class: product.item_class ?? null,
+        item_nature: product.item_nature ?? null,
+        inventory_policy: product.inventory_policy ?? null,
+        tracking: product.tracking ?? null,
+      } as unknown as SellableProduct;
+    },
+    [unitById],
+  );
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const materialFinderProducts = useMemo(
+    () => materialProducts.map((p) => toFinderProduct(p, availableQuantity(p.id))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [materialProducts.length, products, toFinderProduct, availableQuantity, fuelIds],
+  );
+  const outputFinderProducts = useMemo(
+    () => outputProducts.map((p) => toFinderProduct(p, availableQuantity(p.id))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [outputProducts.length, products, toFinderProduct, availableQuantity],
+  );
 
   const expenseSources = useMemo(() => {
     const mergedMap = new Map<string, ProductionExpenseSource>();
@@ -984,17 +1013,13 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
   function handleResetCounter() {
     laborSeeded.current = false;
-    dieselManual.current = false;
+    setDieselPickId("");
     setMaterials([]);
     setOutputs([]);
     setDirectCosts([]);
     setExpenses([]);
     setLosses([]);
     setNotes("");
-    setMaterialSearchQuery("");
-    setOutputSearchQuery("");
-    setMaterialSearchOpen(false);
-    setOutputSearchOpen(false);
     materialSearchInputRef.current?.focus();
   }
 
@@ -1028,9 +1053,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   });
 
   const updateMaterial = (index: number, values: Partial<MaterialDraft>) => {
-    if (materials[index]?.productId === autoDieselId && "quantity" in values) {
-      dieselManual.current = true;
-    }
     setMaterials((current) =>
       current.map((line, i) => (i === index ? { ...line, ...values } : line)),
     );
@@ -1059,51 +1081,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       "[data-production-cost-row] button, [data-production-cost-row] input, [data-production-cost-row] select",
     );
 
-  const quantityField = (el: HTMLElement | null) =>
-    el?.querySelector<HTMLInputElement>("input") ?? null;
-
-  /** وحدة الصرف/الناتج في الصف نفسه — الهدف التالي بعد الكمية داخل الصف. */
-  const rowUomSelect = (selector: string, index: number) =>
-    document.querySelectorAll<HTMLSelectElement>(selector)[index] ?? null;
-
   /** نهاية قسم التكاليف: زر الإنتاج. */
   const goToSubmit = () => focusElement(submitButtonRef.current);
 
-  /**
-   * سلوك Enter داخل صف واحد:
-   *   الكمية ← وحدة الصرف ← دفعة الصرف (إن وجدت) ← نهاية الصف.
-   * كان Enter في الكمية يقفز مباشرة إلى قسم النواتج فيتخطى الوحدة والدفعة.
-   */
-  const advanceWithinRow = (
-    kind: "material" | "output",
-    index: number,
-    field: "qty" | "uom" | "extra",
-  ) => {
-    if (field === "qty") {
-      const uom = rowUomSelect(
-        kind === "material" ? "select[data-mat-uom]" : "select[data-out-uom]",
-        index,
-      );
-      return focusElement(uom) || advanceFromRow(kind, index);
-    }
-    if (field === "uom" && kind === "material") {
-      const batch = rowUomSelect("select[data-mat-batch]", index);
-      if (batch) return focusElement(batch);
-    }
-    return advanceFromRow(kind, index);
-  };
-
-  /** نهاية صف مواد/ناتج: الصف التالي، وإلا أول تكلفة، وإلا زر الإنتاج. */
-  const advanceFromRow = (kind: "material" | "output", index: number) => {
-    if (kind === "material") {
-      const next = materialQtyInputRefs.current.get(index + 1);
-      if (next) return focusElement(next);
-      return focusElement(outputSearchInputRef.current);
-    }
-    const next = outputQtyInputRefs.current.get(index + 1);
-    if (next) return focusElement(next);
-    return focusElement(firstCostField()) || goToSubmit();
-  };
   /** حلقة Enter على قسم التكاليف: بند ← مبلغ ← طريقة السداد ← بيان ← بند تالٍ ← زر الإنتاج. */
   const advanceInCostRow = (index: number) => {
     const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-production-cost-row]"));
@@ -1268,343 +1248,77 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     </h4>
                   </div>
                   <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                    {materials.length} مادة ·{" "}
+                    {visibleMaterialCount} مادة ·{" "}
                     {Number.isFinite(estimatedMaterialMass)
                       ? `${fmtNum(estimatedMaterialMass)} كجم`
                       : `${fmtNum(estimatedMaterialCost)} ${currencySymbol}`}
                   </span>
                 </div>
 
-                {/* شريط البحث التسامحي عن المواد الخام ومواد التعبئة */}
-                <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted-foreground">
-                    <Search className="size-4" />
-                  </div>
-                  <input
-                    ref={materialSearchInputRef}
-                    type="text"
-                    value={materialSearchQuery}
-                    onFocus={() => setMaterialSearchOpen(true)}
-                    onChange={(e) => {
-                      setMaterialSearchQuery(e.target.value);
-                      setMaterialSearchOpen(true);
-                      setMaterialHighlightIdx(0);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        if (!materialSearchOpen) setMaterialSearchOpen(true);
-                        setMaterialHighlightIdx((prev) =>
-                          Math.min(prev + 1, Math.max(0, filteredMaterials.length - 1)),
-                        );
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        setMaterialHighlightIdx((prev) => Math.max(prev - 1, 0));
-                      } else if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (filteredMaterials[materialHighlightIdx]) {
-                          handlePickMaterial(filteredMaterials[materialHighlightIdx]);
-                        }
-                      } else if (e.key === "Escape") {
-                        e.preventDefault();
-                        setMaterialSearchOpen(false);
-                      }
-                    }}
-                    placeholder="ابحث عن مادة خام أو مادة تعبئة (اسم، كود) أو اضغط Enter للإضافة…"
-                    className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-amber-500/50 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
-                  />
-                  {materialSearchQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMaterialSearchQuery("");
-                        materialSearchInputRef.current?.focus();
-                      }}
-                      className="absolute inset-y-0 end-0 flex items-center pe-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  ) : (
-                    <kbd className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 rounded border border-border/80 bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-2xs">
-                      /
-                    </kbd>
-                  )}
-                </div>
+                {/* باحث الأصناف الموحّد — نفس مكوّن فاتورة المبيعات (عرض الصنف والبيانات) */}
+                <InvoiceProductFinder
+                  products={materialFinderProducts}
+                  isRtl
+                  inputRef={materialSearchInputRef}
+                  listId="production-material-results"
+                  placeholder="ابحث عن مادة خام أو مواد تعبئة وتغليف… ( / )"
+                  ariaLabel="ابحث عن مادة مصروفة لإضافتها"
+                  emptyTitle="لا توجد مادة مطابقة"
+                  priceOf={(item) => materialUnitCost(productsById.get(item.id))}
+                  priceHint="تكلفة"
+                  onPick={(item) => {
+                    const product = productsById.get(item.id);
+                    if (product) handlePickMaterial(product);
+                  }}
+                />
 
-                {/* القائمة المنسدلة لنتائج البحث التسامحي للمواد */}
-                {materialSearchOpen && (
-                  <div
-                    ref={materialSearchDropdownRef}
-                    className="relative z-50 max-h-56 overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 shadow-xl animate-in fade-in-50"
-                  >
-                    {query.isLoading && materialProducts.length === 0 ? (
-                      <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
-                        جارٍ تحميل المواد…
-                      </div>
-                    ) : filteredMaterials.length === 0 ? (
-                      <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
-                        {materialProducts.length === 0
-                          ? "لا توجد مواد خام أو مواد تعبئة مخزنية مملوكة للمنشأة."
-                          : "لا توجد مواد مطابقة للبحث"}
-                      </div>
-                    ) : (
-                      <div className="space-y-0.5">
-                        {filteredMaterials.map((item, idx) => {
-                          const isHighlighted = idx === materialHighlightIdx;
-                          const isAdded = materials.some((m) => m.productId === item.id);
-                          const stock = availableQuantity(item.id);
-                          const baseU = unitById.get(item.base_uom_id ?? item.unit_id ?? "");
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onMouseEnter={() => setMaterialHighlightIdx(idx)}
-                              onClick={() => handlePickMaterial(item)}
-                              className={cn(
-                                "flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-xs transition cursor-pointer",
-                                isHighlighted
-                                  ? "bg-amber-500 text-white font-semibold"
-                                  : "hover:bg-muted text-foreground",
-                              )}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <Wheat
-                                  className={cn(
-                                    "size-3.5 shrink-0",
-                                    isHighlighted ? "text-white" : "text-amber-500",
-                                  )}
-                                />
-                                <span className="truncate font-bold">{item.name_ar}</span>
-                                {item.sku && (
-                                  <span
-                                    className={cn(
-                                      "font-mono text-[10px] px-1.5 py-0.5 rounded",
-                                      isHighlighted
-                                        ? "bg-white/20 text-white"
-                                        : "bg-muted text-muted-foreground",
-                                    )}
-                                  >
-                                    {item.sku}
-                                  </span>
-                                )}
-                                {isAdded && (
-                                  <span
-                                    className={cn(
-                                      "text-[9px] px-1.5 py-0.2 rounded font-bold",
-                                      isHighlighted
-                                        ? "bg-white/30 text-white"
-                                        : "bg-primary/10 text-primary",
-                                    )}
-                                  >
-                                    مضاف
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span
-                                  className={cn(
-                                    "text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums",
-                                    isHighlighted
-                                      ? "bg-white/20 text-white"
-                                      : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                                  )}
-                                >
-                                  المتاح: {fmtNum(stock)} {unitLabel(baseU)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    "text-[10px]",
-                                    isHighlighted ? "text-white/80" : "text-muted-foreground",
-                                  )}
-                                >
-                                  Enter للإضافة ↵
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* أزرار سريعة للأصناف الشائعة */}
-                {materials.length === 0 && !materialSearchQuery && materialProducts.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="text-[11px] font-semibold text-muted-foreground">
-                      أصناف شائعة:
-                    </span>
-                    {materialProducts.slice(0, 5).map((item) => {
-                      const stock = availableQuantity(item.id);
-                      const baseU = unitById.get(item.base_uom_id ?? item.unit_id ?? "");
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handlePickMaterial(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground transition hover:border-amber-500/50 hover:bg-amber-500/10 active:scale-95 cursor-pointer"
-                        >
-                          <Plus className="size-2.5 text-amber-600" />
-                          <span>{item.name_ar}</span>
-                          <span className="text-[10px] text-muted-foreground tabular-nums">
-                            ({fmtNum(stock)} {unitLabel(baseU)})
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* قائمة بنود المواد المصروفة */}
-                {materials.length > 0 ? (
-                  <div className="space-y-2 pt-1">
-                    {materials.map((line, index) => {
-                      const product = products.find((item) => item.id === line.productId);
-                      const uoms = getUomChoices(product);
+                {/* البنود المختارة — التصميم الموحّد لبنود الفواتير والتسويات */}
+                <ProductionLinesGrid
+                  kind="material"
+                  isRtl
+                  focusLineKey={focusMaterialKey}
+                  focusLineRequest={focusMaterialRequest}
+                  lines={materials
+                    .map((line, index) => ({ line, index }))
+                    .filter(({ line }) => line.productId && !isFuelLine(line.productId))
+                    .map(({ line, index }) => {
+                      const product = productsById.get(line.productId);
+                      const choices = getUomChoices(product);
                       const uom = selectedUom(product, line.uomId);
-                      const batches = availableBatches(line.productId);
-                      const stock = availableQuantity(line.productId);
-                      const estUnit = materialUnitCost(product);
-                      const estLineCost =
-                        product && Number(line.quantity) > 0
-                          ? Number(line.quantity) * Number(uom?.factor ?? 1) * estUnit
-                          : 0;
-                      return (
-                        <div
-                          key={`${line.productId}-${index}`}
-                          className="rounded-xl border border-border/80 bg-background p-2.5 shadow-2xs space-y-2"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Wheat className="size-3.5 shrink-0 text-amber-500" />
-                              <span className="truncate text-xs font-bold text-foreground">
-                                {product?.name_ar ?? "مادة"}
-                              </span>
-                              {product?.sku && (
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                                  {product.sku}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {product && (
-                                <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
-                                  المتاح: {fmtNum(stock)}{" "}
-                                  {unitLabel(
-                                    unitById.get(product.base_uom_id ?? product.unit_id ?? ""),
-                                  )}
-                                  {estLineCost > 0
-                                    ? ` · تقدير: ${fmtNum(estLineCost)} ${currencySymbol}`
-                                    : ""}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                aria-label="حذف المادة"
-                                onClick={() => {
-                                  if (materials[index]?.productId === autoDieselId) {
-                                    dieselManual.current = true;
-                                  }
-                                  setMaterials((current) => current.filter((_, i) => i !== index));
-                                }}
-                                className="rounded-full p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div
-                            className={cn(
-                              "grid gap-2 sm:grid-cols-2",
-                              product?.tracking === "BATCH" ? "xl:grid-cols-3" : "xl:grid-cols-2",
-                            )}
-                          >
-                            <MillingField label="الكمية المدخلة">
-                              <QuantityInput
-                                ref={(el) => {
-                                  if (el) materialQtyInputRefs.current.set(index, el);
-                                  else materialQtyInputRefs.current.delete(index);
-                                }}
-                                id={`mat-qty-${index}`}
-                                data-form-nav=""
-                                value={line.quantity === "" ? null : Number(line.quantity)}
-                                onValueChange={(value) =>
-                                  updateMaterial(index, {
-                                    quantity: value == null ? "" : String(value),
-                                  })
-                                }
-                                min={0}
-                                decimals={3}
-                                size="lg"
-                                className={rowControlInputClass}
-                                aria-label="كمية المادة المصروفة"
-                                onKeyDown={(event) => {
-                                  if (event.key !== "Enter") return;
-                                  event.preventDefault();
-                                  advanceWithinRow("material", index, "qty");
-                                }}
-                              />
-                            </MillingField>
-                            <MillingField label="وحدة الصرف">
-                              <MillingSelect
-                                data-mat-uom
-                                value={line.uomId || uom?.id || ""}
-                                onChange={(event) =>
-                                  updateMaterial(index, { uomId: event.target.value })
-                                }
-                                onKeyDown={(e) => {
-                                  // كمية ← وحدة ← دفعة ← الصف التالي ← النواتج ← التكاليف ← الإنتاج
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    advanceWithinRow("material", index, "uom");
-                                  }
-                                }}
-                                className={rowSelectClass}
-                              >
-                                {uoms.map((choice) => (
-                                  <option key={choice.id} value={choice.id}>
-                                    {choice.label}
-                                    {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
-                                  </option>
-                                ))}
-                              </MillingSelect>
-                            </MillingField>
-                            {product?.tracking === "BATCH" && (
-                              <MillingField label="دفعة الصرف">
-                                <MillingSelect
-                                  data-mat-batch
-                                  value={line.batchId}
-                                  onChange={(event) =>
-                                    updateMaterial(index, { batchId: event.target.value })
-                                  }
-                                  onKeyDown={(e) => {
-                                    if (e.key !== "Enter") return;
-                                    e.preventDefault();
-                                    advanceWithinRow("material", index, "extra");
-                                  }}
-                                  className={rowSelectClass}
-                                >
-                                  <option value="">تلقائي حسب السياسة</option>
-                                  {batches.map((batch) => (
-                                    <option key={batch.id} value={batch.id}>
-                                      {batch.batch_number} · {fmtNum(Number(batch.quantity))}
-                                      {batch.expiry_date ? ` · ${batch.expiry_date}` : ""}
-                                    </option>
-                                  ))}
-                                </MillingSelect>
-                              </MillingField>
-                            )}
-                          </div>
-                        </div>
-                      );
+                      const baseChoice = choices.find((c) => c.isBase) ?? choices[0];
+                      return {
+                        index,
+                        key: materialLineKey(line.productId, index),
+                        name: product?.name_ar ?? "—",
+                        sku: product?.sku ?? null,
+                        itemClass: product?.item_class ?? null,
+                        itemNature: product?.item_nature ?? null,
+                        inventoryPolicy: product?.inventory_policy ?? null,
+                        quantity: line.quantity,
+                        uomId: line.uomId || uom?.id || "",
+                        units: choices,
+                        available: availableQuantity(line.productId),
+                        baseUnitLabel: baseChoice?.label,
+                        unitCost: materialUnitCost(product) * Number(uom?.factor ?? 1),
+                        batchMode: product?.tracking === "BATCH" ? ("pick" as const) : null,
+                        batchId: line.batchId,
+                        batchOptions: availableBatches(line.productId).map((batch) => ({
+                          id: batch.id,
+                          label: `${batch.batch_number}${batch.expiry_date ? ` · ${batch.expiry_date}` : ""} · ${fmtNum(Number(batch.quantity))}`,
+                        })),
+                      };
                     })}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
-                    ابحث عن المواد المصروفة بالأعلى أو اختر من الأصناف الشائعة لإضافتها.
-                  </div>
-                )}
+                  onQuantityChange={(index, quantity) => updateMaterial(index, { quantity })}
+                  onUnitChange={(index, uomId) => updateMaterial(index, { uomId })}
+                  onBatchChange={(index, batchId) => updateMaterial(index, { batchId })}
+                  onRemove={(index) =>
+                    setMaterials((current) => current.filter((_, i) => i !== index))
+                  }
+                  onRequestAdd={() => materialSearchInputRef.current?.focus()}
+                  onExitForward={() => focusElement(outputSearchInputRef.current)}
+                  emptyTitle="لا توجد مواد مصروفة بعد"
+                  emptyHint="ابحث بالأعلى عن المواد الخام أو مواد التعبئة والتغليف (شوالات، جواني، أكياس). الديزل يُحسب تلقائياً في السلة."
+                />
               </div>
 
               {/* ─── 2. النواتج المستلمة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
@@ -1624,320 +1338,65 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   </span>
                 </div>
 
-                {/* شريط البحث التسامحي عن النواتج */}
-                <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted-foreground">
-                    <Search className="size-4" />
-                  </div>
-                  <input
-                    ref={outputSearchInputRef}
-                    type="text"
-                    value={outputSearchQuery}
-                    onFocus={() => setOutputSearchOpen(true)}
-                    onChange={(e) => {
-                      setOutputSearchQuery(e.target.value);
-                      setOutputSearchOpen(true);
-                      setOutputHighlightIdx(0);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        if (!outputSearchOpen) setOutputSearchOpen(true);
-                        setOutputHighlightIdx((prev) =>
-                          Math.min(prev + 1, Math.max(0, filteredOutputs.length - 1)),
-                        );
-                      } else if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        setOutputHighlightIdx((prev) => Math.max(prev - 1, 0));
-                      } else if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (filteredOutputs[outputHighlightIdx]) {
-                          handlePickOutput(filteredOutputs[outputHighlightIdx]);
-                        }
-                      } else if (e.key === "Escape") {
-                        e.preventDefault();
-                        setOutputSearchOpen(false);
-                      }
-                    }}
-                    placeholder="ابحث عن منتج تام أو ناتج جانبي (اسم، كود) أو اضغط Enter للإضافة…"
-                    className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-emerald-500/50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                  />
-                  {outputSearchQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOutputSearchQuery("");
-                        outputSearchInputRef.current?.focus();
-                      }}
-                      className="absolute inset-y-0 end-0 flex items-center pe-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  ) : (
-                    <kbd className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 rounded border border-border/80 bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-2xs">
-                      /
-                    </kbd>
-                  )}
-                </div>
+                {/* باحث الأصناف الموحّد — نفس مكوّن فاتورة المبيعات */}
+                <InvoiceProductFinder
+                  products={outputFinderProducts}
+                  isRtl
+                  inputRef={outputSearchInputRef}
+                  listId="production-output-results"
+                  placeholder="ابحث عن منتج تام أو ناتج جانبي…"
+                  ariaLabel="ابحث عن ناتج لإضافته"
+                  emptyTitle="لا يوجد ناتج مطابق"
+                  onPick={(item) => {
+                    const product = productsById.get(item.id);
+                    if (product) handlePickOutput(product);
+                  }}
+                />
 
-                {/* القائمة المنسدلة لنتائج بحث النواتج */}
-                {outputSearchOpen && (
-                  <div
-                    ref={outputSearchDropdownRef}
-                    className="relative z-50 max-h-56 overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 shadow-xl animate-in fade-in-50"
-                  >
-                    {query.isLoading && outputProducts.length === 0 ? (
-                      <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
-                        جارٍ تحميل النواتج…
-                      </div>
-                    ) : filteredOutputs.length === 0 ? (
-                      <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
-                        لا توجد أصناف نواتج مطابقة للبحث
-                      </div>
-                    ) : (
-                      <div className="space-y-0.5">
-                        {filteredOutputs.map((item, idx) => {
-                          const isHighlighted = idx === outputHighlightIdx;
-                          const isAdded = outputs.some((o) => o.productId === item.id);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onMouseEnter={() => setOutputHighlightIdx(idx)}
-                              onClick={() => handlePickOutput(item)}
-                              className={cn(
-                                "flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-xs transition cursor-pointer",
-                                isHighlighted
-                                  ? "bg-emerald-600 text-white font-semibold"
-                                  : "hover:bg-muted text-foreground",
-                              )}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <Package
-                                  className={cn(
-                                    "size-3.5 shrink-0",
-                                    isHighlighted ? "text-white" : "text-emerald-600",
-                                  )}
-                                />
-                                <span className="truncate font-bold">
-                                  {item.name_ar || item.name}
-                                </span>
-                                {item.sku && (
-                                  <span
-                                    className={cn(
-                                      "font-mono text-[10px] px-1.5 py-0.5 rounded",
-                                      isHighlighted
-                                        ? "bg-white/20 text-white"
-                                        : "bg-muted text-muted-foreground",
-                                    )}
-                                  >
-                                    {item.sku}
-                                  </span>
-                                )}
-                                {isAdded && (
-                                  <span
-                                    className={cn(
-                                      "text-[9px] px-1.5 py-0.2 rounded font-bold",
-                                      isHighlighted
-                                        ? "bg-white/30 text-white"
-                                        : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-                                    )}
-                                  >
-                                    مضاف
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {item.package_weight_kg ? (
-                                  <span
-                                    className={cn(
-                                      "text-[10px] font-semibold px-2 py-0.5 rounded-full",
-                                      isHighlighted
-                                        ? "bg-white/20 text-white"
-                                        : "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                                    )}
-                                  >
-                                    {item.package_weight_kg} كجم
-                                  </span>
-                                ) : null}
-                                <span
-                                  className={cn(
-                                    "text-[10px]",
-                                    isHighlighted ? "text-white/80" : "text-muted-foreground",
-                                  )}
-                                >
-                                  Enter للإضافة ↵
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* أزرار سريعة للأصناف الشائعة */}
-                {outputs.length === 0 && !outputSearchQuery && outputProducts.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="text-[11px] font-semibold text-muted-foreground">
-                      أصناف شائعة:
-                    </span>
-                    {outputProducts.slice(0, 5).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handlePickOutput(item)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground transition hover:border-emerald-500/50 hover:bg-emerald-500/[0.04] active:scale-95 cursor-pointer"
-                      >
-                        <Plus className="size-2.5 text-emerald-600" />
-                        <span>{item.name_ar || item.name}</span>
-                        {item.package_weight_kg ? (
-                          <span className="text-[9px] text-muted-foreground">
-                            ({item.package_weight_kg} كجم)
-                          </span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {/* قائمة بنود النواتج المستلمة */}
-                {outputs.length > 0 ? (
-                  <div className="space-y-2 pt-1">
-                    {outputs.map((line, index) => {
-                      const product = products.find((item) => item.id === line.productId);
-                      const uoms = getUomChoices(product);
+                <ProductionLinesGrid
+                  kind="output"
+                  isRtl
+                  showCost={false}
+                  focusLineKey={focusOutputKey}
+                  focusLineRequest={focusOutputRequest}
+                  lines={outputs
+                    .map((line, index) => ({ line, index }))
+                    .filter(({ line }) => line.productId)
+                    .map(({ line, index }) => {
+                      const product = productsById.get(line.productId);
+                      const choices = getUomChoices(product);
                       const uom = selectedUom(product, line.uomId);
-                      return (
-                        <div
-                          key={`${line.productId}-${index}`}
-                          className="rounded-xl border border-border/80 bg-background p-2.5 shadow-2xs space-y-2"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Package className="size-3.5 shrink-0 text-emerald-600" />
-                              <span className="truncate text-xs font-bold text-foreground">
-                                {product?.name_ar || product?.name || "منتج ناتج"}
-                              </span>
-                              {product?.sku && (
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                                  {product.sku}
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              aria-label="حذف الناتج"
-                              onClick={() =>
-                                setOutputs((current) => current.filter((_, i) => i !== index))
-                              }
-                              className="rounded-full p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-
-                          <div
-                            className={cn(
-                              "grid gap-2 sm:grid-cols-2",
-                              product?.tracking === "BATCH" ? "xl:grid-cols-4" : "xl:grid-cols-2",
-                            )}
-                          >
-                            <MillingField label="الكمية الناتجة">
-                              <QuantityInput
-                                ref={(el) => {
-                                  if (el) outputQtyInputRefs.current.set(index, el);
-                                  else outputQtyInputRefs.current.delete(index);
-                                }}
-                                id={`out-qty-${index}`}
-                                data-form-nav=""
-                                value={line.quantity === "" ? null : Number(line.quantity)}
-                                onValueChange={(value) =>
-                                  updateOutput(index, {
-                                    quantity: value == null ? "" : String(value),
-                                  })
-                                }
-                                min={0}
-                                decimals={3}
-                                size="lg"
-                                className={rowControlInputClass}
-                                aria-label="كمية الناتج المستلم"
-                                onKeyDown={(event) => {
-                                  if (event.key !== "Enter") return;
-                                  event.preventDefault();
-                                  advanceWithinRow("output", index, "qty");
-                                }}
-                              />
-                            </MillingField>
-                            <MillingField label="وحدة الناتج">
-                              <MillingSelect
-                                data-out-uom
-                                value={line.uomId || uom?.id || ""}
-                                onChange={(event) =>
-                                  updateOutput(index, { uomId: event.target.value })
-                                }
-                                onKeyDown={(e) => {
-                                  // كمية ← وحدة ← دفعة/انتهاء ← التكاليف ← زر الإنتاج
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    advanceWithinRow("output", index, "uom");
-                                  }
-                                }}
-                                className={rowSelectClass}
-                              >
-                                {uoms.map((choice) => (
-                                  <option key={choice.id} value={choice.id}>
-                                    {choice.label}
-                                    {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
-                                  </option>
-                                ))}
-                              </MillingSelect>
-                            </MillingField>
-                            {product?.tracking === "BATCH" && (
-                              <>
-                                <MillingField label="رقم دفعة الناتج">
-                                  <MillingInput
-                                    value={line.batchNumber}
-                                    onChange={(event) =>
-                                      updateOutput(index, { batchNumber: event.target.value })
-                                    }
-                                    onKeyDown={(event) => {
-                                      if (event.key !== "Enter") return;
-                                      event.preventDefault();
-                                      advanceFromRow("output", index);
-                                    }}
-                                    placeholder="تلقائي عند تركه فارغاً"
-                                    className="h-11"
-                                  />
-                                </MillingField>
-                                <MillingField label="تاريخ الانتهاء">
-                                  <MillingInput
-                                    type="date"
-                                    value={line.expiryDate}
-                                    onChange={(event) =>
-                                      updateOutput(index, { expiryDate: event.target.value })
-                                    }
-                                    onKeyDown={(event) => {
-                                      if (event.key !== "Enter") return;
-                                      event.preventDefault();
-                                      advanceFromRow("output", index);
-                                    }}
-                                    className="h-11"
-                                  />
-                                </MillingField>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
+                      return {
+                        index,
+                        key: outputLineKey(line.productId, index),
+                        name: product?.name_ar ?? "—",
+                        sku: product?.sku ?? null,
+                        itemClass: product?.item_class ?? null,
+                        itemNature: product?.item_nature ?? null,
+                        inventoryPolicy: product?.inventory_policy ?? null,
+                        quantity: line.quantity,
+                        uomId: line.uomId || uom?.id || "",
+                        units: choices,
+                        hint: product?.package_weight_kg
+                          ? `عبوة ${fmtNum(Number(product.package_weight_kg))} كجم`
+                          : null,
+                        batchMode: product?.tracking === "BATCH" ? ("create" as const) : null,
+                        batchNumber: line.batchNumber,
+                        expiryDate: line.expiryDate,
+                      };
                     })}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
-                    ابحث عن النواتج المستلمة بالأعلى أو اختر من الأصناف الشائعة لإضافتها.
-                  </div>
-                )}
+                  onQuantityChange={(index, quantity) => updateOutput(index, { quantity })}
+                  onUnitChange={(index, uomId) => updateOutput(index, { uomId })}
+                  onBatchNumberChange={(index, batchNumber) => updateOutput(index, { batchNumber })}
+                  onExpiryChange={(index, expiryDate) => updateOutput(index, { expiryDate })}
+                  onRemove={(index) =>
+                    setOutputs((current) => current.filter((_, i) => i !== index))
+                  }
+                  onRequestAdd={() => outputSearchInputRef.current?.focus()}
+                  onExitForward={() => focusElement(firstCostField()) || goToSubmit()}
+                  emptyTitle="لا توجد نواتج بعد"
+                  emptyHint="ابحث بالأعلى عن المنتجات التامة أو النواتج الجانبية وأدخل الكمية المستلمة."
+                />
               </div>
 
               <MillingPanel>
@@ -2033,19 +1492,24 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                               <QuantityInput
                                 data-form-nav=""
                                 value={line.amount === "" ? null : Number(line.amount)}
-                                onValueChange={(value) =>
+                                onValueChange={(value) => {
+                                  const nextAmount = value == null ? "" : String(value);
                                   setDirectCosts((current) =>
                                     current.map((item, i) =>
                                       i === index
                                         ? {
                                             ...item,
-                                            amount: value == null ? "" : String(value),
-                                            autoLabor: false,
+                                            amount: nextAmount,
+                                            // لا يُفصل السطر عن الاحتساب التلقائي إلا بتعديل فعلي للمبلغ
+                                            autoLabor:
+                                              Number(nextAmount || 0) === Number(item.amount || 0)
+                                                ? item.autoLabor
+                                                : false,
                                           }
                                         : item,
                                     ),
-                                  )
-                                }
+                                  );
+                                }}
                                 min={0}
                                 decimals={2}
                                 size="lg"
@@ -2058,6 +1522,32 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                                   goToSubmit();
                                 }}
                               />
+                              {line.note === "أجور عمالة مباشرة" && laborPerBag > 0 && (
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  onClick={() =>
+                                    setDirectCosts((current) =>
+                                      current.map((item, i) =>
+                                        i === index
+                                          ? {
+                                              ...item,
+                                              amount:
+                                                autoLaborAmount > 0 ? String(autoLaborAmount) : "",
+                                              autoLabor: true,
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                  className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
+                                  title="إعادة الاحتساب التلقائي"
+                                >
+                                  {fmtNum(rawUnitsCount)} وحدة مادة أولية × {fmtNum(laborPerBag)} ={" "}
+                                  {fmtNum(autoLaborAmount)}
+                                  {!line.autoLabor ? " · (يدوي — اضغط للاحتساب)" : ""}
+                                </button>
+                              )}
                             </MillingField>
 
                             <MillingField label="طريقة السداد">
@@ -2409,8 +1899,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="بيانات التشغيلة وحساب التكلفة الفوري"
                   action={
                     <span className="rounded-xl border border-border/70 bg-surface-2/60 px-2.5 py-1 text-[11px] font-bold tabular-nums text-muted-foreground">
-                      {materials.filter((m) => m.productId).length} مادة ·{" "}
-                      {outputs.filter((o) => o.productId).length} ناتج
+                      {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length} ناتج
+                      {dieselLine ? " · ديزل" : ""}
                     </span>
                   }
                 />
@@ -2468,15 +1958,41 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   </div>
                 </div>
 
+                {/* الديزل منفصل عن المواد الخام — نفس بطاقة شاشة الطحن.
+                    الكمية = عدد وحدات المواد الأولية × معدل الإعدادات (0.7 افتراضياً)،
+                    ولا تدخل مواد التعبئة والتغليف في هذا العدد. */}
+                {dieselEnabled && (
+                  <MillingOperationCosts
+                    mode="production"
+                    warehouseId={warehouseId}
+                    milledBags={rawUnitsCount}
+                    unitWord="وحدة"
+                    showLabor={false}
+                    followBags={!isEditMode}
+                    title="ديزل التشغيلة"
+                    subtitle="يُحسب تلقائياً من عدد المواد الأولية × معدل الإعدادات"
+                    value={dieselCardValue}
+                    onChange={handleDieselChange}
+                  />
+                )}
+
                 {/* تفصيل التكاليف المحسوبة تلقائياً — بطاقة POS */}
                 <PosTotalsCard
                   countLabel="المواد المصروفة"
-                  count={materials.filter((m) => m.productId).length}
+                  count={visibleMaterialCount}
                   rows={[
                     {
                       label: "تكلفة المواد (متوسط مرجح تقديري)",
-                      value: `${fmtNum(estimatedMaterialCost)} ${currencySymbol}`,
+                      value: `${fmtNum(estimatedMaterialCost - estimatedDieselCost)} ${currencySymbol}`,
                     },
+                    ...(estimatedDieselCost > 0
+                      ? [
+                          {
+                            label: `الديزل (${fmtNum(Number(dieselLine?.quantity) || 0)})`,
+                            value: `${fmtNum(estimatedDieselCost)} ${currencySymbol}`,
+                          } as PosTotalsRow,
+                        ]
+                      : []),
                     {
                       label: `التكاليف المباشرة (${directCosts.filter((d) => Number(d.amount) > 0).length + expenses.filter((e) => Number(e.amount) > 0).length})`,
                       value: (
