@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  Hash,
   ListFilter,
   RotateCcw,
   Search,
@@ -55,7 +56,9 @@ function filterIcon(type: FilterDefinition["type"]) {
         ? Search
         : type === "boolean"
           ? ToggleLeft
-          : ListFilter;
+          : type === "number-range"
+            ? Hash
+            : ListFilter;
   return <Icon className="size-3.5" aria-hidden />;
 }
 
@@ -304,6 +307,10 @@ function FilterControl({
     );
   }
 
+  if (def.type === "number-range") {
+    return <NumberRangeControl def={def} value={value} onChange={onChange} />;
+  }
+
   return (
     <input
       id={`filter-${def.key}`}
@@ -312,6 +319,106 @@ function FilterControl({
       onChange={(event) => onChange(event.target.value || undefined)}
       className={controlClass}
     />
+  );
+}
+
+/**
+ * فهرس رقمي: «أكبر من» أو «أصغر من» أو «بين» قيمتين.
+ * القيمة تُخزَّن كـ `{ op, from, to }` حيث from = الحد الأدنى و to = الحد الأعلى،
+ * فتبقى متوافقة مع عدّاد الفلاتر المفعّلة (from || to).
+ */
+function NumberRangeControl({
+  def,
+  value,
+  onChange,
+}: {
+  def: FilterDefinition;
+  value: FilterValues[string];
+  onChange: (value: FilterValues[string]) => void;
+}) {
+  const { dir } = useI18n();
+  const isAr = dir === "rtl";
+  const range = typeof value === "object" && value != null ? value : {};
+  const op = range.op ?? "gt";
+  const operators: { value: "gt" | "lt" | "between"; label: string }[] = [
+    { value: "gt", label: isAr ? "أكبر من" : "Greater than" },
+    { value: "lt", label: isAr ? "أصغر من" : "Less than" },
+    { value: "between", label: isAr ? "بين" : "Between" },
+  ];
+  const clean = (raw: string) =>
+    raw
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+      .replace(/[^\d.\-]/g, "");
+  const commit = (next: { op: "gt" | "lt" | "between"; from?: string; to?: string }) => {
+    if (!next.from && !next.to) {
+      onChange(undefined);
+      return;
+    }
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={def.label}>
+        {operators.map((option) => {
+          const selected = option.value === op;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => {
+                // عند التبديل ننقل القيمة الوحيدة إلى الحقل المناسب للمعامل الجديد.
+                const single = range.from || range.to || "";
+                if (option.value === "gt") commit({ op: "gt", from: single || undefined });
+                else if (option.value === "lt") commit({ op: "lt", to: single || undefined });
+                else commit({ op: "between", from: range.from, to: range.to });
+                if (!single && !range.from && !range.to) onChange({ op: option.value });
+              }}
+              className={cn(
+                "inline-flex h-9 items-center gap-1 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                selected
+                  ? "border-primary/45 bg-primary/12 text-primary"
+                  : "border-border/70 bg-surface/60 text-muted-foreground hover:bg-surface hover:text-foreground",
+              )}
+            >
+              {selected ? <Check className="size-3" aria-hidden /> : null}
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className={cn("grid gap-2", op === "between" ? "grid-cols-2" : "grid-cols-1")}>
+        {op !== "lt" && (
+          <input
+            inputMode="decimal"
+            dir="ltr"
+            aria-label={`${def.label} — ${isAr ? "الحد الأدنى" : "Minimum"}`}
+            placeholder={op === "between" ? (isAr ? "من" : "From") : (def.placeholder ?? "0")}
+            value={range.from ?? ""}
+            onChange={(event) =>
+              commit({ op, from: clean(event.target.value) || undefined, to: range.to })
+            }
+            className={cn(controlClass, "font-mono")}
+          />
+        )}
+        {op !== "gt" && (
+          <input
+            inputMode="decimal"
+            dir="ltr"
+            aria-label={`${def.label} — ${isAr ? "الحد الأعلى" : "Maximum"}`}
+            placeholder={op === "between" ? (isAr ? "إلى" : "To") : (def.placeholder ?? "0")}
+            value={range.to ?? ""}
+            onChange={(event) =>
+              commit({ op, from: range.from, to: clean(event.target.value) || undefined })
+            }
+            className={cn(controlClass, "font-mono")}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
