@@ -1234,9 +1234,9 @@ function MillingIntakePage() {
             )}
 
             {/* ─── الكاونتر الرئيسي: شبكة الاستلام (يمين) + السلة الثابتة (يسار) ─── */}
-            <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:overflow-hidden">
+            <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_330px] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_350px]">
               {/* الجانب الأيمن: استلام الحبوب وبيانات العميل والمستودع (7 أعمدة) */}
-              <div className="lg:col-span-7 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
+              <div className="flex min-w-0 flex-col rounded-2xl border border-border/80 bg-card shadow-xs lg:h-full lg:min-h-0 lg:overflow-hidden">
                 {/* ترويسة بطاقة استلام الحبوب */}
                 <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
                   <div className="flex items-center gap-2">
@@ -1760,7 +1760,7 @@ function MillingIntakePage() {
               </div>
 
               {/* ─── الجانب الأيسر: السلة الثابتة وأجور الخدمة والدفع (5 أعمدة) ─── */}
-              <div className="lg:col-span-5 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
+              <div className="flex min-w-0 flex-col rounded-2xl border border-border/80 bg-card shadow-xs lg:h-full lg:min-h-0 lg:overflow-hidden">
                 {/* ترويسة السلة */}
                 <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
                   <div className="flex items-center gap-2">

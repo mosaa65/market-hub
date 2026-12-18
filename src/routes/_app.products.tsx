@@ -57,6 +57,7 @@ import {
   Award,
   Bookmark,
   Sparkles,
+  ArrowLeft,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useAuth } from "@/lib/auth";
@@ -2496,6 +2497,40 @@ function ProductsPage() {
                             : "No"}
                       </span>
                     </div>
+
+                    {selectedProductDetail.inventory_policy === "TRACKED" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedProductDetail(null);
+                          void navigateTo({
+                            to: "/inventory",
+                            search: { productId: selectedProductDetail.id },
+                          } as never);
+                        }}
+                        className="mt-1 flex w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Boxes className="size-4 shrink-0 text-primary" />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold text-foreground">
+                              {lang === "ar" ? "تفاصيل المخزون" : "Inventory details"}
+                            </span>
+                            <span className="block text-[10px] text-muted-foreground">
+                              {lang === "ar"
+                                ? "الرصيد والتكلفة وآخر الحركات"
+                                : "Stock, cost and recent movements"}
+                            </span>
+                          </span>
+                        </span>
+                        <ArrowLeft
+                          className={cn(
+                            "size-4 shrink-0 text-primary",
+                            lang === "ar" ? "" : "rotate-180",
+                          )}
+                        />
+                      </button>
+                    )}
 
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">

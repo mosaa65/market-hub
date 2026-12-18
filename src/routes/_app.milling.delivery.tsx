@@ -25,6 +25,7 @@ import {
   Phone,
   FileText,
   Layers,
+  ChevronDown,
   Pencil,
   History,
   ArrowRight,
@@ -52,6 +53,7 @@ import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-con
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { fmtNum } from "@/components/milling/milling-ui";
+import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
@@ -513,6 +515,23 @@ function MillingDeliveryPage() {
     [lines],
   );
   const totalKg = useMemo(() => lines.reduce((sum, l) => sum + (Number(l.kg) || 0), 0), [lines]);
+  const balanceSummary = useMemo(
+    () =>
+      available.reduce(
+        (summary, balance) => {
+          const deliveryLine = lines.find((line) => line.itemId === balance.item_id);
+          const beforeBags = Number(balance.bags_balance) || 0;
+          const beforeKg = Number(balance.kg_balance) || 0;
+          summary.beforeBags += beforeBags;
+          summary.beforeKg += beforeKg;
+          summary.afterBags += Math.max(0, beforeBags - (Number(deliveryLine?.bags) || 0));
+          summary.afterKg += Math.max(0, beforeKg - (Number(deliveryLine?.kg) || 0));
+          return summary;
+        },
+        { beforeBags: 0, beforeKg: 0, afterBags: 0, afterKg: 0 },
+      ),
+    [available, lines],
+  );
 
   // التحقق من تجاوز الكمية المتاحة
   const hasOverdeliver = useMemo(() => {
@@ -875,9 +894,9 @@ function MillingDeliveryPage() {
             )}
 
             {/* شبكة الكاونتر الموحدة: تفاصيل الصرف (يمين) + سلة التسليم والاعتماد (يسار) */}
-            <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:overflow-hidden">
+            <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_330px] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_350px]">
               {/* الجانب الأيمن (7 أعمدة): العميل والمستودع + بنود التسليم */}
-              <div className="lg:col-span-7 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
+              <div className="flex min-w-0 flex-col rounded-2xl border border-border/80 bg-card shadow-xs lg:h-full lg:min-h-0 lg:overflow-hidden">
                 {/* ترويسة بطاقة التسليم */}
                 <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
                   <div className="flex items-center gap-2">
@@ -1392,30 +1411,10 @@ function MillingDeliveryPage() {
                     )}
                   </div>
                 </div>
-
-                {/* شريط الإجماليات في أسفل لوحة الأصناف */}
-                <div className="shrink-0 border-t border-border/70 p-2.5 px-3 bg-muted/20 flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">
-                    إجمالي الأصناف المحددة:{" "}
-                    <strong className="text-foreground font-mono">{parsedLines.length}</strong>
-                  </span>
-                  <div className="flex items-center gap-3 font-mono font-bold">
-                    <span>
-                      العدد: <span className="text-primary">{fmtNum(totalBags)}</span>
-                    </span>
-                    <span>
-                      الوزن:{" "}
-                      <span className="text-emerald-600 dark:text-emerald-400">
-                        {fmtNum(totalKg)}
-                      </span>{" "}
-                      كجم
-                    </span>
-                  </div>
-                </div>
               </div>
 
               {/* الجانب الأيسر (5 أعمدة): سلة الصرف وسند التسليم المعتمد */}
-              <div className="lg:col-span-5 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
+              <div className="flex min-w-0 flex-col rounded-2xl border border-border/80 bg-card shadow-xs lg:h-full lg:min-h-0 lg:overflow-hidden">
                 {/* ترويسة السلة */}
                 <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
                   <div className="flex items-center gap-2">
@@ -1432,37 +1431,48 @@ function MillingDeliveryPage() {
 
                 {/* محتوى السلة القابل للتمرير */}
                 <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-                  {/* بطاقة الإحصائيات التنفيذية */}
-                  <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.07] via-emerald-500/[0.03] to-transparent p-3.5">
-                    <div className="grid grid-cols-3 gap-2 text-center divide-x divide-x-reverse divide-border/60">
-                      <div>
-                        <span className="text-[11px] font-medium text-muted-foreground block">
-                          العدد المسلّم
-                        </span>
-                        <span className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-300">
-                          {fmtNum(totalBags)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] font-medium text-muted-foreground block">
-                          الوزن المسلّم
-                        </span>
-                        <span className="text-xl font-black font-mono text-foreground">
-                          {fmtNum(totalKg)}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground block">كجم</span>
-                      </div>
-                      <div>
-                        <span className="text-[11px] font-medium text-muted-foreground block">
-                          الأصناف
-                        </span>
-                        <span className="text-xl font-black font-mono text-primary">
-                          {parsedLines.length}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground block">صنف</span>
-                      </div>
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] px-3 py-1.5 text-[11px]">
+                    <span className="inline-flex items-baseline gap-1 text-muted-foreground">
+                      <span>العدد المسلّم:</span>
+                      <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                        {fmtNum(totalBags)}
+                      </strong>
+                      <span>كيس</span>
+                    </span>
+                    <span className="inline-flex items-baseline gap-1 text-muted-foreground">
+                      <span>الوزن:</span>
+                      <strong className="font-mono text-foreground">{fmtNum(totalKg)}</strong>
+                      <span>كجم</span>
+                    </span>
+                    <span className="inline-flex items-baseline gap-1 text-muted-foreground">
+                      <span>الأصناف:</span>
+                      <strong className="font-mono text-primary">{parsedLines.length}</strong>
+                    </span>
                   </div>
+
+                  <PosTotalsCard
+                    countLabel="أصناف لها رصيد"
+                    count={available.length}
+                    rows={[
+                      {
+                        label: "الرصيد قبل التسليم",
+                        value: `${fmtNum(balanceSummary.beforeBags)} كيس · ${fmtNum(balanceSummary.beforeKg)} كجم`,
+                      },
+                      {
+                        label: "الكمية المسلّمة",
+                        value: `${fmtNum(totalBags)} كيس · ${fmtNum(totalKg)} كجم`,
+                      },
+                    ]}
+                    highlightRows={[
+                      {
+                        label: "المتبقي بعد التسليم",
+                        value: `${fmtNum(balanceSummary.afterBags)} كيس · ${fmtNum(balanceSummary.afterKg)} كجم`,
+                      },
+                    ]}
+                    totalLabel="ملخص الأرصدة"
+                    total=""
+                    showTotal={false}
+                  />
 
                   {/* تنبيه الصرف بالسالب إن كان مفعّلاً */}
                   {allowNegativeCustodyDelivery && (
@@ -1472,26 +1482,26 @@ function MillingDeliveryPage() {
                     </div>
                   )}
 
-                  {/* بيان حركة رصيد الحبوب والنواتج (قبل وبعد التسليم) */}
-                  <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Layers className="size-3.5 text-primary" />
-                        <span>بيان أرصدة الحبوب والنواتج (قبل وبعد التسليم)</span>
-                      </h4>
-                      <span className="text-[10px] text-muted-foreground">
-                        {available.length} صنف متاح
+                  <details className="group rounded-xl border border-border/70 bg-surface-2/30">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-foreground">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Layers className="size-3.5 shrink-0 text-primary" />
+                        <span className="truncate">تفاصيل الرصيد قبل وبعد التسليم</span>
+                        <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                          {available.length} صنف
+                        </span>
                       </span>
-                    </div>
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                    </summary>
 
                     {available.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
+                      <div className="border-t border-border/60 px-3 py-2 text-xs text-muted-foreground">
                         {!customerId
                           ? "اختر العميل لعرض حركة الحبوب والنواتج"
                           : "لا توجد حبوب أو نواتج مسجلة لهذا العميل"}
                       </div>
                     ) : (
-                      <div className="space-y-1.5 max-h-52 overflow-y-auto pe-1">
+                      <div className="max-h-44 space-y-1 overflow-y-auto border-t border-border/60 p-2">
                         {available.map((b) => {
                           const deliveredLine = lines.find((l) => l.itemId === b.item_id);
                           const delBags = Number(deliveredLine?.bags) || 0;
@@ -1504,7 +1514,7 @@ function MillingDeliveryPage() {
                             <div
                               key={b.item_id}
                               className={cn(
-                                "rounded-xl border p-2 text-xs transition",
+                                "rounded-lg border px-2 py-1.5 text-xs transition",
                                 isDelivering
                                   ? "border-emerald-500/30 bg-emerald-500/[0.05]"
                                   : "border-border/60 bg-background/50",
@@ -1549,7 +1559,7 @@ function MillingDeliveryPage() {
                         })}
                       </div>
                     )}
-                  </div>
+                  </details>
 
                   {/* تاريخ السند وملاحظات التسليم */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

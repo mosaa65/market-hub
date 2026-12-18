@@ -46,7 +46,7 @@ export function money(n: number, currency?: string, locale?: string) {
 
   const base = new Intl.NumberFormat(numberLocale, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: Math.max(2, moneyFractionDigits(n)),
   }).format(n);
   return toSystemDigits(`${base} ${symbol}`);
 }
@@ -121,7 +121,7 @@ export function splitAmountAndCurrency(
     return {
       amount: new Intl.NumberFormat("en-US", {
         minimumFractionDigits: hasRealFraction(input) ? 2 : 0,
-        maximumFractionDigits: 2,
+        maximumFractionDigits: Math.max(2, moneyFractionDigits(input)),
         useGrouping: true,
       }).format(input),
       currency: fallbackCurrency || null,
@@ -139,6 +139,21 @@ export function splitAmountAndCurrency(
 }
 
 /**
+ * يحدد عدد المنازل العشرية المناسب للمبالغ: الكسور الصغيرة جداً
+ * (مثل أسعار التحويل والمتوسط المرجح 0.000333) لا تُقص إلى 2.
+ */
+export function moneyFractionDigits(n: number, max = 2): number {
+  const abs = Math.abs(n);
+  if (!Number.isFinite(abs) || Number.isInteger(n)) return 0;
+  if (abs >= 1) return max;
+  // أرقام أصغر من 1 تحتاج دقة أعلى حتى لا تظهر "0"
+  for (let d = max + 1; d <= 6; d++) {
+    if (Math.round(abs * 10 ** d) / 10 ** d > 0 || abs * 10 ** d >= 1) return d;
+  }
+  return 6;
+}
+
+/**
  * Money for dense table cells: always grouped with thousands separators, two
  * decimals only when the amount has a real fraction, no currency symbol (the column header carries the unit).
  *
@@ -153,7 +168,7 @@ export function moneyCell(n: number | string | null | undefined, locale = "en-US
   return toSystemDigits(
     new Intl.NumberFormat(locale, {
       minimumFractionDigits: hasRealFraction(value) ? 2 : 0,
-      maximumFractionDigits: 2,
+      maximumFractionDigits: Math.max(2, moneyFractionDigits(value)),
       useGrouping: true,
     }).format(value),
   );
@@ -182,7 +197,7 @@ function moneyGrouped(n: number, locale?: string) {
   const symbol = getCurrencySymbol(settings.currency || "YER", symbolLocale);
   const base = new Intl.NumberFormat(numberLocale, {
     minimumFractionDigits: hasRealFraction(n) ? 2 : 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: Math.max(2, moneyFractionDigits(n)),
     useGrouping: true,
   }).format(n);
   return toSystemDigits(`${base} ${symbol}`);

@@ -241,10 +241,10 @@ export function escapeHtml(s: unknown): string {
 function formatPrintQuantity(value: number): string {
   const quantity = Number(value);
   const formatted = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 3,
+    maximumFractionDigits: 6,
     useGrouping: true,
   }).format(Number.isFinite(quantity) ? quantity : 0);
-  return toSystemDigits(formatted);
+  return toSystemDigits(formatted.replace(/0+$/, "").replace(/[.,]$/, ""));
 }
 
 /** Remove a unit suffix from older invoice snapshots before rendering its dedicated unit column. */
@@ -263,7 +263,7 @@ export function formatMoney(n?: number, cur = ""): string {
   const value = Number(n ?? 0);
   const formatted = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 6,
     useGrouping: true,
   }).format(Number.isFinite(value) ? value : 0);
   return `${cur ? `${cur} ` : ""}${toSystemDigits(formatted)}`;
