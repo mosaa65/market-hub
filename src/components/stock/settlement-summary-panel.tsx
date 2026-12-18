@@ -22,14 +22,15 @@ import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 
-const SETTLEMENT_REASONS = [
-  { value: "shortfall", ar: "عجز جردي", en: "Shortfall" },
-  { value: "surplus", ar: "فائض جردي", en: "Surplus" },
-  { value: "damaged", ar: "تلف / كسر", en: "Damaged" },
-  { value: "expiry", ar: "منتهي الصلاحية", en: "Expired" },
-  { value: "stocktake", ar: "جرد دوري", en: "Stocktake" },
-  { value: "other", ar: "سبب آخر", en: "Other" },
-] as const;
+const SETTLEMENT_REASONS = {
+  shortfall: { ar: "عجز جردي", en: "Shortfall" },
+  surplus: { ar: "فائض جردي", en: "Surplus" },
+  damaged: { ar: "تلف / كسر", en: "Damaged" },
+  expiry: { ar: "منتهي الصلاحية", en: "Expired" },
+  stocktake: { ar: "جرد دوري", en: "Stocktake" },
+  mixed: { ar: "جرد مختلط (عجز وفائض)", en: "Mixed stocktake" },
+  other: { ar: "سبب آخر", en: "Other" },
+} as const;
 
 export interface SettlementStats {
   lines: number;
@@ -99,6 +100,14 @@ export function SettlementSummaryPanel({
   const net = stats.surplusValue - stats.shortfallValue;
   const gross = stats.surplusValue + stats.shortfallValue;
   const countedPct = stats.lines > 0 ? (stats.counted / stats.lines) * 100 : 0;
+  const reasonValues =
+    stats.shortfallQty > 0 && stats.surplusQty > 0
+      ? (["mixed", "other"] as const)
+      : stats.shortfallQty > 0
+        ? (["shortfall", "damaged", "expiry", "other"] as const)
+        : stats.surplusQty > 0
+          ? (["surplus", "stocktake", "other"] as const)
+          : ([] as const);
 
   return (
     <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full lg:max-h-full">
@@ -136,16 +145,23 @@ export function SettlementSummaryPanel({
               {isRtl ? "يُوثّق على كل حركة" : "Stamped on each movement"}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-1 rounded-xl border border-border/75 bg-surface-2/60 p-1">
-            {SETTLEMENT_REASONS.map((r) => {
-              const active = reason === r.value;
+          <div
+            className={cn(
+              "grid gap-1 rounded-xl border border-border/75 bg-surface-2/60 p-1",
+              reasonValues.length === 2 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
+            )}
+          >
+            {reasonValues.map((value) => {
+              const option = SETTLEMENT_REASONS[value];
+              const active = reason === value;
               return (
                 <button
-                  key={r.value}
+                  key={value}
                   type="button"
                   data-form-nav
+                  data-settlement-reason
                   aria-pressed={active}
-                  onClick={() => onReasonChange(r.value)}
+                  onClick={() => onReasonChange(value)}
                   className={cn(
                     "cursor-pointer truncate rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition",
                     active
@@ -153,10 +169,17 @@ export function SettlementSummaryPanel({
                       : "text-muted-foreground hover:bg-surface/60 hover:text-foreground",
                   )}
                 >
-                  {isRtl ? r.ar : r.en}
+                  {isRtl ? option.ar : option.en}
                 </button>
               );
             })}
+            {reasonValues.length === 0 && (
+              <span className="col-span-full px-2 py-1.5 text-center text-[10px] text-muted-foreground">
+                {isRtl
+                  ? "أدخل الكميات الفعلية لعرض الأسباب المناسبة"
+                  : "Enter counted quantities to show relevant reasons"}
+              </span>
+            )}
           </div>
         </div>
 

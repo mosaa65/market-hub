@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   GripVertical,
   Loader2,
-  RotateCcw,
   Scale,
   Trash2,
   TrendingDown,
@@ -197,7 +196,7 @@ const SettlementTableRow = memo(function SettlementTableRow({
 
       {/* رصيد النظام */}
       <td className="px-2 py-2 text-center align-middle">
-        <span className="inline-flex h-8 min-w-20 items-center justify-center rounded-lg border border-border/60 bg-muted/40 px-2 font-mono text-xs font-bold tabular-nums text-foreground">
+        <span className="inline-flex h-8 w-full items-center justify-center rounded-lg border border-border/60 bg-muted/40 px-2 font-mono text-xs font-bold tabular-nums text-foreground">
           {ledger === null ? (
             <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
           ) : (
@@ -208,37 +207,24 @@ const SettlementTableRow = memo(function SettlementTableRow({
 
       {/* الجرد الفعلي */}
       <td className="px-2 py-2 text-center align-middle">
-        <div className="flex min-w-32 items-center gap-1">
-          <button
-            type="button"
-            tabIndex={-1}
-            disabled={ledger === null}
-            title={isRtl ? "مطابقة رصيد النظام" : "Match system balance"}
-            aria-label={isRtl ? "مطابقة رصيد النظام" : "Match system balance"}
-            onClick={() => ledger !== null && onActualChange(line.productId, ledger)}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-border/70 bg-surface text-muted-foreground transition hover:border-primary/40 hover:text-primary disabled:opacity-40"
-          >
-            <RotateCcw className="size-3.5" />
-          </button>
-          <QuantityInput
-            ref={qtyRef}
-            decimals={3}
-            min={0}
-            value={line.actualQty}
-            onValueChange={(v) => onActualChange(line.productId, v)}
-            onFocus={(e) => {
-              onFocusRow(index);
-              e.currentTarget.select();
-            }}
-            onKeyDown={(e) => onCellKeyDown(e, index)}
-            placeholder="0"
-            className="h-8 rounded-lg border-primary/30 bg-surface px-2 text-center font-bold [text-align:center] [direction:ltr]"
-            containerClassName="flex-1 [&_input]:h-8 [&_input]:text-center"
-            aria-label={
-              isRtl ? `الجرد الفعلي للبند ${index + 1}` : `Counted qty of line ${index + 1}`
-            }
-          />
-        </div>
+        <QuantityInput
+          ref={qtyRef}
+          decimals={3}
+          min={0}
+          value={line.actualQty}
+          onValueChange={(v) => onActualChange(line.productId, v)}
+          onFocus={(e) => {
+            onFocusRow(index);
+            e.currentTarget.select();
+          }}
+          onKeyDown={(e) => onCellKeyDown(e, index)}
+          placeholder="0"
+          className="h-8 rounded-lg border-primary/30 bg-surface px-2 text-center font-bold [text-align:center] [direction:ltr]"
+          containerClassName="w-full [&_input]:h-8 [&_input]:text-center"
+          aria-label={
+            isRtl ? `الجرد الفعلي للبند ${index + 1}` : `Counted qty of line ${index + 1}`
+          }
+        />
       </td>
 
       {/* الفرق */}
@@ -297,11 +283,13 @@ function SettlementMobileCard({
   isRtl,
   onActualChange,
   onRemove,
+  onCellKeyDown,
 }: {
   row: RowModel;
   isRtl: boolean;
   onActualChange: (productId: string, value: number | null) => void;
   onRemove: (productId: string) => void;
+  onCellKeyDown: (event: KeyboardEvent<HTMLInputElement>, row: number) => void;
 }) {
   const { line, index, ledger, diff, state, unitCost, value, unitLabel } = row;
   return (
@@ -331,8 +319,8 @@ function SettlementMobileCard({
         </button>
       </div>
 
-      <div className="mt-2 grid grid-cols-[1fr_1.4fr_1fr] items-center gap-1.5">
-        <div className="rounded-lg bg-muted/45 px-1.5 py-1 text-center">
+      <div className="mt-2 grid grid-cols-[1.4fr_1.4fr_1fr] items-center gap-1.5">
+        <div className="rounded-lg border border-border/60 bg-muted/40 px-1.5 py-1 text-center">
           <span className="block text-[9px] font-semibold text-muted-foreground">
             {isRtl ? "النظام" : "System"}
           </span>
@@ -341,23 +329,15 @@ function SettlementMobileCard({
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={ledger === null}
-            onClick={() => ledger !== null && onActualChange(line.productId, ledger)}
-            aria-label={isRtl ? "مطابقة رصيد النظام" : "Match system balance"}
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-border/70 bg-surface text-muted-foreground transition hover:text-primary disabled:opacity-40"
-          >
-            <RotateCcw className="size-3.5" />
-          </button>
           <QuantityInput
             decimals={3}
             min={0}
             value={line.actualQty}
             onValueChange={(v) => onActualChange(line.productId, v)}
+            onKeyDown={(event) => onCellKeyDown(event, index)}
             placeholder={isRtl ? "الفعلي" : "Actual"}
             className="h-8 rounded-lg border-primary/30 bg-surface px-1 text-center text-xs font-bold [direction:ltr]"
-            containerClassName="min-w-0 flex-1 [&_input]:h-8 [&_input]:text-center"
+            containerClassName="min-w-0 w-full [&_input]:h-8 [&_input]:text-center"
             aria-label={
               isRtl ? `الجرد الفعلي للبند ${index + 1}` : `Counted qty of line ${index + 1}`
             }
@@ -449,9 +429,9 @@ export function SettlementLinesGrid({
         if (event.shiftKey) {
           if (row > 0) focusCell(row - 1);
         } else if (row < len - 1) {
-          focusCell(row + 1);
+          callbacksRef.current.onExitForward?.();
         } else {
-          callbacksRef.current.onRequestAdd?.();
+          callbacksRef.current.onExitForward?.();
         }
         return;
       }
@@ -541,7 +521,7 @@ export function SettlementLinesGrid({
               <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
                 <th className="w-10 px-2 py-2.5 text-center">{isRtl ? "م" : "#"}</th>
                 <th className="px-3 py-2.5 text-start">{isRtl ? "الصنف" : "Item"}</th>
-                <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "رصيد النظام" : "System"}</th>
+                <th className="w-40 px-2 py-2.5 text-center">{isRtl ? "رصيد النظام" : "System"}</th>
                 <th className="w-40 px-2 py-2.5 text-center">
                   {isRtl ? "الجرد الفعلي" : "Counted"}
                 </th>
@@ -601,6 +581,7 @@ export function SettlementLinesGrid({
             isRtl={isRtl}
             onActualChange={onActualChange}
             onRemove={onRemove}
+            onCellKeyDown={handleCellKeyDown}
           />
         ))}
       </div>

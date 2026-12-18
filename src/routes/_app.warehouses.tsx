@@ -16,7 +16,6 @@ import {
   TableProperties,
   Trash2,
   Warehouse,
-  X,
   Lock,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
@@ -55,6 +54,7 @@ import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { confirmAction } from "@/components/ui/confirm-host";
+import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 
 export const Route = createFileRoute("/_app/warehouses")({
   head: () => ({ meta: [{ title: "المستودعات والمخازن — فورتيكس ERP" }] }),
@@ -677,21 +677,20 @@ function WarehousesPage() {
         }}
       />
 
-      {open && (
-        <WarehouseDialog
-          initial={editing}
-          onClose={() => setOpen(false)}
-          onSaved={() => {
-            setOpen(false);
-            qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
-            qc.invalidateQueries({ queryKey: ["warehouses-admin"] });
-          }}
-        />
-      )}
+      <WarehouseFormDialog
+        open={open}
+        initial={editing}
+        lockDefault={Boolean(editing?.is_default)}
+        onClose={() => setOpen(false)}
+        onSaved={() => {
+          setOpen(false);
+          qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
+          qc.invalidateQueries({ queryKey: ["warehouses-admin"] });
+        }}
+      />
     </div>
   );
 }
-
 /* ------------------------------------------------------------------ */
 /*  Warehouse renderers                                                */
 /* ------------------------------------------------------------------ */
@@ -928,188 +927,5 @@ function WarehouseListRow({
         setDefaultLabel={setDefaultLabel}
       />
     </div>
-  );
-}
-
-const inputCls =
-  "h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition";
-
-function WarehouseDialog({
-  initial,
-  onClose,
-  onSaved,
-}: {
-  initial: Row | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const { t } = useI18n();
-  const [form, setForm] = useState({
-    name: initial?.name ?? "",
-    name_ar: initial?.name_ar ?? "",
-    code: initial?.code ?? "",
-    address: initial?.address ?? "",
-    is_default: initial?.is_default ?? false,
-    is_active: initial?.is_active ?? true,
-  });
-  const [saving, setSaving] = useState(false);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.name_ar.trim() && !form.name.trim()) {
-      toast.error(t("catalog.name_required"));
-      return;
-    }
-    if (initial?.is_default) {
-      if (!form.is_active) {
-        toast.error("لا يمكن إلغاء تفعيل المخزن الافتراضي للنظام.");
-        return;
-      }
-      if (!form.is_default) {
-        toast.error("لا يمكن إلغاء افتراضية هذا المخزن؛ قم بتعيين مخزن آخر كافتراضي أولاً.");
-        return;
-      }
-    }
-    setSaving(true);
-    try {
-      const payload = {
-        name: form.name.trim() || form.name_ar.trim(),
-        name_ar: form.name_ar.trim() || null,
-        code: form.code.trim() || null,
-        address: form.address.trim() || null,
-        is_default: form.is_default,
-        is_active: form.is_active,
-      };
-      if (form.is_default) {
-        await supabase
-          .from("warehouses")
-          .update({ is_default: false })
-          .neq("id", initial?.id ?? "00000000-0000-0000-0000-000000000000");
-      }
-      const { error } = initial
-        ? await supabase.from("warehouses").update(payload).eq("id", initial.id)
-        : await supabase.from("warehouses").insert(payload);
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      toast.success(t("common.saved") || "Saved");
-      onSaved();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
-        className="panel-elevated w-full max-w-lg overflow-hidden"
-      >
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 className="text-sm font-semibold text-foreground">
-            {initial ? t("warehouses.edit") : t("warehouses.new")}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
-          <Field label={`${t("warehouses.name_ar")} *`}>
-            <input
-              value={form.name_ar}
-              onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-              className={inputCls}
-              dir="rtl"
-              required
-            />
-          </Field>
-          <Field label={t("warehouses.name")}>
-            <input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t("warehouses.code")}>
-            <input
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t("common.status")}>
-            <label className="flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm">
-              <input
-                type="checkbox"
-                checked={form.is_active}
-                onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-              />
-              <span className="text-muted-foreground">{t("common.active")}</span>
-            </label>
-          </Field>
-          <Field label={t("warehouses.address")} className="sm:col-span-2">
-            <input
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t("warehouses.is_default")} className="sm:col-span-2">
-            <label className="flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm">
-              <input
-                type="checkbox"
-                checked={form.is_default}
-                onChange={(e) => setForm({ ...form, is_default: e.target.checked })}
-              />
-              <span className="text-muted-foreground">{t("warehouses.set_default")}</span>
-            </label>
-          </Field>
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-surface/40 px-5 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 items-center rounded-md border border-border bg-surface px-3 text-xs font-medium text-muted-foreground hover:text-foreground transition"
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex h-9 items-center rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:opacity-90 transition disabled:opacity-50"
-          >
-            {saving ? t("common.saving") : t("common.save")}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  children,
-  className = "",
-}: {
-  label: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <label className={`flex flex-col gap-1.5 ${className}`}>
-      <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
-      {children}
-    </label>
   );
 }
