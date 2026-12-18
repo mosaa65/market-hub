@@ -80,9 +80,17 @@ function createFixture(initial: Partial<SimState> = {}) {
       state.movements.push({ ...args, id });
       return id;
     },
-    async updateMovementCosts(_tx: PoolClient, movementId: string, totalCost: number) {
+    async updateMovementCosts(
+      _tx: PoolClient,
+      movementId: string,
+      totalCost: number,
+      unitCost: number,
+    ) {
       const mov = state.movements.find((m) => m.id === movementId);
-      if (mov) mov.totalCost = totalCost;
+      if (mov) {
+        mov.totalCost = totalCost;
+        mov.unitCost = unitCost;
+      }
     },
     async insertCostTransaction(_tx: PoolClient, t: any) {
       state.costTxs.push(t);
@@ -100,7 +108,7 @@ function createFixture(initial: Partial<SimState> = {}) {
             {
               avg_cost:
                 state.layerQty > 0
-                  ? String(Math.round((state.layerVal / state.layerQty) * 10000) / 10000)
+                  ? String(Math.round((state.layerVal / state.layerQty) * 1000000) / 1000000)
                   : null,
             },
           ],
@@ -409,6 +417,50 @@ async function main() {
     assert.equal(state.layerQty, 0);
     assert.equal(state.layerVal, 0);
     assert.equal(res.layerDelta, -30.01);
+  }
+
+  // Fractional stock values must accumulate before currency amounts are rounded.
+  {
+    const { engine, state, tx } = createFixture({
+      productCost: 1.234567,
+    });
+    for (let index = 0; index < 10; index += 1) {
+      await engine.postStockDelta(tx, {
+        productId: PRODUCT_ID,
+        warehouseId: WAREHOUSE_ID,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: 0.001,
+        unitCost: 1.234567,
+        movementKind: "RECEIPT",
+        sourceType: "purchase_invoice",
+        sourceId: "77777777-7777-4777-8777-777777777777",
+        note: "Fractional unit-cost precision",
+        actorId: ACTOR_ID,
+        movementTypeLegacy: null,
+      });
+    }
+    assert.equal(state.layerQty, 0.01);
+    assert.equal(state.layerVal, 0.01234567);
+    assert.equal(state.movements[0].unitCost, 1.234567);
+
+    const issue = await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -0.001,
+      unitCost: null,
+      movementKind: "ISSUE",
+      sourceType: "sales_invoice",
+      sourceId: "88888888-8888-4888-8888-888888888888",
+      note: "Use precise moving average",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(issue.unitCost, 1.234567);
+    assert.equal(state.movements.at(-1)?.unitCost, 1.234567);
+    assert.equal(state.layerVal, 0.011111103);
   }
 
   console.log("All StockEngine negative-balance & return tests passed!");

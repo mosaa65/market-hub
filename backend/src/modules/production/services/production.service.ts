@@ -654,7 +654,7 @@ export class ProductionService {
         allocated = roundN(allocatableWip / preparedOutputs.length, 2);
       }
       remainingWip = roundN(remainingWip - allocated, 2);
-      const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 4) : 0;
+      const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 6) : 0;
 
       const outputId = await this.productionRepo.insertProductionOutput(tx, {
         orderId,
@@ -981,7 +981,7 @@ export class ProductionService {
           const origStockCost = Number(out.actual_stock_cost || out.allocated_cost || 0);
           const origUnitCost =
             baseQty > 0 && origStockCost > 0
-              ? roundN(origStockCost / baseQty, 4)
+              ? roundN(origStockCost / baseQty, 6)
               : Number(out.unit_cost || 0);
           await this.stockEngine.postStockDelta(tx, {
             productId: out.product_id,
@@ -1277,7 +1277,7 @@ export class SmartManufactureService {
       });
       const grainAvgCost =
         before.qty > 0
-          ? roundN(before.value / before.qty, 4)
+          ? roundN(before.value / before.qty, 6)
           : ((await this.stockRepo.productCostPrice(tx, input.grainItemId, input.warehouseId)) ??
             0);
       const totalGrainCost = roundN(grainAvgCost * grainQtyBase, 2);
@@ -1314,7 +1314,7 @@ export class SmartManufactureService {
       for (const o of outputsBase) {
         const share = o.qtyBase / totalOutQty;
         const lineCost = roundN(totalGrainCost * share, 2);
-        o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 4) : 0;
+        o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 6) : 0;
 
         await this.stockEngine.postStockDelta(tx, {
           productId: o.itemId,

@@ -113,10 +113,10 @@ export class StockEngine {
 
     if (a.signedQty > 0) {
       if (a.unitCost !== null) incomingCost = a.unitCost;
-      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 4);
+      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 6);
       else incomingCost = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
       const eff = incomingCost ?? 0;
-      val1 = val0 + roundN(a.signedQty * eff, 2);
+      val1 = roundN(val0 + roundN(a.signedQty * eff, 9), 9);
       txCost = incomingCost ?? 0;
     } else {
       const isExactReversalSource =
@@ -131,9 +131,9 @@ export class StockEngine {
           ? a.unitCost
           : null;
       if (requestedReversalCost !== null) outCost = requestedReversalCost;
-      else if (qty0 > 0) outCost = roundN(val0 / qty0, 4);
+      else if (qty0 > 0) outCost = roundN(val0 / qty0, 6);
       else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
-      val1 = val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 2);
+      val1 = roundN(val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 9), 9);
       if (requestedReversalCost !== null && qty1 > 0 && val1 < 0 && val1 >= -0.02) {
         val1 = 0;
       }
@@ -144,7 +144,7 @@ export class StockEngine {
     if (qty1 === 0) {
       val1 = 0;
     } else if (qty0 < 0 && qty1 > 0) {
-      val1 = roundN(qty1 * (incomingCost ?? 0), 2);
+      val1 = roundN(qty1 * (incomingCost ?? 0), 9);
     }
 
     await this.stockRepo.upsertCostLayer(tx, a, {
@@ -157,7 +157,7 @@ export class StockEngine {
     if (a.ownerType === "COMPANY") {
       const { rows: avgRows } = await tx.query<{ avg_cost: string | null }>(
         `SELECT CASE WHEN sum(l.quantity) > 0
-                     THEN round(sum(l.total_value) / sum(l.quantity), 4)::text
+                     THEN round(sum(l.total_value) / sum(l.quantity), 6)::text
                      ELSE NULL END AS avg_cost
            FROM public.item_cost_layers l
           WHERE l.product_id = $1::uuid AND l.owner_type = 'COMPANY'`,
@@ -166,7 +166,7 @@ export class StockEngine {
       const companyAvgCost =
         avgRows[0]?.avg_cost !== null && avgRows[0]?.avg_cost !== undefined
           ? Number(avgRows[0].avg_cost)
-          : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 4);
+          : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 6);
 
       if (companyAvgCost > 0) {
         await tx.query(
@@ -187,7 +187,7 @@ export class StockEngine {
       direction: a.signedQty > 0 ? "IN" : "OUT",
       absQty: Math.abs(a.signedQty),
       txCost,
-      value: roundN(Math.abs(a.signedQty) * txCost, 2),
+      value: roundN(Math.abs(a.signedQty) * txCost, 9),
       method,
       qty0,
       val0,
@@ -328,10 +328,9 @@ export class StockEngine {
       layerDelta = roundN(val1 - val0, 2);
       totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
-      await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
+      await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, valuation.unitCost);
       actualTotalCost = totalCost;
-      actualUnitCost =
-        Math.abs(a.signedQty) > 0 ? totalCost / Math.abs(a.signedQty) : valuation.unitCost;
+      actualUnitCost = valuation.unitCost;
     } finally {
       try {
         await this.stockRepo.setStockEngine(tx, false);

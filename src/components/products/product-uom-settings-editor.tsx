@@ -146,11 +146,11 @@ const BASIS_META: Record<
   },
 };
 
-/** رقم مقروء: فواصل آلاف وحتى 4 خانات عشرية، بأرقام النظام. */
+/** رقم مقروء: فواصل آلاف وحتى 6 خانات عشرية، بأرقام النظام. */
 function fmt(value: number): string {
   if (!Number.isFinite(value)) return "—";
   return toSystemDigits(
-    new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(Number(value.toFixed(4))),
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(Number(value.toFixed(6))),
   );
 }
 
@@ -1021,7 +1021,7 @@ function PriceTile({
               data-form-nav=""
               value={value === "" ? null : Number(value)}
               onValueChange={(next) => onValue(next == null ? "" : String(next))}
-              decimals={4}
+              decimals={6}
               min={0}
               disabled={disabled}
               aria-label={priceLabel}

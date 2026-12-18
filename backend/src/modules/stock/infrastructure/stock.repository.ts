@@ -215,13 +215,12 @@ export class StockRepository {
     tx: PoolClient,
     movementId: string,
     totalCost: number,
-    qty: number,
+    unitCost: number,
   ): Promise<void> {
-    const unitCost = qty !== 0 ? roundN(totalCost / Math.abs(qty), 4) : 0;
     await tx.query(
       `UPDATE public.stock_movements
           SET total_cost = $2::numeric,
-              unit_cost = CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN $3::numeric ELSE unit_cost END
+              unit_cost = $3::numeric
         WHERE id = $1::uuid`,
       [movementId, String(totalCost), String(unitCost)],
     );

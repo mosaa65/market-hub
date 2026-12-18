@@ -403,8 +403,8 @@ export class InventoryService {
                   AND $1::numeric = round($1::numeric, 12)
                   AND $2::numeric > 0
                   AND $2::numeric = round($2::numeric, 6)
-                  AND ($3::numeric IS NULL OR ($3::numeric >= 0 AND $3::numeric = round($3::numeric, 4)))
-                  AND ($4::numeric IS NULL OR ($4::numeric >= 0 AND $4::numeric = round($4::numeric, 4)))
+                  AND ($3::numeric IS NULL OR ($3::numeric >= 0 AND $3::numeric = round($3::numeric, 6)))
+                  AND ($4::numeric IS NULL OR ($4::numeric >= 0 AND $4::numeric = round($4::numeric, 6)))
                   AND $1::numeric * $2::numeric = round($1::numeric * $2::numeric, 3) AS valid`,
           [unit.factorToBase, unit.quantityIncrement, unit.salePrice, unit.purchasePrice],
         );

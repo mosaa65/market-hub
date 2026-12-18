@@ -701,7 +701,7 @@ export function ProductFormDialog({
                       value={salePrice}
                       onValueChange={setSalePrice}
                       min={0}
-                      decimals={2}
+                      decimals={6}
                       placeholder="0.00"
                     />
                   </div>
