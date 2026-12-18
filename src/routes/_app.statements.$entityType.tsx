@@ -7,7 +7,7 @@
 
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
@@ -189,12 +189,55 @@ const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
   },
 ];
 
+type StatementSortField = "date" | "debit" | "credit" | "balance" | "amount" | "reference";
+
 const STATEMENT_SORT_OPTIONS = [
   { value: "date-desc", label: "التاريخ: الأحدث أولاً" },
   { value: "date-asc", label: "التاريخ: الأقدم أولاً" },
+  { value: "amount-desc", label: "قيمة الحركة: الأكبر أولاً" },
+  { value: "amount-asc", label: "قيمة الحركة: الأصغر أولاً" },
   { value: "debit-desc", label: "المدين: الأكبر أولاً" },
+  { value: "debit-asc", label: "المدين: الأصغر أولاً" },
   { value: "credit-desc", label: "الدائن: الأكبر أولاً" },
+  { value: "credit-asc", label: "الدائن: الأصغر أولاً" },
   { value: "balance-desc", label: "الرصيد: الأكبر أولاً" },
+  { value: "balance-asc", label: "الرصيد: الأصغر أولاً" },
+  { value: "reference-asc", label: "رقم المرجع: تصاعدي" },
+  { value: "reference-desc", label: "رقم المرجع: تنازلي" },
+];
+
+/** عدد الحركات المعروضة في كل دفعة — نفس حجم صفحة سجل المبيعات. */
+const STATEMENT_PAGE_SIZE = 50;
+
+/** مفاتيح الفلاتر المتقدمة التي تُطبَّق على حركات الكشف محليًا. */
+const MOVEMENT_FILTER_KEYS = [
+  "kind",
+  "payment_method",
+  "amount",
+  "debit",
+  "credit",
+  "balance",
+  "reference",
+  "weekday",
+] as const;
+
+const WEEKDAY_OPTIONS_AR = [
+  "الأحد",
+  "الإثنين",
+  "الثلاثاء",
+  "الأربعاء",
+  "الخميس",
+  "الجمعة",
+  "السبت",
+];
+const WEEKDAY_OPTIONS_EN = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
 ];
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -242,7 +285,7 @@ export function StatementPage() {
 
   // ── البحث والفرز في جدول كشف الحساب ──
   const [tableSearch, setTableSearch] = useState("");
-  const [sortField, setSortField] = useState<"date" | "debit" | "credit" | "balance">("date");
+  const [sortField, setSortField] = useState<StatementSortField>("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
   const [sortOpen, setSortOpen] = useState(false);
   const [sortValue, setSortValue] = useState("date-desc");
@@ -428,14 +471,36 @@ export function StatementPage() {
   const totalDebit = result?.totalDebit ?? 0;
   const totalCredit = result?.totalCredit ?? 0;
   const closingBalance = result?.closingBalance ?? 0;
-  const rawRows = result?.transactions ?? [];
+  const rawRows = useMemo(() => result?.transactions ?? [], [result]);
+  // قناتا البحث كما في سجل المبيعات: الكتابة فورية، والتصفية الثقيلة تتبع قيمة مؤجلة.
+  const deferredSearch = useDeferredValue(tableSearch);
+  const isFilterPending = tableSearch !== deferredSearch;
+  const [visibleCount, setVisibleCount] = useState(STATEMENT_PAGE_SIZE);
+
+  // فهارس الحركات المتقدمة
+  const movementIndex = useMemo(() => {
+    const str = (key: string) => {
+      const value = recordFilters[key];
+      return typeof value === "string" ? value : "";
+    };
+    return {
+      kind: str("kind"),
+      paymentMethod: str("payment_method"),
+      reference: str("reference"),
+      weekday: str("weekday"),
+      amount: parseNumberRange(recordFilters.amount),
+      debit: parseNumberRange(recordFilters.debit),
+      credit: parseNumberRange(recordFilters.credit),
+      balance: parseNumberRange(recordFilters.balance),
+    };
+  }, [recordFilters]);
 
   // تصفية وفرز الحركات
   const statementRows = useMemo(() => {
     let rows = [...rawRows];
 
-    if (tableSearch.trim()) {
-      const q = tableSearch.toLowerCase().trim();
+    if (deferredSearch.trim()) {
+      const q = deferredSearch.toLowerCase().trim();
       rows = rows.filter((r) => {
         const ref = (r.reference || "").toLowerCase();
         const desc = (r.description || "").toLowerCase();
@@ -457,41 +522,187 @@ export function StatementPage() {
     if (quickFilter === "debit") rows = rows.filter((row) => row.debit > 0);
     if (quickFilter === "credit") rows = rows.filter((row) => row.credit > 0);
 
+    // ── الفهارس المتقدمة ──
+    const idx = movementIndex;
+    rows = rows.filter((row) => {
+      if (idx.kind && row.kind !== idx.kind) return false;
+      if (idx.paymentMethod) {
+        const pm =
+          String(row.meta?.paymentMethod ?? "")
+            .trim()
+            .toLowerCase() || "none";
+        if (pm !== idx.paymentMethod) return false;
+      }
+      if (idx.reference === "has" && !row.reference) return false;
+      if (idx.reference === "none" && row.reference) return false;
+      if (idx.weekday !== "") {
+        const day = new Date(row.occurredAt).getDay();
+        if (String(day) !== idx.weekday) return false;
+      }
+      const amount = Math.max(Number(row.debit ?? 0), Number(row.credit ?? 0));
+      if (!matchesNumberRange(amount, idx.amount)) return false;
+      if (idx.debit && !(row.debit > 0 && matchesNumberRange(row.debit, idx.debit))) return false;
+      if (idx.credit && !(row.credit > 0 && matchesNumberRange(row.credit, idx.credit)))
+        return false;
+      if (!matchesNumberRange(row.runningBalance, idx.balance)) return false;
+      return true;
+    });
+
+    const dir = sortDirection === "asc" ? 1 : -1;
     rows.sort((a, b) => {
-      if (sortField === "date") {
-        const t1 = new Date(a.occurredAt).getTime();
-        const t2 = new Date(b.occurredAt).getTime();
-        return sortDirection === "asc" ? t1 - t2 : t2 - t1;
+      switch (sortField) {
+        case "date":
+          return (new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()) * dir;
+        case "debit":
+          return ((a.debit ?? 0) - (b.debit ?? 0)) * dir;
+        case "credit":
+          return ((a.credit ?? 0) - (b.credit ?? 0)) * dir;
+        case "balance":
+          return (a.runningBalance - b.runningBalance) * dir;
+        case "amount":
+          return (
+            (Math.max(a.debit ?? 0, a.credit ?? 0) - Math.max(b.debit ?? 0, b.credit ?? 0)) * dir
+          );
+        case "reference":
+          return (
+            String(a.reference ?? "").localeCompare(String(b.reference ?? ""), undefined, {
+              numeric: true,
+            }) * dir
+          );
+        default:
+          return 0;
       }
-      if (sortField === "debit") {
-        const v1 = a.debit ?? 0;
-        const v2 = b.debit ?? 0;
-        return sortDirection === "asc" ? v1 - v2 : v2 - v1;
-      }
-      if (sortField === "credit") {
-        const v1 = a.credit ?? 0;
-        const v2 = b.credit ?? 0;
-        return sortDirection === "asc" ? v1 - v2 : v2 - v1;
-      }
-      if (sortField === "balance") {
-        return sortDirection === "asc"
-          ? a.runningBalance - b.runningBalance
-          : b.runningBalance - a.runningBalance;
-      }
-      return 0;
     });
 
     return rows;
-  }, [rawRows, tableSearch, sortField, sortDirection, partyType, lang, quickFilter]);
+  }, [
+    rawRows,
+    deferredSearch,
+    sortField,
+    sortDirection,
+    partyType,
+    lang,
+    quickFilter,
+    movementIndex,
+  ]);
+
+  // إعادة العرض من أول دفعة عند تغيّر النتائج.
+  useEffect(() => {
+    setVisibleCount(STATEMENT_PAGE_SIZE);
+  }, [statementRows]);
+
+  const visibleRows = useMemo(
+    () => statementRows.slice(0, visibleCount),
+    [statementRows, visibleCount],
+  );
+
+  // إجماليات الحركات المعروضة بعد الفلترة — لتمييزها عن إجمالي الكشف.
+  const filteredTotals = useMemo(
+    () =>
+      statementRows.reduce(
+        (acc, row) => ({ debit: acc.debit + row.debit, credit: acc.credit + row.credit }),
+        { debit: 0, credit: 0 },
+      ),
+    [statementRows],
+  );
+
+  const kindOptions = useMemo(
+    () =>
+      Array.from(new Set(rawRows.map((row) => row.kind))).map((kind) => ({
+        value: kind,
+        label: kindLabel(kind, partyType, lang),
+      })),
+    [rawRows, partyType, lang],
+  );
+
+  const paymentMethodOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          rawRows.map(
+            (row) =>
+              String(row.meta?.paymentMethod ?? "")
+                .trim()
+                .toLowerCase() || "none",
+          ),
+        ),
+      ).map((pm) => ({
+        value: pm,
+        label:
+          pm === "none"
+            ? ar
+              ? "بدون طريقة دفع"
+              : "No payment method"
+            : paymentMethodLabelFromCatalog(pm, ar ? "ar" : "en"),
+      })),
+    [rawRows, ar],
+  );
 
   const filterDefinitions = [
     { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
+    {
+      key: "kind",
+      label: ar ? "نوع الحركة" : "Movement type",
+      type: "select" as const,
+      options: kindOptions,
+    },
+    {
+      key: "payment_method",
+      label: ar ? "طريقة الدفع" : "Payment method",
+      type: "select" as const,
+      options: paymentMethodOptions,
+    },
+    {
+      key: "amount",
+      label: ar ? "قيمة الحركة" : "Movement amount",
+      type: "number-range" as const,
+    },
+    {
+      key: "debit",
+      label: ar ? "المدين" : "Debit",
+      type: "number-range" as const,
+    },
+    {
+      key: "credit",
+      label: ar ? "الدائن" : "Credit",
+      type: "number-range" as const,
+    },
+    {
+      key: "balance",
+      label: ar ? "الرصيد بعد الحركة" : "Running balance",
+      type: "number-range" as const,
+    },
+    {
+      key: "reference",
+      label: ar ? "رقم المرجع" : "Reference",
+      type: "select" as const,
+      options: [
+        { value: "has", label: ar ? "له مرجع" : "Has reference" },
+        { value: "none", label: ar ? "بدون مرجع" : "No reference" },
+      ],
+    },
+    {
+      key: "weekday",
+      label: ar ? "يوم الأسبوع" : "Weekday",
+      type: "select" as const,
+      options: (ar ? WEEKDAY_OPTIONS_AR : WEEKDAY_OPTIONS_EN).map((label, index) => ({
+        value: String(index),
+        label,
+      })),
+    },
     {
       key: "include_zero",
       label: ar ? "إظهار الحركات المسددة" : "Include settled movements",
       type: "boolean" as const,
     },
   ];
+
+  const movementFilterCount = MOVEMENT_FILTER_KEYS.filter((key) => {
+    const value = recordFilters[key];
+    if (value == null || value === "") return false;
+    if (typeof value === "object") return Boolean(value.from || value.to);
+    return true;
+  }).length;
 
   /** تطبيق فترة من مكوّن التاريخ أو من فترة لوحة التحكم، مع مزامنة شيت الفلترة. */
   function applyDateRange(next: { from: string; to: string; preset: string }) {
@@ -528,6 +739,7 @@ export function StatementPage() {
       date: {},
       include_zero: settings.includeZeroRowsDefault ? "true" : "",
     });
+    setQuickFilter("all");
   }
 
   function handlePrintPDF() {
@@ -652,7 +864,7 @@ export function StatementPage() {
     header: column.label,
     align: column.align,
     width: column.width,
-    sortable: ["date", "debit", "credit", "balance"].includes(column.key),
+    sortable: ["date", "debit", "credit", "balance", "reference"].includes(column.key),
     sortValue: (row) => {
       switch (column.key) {
         case "date":
@@ -663,6 +875,8 @@ export function StatementPage() {
           return row.credit;
         case "balance":
           return row.runningBalance;
+        case "reference":
+          return row.reference ?? "";
         default:
           return "";
       }
@@ -1059,7 +1273,7 @@ export function StatementPage() {
           onSubmit={(value) => {
             setSortValue(value);
             const [field, direction] = value.split("-");
-            const nextField = field as "date" | "debit" | "credit" | "balance";
+            const nextField = field as StatementSortField;
             setSortField(nextField);
             setSortDirection(direction === "asc" ? "asc" : "desc");
             setSortOpen(false);
@@ -1076,85 +1290,120 @@ export function StatementPage() {
             <RecordsSkeleton mode="table" />
           </div>
         ) : (
-          <RecordsView
-            rows={statementRows}
-            getRowId={(row) => row.id}
-            viewMode="table"
-            columns={recordColumns}
-            sort={controlledSort}
-            onSortChange={setSortFromTable}
-            loading={false}
-            error={isError ? error : null}
-            onRetry={() => void refetch()}
-            minWidth={720}
-            pageSize={0}
-            onRowClick={(row) => setDetailEntry(row)}
-            empty={{
-              title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
-              description: ar
-                ? "جرّب تغيير الفترة أو الحساب المحدد."
-                : "Try changing the period or selected account.",
-            }}
-            toolbar={
-              <RecordsToolbar
-                sticky={false}
-                searchValue={tableSearch}
-                onSearchChange={setTableSearch}
-                searchPlaceholder={
-                  ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
-                }
-                resultCount={statementRows.length}
-                activeFilterCount={(from || to ? 1 : 0) + (includeZero ? 1 : 0)}
-                onFilterOpen={() => setFiltersOpen(true)}
-                onClearFilters={resetOptions}
-                filterLabel={ar ? "فلترة" : "Filter"}
-                sortActive={sortValue !== "date-desc"}
-                onSortOpen={() => setSortOpen(true)}
-                sortLabel={ar ? "ترتيب" : "Sort"}
-                columns={STATEMENT_COLUMN_DEFINITIONS}
-                columnVisibility={visibleColumns}
-                onToggleColumn={(key) =>
-                  setVisibleColumns((current) => ({
-                    ...current,
-                    [key]: !current[key as StatementFieldKey],
-                  }))
-                }
-                onResetColumns={() =>
-                  setVisibleColumns(
-                    Object.fromEntries(
-                      STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true]),
-                    ) as Record<StatementFieldKey, boolean>,
-                  )
-                }
-              >
-                <QuickFilterBar
-                  value={quickFilter}
-                  onChange={setQuickFilter}
-                  ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
-                  items={[
-                    {
-                      id: "all",
-                      label: ar ? "الكل" : "All",
-                      count: rawRows.length,
-                      tone: "primary",
-                    },
-                    {
-                      id: "debit",
-                      label: ar ? "وارد" : "Incoming",
-                      count: rawRows.filter((row) => row.debit > 0).length,
-                      tone: "success",
-                    },
-                    {
-                      id: "credit",
-                      label: ar ? "صادر" : "Outgoing",
-                      count: rawRows.filter((row) => row.credit > 0).length,
-                      tone: "warning",
-                    },
-                  ]}
-                />
-              </RecordsToolbar>
-            }
-          />
+          <>
+            {(movementFilterCount > 0 || quickFilter !== "all" || deferredSearch.trim()) &&
+              rawRows.length > 0 && (
+                <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/60 bg-muted/30 px-3.5 py-2 text-[11px] text-muted-foreground">
+                  <span className="font-semibold text-foreground">
+                    {ar
+                      ? `${statementRows.length} من ${rawRows.length} حركة مطابقة`
+                      : `${statementRows.length} of ${rawRows.length} movements`}
+                  </span>
+                  <span>
+                    {ar ? "مدين المعروض:" : "Shown debit:"}{" "}
+                    <b className="font-mono text-foreground">
+                      <Ltr>{money(filteredTotals.debit)}</Ltr>
+                    </b>
+                  </span>
+                  <span>
+                    {ar ? "دائن المعروض:" : "Shown credit:"}{" "}
+                    <b className="font-mono text-foreground">
+                      <Ltr>{money(filteredTotals.credit)}</Ltr>
+                    </b>
+                  </span>
+                </div>
+              )}
+            <RecordsView
+              rows={visibleRows}
+              getRowId={(row) => row.id}
+              viewMode="table"
+              columns={recordColumns}
+              sort={controlledSort}
+              onSortChange={setSortFromTable}
+              loading={false}
+              error={isError ? error : null}
+              onRetry={() => void refetch()}
+              minWidth={720}
+              refreshing={isFilterPending}
+              infinite
+              hasMore={visibleRows.length < statementRows.length}
+              onLoadMore={() =>
+                setVisibleCount((count) =>
+                  Math.min(count + STATEMENT_PAGE_SIZE, statementRows.length),
+                )
+              }
+              pageSize={STATEMENT_PAGE_SIZE}
+              totalCount={statementRows.length}
+              onRowClick={(row) => setDetailEntry(row)}
+              empty={{
+                title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
+                description: ar
+                  ? "جرّب تغيير الفترة أو الحساب المحدد."
+                  : "Try changing the period or selected account.",
+              }}
+              toolbar={
+                <RecordsToolbar
+                  sticky={false}
+                  searchValue={tableSearch}
+                  onSearchChange={setTableSearch}
+                  searchPlaceholder={
+                    ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
+                  }
+                  resultCount={statementRows.length}
+                  activeFilterCount={
+                    (from || to ? 1 : 0) + (includeZero ? 1 : 0) + movementFilterCount
+                  }
+                  onFilterOpen={() => setFiltersOpen(true)}
+                  onClearFilters={resetOptions}
+                  filterLabel={ar ? "فلترة" : "Filter"}
+                  sortActive={sortValue !== "date-desc"}
+                  onSortOpen={() => setSortOpen(true)}
+                  sortLabel={ar ? "ترتيب" : "Sort"}
+                  columns={STATEMENT_COLUMN_DEFINITIONS}
+                  columnVisibility={visibleColumns}
+                  onToggleColumn={(key) =>
+                    setVisibleColumns((current) => ({
+                      ...current,
+                      [key]: !current[key as StatementFieldKey],
+                    }))
+                  }
+                  onResetColumns={() =>
+                    setVisibleColumns(
+                      Object.fromEntries(
+                        STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true]),
+                      ) as Record<StatementFieldKey, boolean>,
+                    )
+                  }
+                >
+                  <QuickFilterBar
+                    value={quickFilter}
+                    onChange={setQuickFilter}
+                    ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
+                    items={[
+                      {
+                        id: "all",
+                        label: ar ? "الكل" : "All",
+                        count: rawRows.length,
+                        tone: "primary",
+                      },
+                      {
+                        id: "debit",
+                        label: ar ? "وارد" : "Incoming",
+                        count: rawRows.filter((row) => row.debit > 0).length,
+                        tone: "success",
+                      },
+                      {
+                        id: "credit",
+                        label: ar ? "صادر" : "Outgoing",
+                        count: rawRows.filter((row) => row.credit > 0).length,
+                        tone: "warning",
+                      },
+                    ]}
+                  />
+                </RecordsToolbar>
+              }
+            />
+          </>
         )}
       </div>
 
