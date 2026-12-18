@@ -43,10 +43,18 @@ ALTER TABLE public.company_items
   ALTER COLUMN default_cost TYPE numeric(18,6) USING default_cost::numeric,
   ALTER COLUMN default_sale_price TYPE numeric(18,6) USING default_sale_price::numeric;
 
+-- products_sync_base_uom_update يعلق على cost_price/sale_price (AFTER UPDATE OF …)
+-- فلا يمكن تغيير نوع العمودين قبل إسقاط المُشغّل وإعادة إنشائه (SQLSTATE 0A000).
+-- PostgreSQL يفحص الاعتماد حتى مع DISABLE TRIGGER، لذا الإسقاط الفعلي هو الحل.
+DROP TRIGGER IF EXISTS products_sync_base_uom_update ON public.products;
+
 ALTER TABLE public.products
   ALTER COLUMN cost_price TYPE numeric(18,6) USING cost_price::numeric,
   ALTER COLUMN sale_price TYPE numeric(18,6) USING sale_price::numeric,
   ALTER COLUMN standard_cost TYPE numeric(18,6) USING standard_cost::numeric;
+
+-- إعادة إنشاء المُشغّل بنفس التعريف بعد تغيير أنواع الأعمدة
+CREATE TRIGGER products_sync_base_uom_update AFTER UPDATE OF unit_id, base_uom_id, sales_uom_id, purchase_uom_id, sale_price, cost_price, barcode, is_sellable, is_purchasable ON public.products FOR EACH ROW EXECUTE FUNCTION public.sync_product_base_uom();
 
 ALTER TABLE public.product_uom_prices
   ALTER COLUMN sale_price TYPE numeric(18,6) USING sale_price::numeric,
@@ -68,9 +76,17 @@ ALTER TABLE public.purchase_return_items
   ALTER COLUMN unit_cost TYPE numeric(18,6) USING unit_cost::numeric,
   ALTER COLUMN entered_unit_cost TYPE numeric(18,6) USING entered_unit_cost::numeric;
 
+-- trg_sync_product_cost_price يعلق على total_value/quantity — إسقاط وإعادة إنشاء حول تغيير النوع.
+DROP TRIGGER IF EXISTS trg_sync_product_cost_price ON public.item_cost_layers;
+
 ALTER TABLE public.item_cost_layers
   ALTER COLUMN total_value TYPE numeric(28,9) USING total_value::numeric,
   ALTER COLUMN last_unit_cost TYPE numeric(18,6) USING last_unit_cost::numeric;
+
+CREATE TRIGGER trg_sync_product_cost_price
+AFTER INSERT OR UPDATE OF quantity, total_value OR DELETE ON public.item_cost_layers
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_product_cost_price_from_layer();
 ALTER TABLE public.item_cost_transactions
   ALTER COLUMN unit_cost TYPE numeric(18,6) USING unit_cost::numeric,
   ALTER COLUMN value TYPE numeric(28,9) USING value::numeric,
