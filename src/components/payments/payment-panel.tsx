@@ -63,7 +63,9 @@ import {
   type ResolvePaymentInput,
 } from "@/lib/payments/payment-rules";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 
+export { roundMoney };
 export type { PaymentCustomer };
 
 // The hooks below are consumed under their familiar names by the three
@@ -74,6 +76,8 @@ export interface PaymentPanelInput {
   total: number;
   state: PaymentPanelState;
   customers?: PaymentCustomer[];
+  /** Explicit allocations while method is split. Omitting them preserves legacy behavior. */
+  splitLines?: ResolvePaymentInput["splitLines"];
   /** While editing a posted invoice: what its original version owes. */
   editBaseline?: PaymentEditBaseline | null;
 }
@@ -96,6 +100,7 @@ export function usePaymentPanel({
   total,
   state,
   customers,
+  splitLines,
   editBaseline,
 }: PaymentPanelInput): PaymentPanelResult {
   const { t, lang } = useI18n();
@@ -108,6 +113,7 @@ export function usePaymentPanel({
       paidRaw: state.paidRaw,
       customerId: state.customerId,
       customers,
+      splitLines,
       editBaseline,
     });
 
@@ -124,15 +130,45 @@ export function usePaymentPanel({
         break;
       case "credit_limit":
         blockingReason = isRtl
-          ? `تجاوز حد الائتمان: الرصيد بعد العملية ${money(rules.projectedBalance)}، حد العميل ${money(Number(rules.creditLimit ?? 0))}`
-          : `Credit limit exceeded: balance after this operation ${money(rules.projectedBalance)}, limit ${money(Number(rules.creditLimit ?? 0))}`;
+          ? `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد العملية ${money(rules.projectedBalance)}، حد العميل ${money(Number(rules.creditLimit ?? 0))}`
+          : `Credit limit exceeded after customer-credit settlement: balance ${money(rules.projectedBalance)}, limit ${money(Number(rules.creditLimit ?? 0))}`;
+        break;
+      case "split_invalid_amount":
+        blockingReason = isRtl
+          ? "أدخل مبلغًا أكبر من صفر لكل طريقة في التوزيع"
+          : "Enter an amount above zero for every split row";
+        break;
+      case "split_duplicate_method":
+        blockingReason = isRtl
+          ? "لا تكرر طريقة الدفع نفسها؛ اجمع مبلغها في صف واحد"
+          : "Do not repeat a payment method; combine it in one row";
+        break;
+      case "split_requires_two_methods":
+        blockingReason = isRtl
+          ? "أضف طريقتين على الأقل، ويمكن أن تكون إحداهما من حساب العميل أو آجلًا"
+          : "Add at least two methods; customer credit or deferred payment can be one of them";
+        break;
+      case "split_unallocated":
+        blockingReason = isRtl
+          ? "هناك مبلغ غير موزع؛ أضفه إلى طريقة دفع أو إلى آجل على الحساب"
+          : "An amount is unallocated; assign it to a tender or deferred payment";
+        break;
+      case "customer_credit_unavailable":
+        blockingReason = isRtl
+          ? "لا يوجد رصيد دائن متاح لهذا العميل"
+          : "This customer has no available credit balance";
+        break;
+      case "customer_credit_exceeded":
+        blockingReason = isRtl
+          ? "المبلغ المخصص من حساب العميل يتجاوز رصيده الدائن المتاح"
+          : "The customer-account allocation exceeds the available credit balance";
         break;
       default:
         blockingReason = null;
     }
 
     return { ...rules, isPayable: rules.payable, blockingReason };
-  }, [total, state, customers, editBaseline, t, isRtl]);
+  }, [total, state, customers, splitLines, editBaseline, t, isRtl]);
 }
 
 /**
@@ -149,7 +185,7 @@ export function usePaymentPanel({
  * It never touches the total-0 case (an empty cart has no payment decision to
  * make), and it never overrides a method the panel itself just set.
  */
-function usePaymentMethodReconcile({
+export function usePaymentMethodReconcile({
   result,
   method,
   onMethodChange,
@@ -265,6 +301,9 @@ export function PaymentPanel(props: PaymentPanelProps) {
   const [splitLines, setSplitLines] = useState<
     import("@/components/payments/split-payment-editor").SplitPaymentEditorLine[]
   >([]);
+  const [splitResolutionLines, setSplitResolutionLines] = useState<
+    NonNullable<ResolvePaymentInput["splitLines"]>
+  >([]);
   const splitAllocated = splitLines.reduce(
     (sum, line) => sum + Math.max(0, Number(line.amount) || 0),
     0,
@@ -274,6 +313,7 @@ export function PaymentPanel(props: PaymentPanelProps) {
     total,
     state: { method, paidRaw: paid, customerId },
     customers,
+    splitLines: method === "split" ? splitResolutionLines : undefined,
   });
 
   // The screen may opt into the automatic cash<->credit reconciliation.
@@ -324,7 +364,9 @@ export function PaymentPanel(props: PaymentPanelProps) {
             value={method}
             onChange={(next) => {
               setSplitLines([]);
+              setSplitResolutionLines([]);
               onMethodChange(next);
+              if (next === "split" && onSplitChange) setSplitOpen(true);
               // Choosing a credit term means collecting nothing now — stated
               // once here instead of three screens each remembering to do it.
               if (getPaymentMethodDefinition(next)?.isCreditTerm) onPaidChange("0");
@@ -337,13 +379,18 @@ export function PaymentPanel(props: PaymentPanelProps) {
         )}
 
         {onSplitChange && (
-          <div className="flex min-h-8 items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-3 text-[11px] font-semibold text-primary">
+          <button
+            type="button"
+            onClick={() => setSplitOpen(true)}
+            disabled={disabled}
+            className="flex min-h-8 w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-3 text-start text-[11px] font-semibold text-primary transition hover:bg-primary/[0.08] disabled:opacity-50"
+          >
             <span className="inline-flex items-center gap-1.5">
               <Layers className="size-3.5" />
               {isRtl ? "موزّع على عدة طرق" : "Split allocation"}
             </span>
             <span className="font-mono tabular-nums">{money(splitAllocated)}</span>
-          </div>
+          </button>
         )}
 
         {result.needsReference && onReferenceChange && (
@@ -368,7 +415,7 @@ export function PaymentPanel(props: PaymentPanelProps) {
               type="text"
               inputMode="decimal"
               dir="ltr"
-              disabled={disabled || result.isCredit}
+              disabled={disabled || result.isCredit || method === "split"}
               value={result.isCredit ? "" : paid}
               onChange={(e) => onPaidChange(e.target.value)}
               data-form-nav
@@ -466,6 +513,7 @@ export function PaymentPanel(props: PaymentPanelProps) {
           context={context}
           initialLines={splitLines}
           accountOptions={splitAccountOptions}
+          customer={customers?.find((customer) => customer.id === customerId) ?? null}
           navScopeRef={navScopeRef}
           onEnterComplete={() => setSplitOpen(false)}
           defaultCashboxId={splitDefaults?.cashboxId}
@@ -479,10 +527,19 @@ export function PaymentPanel(props: PaymentPanelProps) {
                 methodId: line.payment_method_id,
                 amount: String(line.amount),
                 reference: line.reference,
+                cashboxId: line.cashboxId,
+                bankAccountId: line.bankAccountId,
               })),
             );
-            onMethodChange(splits.length > 1 ? "split" : (splits[0]?.method ?? "credit"));
-            onPaidChange(String(splits.reduce((sum, line) => sum + line.amount, 0)));
+            setSplitResolutionLines(
+              splits.map((line) => ({
+                methodId: line.payment_method_id,
+                legacyValue: line.method,
+                amount: line.amount,
+              })),
+            );
+            onMethodChange("split");
+            onPaidChange(String(splitCashTenderTotal(splits)));
             onSplitChange(splits);
           }}
         />

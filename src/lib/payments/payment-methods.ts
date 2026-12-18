@@ -88,7 +88,7 @@ export const PAYMENT_CONTEXT_LABELS: Record<PaymentContext, { ar: string; en: st
   purchase_returns: { ar: "مرتجعات المشتريات", en: "Purchase Returns" },
 };
 
-function isPaymentContext(value: string): value is PaymentContext {
+export function isPaymentContext(value: string): value is PaymentContext {
   return (PAYMENT_CONTEXTS as readonly string[]).includes(value);
 }
 
@@ -124,7 +124,7 @@ export const LEDGER_KIND_ACCOUNT_CODE: Record<LedgerKind, string | null> = {
  * تُستخدم **للعرض فقط** حين لا تُحمّل الشجرة: كان السجل يعرض «1111 — البنك
  * التجاري» وهو اسم لا وجود له؛ الحساب 1111 هو «حسابات البنوك» التجميعي.
  */
-const DEFAULT_ACCOUNT_NAMES: Record<string, { ar: string; en: string }> = {
+export const DEFAULT_ACCOUNT_NAMES: Record<string, { ar: string; en: string }> = {
   "1101": { ar: "النقدية بالصندوق", en: "Cash on hand" },
   "1111": { ar: "حسابات البنوك", en: "Bank accounts" },
   "1131": { ar: "المحافظ الإلكترونية", en: "E-wallets" },
@@ -392,8 +392,8 @@ export const PAYMENT_METHOD_CATALOG: readonly PaymentMethodDefinition[] = [
   },
   {
     id: "credit",
-    nameAr: "آجل",
-    nameEn: "Credit",
+    nameAr: "آجل على الحساب",
+    nameEn: "Deferred on account",
     iconKey: "credit",
     isActive: true,
     sortOrder: 20,
@@ -598,7 +598,7 @@ export function getShippedPaymentMethod(id: string): PaymentMethodDefinition | u
  * The settings screen uses it to decide whether to offer Delete (tenant) or
  * only Disable (developer).
  */
-function isShippedPaymentMethod(id: string): boolean {
+export function isShippedPaymentMethod(id: string): boolean {
   return CATALOG_BY_ID.has(id);
 }
 
@@ -669,7 +669,7 @@ export function requiresPaymentReference(id: string | null | undefined): boolean
  * account — the alternative is discovering it at posting time from a database
  * error, long after the customer has left.
  */
-function paymentLedgerAccountCode(method: {
+export function paymentLedgerAccountCode(method: {
   id?: string | null;
   legacyValue?: string | null;
   defaultAccountCode?: string | null;
@@ -779,7 +779,7 @@ export const PAYMENT_ICON_CHOICES: readonly { key: string; labelAr: string; labe
   { key: "contract", labelAr: "عقد", labelEn: "Contract" },
   { key: "invoice", labelAr: "فاتورة", labelEn: "Invoice" },
   { key: "agent", labelAr: "وكيل", labelEn: "Agent" },
-  { key: "credit", labelAr: "آجل", labelEn: "Credit" },
+  { key: "credit", labelAr: "آجل على الحساب", labelEn: "Deferred on account" },
   { key: "generic", labelAr: "عام", labelEn: "Generic" },
 ];
 
@@ -789,7 +789,7 @@ export const LEDGER_KIND_LABELS: Record<LedgerKind, { ar: string; en: string }> 
   BANK: { ar: "بنك", en: "Bank" },
   WALLET: { ar: "محفظة", en: "Wallet" },
   CARD: { ar: "بطاقة", en: "Card" },
-  CREDIT: { ar: "آجل", en: "Credit" },
+  CREDIT: { ar: "آجل على الحساب", en: "Deferred on account" },
   OTHER: { ar: "أخرى", en: "Other" },
 };
 
@@ -922,7 +922,7 @@ export function paymentMethodLabel(
  * when it knows it (a settings row, a picker) and accept the generic name when
  * it does not (a historic invoice that never recorded the institution).
  */
-function paymentMethodDisplayName(
+export function paymentMethodDisplayName(
   value: string | null | undefined,
   lang: "ar" | "en",
   overrides?: PaymentMethodOverrides | null,

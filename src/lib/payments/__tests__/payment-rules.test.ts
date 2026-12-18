@@ -304,4 +304,125 @@ function resolve(input: {
   assert.equal(moved.blockingReason, "credit_limit");
 }
 
+/* ── 15. Explicit split allocation uses only the customer credit selected ── */
+{
+  const customer = {
+    id: "credit-50",
+    name: "عميل برصيد دائن",
+    balance: -50_000,
+    credit_limit: 50_000,
+  };
+  const result = resolvePayment({
+    total: 100_000,
+    method: "split",
+    paidRaw: "0",
+    customerId: customer.id,
+    customers: [customer],
+    splitLines: [
+      { methodId: "customer_credit", legacyValue: "customer_credit", amount: 50_000 },
+      { methodId: "credit", legacyValue: "credit", amount: 50_000 },
+    ],
+  });
+  assert.equal(result.tenderPaid, 0);
+  assert.equal(result.advanceApplied, 50_000);
+  assert.equal(result.deferred, 50_000);
+  assert.equal(result.remaining, 50_000);
+  assert.equal(result.projectedBalance, 50_000);
+  assert.equal(result.exceedsCreditLimit, false);
+  assert.equal(
+    result.payable,
+    true,
+    "net deferred amount, not the gross invoice, is tested against the limit",
+  );
+}
+
+/* ── 16. Split rows never invent a cash amount or an implicit deferred row ── */
+{
+  const customer = { id: "explicit", name: "عميل", balance: 0, credit_limit: 1000 };
+  const blank = resolvePayment({
+    total: 500,
+    method: "split",
+    paidRaw: "",
+    customerId: customer.id,
+    customers: [customer],
+    splitLines: [{ methodId: "cash", legacyValue: "cash", amount: 0 }],
+  });
+  assert.equal(blank.paid, 0);
+  assert.equal(blank.blockingReason, "split_invalid_amount");
+
+  const unallocated = resolvePayment({
+    total: 500,
+    method: "split",
+    paidRaw: "200",
+    customerId: customer.id,
+    customers: [customer],
+    splitLines: [
+      { methodId: "cash", legacyValue: "cash", amount: 200 },
+      { methodId: "bank", legacyValue: "bank_transfer", amount: 100 },
+    ],
+  });
+  assert.equal(unallocated.unallocated, 200);
+  assert.equal(unallocated.deferred, 0);
+  assert.equal(unallocated.blockingReason, "split_unallocated");
+  assert.equal(unallocated.payable, false);
+}
+
+/* ── 17. Customer credit is capped and all visible rows must balance ── */
+{
+  const customer = { id: "cap", name: "عميل", balance: -40, credit_limit: 1000 };
+  const resolveSplit = (amount: number) =>
+    resolvePayment({
+      total: 100,
+      method: "split",
+      paidRaw: "60",
+      customerId: customer.id,
+      customers: [customer],
+      splitLines: [
+        { methodId: "customer_credit", legacyValue: "customer_credit", amount },
+        { methodId: "cash", legacyValue: "cash", amount: 100 - amount },
+      ],
+    });
+  assert.equal(resolveSplit(40).payable, true);
+  assert.equal(resolveSplit(40.01).blockingReason, "customer_credit_exceeded");
+  assert.equal(
+    resolveSplit(20).payable,
+    true,
+    "using only part of the held credit is a valid explicit choice",
+  );
+}
+
+/* ── 18. Two banks sharing a legacy enum remain distinct split methods ── */
+{
+  const result = resolvePayment({
+    total: 100,
+    method: "split",
+    paidRaw: "100",
+    customerId: null,
+    splitLines: [
+      { methodId: "bank-a", legacyValue: "bank_transfer", amount: 60 },
+      { methodId: "bank-b", legacyValue: "bank_transfer", amount: 40 },
+    ],
+  });
+  assert.equal(result.splitMethodCount, 2);
+  assert.equal(result.payable, true);
+}
+
+/* ── 19. Purchases may defer to a supplier without inventing a customer ── */
+{
+  const result = resolvePayment({
+    total: 100,
+    method: "split",
+    paidRaw: "40",
+    customerId: null,
+    allowDeferredWithoutCustomer: true,
+    splitLines: [
+      { methodId: "cash", legacyValue: "cash", amount: 40 },
+      { methodId: "credit", legacyValue: "credit", amount: 60 },
+    ],
+  });
+  assert.equal(result.tenderPaid, 40);
+  assert.equal(result.deferred, 60);
+  assert.equal(result.payable, true);
+}
+
 console.log("payment-rules: all assertions passed");

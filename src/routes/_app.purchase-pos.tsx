@@ -66,6 +66,7 @@ import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -1224,10 +1225,14 @@ function PurchasePOSPage() {
   );
   const discountN = round2(Number(discount || 0));
   const total = round2(Math.max(0, subtotal + taxTotal - discountN));
-  const splitPaidN =
-    Math.round(
-      splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
-    ) / 100;
+  const splitPaidN = splitCashTenderTotal(
+    splitPaymentLines.map((line) => ({
+      method:
+        splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
+        line.methodId,
+      amount: Number(line.amount) || 0,
+    })),
+  );
   const paidN =
     paymentMethod === "credit"
       ? 0
@@ -2957,7 +2962,7 @@ function PurchasePOSPage() {
                 })),
               );
               setPaymentMethod("split");
-              setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+              setPaid(String(splitCashTenderTotal(tenders)));
               setPaidManuallyEdited(true);
             }}
           />

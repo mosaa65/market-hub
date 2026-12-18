@@ -28,6 +28,7 @@ import {
   type PaymentSplitTender,
 } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PartyPicker } from "@/components/commerce/party-picker";
 
@@ -618,6 +619,7 @@ export function InvoiceSummaryPanel({
         total={total}
         context="sales"
         initialLines={paymentSplits}
+        customer={customers.find((customer) => customer.id === customerId) ?? null}
         navScopeRef={splitNavScopeRef}
         onEnterComplete={() => {
           if (splitMethodsCount === 0) onPaymentMethodChange("cash");
@@ -636,7 +638,7 @@ export function InvoiceSummaryPanel({
           }));
           onPaymentSplitsChange(lines);
           onPaymentMethodChange("split");
-          onPaidChange(String(splits.reduce((sum, split) => sum + split.amount, 0)));
+          onPaidChange(String(splitCashTenderTotal(splits)));
         }}
       />
     </div>

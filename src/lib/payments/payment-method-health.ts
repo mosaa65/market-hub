@@ -120,6 +120,6 @@ export function auditPaymentMethods(
 }
 
 /** الطرق التي تحتاج تدخّلًا — ما تعرضه الإعدادات في لوحة الحالة. */
-function unhealthyMethods(health: MethodHealth[]): MethodHealth[] {
+export function unhealthyMethods(health: MethodHealth[]): MethodHealth[] {
   return health.filter((h) => h.status === "account_missing" || h.status === "no_account");
 }

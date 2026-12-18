@@ -12,6 +12,10 @@ import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
 } from "../../../core/database/payment-method-resolver";
+import {
+  partitionSplitPayment,
+  settleAdvanceAndDeferred,
+} from "../../../core/database/payment-settlement";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CacheService } from "../../../core/cache/cache.service";
@@ -1038,38 +1042,48 @@ export class MillingService {
           );
         }
 
-        // فحص الدفع المجزأ مبكراً (عقد القاعدة)
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (input.paymentMethod === "split") {
-          if (splits.length < 2) throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-          const splitsTotal = round2(splits.reduce((a, s) => a + Number(s.amount), 0));
-          if (splitsTotal !== paid) {
-            throw new BusinessRuleError(
-              `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${paid.toFixed(2)})`,
-            );
-          }
-        }
+        // فصل تعليمات الرصيد/الآجل عن قنوات التحصيل الفعلية.
+        const partitioned =
+          input.paymentMethod === "split" ? partitionSplitPayment(input.paymentSplits, paid) : null;
+        if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+        const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+        const splits = splitSettlement?.tenders ?? [];
         if (remaining > 0 && !input.customerId) {
           throw new BusinessRuleError("يجب تحديد عميل للمتبقي الآجل");
         }
 
-        // تسوية الرصيد الدائن المسبق للعميل تلقائياً عند البيع بالآجل + فحص حد الائتمان.
         let advanceApplied = 0;
-        if (remaining > 0) {
+        let effectivePaid = paid;
+        let finalRemaining = remaining;
+        if (remaining > 0 || splitSettlement?.hasExplicitAllocation) {
           await this.salesRepo.customerBalanceLock(tx, input.customerId);
-          const { allowed, currentBalance, creditLimit } =
-            await this.salesRepo.customerCreditLimitAllows(tx, input.customerId, remaining);
-          if (!allowed) {
-            throw new BusinessRuleError(
-              `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remaining}) يتجاوز الحد (${creditLimit})`,
-            );
-          }
-          if (currentBalance < 0) {
-            advanceApplied = round2(Math.min(round2(-currentBalance), remaining));
+          const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
+          const settled = settleAdvanceAndDeferred({
+            total,
+            cashPaid: paid,
+            currentBalance,
+            customerCreditRequested: splitSettlement?.customerCreditRequested,
+            deferredAllocated: splitSettlement?.deferredAllocated,
+            hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+          });
+          if ("error" in settled) throw new BusinessRuleError(settled.error);
+          advanceApplied = settled.value.advanceApplied;
+          effectivePaid = settled.value.effectivePaid;
+          finalRemaining = settled.value.finalRemaining;
+          if (finalRemaining > 0) {
+            const { allowed, creditLimit, projectedBalance } =
+              await this.salesRepo.customerCreditLimitAllows(
+                tx,
+                input.customerId,
+                settled.value.ledgerImpact,
+              );
+            if (!allowed) {
+              throw new BusinessRuleError(
+                `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد العملية (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
+              );
+            }
           }
         }
-        const effectivePaid = round2(paid + advanceApplied);
-        const finalRemaining = round2(total - effectivePaid);
         const invoiceNote =
           [
             input.notes?.trim() || null,
@@ -1184,7 +1198,7 @@ export class MillingService {
           memo?: string | null;
         }> = [];
         if (paid > 0) {
-          if (input.paymentMethod === "split" && splits.length >= 2) {
+          if (input.paymentMethod === "split") {
             for (const s of splits) {
               const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
                 paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? s.method,
@@ -1240,7 +1254,7 @@ export class MillingService {
         }
 
         // 5. الدفع المجزأ: سطور customer_payment_splits
-        if (input.paymentMethod === "split" && splits.length >= 2) {
+        if (input.paymentMethod === "split") {
           for (const s of splits) {
             const method = await resolveWritablePaymentMethod(
               tx,
@@ -1406,25 +1420,13 @@ export class MillingService {
           );
         }
 
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (input.paymentMethod === "split") {
-          if (splits.length < 2) {
-            throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-          }
-          const splitsTotal = round2(splits.reduce((a, s) => a + Number(s.amount), 0));
-          if (splitsTotal !== cashPaid) {
-            throw new BusinessRuleError(
-              `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
-            );
-          }
-          for (const s of splits) {
-            if (s.method === "credit" || s.method === "split") {
-              throw new BusinessRuleError(
-                `قسط غير معتمد "${s.method}" — القنوات المسموحة: نقدية / تحويل بنكي / محفظة`,
-              );
-            }
-          }
-        }
+        const partitioned =
+          input.paymentMethod === "split"
+            ? partitionSplitPayment(input.paymentSplits, cashPaid)
+            : null;
+        if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+        const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+        const splits = splitSettlement?.tenders ?? [];
 
         // لقطة الحالة الأصلية قبل التعديل
         const [oldGrains, oldInvoiceItems, oldSplits] = await Promise.all([
@@ -1576,31 +1578,42 @@ export class MillingService {
           await this.custodyDocRepo.deleteMillingIntakeCustodyLines(tx, documentId);
         }
 
-        // ٣. فحص العميل الجديد (حد الائتمان وتسوية الرصيد الدائن بعد عكس الدفتر القديم)
+        // ٣. فحص العميل الجديد على صافي الأثر بعد تسوية الرصيد الدائن.
         let advanceApplied = 0;
         let effectivePaid = cashPaid;
         let finalRemaining = remainingBeforeCredit;
 
-        if (remainingBeforeCredit > 0) {
+        if (remainingBeforeCredit > 0 || splitSettlement?.hasExplicitAllocation) {
           await this.salesRepo.customerBalanceLock(tx, input.customerId);
-          const { allowed, currentBalance, creditLimit, projectedBalance } =
-            await this.salesRepo.customerCreditLimitAllows(
-              tx,
-              input.customerId,
-              remainingBeforeCredit,
-              {
-                balanceBeforeEdit: input.customerId === doc.customer_id ? balanceBeforeEdit : null,
-              },
-            );
-          if (!allowed) {
-            throw new BusinessRuleError(
-              `تجاوز حد الائتمان للعميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
-            );
-          }
-          if (currentBalance < 0) {
-            advanceApplied = round2(Math.min(round2(-currentBalance), remainingBeforeCredit));
-            effectivePaid = round2(cashPaid + advanceApplied);
-            finalRemaining = round2(total - effectivePaid);
+          const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
+          const settled = settleAdvanceAndDeferred({
+            total,
+            cashPaid,
+            currentBalance,
+            customerCreditRequested: splitSettlement?.customerCreditRequested,
+            deferredAllocated: splitSettlement?.deferredAllocated,
+            hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+          });
+          if ("error" in settled) throw new BusinessRuleError(settled.error);
+          advanceApplied = settled.value.advanceApplied;
+          effectivePaid = settled.value.effectivePaid;
+          finalRemaining = settled.value.finalRemaining;
+          if (finalRemaining > 0) {
+            const { allowed, creditLimit, projectedBalance } =
+              await this.salesRepo.customerCreditLimitAllows(
+                tx,
+                input.customerId,
+                settled.value.ledgerImpact,
+                {
+                  balanceBeforeEdit:
+                    input.customerId === doc.customer_id ? balanceBeforeEdit : null,
+                },
+              );
+            if (!allowed) {
+              throw new BusinessRuleError(
+                `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
+              );
+            }
           }
         }
 
@@ -1722,7 +1735,7 @@ export class MillingService {
           await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
         }
 
-        if (input.paymentMethod === "split" && splits.length >= 2) {
+        if (input.paymentMethod === "split") {
           for (const s of splits) {
             const method = await resolveWritablePaymentMethod(
               tx,
@@ -1752,7 +1765,7 @@ export class MillingService {
           memo?: string | null;
         }> = [];
         if (cashPaid > 0) {
-          if (input.paymentMethod === "split" && splits.length >= 2) {
+          if (input.paymentMethod === "split") {
             for (const s of splits) {
               const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
                 paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? s.method,

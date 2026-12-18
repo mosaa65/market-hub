@@ -52,7 +52,7 @@ import {
 } from "@/lib/payments/payment-methods";
 
 /** One cache entry for the whole application. Exported so invalidation is by name, not by string literal. */
-const PAYMENT_METHODS_QUERY_KEY = ["payment-methods", "catalog"] as const;
+export const PAYMENT_METHODS_QUERY_KEY = ["payment-methods", "catalog"] as const;
 
 /** A catalogue row joined with this business's configuration. */
 export interface ResolvedPaymentMethod extends PaymentMethodDefinition {

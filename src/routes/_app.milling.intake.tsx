@@ -76,6 +76,7 @@ import {
   type MillingDocumentDetails,
 } from "@/lib/milling";
 import { PaymentPanel, usePaymentPanel } from "@/components/payments/payment-panel";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog, type PaymentSplitTender } from "@/components/ui/payment-method";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
@@ -648,14 +649,16 @@ function MillingIntakePage() {
   // المدفوع الفعلي = النقد المحصَّل + ما يُسوّى تلقائياً من الرصيد الدائن للعميل.
   // الخادم يستقبل النقد فقط ويطبّق الرصيد الدائن بنفسه (نفس عقد فاتورة المبيعات)،
   // وإلا قُيِّد الرصيد الدائن كأنه نقد دخل الصندوق.
-  const splitCashPaid =
-    Math.round(
-      paymentSplits.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
-    ) / 100;
+  const splitCashPaid = splitCashTenderTotal(paymentSplits);
   const splitPayment = usePaymentPanel({
     total: grandTotal,
     state: { method: "split", paidRaw: String(splitCashPaid), customerId },
     customers: effectiveCustomers,
+    splitLines: paymentSplits.map((line) => ({
+      methodId: line.payment_method_id,
+      legacyValue: line.method,
+      amount: line.amount,
+    })),
     editBaseline,
   });
   const activePayment = paymentMethod === "split" ? splitPayment : payment;
@@ -699,7 +702,7 @@ function MillingIntakePage() {
     billedQuantity > 0 &&
     currentSubtotal > 0 &&
     !discountInvalid &&
-    payment.isPayable &&
+    activePayment.isPayable &&
     (!isEditMode ||
       (canEditMilling &&
         hydratedEditId === editId &&
@@ -711,7 +714,8 @@ function MillingIntakePage() {
   const editMutation = useMutation({
     mutationFn: async () => {
       if (!editId) throw new Error("معرف السند مفقود.");
-      if (!payment.isPayable) throw new Error(payment.blockingReason ?? "بيانات الدفع غير صالحة.");
+      if (!activePayment.isPayable)
+        throw new Error(activePayment.blockingReason ?? "بيانات الدفع غير صالحة.");
       return executeUpdateMillingIntake(editId, {
         customerId,
         warehouseId,
@@ -763,7 +767,8 @@ function MillingIntakePage() {
 
   const submit = useMutation({
     mutationFn: async () => {
-      if (!payment.isPayable) throw new Error(payment.blockingReason ?? "بيانات الدفع غير صالحة.");
+      if (!activePayment.isPayable)
+        throw new Error(activePayment.blockingReason ?? "بيانات الدفع غير صالحة.");
       return createMillingServiceDocumentMulti({
         customerId,
         warehouseId,
@@ -1977,7 +1982,7 @@ function MillingIntakePage() {
                       eligible={
                         Boolean(selectedCustomer) &&
                         !selectedCustomer?.is_system &&
-                        payment.isPayable
+                        activePayment.isPayable
                       }
                       customerName={selectedCustomer?.name}
                       documentLabel="أجور الطحن"
@@ -2306,6 +2311,8 @@ function MillingIntakePage() {
             total={grandTotal}
             context="sales"
             initialLines={splitInitialLines}
+            customer={selectedCustomer ?? null}
+            editBaseline={editBaseline}
             navScopeRef={millingSplitNavRef}
             onEnterComplete={() => {
               if (splitPayments.length === 0) setPaymentMethod("cash");
@@ -2327,7 +2334,7 @@ function MillingIntakePage() {
               splitConfirmedRef.current = true;
               setSplitPayments(splits);
               setPaymentMethod(splits.length > 0 ? "split" : "credit");
-              setPaid(String(splits.reduce((sum, line) => sum + line.amount, 0)));
+              setPaid(String(splitCashTenderTotal(splits)));
               setPaidAuto(false);
             }}
           />

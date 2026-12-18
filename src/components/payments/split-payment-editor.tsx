@@ -1,9 +1,31 @@
-import type { KeyboardEvent } from "react";
-import { Plus, Trash2, CheckCircle2, AlertCircle } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Landmark,
+  Plus,
+  Sparkles,
+  Trash2,
+  WalletCards,
+} from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
+import {
+  PaymentMethodPicker,
+  type PaymentMethodPickerMethod,
+} from "@/components/ui/payment-method/payment-method-picker";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
-import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
+import { getPaymentMethodDefinition, type PaymentContext } from "@/lib/payments/payment-methods";
+import {
+  resolveSplitPayment,
+  roundMoney,
+  type PaymentCustomer,
+  type PaymentEditBaseline,
+  type SplitPaymentResolution,
+} from "@/lib/payments/payment-rules";
+
+export const CUSTOMER_CREDIT_SPLIT_METHOD = "customer_credit";
+export const DEFERRED_SPLIT_METHOD = "credit";
 
 export interface SplitPaymentMethodOption {
   id: string;
@@ -12,6 +34,7 @@ export interface SplitPaymentMethodOption {
   legacyValue: string;
   requiresReference?: boolean;
   ledgerKind?: "CASH" | "BANK" | "WALLET" | "CARD" | "CREDIT" | "OTHER";
+  iconKey?: string;
 }
 
 export interface SplitPaymentEditorLine {
@@ -19,6 +42,7 @@ export interface SplitPaymentEditorLine {
   methodId: string;
   amount: string;
   reference?: string;
+  /** Retained for payload compatibility; opening the editor never reapplies it. */
   autoAmount?: boolean;
   cashboxId?: string | null;
   bankAccountId?: string | null;
@@ -30,11 +54,75 @@ export interface SplitPaymentAccountOptions {
   wallets?: Array<{ id: string; label: string }>;
 }
 
+export interface ResolveSplitEditorInput {
+  total: number;
+  lines: SplitPaymentEditorLine[];
+  methods: SplitPaymentMethodOption[];
+  customer?: PaymentCustomer | null;
+  allowDeferredWithoutCustomer?: boolean;
+  editBaseline?: PaymentEditBaseline | null;
+}
+
+/** One conversion for the editor, its dialog and the parent payment panel. */
+export function resolveSplitEditorPayment({
+  total,
+  lines,
+  methods,
+  customer,
+  allowDeferredWithoutCustomer,
+  editBaseline,
+}: ResolveSplitEditorInput): SplitPaymentResolution {
+  return resolveSplitPayment({
+    total,
+    method: "split",
+    paidRaw: "",
+    customerId: customer?.id,
+    customers: customer ? [customer] : [],
+    allowDeferredWithoutCustomer,
+    editBaseline,
+    splitLines: lines.map((line) => ({
+      methodId: line.methodId,
+      legacyValue:
+        methods.find((method) => method.id === line.methodId)?.legacyValue ?? line.methodId,
+      amount: line.amount.trim() === "" ? 0 : Number(line.amount),
+    })),
+  });
+}
+
+export function toPickerMethods(methods: SplitPaymentMethodOption[]): PaymentMethodPickerMethod[] {
+  return methods.map((method) => {
+    const base =
+      getPaymentMethodDefinition(
+        method.legacyValue === CUSTOMER_CREDIT_SPLIT_METHOD ? "cash" : method.legacyValue,
+      ) ?? getPaymentMethodDefinition("cash")!;
+    return {
+      ...base,
+      id: method.id,
+      nameAr: method.nameAr,
+      nameEn: method.nameEn ?? base.nameEn,
+      legacyValue: method.legacyValue,
+      iconKey: method.iconKey ?? base.iconKey,
+      ledgerKind: method.ledgerKind ?? base.ledgerKind,
+      requiresReference: method.requiresReference ?? base.requiresReference,
+      enabled: true,
+      effectiveSortOrder: base.sortOrder,
+      effectiveContexts: base.allowedContexts,
+      isConfigured: true,
+      isSystem: true,
+      isAuthored: false,
+      defaultAccount: null,
+    };
+  });
+}
+
 interface SplitPaymentEditorProps {
   total: number;
   lines: SplitPaymentEditorLine[];
   methods: SplitPaymentMethodOption[];
+  context?: PaymentContext;
   accountOptions?: SplitPaymentAccountOptions;
+  customer?: PaymentCustomer | null;
+  editBaseline?: PaymentEditBaseline | null;
   onChange: (lines: SplitPaymentEditorLine[]) => void;
   lang?: "ar" | "en";
   disabled?: boolean;
@@ -45,69 +133,177 @@ export function SplitPaymentEditor({
   total,
   lines,
   methods,
+  context = "sales",
   accountOptions,
+  customer,
+  editBaseline,
   onChange,
   lang = "ar",
   disabled,
   className,
 }: SplitPaymentEditorProps) {
   const isAr = lang === "ar";
-  const handleSelectEnter = (event: KeyboardEvent<HTMLSelectElement>) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    moveFieldFocus(event.currentTarget, event.shiftKey ? "previous" : "next");
-  };
+  const firstAmountRef = useRef<HTMLInputElement | null>(null);
+  const resolution = useMemo(
+    () =>
+      resolveSplitEditorPayment({
+        total,
+        lines,
+        methods,
+        customer,
+        allowDeferredWithoutCustomer: context === "purchases",
+        editBaseline,
+      }),
+    [total, lines, methods, customer, context, editBaseline],
+  );
+  const pickerMethods = useMemo(() => toPickerMethods(methods), [methods]);
   const rows = lines.map((line) => ({
     ...line,
     method: methods.find((method) => method.id === line.methodId),
     amountNumber: Math.max(0, Number(line.amount) || 0),
   }));
-  const paid = Math.round(rows.reduce((sum, row) => sum + row.amountNumber, 0) * 100) / 100;
-  const remaining = Math.max(0, Math.round((total - paid) * 100) / 100);
-  const overpaid = paid > total;
-  const invalid = rows.some(
-    (row) =>
-      !row.method ||
-      row.amountNumber <= 0 ||
-      (row.method.requiresReference && !row.reference?.trim()),
+  const missingReference = rows.some(
+    (row) => row.method?.requiresReference && !row.reference?.trim(),
   );
-  const used = new Set(rows.map((row) => row.method?.legacyValue).filter(Boolean));
+  const used = new Set(rows.map((row) => row.methodId).filter(Boolean));
+  const deferredMethod = methods.find((method) => method.legacyValue === DEFERRED_SPLIT_METHOD);
+  const customerCreditMethod = methods.find(
+    (method) => method.legacyValue === CUSTOMER_CREDIT_SPLIT_METHOD,
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => firstAmountRef.current?.focus(), 120);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const update = (key: string, patch: Partial<SplitPaymentEditorLine>) =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
-  const add = () => {
-    const method = methods.find((candidate) => !used.has(candidate.legacyValue));
-    if (!method) return;
-    onChange([...lines, { key: crypto.randomUUID(), methodId: method.id, amount: "" }]);
+
+  const addMethod = (method: SplitPaymentMethodOption, amount = "") => {
+    onChange([
+      ...lines,
+      {
+        key: crypto.randomUUID(),
+        methodId: method.id,
+        amount,
+        cashboxId:
+          method.ledgerKind === "CASH" ? (accountOptions?.cashboxes?.[0]?.id ?? null) : null,
+        bankAccountId:
+          method.ledgerKind === "WALLET"
+            ? (accountOptions?.wallets?.[0]?.id ?? null)
+            : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
+              ? (accountOptions?.banks?.[0]?.id ?? null)
+              : null,
+      },
+    ]);
   };
+
+  const add = () => {
+    const method = methods.find((candidate) => !used.has(candidate.id));
+    if (method) addMethod(method);
+  };
+
+  const fillRemaining = (legacyValue: string, maximum?: number) => {
+    if (resolution.unallocated <= 0) return;
+    const method = methods.find((candidate) => candidate.legacyValue === legacyValue);
+    if (!method) return;
+    const addition = roundMoney(
+      maximum === undefined ? resolution.unallocated : Math.min(maximum, resolution.unallocated),
+    );
+    if (addition <= 0) return;
+    const existing = lines.find((line) => line.methodId === method.id);
+    if (!existing) {
+      addMethod(method, String(addition));
+      return;
+    }
+    update(existing.key, {
+      amount: String(roundMoney((Number(existing.amount) || 0) + addition)),
+      autoAmount: false,
+    });
+  };
+
+  const error = splitEditorError(resolution, missingReference, isAr);
 
   return (
     <section
-      className={cn(
-        "space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-3",
-        className,
-      )}
+      className={cn("space-y-3", className)}
       dir={isAr ? "rtl" : "ltr"}
+      aria-label={isAr ? "توزيع الدفع على طرق المنشأة" : "Split payment allocation"}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-bold text-foreground">
-            {isAr ? "توزيع ذكي للدفعة" : "Smart split payment"}
+      <div className="flex items-start justify-between gap-3 rounded-2xl border border-primary/15 bg-primary/[0.045] p-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-black text-foreground">
+            {isAr ? "توزيع ذكي وصريح للدفعة" : "Explicit smart split"}
           </h3>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             {isAr
-              ? "أضف أي عدد من طرق الدفع، وسيتم احتساب المتبقي تلقائياً."
-              : "Add multiple tenders and the balance is calculated automatically."}
+              ? "لا يُفترض أي مبلغ تلقائيًا. وزّع الإجمالي، وأضف المتبقي آجلًا عند الحاجة."
+              : "No amount is assumed. Allocate the total and explicitly add any deferred remainder."}
           </p>
         </div>
-        <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">
-          {rows.length} {isAr ? "طرق" : "tenders"}
+        <span className="shrink-0 rounded-full border border-primary/15 bg-background px-2.5 py-1 text-[10px] font-bold text-primary">
+          {rows.length} {isAr ? "طرق" : "methods"}
         </span>
       </div>
-      <div className="space-y-2">
-        {rows.map((row) => {
+
+      {customerCreditMethod && resolution.availableCustomerCredit > 0 && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3 text-emerald-700 dark:text-emerald-300">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-500/10">
+            <WalletCards className="size-4.5" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold">
+              {isAr ? "رصيد دائن متاح للعميل" : "Available customer credit"}
+            </p>
+            <p className="truncate text-[11px] opacity-80">{customer?.name}</p>
+          </div>
+          <strong className="font-mono text-sm tabular-nums" dir="ltr">
+            {money(resolution.availableCustomerCredit)}
+          </strong>
+        </div>
+      )}
+
+      {(resolution.unallocated > 0 || methods.some((method) => !used.has(method.id))) && (
+        <div className="flex flex-wrap gap-2">
+          {deferredMethod && resolution.unallocated > 0 && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => fillRemaining(DEFERRED_SPLIT_METHOD)}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3 text-[11px] font-bold text-amber-700 transition hover:bg-amber-500/[0.12] disabled:opacity-50 dark:text-amber-300"
+            >
+              <Landmark className="size-3.5" aria-hidden />
+              {isAr ? "إضافة المتبقي آجلًا" : "Defer remainder"}
+              <span className="font-mono tabular-nums" dir="ltr">
+                {money(resolution.unallocated)}
+              </span>
+            </button>
+          )}
+          {customerCreditMethod &&
+            resolution.unallocated > 0 &&
+            resolution.availableCustomerCredit > resolution.advanceApplied && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  fillRemaining(
+                    CUSTOMER_CREDIT_SPLIT_METHOD,
+                    resolution.availableCustomerCredit - resolution.advanceApplied,
+                  )
+                }
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-500/[0.12] disabled:opacity-50 dark:text-emerald-300"
+              >
+                <Sparkles className="size-3.5" aria-hidden />
+                {isAr ? "تعبئة المتبقي من حساب العميل" : "Fill from customer account"}
+              </button>
+            )}
+        </div>
+      )}
+
+      <div className="space-y-2.5">
+        {rows.map((row, index) => {
           const choices = methods.filter(
-            (method) => method.id === row.methodId || !used.has(method.legacyValue),
+            (method) => method.id === row.methodId || !used.has(method.id),
           );
           const accounts =
             row.method?.ledgerKind === "CASH"
@@ -119,19 +315,24 @@ export function SplitPaymentEditor({
                   : undefined;
           const accountValue =
             row.method?.ledgerKind === "CASH" ? row.cashboxId : row.bankAccountId;
+          const rowAmountInvalid =
+            row.amountNumber <= 0 ||
+            resolution.isOverpaid ||
+            (row.method?.legacyValue === CUSTOMER_CREDIT_SPLIT_METHOD &&
+              resolution.advanceApplied > resolution.availableCustomerCredit + 0.005);
           return (
             <div
               key={row.key}
-              className="grid gap-2 rounded-xl border border-border/70 bg-card p-2 sm:grid-cols-[minmax(0,1fr)_8rem_2.5rem]"
+              className="grid animate-in fade-in-0 slide-in-from-top-2 gap-2 rounded-2xl border border-border/70 bg-card p-2.5 shadow-xs duration-200 sm:grid-cols-[minmax(0,1.15fr)_minmax(8rem,0.85fr)_2.5rem]"
             >
-              <select
-                value={row.methodId}
-                disabled={disabled}
-                onKeyDown={handleSelectEnter}
-                onChange={(event) => {
-                  const method = methods.find((candidate) => candidate.id === event.target.value);
+              <PaymentMethodPicker
+                context={context}
+                methods={toPickerMethods(choices)}
+                value={row.methodId || null}
+                onChange={(methodId) => {
+                  const method = methods.find((candidate) => candidate.id === methodId);
                   update(row.key, {
-                    methodId: event.target.value,
+                    methodId,
                     reference: "",
                     cashboxId:
                       method?.ledgerKind === "CASH"
@@ -145,18 +346,13 @@ export function SplitPaymentEditor({
                           : null,
                   });
                 }}
-                aria-label={isAr ? "طريقة الدفع" : "Payment method"}
-                data-form-nav
-                className="h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-xs font-semibold outline-none focus:border-primary"
-              >
-                {choices.map((method) => (
-                  <option key={method.id} value={method.id}>
-                    {isAr ? method.nameAr : method.nameEn || method.nameAr}
-                  </option>
-                ))}
-              </select>
+                disabled={disabled}
+                ariaLabel={isAr ? `طريقة الدفع ${index + 1}` : `Payment method ${index + 1}`}
+                className="h-11 rounded-xl"
+              />
               <AmountInput
-                aria-label={isAr ? "المبلغ" : "Amount"}
+                ref={index === 0 ? firstAmountRef : undefined}
+                aria-label={isAr ? `مبلغ الطريقة ${index + 1}` : `Amount ${index + 1}`}
                 value={row.amount === "" ? null : Number(row.amount)}
                 onValueChange={(amount) =>
                   update(row.key, {
@@ -167,20 +363,22 @@ export function SplitPaymentEditor({
                 disabled={disabled}
                 decimals={2}
                 min={0}
-                invalid={overpaid}
+                invalid={rowAmountInvalid}
                 placeholder="0.00"
                 data-form-nav
-                className="h-10 rounded-lg"
+                showInWords={false}
+                className="h-11 rounded-xl text-base font-black"
               />
               <button
                 type="button"
                 disabled={disabled || rows.length <= 1}
                 onClick={() => onChange(lines.filter((line) => line.key !== row.key))}
-                className="grid h-10 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
-                aria-label={isAr ? "حذف طريقة الدفع" : "Remove tender"}
+                className="grid h-11 cursor-pointer place-items-center rounded-xl text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                aria-label={isAr ? "حذف طريقة الدفع" : "Remove payment method"}
               >
-                <Trash2 className="size-4" />
+                <Trash2 className="size-4" aria-hidden />
               </button>
+
               {accounts && accounts.length > 1 && (
                 <select
                   value={accountValue ?? accounts[0]?.id ?? ""}
@@ -193,21 +391,9 @@ export function SplitPaymentEditor({
                         : { bankAccountId: event.target.value },
                     )
                   }
-                  aria-label={
-                    isAr
-                      ? row.method?.ledgerKind === "CASH"
-                        ? "صندوق الدفع"
-                        : row.method?.ledgerKind === "WALLET"
-                          ? "المحفظة"
-                          : "الحساب البنكي"
-                      : row.method?.ledgerKind === "CASH"
-                        ? "Cashbox"
-                        : row.method?.ledgerKind === "WALLET"
-                          ? "Wallet"
-                          : "Bank account"
-                  }
+                  aria-label={isAr ? "الحساب أو الصندوق" : "Settlement account"}
                   data-form-nav
-                  className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
+                  className="h-10 min-w-0 rounded-xl border border-border bg-background px-3 text-xs outline-hidden focus:border-primary sm:col-span-3"
                 >
                   {accounts.map((account) => (
                     <option key={account.id} value={account.id}>
@@ -221,50 +407,122 @@ export function SplitPaymentEditor({
                   value={row.reference ?? ""}
                   disabled={disabled}
                   onChange={(event) => update(row.key, { reference: event.target.value })}
-                  placeholder={isAr ? "رقم المرجع / العملية" : "Reference number"}
+                  placeholder={
+                    isAr ? "رقم المرجع / العملية (إلزامي)" : "Reference number (required)"
+                  }
+                  aria-invalid={!row.reference?.trim()}
                   data-form-nav
-                  className="h-9 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
+                  className="h-10 rounded-xl border border-border bg-background px-3 text-xs outline-hidden focus:border-primary aria-invalid:border-destructive sm:col-span-3"
                 />
               )}
             </div>
           );
         })}
       </div>
+
       <button
         type="button"
         disabled={disabled || used.size >= methods.length}
         onClick={add}
-        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary/30 bg-background px-3 text-xs font-bold text-primary hover:bg-primary/5 disabled:opacity-40"
+        className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-primary/25 bg-background px-3 text-xs font-bold text-primary transition hover:bg-primary/5 disabled:opacity-40"
       >
-        <Plus className="size-4" />
-        {isAr ? "إضافة طريقة دفع" : "Add tender"}
+        <Plus className="size-4" aria-hidden />
+        {isAr ? "إضافة طريقة دفع" : "Add payment method"}
       </button>
-      <div className="grid gap-2 rounded-xl border border-border/70 bg-card p-3 text-xs sm:grid-cols-3">
+
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/60 sm:grid-cols-5">
         <Summary label={isAr ? "الإجمالي" : "Total"} value={total} />
-        <Summary label={isAr ? "المدفوع" : "Paid"} value={paid} />
         <Summary
-          label={isAr ? "المتبقي" : "Remaining"}
-          value={remaining}
-          tone={remaining ? "warning" : "success"}
+          label={isAr ? "قنوات الدفع" : "Tenders"}
+          value={resolution.tenderPaid}
+          tone="success"
+        />
+        <Summary
+          label={isAr ? "من حساب العميل" : "Customer account"}
+          value={resolution.advanceApplied}
+          tone="credit"
+        />
+        <Summary
+          label={isAr ? "آجل على الحساب" : "Deferred"}
+          value={resolution.deferred}
+          tone="warning"
+        />
+        <Summary
+          label={isAr ? "غير موزع" : "Unallocated"}
+          value={resolution.unallocated}
+          tone={resolution.unallocated > 0 ? "danger" : "success"}
         />
       </div>
-      {overpaid && (
+
+      {error ? (
         <p
           role="alert"
-          className="flex items-center gap-1.5 text-[11px] font-bold text-destructive"
+          className="flex animate-in fade-in-0 slide-in-from-top-1 items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/[0.06] p-2.5 text-[11px] font-bold leading-relaxed text-destructive"
         >
-          <AlertCircle className="size-4" />
-          {isAr ? "مجموع الدفعات يتجاوز الإجمالي." : "Payment total exceeds the total."}
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{error}</span>
         </p>
-      )}
-      {!overpaid && !invalid && remaining === 0 && (
-        <p className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-600">
-          <CheckCircle2 className="size-4" />
-          {isAr ? "التوزيع متوازن ومتحقق." : "Split is balanced and valid."}
+      ) : (
+        <p className="flex items-center gap-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-2.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+          <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+          {isAr
+            ? "التوزيع متوازن، وحد الائتمان محسوب على صافي الآجل بعد تسوية الرصيد."
+            : "Balanced split; the credit limit uses net deferred after customer-credit settlement."}
         </p>
       )}
     </section>
   );
+}
+
+function splitEditorError(
+  resolution: SplitPaymentResolution,
+  missingReference: boolean,
+  isAr: boolean,
+): string | null {
+  if (missingReference)
+    return isAr
+      ? "أكمل رقم المرجع لكل طريقة تتطلبه."
+      : "Enter the required reference for each method.";
+  switch (resolution.blockingReason) {
+    case "split_invalid_amount":
+      return isAr
+        ? "أدخل مبلغًا أكبر من صفر لكل طريقة."
+        : "Enter an amount above zero for every method.";
+    case "split_duplicate_method":
+      return isAr ? "لا تكرر طريقة الدفع نفسها." : "Do not repeat a payment method.";
+    case "split_requires_two_methods":
+      return isAr
+        ? "أضف طريقتين على الأقل؛ يمكن أن تكون إحداهما من حساب العميل أو آجلًا."
+        : "Add at least two methods, including customer credit or deferred payment.";
+    case "split_unallocated":
+      return isAr
+        ? `بقي ${money(resolution.unallocated)} غير موزع. أضفه صراحة إلى طريقة أو إلى آجل على الحساب.`
+        : `${money(resolution.unallocated)} is unallocated. Assign it explicitly.`;
+    case "overpaid":
+      return isAr
+        ? "مجموع أجزاء التوزيع يتجاوز إجمالي المستند."
+        : "Allocated amounts exceed the document total.";
+    case "customer_credit_unavailable":
+      return isAr ? "لا يوجد رصيد دائن متاح لهذا العميل." : "No customer credit is available.";
+    case "customer_credit_exceeded":
+      return isAr
+        ? "المبلغ من حساب العميل يتجاوز رصيده الدائن المتاح."
+        : "The customer-account amount exceeds available credit.";
+    case "customer_required_for_credit":
+      return isAr
+        ? "اختر عميلًا لاستخدام الرصيد الدائن أو آجل على الحساب."
+        : "Select a customer for customer credit or deferred payment.";
+    case "credit_customer_locked":
+      return isAr
+        ? "العميل النقدي النظامي لا يقبل الرصيد أو الآجل."
+        : "The system cash customer cannot use credit or deferred payment.";
+    case "credit_limit":
+      return isAr
+        ? `صافي الرصيد بعد العملية ${money(resolution.projectedBalance)} يتجاوز حد الائتمان ${money(Number(resolution.creditLimit ?? 0))}.`
+        : `Projected balance ${money(resolution.projectedBalance)} exceeds the credit limit ${money(Number(resolution.creditLimit ?? 0))}.`;
+    default:
+      return null;
+  }
 }
 
 function Summary({
@@ -274,20 +532,23 @@ function Summary({
 }: {
   label: string;
   value: number;
-  tone?: "default" | "warning" | "success";
+  tone?: "default" | "warning" | "success" | "danger" | "credit";
 }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span
+    <div className="min-w-0 bg-card p-2.5 text-center">
+      <p className="truncate text-[10px] font-semibold text-muted-foreground">{label}</p>
+      <p
         className={cn(
-          "font-mono font-bold",
-          tone === "warning" && "text-amber-600",
-          tone === "success" && "text-emerald-600",
+          "mt-1 truncate font-mono text-xs font-black tabular-nums",
+          tone === "warning" && "text-amber-600 dark:text-amber-400",
+          tone === "success" && "text-emerald-600 dark:text-emerald-400",
+          tone === "danger" && "text-destructive",
+          tone === "credit" && "text-teal-600 dark:text-teal-400",
         )}
+        dir="ltr"
       >
         {money(value)}
-      </span>
+      </p>
     </div>
   );
 }

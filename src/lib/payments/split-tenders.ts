@@ -18,7 +18,7 @@
  * `credit` ليس قناة تحصيل، لكنه جزء مشروع من التوزيع: ما تبقّى بعد كل قناة
  * فعلية يصبح ذمة على العميل. ولذلك يظهر في هذا الثابت خارج قائمة القنوات أدناه.
  */
-const CORE_SPLIT_METHODS = ["cash", "credit", "bank_transfer", "mobile_money"] as const;
+export const CORE_SPLIT_METHODS = ["cash", "credit", "bank_transfer", "mobile_money"] as const;
 
 export type CoreSplitMethod = (typeof CORE_SPLIT_METHODS)[number];
 
@@ -40,8 +40,25 @@ export function isSplitTender(method: string | null | undefined): boolean {
   return SPLITTABLE_TENDER_VALUES.has(method.trim().toLowerCase());
 }
 
+/** Allocation instructions that never represent money entering a treasury account. */
+export function isSplitAllocationOnly(method: string | null | undefined): boolean {
+  const normalized = method?.trim().toLowerCase();
+  return normalized === "credit" || normalized === "customer_credit";
+}
+
+/** Cash/bank/wallet total for dynamic catalogue methods as well as legacy tenders. */
+export function splitCashTenderTotal(lines: readonly { method: string; amount: number }[]): number {
+  return round2(
+    lines.reduce(
+      (sum, line) =>
+        sum + (isSplitAllocationOnly(line.method) ? 0 : Math.max(0, Number(line.amount) || 0)),
+      0,
+    ),
+  );
+}
+
 /** هل التوزيع يحتوي على أي جزء فعلي (غير آجل)؟ */
-function hasRealTender(allocations: Readonly<Record<string, number>>): boolean {
+export function hasRealTender(allocations: Readonly<Record<string, number>>): boolean {
   return Object.entries(allocations).some(
     ([method, amount]) => isSplitTender(method) && Number(amount) > 0,
   );
@@ -61,7 +78,9 @@ export interface BuildSplitTenderResult {
   paid: number;
   /** الجزء الآجل (ذم) — يُسجَّل كدين على العميل، وليس كتحصيل. */
   credit: number;
-  /** مجموع كل الأجزاء بما فيها الآجل. */
+  /** الجزء المسدد من الرصيد الدائن الموجود للعميل. */
+  customerCredit: number;
+  /** مجموع كل الأجزاء بما فيها الآجل ورصيد العميل. */
   allocated: number;
   /** الفرق بين إجمالي الفاتورة والمخصص (سالب = تجاوز). */
   remaining: number;
@@ -79,12 +98,13 @@ const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
  * @param allocations خريطة الطرق الأربع بمبالغها.
  * @param total إجمالي المستند (بعد الخصم والضريبة).
  */
-function buildSplitTenders(
+export function buildSplitTenders(
   allocations: Readonly<Record<string, number>>,
   total: number,
 ): BuildSplitTenderResult {
   const tenders: SplitTenderLine[] = [];
   let credit = 0;
+  let customerCredit = 0;
 
   for (const [method, rawAmount] of Object.entries(allocations)) {
     const amount = round2(Number(rawAmount) || 0);
@@ -95,12 +115,16 @@ function buildSplitTenders(
       credit = round2(credit + amount);
       continue;
     }
+    if (normalized === "customer_credit") {
+      customerCredit = round2(customerCredit + amount);
+      continue;
+    }
     if (!isSplitTender(normalized)) continue;
     tenders.push({ method: normalized, amount });
   }
 
   const paid = round2(tenders.reduce((sum, line) => sum + line.amount, 0));
-  const allocated = round2(paid + credit);
+  const allocated = round2(paid + credit + customerCredit);
   const documentTotal = round2(total);
   const remaining = round2(documentTotal - allocated);
 
@@ -108,6 +132,7 @@ function buildSplitTenders(
     tenders,
     paid,
     credit,
+    customerCredit,
     allocated,
     remaining,
     overpaid: remaining < -0.005,
@@ -119,7 +144,7 @@ function buildSplitTenders(
  * الملخص النصي الذي يُحفظ في الملاحظات ليقرأه المحاسب على الفاتورة المطبوعة.
  * يطابق الصيغة التي يتعرّف عليها `isSplitPaymentValue`.
  */
-function describeSplitTenders(
+export function describeSplitTenders(
   result: BuildSplitTenderResult,
   labels: Record<string, string>,
   lang: "ar" | "en" = "ar",
@@ -127,8 +152,15 @@ function describeSplitTenders(
   const parts = result.tenders.map(
     (line) => `${labels[line.method] ?? line.method}: ${line.amount.toFixed(2)}`,
   );
+  if (result.customerCredit > 0) {
+    parts.push(
+      `${lang === "ar" ? "من حساب العميل" : "Customer credit"}: ${result.customerCredit.toFixed(2)}`,
+    );
+  }
   if (result.credit > 0) {
-    parts.push(`${lang === "ar" ? "آجل" : "Debt"}: ${result.credit.toFixed(2)}`);
+    parts.push(
+      `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${result.credit.toFixed(2)}`,
+    );
   }
   const head = lang === "ar" ? "الدفع بأكثر من طريقة" : "Split";
   return `[${head}: ${parts.join(" | ")}]`;
@@ -138,7 +170,10 @@ function describeSplitTenders(
  * هل هذا المستند دفع مجزأ؟
  * `split` مخزّنة كطريقة واحدة، أو طريقة مفردة مع تفصيل في الملاحظات.
  */
-function looksLikeSplitPayment(method: string | null | undefined, note?: string | null): boolean {
+export function looksLikeSplitPayment(
+  method: string | null | undefined,
+  note?: string | null,
+): boolean {
   if (method === "split") return true;
   if (!note) return false;
   return (
