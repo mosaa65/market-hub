@@ -240,6 +240,15 @@ function periodPresets() {
   ];
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** هل يصلح المعرّف لنوع الكشف؟ يمنع إرسال معرّف الصندوق كمعرّف مورد/عميل. */
+function isPartyIdValidFor(type: "customer" | "supplier" | "cash", id: string): boolean {
+  if (!id) return false;
+  if (type === "cash") return id.startsWith("treasury:") || id === CASH_ENTITY_ID;
+  return UUID_PATTERN.test(id);
+}
+
 export function StatementPage() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
@@ -251,9 +260,20 @@ export function StatementPage() {
   const savedPreferences = useMemo(() => getReportPreferences(), []);
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
+  // المعرّف المحفوظ يخص نوع الكشف الذي حُفظ فيه فقط؛ كان معرّف الصندوق
+  // («treasury:...») يتسرّب إلى كشف الموردين فيُرسل كـ supplier_id ويفشل الطلب.
+  const savedEntityId =
+    savedPreferences.entityType === partyType ? savedPreferences.entityId : "";
   const [partyId, setPartyId] = useState<string>(
-    searchParams.entityId ?? searchParams.customerId ?? savedPreferences.entityId ?? "",
+    searchParams.entityId ?? searchParams.customerId ?? savedEntityId ?? "",
   );
+  // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
+  // فنصفّر الاختيار عند تغيّر النوع حتى لا يُستخدم معرّف نوع آخر.
+  const [lastPartyType, setLastPartyType] = useState(partyType);
+  if (lastPartyType !== partyType) {
+    setLastPartyType(partyType);
+    setPartyId(searchParams.entityId ?? "");
+  }
   const [partyList, setPartyList] = useState<PartyOption[]>([]);
   const [loadingParties, setLoadingParties] = useState(false);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
@@ -340,7 +360,7 @@ export function StatementPage() {
           },
         ];
         setPartyList(treasuryOptions);
-        const preferred = searchParams.entityId ?? savedPreferences.entityId;
+        const preferred = searchParams.entityId ?? savedEntityId;
         // كما في فروع العملاء والموردين: نحفظ اختيار المستخدم الحالي إن كان سليماً.
         setPartyId((current) => {
           if (current && treasuryOptions.some((option) => option.id === current)) return current;
@@ -411,7 +431,7 @@ export function StatementPage() {
     activeCashboxes,
     searchParams.customerId,
     searchParams.entityId,
-    savedPreferences.entityId,
+    savedEntityId,
     ar,
   ]);
 
@@ -423,7 +443,7 @@ export function StatementPage() {
       from: from || null,
       to: to || null,
       includeZeroRows: includeZero,
-      enabled: Boolean(partyId),
+      enabled: isPartyIdValidFor(partyType, partyId),
     });
 
   const currencySymbol = useMemo(

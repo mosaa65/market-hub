@@ -195,23 +195,63 @@ const PURCHASE_INVOICE_COLUMNS =
 const PURCHASE_RETURN_COLUMNS = "id,return_number,supplier_id,invoice_id,total,note,created_at";
 
 /**
- * قراءة فواتير/مرتجعات المورد عبر الوسيط `raw-rest`.
- * السبب: تفادي تلف معاملات الاستعلام (`eq.` النصية) من إضافات/بروكسيات
- * المتصفح التي تُحمّل قيمًا دخيلة مثل "treasury" فتُفشل الطلب بـ 400.
+ * قراءة جدول مستندات للمورد بنفس طريقة كشف العملاء (عميل Supabase المباشر)،
+ * مع الرجوع إلى الوسيط `raw-rest` فقط إن فشل الطلب المباشر.
+ *
+ * سابقًا كان الكشف يعتمد على `raw-rest` وحده؛ وأي بيئة لا تنشر هذه الدالة
+ * (Docker/استضافة ذاتية) أو أي خطأ فيها كان يُسقط كشف المورد بالكامل.
  */
+async function readSupplierTable<T>(
+  table: "purchase_invoices" | "purchase_returns" | "purchase_invoice_items",
+  columns: string,
+  filter: { column: string; eq?: string; in?: string[] },
+  orderBy?: string,
+): Promise<T[]> {
+  try {
+    let query = (supabase as any).from(table).select(columns);
+    if (filter.eq) query = query.eq(filter.column, filter.eq);
+    if (filter.in) query = query.in(filter.column, filter.in);
+    if (orderBy) query = query.order(orderBy, { ascending: true });
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data ?? []) as T[];
+  } catch (directError) {
+    const parts = [`select=${columns}`];
+    if (filter.eq) parts.push(`${filter.column}=eq.${encodeURIComponent(filter.eq)}`);
+    if (filter.in) parts.push(`${filter.column}=in.(${filter.in.join(",")})`);
+    if (orderBy) parts.push(`order=${orderBy}.asc`);
+    try {
+      return await rawRest<T>(table, { columns, query: parts.join("&") });
+    } catch {
+      throw directError;
+    }
+  }
+}
+
+/** تقسيم قائمة المعرّفات حتى لا يتجاوز عنوان الطلب حدود الخادم. */
+function chunk<T>(list: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
 async function fetchSupplierDocuments(
   supplierId?: string,
 ): Promise<[PurchaseInvoiceRow[], PurchaseReturnRow[], InvoiceItemsMap]> {
-  const eq = supplierId ? `&supplier_id=eq.${encodeURIComponent(supplierId)}` : "";
+  const filter = supplierId ? { column: "supplier_id", eq: supplierId } : { column: "supplier_id" };
   const [invoices, returns] = await Promise.all([
-    rawRest<PurchaseInvoiceRow>("purchase_invoices", {
-      columns: PURCHASE_INVOICE_COLUMNS,
-      query: `select=${PURCHASE_INVOICE_COLUMNS}${eq}&order=created_at.asc`,
-    }),
-    rawRest<PurchaseReturnRow>("purchase_returns", {
-      columns: PURCHASE_RETURN_COLUMNS,
-      query: `select=${PURCHASE_RETURN_COLUMNS}${eq}&order=created_at.asc`,
-    }),
+    readSupplierTable<PurchaseInvoiceRow>(
+      "purchase_invoices",
+      PURCHASE_INVOICE_COLUMNS,
+      filter,
+      "created_at",
+    ),
+    readSupplierTable<PurchaseReturnRow>(
+      "purchase_returns",
+      PURCHASE_RETURN_COLUMNS,
+      filter,
+      "created_at",
+    ),
   ]);
 
   // بنود الفواتير — للتفصيل فقط، وفشلها لا يُسقط الكشف
@@ -220,11 +260,15 @@ async function fetchSupplierDocuments(
     const invoiceIds = invoices.map((row) => row.id).filter(Boolean);
     if (invoiceIds.length > 0) {
       const itemsColumns = "id,invoice_id,quantity,unit_cost,tax,total,products(name,name_ar,sku)";
-      const rows = await rawRest<Record<string, unknown>>("purchase_invoice_items", {
-        columns: itemsColumns,
-        query: `select=${itemsColumns}&invoice_id=in.(${invoiceIds.join(",")})`,
-      });
-      items = groupItemsByInvoice(rows);
+      const batches = await Promise.all(
+        chunk(invoiceIds, 150).map((ids) =>
+          readSupplierTable<Record<string, unknown>>("purchase_invoice_items", itemsColumns, {
+            column: "invoice_id",
+            in: ids,
+          }),
+        ),
+      );
+      items = groupItemsByInvoice(batches.flat());
     }
   } catch {
     items = new Map();
@@ -305,7 +349,12 @@ export async function loadSupplierStatement(
     .maybeSingle();
 
   const [invoiceRows, returnRows, itemsByInvoice, ledgerRes, paymentsRes] = await Promise.all([
-    fetchSupplierDocuments(supplierId),
+    // المستندات تُستخدم لأرقام المراجع وتفصيل البنود فقط؛ دفتر المورد هو
+    // مصدر الحقيقة، فلا نُسقط الكشف كله إن تعذّرت قراءتها.
+    fetchSupplierDocuments(supplierId).catch(
+      () =>
+        [[], [], new Map()] as [PurchaseInvoiceRow[], PurchaseReturnRow[], InvoiceItemsMap],
+    ),
     (supabase as any)
       .from("supplier_ledger")
       .select(
@@ -323,8 +372,18 @@ export async function loadSupplierStatement(
       [documents[0], documents[1], documents[2], ledger, payments] as const,
   );
 
-  if (ledgerRes.error) throw ledgerRes.error;
-  if (paymentsRes.error) throw paymentsRes.error;
+  if (ledgerRes.error) {
+    const code = (ledgerRes.error as { code?: string }).code;
+    if (code === "42501") {
+      throw new Error(
+        lang === "ar"
+          ? "لا توجد صلاحية قراءة على دفتر الموردين (supplier_ledger). طبّق ترحيل 20261226000001 على قاعدة البيانات."
+          : "No read permission on supplier_ledger. Apply migration 20261226000001.",
+      );
+    }
+    throw ledgerRes.error;
+  }
+  // سندات الصرف تُستخدم لرقم السند وطريقة الدفع فقط — فشلها لا يُسقط الكشف.
 
   const supplier = supplierRes.data;
   const entity: StatementEntity | null = supplier
@@ -344,7 +403,7 @@ export async function loadSupplierStatement(
   const returnById = new Map(returnRows.map((row) => [row.id, row]));
   const paymentById = new Map(
     (
-      (paymentsRes.data ?? []) as Array<{
+      (paymentsRes.error ? [] : (paymentsRes.data ?? [])) as Array<{
         id: string;
         voucher_number: string | null;
         payment_method: string | null;
