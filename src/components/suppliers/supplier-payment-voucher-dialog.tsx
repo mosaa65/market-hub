@@ -344,6 +344,8 @@ export function SupplierPaymentVoucherDialog({
               </label>
               <PartyPicker
                 kind="supplier"
+                defaultSort="debt"
+                sortScope="supplier:payment-voucher"
                 lang={isAr ? "ar" : "en"}
                 label={isAr ? "اختر المورد" : "Select Supplier"}
                 value={selectedSupplierId}

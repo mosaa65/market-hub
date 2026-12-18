@@ -1,7 +1,31 @@
 import { normalizeForSearch } from "@/design/fuzzy";
 import { ShortcutKeyBadge, usePrimaryShortcutTarget } from "@/components/ui/shortcut-key-badge";
 import { useMemo, useState, useRef, useEffect } from "react";
-import { Check, ChevronDown, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
+import {
+  ArrowDownAZ,
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  Clock,
+  Flame,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  Truck,
+  UserRound,
+  Wallet,
+  X,
+} from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import {
+  partySortLabel,
+  sortParties,
+  usePartyCreatedAt,
+  usePartyUsage,
+  usePersistedPartySort,
+  type PartyEntity,
+  type PartySortId,
+} from "@/components/commerce/party-picker-sort";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,6 +71,40 @@ interface PartyPickerProps {
   balanceLabel?: string;
   /** الرصيد الموجب مستحق للطرف (موظف) فيظهر بالأخضر بدل لون المديونية. */
   invertBalanceTone?: boolean;
+  /** نوع الجهة الفعلي لعدّاد الاستخدام وتاريخ الإضافة (الافتراضي = kind). */
+  entity?: PartyEntity;
+  /** مفتاح حفظ الفرز؛ الافتراضي المسار الحالي + نوع الجهة فيختلف لكل شاشة. */
+  sortScope?: string;
+  /** الفرز الافتراضي لهذه الشاشة قبل أن يختار المستخدم (مثلاً «debt» في سندات القبض). */
+  defaultSort?: PartySortId;
+  /** أنواع الفرز المتاحة (الافتراضي حسب نوع الجهة). */
+  sortOptions?: PartySortId[];
+}
+
+const SORT_ICONS: Record<PartySortId, typeof Flame> = {
+  usage: Flame,
+  recent: Clock,
+  debt: TrendingUp,
+  credit: TrendingDown,
+  newest: CalendarPlus,
+  name: ArrowDownAZ,
+};
+
+/** شاشات التحصيل والسداد: الأولوية لمن عليه/له رصيد. */
+const DEBT_FIRST_PATHS = /payments|treasury|voucher|receipt|debts|ledger|statement|collection/i;
+
+/** الجوال: القائمة تُفتح دائماً لوحةً ثابتة أعلى الشاشة بدل منبثقة تقفز فوق/تحت الحقل. */
+function useIsCompactViewport() {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const query = window.matchMedia("(max-width: 639px)");
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return compact;
 }
 
 /* ------------------------------------------------------------------ */
@@ -201,6 +259,10 @@ export function PartyPicker({
   alwaysShowEmpty = false,
   balanceLabel,
   invertBalanceTone = false,
+  entity: entityProp,
+  sortScope,
+  defaultSort,
+  sortOptions,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -214,6 +276,32 @@ export function PartyPicker({
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
   const PartyIcon = kind === "customer" ? UserRound : Truck;
+  const compact = useIsCompactViewport();
+
+  // ── الفرز ──
+  const entity: PartyEntity = entityProp ?? kind;
+  const allowedSorts = useMemo<PartySortId[]>(
+    () =>
+      sortOptions ??
+      (entity === "employee"
+        ? ["usage", "recent", "name"]
+        : ["usage", "debt", "credit", "recent", "newest", "name"]),
+    [sortOptions, entity],
+  );
+  const [scopePath, setScopePath] = useState("");
+  useEffect(() => {
+    if (typeof window !== "undefined") setScopePath(window.location.pathname);
+  }, []);
+  const fallbackSort: PartySortId =
+    defaultSort ??
+    (entity !== "employee" && DEBT_FIRST_PATHS.test(sortScope ?? scopePath) ? "debt" : "usage");
+  const [sort, setSort] = usePersistedPartySort(
+    sortScope ?? `${entity}:${scopePath || "default"}${id ? `:${id}` : ""}`,
+    allowedSorts.includes(fallbackSort) ? fallbackSort : allowedSorts[0],
+    allowedSorts,
+  );
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePartyUsage(entity);
+  const createdAt = usePartyCreatedAt(entity, open && sort === "newest");
 
   /**
    * Where the cursor starts when the list opens: on the party already chosen,
@@ -232,6 +320,7 @@ export function PartyPicker({
     if (!nextOpen) {
       setSearch("");
     } else {
+      refreshUsage();
       setActiveItem(initialActiveItem());
       requestAnimationFrame(() => searchInputRef.current?.focus());
     }
@@ -332,12 +421,18 @@ export function PartyPicker({
    */
   const { pinned, regular } = useMemo(() => {
     const pinnedOptions = options.filter((option) => option.is_system);
-    const rest = options.filter((option) => !option.is_system);
+    const rest = sortParties(
+      options.filter((option) => !option.is_system),
+      sort,
+      usage,
+      createdAt.data,
+    );
     return { pinned: pinnedOptions, regular: rest };
-  }, [options]);
+  }, [options, sort, usage, createdAt.data]);
   const isPinnedSelected = Boolean(selected?.is_system);
 
   const select = (nextValue: string) => {
+    recordUsage(nextValue);
     onChange(nextValue);
     setPickerOpen(false);
     if (onSelectForward) {
@@ -375,6 +470,211 @@ export function PartyPicker({
       <CommandSeparator className="bg-border/50" />
     </>
   ) : null;
+
+  const panel = (
+    <>
+      {/* الهدر: تدرّج أنيق بلون الـ primary يتلاشى تدريجياً بعد الهدر — بلا رمادي */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-primary/10 text-primary">
+            <PartyIcon className="size-4.5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold text-foreground">{label}</span>
+            <span className="block text-[11px] text-muted-foreground">
+              {isArabic ? "اختر من القائمة أو ابحث" : "Select or search"}
+            </span>
+          </span>
+        </div>
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
+            {options.length}
+          </span>
+          {compact && (
+            <button
+              type="button"
+              onClick={() => setPickerOpen(false)}
+              className="grid size-8 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              aria-label={isArabic ? "إغلاق" : "Close"}
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </span>
+      </div>
+      {/* فرز القائمة — فوق البحث، ويُحفظ لهذه الشاشة */}
+      <div
+        role="radiogroup"
+        aria-label={isArabic ? "ترتيب القائمة" : "Sort list"}
+        className="flex shrink-0 gap-1.5 overflow-x-auto overscroll-x-contain border-b border-border/60 px-2.5 py-2 [scrollbar-width:none]"
+      >
+        {allowedSorts.map((sortId) => {
+          const active = sort === sortId;
+          const Icon = SORT_ICONS[sortId];
+          return (
+            <button
+              key={sortId}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setSort(sortId);
+                setActiveItem("");
+                listRef.current?.scrollTo({ top: 0 });
+                searchInputRef.current?.focus();
+              }}
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition",
+                active
+                  ? "border-primary/40 bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+                  : "border-border/70 bg-background/70 text-muted-foreground hover:border-primary/30 hover:text-foreground",
+              )}
+            >
+              <Icon className="size-3" />
+              {partySortLabel(sortId, entity, isArabic)}
+            </button>
+          );
+        })}
+      </div>
+      <Command
+        dir={isArabic ? "rtl" : "ltr"}
+        filter={partyCommandFilter}
+        shouldFilter={true}
+        value={activeItem}
+        onValueChange={setActiveItem}
+        className="flex min-h-0 flex-1 flex-col rounded-none bg-transparent"
+      >
+        <CommandInput
+          ref={searchInputRef}
+          value={search}
+          onValueChange={setSearch}
+          autoFocus
+          placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
+          className="h-11 text-xs"
+        />
+        <CommandList
+          ref={listRef}
+          className="max-h-none min-h-0 flex-1 overscroll-contain p-1.5 custom-scrollbar"
+        >
+          {/* خيار «كل العملاء» كفلتر: أول القائمة قبل الجهة النقدية */}
+          {alwaysShowEmpty && emptyItem}
+          {pinned.length > 0 && (
+            <>
+              <CommandGroup
+                heading={
+                  <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
+                    <Sparkles className="size-3" />
+                    {isArabic ? "الجهة الافتراضية" : "Default party"}
+                  </span>
+                }
+                className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+              >
+                {pinned.map((option) => {
+                  const active = value === option.id;
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={pinnedItemValue(option)}
+                      onSelect={() => select(option.id)}
+                      className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
+                        active
+                          ? "border-primary/40 bg-primary/10"
+                          : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
+                      }`}
+                    >
+                      <SystemPartyIcon name={option.name} className="size-8 text-xs" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-bold text-foreground">
+                          {option.name}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {kind === "supplier"
+                            ? isArabic
+                              ? "شراء فوري نقدي — بدون رصيد آجل"
+                              : "Walk-in cash purchase — no credit"
+                            : isArabic
+                              ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
+                              : "Walk-in cash sale — cannot carry debt"}
+                        </span>
+                      </span>
+                      <Check
+                        className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
+                      />
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+              <CommandSeparator className="my-1 bg-border/50" />
+            </>
+          )}
+          <CommandEmpty className="py-8 text-xs text-muted-foreground">
+            {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
+          </CommandEmpty>
+          {showEmptyItem && !alwaysShowEmpty && emptyItem}
+          {regular.length > 0 && (
+            <CommandGroup
+              heading={
+                pinned.length > 0 ? (
+                  <span className="text-[10px] font-semibold text-muted-foreground">
+                    {isArabic ? "بقية العملاء" : "Other parties"}
+                  </span>
+                ) : undefined
+              }
+              className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+            >
+              {regular.map((option) => {
+                const active = value === option.id;
+                const balance = option.balance != null ? Number(option.balance) : null;
+                return (
+                  <CommandItem
+                    key={option.id}
+                    value={regularItemValue(option)}
+                    onSelect={() => select(option.id)}
+                    className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
+                  >
+                    {/* أفاتار دائري معبّر بلون مشتق من اسم العميل */}
+                    <PartyAvatar name={option.name} className="mt-0.5 size-8" />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`block truncate text-xs font-semibold ${active ? "text-primary" : ""}`}
+                      >
+                        {option.name}
+                      </span>
+                      <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <span className="min-w-0 flex-1 truncate">
+                          {option.phone || (isArabic ? "بدون هاتف" : "No phone")}
+                        </span>
+                        {balance != null && balance !== 0 && (
+                          <>
+                            {/* فاصل عمودي أنيق بين الهاتف والرصيد */}
+                            <span
+                              className="h-2.5 w-px shrink-0 rounded bg-border/80"
+                              aria-hidden="true"
+                            />
+                            <BalanceChip
+                              balance={balance}
+                              lang={lang}
+                              label={balanceLabel}
+                              invertTone={invertBalanceTone}
+                            />
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    <Check
+                      className={`mt-1 size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
+                    />
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
+    </>
+  );
 
   return (
     <Popover open={open} onOpenChange={setPickerOpen}>
@@ -475,168 +775,43 @@ export function PartyPicker({
           </div>
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        align={isArabic ? "end" : "start"}
-        sideOffset={5}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }}
-        collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        sticky="always"
-        avoidCollisions
-        className="max-h-[min(28rem,70dvh)] w-[min(360px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
-      >
-        {/* الهدر: تدرّج أنيق بلون الـ primary يتلاشى تدريجياً بعد الهدر — بلا رمادي */}
-        <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-primary/10 text-primary">
-              <PartyIcon className="size-4.5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-foreground">{label}</span>
-              <span className="block text-[11px] text-muted-foreground">
-                {isArabic ? "اختر من القائمة أو ابحث" : "Select or search"}
-              </span>
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
-            {options.length}
-          </span>
-        </div>
-        <Command
-          dir={isArabic ? "rtl" : "ltr"}
-          filter={partyCommandFilter}
-          shouldFilter={true}
-          value={activeItem}
-          onValueChange={setActiveItem}
-          className="rounded-none bg-transparent"
+      {!compact && (
+        <PopoverContent
+          side="bottom"
+          align={isArabic ? "end" : "start"}
+          sideOffset={5}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            searchInputRef.current?.focus();
+          }}
+          collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          sticky="always"
+          avoidCollisions
+          onWheel={(e) => e.stopPropagation()}
+          className="flex max-h-[min(32rem,var(--radix-popover-content-available-height,70dvh))] w-[min(380px,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
         >
-          <CommandInput
-            ref={searchInputRef}
-            value={search}
-            onValueChange={setSearch}
-            autoFocus
-            placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
-            className="h-11 text-xs"
-          />
-          <CommandList ref={listRef} className="max-h-[min(22rem,48dvh)] p-1.5">
-            {/* خيار «كل العملاء» كفلتر: أول القائمة قبل الجهة النقدية */}
-            {alwaysShowEmpty && emptyItem}
-            {pinned.length > 0 && (
-              <>
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
-                      <Sparkles className="size-3" />
-                      {isArabic ? "الجهة الافتراضية" : "Default party"}
-                    </span>
-                  }
-                  className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-                >
-                  {pinned.map((option) => {
-                    const active = value === option.id;
-                    return (
-                      <CommandItem
-                        key={option.id}
-                        value={pinnedItemValue(option)}
-                        onSelect={() => select(option.id)}
-                        className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
-                        }`}
-                      >
-                        <SystemPartyIcon name={option.name} className="size-8 text-xs" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {option.name}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {kind === "supplier"
-                              ? isArabic
-                                ? "شراء فوري نقدي — بدون رصيد آجل"
-                                : "Walk-in cash purchase — no credit"
-                              : isArabic
-                                ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
-                                : "Walk-in cash sale — cannot carry debt"}
-                          </span>
-                        </span>
-                        <Check
-                          className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-                <CommandSeparator className="my-1 bg-border/50" />
-              </>
-            )}
-            <CommandEmpty className="py-8 text-xs text-muted-foreground">
-              {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
-            </CommandEmpty>
-            {showEmptyItem && !alwaysShowEmpty && emptyItem}
-            {regular.length > 0 && (
-              <CommandGroup
-                heading={
-                  pinned.length > 0 ? (
-                    <span className="text-[10px] font-semibold text-muted-foreground">
-                      {isArabic ? "بقية العملاء" : "Other parties"}
-                    </span>
-                  ) : undefined
-                }
-                className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-              >
-                {regular.map((option) => {
-                  const active = value === option.id;
-                  const balance = option.balance != null ? Number(option.balance) : null;
-                  return (
-                    <CommandItem
-                      key={option.id}
-                      value={regularItemValue(option)}
-                      onSelect={() => select(option.id)}
-                      className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
-                    >
-                      {/* أفاتار دائري معبّر بلون مشتق من اسم العميل */}
-                      <PartyAvatar name={option.name} className="mt-0.5 size-8" />
-                      <span className="min-w-0 flex-1">
-                        <span
-                          className={`block truncate text-xs font-semibold ${active ? "text-primary" : ""}`}
-                        >
-                          {option.name}
-                        </span>
-                        <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
-                          <span className="min-w-0 flex-1 truncate">
-                            {option.phone || (isArabic ? "بدون هاتف" : "No phone")}
-                          </span>
-                          {balance != null && balance !== 0 && (
-                            <>
-                              {/* فاصل عمودي أنيق بين الهاتف والرصيد */}
-                              <span
-                                className="h-2.5 w-px shrink-0 rounded bg-border/80"
-                                aria-hidden="true"
-                              />
-                              <BalanceChip
-                                balance={balance}
-                                lang={lang}
-                                label={balanceLabel}
-                                invertTone={invertBalanceTone}
-                              />
-                            </>
-                          )}
-                        </span>
-                      </span>
-                      <Check
-                        className={`mt-1 size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
-                      />
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
+          {panel}
+        </PopoverContent>
+      )}
+      {compact && (
+        <DialogPrimitive.Root open={open} onOpenChange={setPickerOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/40 backdrop-blur-[1px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+            <DialogPrimitive.Content
+              aria-describedby={undefined}
+              onOpenAutoFocus={(e) => {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+              }}
+              className="fixed inset-x-2 top-2 z-[81] flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-4"
+              dir={isArabic ? "rtl" : "ltr"}
+            >
+              <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
+              {panel}
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
     </Popover>
   );
 }
