@@ -20,9 +20,12 @@ test("(M3) SalesService.createSale rejects discount greater than subtotal", asyn
   const identityRepo = {
     hasRole: async () => true,
   };
+  const salesRepo = {
+    getLineUomSnapshot: async () => null,
+  };
   const service = new SalesService(
     txRunner as never,
-    {} as never,
+    salesRepo as never,
     {} as never,
     identityRepo as never,
     {} as never,

@@ -1485,7 +1485,6 @@ function ProductsPage() {
           icon={<Layers className="size-5" />}
           iconClassName="bg-blue-500/10 text-blue-500 border border-blue-500/20"
           badge={lang === "ar" ? "تصنيف" : "Taxonomy"}
-          onClick={() => {}}
         />
 
         <VortexMetricCard

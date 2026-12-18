@@ -20,9 +20,12 @@ test("(M3) PurchasingService.createPurchase rejects discount greater than subtot
   const identityRepo = {
     hasRole: async () => true,
   };
+  const purchasingRepo = {
+    getLineUomSnapshot: async () => null,
+  };
   const service = new PurchasingService(
     txRunner as never,
-    {} as never,
+    purchasingRepo as never,
     {} as never,
     identityRepo as never,
     {} as never,

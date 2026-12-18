@@ -34,6 +34,13 @@ export interface InsertInvoiceArgs {
   saleDate?: string | null;
 }
 
+export interface LineUomSnapshot {
+  /** معامل تحويل وحدة السطر إلى وحدة الأساس (1 = وحدة الأساس). */
+  factor: number;
+  /** خطوة الكمية المسموحة لوحدة السطر. */
+  increment: number;
+}
+
 export interface ResolvedSaleLine {
   productId: string | null;
   quantity: number;
@@ -81,6 +88,30 @@ export class SalesRepository {
       stockEffect: r?.o_stock_effect ?? "NONE",
       serviceName: r?.o_service_name ?? null,
     };
+  }
+
+  /**
+   * لقطة تحويل وحدة السطر من القاعدة — المصدر الموثوق للمعامل (لا الواجهة).
+   * يعيد null إذا لم يُرسل uomId أو كانت الوحدة غير مسجلة للصنف (تعامل كوحدة أساس).
+   */
+  async getLineUomSnapshot(
+    tx: PoolClient,
+    productId: string | null | undefined,
+    uomId: string | null | undefined,
+  ): Promise<LineUomSnapshot | null> {
+    if (!productId || !uomId) return null;
+    const { rows } = await tx.query<{
+      factor: string;
+      increment: string;
+    }>(
+      `SELECT factor_to_base::text AS factor, quantity_increment::text AS increment
+         FROM public.product_uoms
+        WHERE product_id = $1::uuid AND unit_id = $2::uuid AND is_active = true`,
+      [productId, uomId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { factor: Number(row.factor), increment: Number(row.increment) };
   }
 
   async nextInvoiceNumber(tx: PoolClient): Promise<string> {
@@ -169,6 +200,12 @@ export class SalesRepository {
       batchId?: string | null;
       batchNumber?: string | null;
       uomId?: string | null;
+      /** اللقطة التاريخية لوحدة السطر (كما أدخلها المستخدم مقابل وحدة الأساس). */
+      enteredQuantity?: number | null;
+      baseQuantity?: number | null;
+      uomConversionFactor?: number | null;
+      enteredUnitPrice?: number | null;
+      uomQuantityIncrement?: number | null;
       lineType?: string | null;
       stockEffect?: string | null;
       description?: string | null;
@@ -176,11 +213,12 @@ export class SalesRepository {
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoice_items
-         (invoice_id, product_id, quantity, unit_price, tax, total, batch_id, batch_number, uom_id,
-          line_type, stock_effect, description)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::uuid, $8, $9::uuid,
-               $10, $11, $12)
-       RETURNING id::text AS id`,
+          (invoice_id, product_id, quantity, unit_price, tax, total, batch_id, batch_number, uom_id,
+              line_type, stock_effect, description,
+              entered_quantity, base_quantity, uom_conversion_factor, entered_unit_price, uom_quantity_increment)
+          VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::uuid, $8, $9::uuid,
+                  $10, $11, $12, $13::numeric, $14::numeric, $15::numeric, $16::numeric, $17::numeric)
+          RETURNING id::text AS id`,
       [
         item.invoiceId,
         item.productId,
@@ -194,6 +232,11 @@ export class SalesRepository {
         item.lineType ?? null,
         item.stockEffect ?? null,
         item.description ?? null,
+        item.enteredQuantity != null ? String(item.enteredQuantity) : null,
+        item.baseQuantity != null ? String(item.baseQuantity) : null,
+        item.uomConversionFactor != null ? String(item.uomConversionFactor) : null,
+        item.enteredUnitPrice != null ? String(item.enteredUnitPrice) : null,
+        item.uomQuantityIncrement != null ? String(item.uomQuantityIncrement) : null,
       ],
     );
     return rows[0].id;

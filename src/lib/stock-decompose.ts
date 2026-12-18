@@ -110,3 +110,36 @@ export function formatDecomposed(segments: DecomposedSegment[], lang: "ar" | "en
       .join(separator) || "0"
   );
 }
+
+/**
+ * يعيد عرض كمية أساسية في وحدة واحدة يختارها المستخدم.
+ *
+ * الرصيد دائمًا بوحدة الأساس؛ هذه الدالة تقسمه على معامل الوحدة المختارة
+ * لعرض "63 حبة" كـ "5.25 كرتون" مثلًا. إذا كانت الوحدة هي الأساس
+ * أو لا معامل لها تعاد الكمية كما هي مع تسمية الوحدة الأساس.
+ *
+ * @param baseQuantity  الكمية بوحدة الأساس
+ * @param units         وحدات الصنف مع معاملاتها
+ * @param unitId        معرّف وحدة العرض المختارة (فارغ = وحدة الأساس)
+ * @param baseLabel     اسم وحدة الأساس
+ */
+export function formatInUnit(
+  baseQuantity: number,
+  units: DecomposeUnit[],
+  unitId: string | null | undefined,
+  baseLabel: string,
+): string {
+  if (unitId) {
+    const unit = units.find((u) => u.unit_id === unitId);
+    if (unit && Number.isFinite(unit.factor_to_base) && unit.factor_to_base > 0) {
+      const converted = Math.round((baseQuantity / unit.factor_to_base) * 1e6) / 1e6;
+      return `${qtyText(converted)} ${unit.label}`;
+    }
+  }
+  return `${qtyText(baseQuantity)} ${baseLabel}`.trim();
+}
+
+function qtyText(n: number): string {
+  if (!Number.isFinite(n)) return "0";
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
+}

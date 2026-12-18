@@ -201,12 +201,20 @@ export class SalesService {
       // إدراج السطور مع تحليل عقد السطر من القاعدة، وخصم المخزون للأصناف المخزنية فقط
       // تصنيف الإيراد حسب دور الصنف — نفس خريطة المرتجع (4111 سلع / 4211 ناتج جانبي / 4311 خدمات).
       // كان الإيراد يُقيّد دائمًا على 4111 فيختلط هامش الخدمة بالسلعة وينشأ خلل دائم مقابل المرتجع.
+      // تحويل وحدة السطر إلى وحدة الأساس يتم هنا على الخادم من product_uoms (لا من الواجهة):
+      // الكمية المخزنة والحركة المخزنية دائمًا بوحدة الأساس، واللقطة (entered_*) تحفظ الوحدة كما أدخلها المستخدم.
       const revenueByAccount = new Map<string, number>();
       for (const line of processedLines) {
+        const uomSnapshot = await this.salesRepo.getLineUomSnapshot(tx, line.productId, line.uomId);
+        const factor = uomSnapshot?.factor ?? 1;
+        const increment = uomSnapshot?.increment ?? 1;
+        const baseQuantity = Number((line.quantity * factor).toFixed(6));
+        const baseUnitPrice = factor !== 1 ? line.unitPrice / factor : line.unitPrice;
+
         const resolved = line.productId
           ? await this.salesRepo.resolveSaleLine(tx, {
               productId: line.productId,
-              quantity: line.quantity,
+              quantity: baseQuantity,
               isService: line.isService ?? false,
               name: line.name ?? null,
             })
@@ -218,14 +226,19 @@ export class SalesService {
         await this.salesRepo.insertSalesInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
+          quantity: baseQuantity,
+          unitPrice: baseUnitPrice,
           taxRate: line.taxRate,
           taxAmount: line.taxAmount,
           total: line.total,
           batchId: line.batchId ?? null,
           batchNumber: line.batchNumber ?? null,
           uomId: line.uomId ?? null,
+          enteredQuantity: factor !== 1 ? line.quantity : null,
+          baseQuantity: factor !== 1 ? baseQuantity : null,
+          uomConversionFactor: factor !== 1 ? factor : null,
+          enteredUnitPrice: factor !== 1 ? line.unitPrice : null,
+          uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
         });
@@ -240,14 +253,15 @@ export class SalesService {
           round2((revenueByAccount.get(revenueCode) ?? 0) + round2(line.quantity * line.unitPrice)),
         );
 
-        // خصم المخزون فقط عندما تحسم القاعدة أن السطر يُخرج مخزونًا فعليًا
+        // خصم المخزون فقط عندما تحسم القاعدة أن السطر يُخرج مخزونًا فعليًا —
+        // بالكمية الأساسية (كمية × معامل الوحدة) وليس بالكمية المُدخلة.
         if (line.productId && affectsStock) {
           await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
-            signedQty: -line.quantity,
+            signedQty: -baseQuantity,
             unitCost: null,
             movementKind: "ISSUE",
             sourceType: "sales_invoice",
@@ -1088,12 +1102,19 @@ export class SalesService {
       });
 
       // ٦. إعادة إدراج البنود وتخصيص الدفعات وصرف المخزون الجديد
+      // تحويل وحدة السطر إلى وحدة الأساس — نفس عقد createSale.
       const revenueByAccount = new Map<string, number>();
       for (const line of processedLines) {
+        const uomSnapshot = await this.salesRepo.getLineUomSnapshot(tx, line.productId, line.uomId);
+        const factor = uomSnapshot?.factor ?? 1;
+        const increment = uomSnapshot?.increment ?? 1;
+        const baseQuantity = Number((line.quantity * factor).toFixed(6));
+        const baseUnitPrice = factor !== 1 ? line.unitPrice / factor : line.unitPrice;
+
         const resolved = line.productId
           ? await this.salesRepo.resolveSaleLine(tx, {
               productId: line.productId,
-              quantity: line.quantity,
+              quantity: baseQuantity,
               isService: line.isService ?? false,
               name: line.name ?? null,
             })
@@ -1105,14 +1126,19 @@ export class SalesService {
         await this.salesRepo.insertSalesInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
+          quantity: baseQuantity,
+          unitPrice: baseUnitPrice,
           taxRate: line.taxRate,
           taxAmount: line.taxAmount,
           total: line.total,
           batchId: line.batchId ?? null,
           batchNumber: line.batchNumber ?? null,
           uomId: line.uomId ?? null,
+          enteredQuantity: factor !== 1 ? line.quantity : null,
+          baseQuantity: factor !== 1 ? baseQuantity : null,
+          uomConversionFactor: factor !== 1 ? factor : null,
+          enteredUnitPrice: factor !== 1 ? line.unitPrice : null,
+          uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
           description: line.productId ? null : (line.name ?? null),
@@ -1133,7 +1159,7 @@ export class SalesService {
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
-            signedQty: -line.quantity,
+            signedQty: -baseQuantity,
             unitCost: null,
             movementKind: "ISSUE",
             sourceType: "sales_invoice",

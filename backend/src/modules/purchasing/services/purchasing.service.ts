@@ -96,6 +96,17 @@ export class PurchasingService {
         };
       });
 
+      // لقطة تحويل الوحدات لكل سطر — المصدر الموثوق هو product_uoms لا الواجهة.
+      const lineUomSnapshots = new Map<number, { factor: number; increment: number }>();
+      for (let i = 0; i < processedLines.length; i++) {
+        const snapshot = await this.purchasingRepo.getLineUomSnapshot(
+          tx,
+          processedLines[i].productId,
+          processedLines[i].uomId,
+        );
+        if (snapshot) lineUomSnapshots.set(i, snapshot);
+      }
+
       const discount = round2(input.discount ?? 0);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
@@ -191,11 +202,21 @@ export class PurchasingService {
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
+        // تحويل وحدة السطر إلى وحدة الأساس — المصدر الموثوق هو product_uoms.
+        const uomSnapshot = lineUomSnapshots.get(i);
+        const factor = uomSnapshot?.factor ?? 1;
+        const increment = uomSnapshot?.increment ?? 1;
+        const baseQuantity = Number((line.quantity * factor).toFixed(6));
+        const baseUnitCost = factor !== 1 ? line.unitCost / factor : line.unitCost;
+        // التكلفة الفعلية المحملة توزّع على وحدة الأساس عند وجود تحويل.
+        const effectiveBaseUnitCost =
+          factor !== 1 ? alloc.effectiveUnitCost / factor : alloc.effectiveUnitCost;
+
         const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
-          quantity: line.quantity,
-          unitCost: line.unitCost,
+          quantity: baseQuantity,
+          unitCost: baseUnitCost,
           taxRate: line.taxRate,
           taxAmount: line.taxAmount,
           total: line.total,
@@ -203,7 +224,12 @@ export class PurchasingService {
           expiryDate: line.expiryDate ?? null,
           uomId: line.uomId ?? null,
           allocatedAdditionalCost: alloc.allocatedCost,
-          effectiveUnitCost: alloc.effectiveUnitCost,
+          effectiveUnitCost: effectiveBaseUnitCost,
+          enteredQuantity: factor !== 1 ? line.quantity : null,
+          baseQuantity: factor !== 1 ? baseQuantity : null,
+          uomConversionFactor: factor !== 1 ? factor : null,
+          enteredUnitCost: factor !== 1 ? line.unitCost : null,
+          uomQuantityIncrement: factor !== 1 ? increment : null,
         });
         insertedItemIds.push(itemId);
 
@@ -218,14 +244,15 @@ export class PurchasingService {
         const lineWithLanded = round2(lineGross + alloc.allocatedCost);
 
         // توريد المخزون للأصناف المخزنية مع احتساب التكلفة الفعلية المحملة (Landed Unit Cost)
+        // بالكمية الأساسية (كمية × معامل الوحدة) وليس بالكمية المُدخلة.
         if (line.productId && !line.isService) {
           const stockVal = await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
-            signedQty: line.quantity,
-            unitCost: alloc.effectiveUnitCost,
+            signedQty: baseQuantity,
+            unitCost: effectiveBaseUnitCost,
             movementKind: "RECEIPT",
             sourceType: "purchase_invoice",
             sourceId: invoiceId,
@@ -1206,11 +1233,24 @@ export class PurchasingService {
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
+        // تحويل وحدة السطر إلى وحدة الأساس — المصدر الموثوق هو product_uoms.
+        const uomSnapshot = await this.purchasingRepo.getLineUomSnapshot(
+          tx,
+          line.productId,
+          line.uomId,
+        );
+        const factor = uomSnapshot?.factor ?? 1;
+        const increment = uomSnapshot?.increment ?? 1;
+        const baseQuantity = Number((line.quantity * factor).toFixed(6));
+        const baseUnitCost = factor !== 1 ? line.unitCost / factor : line.unitCost;
+        const effectiveBaseUnitCost =
+          factor !== 1 ? alloc.effectiveUnitCost / factor : alloc.effectiveUnitCost;
+
         const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
-          quantity: line.quantity,
-          unitCost: line.unitCost,
+          quantity: baseQuantity,
+          unitCost: baseUnitCost,
           taxRate: line.taxRate,
           taxAmount: line.taxAmount,
           total: line.total,
@@ -1218,7 +1258,12 @@ export class PurchasingService {
           expiryDate: line.expiryDate ?? null,
           uomId: line.uomId ?? null,
           allocatedAdditionalCost: alloc.allocatedCost,
-          effectiveUnitCost: alloc.effectiveUnitCost,
+          effectiveUnitCost: effectiveBaseUnitCost,
+          enteredQuantity: factor !== 1 ? line.quantity : null,
+          baseQuantity: factor !== 1 ? baseQuantity : null,
+          uomConversionFactor: factor !== 1 ? factor : null,
+          enteredUnitCost: factor !== 1 ? line.unitCost : null,
+          uomQuantityIncrement: factor !== 1 ? increment : null,
         });
         insertedItemIds.push(itemId);
 
@@ -1235,8 +1280,8 @@ export class PurchasingService {
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
-            signedQty: line.quantity,
-            unitCost: alloc.effectiveUnitCost,
+            signedQty: baseQuantity,
+            unitCost: effectiveBaseUnitCost,
             movementKind: "RECEIPT",
             sourceType: "purchase_invoice",
             sourceId: invoiceId,

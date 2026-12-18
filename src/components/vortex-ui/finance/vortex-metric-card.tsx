@@ -216,12 +216,27 @@ export function VortexMetricCard({
       onClick={onClick}
       role={isClickable ? "button" : undefined}
       tabIndex={isClickable ? 0 : undefined}
+      onKeyDown={(event) => {
+        if (!isClickable || event.target !== event.currentTarget || event.repeat) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onClick?.();
+        } else if (event.key === " ") {
+          event.preventDefault();
+        }
+      }}
+      onKeyUp={(event) => {
+        if (!isClickable || event.target !== event.currentTarget || event.key !== " ") return;
+        event.preventDefault();
+        onClick?.();
+      }}
       className={cn(
         "group relative overflow-hidden rounded-2xl sm:rounded-3xl border bg-card p-3 sm:p-5 transition-all duration-200",
         highlight
           ? "border-primary/40 bg-gradient-to-br from-primary/5 via-card to-card shadow-lg shadow-primary/5"
           : "border-border/70 shadow-sm hover:border-border hover:shadow-md",
-        isClickable && "cursor-pointer active:scale-[0.99]",
+        isClickable &&
+          "cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
         className,
       )}
     >

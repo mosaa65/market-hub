@@ -49,7 +49,12 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 import { qtyCell } from "@/lib/format";
-import { decomposeStock, formatDecomposed, type DecomposeUnit } from "@/lib/stock-decompose";
+import {
+  decomposeStock,
+  formatDecomposed,
+  formatInUnit,
+  type DecomposeUnit,
+} from "@/lib/stock-decompose";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
@@ -1386,6 +1391,18 @@ function InventoryItemDetailsSheet({
   const quantityParts = row.uoms?.length ? decomposeStock(qty, row.uoms, unitLabel) : [];
   const hasPackaging =
     quantityParts.length > 1 || (quantityParts.length === 1 && quantityParts[0].factor > 1);
+  /* اختيار وحدة العرض: تفكيك مرتّب (الافتراضي) أو وحدة واحدة يحددها المستخدم */
+  const [displayUnitId, setDisplayUnitId] = useState<string | null>(null);
+  const displayUnits: { id: string; label: string }[] = [
+    { id: "", label: unitLabel || (isRtl ? "الوحدة الأساسية" : "Base") },
+    ...(row.uoms ?? []).map((u) => ({ id: u.unit_id, label: u.label })),
+  ];
+  const displayText =
+    displayUnitId != null && row.uoms?.length
+      ? formatInUnit(qty, row.uoms, displayUnitId, unitLabel)
+      : hasPackaging
+        ? formatDecomposed(quantityParts, isRtl ? "ar" : "en")
+        : qtyCell(qty);
 
   /* أحدث حركات الصنف (كل المستودعات أو المستودع المحدد) */
   const movements = useQuery<MovementLite[]>({
@@ -1502,12 +1519,31 @@ function InventoryItemDetailsSheet({
                   className="mt-1 font-mono text-3xl font-black leading-tight text-foreground"
                   dir="rtl"
                 >
-                  {hasPackaging
-                    ? formatDecomposed(quantityParts, isRtl ? "ar" : "en")
-                    : qtyCell(qty)}
+                  {displayText}
                 </p>
+                {row.uoms?.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {displayUnits.map((u) => (
+                      <button
+                        key={u.id || "base"}
+                        type="button"
+                        onClick={() => setDisplayUnitId((prev) => (prev === u.id ? null : u.id))}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
+                          displayUnitId === u.id
+                            ? "border-primary/50 bg-primary/15 text-primary"
+                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                        )}
+                      >
+                        {u.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {unitLabel || (isRtl ? "الوحدة الأساسية" : "Base unit")}
+                  {displayUnitId
+                    ? (row.uoms?.find((u) => u.unit_id === displayUnitId)?.label ?? unitLabel)
+                    : unitLabel || (isRtl ? "الوحدة الأساسية" : "Base unit")}
                   <span className="mx-1.5" aria-hidden>
                     ·
                   </span>

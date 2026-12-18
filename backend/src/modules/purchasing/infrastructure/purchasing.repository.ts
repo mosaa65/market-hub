@@ -77,6 +77,30 @@ export class PurchasingRepository {
     return rows[0].id;
   }
 
+  /**
+   * لقطة تحويل وحدة السطر من القاعدة — المصدر الموثوق للمعامل (لا الواجهة).
+   * يعيد null إذا لم يُرسل uomId أو كانت الوحدة غير مسجلة للصنف (تعامل كوحدة أساس).
+   */
+  async getLineUomSnapshot(
+    tx: PoolClient,
+    productId: string | null | undefined,
+    uomId: string | null | undefined,
+  ): Promise<{ factor: number; increment: number } | null> {
+    if (!productId || !uomId) return null;
+    const { rows } = await tx.query<{
+      factor: string;
+      increment: string;
+    }>(
+      `SELECT factor_to_base::text AS factor, quantity_increment::text AS increment
+         FROM public.product_uoms
+        WHERE product_id = $1::uuid AND unit_id = $2::uuid AND is_active = true`,
+      [productId, uomId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { factor: Number(row.factor), increment: Number(row.increment) };
+  }
+
   async getSupplierBalanceForUpdate(tx: PoolClient, supplierId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
       "SELECT coalesce(balance, 0)::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",
@@ -116,12 +140,20 @@ export class PurchasingRepository {
       uomId?: string | null;
       allocatedAdditionalCost?: number;
       effectiveUnitCost?: number;
+      /** اللقطة التاريخية لوحدة السطر (كما أدخلها المستخدم مقابل وحدة الأساس). */
+      enteredQuantity?: number | null;
+      baseQuantity?: number | null;
+      uomConversionFactor?: number | null;
+      enteredUnitCost?: number | null;
+      uomQuantityIncrement?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoice_items
-         (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id, allocated_additional_cost, effective_unit_cost)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid, coalesce($10::numeric, 0), coalesce($11::numeric, $4::numeric))
+         (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id, allocated_additional_cost, effective_unit_cost,
+          entered_quantity, base_quantity, uom_conversion_factor, entered_unit_cost, uom_quantity_increment)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid, coalesce($10::numeric, 0), coalesce($11::numeric, $4::numeric),
+               $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16::numeric)
        RETURNING id::text AS id`,
       [
         item.invoiceId,
@@ -135,6 +167,11 @@ export class PurchasingRepository {
         item.uomId ?? null,
         item.allocatedAdditionalCost != null ? String(item.allocatedAdditionalCost) : "0",
         item.effectiveUnitCost != null ? String(item.effectiveUnitCost) : String(item.unitCost),
+        item.enteredQuantity != null ? String(item.enteredQuantity) : null,
+        item.baseQuantity != null ? String(item.baseQuantity) : null,
+        item.uomConversionFactor != null ? String(item.uomConversionFactor) : null,
+        item.enteredUnitCost != null ? String(item.enteredUnitCost) : null,
+        item.uomQuantityIncrement != null ? String(item.uomQuantityIncrement) : null,
       ],
     );
     return rows[0].id;
