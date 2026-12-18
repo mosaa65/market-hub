@@ -94,6 +94,18 @@ export interface DashboardOverview {
     daily: Array<{ day: string; revenue: number; orders: number }>;
   };
   paySplit: Record<string, number>;
+  /** مقاييس الفترة السابقة المقابلة — لمؤشرات الاتجاه في كل البطاقات. */
+  prev: {
+    sales: Omit<DashboardOverview["sales"], "prevTotal">;
+    expenses: Omit<DashboardOverview["expenses"], "prevTotal">;
+    purchases: Omit<DashboardOverview["purchases"], "prevTotal">;
+    receipts: Omit<DashboardOverview["receipts"], "prevTotal">;
+    payments: Omit<DashboardOverview["payments"], "prevTotal">;
+    returns: DashboardOverview["returns"];
+    payroll: Omit<DashboardOverview["hr"], "activeEmployees" | "totalEmployees">;
+    production: DashboardOverview["production"];
+    milling: DashboardOverview["milling"];
+  };
 }
 
 type Row = Record<string, any>;
@@ -202,33 +214,12 @@ async function fetchRangeMetrics(range: DashboardPeriodRange) {
   };
 }
 
-async function fetchOverview(
-  mode: DashboardPeriodMode,
-  anchor: Date,
-  isAr: boolean,
-): Promise<DashboardOverview> {
-  const range = getDashboardPeriod(mode, anchor);
-
-  // ── النطاق الحالي + النطاق السابق (لحساب الاتجاه الحقيقي) ──────────────
-  const [current, previous] = await Promise.all([
-    fetchRangeMetrics(range),
-    fetchRangeMetrics({
-      ...range,
-      start: range.prevStart,
-      end: range.prevEnd,
-      startIso: range.prevStartIso,
-      endIso: range.prevEndIso,
-      startDay: range.prevStartDay,
-      endDay: range.prevEndDay,
-    }),
-  ]);
-
-  // ── استعلامات إضافية للنطاق الحالي (مرتجعات، إنتاج، HR، مطحنة) ──────────
+/** مقاييس الفترة الإضافية (مرتجعات، إنتاج، رواتب، مطحنة) — للحالية والسابقة. */
+async function fetchRangeExtras(range: DashboardPeriodRange) {
   const [
     salesReturnRows,
     purchaseReturnRows,
     productionRows,
-    hrEmployeesRows,
     payrollRows,
     millingDocRows,
     millingLedgerRows,
@@ -258,7 +249,6 @@ async function fetchOverview(
         .lt("created_at", range.endIso)
         .limit(2000),
     ),
-    safeList(db.from("hr_employees").select("id,status").limit(2000)),
     safeList(
       db
         .from("hr_payroll_runs")
@@ -298,11 +288,82 @@ async function fetchOverview(
 
   const prodRows = productionRows as Row[];
   const postedProd = prodRows.filter((r) => String(r.status) === "POSTED");
-  const empRows = hrEmployeesRows as Row[];
   const payRuns = (payrollRows as Row[]).filter(
     (r) => !["DRAFT", "REVERSED", "CANCELLED"].includes(String(r.status)),
   );
   const millDocs = millingDocRows as Row[];
+
+  const millFeeRevenue = millDocs.reduce((acc, d) => {
+    const invRow = d.sales_invoices;
+    const inv = Array.isArray(invRow) ? invRow[0] : invRow;
+    return acc + Math.max(0, Number(inv?.total ?? 0) - Number(inv?.discount ?? 0));
+  }, 0);
+  const payrollNet = sum(payRuns, "total_net");
+  const payrollDeductions = sum(payRuns, "total_deductions");
+
+  return {
+    returns: {
+      salesTotal: sum(salesReturnRows as Row[], "total"),
+      salesCount: (salesReturnRows as Row[]).length,
+      purchaseTotal: sum(purchaseReturnRows as Row[], "total"),
+      purchaseCount: (purchaseReturnRows as Row[]).length,
+    },
+    payroll: {
+      payrollTotal: payrollNet + payrollDeductions,
+      payrollDeductions,
+      payrollNet,
+      payrollRuns: payRuns.length,
+      payrollEmployees: payRuns.reduce((a, r) => a + (Number(r.employee_count) || 0), 0),
+    },
+    production: {
+      orders: prodRows.length,
+      postedOrders: postedProd.length,
+      totalCost: sum(postedProd, "total_cost"),
+      materialCost: sum(postedProd, "material_cost"),
+      conversionCost: sum(postedProd, "conversion_cost"),
+      outputCost: sum(postedProd, "output_cost"),
+    },
+    milling: {
+      documents: millDocs.length,
+      feeRevenue: millFeeRevenue,
+      milledKg: sum(millingLedgerRows as Row[], "kg_out"),
+      milledBags: sum(millingLedgerRows as Row[], "bags_out"),
+      operationCosts:
+        sum(millingCostRows as Row[], "diesel_total_cost") +
+        sum(millingCostRows as Row[], "direct_labor_cost"),
+    },
+  };
+}
+
+async function fetchOverview(
+  mode: DashboardPeriodMode,
+  anchor: Date,
+  isAr: boolean,
+): Promise<DashboardOverview> {
+  const range = getDashboardPeriod(mode, anchor);
+
+  // ── النطاق الحالي + النطاق السابق (لحساب الاتجاه الحقيقي) ──────────────
+  const prevRange: DashboardPeriodRange = {
+    ...range,
+    start: range.prevStart,
+    end: range.prevEnd,
+    startIso: range.prevStartIso,
+    endIso: range.prevEndIso,
+    startDay: range.prevStartDay,
+    endDay: range.prevEndDay,
+  };
+  const [current, previous] = await Promise.all([
+    fetchRangeMetrics(range),
+    fetchRangeMetrics(prevRange),
+  ]);
+
+  // ── مقاييس إضافية (مرتجعات، إنتاج، رواتب، مطحنة) للفترتين لحساب الاتجاه ──
+  const [extras, prevExtras, hrEmployeesRows] = await Promise.all([
+    fetchRangeExtras(range),
+    fetchRangeExtras(prevRange),
+    safeList(db.from("hr_employees").select("id,status").limit(2000)),
+  ]);
+  const empRows = hrEmployeesRows as Row[];
 
   // ── استعلامات ثابتة (آخر 30 يومًا / لحظية) للقوائم السفلية ──────────────
   const since30 = new Date(Date.now() - 30 * 86400_000).toISOString();
@@ -391,17 +452,6 @@ async function fetchOverview(
     paySplit[label] = (paySplit[label] ?? 0) + (Number(r.paid) || 0);
   }
 
-  // rugged for mill docs revenue
-  const millFeeRevenue = millDocs.reduce((acc, d) => {
-    const invRow = d.sales_invoices;
-    const inv = Array.isArray(invRow) ? invRow[0] : invRow;
-    return acc + Math.max(0, Number(inv?.total ?? 0) - Number(inv?.discount ?? 0));
-  }, 0);
-
-  const payrollNet = sum(payRuns, "total_net");
-  const payrollDeductions = sum(payRuns, "total_deductions");
-  const payrollEmployees = payRuns.reduce((a, r) => a + (Number(r.employee_count) || 0), 0);
-
   return {
     range,
     sales: { ...current.sales, prevTotal: previous.sales.total },
@@ -412,38 +462,14 @@ async function fetchOverview(
     },
     receipts: { ...current.receipts, prevTotal: previous.receipts.total },
     payments: { ...current.payments, prevTotal: previous.payments.total },
-    returns: {
-      salesTotal: sum(salesReturnRows as Row[], "total"),
-      salesCount: (salesReturnRows as Row[]).length,
-      purchaseTotal: sum(purchaseReturnRows as Row[], "total"),
-      purchaseCount: (purchaseReturnRows as Row[]).length,
-    },
+    returns: extras.returns,
     hr: {
       activeEmployees: empRows.filter((e) => String(e.status) === "ACTIVE").length,
       totalEmployees: empRows.length,
-      payrollTotal: payrollNet + payrollDeductions,
-      payrollDeductions,
-      payrollNet,
-      payrollRuns: payRuns.length,
-      payrollEmployees,
+      ...extras.payroll,
     },
-    production: {
-      orders: prodRows.length,
-      postedOrders: postedProd.length,
-      totalCost: sum(postedProd, "total_cost"),
-      materialCost: sum(postedProd, "material_cost"),
-      conversionCost: sum(postedProd, "conversion_cost"),
-      outputCost: sum(postedProd, "output_cost"),
-    },
-    milling: {
-      documents: millDocs.length,
-      feeRevenue: millFeeRevenue,
-      milledKg: sum(millingLedgerRows as Row[], "kg_out"),
-      milledBags: sum(millingLedgerRows as Row[], "bags_out"),
-      operationCosts:
-        sum(millingCostRows as Row[], "diesel_total_cost") +
-        sum(millingCostRows as Row[], "direct_labor_cost"),
-    },
+    production: extras.production,
+    milling: extras.milling,
     inventory: {
       lowStockCount: lowStockAll.length,
       outOfStockCount,
@@ -460,6 +486,17 @@ async function fetchOverview(
       daily,
     },
     paySplit,
+    prev: {
+      sales: previous.sales,
+      expenses: previous.expenses,
+      purchases: previous.purchases,
+      receipts: previous.receipts,
+      payments: previous.payments,
+      returns: prevExtras.returns,
+      payroll: prevExtras.payroll,
+      production: prevExtras.production,
+      milling: prevExtras.milling,
+    },
   };
 }
 

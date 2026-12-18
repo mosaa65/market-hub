@@ -54,6 +54,8 @@ import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { useMillingMode } from "@/lib/milling-mode";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { CartLine as CartLineRow } from "@/components/commerce/cart-line";
@@ -175,6 +177,7 @@ interface Warehouse {
   id: string;
   name: string;
   name_ar: string | null;
+  is_default?: boolean | null;
 }
 interface Customer {
   id: string;
@@ -354,6 +357,7 @@ function POSPage() {
   const [compatibilities, setCompatibilities] = useState<Compatibility[]>([]);
 
   const [warehouseId, setWarehouseId] = useState<string>("");
+  const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const { customerId: preselectedCustomerId } = Route.useSearch();
   const [customerId, setCustomerId] = useState<string>(preselectedCustomerId ?? "");
   const [search, setSearch] = useState("");
@@ -569,14 +573,16 @@ function POSPage() {
       // look sold out on first entry to the POS.
       void supabase
         .from("warehouses")
-        .select("id,name,name_ar")
+        .select("id,name,name_ar,is_default")
         .eq("is_active", true)
         .order("name")
         .then(({ data, error }) => {
           if (error || !data?.length) return;
           setWarehouses(data as Warehouse[]);
           setWarehouseId((current) =>
-            data.some((warehouse) => warehouse.id === current) ? current : data[0].id,
+            data.some((warehouse) => warehouse.id === current)
+              ? current
+              : ((data as Warehouse[]).find((w) => w.is_default) ?? data[0]).id,
           );
         });
 
@@ -593,7 +599,11 @@ function POSPage() {
         vModelsRes,
         compatsRes,
       ] = await Promise.allSettled([
-        supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
+        supabase
+          .from("warehouses")
+          .select("id,name,name_ar,is_default")
+          .eq("is_active", true)
+          .order("name"),
         // «عميل نقدي» المزروع (seeds/01_system/09_essential_partners) يظهر هنا
         // كأي عميل — النظام واحد، والبيع الفوري يُسجَّل عليه فعلاً بدل NULL.
         // (بند 5 في 05_خطة_التكامل_الشامل.md)
@@ -880,7 +890,10 @@ function POSPage() {
       // Auto-select warehouse if not set or if current one not in list
       if (loadedWarehouses.length > 0) {
         setWarehouseId((current) =>
-          loadedWarehouses.some((w) => w.id === current) ? current : loadedWarehouses[0].id,
+          loadedWarehouses.some((w) => w.id === current)
+            ? current
+            : ((loadedWarehouses as Warehouse[]).find((w) => w.is_default) ?? loadedWarehouses[0])
+                .id,
         );
       }
 
@@ -2426,7 +2439,6 @@ function POSPage() {
       {/* ─── Compact Executive POS Workspace Shell ─── */}
       {/* الحشو والفجوات مصغّرة — لا تسرق مساحة من الهيدر والفوتر واللوحتين */}
       <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[800px]:grid-cols-[minmax(0,1fr)_clamp(300px,28vw,400px)] min-[800px]:grid-rows-[auto_minmax(0,1fr)]">
-        <div className="hidden min-w-0 items-center justify-end gap-2 px-1 py-0.5 sm:flex lg:col-span-2 lg:row-start-1 lg:shrink-0" />
         {/* ─── Top Executive Command Deck ─── */}
         <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface px-1.5 py-1.5 shadow-xs sm:gap-2 sm:px-3 sm:py-2 min-[800px]:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
@@ -2454,28 +2466,18 @@ function POSPage() {
               </button>
             </div>
 
-            {/* Warehouse Selector (if multi_warehouse) */}
-            {isModuleEnabled("multi_warehouse") && warehouses.length > 1 && (
-              <div className="relative flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300 sm:h-9 xl:px-3">
-                <WarehouseIcon className="size-3.5 shrink-0" />
-                <select
-                  dir={lang === "ar" ? "rtl" : "ltr"}
-                  aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
-                  value={warehouseId}
-                  onChange={(e) => setWarehouseId(e.target.value)}
-                  className="h-full min-w-0 max-w-[5.5rem] cursor-pointer appearance-none bg-transparent pe-4 text-[10px] font-semibold outline-none sm:max-w-24 sm:text-[11px] xl:max-w-40 xl:pe-0 xl:text-xs"
-                >
-                  {warehouses.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                    </option>
-                  ))}
-                </select>
-                <span className="hidden shrink-0 text-[11px] font-medium xl:inline">
-                  {lang === "ar" ? "المستو��ع" : "Warehouse"}
-                </span>
-                <ChevronDown className="pointer-events-none absolute end-1.5 top-1/2 size-3 -translate-y-1/2 text-amber-700 dark:text-amber-300 xl:hidden" />
-              </div>
+            {/* منتقي المستودع الموحد — أيقونة على الجوال، واسم المستودع من sm */}
+            {isModuleEnabled("multi_warehouse") && (
+              <WarehousePicker
+                options={warehouses}
+                value={warehouseId}
+                onChange={setWarehouseId}
+                lang={lang}
+                compactOnSmall
+                dataFormNav={false}
+                onAddNew={() => setWarehouseDialogOpen(true)}
+                className="h-10 shrink-0 sm:max-w-44"
+              />
             )}
             <div className="flex shrink-0 items-center gap-1 2xl:contents">
               {/* Invoice Date */}
@@ -2584,21 +2586,17 @@ function POSPage() {
                     </div>
                   </div>
 
-                  {isModuleEnabled("multi_warehouse") && warehouses.length > 1 && (
-                    <div className="pos-warehouse-control relative w-[min(22vw,140px)] min-w-[88px] shrink-0">
-                      <select
-                        dir={lang === "ar" ? "rtl" : "ltr"}
-                        aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
+                  {isModuleEnabled("multi_warehouse") && (
+                    <div className="pos-warehouse-control self-end">
+                      <WarehousePicker
+                        options={warehouses}
                         value={warehouseId}
-                        onChange={(e) => setWarehouseId(e.target.value)}
-                        className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-2 text-[11px] font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-                      >
-                        {warehouses.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setWarehouseId}
+                        lang={lang}
+                        dataFormNav={false}
+                        onAddNew={() => setWarehouseDialogOpen(true)}
+                        className="h-10"
+                      />
                     </div>
                   )}
 
@@ -3734,6 +3732,24 @@ function POSPage() {
         </div>
       </div>
 
+      <WarehouseFormDialog
+        open={warehouseDialogOpen}
+        onClose={() => setWarehouseDialogOpen(false)}
+        onSaved={(created) => {
+          if (!created?.id) return;
+          setWarehouses((prev) => [
+            {
+              id: created.id,
+              name: created.name,
+              name_ar: created.name_ar ?? null,
+              is_default: created.is_default,
+            },
+            ...prev.filter((w) => w.id !== created.id),
+          ]);
+          setWarehouseId(created.id);
+        }}
+      />
+
       <PaymentSplitCatalogDialog
         open={splitEditorOpen}
         onOpenChange={(open) => {
@@ -4006,7 +4022,7 @@ function POSPage() {
 function CatalogSkeleton({ viewMode }: { viewMode: "cards" | "list" | "table" }) {
   if (viewMode === "cards") {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+      <div className="pos-product-grid grid gap-2.5">
         {Array.from({ length: 12 }).map((_, i) => (
           <div
             key={i}

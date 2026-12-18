@@ -1,7 +1,7 @@
 import * as React from "react";
-import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronDown, ChevronUp, TrendingDown, TrendingUp, Minus } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { cn } from "@/lib/utils";
 
 export type StatTone = "amber" | "emerald" | "rose" | "violet" | "sky" | "primary";
@@ -30,8 +30,6 @@ export interface DashboardStatCardProps {
   badge?: React.ReactNode;
   /** رابط الانتقال للأقسام ذات الصفحة (اختياري). */
   to?: string;
-  /** تفاصيل إضافية تظهر عند الضغط على «إظهار». */
-  details?: StatDetail[];
   /** سطر إضافي صغير يظهر دائمًا أسفل القيمة (مثل الاتجاه). */
   footer?: React.ReactNode;
   highlight?: boolean;
@@ -45,10 +43,25 @@ export interface DashboardStatCardProps {
   };
 }
 
+const TONE_ICON: Record<StatTone, string> = {
+  amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  emerald: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  rose: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+  violet: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
+  sky: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+  primary: "bg-primary/10 text-primary",
+};
+
+function asText(node: React.ReactNode): string | undefined {
+  if (node == null || node === false) return undefined;
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  return undefined;
+}
+
 /**
- * بطاقة إحصائية بنفس لغة تصميم اللوحة (VortexMetricCard) مع تفاصيل قابلة للطي
- * مثل ميزة «ملاحظة وخصم اختياري» في سلة نقطة البيع: مختصرة افتراضيًا،
- * وعند «إظهار» تظهر كل الأرقام داخل البطاقة نفسها.
+ * بطاقة إجمالي — مطابقة تمامًا لبطاقات اللوحة الرئيسية (VortexMetricCard):
+ * نفس الشكل والأيقونة والمسافات. لا تحتوي تفاصيل قابلة للطي داخلها؛ ميزة
+ * «إظهار / إخفاء» أصبحت على مستوى قسم الإجماليات كاملًا في اللوحة.
  */
 export function DashboardStatCard({
   title,
@@ -58,158 +71,35 @@ export function DashboardStatCard({
   tone = "primary",
   badge,
   to,
-  details,
   footer,
   highlight = false,
   loading = false,
   trend,
 }: DashboardStatCardProps) {
-  const [open, setOpen] = useState(false);
-  const hasDetails = Boolean(details && details.length > 0);
-
-  const header = (
-    <div className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 items-start gap-2">
-        {icon && (
-          <span
-            className={cn(
-              "grid size-8 shrink-0 place-items-center rounded-xl border shadow-xs",
-              STAT_TONES[tone],
-            )}
-          >
-            {icon}
-          </span>
-        )}
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h4 className="truncate text-[11px] font-semibold text-muted-foreground sm:text-xs">
-              {title}
-            </h4>
-            {badge != null && (
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
-                {badge}
-              </span>
-            )}
-          </div>
-          {loading ? (
-            <span className="mt-1 block h-6 w-20 animate-pulse rounded-md bg-surface-3/70" />
-          ) : (
-            <div className="mt-0.5 truncate font-mono text-base font-black tracking-tight text-foreground sm:text-xl">
-              {value}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+  // العدّادات (badge) أُلغيت من بطاقات الإجماليات؛ المعلومة تُكتب في سطر الوصف أسفل الخط.
+  void badge;
+  const card = (
+    <VortexMetricCard
+      title={asText(title) ?? ""}
+      value={asText(value) ?? ""}
+      subtitle={asText(subtitle) ?? asText(footer)}
+      currency=""
+      loading={loading}
+      className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
+      icon={icon && <span className="[&>svg]:size-4 sm:[&>svg]:size-5">{icon}</span>}
+      iconClassName={TONE_ICON[tone]}
+      trend={trend}
+      highlight={highlight}
+    />
   );
-
-  const body = (
-    <div className="flex flex-1 flex-col">
-      {header}
-      {subtitle && (
-        <div className="mt-1.5 truncate text-[10px] font-medium text-muted-foreground sm:text-[11px]">
-          {subtitle}
-        </div>
-      )}
-
-      {(trend || footer) && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/40 pt-1.5 text-[10px] sm:text-[11px]">
-          {trend ? (
-            <span
-              className={cn(
-                "inline-flex shrink-0 items-center gap-0.5 font-bold",
-                trend.direction === "up" || trend.isPositive === true
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : trend.direction === "down" || trend.isPositive === false
-                    ? "text-rose-600 dark:text-rose-400"
-                    : "text-muted-foreground",
-              )}
-            >
-              {trend.direction === "up" ? (
-                <TrendingUp className="size-3" />
-              ) : trend.direction === "down" ? (
-                <TrendingDown className="size-3" />
-              ) : (
-                <Minus className="size-3" />
-              )}
-              <span>{trend.value}</span>
-              {trend.label && (
-                <span className="font-normal text-muted-foreground">({trend.label})</span>
-              )}
-            </span>
-          ) : (
-            <span />
-          )}
-          {footer && <span className="truncate text-[10px] text-muted-foreground">{footer}</span>}
-        </div>
-      )}
-
-      {hasDetails && (
-        <div className="mt-2">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setOpen((v) => !v);
-            }}
-            aria-expanded={open}
-            className="flex w-full items-center justify-between rounded-lg px-1 py-0.5 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-          >
-            <span>{open ? "إخفاء التفاصيل" : "تفاصيل أكثر"}</span>
-            {open ? (
-              <span className="inline-flex items-center gap-0.5 text-primary">
-                إخفاء <ChevronUp className="size-3" />
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-0.5 text-primary">
-                إظهار <ChevronDown className="size-3" />
-              </span>
-            )}
-          </button>
-          {open && (
-            <div className="mt-1 animate-in fade-in space-y-1 rounded-xl border border-border/50 bg-zinc-50/70 p-2 text-[10px] dark:bg-zinc-900/50">
-              {details!.map((d, i) => (
-                <div key={i} className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">{d.label}</span>
-                  <span
-                    className={cn(
-                      "font-mono font-bold tabular-nums",
-                      d.tone === "good"
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : d.tone === "bad"
-                          ? "text-rose-600 dark:text-rose-400"
-                          : d.tone === "muted"
-                            ? "text-muted-foreground"
-                            : "text-foreground",
-                    )}
-                  >
-                    {d.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-
-  const shellClass = cn(
-    "group relative flex flex-col overflow-hidden rounded-2xl border bg-card p-3 shadow-sm transition-all duration-200 sm:rounded-3xl sm:p-3.5",
-    highlight
-      ? "border-primary/40 bg-gradient-to-br from-primary/5 via-card to-card shadow-primary/5"
-      : "border-border/70 hover:border-border hover:shadow-md",
-  );
-
   if (to) {
     return (
-      <Link to={to as any} className={cn(shellClass, "block focus:outline-none")}>
-        {body}
+      <Link to={to as any} className="block h-full focus:outline-none">
+        {card}
       </Link>
     );
   }
-  return <div className={shellClass}>{body}</div>;
+  return <div className="h-full">{card}</div>;
 }
 
 export interface DashboardSectionProps {
@@ -222,7 +112,10 @@ export interface DashboardSectionProps {
   children: React.ReactNode;
 }
 
-/** قسم عملياتي: ترويسة + شبكة بطاقات (أربع بطاقات في الصف على الشاشات الواسعة). */
+/**
+ * قسم عملياتي — بلا حاوية: عنوان نصي مع أيقونة دائرية ووصف الفترة، ورابط «الكل»
+ * نصي في الطرف المقابل، ثم شبكة البطاقات مباشرة (أربع بطاقات في الصف على الواسعة).
+ */
 export function DashboardSection({
   title,
   subtitle,
@@ -233,37 +126,41 @@ export function DashboardSection({
   children,
 }: DashboardSectionProps) {
   return (
-    <section className="rounded-2xl border border-border/70 bg-white/60 p-2.5 shadow-xs sm:rounded-3xl sm:p-3.5 dark:bg-card/60">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+    <section className="space-y-2.5 sm:space-y-3">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {icon && (
             <span
               className={cn(
-                "grid size-8 shrink-0 place-items-center rounded-xl border shadow-xs",
+                "grid size-8 shrink-0 place-items-center rounded-full border shadow-xs sm:size-9 [&>svg]:size-4",
                 STAT_TONES[tone],
               )}
             >
               {icon}
             </span>
           )}
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-foreground">{title}</h3>
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h3 className="truncate text-sm font-black tracking-tight text-foreground sm:text-[15px]">
+              {title}
+            </h3>
             {subtitle && (
-              <p className="truncate text-[11px] font-medium text-muted-foreground">{subtitle}</p>
+              <span className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs">
+                {subtitle}
+              </span>
             )}
           </div>
         </div>
         {to && (
           <Link
             to={to as any}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
+            className="group/all inline-flex shrink-0 items-center gap-0.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
           >
             {linkLabel ?? "الكل"}
-            <ChevronLeft className="size-3.5 ltr:rotate-180" />
+            <ChevronLeft className="size-3.5 transition-transform group-hover/all:-translate-x-0.5 ltr:rotate-180 ltr:group-hover/all:translate-x-0.5" />
           </Link>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">{children}</div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{children}</div>
     </section>
   );
 }

@@ -39,6 +39,8 @@ import {
   startOfDay,
 } from "@/components/dashboard/dashboard-period";
 import { useDashboardOverview } from "@/components/dashboard/use-dashboard-overview";
+import { DashboardPeriodNavigator } from "@/components/dashboard/dashboard-period-navigator";
+import { DashboardAttentionCard } from "@/components/dashboard/dashboard-attention-card";
 import {
   ShoppingCart,
   Users,
@@ -74,6 +76,8 @@ import {
   ScrollText,
   Layers,
   CircleDollarSign,
+  LayoutGrid,
+  ChevronDown,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_app/dashboard")({
@@ -186,30 +190,52 @@ function getRoleMeta(
   };
 }
 
-function buildTrend(current: number, previous: number, isAr: boolean) {
+function avgOf(total?: number, count?: number) {
+  return count ? (total ?? 0) / count : 0;
+}
+
+function trendLabel(isAr: boolean, mode?: DashboardPeriodMode) {
+  switch (mode) {
+    case "day":
+      return isAr ? "مقابل اليوم السابق" : "vs previous day";
+    case "week":
+      return isAr ? "مقابل الأسبوع السابق" : "vs previous week";
+    case "month":
+      return isAr ? "مقابل الشهر السابق" : "vs previous month";
+    case "year":
+      return isAr ? "مقابل السنة السابقة" : "vs previous year";
+    default:
+      return isAr ? "مقابل الفترة السابقة" : "vs previous";
+  }
+}
+
+/**
+ * مؤشر الاتجاه مقابل الفترة السابقة المقابلة.
+ * inverse: للمقاييس التي ارتفاعها سلبي (مصروفات، ذمم، مرتجعات، تكاليف).
+ */
+function buildTrend(
+  current: number,
+  previous: number,
+  isAr: boolean,
+  mode?: DashboardPeriodMode,
+  inverse = false,
+) {
   const t = computeTrend(current, previous);
-  if (t.pct === null) {
+  const label = trendLabel(isAr, mode);
+  const isPositive =
+    t.direction === "neutral" ? undefined : inverse ? t.direction === "down" : t.direction === "up";
+  if (t.pct === null || (previous === 0 && current === 0)) {
     if (current === 0 && previous === 0) {
-      return {
-        value: isAr ? "ثابت" : "Flat",
-        direction: "neutral" as const,
-        isPositive: true,
-        label: isAr ? "مقابل الفترة السابقة" : "vs previous",
-      };
+      return { value: isAr ? "ثابت" : "Flat", direction: "neutral" as const, label };
     }
-    return {
-      value: isAr ? "جديد" : "New",
-      direction: t.direction,
-      isPositive: t.isPositive,
-      label: isAr ? "مقابل الفترة السابقة" : "vs previous",
-    };
+    return { value: isAr ? "جديد" : "New", direction: t.direction, isPositive, label };
   }
   const sign = t.pct > 0 ? "+" : "";
   return {
     value: toSystemDigits(`${sign}${t.pct}%`),
     direction: t.direction,
-    isPositive: t.isPositive,
-    label: isAr ? "مقابل الفترة السابقة" : "vs previous",
+    isPositive,
+    label,
   };
 }
 
@@ -258,6 +284,14 @@ function DashboardPage() {
   const { isMillingActive } = useMillingMode();
 
   const { data, isLoading } = useDashboardOverview(periodMode, anchorDate, isAr);
+  const tr = (current?: number, previous?: number, inverse = false) =>
+    buildTrend(current ?? 0, previous ?? 0, isAr, periodMode, inverse);
+  /** مؤشر للمقاييس اللحظية التي لا فترة سابقة لها (المخزون، عدد الموظفين). */
+  const liveTrend = {
+    value: isAr ? "لحظي" : "Live",
+    direction: "neutral" as const,
+    label: isAr ? "الحالة الآن" : "current state",
+  };
 
   const paymentPie = Object.entries(data?.paySplit ?? {}).map(([name, value]) => ({ name, value }));
   const paymentTotal = paymentPie.reduce((sum, p) => sum + Number(p.value || 0), 0);
@@ -283,6 +317,33 @@ function DashboardPage() {
 
   const GreetingIcon = greeting.icon;
 
+  // إظهار/إخفاء أقسام الإجماليات (يُحفظ اختيار المستخدم)
+  const [showTotals, setShowTotals] = useState<boolean>(false);
+  useEffect(() => {
+    try {
+      setShowTotals(window.localStorage.getItem("dashboard.showTotals") === "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggleTotals = () => {
+    setShowTotals((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem("dashboard.showTotals", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  // الساعة الحية + التاريخ الميلادي والهجري (تُعرض داخل حاوية الموجز)
+  const gregorianFull = formatGregorianFull(now, isAr);
+  const hijri = formatHijri(now, isAr);
+  const clockH = now.getHours();
+  const clockTime = `${String(clockH % 12 || 12).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")} ${isAr ? (clockH >= 12 ? "م" : "ص") : clockH >= 12 ? "PM" : "AM"}`;
+
   /*
    * Metric cards live inside the executive deck grid so that, on tablet-width
    * content (iPad, or a desktop with the sidebar collapsed), they sit beside the
@@ -301,7 +362,7 @@ function DashboardPage() {
           className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
           icon={<ShoppingCart className="size-4 sm:size-5" />}
           iconClassName="bg-primary/10 text-primary"
-          trend={buildTrend(data?.sales.total ?? 0, data?.sales.prevTotal ?? 0, isAr)}
+          trend={tr(data?.sales.total, data?.sales.prevTotal)}
         />
       </Link>
 
@@ -316,7 +377,7 @@ function DashboardPage() {
           className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
           icon={<Banknote className="size-4 sm:size-5" />}
           iconClassName="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          trend={buildTrend(data?.receipts.total ?? 0, data?.receipts.prevTotal ?? 0, isAr)}
+          trend={tr(data?.receipts.total, data?.receipts.prevTotal)}
         />
       </Link>
 
@@ -330,49 +391,31 @@ function DashboardPage() {
           className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
           icon={<Wallet className="size-4 sm:size-5" />}
           iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-          trend={buildTrend(data?.expenses.total ?? 0, data?.expenses.prevTotal ?? 0, isAr)}
+          trend={tr(data?.expenses.total, data?.expenses.prevTotal, true)}
         />
       </Link>
 
-      <Link
-        to="/inventory"
-        search={{ productId: undefined }}
-        className="block focus:outline-none h-full"
-      >
+      <Link to="/debts" className="block focus:outline-none h-full">
         <VortexMetricCard
-          title={isAr ? "تنبيهات المخزون" : "Stock alerts"}
-          value={num(data?.inventory.lowStockCount ?? 0)}
+          title={isAr ? "الذمم المستحقة" : "Receivables"}
+          value={money(data?.fixed.receivables ?? 0)}
           subtitle={
-            (data?.inventory.lowStockCount ?? 0) > 0
-              ? isAr
-                ? "منتجات تحت حد الطلب"
-                : "Items below min stock"
-              : isAr
-                ? "المخزون بمستوى ممتاز"
-                : "Stock level healthy"
+            isAr
+              ? `أرصدة ${num(data?.fixed.topDebtors.length ?? 0)} عملاء · تراكمي`
+              : `${num(data?.fixed.topDebtors.length ?? 0)} customers · cumulative`
           }
+          trend={liveTrend}
+          badge={isAr ? "تحصيل" : "Collect"}
           currency=""
           loading={isLoading}
           className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-          icon={<AlertTriangle className="size-4 sm:size-5" />}
+          icon={<CircleDollarSign className="size-4 sm:size-5" />}
           iconClassName={
-            (data?.inventory.lowStockCount ?? 0) > 0
-              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+            (data?.fixed.receivables ?? 0) > 0
+              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
               : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
           }
-          trend={{
-            value:
-              (data?.inventory.lowStockCount ?? 0) > 0
-                ? `${num(data?.inventory.lowStockCount ?? 0)}`
-                : isAr
-                  ? "سليم ✓"
-                  : "Optimal ✓",
-            direction: (data?.inventory.lowStockCount ?? 0) > 0 ? "down" : "up",
-            isPositive: (data?.inventory.lowStockCount ?? 0) === 0,
-            label:
-              (data?.inventory.lowStockCount ?? 0) > 0 ? (isAr ? "نواقص" : "items") : undefined,
-          }}
-          highlight={(data?.inventory.lowStockCount ?? 0) > 0}
+          highlight={(data?.fixed.receivables ?? 0) > 0}
         />
       </Link>
     </div>
@@ -511,423 +554,141 @@ function DashboardPage() {
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════
-          EXECUTIVE WORKFLOW DECK: (OPERATIONS BRIEFING + CLOCK + QUICK ACTIONS) + (LUXURY CHRONOS)
+          EXECUTIVE DECK — ثلاث حاويات: (الموجز + الساعة + الإطلاق) · (نبض الفترة) · (التنقّل الزمني)
+          على اللابتوب تُكبَّر الحاويات الثلاث وحدها (zoom) كأنها بمقاس متصفح 105–110%
+          دون أن تتجاوز عرض العمود: الأداة تحسب العرض داخل الحاوية تلقائيًا.
           ═══════════════════════════════════════════════════════════════════════ */}
       <div className="@container mb-6 space-y-4">
-        {(() => {
-          // Calendar grid for the anchor month
-          const calYear = anchorDate.getFullYear();
-          const calMonth = anchorDate.getMonth();
-          const firstDayOfMonth = new Date(calYear, calMonth, 1);
-          const lastDayOfMonth = new Date(calYear, calMonth + 1, 0);
-          const daysInMonth = lastDayOfMonth.getDate();
-
-          // Week starts on Saturday (0) through Friday (6)
-          const startOffset = (firstDayOfMonth.getDay() + 1) % 7;
-          const prevMonthLastDate = new Date(calYear, calMonth, 0).getDate();
-
-          const calendarCells: Array<{ day: number; date: Date; isCurrentMonth: boolean }> = [];
-          for (let i = startOffset - 1; i >= 0; i--) {
-            const d = prevMonthLastDate - i;
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth - 1, d),
-              isCurrentMonth: false,
-            });
-          }
-          for (let d = 1; d <= daysInMonth; d++) {
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth, d),
-              isCurrentMonth: true,
-            });
-          }
-          const targetTotal = calendarCells.length > 35 ? 42 : 35;
-          const nextDaysNeeded = targetTotal - calendarCells.length;
-          for (let d = 1; d <= nextDaysNeeded; d++) {
-            calendarCells.push({
-              day: d,
-              date: new Date(calYear, calMonth + 1, d),
-              isCurrentMonth: false,
-            });
-          }
-
-          const monthNamesAr = [
-            "يناير",
-            "فبراير",
-            "مارس",
-            "أبريل",
-            "مايو",
-            "يونيو",
-            "يوليو",
-            "أغسطس",
-            "سبتمبر",
-            "أكتوبر",
-            "نوفمبر",
-            "ديسمبر",
-          ];
-          const monthNamesEn = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-          ];
-
-          const weekHeadersAr = ["سبت", "أحد", "إثن", "ثلا", "أرب", "خمي", "جمع"];
-          const weekHeadersEn = ["Sa", "Su", "Mo", "Tu", "We", "Th", "Fr"];
-          const weekHeaders = isAr ? weekHeadersAr : weekHeadersEn;
-
-          const selectedFormalDate = formatFormalDate(anchorDate, { isRtl: isAr });
-          const gregorianFull = formatGregorianFull(now, isAr);
-          const hijri = formatHijri(now, isAr);
-
-          const clockH = now.getHours();
-          const clockM = String(now.getMinutes()).padStart(2, "0");
-          const clockS = String(now.getSeconds()).padStart(2, "0");
-          const clockH12 = String(clockH % 12 || 12).padStart(2, "0");
-          const clockPeriod = isAr ? (clockH >= 12 ? "م" : "ص") : clockH >= 12 ? "PM" : "AM";
-          const clockTime = `${clockH12}:${clockM}:${clockS} ${clockPeriod}`;
-
-          const PERIOD_MODES: DashboardPeriodMode[] = ["day", "week", "month", "year"];
-
-          return (
-            <>
-              <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 @2xl:grid-cols-2 @4xl:grid-cols-12">
-                {/* Card 1: Operational Briefing + Live Clock + Quick Launchers (4 cols) */}
-                <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-4 dark:bg-card">
-                  <div className="relative space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="grid size-8 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 sm:size-9 dark:text-amber-400">
-                          <Activity className="size-4 sm:size-4.5" />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-bold tracking-tight text-foreground sm:text-[15px]">
-                            {isAr
-                              ? "الموجز التنفيذي والجاهزية اليومية"
-                              : "Executive Operations Briefing"}
-                          </h3>
-                          <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
-                            {isAr
-                              ? "كفاءة حركة النقد ومسارات الإنجاز الفوري"
-                              : "Cash velocity & rapid execution paths"}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="hidden items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 sm:inline-flex dark:text-emerald-400">
-                        <CheckCircle2 className="size-3" />
-                        <span>{isAr ? "تشغيلي" : "Optimal"}</span>
-                      </span>
-                    </div>
-
-                    {/* Live Clock — يملأ المكان بين الموجز وأزرار الإطلاق */}
-                    <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-border/60 bg-gradient-to-b from-zinc-50/80 to-white px-3 py-4 text-center dark:from-zinc-900/60 dark:to-card">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
-                        <Clock className="size-3 animate-pulse text-amber-500" />
-                        <span>{isAr ? "التوقيت المحلي" : "Local time"}</span>
-                        <Radio className="size-1.5 animate-pulse text-emerald-500" />
-                      </div>
-                      <div
-                        dir="ltr"
-                        className="mt-1.5 font-mono text-3xl font-black leading-none tracking-widest text-foreground sm:text-[38px]"
-                      >
-                        {clockTime}
-                      </div>
-                      <div className="mt-3 space-y-1 text-[11px] font-semibold text-muted-foreground">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <CalendarCheck className="size-3 shrink-0 text-amber-500" />
-                          <span>{gregorianFull}</span>
-                        </div>
-                        {hijri && (
-                          <div className="flex items-center justify-center gap-1.5 text-[10.5px]">
-                            <Moon className="size-3 shrink-0 text-primary" />
-                            <span>{hijri}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+        <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 @2xl:grid-cols-2 @4xl:grid-cols-12">
+          {/* Card 1: Operational Briefing + Live Clock + Quick Launchers (4 cols) */}
+          <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-4 lg:[zoom:1.05] xl:[zoom:1.1] dark:bg-card">
+            <div className="relative space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="grid size-8 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-600 sm:size-9 dark:text-amber-400">
+                    <Activity className="size-4 sm:size-4.5" />
                   </div>
-
-                  {/* Fast Launchers Dock — زران في كل صف يملآن الحاوية */}
-                  <div className="relative mt-3 border-t border-border/50 pt-2.5">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-muted-foreground sm:text-xs">
-                        {isAr ? "مسارات الإطلاق السريع:" : "Fast Actions:"}
-                      </span>
-                      <span className="text-[10px] font-medium text-muted-foreground/80">
-                        {isAr ? "اختصارات سريعة" : "Shortcuts"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Link
-                        to="/pos"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 px-2.5 text-[11.5px] font-bold text-white shadow-xs transition-all hover:from-amber-600 hover:to-amber-700 active:scale-95 sm:text-xs"
-                      >
-                        <Zap className="size-3 sm:size-3.5" />
-                        <span>{isAr ? "نقطة البيع" : "POS"}</span>
-                        <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[9px] font-mono">
-                          F2
-                        </kbd>
-                      </Link>
-
-                      <Link
-                        to="/sales"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Receipt className="size-3 text-muted-foreground sm:size-3.5" />
-                        <span>{isAr ? "الفواتير" : "Invoices"}</span>
-                      </Link>
-
-                      <Link
-                        to="/debts"
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Wallet className="size-3 text-amber-500 sm:size-3.5" />
-                        <span>{isAr ? "الديون" : "Debts"}</span>
-                      </Link>
-
-                      <Link
-                        to={"/products" as any}
-                        search={{ barcode: undefined } as any}
-                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
-                      >
-                        <Package className="size-3 text-muted-foreground sm:size-3.5" />
-                        <span>{isAr ? "المنتجات" : "Products"}</span>
-                      </Link>
-                    </div>
+                  <div>
+                    <h3 className="text-sm font-bold tracking-tight text-foreground sm:text-[15px]">
+                      {isAr ? "الموجز التنفيذي والجاهزية اليومية" : "Executive Operations Briefing"}
+                    </h3>
+                    <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+                      {isAr
+                        ? "كفاءة حركة النقد ومسارات الإنجاز الفوري"
+                        : "Cash velocity & rapid execution paths"}
+                    </p>
                   </div>
                 </div>
-
-                {/* Card 2: Luxury Executive Chronos & Full Month Calendar (8 cols) — full-width nav header */}
-                <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-xs sm:rounded-3xl sm:p-3.5 @4xl:col-span-8 dark:bg-card">
-                  <div className="space-y-2.5">
-                    {/* Full-width Period Navigation Header */}
-                    <div className="space-y-2 border-b border-border/50 pb-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => stepPeriod(-1)}
-                          className="grid size-8 shrink-0 place-items-center rounded-full border border-border/70 bg-zinc-50 text-foreground shadow-2xs transition-all hover:bg-zinc-100 active:scale-95 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                          title={
-                            periodMode === "day"
-                              ? isAr
-                                ? "اليوم السابق"
-                                : "Previous day"
-                              : periodMode === "week"
-                                ? isAr
-                                  ? "الأسبوع السابق"
-                                  : "Previous week"
-                                : periodMode === "month"
-                                  ? isAr
-                                    ? "الشهر السابق"
-                                    : "Previous month"
-                                  : isAr
-                                    ? "السنة السابقة"
-                                    : "Previous year"
-                          }
-                        >
-                          <ChevronRight className="size-4 rotate-180 rtl:rotate-0" />
-                        </button>
-
-                        <div className="min-w-0 flex-1 text-center">
-                          <div className="truncate text-sm font-black tracking-tight text-foreground sm:text-base">
-                            {periodLabel}
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-muted-foreground sm:text-[11px]">
-                            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
-                              {periodModeLabel(periodMode, isAr)}
-                            </span>
-                            {isSelectedToday && (
-                              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-                                {isAr ? "مباشر" : "Live"}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => stepPeriod(1)}
-                          className="grid size-8 shrink-0 place-items-center rounded-full border border-border/70 bg-zinc-50 text-foreground shadow-2xs transition-all hover:bg-zinc-100 active:scale-95 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                          title={
-                            periodMode === "day"
-                              ? isAr
-                                ? "اليوم التالي"
-                                : "Next day"
-                              : periodMode === "week"
-                                ? isAr
-                                  ? "الأسبوع التالي"
-                                  : "Next week"
-                                : periodMode === "month"
-                                  ? isAr
-                                    ? "الشهر التالي"
-                                    : "Next month"
-                                  : isAr
-                                    ? "السنة التالية"
-                                    : "Next year"
-                          }
-                        >
-                          <ChevronLeft className="size-4 rotate-180 rtl:rotate-0" />
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={goToday}
-                            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-bold transition-all active:scale-95 ${
-                              isSelectedToday
-                                ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                : "border-border/70 bg-zinc-50 text-foreground hover:bg-zinc-100 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                            }`}
-                          >
-                            <CalendarCheck className="size-3" />
-                            {isAr ? "اليوم" : "Today"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={goYesterday}
-                            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-bold transition-all active:scale-95 ${
-                              isSelectedYesterday
-                                ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                : "border-border/70 bg-zinc-50 text-foreground hover:bg-zinc-100 dark:bg-zinc-800 dark:hover:bg-zinc-700"
-                            }`}
-                          >
-                            {isAr ? "أمس" : "Yesterday"}
-                          </button>
-                          {!isSelectedToday && (
-                            <button
-                              type="button"
-                              onClick={goToday}
-                              className="grid size-7 place-items-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-500 shadow-2xs transition-all hover:bg-amber-500/20 active:scale-95"
-                              title={isAr ? "العودة لتاريخ اليوم" : "Reset to Today"}
-                            >
-                              <RotateCcw className="size-3" />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="inline-flex items-center gap-0.5 rounded-full border border-border/70 bg-zinc-50 p-0.5 dark:bg-zinc-900/60">
-                          {PERIOD_MODES.map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => setPeriodMode(m)}
-                              className={`h-6 rounded-full px-2.5 text-[10px] font-bold transition-all ${
-                                periodMode === m
-                                  ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {periodModeLabel(m, isAr)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Full Month Calendar Grid */}
-                    <div className="rounded-xl border border-border/50 bg-zinc-50/50 p-2 dark:bg-zinc-900/40">
-                      <div className="mb-1 grid grid-cols-7 gap-1 text-center">
-                        {weekHeaders.map((w, idx) => (
-                          <span
-                            key={idx}
-                            className="py-0.5 text-[10px] font-bold text-muted-foreground/80 sm:text-[10.5px]"
-                          >
-                            {w}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div className="grid grid-cols-7 place-items-center gap-1">
-                        {calendarCells.map((cell, idx) => {
-                          const cellDateKey = `${cell.date.getFullYear()}-${String(cell.date.getMonth() + 1).padStart(2, "0")}-${String(cell.date.getDate()).padStart(2, "0")}`;
-                          const isSelected = periodMode === "day" && cellDateKey === anchorKey;
-                          const isTodayCell = cellDateKey === todayKey;
-                          const inRange =
-                            !!data &&
-                            periodMode !== "day" &&
-                            cell.date >= data.range.start &&
-                            cell.date < data.range.end;
-
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                setPeriodMode("day");
-                                setAnchorDate(startOfDay(cell.date));
-                              }}
-                              className={`grid size-6 place-items-center rounded-full font-mono text-[10px] font-semibold transition-all sm:size-6.5 sm:text-[11px] ${
-                                isSelected
-                                  ? "scale-105 bg-gradient-to-tr from-amber-500 to-amber-600 font-black text-white shadow-xs ring-2 ring-amber-500/50"
-                                  : inRange
-                                    ? "border border-primary/40 bg-primary/10 font-bold text-primary hover:bg-primary/20"
-                                    : isTodayCell
-                                      ? "border border-amber-500/60 bg-amber-500/10 font-bold text-amber-500 hover:bg-amber-500/20"
-                                      : cell.isCurrentMonth
-                                        ? "text-foreground hover:scale-105 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                                        : "text-[9px] text-muted-foreground/35 hover:text-muted-foreground/60"
-                              }`}
-                              title={formatFormalDate(cell.date, { isRtl: isAr })}
-                            >
-                              {cell.day}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Selected Period Feedback */}
-                    <div className="flex items-center justify-between pt-1 text-[10.5px] text-muted-foreground sm:text-[11.5px]">
-                      <div className="flex min-w-0 items-center gap-1.5 font-medium">
-                        <CalendarCheck className="size-3 shrink-0 text-amber-500" />
-                        <span className="truncate font-mono font-bold text-foreground">
-                          {selectedFormalDate}
-                        </span>
-                        <span className="hidden shrink-0 text-border/70 sm:inline">•</span>
-                        <span className="hidden shrink-0 truncate sm:inline">
-                          {calYear} {isAr ? "—" : "·"} {monthNamesAr[calMonth]}
-                        </span>
-                        {periodMode !== "day" && (
-                          <span className="inline-flex shrink-0 items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.2 text-[8px] font-bold text-primary">
-                            {periodModeLabel(periodMode, isAr)}
-                          </span>
-                        )}
-                        {!isSelectedToday && periodMode === "day" && (
-                          <span className="inline-flex shrink-0 items-center rounded-md border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.2 text-[8px] font-bold text-amber-600 dark:text-amber-400">
-                            {isAr ? "مفلتر" : "Filtered"}
-                          </span>
-                        )}
-                      </div>
-
-                      <Link
-                        to="/daily-journal"
-                        className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-bold text-amber-500 hover:text-amber-600 hover:underline sm:text-[11.5px] dark:hover:text-amber-400"
-                      >
-                        {isAr ? "دفتر اليومية" : "Journal"}
-                        <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="min-w-0 @4xl:col-span-12">{metricCards}</div>
+                <span className="hidden items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 sm:inline-flex dark:text-emerald-400">
+                  <CheckCircle2 className="size-3" />
+                  <span>{isAr ? "تشغيلي" : "Optimal"}</span>
+                </span>
               </div>
-            </>
-          );
-        })()}
+
+              {/* Live Clock — يملأ المكان بين الموجز وأزرار الإطلاق */}
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-border/60 bg-gradient-to-b from-zinc-50/80 to-white px-3 py-4 text-center dark:from-zinc-900/60 dark:to-card">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
+                  <Clock className="size-3 animate-pulse text-amber-500" />
+                  <span>{isAr ? "التوقيت المحلي" : "Local time"}</span>
+                  <Radio className="size-1.5 animate-pulse text-emerald-500" />
+                </div>
+                <div
+                  dir="ltr"
+                  className="mt-1.5 font-mono text-3xl font-black leading-none tracking-widest text-foreground sm:text-[38px]"
+                >
+                  {clockTime}
+                </div>
+                <div className="mt-3 space-y-1 text-[11px] font-semibold text-muted-foreground">
+                  <div className="flex items-center justify-center gap-1.5">
+                    <CalendarCheck className="size-3 shrink-0 text-amber-500" />
+                    <span>{gregorianFull}</span>
+                  </div>
+                  {hijri && (
+                    <div className="flex items-center justify-center gap-1.5 text-[10.5px]">
+                      <Moon className="size-3 shrink-0 text-primary" />
+                      <span>{hijri}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Fast Launchers Dock — زران في كل صف يملآن الحاوية */}
+            <div className="relative mt-3 border-t border-border/50 pt-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-muted-foreground sm:text-xs">
+                  {isAr ? "مسارات الإطلاق السريع:" : "Fast Actions:"}
+                </span>
+                <span className="text-[10px] font-medium text-muted-foreground/80">
+                  {isAr ? "اختصارات سريعة" : "Shortcuts"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  to="/pos"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 px-2.5 text-[11.5px] font-bold text-white shadow-xs transition-all hover:from-amber-600 hover:to-amber-700 active:scale-95 sm:text-xs"
+                >
+                  <Zap className="size-3 sm:size-3.5" />
+                  <span>{isAr ? "نقطة البيع" : "POS"}</span>
+                  <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[9px] font-mono">F2</kbd>
+                </Link>
+
+                <Link
+                  to="/sales"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Receipt className="size-3 text-muted-foreground sm:size-3.5" />
+                  <span>{isAr ? "الفواتير" : "Invoices"}</span>
+                </Link>
+
+                <Link
+                  to="/debts"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Wallet className="size-3 text-amber-500 sm:size-3.5" />
+                  <span>{isAr ? "الديون" : "Debts"}</span>
+                </Link>
+
+                <Link
+                  to={"/products" as any}
+                  search={{ barcode: undefined } as any}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-zinc-50 px-2.5 text-[11.5px] font-semibold text-foreground transition-all hover:bg-zinc-100 active:scale-95 sm:text-xs dark:bg-zinc-900/60 dark:hover:bg-zinc-800"
+                >
+                  <Package className="size-3 text-muted-foreground sm:size-3.5" />
+                  <span>{isAr ? "المنتجات" : "Products"}</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: نبض الفترة — أهم ما يحتاج الانتباه (الوسط) */}
+          <DashboardAttentionCard
+            data={data}
+            loading={isLoading}
+            isAr={isAr}
+            isCurrentDay={isSelectedToday}
+            periodLabel={periodLabel}
+            className="@2xl:order-last @2xl:col-span-2 @4xl:order-none @4xl:col-span-4 lg:[zoom:1.05] xl:[zoom:1.1]"
+          />
+
+          {/* Card 3: التنقّل الزمني المتكيّف (يوم/أسبوع/شهر/سنة) */}
+          <DashboardPeriodNavigator
+            mode={periodMode}
+            anchor={anchorDate}
+            now={now}
+            isAr={isAr}
+            onChange={(m, a) => {
+              setPeriodMode(m);
+              setAnchorDate(startOfDay(a));
+            }}
+            className="@4xl:col-span-4 lg:[zoom:1.05] xl:[zoom:1.1]"
+          />
+
+          <div className="min-w-0 @2xl:order-last @2xl:col-span-2 @4xl:order-none @4xl:col-span-12">
+            {metricCards}
+          </div>
+        </div>
       </div>
 
       {/* Charts row */}
@@ -1119,598 +880,538 @@ function DashboardPage() {
       {/* ═══════════════════════════════════════════════════════════════════════
           إجماليات العمليات — أقسام ببطاقات (أربع بطاقات لكل قسم) تتفعّل حسب الوحدات
           ═══════════════════════════════════════════════════════════════════════ */}
-      <div className="mt-4 space-y-3">
-        {/* ── المبيعات ───────────────────────────────────────────── */}
-        <DashboardSection
-          title={isAr ? "المبيعات" : "Sales"}
-          subtitle={periodLabel}
-          icon={<ShoppingCart className="size-4" />}
-          tone="primary"
-          to="/sales"
+      {/* شريط إظهار/إخفاء تفاصيل الإجماليات — بعرض الشاشة تحت الرسوم */}
+      <button
+        type="button"
+        onClick={toggleTotals}
+        aria-expanded={showTotals}
+        className="group mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-border/70 bg-white px-3 py-2.5 text-start shadow-xs transition-all hover:border-primary/30 hover:shadow-sm sm:rounded-3xl sm:px-4 dark:bg-card"
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <LayoutGrid className="size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold text-foreground">
+              {isAr ? "إجماليات العمليات" : "Operations totals"}
+            </span>
+            <span className="block truncate text-[11px] font-medium text-muted-foreground">
+              {isAr
+                ? "المبيعات · المشتريات · المصروفات · سندات القبض والصرف · الرواتب · الإنتاج"
+                : "Sales · Purchases · Expenses · Receipts & payouts · Payroll · Production"}
+              {" · "}
+              {periodLabel}
+            </span>
+          </span>
+        </span>
+        <span
+          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-bold transition-all ${
+            showTotals
+              ? "border border-border/70 bg-zinc-50 text-foreground dark:bg-zinc-900/60"
+              : "bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs"
+          }`}
         >
-          <DashboardStatCard
-            title={isAr ? "إجمالي المبيعات" : "Total sales"}
-            value={money(data?.sales.total ?? 0)}
-            badge={
-              isAr ? `${num(data?.sales.count ?? 0)} فاتورة` : `${num(data?.sales.count ?? 0)} inv`
-            }
+          {showTotals ? (isAr ? "إخفاء" : "Hide") : isAr ? "إظهار المزيد" : "Show more"}
+          <ChevronDown
+            className={`size-3.5 transition-transform duration-300 ${showTotals ? "rotate-180" : ""}`}
+          />
+        </span>
+      </button>
+
+      {showTotals && (
+        <div className="mt-4 space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+          {/* ── المبيعات ── */}
+          <DashboardSection
+            title={isAr ? "المبيعات" : "Sales"}
+            subtitle={periodLabel}
             icon={<ShoppingCart className="size-4" />}
             tone="primary"
-            loading={isLoading}
-            details={[
-              {
-                label: isAr ? "المحصّل" : "Paid",
-                value: money(data?.sales.paid ?? 0),
-                tone: "good",
-              },
-              {
-                label: isAr ? "المتبقي (آجل)" : "Unpaid",
-                value: money(data?.sales.unpaid ?? 0),
-                tone: "bad",
-              },
-              { label: isAr ? "الخصومات" : "Discounts", value: money(data?.sales.discount ?? 0) },
-              {
-                label: isAr ? "متوسط الفاتورة" : "Avg invoice",
-                value: money(data?.sales.avg ?? 0),
-              },
-            ]}
-          />
-          <DashboardStatCard
-            title={isAr ? "المحصّل من المبيعات" : "Collected on sales"}
-            value={money(data?.sales.paid ?? 0)}
-            subtitle={isAr ? "المدفوع ضمن الفواتير" : "Paid within invoices"}
-            icon={<Banknote className="size-4" />}
-            tone="emerald"
-            loading={isLoading}
-            details={[
-              {
-                label: isAr ? "المتبقي" : "Remaining",
-                value: money(data?.sales.unpaid ?? 0),
-                tone: "bad",
-              },
-              { label: isAr ? "إجمالي المبيعات" : "Total", value: money(data?.sales.total ?? 0) },
-            ]}
-          />
-          <DashboardStatCard
-            title={isAr ? "المتبقي على العملاء" : "Customer balance (unpaid)"}
-            value={money(data?.sales.unpaid ?? 0)}
-            subtitle={isAr ? "آجل فواتير الفترة" : "Credit from period invoices"}
-            icon={<Users className="size-4" />}
-            tone="amber"
-            loading={isLoading}
-            to="/debts"
-          />
-          <DashboardStatCard
-            title={isAr ? "متوسط الفاتورة" : "Average invoice"}
-            value={money(data?.sales.avg ?? 0)}
-            badge={isAr ? "لكل فاتورة" : "per invoice"}
-            icon={<Receipt className="size-4" />}
-            tone="sky"
-            loading={isLoading}
-          />
-        </DashboardSection>
-
-        {/* ── المشتريات ──────────────────────────────────────────── */}
-        {isModuleEnabled("purchases") && (
-          <DashboardSection
-            title={isAr ? "المشتريات" : "Purchases"}
-            subtitle={periodLabel}
-            icon={<FileText className="size-4" />}
-            tone="violet"
-            to="/purchases"
+            to="/sales"
           >
             <DashboardStatCard
-              title={isAr ? "إجمالي المشتريات" : "Total purchases"}
-              value={money(data?.purchases.total ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.purchases.count ?? 0)} فاتورة`
-                  : `${num(data?.purchases.count ?? 0)} inv`
-              }
+              title={isAr ? "إجمالي المبيعات" : "Total sales"}
+              value={money(data?.sales.total ?? 0)}
+              subtitle={`${num(data?.sales.count ?? 0)} ${isAr ? "فاتورة مبيعات" : "sales invoices"}`}
+              icon={<ShoppingCart className="size-4" />}
+              tone="primary"
+              trend={tr(data?.sales.total, data?.prev.sales.total)}
+              loading={isLoading}
+            />
+            <DashboardStatCard
+              title={isAr ? "المحصّل من المبيعات" : "Collected on sales"}
+              value={money(data?.sales.paid ?? 0)}
+              subtitle={isAr ? "المدفوع ضمن الفواتير" : "Paid within invoices"}
+              icon={<Banknote className="size-4" />}
+              tone="emerald"
+              trend={tr(data?.sales.paid, data?.prev.sales.paid)}
+              loading={isLoading}
+            />
+            <DashboardStatCard
+              title={isAr ? "المتبقي على العملاء" : "Customer balance (unpaid)"}
+              value={money(data?.sales.unpaid ?? 0)}
+              subtitle={isAr ? "آجل فواتير الفترة" : "Credit from period invoices"}
+              icon={<Users className="size-4" />}
+              tone="amber"
+              trend={tr(data?.sales.unpaid, data?.prev.sales.unpaid, true)}
+              loading={isLoading}
+              to="/debts"
+            />
+            <DashboardStatCard
+              title={isAr ? "متوسط الفاتورة" : "Average invoice"}
+              value={money(data?.sales.avg ?? 0)}
+              subtitle={isAr ? "متوسط قيمة الفاتورة الواحدة" : "Per invoice value"}
+              icon={<Receipt className="size-4" />}
+              tone="sky"
+              trend={tr(data?.sales.avg, data?.prev.sales.avg)}
+              loading={isLoading}
+            />
+          </DashboardSection>
+
+          {/* ── المشتريات ── */}
+          {isModuleEnabled("purchases") && (
+            <DashboardSection
+              title={isAr ? "المشتريات" : "Purchases"}
+              subtitle={periodLabel}
               icon={<FileText className="size-4" />}
               tone="violet"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "المدفوع" : "Paid",
-                  value: money(data?.purchases.paid ?? 0),
-                  tone: "good",
-                },
-                {
-                  label: isAr ? "المتبقي" : "Owed",
-                  value: money(data?.purchases.owed ?? 0),
-                  tone: "bad",
-                },
-                {
-                  label: isAr ? "متوسط الفاتورة" : "Avg invoice",
-                  value: money(
-                    (data?.purchases.count ?? 0)
-                      ? (data?.purchases.total ?? 0) / (data?.purchases.count ?? 1)
-                      : 0,
-                  ),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "المدفوع للموردين" : "Paid to suppliers"}
-              value={money(data?.purchases.paid ?? 0)}
+              to="/purchases"
+            >
+              <DashboardStatCard
+                title={isAr ? "إجمالي المشتريات" : "Total purchases"}
+                value={money(data?.purchases.total ?? 0)}
+                subtitle={`${num(data?.purchases.count ?? 0)} ${isAr ? "فاتورة شراء" : "purchase invoices"}`}
+                icon={<FileText className="size-4" />}
+                tone="violet"
+                trend={tr(data?.purchases.total, data?.prev.purchases.total, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "المدفوع للموردين" : "Paid to suppliers"}
+                value={money(data?.purchases.paid ?? 0)}
+                subtitle={isAr ? "المسدد ضمن فواتير الشراء" : "Paid within purchase invoices"}
+                icon={<Banknote className="size-4" />}
+                tone="emerald"
+                trend={tr(data?.purchases.paid, data?.prev.purchases.paid)}
+                loading={isLoading}
+                to="/payment-vouchers"
+              />
+              <DashboardStatCard
+                title={isAr ? "المتبقي على الموردين" : "Owed to suppliers"}
+                value={money(data?.purchases.owed ?? 0)}
+                subtitle={isAr ? "آجل فواتير شراء الفترة" : "Credit from period purchases"}
+                icon={<Wallet className="size-4" />}
+                tone="amber"
+                trend={tr(data?.purchases.owed, data?.prev.purchases.owed, true)}
+                loading={isLoading}
+                to="/suppliers"
+              />
+              <DashboardStatCard
+                title={isAr ? "متوسط فاتورة الشراء" : "Avg purchase invoice"}
+                value={money(avgOf(data?.purchases.total, data?.purchases.count))}
+                subtitle={isAr ? "متوسط قيمة فاتورة الشراء" : "Per purchase invoice"}
+                icon={<Layers className="size-4" />}
+                tone="sky"
+                trend={tr(
+                  avgOf(data?.purchases.total, data?.purchases.count),
+                  avgOf(data?.prev.purchases.total, data?.prev.purchases.count),
+                  true,
+                )}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
+
+          {/* ── المصروفات ── */}
+          {isModuleEnabled("expenses") && (
+            <DashboardSection
+              title={isAr ? "المصروفات" : "Expenses"}
+              subtitle={periodLabel}
+              icon={<Wallet className="size-4" />}
+              tone="amber"
+              to="/expenses"
+            >
+              <DashboardStatCard
+                title={isAr ? "إجمالي المصروفات" : "Total expenses"}
+                value={money(data?.expenses.total ?? 0)}
+                subtitle={`${num(data?.expenses.count ?? 0)} ${isAr ? "قيد مصروف" : "expense entries"}`}
+                icon={<Wallet className="size-4" />}
+                tone="amber"
+                trend={tr(data?.expenses.total, data?.prev.expenses.total, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "المدفوع من المصروفات" : "Paid expenses"}
+                value={money(data?.expenses.paid ?? 0)}
+                subtitle={isAr ? "المسدد فعليًا من القيود" : "Settled from entries"}
+                icon={<Banknote className="size-4" />}
+                tone="emerald"
+                trend={tr(data?.expenses.paid, data?.prev.expenses.paid, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "المتبقي من المصروفات" : "Unpaid expenses"}
+                value={money(data?.expenses.unpaid ?? 0)}
+                subtitle={isAr ? "مستحق لم يُسدد بعد" : "Outstanding, not yet paid"}
+                icon={<AlertTriangle className="size-4" />}
+                tone="rose"
+                trend={tr(data?.expenses.unpaid, data?.prev.expenses.unpaid, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عدد المصروفات" : "Expense entries"}
+                value={num(data?.expenses.count ?? 0)}
+                subtitle={isAr ? "قيود مرحّلة خلال الفترة" : "Posted entries in period"}
+                icon={<Receipt className="size-4" />}
+                tone="sky"
+                trend={tr(data?.expenses.count, data?.prev.expenses.count, true)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
+
+          {/* ── سندات القبض (المقبوضات) ── */}
+          {isModuleEnabled("payments") && (
+            <DashboardSection
+              title={isAr ? "سندات القبض" : "Receipt vouchers"}
+              subtitle={periodLabel}
               icon={<Banknote className="size-4" />}
               tone="emerald"
-              loading={isLoading}
+              to="/payments"
+            >
+              <DashboardStatCard
+                title={isAr ? "إجمالي المقبوضات" : "Total receipts"}
+                value={money(data?.receipts.total ?? 0)}
+                subtitle={`${num(data?.receipts.count ?? 0)} ${isAr ? "سند قبض" : "receipt vouchers"}`}
+                icon={<Banknote className="size-4" />}
+                tone="emerald"
+                trend={tr(data?.receipts.total, data?.prev.receipts.total)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عدد سندات القبض" : "Receipt vouchers count"}
+                value={num(data?.receipts.count ?? 0)}
+                subtitle={isAr ? "سندات مسجلة خلال الفترة" : "Vouchers in period"}
+                icon={<ScrollText className="size-4" />}
+                tone="primary"
+                trend={tr(data?.receipts.count, data?.prev.receipts.count)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "متوسط السند" : "Average voucher"}
+                value={money(data?.receipts.avg ?? 0)}
+                subtitle={isAr ? "متوسط قيمة سند القبض" : "Per receipt voucher"}
+                icon={<CircleDollarSign className="size-4" />}
+                tone="sky"
+                trend={tr(data?.receipts.avg, data?.prev.receipts.avg)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عملاء سددوا" : "Customers paid"}
+                value={num(data?.receipts.customers ?? 0)}
+                subtitle={isAr ? "عملاء مختلفون سددوا دفعات" : "Distinct paying customers"}
+                icon={<Users className="size-4" />}
+                tone="amber"
+                trend={tr(data?.receipts.customers, data?.prev.receipts.customers)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
+
+          {/* ── سندات الصرف (المدفوعات للموردين) ── */}
+          {isModuleEnabled("payments") && (
+            <DashboardSection
+              title={isAr ? "سندات الصرف" : "Payment vouchers"}
+              subtitle={periodLabel}
+              icon={<ScrollText className="size-4" />}
+              tone="rose"
               to="/payment-vouchers"
-            />
-            <DashboardStatCard
-              title={isAr ? "المتبقي على الموردين" : "Owed to suppliers"}
-              value={money(data?.purchases.owed ?? 0)}
-              icon={<Wallet className="size-4" />}
-              tone="amber"
-              loading={isLoading}
-              to="/suppliers"
-            />
-            <DashboardStatCard
-              title={isAr ? "متوسط فاتورة الشراء" : "Avg purchase invoice"}
-              value={money(
-                (data?.purchases.count ?? 0)
-                  ? (data?.purchases.total ?? 0) / (data?.purchases.count ?? 1)
-                  : 0,
-              )}
-              badge={isAr ? "لكل فاتورة" : "per invoice"}
-              icon={<Layers className="size-4" />}
-              tone="sky"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
+            >
+              <DashboardStatCard
+                title={isAr ? "إجمالي سندات الصرف" : "Total payment vouchers"}
+                value={money(data?.payments.total ?? 0)}
+                subtitle={`${num(data?.payments.count ?? 0)} ${isAr ? "سند صرف" : "payment vouchers"}`}
+                icon={<ScrollText className="size-4" />}
+                tone="rose"
+                trend={tr(data?.payments.total, data?.prev.payments.total, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عدد سندات الصرف" : "Payment vouchers count"}
+                value={num(data?.payments.count ?? 0)}
+                subtitle={isAr ? "سندات مسجلة خلال الفترة" : "Vouchers in period"}
+                icon={<Receipt className="size-4" />}
+                tone="primary"
+                trend={tr(data?.payments.count, data?.prev.payments.count, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "متوسط السند" : "Average voucher"}
+                value={money(data?.payments.avg ?? 0)}
+                subtitle={isAr ? "متوسط قيمة سند الصرف" : "Per payment voucher"}
+                icon={<CircleDollarSign className="size-4" />}
+                tone="sky"
+                trend={tr(data?.payments.avg, data?.prev.payments.avg, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "موردون مستفيدون" : "Suppliers paid"}
+                value={num(data?.payments.suppliers ?? 0)}
+                subtitle={isAr ? "موردون مختلفون استلموا دفعات" : "Distinct suppliers paid"}
+                icon={<Users className="size-4" />}
+                tone="amber"
+                trend={tr(data?.payments.suppliers, data?.prev.payments.suppliers)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
 
-        {/* ── المصروفات ─────────────────────────────────────────── */}
-        {isModuleEnabled("expenses") && (
-          <DashboardSection
-            title={isAr ? "المصروفات" : "Expenses"}
-            subtitle={periodLabel}
-            icon={<Wallet className="size-4" />}
-            tone="amber"
-            to="/expenses"
-          >
-            <DashboardStatCard
-              title={isAr ? "إجمالي المصروفات" : "Total expenses"}
-              value={money(data?.expenses.total ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.expenses.count ?? 0)} مصروف`
-                  : `${num(data?.expenses.count ?? 0)} entries`
-              }
-              icon={<Wallet className="size-4" />}
-              tone="amber"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "المدفوع" : "Paid",
-                  value: money(data?.expenses.paid ?? 0),
-                  tone: "good",
-                },
-                {
-                  label: isAr ? "المتبقي" : "Unpaid",
-                  value: money(data?.expenses.unpaid ?? 0),
-                  tone: "bad",
-                },
-                {
-                  label: isAr ? "متوسط المصروف" : "Avg expense",
-                  value: money(
-                    (data?.expenses.count ?? 0)
-                      ? (data?.expenses.total ?? 0) / (data?.expenses.count ?? 1)
-                      : 0,
-                  ),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "المدفوع من المصروفات" : "Paid expenses"}
-              value={money(data?.expenses.paid ?? 0)}
-              icon={<Banknote className="size-4" />}
-              tone="emerald"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "المتبقي من المصروفات" : "Unpaid expenses"}
-              value={money(data?.expenses.unpaid ?? 0)}
-              icon={<AlertTriangle className="size-4" />}
-              tone="rose"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "عدد المصروفات" : "Expense entries"}
-              value={num(data?.expenses.count ?? 0)}
-              badge={isAr ? "سندات" : "entries"}
-              icon={<Receipt className="size-4" />}
-              tone="sky"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
-
-        {/* ── سندات القبض (المقبوضات) ───────────────────────────── */}
-        {isModuleEnabled("payments") && (
-          <DashboardSection
-            title={isAr ? "سندات القبض" : "Receipt vouchers"}
-            subtitle={periodLabel}
-            icon={<Banknote className="size-4" />}
-            tone="emerald"
-            to="/payments"
-          >
-            <DashboardStatCard
-              title={isAr ? "إجمالي المقبوضات" : "Total receipts"}
-              value={money(data?.receipts.total ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.receipts.count ?? 0)} سند`
-                  : `${num(data?.receipts.count ?? 0)} vouchers`
-              }
-              icon={<Banknote className="size-4" />}
-              tone="emerald"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "متوسط السند" : "Avg voucher",
-                  value: money(data?.receipts.avg ?? 0),
-                },
-                {
-                  label: isAr ? "عملاء سددوا" : "Customers paid",
-                  value: num(data?.receipts.customers ?? 0),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "عدد سندات القبض" : "Receipt vouchers count"}
-              value={num(data?.receipts.count ?? 0)}
-              icon={<ScrollText className="size-4" />}
-              tone="primary"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "متوسط السند" : "Average voucher"}
-              value={money(data?.receipts.avg ?? 0)}
-              icon={<CircleDollarSign className="size-4" />}
-              tone="sky"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "عملاء سددوا" : "Customers paid"}
-              value={num(data?.receipts.customers ?? 0)}
-              icon={<Users className="size-4" />}
-              tone="amber"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
-
-        {/* ── سندات الصرف (المدفوعات للموردين) ─────────────────── */}
-        {isModuleEnabled("payments") && (
-          <DashboardSection
-            title={isAr ? "سندات الصرف" : "Payment vouchers"}
-            subtitle={periodLabel}
-            icon={<ScrollText className="size-4" />}
-            tone="rose"
-            to="/payment-vouchers"
-          >
-            <DashboardStatCard
-              title={isAr ? "إجمالي سندات الصرف" : "Total payment vouchers"}
-              value={money(data?.payments.total ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.payments.count ?? 0)} سند`
-                  : `${num(data?.payments.count ?? 0)} vouchers`
-              }
-              icon={<ScrollText className="size-4" />}
-              tone="rose"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "متوسط السند" : "Avg voucher",
-                  value: money(data?.payments.avg ?? 0),
-                },
-                {
-                  label: isAr ? "موردون مستفيدون" : "Suppliers paid",
-                  value: num(data?.payments.suppliers ?? 0),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "عدد سندات الصرف" : "Payment vouchers count"}
-              value={num(data?.payments.count ?? 0)}
-              icon={<Receipt className="size-4" />}
-              tone="primary"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "متوسط السند" : "Average voucher"}
-              value={money(data?.payments.avg ?? 0)}
-              icon={<CircleDollarSign className="size-4" />}
-              tone="sky"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "موردون مستفيدون" : "Suppliers paid"}
-              value={num(data?.payments.suppliers ?? 0)}
-              icon={<Users className="size-4" />}
-              tone="amber"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
-
-        {/* ── الرواتب والموظفون (وحدة HR) ──────────────────────── */}
-        {isModuleEnabled("hr") && (
-          <DashboardSection
-            title={isAr ? "الرواتب والموظفين" : "Payroll & employees"}
-            subtitle={periodLabel}
-            icon={<HardHat className="size-4" />}
-            tone="violet"
-            to="/hr/payroll"
-          >
-            <DashboardStatCard
-              title={isAr ? "الموظفون النشطون" : "Active employees"}
-              value={num(data?.hr.activeEmployees ?? 0)}
-              badge={
-                isAr
-                  ? `من ${num(data?.hr.totalEmployees ?? 0)}`
-                  : `of ${num(data?.hr.totalEmployees ?? 0)}`
-              }
+          {/* ── الرواتب والموظفون (وحدة HR) ── */}
+          {isModuleEnabled("hr") && (
+            <DashboardSection
+              title={isAr ? "الرواتب والموظفين" : "Payroll & employees"}
+              subtitle={periodLabel}
               icon={<HardHat className="size-4" />}
               tone="violet"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "إجمالي الموظفين" : "Total employees",
-                  value: num(data?.hr.totalEmployees ?? 0),
-                },
-                {
-                  label: isAr ? "تشغيلات الرواتب" : "Payroll runs",
-                  value: num(data?.hr.payrollRuns ?? 0),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "إجمالي الرواتب" : "Payroll total"}
-              value={money(data?.hr.payrollTotal ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.hr.payrollRuns ?? 0)} تشغيلة`
-                  : `${num(data?.hr.payrollRuns ?? 0)} runs`
-              }
-              icon={<CircleDollarSign className="size-4" />}
-              tone="emerald"
-              loading={isLoading}
-              details={[
-                {
-                  label: isAr ? "صافي الرواتب" : "Net payroll",
-                  value: money(data?.hr.payrollNet ?? 0),
-                  tone: "good",
-                },
-                {
-                  label: isAr ? "الاستقطاعات" : "Deductions",
-                  value: money(data?.hr.payrollDeductions ?? 0),
-                  tone: "bad",
-                },
-                {
-                  label: isAr ? "موظفون مشمولون" : "Employees covered",
-                  value: num(data?.hr.payrollEmployees ?? 0),
-                },
-              ]}
-            />
-            <DashboardStatCard
-              title={isAr ? "صافي الرواتب" : "Net payroll"}
-              value={money(data?.hr.payrollNet ?? 0)}
-              icon={<Banknote className="size-4" />}
-              tone="primary"
-              loading={isLoading}
               to="/hr/payroll"
-            />
-            <DashboardStatCard
-              title={isAr ? "الاستقطاعات" : "Deductions"}
-              value={money(data?.hr.payrollDeductions ?? 0)}
-              icon={<Layers className="size-4" />}
-              tone="rose"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
+            >
+              <DashboardStatCard
+                title={isAr ? "الموظفون النشطون" : "Active employees"}
+                value={num(data?.hr.activeEmployees ?? 0)}
+                subtitle={
+                  isAr
+                    ? `من أصل ${num(data?.hr.totalEmployees ?? 0)} موظف`
+                    : `of ${num(data?.hr.totalEmployees ?? 0)} employees`
+                }
+                icon={<HardHat className="size-4" />}
+                tone="violet"
+                trend={liveTrend}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "إجمالي الرواتب" : "Payroll total"}
+                value={money(data?.hr.payrollTotal ?? 0)}
+                subtitle={`${num(data?.hr.payrollRuns ?? 0)} ${isAr ? "تشغيلة رواتب" : "payroll runs"}`}
+                icon={<CircleDollarSign className="size-4" />}
+                tone="emerald"
+                trend={tr(data?.hr.payrollTotal, data?.prev.payroll.payrollTotal, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "صافي الرواتب" : "Net payroll"}
+                value={money(data?.hr.payrollNet ?? 0)}
+                subtitle={`${num(data?.hr.payrollEmployees ?? 0)} ${isAr ? "موظف ضمن المسير" : "employees on payroll"}`}
+                icon={<Banknote className="size-4" />}
+                tone="primary"
+                trend={tr(data?.hr.payrollNet, data?.prev.payroll.payrollNet, true)}
+                loading={isLoading}
+                to="/hr/payroll"
+              />
+              <DashboardStatCard
+                title={isAr ? "الاستقطاعات" : "Deductions"}
+                value={money(data?.hr.payrollDeductions ?? 0)}
+                subtitle={isAr ? "خصومات واستقطاعات المسير" : "Payroll deductions"}
+                icon={<Layers className="size-4" />}
+                tone="rose"
+                trend={tr(data?.hr.payrollDeductions, data?.prev.payroll.payrollDeductions)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
 
-        {/* ── الإنتاج ───────────────────────────────────────────── */}
-        <DashboardSection
-          title={isAr ? "الإنتاج" : "Production"}
-          subtitle={periodLabel}
-          icon={<Factory className="size-4" />}
-          tone="sky"
-          to="/production"
-        >
-          <DashboardStatCard
-            title={isAr ? "أوامر الإنتاج" : "Production orders"}
-            value={num(data?.production.orders ?? 0)}
-            badge={
-              isAr
-                ? `${num(data?.production.postedOrders ?? 0)} معتمد`
-                : `${num(data?.production.postedOrders ?? 0)} posted`
-            }
+          {/* ── الإنتاج ── */}
+          <DashboardSection
+            title={isAr ? "الإنتاج" : "Production"}
+            subtitle={periodLabel}
             icon={<Factory className="size-4" />}
             tone="sky"
-            loading={isLoading}
-            details={[
-              {
-                label: isAr ? "معتمدة (POSTED)" : "Posted",
-                value: num(data?.production.postedOrders ?? 0),
-                tone: "good",
-              },
-            ]}
-          />
-          <DashboardStatCard
-            title={isAr ? "إجمالي تكاليف الإنتاج" : "Total production cost"}
-            value={money(data?.production.totalCost ?? 0)}
-            icon={<CircleDollarSign className="size-4" />}
-            tone="amber"
-            loading={isLoading}
-            details={[
-              {
-                label: isAr ? "تكلفة المواد" : "Material",
-                value: money(data?.production.materialCost ?? 0),
-              },
-              {
-                label: isAr ? "تكاليف التحويل" : "Conversion",
-                value: money(data?.production.conversionCost ?? 0),
-              },
-              {
-                label: isAr ? "تكلفة النواتج" : "Output",
-                value: money(data?.production.outputCost ?? 0),
-              },
-            ]}
-          />
-          <DashboardStatCard
-            title={isAr ? "تكلفة المواد" : "Material cost"}
-            value={money(data?.production.materialCost ?? 0)}
-            icon={<Boxes className="size-4" />}
-            tone="violet"
-            loading={isLoading}
-          />
-          <DashboardStatCard
-            title={isAr ? "تكاليف التحويل" : "Conversion cost"}
-            value={money(data?.production.conversionCost ?? 0)}
-            icon={<Layers className="size-4" />}
-            tone="emerald"
-            loading={isLoading}
-          />
-        </DashboardSection>
-
-        {/* ── المطحنة (وحدة + وضع المطحنة مفعّل) ──────────────── */}
-        {isModuleEnabled("milling_operations") && isMillingActive && (
-          <DashboardSection
-            title={isAr ? "المطحنة" : "Milling"}
-            subtitle={periodLabel}
-            icon={<Wheat className="size-4" />}
-            tone="amber"
-            to="/milling/performance"
+            to="/production"
           >
             <DashboardStatCard
-              title={isAr ? "مستندات الطحن" : "Milling documents"}
-              value={num(data?.milling.documents ?? 0)}
+              title={isAr ? "أوامر الإنتاج" : "Production orders"}
+              value={num(data?.production.orders ?? 0)}
+              subtitle={`${num(data?.production.postedOrders ?? 0)} ${isAr ? "أمر معتمد" : "posted orders"}`}
+              icon={<Factory className="size-4" />}
+              tone="sky"
+              trend={tr(data?.production.orders, data?.prev.production.orders)}
+              loading={isLoading}
+            />
+            <DashboardStatCard
+              title={isAr ? "إجمالي تكاليف الإنتاج" : "Total production cost"}
+              value={money(data?.production.totalCost ?? 0)}
+              subtitle={isAr ? "للأوامر المعتمدة فقط" : "Posted orders only"}
+              icon={<CircleDollarSign className="size-4" />}
+              tone="amber"
+              trend={tr(data?.production.totalCost, data?.prev.production.totalCost, true)}
+              loading={isLoading}
+            />
+            <DashboardStatCard
+              title={isAr ? "تكلفة المواد" : "Material cost"}
+              value={money(data?.production.materialCost ?? 0)}
+              subtitle={isAr ? "المواد الخام المستهلكة" : "Raw materials consumed"}
+              icon={<Boxes className="size-4" />}
+              tone="violet"
+              trend={tr(data?.production.materialCost, data?.prev.production.materialCost, true)}
+              loading={isLoading}
+            />
+            <DashboardStatCard
+              title={isAr ? "تكاليف التحويل" : "Conversion cost"}
+              value={money(data?.production.conversionCost ?? 0)}
+              subtitle={isAr ? "عمالة وتشغيل مباشر" : "Direct labor & overhead"}
+              icon={<Layers className="size-4" />}
+              tone="emerald"
+              trend={tr(
+                data?.production.conversionCost,
+                data?.prev.production.conversionCost,
+                true,
+              )}
+              loading={isLoading}
+            />
+          </DashboardSection>
+
+          {/* ── المطحنة (وحدة + وضع المطحنة مفعّل) ── */}
+          {isModuleEnabled("milling_operations") && isMillingActive && (
+            <DashboardSection
+              title={isAr ? "المطحنة" : "Milling"}
+              subtitle={periodLabel}
               icon={<Wheat className="size-4" />}
               tone="amber"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "إجمالي أجور الطحن" : "Milling fee revenue"}
-              value={money(data?.milling.feeRevenue ?? 0)}
-              icon={<CircleDollarSign className="size-4" />}
-              tone="emerald"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "الكميات المطحونة" : "Milled quantity"}
-              value={`${num(data?.milling.milledKg ?? 0)} ${isAr ? "كجم" : "kg"}`}
-              subtitle={`${num(data?.milling.milledBags ?? 0)} ${isAr ? "كيس" : "bags"}`}
-              icon={<Boxes className="size-4" />}
-              tone="sky"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "تكاليف تشغيل المطحنة" : "Milling operation costs"}
-              value={money(data?.milling.operationCosts ?? 0)}
-              subtitle={isAr ? "ديزل + أجور مباشرة" : "Diesel + direct labor"}
-              icon={<Layers className="size-4" />}
-              tone="rose"
-              loading={isLoading}
-            />
-          </DashboardSection>
-        )}
+              to="/milling/performance"
+            >
+              <DashboardStatCard
+                title={isAr ? "مستندات الطحن" : "Milling documents"}
+                value={num(data?.milling.documents ?? 0)}
+                subtitle={isAr ? "مستندات خدمة الطحن" : "Milling service documents"}
+                icon={<Wheat className="size-4" />}
+                tone="amber"
+                trend={tr(data?.milling.documents, data?.prev.milling.documents)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "إجمالي أجور الطحن" : "Milling fee revenue"}
+                value={money(data?.milling.feeRevenue ?? 0)}
+                subtitle={isAr ? "بعد الخصومات" : "Net of discounts"}
+                icon={<CircleDollarSign className="size-4" />}
+                tone="emerald"
+                trend={tr(data?.milling.feeRevenue, data?.prev.milling.feeRevenue)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "الكميات المطحونة" : "Milled quantity"}
+                value={`${num(data?.milling.milledKg ?? 0)} ${isAr ? "كجم" : "kg"}`}
+                subtitle={`${num(data?.milling.milledBags ?? 0)} ${isAr ? "كيس" : "bags"}`}
+                icon={<Boxes className="size-4" />}
+                tone="sky"
+                trend={tr(data?.milling.milledKg, data?.prev.milling.milledKg)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "تكاليف تشغيل المطحنة" : "Milling operation costs"}
+                value={money(data?.milling.operationCosts ?? 0)}
+                subtitle={isAr ? "ديزل + أجور مباشرة" : "Diesel + direct labor"}
+                icon={<Layers className="size-4" />}
+                tone="rose"
+                trend={tr(data?.milling.operationCosts, data?.prev.milling.operationCosts, true)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
 
-        {/* ── المرتجعات (وحدة returns) ─────────────────────────── */}
-        {isModuleEnabled("returns") && (
+          {/* ── المرتجعات (وحدة returns) ── */}
+          {isModuleEnabled("returns") && (
+            <DashboardSection
+              title={isAr ? "المرتجعات" : "Returns"}
+              subtitle={periodLabel}
+              icon={<Undo2 className="size-4" />}
+              tone="rose"
+              to="/sales-returns"
+            >
+              <DashboardStatCard
+                title={isAr ? "مرتجعات المبيعات" : "Sales returns"}
+                value={money(data?.returns.salesTotal ?? 0)}
+                subtitle={`${num(data?.returns.salesCount ?? 0)} ${isAr ? "مرتجع مبيعات" : "sales returns"}`}
+                icon={<Undo2 className="size-4" />}
+                tone="rose"
+                trend={tr(data?.returns.salesTotal, data?.prev.returns.salesTotal, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عدد مرتجعات المبيعات" : "Sales returns count"}
+                value={num(data?.returns.salesCount ?? 0)}
+                subtitle={isAr ? "مستندات مرتجع من العملاء" : "Customer return documents"}
+                icon={<Receipt className="size-4" />}
+                tone="amber"
+                trend={tr(data?.returns.salesCount, data?.prev.returns.salesCount, true)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "مرتجعات المشتريات" : "Purchase returns"}
+                value={money(data?.returns.purchaseTotal ?? 0)}
+                subtitle={`${num(data?.returns.purchaseCount ?? 0)} ${isAr ? "مرتجع مشتريات" : "purchase returns"}`}
+                icon={<Undo2 className="size-4" />}
+                tone="violet"
+                trend={tr(data?.returns.purchaseTotal, data?.prev.returns.purchaseTotal)}
+                loading={isLoading}
+              />
+              <DashboardStatCard
+                title={isAr ? "عدد مرتجعات المشتريات" : "Purchase returns count"}
+                value={num(data?.returns.purchaseCount ?? 0)}
+                subtitle={isAr ? "مستندات مرتجع للموردين" : "Supplier return documents"}
+                icon={<Receipt className="size-4" />}
+                tone="sky"
+                trend={tr(data?.returns.purchaseCount, data?.prev.returns.purchaseCount)}
+                loading={isLoading}
+              />
+            </DashboardSection>
+          )}
+
+          {/* ── المخزون ── */}
           <DashboardSection
-            title={isAr ? "المرتجعات" : "Returns"}
+            title={isAr ? "المخزون" : "Inventory"}
             subtitle={periodLabel}
-            icon={<Undo2 className="size-4" />}
-            tone="rose"
-            to="/sales-returns"
+            icon={<Warehouse className="size-4" />}
+            tone="emerald"
+            to="/inventory"
           >
             <DashboardStatCard
-              title={isAr ? "مرتجعات المبيعات" : "Sales returns"}
-              value={money(data?.returns.salesTotal ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.returns.salesCount ?? 0)} مرتجع`
-                  : `${num(data?.returns.salesCount ?? 0)} returns`
-              }
-              icon={<Undo2 className="size-4" />}
-              tone="rose"
-              loading={isLoading}
-            />
-            <DashboardStatCard
-              title={isAr ? "عدد مرتجعات المبيعات" : "Sales returns count"}
-              value={num(data?.returns.salesCount ?? 0)}
-              icon={<Receipt className="size-4" />}
+              title={isAr ? "تنبيهات المخزون" : "Stock alerts"}
+              value={num(data?.inventory.lowStockCount ?? 0)}
+              subtitle={isAr ? "أصناف تحت الحد الأدنى" : "Below min stock"}
+              icon={<AlertTriangle className="size-4" />}
               tone="amber"
+              trend={liveTrend}
+              loading={isLoading}
+              highlight={(data?.inventory.lowStockCount ?? 0) > 0}
+            />
+            <DashboardStatCard
+              title={isAr ? "أصناف نافدة" : "Out of stock"}
+              value={num(data?.inventory.outOfStockCount ?? 0)}
+              subtitle={isAr ? "رصيدها صفر أو أقل" : "Zero or negative stock"}
+              icon={<Boxes className="size-4" />}
+              tone="rose"
+              trend={liveTrend}
               loading={isLoading}
             />
             <DashboardStatCard
-              title={isAr ? "مرتجعات المشتريات" : "Purchase returns"}
-              value={money(data?.returns.purchaseTotal ?? 0)}
-              badge={
-                isAr
-                  ? `${num(data?.returns.purchaseCount ?? 0)} مرتجع`
-                  : `${num(data?.returns.purchaseCount ?? 0)} returns`
-              }
-              icon={<Undo2 className="size-4" />}
-              tone="violet"
+              title={isAr ? "أصناف ضمن الحد" : "Healthy items"}
+              value={num(data?.inventory.healthyCount ?? 0)}
+              subtitle={isAr ? "فوق الحد الأدنى للمخزون" : "Above minimum stock"}
+              icon={<CheckCircle2 className="size-4" />}
+              tone="emerald"
+              trend={liveTrend}
               loading={isLoading}
             />
             <DashboardStatCard
-              title={isAr ? "عدد مرتجعات المشتريات" : "Purchase returns count"}
-              value={num(data?.returns.purchaseCount ?? 0)}
-              icon={<Receipt className="size-4" />}
-              tone="sky"
+              title={isAr ? "إجمالي الأصناف" : "Total products"}
+              value={num(data?.inventory.totalProducts ?? 0)}
+              subtitle={isAr ? "كل الأصناف المعرّفة" : "All defined products"}
+              icon={<Package className="size-4" />}
+              tone="primary"
+              trend={liveTrend}
               loading={isLoading}
             />
           </DashboardSection>
-        )}
-
-        {/* ── المخزون ──────────────────────────────────────────── */}
-        <DashboardSection
-          title={isAr ? "المخزون" : "Inventory"}
-          subtitle={periodLabel}
-          icon={<Warehouse className="size-4" />}
-          tone="emerald"
-          to="/inventory"
-        >
-          <DashboardStatCard
-            title={isAr ? "تنبيهات المخزون" : "Stock alerts"}
-            value={num(data?.inventory.lowStockCount ?? 0)}
-            subtitle={isAr ? "أصناف تحت الحد" : "Below min stock"}
-            icon={<AlertTriangle className="size-4" />}
-            tone="amber"
-            loading={isLoading}
-            highlight={(data?.inventory.lowStockCount ?? 0) > 0}
-          />
-          <DashboardStatCard
-            title={isAr ? "أصناف نافدة" : "Out of stock"}
-            value={num(data?.inventory.outOfStockCount ?? 0)}
-            icon={<Boxes className="size-4" />}
-            tone="rose"
-            loading={isLoading}
-          />
-          <DashboardStatCard
-            title={isAr ? "أصناف ضمن الحد" : "Healthy items"}
-            value={num(data?.inventory.healthyCount ?? 0)}
-            icon={<CheckCircle2 className="size-4" />}
-            tone="emerald"
-            loading={isLoading}
-          />
-          <DashboardStatCard
-            title={isAr ? "إجمالي الأصناف" : "Total products"}
-            value={num(data?.inventory.totalProducts ?? 0)}
-            icon={<Package className="size-4" />}
-            tone="primary"
-            loading={isLoading}
-          />
-        </DashboardSection>
-      </div>
+        </div>
+      )}
 
       {/* أفضل المنتجات • أحدث المبيعات — قوائم مدمجة بارتفاع محدود */}
       <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
