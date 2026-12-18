@@ -352,8 +352,7 @@ export async function loadSupplierStatement(
     // المستندات تُستخدم لأرقام المراجع وتفصيل البنود فقط؛ دفتر المورد هو
     // مصدر الحقيقة، فلا نُسقط الكشف كله إن تعذّرت قراءتها.
     fetchSupplierDocuments(supplierId).catch(
-      () =>
-        [[], [], new Map()] as [PurchaseInvoiceRow[], PurchaseReturnRow[], InvoiceItemsMap],
+      () => [[], [], new Map()] as [PurchaseInvoiceRow[], PurchaseReturnRow[], InvoiceItemsMap],
     ),
     (supabase as any)
       .from("supplier_ledger")

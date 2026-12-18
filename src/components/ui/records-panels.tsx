@@ -346,9 +346,7 @@ function NumberRangeControl({
     { value: "between", label: isAr ? "بين" : "Between" },
   ];
   const clean = (raw: string) =>
-    raw
-      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-      .replace(/[^\d.\-]/g, "");
+    raw.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[^\d.-]/g, "");
   const commit = (next: { op: "gt" | "lt" | "between"; from?: string; to?: string }) => {
     if (!next.from && !next.to) {
       onChange(undefined);

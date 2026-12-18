@@ -75,6 +75,7 @@ import {
 } from "@/components/statements/report-filter-menu";
 import { ColumnVisibilityMenu } from "@/components/statements/column-visibility-menu";
 import { StatementEntryDetails } from "@/components/statements/entry-details";
+import { StatementDateControls } from "@/components/statements/statement-date-controls";
 import { money } from "@/lib/format";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
@@ -262,8 +263,7 @@ export function StatementPage() {
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
   // المعرّف المحفوظ يخص نوع الكشف الذي حُفظ فيه فقط؛ كان معرّف الصندوق
   // («treasury:...») يتسرّب إلى كشف الموردين فيُرسل كـ supplier_id ويفشل الطلب.
-  const savedEntityId =
-    savedPreferences.entityType === partyType ? savedPreferences.entityId : "";
+  const savedEntityId = savedPreferences.entityType === partyType ? savedPreferences.entityId : "";
   const [partyId, setPartyId] = useState<string>(
     searchParams.entityId ?? searchParams.customerId ?? savedEntityId ?? "",
   );
@@ -530,6 +530,17 @@ export function StatementPage() {
       type: "boolean" as const,
     },
   ];
+
+  /** تطبيق فترة من مكوّن التاريخ أو من فترة لوحة التحكم، مع مزامنة شيت الفلترة. */
+  function applyDateRange(next: { from: string; to: string; preset: string }) {
+    setFrom(next.from);
+    setTo(next.to);
+    setActivePreset(next.preset);
+    setRecordFilters((current) => ({
+      ...current,
+      date: { from: next.from || undefined, to: next.to || undefined },
+    }));
+  }
 
   function applyRecordFilters(next: typeof recordFilters) {
     setRecordFilters(next);
@@ -832,6 +843,9 @@ export function StatementPage() {
                 </Select>
               )
             ) : null}
+
+            {/* مكوّن التاريخ بجانب منتقي الطرف + زر فترة لوحة التحكم */}
+            <StatementDateControls from={from} to={to} lang={lang} onChange={applyDateRange} />
           </div>
         </div>
 
