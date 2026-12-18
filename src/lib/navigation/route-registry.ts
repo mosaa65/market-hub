@@ -621,6 +621,20 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   },
 
   {
+    id: "product-create",
+    path: "/product-create",
+    titleAr: "إضافة صنف / منتج",
+    titleEn: "Add item / product",
+    descriptionAr: "واجهة كاملة لإنشاء صنف بوحداته وأسعاره وباركوداته",
+    descriptionEn: "Full screen to create an item with its units, prices and barcodes",
+    keywords: ["اضافة صنف", "إضافة منتج", "صنف جديد", "منتج جديد", "new product", "add item"],
+    category: "inventory",
+    moduleId: "core",
+    requiredRoles: STOCK,
+    i18nKey: "nav.product_create",
+  },
+
+  {
     id: "catalog",
     path: "/catalog",
     titleAr: "التصنيفات والوحدات",

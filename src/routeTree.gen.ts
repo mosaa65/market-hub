@@ -45,6 +45,7 @@ import { Route as AppPlansRouteImport } from './routes/_app.plans'
 import { Route as AppPlatformAdminRouteImport } from './routes/_app.platform-admin'
 import { Route as AppPosRouteImport } from './routes/_app.pos'
 import { Route as AppPrepaymentsRouteImport } from './routes/_app.prepayments'
+import { Route as AppProductCreateRouteImport } from './routes/_app.product-create'
 import { Route as AppProductionRouteImport } from './routes/_app.production'
 import { Route as AppProductsRouteImport } from './routes/_app.products'
 import { Route as AppPurchaseInvoiceRouteImport } from './routes/_app.purchase-invoice'
@@ -300,6 +301,11 @@ const AppPosRoute = AppPosRouteImport.update({
 const AppPrepaymentsRoute = AppPrepaymentsRouteImport.update({
   id: '/prepayments',
   path: '/prepayments',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProductCreateRoute = AppProductCreateRouteImport.update({
+  id: '/product-create',
+  path: '/product-create',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProductionRoute = AppProductionRouteImport.update({
@@ -733,6 +739,7 @@ export interface FileRoutesByFullPath {
   '/platform-admin': typeof AppPlatformAdminRoute
   '/pos': typeof AppPosRoute
   '/prepayments': typeof AppPrepaymentsRoute
+  '/product-create': typeof AppProductCreateRoute
   '/production': typeof AppProductionRouteWithChildren
   '/products': typeof AppProductsRoute
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
@@ -847,6 +854,7 @@ export interface FileRoutesByTo {
   '/platform-admin': typeof AppPlatformAdminRoute
   '/pos': typeof AppPosRoute
   '/prepayments': typeof AppPrepaymentsRoute
+  '/product-create': typeof AppProductCreateRoute
   '/production': typeof AppProductionRouteWithChildren
   '/products': typeof AppProductsRoute
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
@@ -963,6 +971,7 @@ export interface FileRoutesById {
   '/_app/platform-admin': typeof AppPlatformAdminRoute
   '/_app/pos': typeof AppPosRoute
   '/_app/prepayments': typeof AppPrepaymentsRoute
+  '/_app/product-create': typeof AppProductCreateRoute
   '/_app/production': typeof AppProductionRouteWithChildren
   '/_app/products': typeof AppProductsRoute
   '/_app/purchase-invoice': typeof AppPurchaseInvoiceRoute
@@ -1079,6 +1088,7 @@ export interface FileRouteTypes {
     | '/platform-admin'
     | '/pos'
     | '/prepayments'
+    | '/product-create'
     | '/production'
     | '/products'
     | '/purchase-invoice'
@@ -1193,6 +1203,7 @@ export interface FileRouteTypes {
     | '/platform-admin'
     | '/pos'
     | '/prepayments'
+    | '/product-create'
     | '/production'
     | '/products'
     | '/purchase-invoice'
@@ -1308,6 +1319,7 @@ export interface FileRouteTypes {
     | '/_app/platform-admin'
     | '/_app/pos'
     | '/_app/prepayments'
+    | '/_app/product-create'
     | '/_app/production'
     | '/_app/products'
     | '/_app/purchase-invoice'
@@ -1646,6 +1658,13 @@ declare module '@tanstack/react-router' {
       path: '/prepayments'
       fullPath: '/prepayments'
       preLoaderRoute: typeof AppPrepaymentsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/product-create': {
+      id: '/_app/product-create'
+      path: '/product-create'
+      fullPath: '/product-create'
+      preLoaderRoute: typeof AppProductCreateRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/production': {
@@ -2474,6 +2493,7 @@ interface AppRouteChildren {
   AppPlatformAdminRoute: typeof AppPlatformAdminRoute
   AppPosRoute: typeof AppPosRoute
   AppPrepaymentsRoute: typeof AppPrepaymentsRoute
+  AppProductCreateRoute: typeof AppProductCreateRoute
   AppProductionRoute: typeof AppProductionRouteWithChildren
   AppProductsRoute: typeof AppProductsRoute
   AppPurchaseInvoiceRoute: typeof AppPurchaseInvoiceRoute
@@ -2533,6 +2553,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPlatformAdminRoute: AppPlatformAdminRoute,
   AppPosRoute: AppPosRoute,
   AppPrepaymentsRoute: AppPrepaymentsRoute,
+  AppProductCreateRoute: AppProductCreateRoute,
   AppProductionRoute: AppProductionRouteWithChildren,
   AppProductsRoute: AppProductsRoute,
   AppPurchaseInvoiceRoute: AppPurchaseInvoiceRoute,

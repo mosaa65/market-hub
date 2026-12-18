@@ -84,6 +84,7 @@ const ICONS: Record<string, LucideIcon> = {
   "statement-cash": Wallet,
   loyalty: Gift,
   products: Package,
+  "product-create": PackagePlus,
   inventory: Warehouse,
   catalog: Layers,
   barcodes: Barcode,
