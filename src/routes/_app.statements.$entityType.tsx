@@ -7,7 +7,8 @@
 
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
   FileSpreadsheet,
@@ -23,6 +24,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   WalletCards,
+  ListFilter,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -86,6 +88,12 @@ import { RecordsView } from "@/components/ui/records-view";
 import { RecordsSkeleton } from "@/components/ui/records-states";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
+import type { FilterValues } from "@/components/ui/table-toolbar";
+import {
+  describeNumberRange,
+  matchesNumberRange,
+  parseNumberRange,
+} from "@/lib/records/number-range";
 import type { ColumnDefinition } from "@/lib/records/column-registry";
 import { DocumentShareDialog } from "@/components/communication";
 import { statementToContext } from "@/lib/communication";
@@ -259,6 +267,7 @@ export function StatementPage() {
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
   const savedPreferences = useMemo(() => getReportPreferences(), []);
+  const queryClient = useQueryClient();
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
   // المعرّف المحفوظ يخص نوع الكشف الذي حُفظ فيه فقط؛ كان معرّف الصندوق
@@ -278,6 +287,9 @@ export function StatementPage() {
   const [loadingParties, setLoadingParties] = useState(false);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  // ── فهرس الحسابات: تصفية قائمة العملاء/الموردين قبل اختيار الطرف ──
+  const [partyIndexOpen, setPartyIndexOpen] = useState(false);
+  const [partyIndex, setPartyIndex] = useState<FilterValues>({});
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
 
@@ -383,16 +395,27 @@ export function StatementPage() {
       setDetailEntry(null);
       const table = partyType === "customer" ? "customers" : "suppliers";
       try {
-        const { data, error: queryError } = await supabase
-          .from(table)
-          .select("id, name, phone, balance")
-          .eq("is_active", true)
-          .order("name")
-          .limit(1000);
+        // نفس منطق الكاش في سجلات العملاء والمبيعات: React Query بمفتاح النوع
+        // و staleTime، فلا يُعاد جلب القائمة عند التنقل بين الكشوفات.
+        const list = await queryClient.fetchQuery({
+          queryKey: ["statements", "parties", table],
+          staleTime: 60_000,
+          queryFn: async () => {
+            const { data, error: queryError } = await supabase
+              .from(table)
+              .select("id, name, phone, balance")
+              .eq("is_active", true)
+              .order("name")
+              .limit(5000);
+            if (queryError) throw queryError;
+            return ((data ?? []) as PartyOption[]).map((party) => ({
+              ...party,
+              balance: Number(party.balance ?? 0),
+            }));
+          },
+        });
 
         if (cancelled) return;
-        if (queryError) throw queryError;
-        const list = (data ?? []) as PartyOption[];
         setPartyList(list);
 
         const deepLink =
@@ -433,6 +456,7 @@ export function StatementPage() {
     searchParams.entityId,
     savedEntityId,
     ar,
+    queryClient,
   ]);
 
   // استدعاء محرك كشف الحساب
@@ -728,15 +752,130 @@ export function StatementPage() {
     setSortValue(`${field}-${next.direction}`);
   }
 
+  const partyIndexDefinitions = useMemo(
+    () => [
+      {
+        key: "balance",
+        label:
+          partyType === "supplier"
+            ? ar
+              ? "المستحق للمورد"
+              : "Owed to supplier"
+            : ar
+              ? "مديونية العميل"
+              : "Customer debt",
+        type: "number-range" as const,
+        placeholder: ar ? "مثال: 1000000" : "e.g. 1000000",
+      },
+      {
+        key: "balance_state",
+        label: ar ? "حالة الرصيد" : "Balance state",
+        type: "select" as const,
+        options: [
+          {
+            value: "positive",
+            label:
+              partyType === "supplier" ? (ar ? "علينا له" : "We owe") : ar ? "مدين" : "Owes us",
+          },
+          {
+            value: "negative",
+            label:
+              partyType === "supplier"
+                ? ar
+                  ? "له علينا رصيد مقدم"
+                  : "Advance"
+                : ar
+                  ? "دائن (رصيد مقدم)"
+                  : "Credit",
+          },
+          { value: "zero", label: ar ? "مُصفّر" : "Settled" },
+        ],
+      },
+      {
+        key: "has_phone",
+        label: ar ? "رقم الجوال" : "Phone number",
+        type: "select" as const,
+        options: [
+          { value: "yes", label: ar ? "لديه رقم" : "Has phone" },
+          { value: "no", label: ar ? "بدون رقم" : "No phone" },
+        ],
+      },
+      {
+        key: "order",
+        label: ar ? "ترتيب القائمة" : "List order",
+        type: "select" as const,
+        options: [
+          { value: "balance-desc", label: ar ? "الرصيد: الأكبر" : "Balance: high" },
+          { value: "balance-asc", label: ar ? "الرصيد: الأصغر" : "Balance: low" },
+          { value: "name", label: ar ? "الاسم" : "Name" },
+        ],
+      },
+    ],
+    [ar, partyType],
+  );
+
+  const partyBalanceIndex = useMemo(() => parseNumberRange(partyIndex.balance), [partyIndex]);
+
+  const filteredParties = useMemo<PartyOption[]>(() => {
+    const state = typeof partyIndex.balance_state === "string" ? partyIndex.balance_state : "";
+    const phone = typeof partyIndex.has_phone === "string" ? partyIndex.has_phone : "";
+    const order = typeof partyIndex.order === "string" ? partyIndex.order : "";
+    const list = partyList.filter((party) => {
+      const balance = Number(party.balance ?? 0);
+      if (!matchesNumberRange(balance, partyBalanceIndex)) return false;
+      if (state === "positive" && !(balance > 0.005)) return false;
+      if (state === "negative" && !(balance < -0.005)) return false;
+      if (state === "zero" && Math.abs(balance) > 0.005) return false;
+      if (phone === "yes" && !String(party.phone ?? "").trim()) return false;
+      if (phone === "no" && String(party.phone ?? "").trim()) return false;
+      return true;
+    });
+    if (order === "balance-desc")
+      list.sort((a, b) => Number(b.balance ?? 0) - Number(a.balance ?? 0));
+    else if (order === "balance-asc")
+      list.sort((a, b) => Number(a.balance ?? 0) - Number(b.balance ?? 0));
+    return list;
+  }, [partyList, partyIndex, partyBalanceIndex]);
+
+  const partyIndexActiveCount = Object.entries(partyIndex).filter(([key, value]) => {
+    if (key === "order" || value == null || value === "") return false;
+    if (typeof value === "object") return Boolean(value.from || value.to);
+    return true;
+  }).length;
+
+  const filteredPartiesTotal = useMemo(
+    () => filteredParties.reduce((sum, party) => sum + Number(party.balance ?? 0), 0),
+    [filteredParties],
+  );
+
+  function applyPartyIndex(next: FilterValues) {
+    setPartyIndex(next);
+    setPartyIndexOpen(false);
+  }
+
+  // إن أخرج الفهرس الطرفَ الحالي من القائمة ننتقل لأول طرف مطابق.
+  useEffect(() => {
+    if (partyType === "cash" || partyIndexActiveCount === 0) return;
+    if (filteredParties.length === 0) return;
+    if (!filteredParties.some((party) => party.id === partyId)) {
+      setPartyId(filteredParties[0].id);
+    }
+  }, [filteredParties, partyId, partyType, partyIndexActiveCount]);
+
+  // تصفير الفهرس عند الانتقال بين كشف العملاء والموردين.
+  useEffect(() => {
+    setPartyIndex({});
+  }, [partyType]);
+
   const selectedAccountOptions = useMemo<PartyOption[]>(
     () =>
-      partyList.map((party) => ({
+      filteredParties.map((party) => ({
         id: party.id,
         name: party.name,
         phone: party.phone,
         balance: party.balance,
       })),
-    [partyList],
+    [filteredParties],
   );
 
   const selectedAccountLabel = ar
@@ -844,10 +983,65 @@ export function StatementPage() {
               )
             ) : null}
 
+            {(partyType === "customer" || partyType === "supplier") && (
+              <Button
+                type="button"
+                variant={partyIndexActiveCount > 0 ? "default" : "outline"}
+                size="sm"
+                onClick={() => setPartyIndexOpen(true)}
+                className="relative h-9 shrink-0 gap-1.5 rounded-full px-3 text-[11px] font-bold"
+                title={ar ? "فهرسة الحسابات حسب الرصيد" : "Index accounts by balance"}
+              >
+                <ListFilter className="h-3.5 w-3.5" />
+                <span>{ar ? "فهرس" : "Index"}</span>
+                {partyIndexActiveCount > 0 && (
+                  <span className="grid min-w-4 place-items-center rounded-full bg-background/90 px-1 font-mono text-[10px] text-primary">
+                    {filteredParties.length}
+                  </span>
+                )}
+              </Button>
+            )}
+
             {/* مكوّن التاريخ بجانب منتقي الطرف + زر فترة لوحة التحكم */}
             <StatementDateControls from={from} to={to} lang={lang} onChange={applyDateRange} />
           </div>
         </div>
+
+        {partyIndexActiveCount > 0 && partyType !== "cash" && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2 text-[11px]">
+            <ListFilter className="h-3.5 w-3.5 text-primary" />
+            <span className="font-semibold text-foreground">
+              {ar
+                ? `${filteredParties.length} من ${partyList.length} ${partyType === "customer" ? "عميل" : "مورد"} مطابق للفهرس`
+                : `${filteredParties.length} of ${partyList.length} accounts match`}
+            </span>
+            {partyBalanceIndex && (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-primary">
+                {describeNumberRange(partyBalanceIndex, ar)}
+              </span>
+            )}
+            <span className="text-muted-foreground">
+              {ar ? "إجمالي أرصدتهم:" : "Total balance:"}{" "}
+              <b className="font-mono text-foreground">
+                <Ltr>{money(filteredPartiesTotal)}</Ltr>
+              </b>
+            </span>
+            {filteredParties.length === 0 && (
+              <span className="text-amber-700">
+                {ar
+                  ? "لا توجد حسابات مطابقة — عدّل الفهرس."
+                  : "No matching accounts — adjust the index."}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setPartyIndex({})}
+              className="ms-auto font-bold text-primary hover:underline"
+            >
+              {ar ? "إلغاء الفهرس" : "Clear index"}
+            </button>
+          </div>
+        )}
 
         {/* بطاقات الإجماليات الأربع — نفس VortexMetricCard المستخدمة في المبيعات */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1302,6 +1496,16 @@ export function StatementPage() {
           </div>
         )}
 
+        <RecordsFilterPanel
+          open={partyIndexOpen}
+          onClose={() => setPartyIndexOpen(false)}
+          definitions={partyIndexDefinitions}
+          values={partyIndex}
+          onSubmit={applyPartyIndex}
+          title={
+            ar ? (partyType === "customer" ? "فهرس العملاء" : "فهرس الموردين") : "Accounts index"
+          }
+        />
         <RecordsFilterPanel
           open={filtersOpen}
           onClose={() => setFiltersOpen(false)}
