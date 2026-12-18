@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -668,11 +669,7 @@ export function PurchaseInvoiceComposer({
   // Slash focuses product search; F2 remains available as a secondary shortcut.
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
-      if (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (isDocumentFinderSlash(event, finderRef.current)) {
         event.preventDefault();
         focusFinder();
         return;

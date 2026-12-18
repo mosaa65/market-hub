@@ -1,4 +1,5 @@
 import { normalizeForSearch } from "@/design/fuzzy";
+import { ShortcutKeyBadge, usePrimaryShortcutTarget } from "@/components/ui/shortcut-key-badge";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { Check, ChevronDown, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -305,6 +306,15 @@ export function PartyPicker({
     return () => window.removeEventListener("keydown", handleGlobalKey);
   }, []);
 
+  // الشارة «*» تظهر فقط على المنتقي الذي سيفتحه الاختصار فعلًا.
+  const showShortcutBadge = usePrimaryShortcutTarget(triggerRef, () => {
+    const visible = (selector: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) => el.offsetParent !== null,
+      );
+    return visible('[data-party-picker="customer"]')[0] ?? visible("[data-party-picker]")[0];
+  });
+
   // A system cash party is the explicit counterpart for the blank/walk-in
   // choice. Showing both creates two entries that perform the same role.
   const showEmptyItem = Boolean(
@@ -380,6 +390,14 @@ export function PartyPicker({
           aria-expanded={open}
           data-form-nav
           data-party-picker={kind}
+          aria-keyshortcuts={showShortcutBadge ? "*" : undefined}
+          title={
+            showShortcutBadge
+              ? isArabic
+                ? "اختصار الفتح: * من أي مكان"
+                : "Shortcut: press * anywhere"
+              : undefined
+          }
           onPointerDown={() => {
             pointerFocusRef.current = true;
             requestAnimationFrame(() => {
@@ -411,10 +429,11 @@ export function PartyPicker({
             }
           }}
           className={cn(
-            "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-primary/40 hover:bg-primary/[0.035]",
+            "group relative h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-primary/40 hover:bg-primary/[0.035]",
             className,
           )}
         >
+          {showShortcutBadge && <ShortcutKeyBadge keyLabel="*" tone="primary" />}
           {/* الجانب الأيمن: الأفاتار + اسم العميل/المورد موزون في المنتصف تماماً دون أي تشويش */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {selected?.is_system ? (

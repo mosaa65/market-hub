@@ -8,6 +8,12 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { hasTrackedStock, type PosCartLine } from "@/components/sales/invoice-pos-types";
 import { ItemRoleBadge } from "@/components/item-role-badge";
+import {
+  focusLineRowStart,
+  handleLineCellNavigation,
+  lineCellProps,
+  LINE_GRID_ATTRIBUTE,
+} from "@/lib/keyboard/line-grid-navigation";
 
 /**
  * InvoiceLinesGrid — جدول بنود المستند، لا بطاقات.
@@ -174,6 +180,8 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
           <select
             value={line.uomId ?? unitOptions[0]?.id ?? ""}
             onChange={(e) => onUnitChange(index, e.target.value || null)}
+            onKeyDown={(e) => handleLineCellNavigation(e)}
+            {...lineCellProps(index, "unit")}
             data-form-nav
             aria-label={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
             className="h-8 w-full min-w-20 rounded-lg border border-border/70 bg-surface px-1 text-center text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
@@ -204,6 +212,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
               e.currentTarget.select();
             }}
             onKeyDown={(e) => onCellKeyDown(e, index, "qty")}
+            {...lineCellProps(index, "qty")}
             className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
             containerClassName="[&_input]:h-8 [&_input]:text-center"
             aria-label={isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`}
@@ -224,6 +233,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
               e.currentTarget.select();
             }}
             onKeyDown={(e) => onCellKeyDown(e, index, "price")}
+            {...lineCellProps(index, "price")}
             className="h-8 rounded-lg border-border/70 bg-surface text-center [text-align:center]"
             containerClassName="[&_input]:h-8 [&_input]:text-center"
             aria-label={isRtl ? `سعر البند ${index + 1}` : `Price of line ${index + 1}`}
@@ -275,6 +285,7 @@ export function InvoiceLinesGrid({
   onExitForward,
 }: InvoiceLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
+  const gridRef = React.useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = React.useRef(0);
   const [activeRow, setActiveRow] = React.useState<number | null>(null);
   const linesLengthRef = React.useRef(lines.length);
@@ -308,7 +319,11 @@ export function InvoiceLinesGrid({
     handledFocusRequestRef.current = focusLineRequest;
     const row = lines.findIndex((line) => line.key === focusLineKey);
     if (row < 0) return;
-    requestAnimationFrame(() => focusCell(row, "qty"));
+    requestAnimationFrame(() => {
+      // يبدأ السطر الجديد من الوحدة إن كان للصنف أكثر من وحدة.
+      if (focusLineRowStart(gridRef.current, row)) setActiveRow(row);
+      else focusCell(row, "qty");
+    });
   }, [focusLineKey, focusLineRequest, lines, focusCell]);
 
   /** Enter داخل خلية: التالي منطقيًا (كمية ← سعر ← السطر التالي أو بند جديد). */
@@ -333,6 +348,13 @@ export function InvoiceLinesGrid({
     (event: React.KeyboardEvent<HTMLInputElement>, row: number, field: "qty" | "price") => {
       const { key, altKey, shiftKey } = event;
       const totalRows = linesLengthRef.current;
+
+      // الوحدة ← الكمية ← السعر، ورجوعًا بـ Shift+Enter أو الأسهم الأفقية.
+      if (handleLineCellNavigation(event)) {
+        const r = Number(event.currentTarget.getAttribute("data-line-row"));
+        if (Number.isFinite(r)) setActiveRow(r);
+        return;
+      }
 
       if (key === "Enter") {
         event.preventDefault();
@@ -418,7 +440,9 @@ export function InvoiceLinesGrid({
 
   return (
     <div
+      ref={gridRef}
       data-form-nav-skip
+      {...{ [LINE_GRID_ATTRIBUTE]: "" }}
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">

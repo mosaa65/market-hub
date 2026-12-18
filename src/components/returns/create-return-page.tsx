@@ -12,6 +12,7 @@
  *
  * الخادم هو المرجع في الأسعار والتسوية؛ الواجهة ترسل الكميات وخيار المبلغ الزائد فقط.
  */
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -478,12 +479,13 @@ export function CreateReturnPage({
     const focusInvoiceFinder = () =>
       scopeRef.current?.querySelector<HTMLInputElement>("[data-return-invoice-picker]")?.focus();
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
       // نفس اختصارات شاشة الفاتورة: «/» أو F2 تركّز حقل البحث عن الفاتورة.
-      if (e.key === "/" && !isEditing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (
+        isDocumentFinderSlash(
+          e,
+          scopeRef.current?.querySelector<HTMLElement>("[data-return-invoice-picker]") ?? null,
+        )
+      ) {
         e.preventDefault();
         focusInvoiceFinder();
       } else if (e.key === "F2") {

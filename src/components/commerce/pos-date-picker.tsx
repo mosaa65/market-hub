@@ -411,8 +411,11 @@ export function PosDatePicker({
               controlClassName,
             )}
           >
-            {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) */}
-            <div className="flex flex-1 items-center justify-center gap-0.5 text-center font-mono text-xs font-bold text-foreground">
+            {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) — «/» هنا فاصل تاريخ لا اختصار بحث */}
+            <div
+              data-slash-keep
+              className="flex flex-1 items-center justify-center gap-0.5 text-center font-mono text-xs font-bold text-foreground"
+            >
               {/* خانة اليوم */}
               <input
                 ref={dayRef}
