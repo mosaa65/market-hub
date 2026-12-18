@@ -60,6 +60,7 @@ export function EmployeePicker({
   return (
     <PartyPicker
       kind="customer"
+      entity="employee"
       lang={lang}
       label={isRtl ? "الموظفون" : "Employees"}
       value={value}
