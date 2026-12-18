@@ -895,25 +895,26 @@ const UNIT_SHORTCUT_GROUPS: UnitGroup[] = [
     color: "text-cyan-500 bg-cyan-500/10 border-cyan-500/20",
     units: [
       {
+        // المرجع في الحجم هو اللتر (معامل 1) كما في وحدات الوزن المرجعها الجرام.
         name: "مليلتر",
         short_name: "مل",
         name_ar: "مليلتر",
         dimension_code: "VOLUME",
-        factor_to_reference: 1,
+        factor_to_reference: 0.001,
       },
       {
         name: "لتر",
         short_name: "لتر",
         name_ar: "لتر",
         dimension_code: "VOLUME",
-        factor_to_reference: 1000,
+        factor_to_reference: 1,
       },
       {
         name: "متر مكعب",
         short_name: "م³",
         name_ar: "متر مكعب",
         dimension_code: "VOLUME",
-        factor_to_reference: 1000000,
+        factor_to_reference: 1000,
       },
     ],
   },

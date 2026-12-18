@@ -39,6 +39,10 @@ INSERT INTO public.units (name, short_name, name_ar, dimension_code, factor_to_r
   ('Kilogram',    'kg',   'كيلوجرام',   'MASS',      1000),
   ('Gram',        'g',    'جرام',       'MASS',      1),
   ('Piece',       'حبة',  'حبة',        'COUNT',     1),
+  -- ── وحدات الحجم (المرجع اللتر) — معامل المليلتر مقابل اللتر لا يُكتب 1 ────
+  ('Litre',       'لتر',  'لتر',        'VOLUME',    1),
+  ('Millilitre',  'مل',   'مليلتر',     'VOLUME',    0.001),
+  ('CubicMetre',  'م³',   'متر مكعب',   'VOLUME',    1000),
   -- ── العبوات الأساسية (تُستخدم كوحدة افتراضية للمنتجات) ─────────────────────
   ('كيس',         'كيس',  'كيس',        'PACKAGING', NULL),
   ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL)

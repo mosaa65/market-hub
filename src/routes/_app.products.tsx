@@ -4062,6 +4062,15 @@ function ProductDialog({
                           baseCostPrice={
                             canViewCost && form.cost_price !== "" ? Number(form.cost_price) : null
                           }
+                          // ميزة «أساس السعر»: سعر الوحدة الإضافية ÷ معاملها = سعر
+                          // وحدة الأساس، فيُكتب في سعر البيع أو التكلفة مباشرة.
+                          onBasePriceChange={(kind, value) =>
+                            setForm((current) =>
+                              kind === "sale"
+                                ? { ...current, sale_price: value == null ? "" : String(value) }
+                                : { ...current, cost_price: value == null ? "" : String(value) },
+                            )
+                          }
                           onCreateUnit={
                             canManageReferenceData ? () => openQuickAdd("unit") : undefined
                           }

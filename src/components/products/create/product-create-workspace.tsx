@@ -816,8 +816,13 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
                 defaultPurchase:
                   policy.is_purchasable && r.can_purchase && purchaseId === r.unit_id,
                 isBase: false,
-                salePrice: r.sale_price.trim() === "" ? null : Number(r.sale_price),
-                purchasePrice: r.purchase_price.trim() === "" ? null : Number(r.purchase_price),
+                // تقريب لـ 6 خانات كما يفرض الخادم (نصف آخر خانة في الأسعار).
+                salePrice:
+                  r.sale_price.trim() === "" ? null : Number(Number(r.sale_price).toFixed(6)),
+                purchasePrice:
+                  r.purchase_price.trim() === ""
+                    ? null
+                    : Number(Number(r.purchase_price).toFixed(6)),
               };
             }),
           ];

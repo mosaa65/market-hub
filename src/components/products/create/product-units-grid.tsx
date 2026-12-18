@@ -99,7 +99,8 @@ export function defaultQuantityIncrement(unit: UnitChoice | undefined, factor: s
   if (["COUNT", "PACKAGING", "CUSTOM"].includes(unit?.dimension_code ?? "")) return "1";
   const f = Number(factor);
   if (!Number.isFinite(f) || f <= 0) return "0.001";
-  return String(Math.max(0.000001, 0.001 / f));
+  // الخطوة تُقرَّب لـ 6 خانات — قيد الخادم quantity_increment = round(…, 6).
+  return String(Math.max(0.000001, Number((0.001 / f).toFixed(6))));
 }
 
 export function unitOption(unit: UnitChoice, ar: boolean, extra?: Partial<FormComboboxOption>) {
