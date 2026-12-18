@@ -47,6 +47,12 @@ import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-pi
 import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useExpenseLookups } from "@/hooks/use-expenses";
+import {
+  pickDefaultFuel,
+  roundQty,
+  useFuelProducts,
+  useMillingCostsSettings,
+} from "@/hooks/use-milling-costs-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
@@ -96,6 +102,8 @@ type DirectCostDraft = {
   paymentMethod: string;
   settlement: PaymentSettlementSelection;
   note: string;
+  /** سطر أجور العمالة التلقائي: يتبع عدد الأكياس حتى يُعدَّل مبلغه يدوياً. */
+  autoLabor?: boolean;
 };
 type LossDraft = {
   type: "NORMAL" | "ABNORMAL";
@@ -120,6 +128,7 @@ const blankOutput = (): OutputDraft => ({
   batchNumber: "",
   expiryDate: "",
 });
+const PACKING_NAME_RE = /كيس|أكياس|اكياس|شوال|جونية|bag|sack/i;
 const blankDirectCost = (defaultCategoryId = ""): DirectCostDraft => ({
   categoryId: defaultCategoryId,
   amount: "",
@@ -241,6 +250,102 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     if (!warehouseId)
       setWarehouseId(data.warehouses.find((w) => w.is_default)?.id ?? data.warehouses[0]?.id ?? "");
   }, [data, warehouseId, isEditMode]);
+
+  /* ── التعبئة التلقائية لتكاليف التشغيلة (ديزل + أجور عمالة مباشرة) ──
+   * - العمالة: سطر تكلفة مباشرة على 5251 بالقيمة الافتراضية من الإعدادات (100).
+   * - الديزل: صنف مخزني، فيُصرف كمادة من المخزون (يدخل تكلفة التشغيلة عبر 1312)
+   *   لا كمصروف نقدي، وكميته = أكياس المواد الخام × معدل الإنتاج (لتر/كيس).
+   * كلاهما يبقى قابلاً للتعديل أو الحذف، ولا يُطبّق في وضع التعديل. */
+  const costsSettings = useMillingCostsSettings();
+  const fuelProducts = useFuelProducts(warehouseId);
+  const laborSeeded = useRef(false);
+  const dieselManual = useRef(false);
+  const autoDieselId = useMemo(() => {
+    if (isEditMode || costsSettings.data?.enabled === false) return "";
+    const fuel = pickDefaultFuel(fuelProducts.items, costsSettings.data?.defaultDieselProductId);
+    return fuel?.id ?? "";
+  }, [isEditMode, costsSettings.data, fuelProducts.items]);
+
+  const fuelIds = useMemo(
+    () => new Set([autoDieselId, ...fuelProducts.items.map((f) => f.id)].filter(Boolean)),
+    [autoDieselId, fuelProducts.items],
+  );
+  const rawBagsForFuel = useMemo(() => {
+    const byId = new Map((data?.products ?? []).map((p) => [p.id, p]));
+    return materials.reduce((sum, line) => {
+      const product = byId.get(line.productId);
+      // تُعدّ أكياس الحبوب فقط: يُستثنى الديزل/الوقود ومواد التعبئة (أكياس، شوالات).
+      if (
+        !product ||
+        product.item_class !== "RAW_MATERIAL" ||
+        fuelIds.has(product.id) ||
+        PACKING_NAME_RE.test(`${product.name_ar ?? ""} ${product.name ?? ""}`)
+      )
+        return sum;
+      const qty = Number(line.quantity) || 0;
+      const uom = product.uoms.find((u) => u.unit_id === line.uomId);
+      const baseQty = qty * (uom ? Number(uom.factor_to_base) || 1 : 1);
+      const pkg = Number(product.package_weight_kg) || 0;
+      return sum + (pkg > 0 ? baseQty / pkg : baseQty);
+    }, 0);
+  }, [materials, data?.products, fuelIds]);
+
+  useEffect(() => {
+    if (!autoDieselId || dieselManual.current) return;
+    const rate = costsSettings.data?.productionFuelRatePerBag ?? 0;
+    const qty = rate > 0 && rawBagsForFuel > 0 ? roundQty(rawBagsForFuel * rate) : 0;
+    setMaterials((current) => {
+      const idx = current.findIndex((m) => m.productId === autoDieselId);
+      if (qty <= 0) return idx >= 0 ? current.filter((_, i) => i !== idx) : current;
+      if (idx < 0)
+        return [
+          ...current,
+          { productId: autoDieselId, quantity: String(qty), uomId: "", batchId: "" },
+        ];
+      if (current[idx].quantity === String(qty)) return current;
+      return current.map((m, i) => (i === idx ? { ...m, quantity: String(qty) } : m));
+    });
+  }, [autoDieselId, rawBagsForFuel, costsSettings.data?.productionFuelRatePerBag]);
+
+  /* أجور العمالة المباشرة = أكياس المواد الخام × أجر الكيس (الافتراضي 100).
+   * يُنشأ السطر مرة واحدة، ثم يتبع مبلغه عدد الأكياس حتى يعدّله المستخدم. */
+  const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
+  const autoLaborAmount =
+    laborPerBag > 0 && rawBagsForFuel > 0
+      ? Math.round(rawBagsForFuel * laborPerBag * 100) / 100
+      : 0;
+  useEffect(() => {
+    if (isEditMode || !canDirectPostCosts) return;
+    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
+    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
+    if (!laborCategory || !(laborPerBag > 0)) return;
+    setDirectCosts((current) => {
+      const idx = current.findIndex((line) => line.autoLabor);
+      const amount = autoLaborAmount > 0 ? String(autoLaborAmount) : "";
+      if (idx >= 0) {
+        if (current[idx].amount === amount) return current;
+        return current.map((line, i) => (i === idx ? { ...line, amount } : line));
+      }
+      if (laborSeeded.current || current.length > 0) return current;
+      laborSeeded.current = true;
+      return [
+        {
+          ...blankDirectCost(laborCategory.id),
+          amount,
+          note: "أجور عمالة مباشرة",
+          autoLabor: true,
+        },
+      ];
+    });
+  }, [
+    isEditMode,
+    canDirectPostCosts,
+    costsSettings.isSuccess,
+    costsSettings.data,
+    eligibleCostCategories,
+    laborPerBag,
+    autoLaborAmount,
+  ]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -878,6 +983,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     products.find((p) => p.id === selfReferencingMaterial?.productId)?.name_ar ?? "";
 
   function handleResetCounter() {
+    laborSeeded.current = false;
+    dieselManual.current = false;
     setMaterials([]);
     setOutputs([]);
     setDirectCosts([]);
@@ -920,10 +1027,14 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     action: { label: "إعادة المحاولة", onClick: () => void query.refetch() },
   });
 
-  const updateMaterial = (index: number, values: Partial<MaterialDraft>) =>
+  const updateMaterial = (index: number, values: Partial<MaterialDraft>) => {
+    if (materials[index]?.productId === autoDieselId && "quantity" in values) {
+      dieselManual.current = true;
+    }
     setMaterials((current) =>
       current.map((line, i) => (i === index ? { ...line, ...values } : line)),
     );
+  };
   const updateOutput = (index: number, values: Partial<OutputDraft>) =>
     setOutputs((current) =>
       current.map((line, i) => (i === index ? { ...line, ...values } : line)),
@@ -1390,9 +1501,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                               <button
                                 type="button"
                                 aria-label="حذف المادة"
-                                onClick={() =>
-                                  setMaterials((current) => current.filter((_, i) => i !== index))
-                                }
+                                onClick={() => {
+                                  if (materials[index]?.productId === autoDieselId) {
+                                    dieselManual.current = true;
+                                  }
+                                  setMaterials((current) => current.filter((_, i) => i !== index));
+                                }}
                                 className="rounded-full p-1 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -1923,7 +2037,11 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                                   setDirectCosts((current) =>
                                     current.map((item, i) =>
                                       i === index
-                                        ? { ...item, amount: value == null ? "" : String(value) }
+                                        ? {
+                                            ...item,
+                                            amount: value == null ? "" : String(value),
+                                            autoLabor: false,
+                                          }
                                         : item,
                                     ),
                                   )

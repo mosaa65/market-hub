@@ -43,6 +43,11 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
 import { confirmAction } from "@/components/ui/confirm-host";
+import {
+  CatalogQuickAddDialog,
+  describeUnitConversion,
+  unitDimensionLabel,
+} from "@/components/products/catalog-quick-add-dialog";
 
 export const Route = createFileRoute("/_app/catalog")({
   head: () => ({ meta: [{ title: "الفهرس والتصنيفات — فورتيكس ERP" }] }),
@@ -57,6 +62,8 @@ type Item = {
   name: string;
   name_ar: string | null;
   short_name?: string | null;
+  dimension_code?: string | null;
+  factor_to_reference?: number | null;
   code?: string | null;
   sort_order?: number | null;
   make_id?: string | null;
@@ -271,7 +278,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
 
   const cols =
     tab === "units"
-      ? "id, name, name_ar, short_name"
+      ? "id, name, name_ar, short_name, dimension_code, factor_to_reference"
       : tab === "qualities"
         ? "id, name, name_ar, code, sort_order"
         : tab === "origins"
@@ -439,7 +446,16 @@ function CatalogTable({ tab }: { tab: Tab }) {
   const itemSecondaryName = (item: Item) =>
     lang === "ar" ? item.name || item.name_ar || "—" : item.name_ar || item.name || "—";
   const itemDetail = (item: Item) => {
-    if (tab === "units") return item.short_name || "—";
+    if (tab === "units") {
+      // النوع + التحويل: «عدد · 1 دستة = 12 حبة»، أو «عبوة · تُحدد لكل صنف».
+      const type = unitDimensionLabel(item.dimension_code);
+      const conversion = describeUnitConversion(item, data ?? []);
+      return conversion
+        ? `${type} · ${conversion}`
+        : item.dimension_code === "PACKAGING" || item.dimension_code === "CUSTOM"
+          ? `${type} · تُحدد لكل صنف`
+          : type;
+    }
     if (tab === "models") {
       return lang === "ar"
         ? item.vehicle_makes?.name_ar || item.vehicle_makes?.name || "—"
@@ -487,7 +503,8 @@ function CatalogTable({ tab }: { tab: Tab }) {
   // Build set of existing unit names for quick-add deduplication
   const existingUnitNames = useMemo(() => {
     if (tab !== "units") return new Set<string>();
-    return new Set((data ?? []).map((u) => u.name));
+    // الاسم اللاتيني والعربي معاً: «Bag» و«كيس» وحدة واحدة، فلا يُضاف «كيس» مرة ثانية.
+    return new Set((data ?? []).flatMap((u) => [u.name, u.name_ar].filter(Boolean) as string[]));
   }, [data, tab]);
 
   const columns: DataTableColumn<Item>[] = [
@@ -516,8 +533,8 @@ function CatalogTable({ tab }: { tab: Tab }) {
             header:
               tab === "units"
                 ? lang === "ar"
-                  ? "الرمز المختصر"
-                  : "Short code"
+                  ? "النوع والتحويل"
+                  : "Type & conversion"
                 : tab === "models"
                   ? lang === "ar"
                     ? "الماركة التابعة"
@@ -526,7 +543,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
                     ? "الكود"
                     : "Code",
             sortable: true,
-            width: "w-[180px]",
+            width: tab === "units" ? "w-[260px]" : "w-[180px]",
             sortValue: itemDetail,
             cell: (item: Item) => <CatalogDetail value={itemDetail(item)} tab={tab} />,
           } satisfies DataTableColumn<Item>,
@@ -675,7 +692,24 @@ function CatalogTable({ tab }: { tab: Tab }) {
       />
 
       {/* Vortex Luxury Dialog */}
-      {open && (
+      {/* الوحدات: النموذج نفسه المستخدم في نموذج الصنف (النوع + كم تساوي) للإضافة والتعديل. */}
+      {tab === "units" && (
+        <CatalogQuickAddDialog
+          kind={open ? "unit" : null}
+          editingUnit={editing}
+          onClose={() => setOpen(false)}
+          context={{ units: data ?? [], origins: [], qualities: [], packagingTypes: [] }}
+          onCreated={() => {
+            setOpen(false);
+            qc.invalidateQueries({ queryKey: ["catalog", tab] });
+            qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
+            qc.invalidateQueries({ queryKey: ["products-meta"] });
+            qc.invalidateQueries({ queryKey: ["products"] });
+            qc.invalidateQueries({ queryKey: ["pos-live-meta"] });
+          }}
+        />
+      )}
+      {open && tab !== "units" && (
         <CatalogSheetDialog
           open={open}
           tab={tab}
