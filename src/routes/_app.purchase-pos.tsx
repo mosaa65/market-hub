@@ -1241,6 +1241,8 @@ function PurchasePOSPage() {
         : paidManuallyEdited
           ? Number(paid || 0)
           : total;
+  const checkoutHasCredit =
+    paymentMethod === "credit" || (paymentMethod === "split" && paidN < total);
   const isOverpaid = Number.isFinite(paidN) && paidN > total;
 
   // Filter products
@@ -2739,6 +2741,7 @@ function PurchasePOSPage() {
                       setPaid(value);
                       setPaidManuallyEdited(true);
                     }}
+                    disabled={loading || paymentMethod === "credit"}
                     invalid={isOverpaid}
                     data-form-nav
                     placeholder={lang === "ar" ? "المدفوع" : "Paid"}
@@ -2894,9 +2897,10 @@ function PurchasePOSPage() {
                   {/* Primary: save purchase */}
                   <button
                     type="button"
+                    data-form-nav
                     onClick={submitPurchase}
                     disabled={loading || cart.length === 0}
-                    className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-primary via-primary to-primary/90 px-4 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 transition hover:shadow-primary/35 hover:brightness-105 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 ${lang === "ar" ? "order-first" : ""}`}
+                    className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold shadow-lg transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 ${checkoutHasCredit ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-amber-500/25 focus-visible:ring-amber-400" : "bg-gradient-to-r from-primary via-primary to-primary/90 text-primary-foreground shadow-primary/25 hover:shadow-primary/35 focus-visible:ring-primary"} ${lang === "ar" ? "order-first" : ""}`}
                   >
                     {loading ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

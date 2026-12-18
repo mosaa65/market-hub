@@ -2052,7 +2052,14 @@ export function SalesInvoiceComposer({
               submitting ||
               (isEditMode && (!editContext?.canEdit || !editHydrated))
             }
-            className="inline-flex h-11 min-w-44 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+            className={cn(
+              "inline-flex h-11 min-w-44 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-md transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
+              paymentMethod === "credit" ||
+                Boolean(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm) ||
+                remaining > 0
+                ? "bg-amber-600 text-white shadow-amber-600/20 focus-visible:ring-amber-400"
+                : "bg-primary text-primary-foreground shadow-primary/20 focus-visible:ring-primary",
+            )}
           >
             {submitting ? (
               <Loader2 className="size-4 animate-spin" />

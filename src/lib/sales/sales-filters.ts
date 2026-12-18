@@ -394,9 +394,10 @@ export interface PreparedSalesInvoice<T extends SalesFilterableInvoice> {
  * One linear pass that resolves the status breakdown, the party, the searchable
  * text and the parsed timestamp of every row.
  *
- * Memoise the result in `useMemo([rows, lang, cashCustomerIds])` — rows are the
- * only expensive input, and the returned array identity is what lets
- * `applyFilterAndSort` skip recomputation on every keystroke.
+ * Memoise the result with a React memo hook keyed on [rows, lang,
+ * cashCustomerIds] — rows are the only expensive input, and the returned array
+ * identity is what lets `applyFilterAndSort` skip recomputation on every
+ * keystroke.
  */
 export function prepareSalesInvoices<T extends SalesFilterableInvoice>(
   rows: readonly T[],

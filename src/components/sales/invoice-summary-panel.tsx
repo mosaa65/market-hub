@@ -30,6 +30,7 @@ import {
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { getPaymentMethodDefinition } from "@/lib/payments/payment-methods";
 import { PartyPicker } from "@/components/commerce/party-picker";
 
 /**
@@ -162,6 +163,9 @@ export function InvoiceSummaryPanel({
     [customers, cashCustomerId],
   );
   const isBalanced = remaining === 0;
+  const isCreditMethod =
+    paymentMethod === "credit" || Boolean(getPaymentMethodDefinition(paymentMethod)?.isCreditTerm);
+  const hasCreditBalance = isCreditMethod || remaining > 0;
   const discountN = Math.max(0, Number(discount) || 0);
   const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
 
@@ -176,6 +180,7 @@ export function InvoiceSummaryPanel({
     const handler = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "1") {
+        if (isCreditMethod) return;
         event.preventDefault();
         onPaidChange(String(total));
       } else if (event.key === "2") {
@@ -185,7 +190,7 @@ export function InvoiceSummaryPanel({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onPaidChange, total]);
+  }, [isCreditMethod, onPaidChange, total]);
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const [splitOpen, setSplitOpen] = React.useState(false);
@@ -339,9 +344,10 @@ export function InvoiceSummaryPanel({
               <button
                 type="button"
                 tabIndex={-1}
+                disabled={isCreditMethod}
                 onClick={() => onPaidChange(String(total))}
                 title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
-                className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-primary/40 hover:text-primary"
+                className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isRtl ? "كامل" : "Full"}
               </button>
@@ -361,6 +367,7 @@ export function InvoiceSummaryPanel({
             value={paid === "" ? null : Number(paid)}
             onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
             min={0}
+            disabled={isCreditMethod}
             data-form-nav
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -561,10 +568,12 @@ export function InvoiceSummaryPanel({
             onClick={onSubmit}
             disabled={!canSubmit || submitting}
             className={cn(
-              "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
-              isBalanced
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:opacity-95"
-                : "bg-foreground text-background shadow-md hover:opacity-95",
+              "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
+              hasCreditBalance
+                ? "bg-amber-600 text-white shadow-md shadow-amber-600/20 hover:bg-amber-700 focus-visible:ring-amber-400"
+                : isBalanced
+                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:opacity-95"
+                  : "bg-foreground text-background shadow-md hover:opacity-95 focus-visible:ring-primary",
             )}
             dir={isRtl ? "rtl" : "ltr"}
           >

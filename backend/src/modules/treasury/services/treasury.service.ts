@@ -582,16 +582,17 @@ export class TreasuryService {
           paymentMethodId: s.paymentMethodId ?? method,
           createdAt: paymentDate,
         });
-      }
 
-      // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO للأقساط ───
-      await this.allocateCustomerPayment(tx, session, {
-        customerId: input.customerId,
-        paymentId: lastId,
-        amount: input.amount,
-        invoiceId: input.invoiceId ?? null,
-        strictInvoice: false,
-      });
+        // Keep every invoice allocation attached to the tender payment that
+        // funded it; allocating the receipt total to lastId can exceed that row.
+        await this.allocateCustomerPayment(tx, session, {
+          customerId: input.customerId,
+          paymentId,
+          amount: s.amount,
+          invoiceId: input.invoiceId ?? null,
+          strictInvoice: false,
+        });
+      }
 
       await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");

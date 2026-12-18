@@ -181,7 +181,13 @@ export class SalesRepository {
   ): Promise<void> {
     await tx.query(
       `UPDATE public.sales_invoices
-          SET paid = round(coalesce(paid, 0) + $2::numeric, 2)
+          SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
+              advance_applied = round(coalesce(advance_applied, 0) + $2::numeric, 2),
+              payment_status = public.derive_payment_status(
+                round(coalesce(paid, 0) + $2::numeric, 2),
+                total
+              ),
+              updated_at = now()
         WHERE id = $1::uuid`,
       [invoiceId, String(advanceApplied)],
     );
