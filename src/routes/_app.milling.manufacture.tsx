@@ -2028,11 +2028,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     أخرى أو أزل الناتج — تشغيلة تعيد إنتاج الصنف نفسه لا تُرحَّل ولا تُعكس.
                   </p>
                 )}
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  عند الترحيل تُصرف المواد إلى الإنتاج تحت التنفيذ (1312)، وتُرسمل التكاليف المباشرة
-                  إلى تكلفة النواتج (1313/1314) مع تحديث المتوسط المرجح تلقائياً.
-                </p>
-
                 <button
                   ref={submitButtonRef}
                   type="button"
