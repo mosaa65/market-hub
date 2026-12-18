@@ -1,12 +1,16 @@
-﻿import { useEffect, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Fuel, Wand2, ChevronDown } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { Fuel, Users, Wand2, Info } from "lucide-react";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { ProductPicker } from "@/components/products/product-picker";
-import { MillingField } from "@/components/milling/milling-ui";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  useFuelProducts,
+  useMillingCostsSettings,
+  pickDefaultFuel,
+  roundQty,
+} from "@/hooks/use-milling-costs-settings";
+import { cn } from "@/lib/utils";
 
 export interface MillingOperationCostInput {
   dieselProductId: string;
@@ -20,6 +24,18 @@ const EMPTY_COSTS: MillingOperationCostInput = {
   directLaborCost: "",
 };
 
+const fmt = (value: number, digits = 2) =>
+  value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits });
+
+/**
+ * بطاقة تكاليف تشغيل الطحن — بنفس أسلوب بطاقة «أجور الخدمة» في سند الاستلام:
+ * حقلان فقط (الديزل + أجور العمالة) يُعبآن تلقائياً ويبقيان قابلين للتعديل.
+ *
+ * - صنف الديزل يُختار تلقائياً (الافتراضي في الإعدادات ← الوحيد ← الأعلى رصيداً).
+ * - كمية الديزل = الأكياس المطحونة × معدل المنشأة (مثلاً 0.700 لتر/كيس)، وتتبع
+ *   تغيّر الأكياس ما لم يعدّلها المستخدم يدوياً.
+ * - أجور العمالة المباشرة = الأكياس المطحونة × أجر الكيس من الإعدادات (100) وتُرحّل إلى 5351.
+ */
 export function MillingOperationCosts({
   warehouseId,
   milledBags = 0,
@@ -33,258 +49,211 @@ export function MillingOperationCosts({
   onChange: (value: MillingOperationCostInput) => void;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
-  const products = useQuery({
-    queryKey: ["milling", "tracked-fuel-products"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("products")
-        .select(
-          "id, sku, name, name_ar, item_class, cost_price, inventory_policy, is_custody_item, base_uom_id, unit_id",
-        )
-        .eq("is_active", true)
-        .eq("item_nature", "GOOD")
-        .eq("inventory_policy", "TRACKED")
-        .eq("item_class", "RAW_MATERIAL")
-        .eq("is_custody_item", false)
-        .order("name_ar", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return (data ?? []).filter(
-        (product: any) =>
-          !product.is_custody_item &&
-          /ديزل|سولار|وقود|diesel|fuel/i.test(
-            `${product.name_ar ?? ""} ${product.name ?? ""} ${product.sku ?? ""}`,
-          ),
-      );
-    },
-    staleTime: 60_000,
-  });
-  const units = useQuery({
-    queryKey: [
-      "milling",
-      "fuel-units",
-      (products.data ?? []).map((product: any) => product.base_uom_id || product.unit_id).join(","),
-    ],
-    enabled: (products.data ?? []).length > 0,
-    queryFn: async () => {
-      const ids = [
-        ...new Set(
-          (products.data ?? [])
-            .map((product: any) => product.base_uom_id || product.unit_id)
-            .filter(Boolean),
-        ),
-      ];
-      if (ids.length === 0) return [];
-      const { data, error } = await (supabase as any)
-        .from("units")
-        .select("id, name, name_ar, short_name")
-        .in("id", ids);
-      if (error) throw error;
-      return data ?? [];
-    },
-    staleTime: 60_000,
-  });
-  const unitById = useMemo(
-    () => new Map((units.data ?? []).map((unit: any) => [unit.id, unit])),
-    [units.data],
-  );
-  const inventory = useQuery({
-    queryKey: ["milling", "fuel-inventory", warehouseId],
-    enabled: Boolean(warehouseId),
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("inventory")
-        .select("product_id, quantity")
-        .eq("warehouse_id", warehouseId)
-        .eq("owner_type", "COMPANY")
-        .is("owner_id", null);
-      if (error) throw error;
-      return data ?? [];
-    },
-    staleTime: 15_000,
-  });
-  const inventoryByProduct = useMemo(
-    () =>
-      new Map(
-        (inventory.data ?? []).map((row: any) => [row.product_id, Number(row.quantity ?? 0)]),
-      ),
-    [inventory.data],
-  );
-  const fuelItems = useMemo(
-    () =>
-      (products.data ?? []).map((product: any) => ({
-        id: product.id,
-        sku: product.sku,
-        nameAr: product.name_ar || product.name,
-        item_class: product.item_class,
-        baseUnit: (() => {
-          const unit: any = unitById.get(product.base_uom_id || product.unit_id);
-          return unit?.short_name || unit?.name_ar || unit?.name || "وحدة";
-        })(),
-        balanceKg: inventoryByProduct.get(product.id) ?? 0,
-        price: Number(product.cost_price ?? 0),
-      })),
-    [products.data, inventoryByProduct, unitById],
-  );
-  const selectedFuel = fuelItems.find((item: any) => item.id === value.dieselProductId);
-  const millingRate = useQuery({
-    queryKey: ["company-settings", "milling-costs"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("company_settings")
-        .select("milling_costs_enabled, milling_fuel_rate_per_bag")
-        .eq("id", 1)
-        .maybeSingle();
-      if (error) throw error;
-      return {
-        enabled: data?.milling_costs_enabled !== false,
-        autoCalculate: Boolean(data?.milling_fuel_auto_calculate),
-        ratePerBag: Number(data?.milling_fuel_rate_per_bag ?? 0),
-      };
-    },
-    staleTime: 30_000,
-  });
-  const millingCostsEnabled = millingRate.data?.enabled !== false;
-  const millingRatePerBag = millingRate.data?.autoCalculate
-    ? (millingRate.data?.ratePerBag ?? 0)
-    : 0;
-  /** الاحتساب التلقائي الاختياري: أكياس العملية × معدل المنشأة (لتر/كيس). */
-  const autoQuantity = useMemo(() => {
-    if (!value.dieselProductId || millingRatePerBag <= 0 || milledBags <= 0) return 0;
-    return Math.round(milledBags * millingRatePerBag * 1000) / 1000;
-  }, [value.dieselProductId, millingRatePerBag, milledBags]);
-  // الاحتساب التلقائي: تعبئة الكمية من معدل المنشأة عند اختيار الصنف أو تغيّر الأكياس — تبقى قابلة للتعديل.
+  const settings = useMillingCostsSettings();
+  const fuel = useFuelProducts(warehouseId);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const qtyTouched = useRef(false);
+  const laborTouched = useRef(false);
+
+  const enabled = settings.data?.enabled !== false;
+  const ratePerBag = settings.data?.autoCalculate ? (settings.data?.fuelRatePerBag ?? 0) : 0;
+  /** أجر العامل لكل كيس مطحون (الافتراضي 100). */
+  const laborPerBag = settings.data?.laborDefault ?? 100;
+  const autoLabor =
+    milledBags > 0 && laborPerBag > 0 ? Math.round(milledBags * laborPerBag * 100) / 100 : 0;
+  const defaultFuel = pickDefaultFuel(fuel.items, settings.data?.defaultDieselProductId);
+  const selectedFuel = fuel.items.find((item) => item.id === value.dieselProductId);
+  const autoQuantity = milledBags > 0 && ratePerBag > 0 ? roundQty(milledBags * ratePerBag) : 0;
+
+  // 1) تعبئة القيم الافتراضية عند فتح العملية أو بعد إعادة ضبطها من الشاشة الأم.
   useEffect(() => {
-    if (autoQuantity <= 0) return;
-    if (value.dieselQuantity === "" || Number(value.dieselQuantity) === 0) {
-      onChange({ ...value, dieselQuantity: String(autoQuantity) });
-    }
+    if (!enabled || !settings.isSuccess || value.dieselProductId || !defaultFuel) return;
+    qtyTouched.current = false;
+    laborTouched.current = false;
+    onChange({
+      dieselProductId: defaultFuel.id,
+      dieselQuantity: autoQuantity > 0 ? String(autoQuantity) : "",
+      directLaborCost:
+        value.directLaborCost !== ""
+          ? value.directLaborCost
+          : autoLabor > 0
+            ? String(autoLabor)
+            : "",
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoQuantity]);
+  }, [enabled, settings.isSuccess, value.dieselProductId, defaultFuel?.id]);
 
-  const estimatedDieselCost =
-    selectedFuel && Number(value.dieselQuantity) > 0
-      ? Math.round(selectedFuel.price * Number(value.dieselQuantity) * 100) / 100
-      : 0;
-  const estimatedOperationCost =
-    estimatedDieselCost + (Number(value.directLaborCost) > 0 ? Number(value.directLaborCost) : 0);
-  const fuelShort = selectedFuel && Number(value.dieselQuantity) > selectedFuel.balanceKg + 0.0005;
+  // 2) الكمية تتبع عدد الأكياس تلقائياً ما لم تُعدَّل يدوياً.
+  useEffect(() => {
+    if (!value.dieselProductId || qtyTouched.current) return;
+    const next = autoQuantity > 0 ? String(autoQuantity) : "";
+    if (next !== value.dieselQuantity) onChange({ ...value, dieselQuantity: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoQuantity, value.dieselProductId]);
 
-  if (!millingCostsEnabled) return null;
+  // 3) أجور العمالة تتبع عدد الأكياس (أكياس × أجر الكيس) ما لم تُعدَّل يدوياً.
+  useEffect(() => {
+    if (!enabled || !settings.isSuccess || laborTouched.current) return;
+    const next = autoLabor > 0 ? String(autoLabor) : "";
+    if (next !== value.directLaborCost) onChange({ ...value, directLaborCost: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLabor, enabled, settings.isSuccess]);
+
+  const quantity = Number(value.dieselQuantity) || 0;
+  const labor = Number(value.directLaborCost) || 0;
+  const dieselCost = selectedFuel ? Math.round(selectedFuel.price * quantity * 100) / 100 : 0;
+  const total = dieselCost + labor;
+  const fuelShort = Boolean(selectedFuel && quantity > selectedFuel.balanceKg + 0.0005);
+  const isAutoQty = !qtyTouched.current && autoQuantity > 0 && quantity === autoQuantity;
+  const unit = selectedFuel?.baseUnit || "لتر";
+  const showPicker = pickerOpen || (!value.dieselProductId && fuel.items.length > 0);
+
+  const summary = useMemo(() => `${fmt(total)} ${currency}`.trim(), [total, currency]);
+
+  if (!enabled) return null;
 
   return (
-    <div className="grid gap-3 rounded-xl border-amber-500/20 bg-amber-500/5 p-3 sm:grid-cols-2">
-      <MillingField
-        label="وقود/ديزل مخزني *"
-        hint="يُصرف من مستودع العملية عند اعتماد كل عملية طحن."
-      >
-        <div className="space-y-2">
-          <ProductPicker
-            value={value.dieselProductId}
-            items={fuelItems}
-            classes={["RAW_MATERIAL"]}
-            loading={products.isLoading}
-            onChange={(item) =>
-              onChange({
-                ...value,
-                dieselProductId: item.id,
-                dieselQuantity: "",
-              })
-            }
-            placeholder="اختر صنف الديزل…"
-            ariaLabel="صنف الديزل المصروف للطحن"
-            showBalance
-            nextFocusId="milling-diesel-quantity"
-          />
-          {value.dieselProductId && (
-            <div className="flex items-center gap-2">
-              <Fuel className="size-4 text-amber-600" />
-              <QuantityInput
-                id="milling-diesel-quantity"
-                value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
-                onValueChange={(quantity) =>
-                  onChange({ ...value, dieselQuantity: quantity == null ? "" : String(quantity) })
-                }
-                decimals={3}
-                min={0.001}
-                placeholder={`الكمية (${fuelItems.find((item: any) => item.id === value.dieselProductId)?.baseUnit || "وحدة"})`}
-                aria-label="كمية الديزل"
-              />
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {fuelItems.find((item: any) => item.id === value.dieselProductId)?.baseUnit ||
-                  "الوحدة"}
-              </span>
-            </div>
-          )}
-          {products.isSuccess && fuelItems.length === 0 && (
-            <p className="text-xs text-destructive">
-              لم أجد صنفًا خامًا مخزنيًا اسمه يتضمن ديزل أو سولار أو وقود. أضف/فعّل صنف الديزل
-              أولاً.
-            </p>
-          )}
+    <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
+      {/* الترويسة */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs">
+            <Fuel className="size-4" />
+          </div>
+          <div className="min-w-0">
+            <span className="block truncate text-xs font-bold text-foreground">تكاليف التشغيل</span>
+            <span className="text-[10px] font-semibold text-primary">ديزل + أجور عمالة مباشرة</span>
+          </div>
         </div>
-      </MillingField>
-      <MillingField
-        label="أجور عمال طحن مباشرة (اختياري)"
-        hint="تسجل كتكلفة 5351 ومستحق أجور 2221؛ اتركها فارغة إن لم تُقَس لهذه العملية."
-      >
-        <div className="relative">
-          <Users className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="shrink-0 rounded-lg border border-border/60 bg-background/80 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+          الإجمالي: <strong className="tabular-nums text-foreground">{summary}</strong>
+        </div>
+      </div>
+
+      {/* الحقلان */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <div>
+          <label
+            htmlFor="milling-diesel-quantity"
+            className="mb-1 flex items-center justify-between text-[11px] font-semibold text-muted-foreground"
+          >
+            <span>الديزل ({unit})</span>
+            {isAutoQty && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
+                <Wand2 className="size-2.5" /> تلقائي
+              </span>
+            )}
+          </label>
+          <QuantityInput
+            id="milling-diesel-quantity"
+            value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
+            onValueChange={(next) => {
+              qtyTouched.current = true;
+              onChange({ ...value, dieselQuantity: next == null ? "" : String(next) });
+            }}
+            decimals={3}
+            min={0}
+            placeholder="0"
+            disabled={!value.dieselProductId}
+            aria-label="كمية الديزل المصروفة"
+            className={cn(
+              "h-9 rounded-xl border-border/80 bg-background text-sm font-bold",
+              fuelShort && "border-destructive/60 text-destructive",
+            )}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+            أجور العمالة المباشرة
+          </label>
           <AmountInput
             value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
-            onValueChange={(amount) =>
-              onChange({ ...value, directLaborCost: amount == null ? "" : String(amount) })
-            }
+            onValueChange={(next) => {
+              laborTouched.current = true;
+              onChange({ ...value, directLaborCost: next == null ? "" : String(next) });
+            }}
             min={0}
             currencySymbol=""
             showInWords={false}
-            placeholder={`0.00 ${currency}`}
-            className="h-11 w-full rounded-xl border-border/80 bg-background ps-9 pe-3 text-sm"
+            placeholder="0.00"
             aria-label="أجور عمال الطحن المباشرة"
+            className="h-9 rounded-xl border-border/80 bg-background text-sm font-bold text-primary"
           />
+          {autoLabor > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                laborTouched.current = false;
+                onChange({ ...value, directLaborCost: String(autoLabor) });
+              }}
+              className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
+              title="إعادة الاحتساب التلقائي"
+            >
+              {fmt(milledBags, 0)} كيس × {fmt(laborPerBag)} = {fmt(autoLabor)}
+            </button>
+          )}
         </div>
-      </MillingField>
-      <div className="sm:col-span-2 space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs">
-          <span className="text-muted-foreground">
-            تقدير هذه العملية (الديزل بحسب تكلفة الصنف الحالية + العمالة المدخلة):
-          </span>
-          <strong className="tabular-nums">
-            {estimatedOperationCost.toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}{" "}
-            {currency}
-          </strong>
-        </div>
-        <p className="flex items-start gap-1.5 text-[10px] leading-4 text-muted-foreground">
-          <Info className="mt-0.5 size-3 shrink-0 text-amber-500" />
-          <span>
-            المبلغ المعروض <strong className="text-foreground">تقديري</strong>؛ التكلفة النهائية
-            تُحسم من محرك تقييم المخزون عند اعتماد العملية وقد تختلف قليلاً. راجع رصيد الوقود أعلاه
-            قبل الاعتماد.
-          </span>
-        </p>
-        {fuelShort && (
-          <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[10px] font-semibold text-destructive">
-            الكمية المطلوبة أعلى من رصيد الوقود في هذا المستودع ({selectedFuel?.balanceKg}{" "}
-            {selectedFuel?.baseUnit}) — يتطلب تفعيل «السماح بصرف ديزل الطحن بالسالب» أو تعديل
-            الكمية.
-          </p>
-        )}
-        {autoQuantity > 0 && (
+      </div>
+
+      {/* سطر الصنف والمعادلة — مختصر */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+        {selectedFuel ? (
           <button
             type="button"
-            onClick={() => onChange({ ...value, dieselQuantity: String(autoQuantity) })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-700 transition hover:bg-amber-500/20 active:scale-95 dark:text-amber-300 cursor-pointer"
+            onClick={() => setPickerOpen((open) => !open)}
+            className="inline-flex items-center gap-1 font-semibold hover:text-foreground cursor-pointer"
           >
-            <Wand2 className="size-3" />
             <span>
-              احتساب تلقائي حسب معدل المنشأة: {autoQuantity} {selectedFuel?.baseUnit || "لتر"} (
-              {millingRatePerBag} لتر/كيس × {milledBags} كيس)
+              {selectedFuel.nameAr} · الرصيد {fmt(selectedFuel.balanceKg, 3)} {unit}
             </span>
+            {fuel.items.length > 1 && <ChevronDown className="size-3" />}
+          </button>
+        ) : (
+          <span />
+        )}
+        {ratePerBag > 0 && milledBags > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              qtyTouched.current = false;
+              onChange({ ...value, dieselQuantity: String(autoQuantity) });
+            }}
+            className="tabular-nums hover:text-primary cursor-pointer"
+            title="إعادة الاحتساب التلقائي"
+          >
+            {fmt(milledBags, 0)} كيس × {fmt(ratePerBag, 3)} = {fmt(autoQuantity, 3)} {unit}
           </button>
         )}
       </div>
+
+      {showPicker && fuel.items.length > 1 && (
+        <ProductPicker
+          value={value.dieselProductId}
+          items={fuel.items}
+          classes={["RAW_MATERIAL"]}
+          loading={fuel.isLoading}
+          onChange={(item) => {
+            setPickerOpen(false);
+            onChange({ ...value, dieselProductId: item.id });
+          }}
+          placeholder="اختر صنف الديزل…"
+          ariaLabel="صنف الديزل المصروف للطحن"
+          showBalance
+          nextFocusId="milling-diesel-quantity"
+        />
+      )}
+
+      {fuel.isSuccess && fuel.items.length === 0 && (
+        <p className="text-[11px] font-semibold text-destructive">
+          لا يوجد صنف ديزل مخزني. أضف صنفاً باسم «ديزل» بدور مادة أولية ومخزني للمنشأة.
+        </p>
+      )}
+      {fuelShort && (
+        <p className="text-[11px] font-semibold text-destructive">
+          الكمية أعلى من رصيد الديزل في هذا المستودع ({fmt(selectedFuel?.balanceKg ?? 0, 3)} {unit}
+          ).
+        </p>
+      )}
     </div>
   );
 }

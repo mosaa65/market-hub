@@ -141,6 +141,7 @@ function MillingMillPage() {
   const submitRequestIdRef = useRef<string>("");
   const [notes, setNotes] = useState("");
   const [showNotes, setShowNotes] = useState(false);
+  const [showLoss, setShowLoss] = useState(false);
   const canPostMilling = Boolean(
     operationCosts.dieselProductId && Number(operationCosts.dieselQuantity) > 0,
   );
@@ -417,6 +418,7 @@ function MillingMillPage() {
   function handleAutoFillLossFromDiscrepancy() {
     const unallocated = Math.max(0, currentMilledKg - totalProducedKg);
     setLossKg(String(Math.round(unallocated * 100) / 100));
+    setShowLoss(true);
   }
 
   // الحسابات الرياضية للمطابقة
@@ -520,6 +522,7 @@ function MillingMillPage() {
     setOutputs([]);
     setLossKg("");
     setLossBags("");
+    setShowLoss(false);
     setOperationCosts({ dieselProductId: "", dieselQuantity: "", directLaborCost: "" });
     submitRequestIdRef.current = "";
     setNotes("");
@@ -1422,187 +1425,175 @@ function MillingMillPage() {
 
             {/* جسم السلة القابل للتمرير */}
             <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-              {/* بطاقة المعادلة الفيزيائية والمطابقة بتصميم راقٍ وثيم خفيف */}
-              <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs">
-                      <Sparkles className="size-4" />
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-foreground block">
-                        معادلة وزن الطحن والتشغيل
-                      </span>
-                      <span className="text-[10px] font-semibold text-primary">
-                        المطابقة: مدخلات = مخرجات + فاقد
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-border/60 bg-background/80 px-2 py-0.5 text-xs font-bold text-foreground">
-                    نسبة الاستخراج: {extractionRate}%
-                  </div>
-                </div>
-
-                {/* شبكة الأوزان الثلاثية: مدخلات، مخرجات، فاقد */}
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl border border-amber-500/25 bg-background/90 p-2">
-                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
-                      الحبوب المطحونة
-                    </span>
-                    <strong className="block text-xs font-bold text-amber-700 dark:text-amber-300">
-                      {fmtNum(currentMilledKg)}
-                    </strong>
-                    <span className="text-[9px] text-muted-foreground">
-                      كجم ({fmtNum(currentMilledBags)})
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-emerald-500/25 bg-background/90 p-2">
-                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
-                      النواتج المعبأة
-                    </span>
-                    <strong className="block text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                      {fmtNum(totalProducedKg)}
-                    </strong>
-                    <span className="text-[9px] text-muted-foreground">
-                      كجم ({fmtNum(totalProducedBags)})
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-border/80 bg-background/90 p-2">
-                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
-                      الفاقد المقيّد
-                    </span>
-                    <strong className="block text-xs font-bold text-foreground">
-                      {fmtNum(actualLossKg)}
-                    </strong>
-                    <span className="text-[9px] text-muted-foreground">كجم</span>
-                  </div>
-                </div>
-
-                {/* شريط حالة المطابقة مع زر الاحتساب السريع */}
-                {currentMilledKg > 0 && (
-                  <div className="pt-1">
-                    {isExactMatch ? (
-                      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                        <CheckCircle2 className="size-4 shrink-0" />
-                        <span>
-                          ✓ ميزان متعادل تماماً: النواتج والفاقد تعادل الحبوب المطحونة بدقة.
-                        </span>
-                      </div>
-                    ) : isRoundedMatch ? (
-                      <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                        <CheckCircle2 className="size-4 shrink-0" />
-                        <span>
-                          ✓ مطابقة بتقريب التعبئة: فرق {fmtNum(Math.abs(discrepancyKg))} كجم.
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold flex items-center gap-1.5">
-                            <AlertCircle className="size-3.5 text-amber-600 shrink-0" />
-                            فارق غير محتسب: {fmtNum(Math.abs(discrepancyKg))} كجم{" "}
-                            {discrepancyKg > 0 ? "(نقص في النواتج)" : "(زيادة نواتج)"}
-                          </span>
-                        </div>
-                        {discrepancyKg > 0 && (
-                          <button
-                            type="button"
-                            onClick={handleAutoFillLossFromDiscrepancy}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 active:scale-95 transition cursor-pointer shadow-xs"
-                          >
-                            <Sparkles className="size-3.5" />
-                            <span>
-                              احتساب الفارق ({fmtNum(discrepancyKg)} كجم) كفاقد تشغيلي تلقائياً
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* بطاقة الفاقد التشغيلي المتطاير بثيم هادئ */}
-              <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
-                    <Scale className="size-3.5 text-amber-600" />
-                    <span>الفاقد التشغيلي المتطاير (اختياري)</span>
+              {/* معادلة الوزن: صفوف صغيرة — مدخلات = مخرجات + فاقد */}
+              <div className="rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2 text-[11px]">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">معادلة الوزن</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    الاستخراج <strong className="text-foreground">{extractionRate}%</strong>
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleAutoFillLossFromDiscrepancy}
-                    disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
-                    className="text-[10px] font-bold text-amber-600 hover:underline disabled:opacity-40 cursor-pointer"
-                  >
-                    احتساب تلقائي
-                  </button>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">
-                      عدد الفاقد
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={lossBags}
-                      onChange={(e) => handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))}
-                      placeholder="0"
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold outline-none focus:border-amber-500"
-                    />
+                <dl className="divide-y divide-border/50">
+                  <div className="flex items-center justify-between py-1">
+                    <dt className="text-muted-foreground">الحبوب المطحونة</dt>
+                    <dd className="tabular-nums font-bold text-amber-700 dark:text-amber-300">
+                      {fmtNum(currentMilledKg)} كجم
+                      <span className="ms-1 font-normal text-muted-foreground">
+                        ({fmtNum(currentMilledBags)} كيس)
+                      </span>
+                    </dd>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">
-                      وزن الفاقد (كجم)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={lossKg}
-                      onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
-                      placeholder="0.00"
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold text-amber-700 dark:text-amber-300 outline-none focus:border-amber-500"
-                    />
+                  <div className="flex items-center justify-between py-1">
+                    <dt className="text-muted-foreground">النواتج المعبأة</dt>
+                    <dd className="tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                      {fmtNum(totalProducedKg)} كجم
+                      <span className="ms-1 font-normal text-muted-foreground">
+                        ({fmtNum(totalProducedBags)} كيس)
+                      </span>
+                    </dd>
                   </div>
-                </div>
+                  {actualLossKg > 0 && (
+                    <div className="flex items-center justify-between py-1">
+                      <dt className="text-muted-foreground">الفاقد</dt>
+                      <dd className="tabular-nums font-bold text-foreground">
+                        {fmtNum(actualLossKg)} كجم
+                      </dd>
+                    </div>
+                  )}
+                  {currentMilledKg > 0 && (
+                    <div className="flex items-center justify-between gap-2 py-1">
+                      <dt className="text-muted-foreground">المطابقة</dt>
+                      <dd
+                        className={cn(
+                          "flex items-center gap-1 font-bold tabular-nums",
+                          isExactMatch || isRoundedMatch
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-amber-700 dark:text-amber-300",
+                        )}
+                      >
+                        {isExactMatch ? (
+                          <>
+                            <CheckCircle2 className="size-3.5" /> متعادلة
+                          </>
+                        ) : isRoundedMatch ? (
+                          <>
+                            <CheckCircle2 className="size-3.5" /> بتقريب{" "}
+                            {fmtNum(Math.abs(discrepancyKg))} كجم
+                          </>
+                        ) : (
+                          <>
+                            <AlertCircle className="size-3.5" />
+                            فارق {fmtNum(Math.abs(discrepancyKg))} كجم
+                            {discrepancyKg > 0 ? " نقص" : " زيادة"}
+                            {discrepancyKg > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleAutoFillLossFromDiscrepancy}
+                                className="ms-1 cursor-pointer rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-amber-700"
+                              >
+                                احتسابه فاقداً
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
               </div>
 
-              {/* ملاحظات التشغيل الداخلية (قابلة للطي) */}
-              <div>
+              {/* الفاقد المتطاير والملاحظة: مخفيان افتراضياً بجانب بعض */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowLoss((v) => !v)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                    showLoss || actualLossKg > 0
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : "border-border/70 text-muted-foreground hover:bg-muted/40",
+                  )}
+                >
+                  <Scale className="size-3" />
+                  <span>الفاقد المتطاير</span>
+                  {actualLossKg > 0 && (
+                    <span className="tabular-nums">({fmtNum(actualLossKg)})</span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowNotes((v) => !v)}
-                  className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition hover:bg-muted/40 cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <StickyNote className="size-3 text-muted-foreground" />
-                    <span>ملاحظات تشغيل داخلية (اختياري)</span>
-                  </span>
-                  {notes.trim() ? (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.2 text-[9px] font-bold text-primary">
-                      مُدخل
-                    </span>
-                  ) : (
-                    <span className="text-primary text-[10px]">
-                      {showNotes ? "إخفاء ▲" : "إظهار ▼"}
-                    </span>
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition",
+                    showNotes || notes.trim()
+                      ? "border-primary/40 bg-primary/10 text-primary"
+                      : "border-border/70 text-muted-foreground hover:bg-muted/40",
                   )}
+                >
+                  <StickyNote className="size-3" />
+                  <span>ملاحظة</span>
+                  {notes.trim() ? <span>✓</span> : null}
                 </button>
-                {showNotes && (
-                  <div className="mt-1.5 animate-in fade-in">
-                    <input
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="مثال: طحن ناعم درجة أولى — آلة الطحن رقم 2"
-                      className="h-8 w-full rounded-xl border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
-                    />
-                  </div>
-                )}
               </div>
+
+              {showLoss && (
+                <div className="animate-in fade-in space-y-1.5 rounded-xl border border-border/70 bg-surface-2/40 p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-foreground">
+                      الفاقد التشغيلي المتطاير (اختياري)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAutoFillLossFromDiscrepancy}
+                      disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
+                      className="cursor-pointer text-[10px] font-bold text-amber-600 hover:underline disabled:opacity-40"
+                    >
+                      احتساب تلقائي
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
+                        عدد الفاقد
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={lossBags}
+                        onChange={(e) =>
+                          handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
+                        }
+                        placeholder="0"
+                        className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
+                        وزن الفاقد (كجم)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={lossKg}
+                        onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
+                        placeholder="0.00"
+                        className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold text-amber-700 outline-none focus:border-amber-500 dark:text-amber-300"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showNotes && (
+                <div className="animate-in fade-in">
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="مثال: طحن ناعم درجة أولى — آلة الطحن رقم 2"
+                    className="h-8 w-full rounded-xl border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
+                  />
+                </div>
+              )}
 
               {costsSettings.data?.enabled ? (
                 <MillingOperationCosts

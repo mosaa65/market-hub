@@ -73,8 +73,13 @@ export interface CatalogQuickAddDialogProps {
   kind: CatalogQuickAddKind | null;
   onClose: () => void;
   context: CatalogQuickAddContext;
-  /** يُستدعى بالصف المُدرج كما أعادته القاعدة. */
+  /** يُستدعى بالصف المُدرج (أو المُحدَّث في وضع التعديل) كما أعادته القاعدة. */
   onCreated: (kind: CatalogQuickAddKind, row: Record<string, any>) => void;
+  /**
+   * وضع التعديل لوحدة قياس قائمة (kind = "unit"). النموذج نفسه في نموذج الصنف وفي
+   * شاشة الوحدات، فيظهر النوع والتحويل «1 وحدة = س وحدة مرجعية» عند التعديل أيضاً.
+   */
+  editingUnit?: QuickAddUnitRef | null;
 }
 
 /* ─────────────────────────────────────────────────────────── metadata ── */
@@ -190,6 +195,32 @@ function internalCode(prefix: string, max = 20): string {
 
 const unitLabel = (u: QuickAddUnitRef) => u.name_ar || u.name;
 
+/** يحوّل معاملاً مرجعياً إلى رقم مقروء دون أصفار زائدة (12.000000 ← 12). */
+function cleanNumber(value: number): number {
+  return Number(value.toPrecision(12));
+}
+
+/**
+ * وصف تحويل الوحدة بالنسبة للوحدة المرجعية في نوعها (المعامل 1)، مثل «1 دستة = 12 حبة».
+ * يُستخدم في شاشة الوحدات ونموذج التعديل. يعيد null للعبوات والوحدات المخصصة.
+ */
+export function describeUnitConversion(
+  unit: QuickAddUnitRef,
+  all: QuickAddUnitRef[],
+): string | null {
+  const factor = Number(unit.factor_to_reference);
+  if (!unit.dimension_code || !(factor > 0)) return null;
+  const peers = all.filter(
+    (u) => u.dimension_code === unit.dimension_code && Number(u.factor_to_reference) > 0,
+  );
+  const reference =
+    peers.find((u) => Number(u.factor_to_reference) === 1) ??
+    [...peers].sort((a, b) => Number(a.factor_to_reference) - Number(b.factor_to_reference))[0];
+  if (!reference || reference.id === unit.id) return "وحدة مرجعية";
+  const ratio = cleanNumber(factor / Number(reference.factor_to_reference));
+  return `1 ${unitLabel(unit)} = ${toSystemDigits(String(ratio))} ${unitLabel(reference)}`;
+}
+
 /* ────────────────────────────────────────────────────────── component ── */
 
 export function CatalogQuickAddDialog({
@@ -197,9 +228,18 @@ export function CatalogQuickAddDialog({
   onClose,
   context,
   onCreated,
+  editingUnit = null,
 }: CatalogQuickAddDialogProps) {
   const open = kind !== null;
-  const meta = kind ? KIND_META[kind] : KIND_META.category;
+  const isEdit = kind === "unit" && Boolean(editingUnit?.id);
+  const baseMeta = kind ? KIND_META[kind] : KIND_META.category;
+  const meta = isEdit
+    ? {
+        ...baseMeta,
+        title: "تعديل وحدة القياس",
+        subtitle: "عدّل الاسم والنوع وكم تساوي الوحدة",
+      }
+    : baseMeta;
   const Icon = meta.icon;
 
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -208,20 +248,55 @@ export function CatalogQuickAddDialog({
   const [dimension, setDimension] = useState<UnitDimension>("PACKAGING");
   const [refUnitId, setRefUnitId] = useState("");
   const [factor, setFactor] = useState<number | null>(null);
+  /**
+   * وحدة مرجعية جديدة تُضاف مع هذه الوحدة عندما لا تكون المرجع المطلوب في القائمة:
+   * «1 الوحدة = factor × newRef» و«1 newRef = newRef.factor × refUnit».
+   */
+  const [newRef, setNewRef] = useState<{ name: string; factor: number | null } | null>(null);
+  /** اسم الوحدة المرجعية الجديدة إن حُفظت فعلاً، حتى لا تُكرَّر عند إعادة المحاولة. */
+  const savedNewRefRef = useRef<string | null>(null);
   const [countryCode, setCountryCode] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    if (isEdit && editingUnit) {
+      const dim = (UNIT_DIMENSIONS.find((d) => d.id === editingUnit.dimension_code)?.id ??
+        "CUSTOM") as UnitDimension;
+      setName(editingUnit.name_ar || editingUnit.name || "");
+      setDimension(dim);
+      // التحويل الحالي يُعرض بالنسبة للوحدة المرجعية (أو أصغر وحدة) من النوع نفسه.
+      const own = Number(editingUnit.factor_to_reference);
+      const peers = context.units
+        .filter(
+          (u) =>
+            u.id !== editingUnit.id &&
+            u.dimension_code === dim &&
+            Number(u.factor_to_reference) > 0,
+        )
+        .sort((a, b) => Number(a.factor_to_reference) - Number(b.factor_to_reference));
+      const ref = peers.find((u) => Number(u.factor_to_reference) === 1) ?? peers[0];
+      setRefUnitId(ref?.id ?? "");
+      setFactor(ref && own > 0 ? cleanNumber(own / Number(ref.factor_to_reference)) : null);
+      setCountryCode("");
+      setNewRef(null);
+      savedNewRefRef.current = null;
+      setSaving(false);
+      const raf = requestAnimationFrame(() => nameRef.current?.focus());
+      return () => cancelAnimationFrame(raf);
+    }
     setName("");
     setDimension("PACKAGING");
     setRefUnitId("");
     setFactor(null);
     setCountryCode("");
+    setNewRef(null);
+    savedNewRefRef.current = null;
     setSaving(false);
     const raf = requestAnimationFrame(() => nameRef.current?.focus());
     return () => cancelAnimationFrame(raf);
-  }, [open, kind]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, kind, editingUnit?.id]);
 
   useEffect(() => {
     if (!open || !formRef.current) return;
@@ -234,11 +309,12 @@ export function CatalogQuickAddDialog({
     () =>
       context.units.filter(
         (u) =>
+          u.id !== editingUnit?.id &&
           u.dimension_code === dimension &&
           u.factor_to_reference != null &&
           Number(u.factor_to_reference) > 0,
       ),
-    [context.units, dimension],
+    [context.units, dimension, editingUnit?.id],
   );
   const isFirstOfDimension = dimensionMeta.standard && sameDimensionUnits.length === 0;
 
@@ -255,10 +331,21 @@ export function CatalogQuickAddDialog({
   const computedFactor = !dimensionMeta.standard
     ? null
     : isFirstOfDimension
-      ? 1
-      : refUnit && factor && factor > 0
-        ? Number(refUnit.factor_to_reference) * factor
-        : null;
+      ? isEdit && Number(editingUnit?.factor_to_reference) > 0
+        ? Number(editingUnit?.factor_to_reference)
+        : 1
+      : newRef
+        ? refUnit && factor && factor > 0 && newRef.factor && newRef.factor > 0
+          ? Number(refUnit.factor_to_reference) * newRef.factor * factor
+          : null
+        : refUnit && factor && factor > 0
+          ? Number(refUnit.factor_to_reference) * factor
+          : null;
+  const newRefName = newRef?.name.trim() ?? "";
+  const newRefFactor =
+    newRef && refUnit && newRef.factor && newRef.factor > 0
+      ? Number(refUnit.factor_to_reference) * newRef.factor
+      : null;
 
   const usedCountryCodes = useMemo(
     () => new Set(context.origins.map((o) => String(o.code).toUpperCase())),
@@ -271,7 +358,8 @@ export function CatalogQuickAddDialog({
     !saving &&
     trimmedName.length > 0 &&
     (kind !== "packagingType" || trimmedName.length <= 60) &&
-    (kind !== "unit" || !dimensionMeta.standard || computedFactor != null);
+    (kind !== "unit" || !dimensionMeta.standard || computedFactor != null) &&
+    (kind !== "unit" || !newRef || (newRefName.length > 0 && newRefFactor != null));
 
   async function save() {
     if (!kind || saving) return;
@@ -282,6 +370,19 @@ export function CatalogQuickAddDialog({
     }
     if (kind === "unit" && dimensionMeta.standard && computedFactor == null) {
       toast.error("حدد كم تساوي هذه الوحدة من الوحدة المرجعية");
+      return;
+    }
+    if (kind === "unit" && newRef && (!newRefName || newRefFactor == null)) {
+      toast.error("أكمل اسم الوحدة المرجعية الجديدة وكم تساوي");
+      return;
+    }
+    if (
+      kind === "unit" &&
+      newRef &&
+      savedNewRefRef.current !== newRefName &&
+      context.units.some((u) => (u.name_ar || u.name) === newRefName || u.name === newRefName)
+    ) {
+      toast.error(`الوحدة «${newRefName}» موجودة مسبقًا، اخترها من القائمة`);
       return;
     }
     if (kind === "packagingType" && trimmedName.length > 60) {
@@ -332,9 +433,47 @@ export function CatalogQuickAddDialog({
     setSaving(true);
     try {
       const table = KIND_META[kind].table;
-      let { data, error } = await (supabase as any)
-        .from(table)
-        .insert(payload)
+      // الوحدة المرجعية الجديدة تُحفظ أولاً، ثم تُعرَّف هذه الوحدة بالنسبة لها.
+      if (
+        kind === "unit" &&
+        newRef &&
+        dimensionMeta.standard &&
+        newRefFactor != null &&
+        savedNewRefRef.current !== newRefName
+      ) {
+        const { data: refRow, error: refError } = await (supabase as any)
+          .from("units")
+          .insert({
+            name: newRefName,
+            name_ar: newRefName,
+            short_name: newRefName,
+            dimension_code: dimension,
+            factor_to_reference: newRefFactor,
+          })
+          .select("*")
+          .single();
+        if (refError) throw refError;
+        savedNewRefRef.current = newRefName;
+        onCreated("unit", refRow as Record<string, any>);
+      }
+      if (isEdit && editingUnit) {
+        // لا يُغيَّر الاسم اللاتيني أو الرمز المختصر المستخدم في الطباعة إلا إذا كانا
+        // مطابقين للاسم العربي القديم (أي مولّدين تلقائياً).
+        const oldLabel = editingUnit.name_ar || editingUnit.name;
+        payload = {
+          name_ar: trimmedName,
+          dimension_code: dimension,
+          factor_to_reference: dimensionMeta.standard ? computedFactor : null,
+          ...(editingUnit.name === oldLabel ? { name: trimmedName } : {}),
+          ...(editingUnit.short_name === oldLabel ? { short_name: trimmedName } : {}),
+        };
+      }
+      const writer = (supabase as any).from(table);
+      let { data, error } = await (
+        isEdit && editingUnit
+          ? writer.update(payload).eq("id", editingUnit.id)
+          : writer.insert(payload)
+      )
         .select("*")
         .single();
       // قواعد قديمة بلا أعمدة نوع الوحدة: نحفظ الوحدة بدونها بدل أن يفشل الحفظ.
@@ -344,11 +483,18 @@ export function CatalogQuickAddDialog({
         /dimension_code|factor_to_reference|42703/.test(String(error.message ?? error.code))
       ) {
         const { dimension_code: _d, factor_to_reference: _f, ...legacy } = payload;
-        ({ data, error } = await (supabase as any).from(table).insert(legacy).select("*").single());
+        const legacyWriter = (supabase as any).from(table);
+        ({ data, error } = await (
+          isEdit && editingUnit
+            ? legacyWriter.update(legacy).eq("id", editingUnit.id)
+            : legacyWriter.insert(legacy)
+        )
+          .select("*")
+          .single());
       }
       if (error) throw error;
       onCreated(kind, data as Record<string, any>);
-      toast.success("تمت الإضافة واختيار العنصر في النموذج");
+      toast.success(isEdit ? "تم تحديث الوحدة" : "تمت الإضافة واختيار العنصر في النموذج");
       onClose();
     } catch (err) {
       const e = err as { code?: string; message?: string };
@@ -380,7 +526,7 @@ export function CatalogQuickAddDialog({
         ) : (
           <Check className="size-4 text-primary" />
         )}
-        <span>{saving ? "جارٍ الإضافة..." : "إضافة واختيار"}</span>
+        <span>{saving ? "جارٍ الحفظ..." : isEdit ? "حفظ التعديل" : "إضافة واختيار"}</span>
         <kbd className="ms-1 hidden rounded-md border border-background/25 px-1.5 py-0.5 font-sans text-[10px] font-semibold opacity-70 sm:inline">
           Ctrl + Enter
         </kbd>
@@ -558,8 +704,9 @@ export function CatalogQuickAddDialog({
               {dimensionMeta.standard &&
                 (isFirstOfDimension ? (
                   <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] p-3 text-[11px] leading-5 text-emerald-700 dark:text-emerald-300">
-                    هذه أول وحدة من نوع «{dimensionMeta.label}»، وستُعتمد وحدةً مرجعية تُحسب بها
-                    وحدات هذا النوع التي تضيفها لاحقًا.
+                    {isEdit
+                      ? `هذه الوحدة هي المرجع الوحيد لنوع «${dimensionMeta.label}»، وتُحسب بها بقية وحداته.`
+                      : `هذه أول وحدة من نوع «${dimensionMeta.label}»، وستُعتمد وحدةً مرجعية تُحسب بها وحدات هذا النوع التي تضيفها لاحقًا.`}
                   </div>
                 ) : (
                   <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3">
@@ -581,20 +728,95 @@ export function CatalogQuickAddDialog({
                         aria-label="كم تساوي هذه الوحدة"
                         className="h-11 rounded-xl"
                       />
-                      <FormCombobox
-                        title="الوحدة المرجعية"
-                        value={refUnitId}
-                        onChange={setRefUnitId}
-                        clearable={false}
-                        lang="ar"
-                        placeholder="اختر الوحدة"
-                        options={sameDimensionUnits.map((u) => ({ id: u.id, label: unitLabel(u) }))}
-                        className="h-11"
-                      />
+                      {newRef ? (
+                        <input
+                          value={newRef.name}
+                          onChange={(e) => setNewRef({ ...newRef, name: e.target.value })}
+                          placeholder="اسم الوحدة المرجعية"
+                          aria-label="اسم الوحدة المرجعية الجديدة"
+                          data-form-nav=""
+                          className="h-11 w-full min-w-0 rounded-xl border border-primary/40 bg-background px-3 text-xs font-bold text-foreground outline-none focus:border-primary"
+                        />
+                      ) : (
+                        <FormCombobox
+                          title="الوحدة المرجعية"
+                          value={refUnitId}
+                          onChange={setRefUnitId}
+                          clearable={false}
+                          lang="ar"
+                          placeholder="اختر الوحدة"
+                          searchPlaceholder="ابحث عن وحدة"
+                          emptyText="لا توجد وحدة من هذا النوع"
+                          options={sameDimensionUnits.map((u) => ({
+                            id: u.id,
+                            label: unitLabel(u),
+                            sublabel: describeUnitConversion(u, context.units),
+                          }))}
+                          addNewLabel="إضافة وحدة مرجعية جديدة"
+                          onAddNew={(q) => setNewRef({ name: q, factor: null })}
+                          className="h-11"
+                        />
+                      )}
                     </div>
+                    {newRef && (
+                      <div className="space-y-1.5 rounded-xl border border-dashed border-primary/30 bg-background/60 p-2">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-foreground">
+                          <span>وحدة مرجعية جديدة: كم تساوي؟</span>
+                          <button
+                            type="button"
+                            onClick={() => setNewRef(null)}
+                            className="cursor-pointer text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+                          >
+                            إلغاء والاختيار من القائمة
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-2">
+                          <span className="whitespace-nowrap rounded-xl bg-muted/40 px-3 py-2.5 text-xs font-bold text-foreground">
+                            {toSystemDigits("1")} {newRefName || "المرجعية"} =
+                          </span>
+                          <QuantityInput
+                            value={newRef.factor}
+                            onValueChange={(v) => setNewRef({ ...newRef, factor: v })}
+                            decimals={6}
+                            min={0.000001}
+                            data-form-nav=""
+                            placeholder="الكمية"
+                            aria-label="كم تساوي الوحدة المرجعية الجديدة"
+                            className="h-10 rounded-xl"
+                          />
+                          <FormCombobox
+                            title="تساوي من"
+                            value={refUnitId}
+                            onChange={setRefUnitId}
+                            clearable={false}
+                            lang="ar"
+                            placeholder="اختر الوحدة"
+                            searchPlaceholder="ابحث عن وحدة"
+                            emptyText="لا توجد وحدة من هذا النوع"
+                            options={sameDimensionUnits.map((u) => ({
+                              id: u.id,
+                              label: unitLabel(u),
+                              sublabel: describeUnitConversion(u, context.units),
+                            }))}
+                            className="h-10"
+                          />
+                        </div>
+                        <p className="text-[10px] text-muted-foreground">
+                          تُضاف الوحدتان معًا عند الحفظ، وتظهر الجديدة في قائمة الوحدات.
+                        </p>
+                      </div>
+                    )}
                     <p className="text-[10px] text-muted-foreground">
-                      مثال: 1 طن = 1000 كيلوجرام. يستخدم النظام هذا الرقم لتحويل الكميات تلقائيًا.
+                      {dimension === "COUNT"
+                        ? "مثال: 1 دستة = 12 حبة، 1 طقم = 6 حبات. وحدة العدد تُعرَّف بعدد الحبات التي تساويها."
+                        : "مثال: 1 طن = 1000 كيلوجرام. يستخدم النظام هذا الرقم لتحويل الكميات تلقائيًا."}
                     </p>
+                    {isEdit && (
+                      <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                        تغيير التحويل يطبَّق على الأصناف الجديدة فقط؛ تحويلات الأصناف الحالية محفوظة
+                        داخل كل صنف.
+                      </p>
+                    )}
                   </div>
                 ))}
             </>
@@ -614,7 +836,7 @@ export function CatalogQuickAddDialog({
                         <Dot />
                         <span dir="rtl">
                           {toSystemDigits("1")} {trimmedName} = {toSystemDigits(String(factor))}{" "}
-                          {unitLabel(refUnit)}
+                          {newRef ? newRefName || "المرجعية" : unitLabel(refUnit)}
                         </span>
                       </>
                     ) : null}

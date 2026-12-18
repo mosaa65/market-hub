@@ -28,6 +28,7 @@
  * documents. Posting custody through a sale would push customer grain into the
  * mill's revenue — the one outcome the custody design exists to prevent.
  */
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -945,11 +946,7 @@ export function SalesInvoiceComposer({
    */
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
-      if (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (isDocumentFinderSlash(event, finderRef.current)) {
         event.preventDefault();
         focusFinder();
         return;

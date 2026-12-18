@@ -40,6 +40,8 @@ import {
 } from "@/lib/stock-settings";
 import { cn } from "@/lib/utils";
 import { useMillingMode } from "@/lib/milling-mode";
+import { ProductPicker } from "@/components/products/product-picker";
+import { MILLING_COSTS_SETTINGS_KEY, useFuelProducts } from "@/hooks/use-milling-costs-settings";
 
 interface StockSettingsSectionProps {
   canEdit?: boolean;
@@ -69,6 +71,15 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
   const [savedMillingCostsEnabled, setSavedMillingCostsEnabled] = useState(true);
   const [millingFuelRatePerBag, setMillingFuelRatePerBag] = useState("0.700");
   const [savedMillingFuelRatePerBag, setSavedMillingFuelRatePerBag] = useState("0.700");
+  // القيم الافتراضية الموحدة لتكاليف التشغيل (الطحن + الإنتاج)
+  const [costDefaults, setCostDefaults] = useState({
+    millingLabor: "100",
+    dieselProductId: "",
+    productionFuelRate: "0.700",
+    productionLabor: "100",
+  });
+  const [savedCostDefaults, setSavedCostDefaults] = useState(costDefaults);
+  const fuelProducts = useFuelProducts();
   const [isSaving, setIsSaving] = useState(false);
 
   // Costing method state
@@ -92,8 +103,11 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery ||
       allowNegativeMillingFuel !== savedAllowNegativeMillingFuel ||
       millingCostsEnabled !== savedMillingCostsEnabled ||
-      millingFuelRatePerBag !== savedMillingFuelRatePerBag,
+      millingFuelRatePerBag !== savedMillingFuelRatePerBag ||
+      JSON.stringify(costDefaults) !== JSON.stringify(savedCostDefaults),
     [
+      costDefaults,
+      savedCostDefaults,
       settings,
       savedSnapshot,
       allowNegativeSales,
@@ -120,9 +134,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     void (async () => {
       const { data, error } = await (supabase as any)
         .from("company_settings")
-        .select(
-          "allow_negative_sales, allow_negative_custody_delivery, allow_negative_milling_fuel, milling_costs_enabled, milling_fuel_rate_per_bag",
-        )
+        .select("*")
         .eq("id", 1)
         .maybeSingle();
       if (!active || error) return;
@@ -141,6 +153,14 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const rate = Number(data?.milling_fuel_rate_per_bag ?? 0.7);
       setMillingFuelRatePerBag(String(rate));
       setSavedMillingFuelRatePerBag(String(rate));
+      const defaults = {
+        millingLabor: String(Number(data?.milling_direct_labor_default ?? 100)),
+        dieselProductId: data?.milling_default_diesel_product_id ?? "",
+        productionFuelRate: String(Number(data?.production_fuel_rate_per_bag ?? rate)),
+        productionLabor: String(Number(data?.production_direct_labor_default ?? 100)),
+      };
+      setCostDefaults(defaults);
+      setSavedCostDefaults(defaults);
     })();
     return () => {
       active = false;
@@ -187,6 +207,11 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           allow_negative_milling_fuel: allowNegativeMillingFuel,
           milling_costs_enabled: millingCostsEnabled,
           milling_fuel_rate_per_bag: Number(millingFuelRatePerBag) || 0,
+          milling_fuel_auto_calculate: (Number(millingFuelRatePerBag) || 0) > 0,
+          milling_direct_labor_default: Number(costDefaults.millingLabor) || 0,
+          milling_default_diesel_product_id: costDefaults.dieselProductId || null,
+          production_fuel_rate_per_bag: Number(costDefaults.productionFuelRate) || 0,
+          production_direct_labor_default: Number(costDefaults.productionLabor) || 0,
         },
         { onConflict: "id" },
       );
@@ -199,6 +224,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSavedAllowNegativeMillingFuel(allowNegativeMillingFuel);
       setSavedMillingCostsEnabled(millingCostsEnabled);
       setSavedMillingFuelRatePerBag(millingFuelRatePerBag);
+      setSavedCostDefaults(costDefaults);
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-sales"],
       });
@@ -206,7 +232,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
         queryKey: ["company-settings", "allow-negative-custody-delivery"],
       });
       await queryClient.invalidateQueries({
-        queryKey: ["company-settings", "milling-costs"],
+        queryKey: MILLING_COSTS_SETTINGS_KEY,
       });
       toast.success(
         isAr ? "تم حفظ إعدادات وسياسات المخزون بنجاح" : "Stock settings saved successfully",
@@ -523,8 +549,86 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                   />
                   <p className="text-[10px] leading-4 text-muted-foreground">
                     {t(
-                      "يُستخدم لتعبئة كمية الوقود تلقائياً في شاشات الطحن (عدد الأكياس × المعدل)، وتبقى الكمية قابلة للتعديل يدوياً قبل الاعتماد.",
-                      "Pre-fills the fuel quantity on milling screens (bags × rate); always editable before posting.",
+                      "يُستخدم لتعبئة كمية الوقود تلقائياً في شاشات الطحن (عدد الأكياس × المعدل)، وتبقى الكمية قابلة للتعديل يدوياً قبل الاعتماد. ضع 0 لإيقاف الاحتساب التلقائي.",
+                      "Pre-fills the fuel quantity on milling screens (bags × rate); always editable before posting. Set 0 to turn auto-fill off.",
+                    )}
+                  </p>
+                  <div className="grid gap-3 pt-2 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">
+                        {t("أجر العمالة المباشرة لكل كيس مطحون", "Direct labor per milled bag")}
+                      </Label>
+                      <AmountInput
+                        min={0}
+                        showInWords={false}
+                        currencySymbol=""
+                        disabled={!canEdit}
+                        value={Number(costDefaults.millingLabor) || 0}
+                        onValueChange={(v) =>
+                          setCostDefaults((c) => ({ ...c, millingLabor: String(v ?? 0) }))
+                        }
+                        className="h-9 font-mono text-xs font-bold"
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">
+                        {t("صنف الديزل الافتراضي", "Default diesel item")}
+                      </Label>
+                      <ProductPicker
+                        value={costDefaults.dieselProductId}
+                        items={fuelProducts.items}
+                        classes={["RAW_MATERIAL"]}
+                        loading={fuelProducts.isLoading}
+                        disabled={!canEdit}
+                        onChange={(item) =>
+                          setCostDefaults((c) => ({ ...c, dieselProductId: item.id }))
+                        }
+                        placeholder={t("تلقائي (الصنف الوحيد أو الأعلى رصيداً)", "Automatic")}
+                        ariaLabel={t("صنف الديزل الافتراضي", "Default diesel item")}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">
+                        {t(
+                          "ديزل الإنتاج والتصنيع (لتر لكل كيس مادة خام)",
+                          "Production diesel (liters per raw bag)",
+                        )}
+                      </Label>
+                      <QuantityInput
+                        decimals={3}
+                        min={0}
+                        disabled={!canEdit}
+                        value={Number(costDefaults.productionFuelRate) || 0}
+                        onValueChange={(v) =>
+                          setCostDefaults((c) => ({ ...c, productionFuelRate: String(v ?? 0) }))
+                        }
+                        className="h-9 font-mono text-xs font-bold"
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">
+                        {t(
+                          "أجر العمالة المباشرة لكل كيس مادة خام",
+                          "Direct labor per raw-material bag",
+                        )}
+                      </Label>
+                      <AmountInput
+                        min={0}
+                        showInWords={false}
+                        currencySymbol=""
+                        disabled={!canEdit}
+                        value={Number(costDefaults.productionLabor) || 0}
+                        onValueChange={(v) =>
+                          setCostDefaults((c) => ({ ...c, productionLabor: String(v ?? 0) }))
+                        }
+                        className="h-9 font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] leading-4 text-muted-foreground">
+                    {t(
+                      "الطحن: الديزل يُرحّل 5352 مقابل مخزون الديزل، والعمالة 5351 مقابل 2221. الإنتاج: الديزل يُصرف كمادة من المخزون ضمن تكلفة التشغيلة، والعمالة على 5251.",
+                      "Milling: diesel posts to 5352 against diesel stock, labor to 5351 against 2221. Production: diesel is issued from stock into the batch cost, labor posts to 5251.",
                     )}
                   </p>
                 </div>

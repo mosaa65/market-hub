@@ -4,6 +4,7 @@ import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  Calculator,
   ArrowLeft,
   ArrowRight,
   ChevronDown,
@@ -23,6 +24,8 @@ import { canAccessRoute, getRouteRule } from "@/lib/route-access";
 import { useAuth } from "@/lib/auth";
 import { useModules } from "@/lib/modules";
 import { CommandPalette } from "@/components/command-palette";
+import { VortexFloatingCalculator } from "@/components/calculator/vortex-floating-calculator";
+import { toggleVortexCalculator, useCalculatorState } from "@/lib/calculator/calculator-store";
 import { SiteFooter } from "@/components/site-footer";
 import { VortexHeaderOmnisearch } from "@/components/vortex-header-omnisearch";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -750,6 +753,26 @@ const SidebarContents = memo(function SidebarContents({
         </button>
       </div>
 
+      {/* الآلة الحاسبة — على الجوال لا يوجد زر لها في الهيدر، فتصل من هنا */}
+      {onNavigate && (
+        <div className="px-2.5 pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              toggleVortexCalculator();
+              onNavigate();
+            }}
+            className="group relative flex w-full items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-xs font-semibold text-muted-foreground transition-all duration-200 hover:border-primary/20 hover:bg-primary/10 hover:text-primary"
+            aria-label={isAr ? "الآلة الحاسبة" : "Calculator"}
+          >
+            <div className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
+              <Calculator className="size-3.5 transition-transform group-hover:scale-110" />
+            </div>
+            <span className="truncate">{isAr ? "الآلة الحاسبة" : "Calculator"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Footer Profile & Sign Out */}
       <div
         className={cn(
@@ -814,6 +837,7 @@ const SidebarContents = memo(function SidebarContents({
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t, dir } = useI18n();
+  const { open: calculatorOpen } = useCalculatorState();
   useCommunicationSettings();
 
   const navigate = useNavigate();
@@ -1034,6 +1058,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : "max-w-[350px] opacity-100 scale-100",
             )}
           >
+            {/* الآلة الحاسبة العائمة (Alt+C) — على الشاشات المتوسطة فما فوق؛ على الجوال من القائمة الجانبية */}
+            <button
+              type="button"
+              onClick={toggleVortexCalculator}
+              className={cn(
+                "hidden md:grid h-10 w-10 place-items-center rounded-full border transition-all active:scale-95",
+                calculatorOpen
+                  ? "border-primary/50 bg-primary/15 text-primary shadow-[0_0_0_4px] shadow-primary/10"
+                  : "border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2",
+              )}
+              title={dir === "rtl" ? "الآلة الحاسبة (Alt+C)" : "Calculator (Alt+C)"}
+              aria-label={dir === "rtl" ? "الآلة الحاسبة" : "Calculator"}
+              aria-pressed={calculatorOpen}
+            >
+              <Calculator className="h-4 w-4" />
+            </button>
+
             {/* زر تحديث الصفحة الحالية في نفس المكان بدون انتقال */}
             <button
               type="button"
@@ -1177,6 +1218,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <VortexFloatingCalculator />
     </div>
   );
 }

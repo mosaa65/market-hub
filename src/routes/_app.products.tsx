@@ -118,6 +118,16 @@ import { PRODUCTS_COLUMNS } from "@/lib/records/registries";
 import type { ProductFieldKey } from "@/lib/product-field-visibility";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
+import { unitDimensionFilters, unitDimensionMeta } from "@/components/products/unit-dimensions";
+import {
+  CircleOff,
+  Package as PackageIcon,
+  PackageCheck,
+  Recycle,
+  Wheat,
+  Wrench,
+} from "lucide-react";
+
 import { registerRealtimeRowPatcher } from "@/lib/realtime";
 import { productKeys } from "@/lib/query-keys";
 import { saveProductUomSettingsFn } from "@/functions/inventory/save-product-uom-settings";
@@ -140,6 +150,49 @@ import {
   type ItemNature,
   type ItemTracking,
 } from "@/lib/items";
+
+/** وصف مختصر وأيقونة لكل دور صنف — تُعرض في قائمة «دور المنتج». */
+const ITEM_ROLE_HINTS: Record<
+  ItemClass,
+  { ar: string; en: string; icon: React.ReactNode; tone: string }
+> = {
+  RAW_MATERIAL: {
+    ar: "يدخل في التصنيع أو الطحن ولا يُباع كما هو غالبًا",
+    en: "Consumed in production",
+    icon: <Wheat className="size-3.5" />,
+    tone: "bg-amber-500/12 text-amber-600 dark:text-amber-300",
+  },
+  FINISHED_GOOD: {
+    ar: "منتج جاهز للبيع — الخيار المعتاد لأغلب الأصناف",
+    en: "Ready for sale — the usual choice",
+    icon: <PackageCheck className="size-3.5" />,
+    tone: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+  },
+  BY_PRODUCT: {
+    ar: "ينتج تبعًا لعملية تصنيع، مثل النخالة",
+    en: "Produced alongside a main product",
+    icon: <Recycle className="size-3.5" />,
+    tone: "bg-orange-500/12 text-orange-600 dark:text-orange-300",
+  },
+  SERVICE: {
+    ar: "عمل أو أجرة بلا مخزون، مثل التوصيل أو الطحن",
+    en: "Work or fee with no stock",
+    icon: <Wrench className="size-3.5" />,
+    tone: "bg-violet-500/12 text-violet-600 dark:text-violet-300",
+  },
+  NON_STOCK_ITEM: {
+    ar: "يُشترى أو يُباع دون تتبع رصيده في المخزن",
+    en: "Bought or sold without stock tracking",
+    icon: <CircleOff className="size-3.5" />,
+    tone: "bg-slate-500/12 text-slate-600 dark:text-slate-300",
+  },
+  PACKAGING: {
+    ar: "أكياس وكراتين وعبوات تُستهلك في التعبئة",
+    en: "Bags and cartons used for packing",
+    icon: <PackageIcon className="size-3.5" />,
+    tone: "bg-cyan-500/12 text-cyan-700 dark:text-cyan-300",
+  },
+};
 
 export const Route = createFileRoute("/_app/products")({
   head: () => ({ meta: [{ title: "المنتجات — فورتيكس ERP" }] }),
@@ -615,7 +668,7 @@ function ProductsPage() {
     staleTime: 10 * 60 * 1000,
     queryFn: async () => {
       const [c, b, uResponse, origins, qualities, packagingTypes] = await Promise.all([
-        supabase.from("categories").select("id, name, name_ar").order("name"),
+        supabase.from("categories").select("id, name, name_ar, parent_id").order("name"),
         supabase.from("brands").select("id, name, name_ar").order("name"),
         (supabase as any)
           .from("units")
@@ -648,6 +701,23 @@ function ProductsPage() {
       };
     },
   });
+
+  /*
+   * البيانات المرجعية للنموذج حيّة: وحدة قياس أو مجموعة أو علامة تجارية تُضاف
+   * من أي شاشة أو جهاز تظهر فورًا في قوائم نموذج الصنف (refetch واحد مُجمّع).
+   */
+  useRealtimeTable<{ id: string }>(
+    { table: "units", queryKey: productKeys.meta(), mode: "invalidate", debounceMs: 250 },
+    qc,
+  );
+  useRealtimeTable<{ id: string }>(
+    { table: "categories", queryKey: productKeys.meta(), mode: "invalidate", debounceMs: 250 },
+    qc,
+  );
+  useRealtimeTable<{ id: string }>(
+    { table: "brands", queryKey: productKeys.meta(), mode: "invalidate", debounceMs: 250 },
+    qc,
+  );
 
   const { data: companyCostingMethod = "MOVING_AVERAGE" } = useQuery<CostingMethod>({
     queryKey: ["company-costing-method"],
@@ -2681,7 +2751,7 @@ function ProductDialog({
   canManageUoms?: boolean;
   companyCostingMethod: CostingMethod;
   meta: {
-    categories: { id: string; name: string; name_ar: string | null }[];
+    categories: { id: string; name: string; name_ar: string | null; parent_id?: string | null }[];
     brands: { id: string; name: string; name_ar: string | null }[];
     units: {
       id: string;
@@ -2748,7 +2818,8 @@ function ProductDialog({
   const [form, setForm] = useState({
     name: initial?.name ?? "",
     name_ar: initial?.name_ar ?? "",
-    item_class: initial?.item_class ?? "",
+    // منتج جديد: الدور الافتراضي «منتج تام»، ويبقى قابلاً للتغيير.
+    item_class: initial ? (initial.item_class ?? "") : "FINISHED_GOOD",
     sku: initial?.sku ?? "",
     barcode: initial?.barcode ?? initialBarcode ?? "",
     category_id: initial?.category_id ?? "",
@@ -3248,6 +3319,69 @@ function ProductDialog({
 
   const labelOf = (en: string, ar: string | null) => (lang === "ar" ? ar || en : en || ar || "");
 
+  /*
+   * المجموعات والتصنيفات كشجرة: المجموعة الرئيسية ثم ما تحتها بإزاحة وخط،
+   * مع فلاتر سريعة «رئيسية / فرعية» وبحث يطابق اسم المجموعة الأم أيضًا.
+   */
+  const { categoryOptions, categoryFilters } = useMemo(() => {
+    const cats = meta.categories;
+    const byId = new Map(cats.map((c) => [c.id, c]));
+    const children = new Map<string, typeof cats>();
+    for (const c of cats) {
+      const parent = c.parent_id && byId.has(c.parent_id) ? c.parent_id : "";
+      children.set(parent, [...(children.get(parent) ?? []), c]);
+    }
+    const sortByName = (list: typeof cats) =>
+      [...list].sort((a, b) =>
+        labelOf(a.name, a.name_ar).localeCompare(labelOf(b.name, b.name_ar), "ar"),
+      );
+    const out: import("@/components/products/product-form-combobox").FormComboboxOption[] = [];
+    const visited = new Set<string>();
+    const walk = (parentId: string, level: number, path: string) => {
+      for (const c of sortByName(children.get(parentId) ?? [])) {
+        if (visited.has(c.id)) continue;
+        visited.add(c.id);
+        const kids = children.get(c.id)?.length ?? 0;
+        const name = labelOf(c.name, c.name_ar);
+        out.push({
+          id: c.id,
+          label: name,
+          level,
+          filterId: level === 0 ? "root" : "child",
+          icon: level === 0 ? <Layers className="size-3.5" /> : <Tag className="size-3.5" />,
+          tone:
+            level === 0
+              ? "bg-primary/10 text-primary"
+              : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+          sublabel: path
+            ? `${lang === "ar" ? "ضمن" : "In"} ${path}`
+            : kids
+              ? lang === "ar"
+                ? `مجموعة رئيسية · ${kids} تصنيف`
+                : `Group · ${kids}`
+              : lang === "ar"
+                ? "مجموعة رئيسية"
+                : "Top-level group",
+          keywords: path,
+        });
+        walk(c.id, Math.min(level + 1, 3), path ? `${path} › ${name}` : name);
+      }
+    };
+    walk("", 0, "");
+    return {
+      categoryOptions: out,
+      categoryFilters: [
+        { id: "root", label: lang === "ar" ? "الرئيسية" : "Groups", icon: <Layers /> },
+        {
+          id: "child",
+          label: lang === "ar" ? "التصنيفات الفرعية" : "Sub-categories",
+          icon: <Tag />,
+        },
+      ],
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta.categories, lang]);
+
   function openQuickAdd(kind: CatalogQuickAddKind) {
     setQuickAddKind(kind);
   }
@@ -3446,10 +3580,17 @@ function ProductDialog({
                         clearable
                         icon={<Tag className="size-4" />}
                         lang={lang}
-                        options={meta.categories.map((item) => ({
-                          id: item.id,
-                          label: labelOf(item.name, item.name_ar),
-                        }))}
+                        subtitle={
+                          lang === "ar"
+                            ? "المجموعات الرئيسية وما تحتها من تصنيفات"
+                            : "Groups and their categories"
+                        }
+                        options={categoryOptions}
+                        filters={categoryFilters}
+                        onAddNew={
+                          canManageReferenceData ? () => openQuickAdd("category") : undefined
+                        }
+                        addNewLabel={lang === "ar" ? "إضافة مجموعة أو تصنيف" : "Add category"}
                         className="flex-1"
                       />
                       <IconButton
@@ -3480,12 +3621,44 @@ function ProductDialog({
                         clearable
                         icon={<Scale className="size-4" />}
                         lang={lang}
-                        options={meta.units.map((item) => ({
-                          id: item.id,
-                          label: labelOf(item.name, item.name_ar),
-                          sublabel: item.short_name || null,
-                          badge: unitDimensionLabel(item.dimension_code),
-                        }))}
+                        subtitle={
+                          lang === "ar"
+                            ? "وحدة الأساس: يُحفظ بها المخزون والتكلفة"
+                            : "Base unit: stock and cost are kept in it"
+                        }
+                        options={meta.units
+                          .map((item) => {
+                            const dim = unitDimensionMeta(item.dimension_code);
+                            return {
+                              id: item.id,
+                              label: labelOf(item.name, item.name_ar),
+                              sublabel:
+                                lang === "ar"
+                                  ? `${dim.labelAr}${item.short_name && item.short_name !== item.name_ar ? ` · ${item.short_name}` : ""}`
+                                  : dim.labelEn,
+                              icon: dim.icon(),
+                              tone: dim.tone,
+                              filterId: dim.code,
+                              group: lang === "ar" ? dim.labelAr : dim.labelEn,
+                              keywords: `${item.short_name ?? ""} ${unitDimensionLabel(item.dimension_code)}`,
+                            };
+                          })
+                          .sort((a, b) => {
+                            const order = [
+                              "COUNT",
+                              "MASS",
+                              "VOLUME",
+                              "LENGTH",
+                              "AREA",
+                              "TIME",
+                              "PACKAGING",
+                              "CUSTOM",
+                            ];
+                            return order.indexOf(a.filterId) - order.indexOf(b.filterId);
+                          })}
+                        filters={unitDimensionFilters(lang === "ar")}
+                        onAddNew={canManageReferenceData ? () => openQuickAdd("unit") : undefined}
+                        addNewLabel={lang === "ar" ? "إضافة وحدة قياس جديدة" : "Create a unit"}
                         className="flex-1"
                       />
                       <IconButton
@@ -3521,7 +3694,7 @@ function ProductDialog({
                     icon: <Package className="size-4" />,
                     selected:
                       policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "GOOD",
@@ -3529,14 +3702,21 @@ function ProductDialog({
                         costing_method: "MOVING_AVERAGE",
                         is_sellable: true,
                         is_purchasable: true,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "FINISHED_GOOD" }
+                          : f,
+                      );
+                    },
                   },
                   {
                     key: "service",
                     title: lang === "ar" ? "خدمة" : "Service",
                     icon: <Sparkles className="size-4" />,
                     selected: policy.item_nature === "SERVICE",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "SERVICE",
@@ -3545,7 +3725,14 @@ function ProductDialog({
                         costing_method: "NONE",
                         is_sellable: true,
                         is_purchasable: false,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "SERVICE" }
+                          : f,
+                      );
+                    },
                   },
                   {
                     key: "nonstock",
@@ -3553,7 +3740,7 @@ function ProductDialog({
                     icon: <Boxes className="size-4" />,
                     selected:
                       policy.item_nature === "GOOD" && policy.inventory_policy === "UNTRACKED",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "GOOD",
@@ -3562,7 +3749,14 @@ function ProductDialog({
                         costing_method: "NONE",
                         is_sellable: true,
                         is_purchasable: true,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "NON_STOCK_ITEM" }
+                          : f,
+                      );
+                    },
                   },
                 ].map((choice) => (
                   <button
@@ -3614,12 +3808,22 @@ function ProductDialog({
                       clearable
                       icon={<Boxes className="size-4" />}
                       lang={lang}
+                      subtitle={
+                        lang === "ar"
+                          ? "يحدد أين يظهر الصنف في التصنيع والتقارير"
+                          : "Where the item appears in production and reports"
+                      }
                       options={(Object.keys(ITEM_ROLE_STYLES) as ItemClass[]).map((role) => ({
                         id: role,
                         label:
                           lang === "ar"
                             ? ITEM_ROLE_STYLES[role].labelAr
                             : ITEM_ROLE_STYLES[role].labelEn,
+                        sublabel:
+                          lang === "ar" ? ITEM_ROLE_HINTS[role].ar : ITEM_ROLE_HINTS[role].en,
+                        icon: ITEM_ROLE_HINTS[role].icon,
+                        tone: ITEM_ROLE_HINTS[role].tone,
+                        keywords: ITEM_ROLE_STYLES[role].labelEn,
                       }))}
                     />
                   </div>
@@ -3806,6 +4010,12 @@ function ProductDialog({
                           canPurchase={policy.is_purchasable}
                           disabled={saving || productUomSchemaQuery.isLoading}
                           baseSalePrice={form.sale_price === "" ? null : Number(form.sale_price)}
+                          baseCostPrice={
+                            canViewCost && form.cost_price !== "" ? Number(form.cost_price) : null
+                          }
+                          onCreateUnit={
+                            canManageReferenceData ? () => openQuickAdd("unit") : undefined
+                          }
                         />
                       )}
                     </div>

@@ -424,7 +424,10 @@ export class ProductionService {
         isSystem: true,
         lines: [
           {
-            account_code: "2221", // إقفال المصروف المستحق
+            // مدين حساب التكلفة نفسه (5251/5252/5253)، لا 2221: لا يوجد قيد استحقاق سابق
+            // لهذا المصروف، فكان 2221 يبقى بمدين معلّق ويصبح حساب التكلفة دائناً بعد الرسملة.
+            // الأثر الصافي بعد الرسملة: مدين 1312 (تحت التشغيل) / دائن الصندوق أو البنك.
+            account_code: catRows[0].account_code,
             debit: amount,
             memo: `سداد تكلفة ${catRows[0].label} لأمر ${orderNumber}${revSuffix}`,
           },

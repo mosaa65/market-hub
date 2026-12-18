@@ -1,0 +1,167 @@
+/**
+ * line-grid-navigation — التنقل بلوحة المفاتيح داخل جداول بنود المستندات.
+ *
+ * يُستخدم في كل جدول بنود (فاتورة البيع، فاتورة الشراء، المرتجعات، الأرصدة
+ * الافتتاحية...) حتى يكون السلوك واحدًا في النظام كله:
+ *
+ *   ترتيب الخلايا في السطر:  الوحدة (إن كان للصنف أكثر من وحدة) ← الكمية ← السعر
+ *   Enter              الخلية التالية، وبعد آخر خلية في السطر أول خلية في السطر التالي
+ *   Shift+Enter        الخلية السابقة (والرجوع إلى السطر السابق)
+ *   ← / →              الخلية المجاورة عندما يكون المؤشر على طرف القيمة أو القيمة كلها محددة
+ *                      (اتجاه الصفحة محترم: في العربية ← تعني التالي)
+ *   ↑ / ↓ على الوحدة   تغيير الوحدة كالمعتاد (لا نسرقها)
+ *
+ * طريقة الاستخدام: كل خلية تحمل `data-line-cell="unit|qty|price|amount"`
+ * ورقم السطر `data-line-row`، والجدول يحمل `data-line-grid`. الترتيب يُقرأ من
+ * الـ DOM، فعمود يُضاف لاحقًا يدخل التسلسل تلقائيًا بلا كود إضافي.
+ */
+
+export const LINE_GRID_ATTRIBUTE = "data-line-grid";
+export const LINE_CELL_ATTRIBUTE = "data-line-cell";
+export const LINE_ROW_ATTRIBUTE = "data-line-row";
+
+export type LineCellKind = "unit" | "qty" | "price" | "amount";
+
+/** خصائص تُفرد على عنصر الخلية. */
+export function lineCellProps(row: number, cell: LineCellKind) {
+  return { [LINE_CELL_ATTRIBUTE]: cell, [LINE_ROW_ATTRIBUTE]: row } as Record<
+    string,
+    string | number
+  >;
+}
+
+function isUsable(el: HTMLElement): boolean {
+  if (el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true") return false;
+  if (el instanceof HTMLInputElement && el.readOnly) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function gridOf(from: HTMLElement): HTMLElement | null {
+  return from.closest<HTMLElement>(`[${LINE_GRID_ATTRIBUTE}]`);
+}
+
+export function lineCells(grid: HTMLElement): HTMLElement[] {
+  return Array.from(grid.querySelectorAll<HTMLElement>(`[${LINE_CELL_ATTRIBUTE}]`)).filter(
+    isUsable,
+  );
+}
+
+function focusCellElement(el: HTMLElement) {
+  el.focus();
+  if (el instanceof HTMLInputElement) {
+    try {
+      el.select();
+    } catch {
+      /* بعض الحقول لا تدعم التحديد */
+    }
+  }
+}
+
+/** ينقل التركيز إلى الخلية المجاورة؛ يعيد false عند طرف الجدول. */
+export function moveLineCell(from: HTMLElement, direction: 1 | -1): boolean {
+  const grid = gridOf(from);
+  if (!grid) return false;
+  const cells = lineCells(grid);
+  const index = cells.findIndex((c) => c === from || c.contains(from));
+  if (index < 0) return false;
+  const target = cells[index + direction];
+  if (!target) return false;
+  focusCellElement(target);
+  return true;
+}
+
+/**
+ * يركّز بداية السطر: الوحدة إن وُجد اختيار وحدات، وإلا الكمية، وإلا أول خلية.
+ * يعيد false إن لم يجد السطر (فتستعمل الشاشة طريقتها القديمة).
+ */
+export function focusLineRowStart(grid: HTMLElement | null, row: number): boolean {
+  if (!grid) return false;
+  const rowCells = lineCells(grid).filter(
+    (c) => c.getAttribute(LINE_ROW_ATTRIBUTE) === String(row),
+  );
+  if (rowCells.length === 0) return false;
+  const start =
+    rowCells.find((c) => c.getAttribute(LINE_CELL_ATTRIBUTE) === "unit") ??
+    rowCells.find((c) => c.getAttribute(LINE_CELL_ATTRIBUTE) === "qty") ??
+    rowCells[0];
+  focusCellElement(start);
+  return true;
+}
+
+/** هل المؤشر على طرف القيمة في الاتجاه المطلوب (أو القيمة كلها محددة)؟ */
+function caretAtEdge(el: HTMLElement, towardEnd: boolean): boolean {
+  if (!(el instanceof HTMLInputElement)) return true;
+  let start: number | null = null;
+  let end: number | null = null;
+  try {
+    start = el.selectionStart;
+    end = el.selectionEnd;
+  } catch {
+    return true;
+  }
+  if (start == null || end == null) return true;
+  const length = el.value.length;
+  if (start === 0 && end === length) return true; // القيمة كلها محددة (بعد الدخول للخلية)
+  if (start !== end) return false;
+  return towardEnd ? end === length : start === 0;
+}
+
+/**
+ * يعالج مفاتيح التنقل لخلية بند. يعيد true إن تعامل مع الضغطة (ونقل التركيز)،
+ * وإلا يترك الشاشة تكمل منطقها الخاص (الخروج للعميل، إضافة بند...).
+ */
+export function handleLineCellNavigation(event: {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  nativeEvent?: KeyboardEvent;
+  preventDefault(): void;
+  stopPropagation(): void;
+  currentTarget: EventTarget;
+}): boolean {
+  const el = event.currentTarget as HTMLElement;
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.nativeEvent?.isComposing) return false;
+
+  if (event.key === "Enter") {
+    const direction = event.shiftKey ? -1 : 1;
+    const grid = gridOf(el);
+    if (!grid) return false;
+    const cells = lineCells(grid);
+    const index = cells.findIndex((c) => c === el || c.contains(el));
+    const target = cells[index + direction];
+    // بعد آخر خلية في الجدول: نترك الشاشة تقرر (الانتقال للعميل مثلًا).
+    if (!target) {
+      if (direction === -1) {
+        event.preventDefault();
+        event.stopPropagation();
+        return true; // أول خلية: لا مكان للرجوع، ولا نترك Enter يخرج من الجدول.
+      }
+      return false; // آخر خلية: الشاشة تكمل (الانتقال إلى العميل أو إضافة بند)
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    focusCellElement(target);
+    return true;
+  }
+
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const grid = gridOf(el);
+    if (!grid) return false;
+    const rtl = getComputedStyle(grid).direction === "rtl";
+    const forward = rtl ? event.key === "ArrowLeft" : event.key === "ArrowRight";
+    // الأرقام تُعرض LTR داخل الحقل، فطرف المؤشر يُحسب حسب اتجاه الحقل نفسه.
+    const fieldLtr = getComputedStyle(el).direction !== "rtl";
+    const towardEnd = fieldLtr ? event.key === "ArrowRight" : event.key === "ArrowLeft";
+    if (!caretAtEdge(el, towardEnd)) return false;
+    if (!moveLineCell(el, forward ? 1 : -1)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  return false;
+}

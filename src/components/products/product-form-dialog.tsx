@@ -40,6 +40,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { getStockSettings } from "@/lib/stock-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Factory, Loader2, Package, Plus, Save, Tag, Wheat } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
@@ -280,13 +281,14 @@ export function ProductFormDialog({
       setUnitId("");
       setShelfLife("");
       setSalePrice(null);
-      setMinStock(null);
+      // حد التنبيه الافتراضي من إعدادات المخزون (10) مفعّل تلقائياً للأصناف الجديدة.
+      setMinStock(mode === "retail" ? getStockSettings().defaultMinStock || null : null);
       setNotes("");
       setIsActive(false);
       setSku("");
       setSkuManual(false);
     }
-  }, [open, editing, initialClass]);
+  }, [open, editing, initialClass, mode]);
 
   /* ── كود الصنف التلقائي يتبع النوع والتاريخ ما لم يكتبه المشغّل ── */
   useEffect(() => {

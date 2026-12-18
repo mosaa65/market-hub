@@ -41,8 +41,9 @@ INSERT INTO public.units (name, short_name, name_ar, dimension_code, factor_to_r
   ('Piece',       'حبة',  'حبة',        'COUNT',     1),
   -- ── العبوات الأساسية (تُستخدم كوحدة افتراضية للمنتجات) ─────────────────────
   ('كيس',         'كيس',  'كيس',        'PACKAGING', NULL),
-  ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL),
-  ('Bag',         'كيس',  'كيس',        'PACKAGING', NULL)
+  ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL)
+  -- حُذف صف ('Bag', 'كيس') لأنه كان يُظهر «كيس» مرتين؛ النسخة الموجودة في القواعد القائمة
+  -- يدمجها 20261224000002_merge_duplicate_units.sql.
 ON CONFLICT (name) DO UPDATE
   SET name_ar = EXCLUDED.name_ar,
       short_name = EXCLUDED.short_name,

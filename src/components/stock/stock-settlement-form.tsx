@@ -7,6 +7,7 @@
  *   - سلة جانبية ثابتة (360px): التاريخ + السبب + ملخص الفروقات + القيد المتوقع + الاعتماد.
  * الاعتماد يعبر postStockAdjustment (معاملة واحدة: حركة مخزون + قيد أستاذ موزون).
  */
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, Plus, Scale, Trash2 } from "lucide-react";
@@ -338,12 +339,11 @@ export function StockSettlementForm({
   /* اختصارات لوحة المفاتيح المطابقة لشاشات الفاتورة */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
       if (
-        (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) ||
+        isDocumentFinderSlash(
+          event,
+          rootRef.current?.querySelector<HTMLElement>("[data-opening-finder]") ?? null,
+        ) ||
         event.key === "F2"
       ) {
         event.preventDefault();

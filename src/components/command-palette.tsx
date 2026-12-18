@@ -17,6 +17,8 @@ import { useHrComplexityMode, isHrRouteVisible } from "@/lib/hr/complexity-mode"
 import { canAccessRoute } from "@/lib/route-access";
 import { getVisibleRoutes, type RouteCategory } from "@/lib/navigation";
 import { routeIcon, routeCategoryLabel } from "@/lib/navigation/route-icons";
+import { Calculator } from "lucide-react";
+import { toggleVortexCalculator } from "@/lib/calculator/calculator-store";
 
 /** ترتيب أقسام لوحة الأوامر. */
 const GROUP_ORDER: RouteCategory[] = [
@@ -70,6 +72,22 @@ export function CommandPalette({
       <CommandInput placeholder={t("common.search")} />
       <CommandList>
         <CommandEmpty>{t("common.no_results")}</CommandEmpty>
+        <CommandGroup heading={isAr ? "أدوات" : "Tools"}>
+          <CommandItem
+            value={isAr ? "الآلة الحاسبة حاسبة حساب calculator" : "calculator calc math"}
+            onSelect={() => {
+              onOpenChange(false);
+              toggleVortexCalculator();
+            }}
+          >
+            <Calculator />
+            {isAr ? "الآلة الحاسبة" : "Calculator"}
+            <span className="ms-auto text-[10px] text-muted-foreground" dir="ltr">
+              Alt+C
+            </span>
+          </CommandItem>
+        </CommandGroup>
+        <CommandSeparator />
         {GROUP_ORDER.map((category, index) => {
           const group = entries.filter((entry) => entry.category === category);
           if (group.length === 0) return null;
