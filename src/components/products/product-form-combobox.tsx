@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronsUpDown, X } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -37,6 +37,10 @@ export interface FormComboboxProps {
   "aria-describedby"?: string;
   lang?: string;
   dataFormNav?: boolean;
+  /**
+   * إجراء «إضافة جديد» أسفل القائمة. يستقبل نص البحث الحالي ليُستخدم اسماً مقترحاً.
+   */
+  createAction?: { label: (query: string) => string; onCreate: (query: string) => void };
 }
 
 export function FormCombobox({
@@ -56,8 +60,10 @@ export function FormCombobox({
   "aria-describedby": ariaDescribedBy,
   lang = "ar",
   dataFormNav = true,
+  createAction,
 }: FormComboboxProps) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
@@ -169,6 +175,8 @@ export function FormCombobox({
         <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
           <CommandInput
             ref={searchInputRef}
+            value={search}
+            onValueChange={setSearch}
             placeholder={
               searchPlaceholder ?? (isArabic ? `ابحث في ${title}...` : `Search ${title}...`)
             }
@@ -250,6 +258,25 @@ export function FormCombobox({
                 </CommandItem>
               );
             })}
+            {createAction && (
+              <CommandItem
+                value={`__create__ ${search}`}
+                forceMount
+                onSelect={() => {
+                  createAction.onCreate(search.trim());
+                  setSearch("");
+                  setOpen(false);
+                }}
+                className="mt-1 min-h-10 gap-2.5 rounded-xl border border-dashed border-primary/30 px-2.5 py-2 cursor-pointer text-primary"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10">
+                  <Plus className="size-3.5" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+                  {createAction.label(search.trim())}
+                </span>
+              </CommandItem>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

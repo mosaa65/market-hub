@@ -246,9 +246,7 @@ export class ProductionService {
             remaining = roundN(remaining - take, 3);
           }
           if (remaining > 0) {
-            throw new BusinessRuleError(
-              `رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`,
-            );
+            throw new BusinessRuleError(`رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`);
           }
         }
       }
@@ -426,7 +424,10 @@ export class ProductionService {
         isSystem: true,
         lines: [
           {
-            account_code: "2221", // إقفال المصروف المستحق
+            // مدين حساب التكلفة نفسه (5251/5252/5253)، لا 2221: لا يوجد قيد استحقاق سابق
+            // لهذا المصروف، فكان 2221 يبقى بمدين معلّق ويصبح حساب التكلفة دائناً بعد الرسملة.
+            // الأثر الصافي بعد الرسملة: مدين 1312 (تحت التشغيل) / دائن الصندوق أو البنك.
+            account_code: catRows[0].account_code,
             debit: amount,
             memo: `سداد تكلفة ${catRows[0].label} لأمر ${orderNumber}${revSuffix}`,
           },
@@ -721,10 +722,7 @@ export class ProductionService {
       actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
       const invCode = po.product.inventory_account_code || "1313";
       const invDelta = roundN(outStockVal?.layerDelta ?? allocated, 2);
-      outputGroupTotals.set(
-        invCode,
-        roundN((outputGroupTotals.get(invCode) ?? 0) + invDelta, 2),
-      );
+      outputGroupTotals.set(invCode, roundN((outputGroupTotals.get(invCode) ?? 0) + invDelta, 2));
       outputLayerVariance = roundN(outputLayerVariance + roundN(allocated - invDelta, 2), 2);
     }
 
@@ -921,15 +919,13 @@ export class ProductionService {
       await this.accountingService.assertPeriodOpen(tx, targetProductionDate);
 
       // لقطة الحالة الأصلية قبل العكس والتعديل
-      const [oldMaterials, oldOutputs, oldAllocations, oldLosses, oldJournals] = await Promise.all(
-        [
-          this.productionRepo.getOrderMaterialsSnapshot(tx, orderId),
-          this.productionRepo.getOrderOutputsSnapshot(tx, orderId),
-          this.productionRepo.getOrderAllocationsSnapshot(tx, orderId),
-          this.productionRepo.getOrderLossesSnapshot(tx, orderId),
-          this.productionRepo.getOrderJournalsSnapshot(tx, orderId),
-        ],
-      );
+      const [oldMaterials, oldOutputs, oldAllocations, oldLosses, oldJournals] = await Promise.all([
+        this.productionRepo.getOrderMaterialsSnapshot(tx, orderId),
+        this.productionRepo.getOrderOutputsSnapshot(tx, orderId),
+        this.productionRepo.getOrderAllocationsSnapshot(tx, orderId),
+        this.productionRepo.getOrderLossesSnapshot(tx, orderId),
+        this.productionRepo.getOrderJournalsSnapshot(tx, orderId),
+      ]);
 
       const beforeSnapshot = {
         order: header,
