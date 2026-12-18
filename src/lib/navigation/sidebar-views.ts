@@ -240,6 +240,7 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
     "transfers",
     "warehouses",
     "products",
+    "product-create",
     "catalog",
     "barcodes",
     "batches",

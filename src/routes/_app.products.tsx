@@ -14,6 +14,7 @@ import {
 import { toSystemDigits } from "@/lib/format-preferences";
 import { useModules } from "@/lib/modules";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { PackagePlus as PackagePlusIcon } from "lucide-react";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -1430,6 +1431,20 @@ function ProductsPage() {
               reset={resetFields}
               isRtl={lang === "ar"}
             />
+            <Button
+              variant="outline"
+              size="lg"
+              icon={<PackagePlusIcon className="size-4" />}
+              onClick={() => navigateTo({ to: "/product-create" })}
+              title={
+                lang === "ar"
+                  ? "واجهة كاملة لإضافة صنف بوحداته وأسعاره"
+                  : "Full screen to add an item with its units and prices"
+              }
+              className="hidden gap-0 rounded-full px-4 text-sm font-bold sm:inline-flex"
+            >
+              {lang === "ar" ? "الواجهة الكاملة" : "Full screen"}
+            </Button>
             <Button
               variant="primary"
               size="lg"

@@ -73,6 +73,19 @@ export function MillingOperationCosts({
   const [pickerOpen, setPickerOpen] = useState(false);
   const qtyTouched = useRef(!followBags);
   const laborTouched = useRef(!followBags);
+  /**
+   * آخر قيمة أُرسلت للأب. التأثيرات الثلاثة قد تعمل في الدورة نفسها (تغيّر الأكياس
+   * يغيّر كمية الديزل والأجور معاً)، وكل منها كان ينشر `value` القديمة فيمسح آخرها
+   * ما كتبه الأول — لذلك كانت كمية الديزل لا تُعبّأ في شاشة الطحن. الآن كل تحديث
+   * يُدمج فوق آخر قيمة مُرسلة.
+   */
+  const latestRef = useRef(value);
+  latestRef.current = value;
+  const emit = (patch: Partial<MillingOperationCostInput>) => {
+    const next = { ...latestRef.current, ...patch };
+    latestRef.current = next;
+    onChange(next);
+  };
 
   const enabled = settings.data?.enabled !== false;
   const ratePerBag =
@@ -96,7 +109,7 @@ export function MillingOperationCosts({
     if (!enabled || !settings.isSuccess || value.dieselProductId || !defaultFuel) return;
     qtyTouched.current = !followBags;
     laborTouched.current = !followBags;
-    onChange({
+    emit({
       dieselProductId: defaultFuel.id,
       dieselQuantity: followBags
         ? autoQuantity > 0
@@ -118,7 +131,7 @@ export function MillingOperationCosts({
   useEffect(() => {
     if (!value.dieselProductId || qtyTouched.current) return;
     const next = autoQuantity > 0 ? String(autoQuantity) : "";
-    if (next !== value.dieselQuantity) onChange({ ...value, dieselQuantity: next });
+    if (next !== value.dieselQuantity) emit({ dieselQuantity: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoQuantity, value.dieselProductId]);
 
@@ -126,7 +139,7 @@ export function MillingOperationCosts({
   useEffect(() => {
     if (!showLabor || !enabled || !settings.isSuccess || laborTouched.current) return;
     const next = autoLabor > 0 ? String(autoLabor) : "";
-    if (next !== value.directLaborCost) onChange({ ...value, directLaborCost: next });
+    if (next !== value.directLaborCost) emit({ directLaborCost: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLabor, enabled, settings.isSuccess]);
 
@@ -184,7 +197,7 @@ export function MillingOperationCosts({
             value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
             onValueChange={(next) => {
               qtyTouched.current = true;
-              onChange({ ...value, dieselQuantity: next == null ? "" : String(next) });
+              emit({ dieselQuantity: next == null ? "" : String(next) });
             }}
             decimals={3}
             min={0}
@@ -206,7 +219,7 @@ export function MillingOperationCosts({
               value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
               onValueChange={(next) => {
                 laborTouched.current = true;
-                onChange({ ...value, directLaborCost: next == null ? "" : String(next) });
+                emit({ directLaborCost: next == null ? "" : String(next) });
               }}
               min={0}
               currencySymbol=""
@@ -220,7 +233,7 @@ export function MillingOperationCosts({
                 type="button"
                 onClick={() => {
                   laborTouched.current = false;
-                  onChange({ ...value, directLaborCost: String(autoLabor) });
+                  emit({ directLaborCost: String(autoLabor) });
                 }}
                 className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
                 title="إعادة الاحتساب التلقائي"
@@ -253,7 +266,7 @@ export function MillingOperationCosts({
             type="button"
             onClick={() => {
               qtyTouched.current = false;
-              onChange({ ...value, dieselQuantity: String(autoQuantity) });
+              emit({ dieselQuantity: String(autoQuantity) });
             }}
             className="tabular-nums hover:text-primary cursor-pointer"
             title="إعادة الاحتساب التلقائي"
@@ -271,7 +284,7 @@ export function MillingOperationCosts({
           loading={fuel.isLoading}
           onChange={(item) => {
             setPickerOpen(false);
-            onChange({ ...value, dieselProductId: item.id });
+            emit({ dieselProductId: item.id });
           }}
           placeholder="اختر صنف الديزل…"
           ariaLabel="صنف الديزل المصروف للطحن"

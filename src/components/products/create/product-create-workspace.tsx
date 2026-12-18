@@ -1,0 +1,1738 @@
+/**
+ * ProductCreateWorkspace — واجهة «إضافة صنف / منتج» الكاملة.
+ *
+ * شاشة مستقلة بنفس هيكل فاتورة البيع والتسوية الجردية والقيود الافتتاحية:
+ *   • عمود رئيسي: ترويسة (طبيعة الصنف + الحالة) ثم أربعة أقسام مرقّمة —
+ *     ① الهوية والتصنيف  ② الوحدات والأسعار  ③ المخزون والتخزين  ④ بيانات إضافية.
+ *   • عمود جانبي ثابت (360px): معاينة حية، مصفوفة أسعار كل الوحدات،
+ *     الوحدات الافتراضية، اكتمال البطاقة، وزرا الحفظ.
+ *
+ * الحفظ يطابق نموذج المنتج حرفياً (نفس الحقول ونفس إجراء حفظ الوحدات
+ * saveProductUomSettingsFn) — لا مسار حفظ ثانٍ ولا مخطط بيانات جديد.
+ *
+ * لوحة المفاتيح: ↵ / Tab تنقل الحقول (طبقة التنقل الموحّدة)، ↑ ↓ بين صفوف
+ * الوحدات، Alt+N وحدة جديدة، Alt+1…4 الأقسام، F2 الاسم،
+ * Ctrl+↵ حفظ، Ctrl+Shift+↵ حفظ وجديد.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Boxes,
+  CircleOff,
+  FileText,
+  Hash,
+  Layers3,
+  MapPin,
+  Package,
+  PackageCheck,
+  Percent,
+  RotateCcw,
+  ScanBarcode,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  Wand2,
+  Warehouse,
+  Weight,
+  Recycle,
+  Wheat,
+  Wrench,
+  Globe2,
+  Award,
+} from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { useModules } from "@/lib/modules";
+import { useCatalogModules } from "@/lib/catalog-modules";
+import { supabase } from "@/integrations/supabase/client";
+import { productKeys } from "@/lib/query-keys";
+import { getCompanyCurrencySymbol } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { getStockSettings } from "@/lib/stock-settings";
+import { toast } from "@/components/ui/sonner";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
+import { QuantityInput } from "@/components/ui/quantity-input";
+import { BarcodeScanner } from "@/components/barcode-scanner";
+import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { FormCombobox } from "@/components/products/product-form-combobox";
+import { ITEM_ROLE_STYLES, type ItemClass } from "@/components/item-role-badge";
+import {
+  CatalogQuickAddDialog,
+  type CatalogQuickAddKind,
+} from "@/components/products/catalog-quick-add-dialog";
+import {
+  buildConversionNote,
+  deriveConversion,
+} from "@/components/products/product-uom-settings-editor";
+import { saveProductUomSettingsFn } from "@/functions/inventory/save-product-uom-settings";
+import {
+  DEFAULT_USER_ITEM_POLICY_PREFERENCES,
+  readUserItemPolicyPreferences,
+  saveUserItemPolicyPreferences,
+  type UserItemPolicyPreferences,
+} from "@/lib/items/user-policy-preferences";
+import { validateItemPolicy } from "@/lib/items";
+
+import {
+  EMPTY_PRODUCT_META,
+  useCompanyCostingMethod,
+  useProductCount,
+  useProductCreateMeta,
+  useProductUomSchemaReady,
+  type ProductCreateMeta,
+} from "./use-product-create-meta";
+import { ProductUnitsGrid, defaultQuantityIncrement, type UnitDraft } from "./product-units-grid";
+import {
+  ProductCreateSummary,
+  SaveButtons,
+  type CompletenessItem,
+  type PriceLadderRow,
+} from "./product-create-summary";
+
+/* ─────────────────────────────────────────────────────────── ثوابت ── */
+
+const ROLE_HINTS: Record<ItemClass, { ar: string; en: string; icon: ReactNode; tone: string }> = {
+  RAW_MATERIAL: {
+    ar: "يدخل في التصنيع أو الطحن",
+    en: "Consumed in production",
+    icon: <Wheat className="size-3.5" />,
+    tone: "bg-amber-500/12 text-amber-600 dark:text-amber-300",
+  },
+  FINISHED_GOOD: {
+    ar: "منتج جاهز للبيع — المعتاد",
+    en: "Ready for sale",
+    icon: <PackageCheck className="size-3.5" />,
+    tone: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+  },
+  BY_PRODUCT: {
+    ar: "ينتج تبعاً لعملية تصنيع",
+    en: "Produced alongside",
+    icon: <Recycle className="size-3.5" />,
+    tone: "bg-orange-500/12 text-orange-600 dark:text-orange-300",
+  },
+  SERVICE: {
+    ar: "عمل أو أجرة بلا مخزون",
+    en: "Work or fee",
+    icon: <Wrench className="size-3.5" />,
+    tone: "bg-violet-500/12 text-violet-600 dark:text-violet-300",
+  },
+  NON_STOCK_ITEM: {
+    ar: "دون تتبع رصيد في المخزن",
+    en: "No stock tracking",
+    icon: <CircleOff className="size-3.5" />,
+    tone: "bg-slate-500/12 text-slate-600 dark:text-slate-300",
+  },
+  PACKAGING: {
+    ar: "أكياس وكراتين للتعبئة",
+    en: "Packing material",
+    icon: <Package className="size-3.5" />,
+    tone: "bg-cyan-500/12 text-cyan-700 dark:text-cyan-300",
+  },
+};
+
+type NatureKey = "stock" | "service" | "nonstock";
+type DispatchStrategy = "INHERIT" | "FEFO" | "FIFO" | "MANUAL";
+
+type FormState = {
+  name: string;
+  name_ar: string;
+  item_class: string;
+  sku: string;
+  barcode: string;
+  category_id: string;
+  brand_id: string;
+  unit_id: string;
+  cost_price: number | null;
+  sale_price: number | null;
+  tax_rate: number | null;
+  min_stock: number | null;
+  package_weight_kg: number | null;
+  package_type_id: string;
+  shelf_location: string;
+  origin_id: string;
+  quality_grade_id: string;
+  is_active: boolean;
+};
+
+const freshForm = (barcode = ""): FormState => ({
+  name: "",
+  name_ar: "",
+  item_class: "FINISHED_GOOD",
+  sku: "",
+  barcode,
+  category_id: "",
+  brand_id: "",
+  unit_id: "",
+  cost_price: null,
+  sale_price: null,
+  tax_rate: null,
+  min_stock: getStockSettings().defaultMinStock ?? 0,
+  package_weight_kg: null,
+  package_type_id: "",
+  shelf_location: "",
+  origin_id: "",
+  quality_grade_id: "",
+  is_active: true,
+});
+
+let rowSeq = 0;
+const newRowKey = () => `uom-${Date.now().toString(36)}-${(rowSeq += 1)}`;
+
+const splitBarcodes = (raw: string) =>
+  raw
+    .split(/[\r\n,،;]+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+function natureOf(policy: UserItemPolicyPreferences): NatureKey {
+  if (policy.item_nature === "SERVICE") return "service";
+  if (policy.inventory_policy === "UNTRACKED") return "nonstock";
+  return "stock";
+}
+
+function generateSku() {
+  const d = new Date();
+  const ymd = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const rand = Math.floor(Math.random() * 9000 + 1000);
+  return `ITM-${ymd}-${rand}`;
+}
+
+const SECTIONS = [
+  { id: "identity", ar: "الهوية والتصنيف", en: "Identity", icon: <Tag className="size-3.5" /> },
+  {
+    id: "units",
+    ar: "الوحدات والأسعار",
+    en: "Units & prices",
+    icon: <Layers3 className="size-3.5" />,
+  },
+  {
+    id: "stock",
+    ar: "المخزون والتخزين",
+    en: "Stock & storage",
+    icon: <Warehouse className="size-3.5" />,
+  },
+  { id: "extra", ar: "بيانات إضافية", en: "More details", icon: <FileText className="size-3.5" /> },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+/* ─────────────────────────────────────────────────────────── مكونات صغيرة ── */
+
+function Section({
+  id,
+  index,
+  title,
+  hint,
+  icon,
+  action,
+  children,
+  muted = false,
+}: {
+  id: SectionId;
+  index: number;
+  title: string;
+  hint?: string;
+  icon: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  muted?: boolean;
+}) {
+  return (
+    <section
+      id={`product-create-${id}`}
+      data-section={id}
+      className={cn(
+        "scroll-mt-14 rounded-2xl border border-border/70 bg-card/60 p-3 transition sm:p-3.5",
+        muted && "opacity-60",
+      )}
+    >
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-1.5 text-[13px] font-black text-foreground">
+              <span className="font-mono text-[10px] text-primary/70">
+                {toSystemDigits(String(index).padStart(2, "0"))}
+              </span>
+              {title}
+            </h3>
+            {hint && <p className="truncate text-[10px] text-muted-foreground">{hint}</p>}
+          </div>
+        </div>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function SwitchPill({
+  checked,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      data-form-nav=""
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "flex h-9 w-full items-center justify-between gap-2 rounded-xl border px-2.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50",
+        checked ? "border-primary/35 bg-primary/[0.06]" : "border-border/80 bg-background",
+      )}
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-xs font-semibold text-foreground">{label}</span>
+        {hint && <span className="block truncate text-[9px] text-muted-foreground">{hint}</span>}
+      </span>
+      <span
+        className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors",
+          checked ? "bg-primary" : "bg-muted",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 size-4 rounded-full bg-white shadow transition-all",
+            checked ? "end-0.5" : "start-0.5",
+          )}
+        />
+      </span>
+    </button>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────── الشاشة ── */
+
+export interface ProductCreateWorkspaceProps {
+  initialBarcode?: string;
+}
+
+export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspaceProps) {
+  const { lang } = useI18n();
+  const ar = lang === "ar";
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { user, hasRole, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
+  const { checkQuota, isModuleEnabled } = useModules();
+  const { config } = useCatalogModules();
+  const userId = user?.id ?? null;
+
+  const canViewCost =
+    isPlatformAdmin ||
+    isPlatformSuperadmin ||
+    hasRole("owner") ||
+    hasRole("manager") ||
+    hasRole("accountant");
+  const canManage = hasRole("owner") || hasRole("manager");
+
+  const metaQ = useProductCreateMeta();
+  const meta: ProductCreateMeta = metaQ.data ?? EMPTY_PRODUCT_META;
+  const costingQ = useCompanyCostingMethod();
+  const countQ = useProductCount();
+  const { ready: uomSchemaReady } = useProductUomSchemaReady();
+  const allowAlternates = canManage && uomSchemaReady && config.enableUnits;
+
+  const [policy, setPolicy] = useState<UserItemPolicyPreferences>(() =>
+    userId ? readUserItemPolicyPreferences(userId) : DEFAULT_USER_ITEM_POLICY_PREFERENCES,
+  );
+  useEffect(() => {
+    if (userId) setPolicy(readUserItemPolicyPreferences(userId));
+  }, [userId]);
+
+  const [form, setForm] = useState<FormState>(() => freshForm(initialBarcode ?? ""));
+  const [rows, setRows] = useState<UnitDraft[]>([]);
+  const [salesUomId, setSalesUomId] = useState("");
+  const [purchaseUomId, setPurchaseUomId] = useState("");
+  const [dispatch, setDispatch] = useState<DispatchStrategy>("INHERIT");
+  const [saving, setSaving] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [quickAdd, setQuickAdd] = useState<CatalogQuickAddKind | null>(null);
+  const quickAddTargetRef = useRef<"base" | "row">("base");
+  const [activeSection, setActiveSection] = useState<SectionId>("identity");
+
+  const rootRef = useFormNavigationScope<HTMLDivElement>();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+
+  const set = useCallback(
+    <K extends keyof FormState>(key: K, value: FormState[K]) =>
+      setForm((f) => ({ ...f, [key]: value })),
+    [],
+  );
+
+  const nature = natureOf(policy);
+  const tracked = policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED";
+  const currencySymbol = getCompanyCurrencySymbol();
+  const baseUnit = meta.units.find((u) => u.id === form.unit_id);
+  const unitLabel = (id: string) => {
+    const u = meta.units.find((x) => x.id === id);
+    return u ? (ar ? u.name_ar || u.name : u.name || u.name_ar || "") : "";
+  };
+  const labelOf = (en: string, arName: string | null) => (ar ? arName || en : en || arName || "");
+
+  /* التركيز على الاسم عند الفتح */
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => nameRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  /* الوحدة الافتراضية تبقى صالحة: تعود إلى الأساس إن أُلغيت وحدتها. */
+  useEffect(() => {
+    if (!form.unit_id) return;
+    const sellOk = rows.some((r) => r.unit_id === salesUomId && r.can_sell);
+    const buyOk = rows.some((r) => r.unit_id === purchaseUomId && r.can_purchase);
+    if (policy.is_sellable && (!salesUomId || (salesUomId !== form.unit_id && !sellOk)))
+      setSalesUomId(form.unit_id);
+    if (policy.is_purchasable && (!purchaseUomId || (purchaseUomId !== form.unit_id && !buyOk)))
+      setPurchaseUomId(form.unit_id);
+  }, [form.unit_id, rows, salesUomId, purchaseUomId, policy.is_sellable, policy.is_purchasable]);
+
+  /* قارئ الباركود (لوحة مفاتيح) يملأ باركود الأساس. */
+  useKeyboardWedge({
+    onScan: (code) => {
+      set("barcode", code);
+      toast.success(ar ? "تمت قراءة الباركود" : "Barcode received", { duration: 1500 });
+    },
+    disabled: !isModuleEnabled("barcode") || scannerOpen,
+  });
+
+  /* ── طبيعة الصنف ── */
+  const applyNature = (key: NatureKey) => {
+    const patch: Partial<UserItemPolicyPreferences> =
+      key === "stock"
+        ? {
+            item_nature: "GOOD",
+            inventory_policy: "TRACKED",
+            costing_method: "MOVING_AVERAGE",
+            is_sellable: true,
+            is_purchasable: true,
+          }
+        : key === "service"
+          ? {
+              item_nature: "SERVICE",
+              inventory_policy: "UNTRACKED",
+              tracking: "NONE",
+              costing_method: "NONE",
+              is_sellable: true,
+              is_purchasable: false,
+            }
+          : {
+              item_nature: "GOOD",
+              inventory_policy: "UNTRACKED",
+              tracking: "NONE",
+              costing_method: "NONE",
+              is_sellable: true,
+              is_purchasable: true,
+            };
+    setPolicy((p) => ({ ...p, ...patch }));
+    setForm((f) =>
+      ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+        ? {
+            ...f,
+            item_class:
+              key === "stock" ? "FINISHED_GOOD" : key === "service" ? "SERVICE" : "NON_STOCK_ITEM",
+          }
+        : f,
+    );
+  };
+
+  /* ── وحدة الأساس: إعادة اشتقاق التحويلات وحذف غير المتوافق ── */
+  const changeBaseUnit = useCallback(
+    (unitId: string) => {
+      const nextBase = meta.units.find((u) => u.id === unitId);
+      setForm((f) => ({ ...f, unit_id: unitId }));
+      setRows((current) => {
+        let dropped = 0;
+        const next = current
+          .filter((r) => {
+            if (!r.unit_id) return true;
+            const keep =
+              r.unit_id !== unitId &&
+              deriveConversion(
+                meta.units.find((u) => u.id === r.unit_id),
+                nextBase,
+              ) !== null;
+            if (!keep) dropped += 1;
+            return keep;
+          })
+          .map((r) => {
+            const conv = deriveConversion(
+              meta.units.find((u) => u.id === r.unit_id),
+              nextBase,
+            );
+            if (!conv) return r;
+            return conv.basis === "STANDARD"
+              ? {
+                  ...r,
+                  conversion_basis: conv.basis,
+                  factor_to_base: conv.factor ?? r.factor_to_base,
+                }
+              : { ...r, conversion_basis: conv.basis };
+          });
+        if (dropped > 0) {
+          toast.info(
+            ar
+              ? `أُزيلت ${toSystemDigits(dropped)} وحدة غير متوافقة مع وحدة الأساس الجديدة`
+              : `${dropped} incompatible unit(s) removed`,
+          );
+        }
+        return next;
+      });
+    },
+    [meta.units, ar],
+  );
+
+  /* ── إضافة وحدة ── */
+  const addUnit = useCallback(
+    (unitId?: string) => {
+      if (!allowAlternates) return;
+      if (!form.unit_id) {
+        toast.error(ar ? "اختر وحدة الأساس أولاً" : "Choose the base unit first");
+        return;
+      }
+      const unit = unitId ? meta.units.find((u) => u.id === unitId) : undefined;
+      const conv = unit ? deriveConversion(unit, baseUnit) : null;
+      const factor = conv?.factor ?? "";
+      const row: UnitDraft = {
+        key: newRowKey(),
+        unit_id: unit?.id ?? "",
+        factor_to_base: factor,
+        conversion_basis: conv?.basis ?? "ITEM_SPECIFIC",
+        conversion_note: "",
+        quantity_increment: defaultQuantityIncrement(unit, factor || "1"),
+        can_purchase: true,
+        can_sell: true,
+        sale_price: "",
+        purchase_price: "",
+        barcodes: "",
+      };
+      setRows((r) => [...r, row]);
+      // الوحدة المختارة سريعاً ينتقل التركيز إلى محتواها/سعرها، وإلا يُفتح منتقي الوحدة.
+      window.setTimeout(() => {
+        const grid = document.querySelector<HTMLElement>("[data-units-grid]");
+        const idx = rows.length + 1;
+        const target = unit
+          ? (grid?.querySelector<HTMLElement>(
+              `[data-grid-row="${idx}"][data-grid-col="factor"] input`,
+            ) ??
+            grid?.querySelector<HTMLElement>(
+              `[data-grid-row="${idx}"][data-grid-col="purchase"] input`,
+            ))
+          : grid?.querySelector<HTMLElement>(
+              `[data-grid-row="${idx}"][data-grid-col="unit"] button`,
+            );
+        target?.focus();
+        if (target instanceof HTMLInputElement) target.select();
+        target?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }, 60);
+    },
+    [allowAlternates, form.unit_id, meta.units, baseUnit, rows.length, ar],
+  );
+
+  /* ── إضافة سريعة للبيانات المرجعية ── */
+  const openQuickAdd = (kind: CatalogQuickAddKind, target: "base" | "row" = "base") => {
+    quickAddTargetRef.current = target;
+    setQuickAdd(kind);
+  };
+  const handleQuickAddCreated = (kind: CatalogQuickAddKind, row: Record<string, any>) => {
+    const metaKey: Record<CatalogQuickAddKind, keyof ProductCreateMeta> = {
+      category: "categories",
+      brand: "brands",
+      unit: "units",
+      origin: "origins",
+      quality: "qualities",
+      packagingType: "packagingTypes",
+    };
+    const key = metaKey[kind];
+    qc.setQueryData(productKeys.meta(), (current: ProductCreateMeta | undefined) => {
+      const next = { ...(current ?? meta) };
+      (next as any)[key] = [...((next[key] as unknown[]) ?? []), row];
+      return next;
+    });
+    if (kind === "category") set("category_id", row.id);
+    if (kind === "brand") set("brand_id", row.id);
+    if (kind === "origin") set("origin_id", row.id);
+    if (kind === "quality") set("quality_grade_id", row.id);
+    if (kind === "packagingType") set("package_type_id", row.id);
+    if (kind === "unit") {
+      if (!form.unit_id || quickAddTargetRef.current === "base") changeBaseUnit(row.id);
+      else if (deriveConversion(row as any, baseUnit) !== null) {
+        window.setTimeout(() => addUnit(row.id), 0);
+      }
+    }
+  };
+
+  /* ── مصفوفة الأسعار للعمود الجانبي ── */
+  const ladder: PriceLadderRow[] = useMemo(() => {
+    if (!form.unit_id) return [];
+    const base: PriceLadderRow = {
+      unitId: form.unit_id,
+      label: unitLabel(form.unit_id),
+      factor: 1,
+      isBase: true,
+      sale: form.sale_price,
+      purchase: form.cost_price,
+      saleAuto: false,
+      purchaseAuto: false,
+      canSell: policy.is_sellable,
+      canPurchase: policy.is_purchasable,
+      barcodes: form.barcode.trim() ? 1 : 0,
+    };
+    const alternates = rows
+      .filter((r) => r.unit_id)
+      .map((r) => {
+        const factor = Number(r.factor_to_base) || 0;
+        const typedSale = r.sale_price.trim() === "" ? null : Number(r.sale_price);
+        const typedBuy = r.purchase_price.trim() === "" ? null : Number(r.purchase_price);
+        return {
+          unitId: r.unit_id,
+          label: unitLabel(r.unit_id),
+          factor,
+          isBase: false,
+          sale:
+            typedSale ?? (form.sale_price != null && factor > 0 ? form.sale_price * factor : null),
+          purchase:
+            typedBuy ?? (form.cost_price != null && factor > 0 ? form.cost_price * factor : null),
+          saleAuto: typedSale == null && form.sale_price != null,
+          purchaseAuto: typedBuy == null && form.cost_price != null,
+          canSell: policy.is_sellable && r.can_sell,
+          canPurchase: policy.is_purchasable && r.can_purchase,
+          barcodes: splitBarcodes(r.barcodes).length,
+        } satisfies PriceLadderRow;
+      });
+    return [base, ...alternates];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.unit_id, form.sale_price, form.cost_price, form.barcode, rows, policy, meta.units, ar]);
+
+  /* ── الاكتمال والتحقق ── */
+  const completeness: CompletenessItem[] = [
+    {
+      key: "name",
+      label: ar ? "الاسم العربي" : "Arabic name",
+      done: !!form.name_ar.trim(),
+      required: true,
+    },
+    {
+      key: "unit",
+      label: ar ? "وحدة الأساس" : "Base unit",
+      done: !!form.unit_id,
+      required: config.enableUnits,
+    },
+    {
+      key: "sale",
+      label: ar ? "سعر البيع" : "Sale price",
+      done: !policy.is_sellable || (form.sale_price ?? 0) > 0,
+    },
+    ...(canViewCost
+      ? [{ key: "cost", label: ar ? "سعر الشراء" : "Cost", done: (form.cost_price ?? 0) > 0 }]
+      : []),
+    { key: "category", label: ar ? "التصنيف" : "Category", done: !!form.category_id },
+    { key: "sku", label: "SKU", done: !!form.sku.trim() },
+    { key: "barcode", label: ar ? "الباركود" : "Barcode", done: !!form.barcode.trim() },
+    {
+      key: "units",
+      label: ar ? "وحدات إضافية" : "Extra units",
+      done: rows.some((r) => r.unit_id),
+    },
+  ];
+
+  const pendingRow = rows.find(
+    (r) => r.unit_id && r.conversion_basis !== "STANDARD" && !(Number(r.factor_to_base) > 0),
+  );
+  const blockedHint = !form.name_ar.trim()
+    ? ar
+      ? "اكتب اسم الصنف بالعربية للحفظ"
+      : "Enter the Arabic name to save"
+    : pendingRow
+      ? ar
+        ? `حدد محتوى وحدة «${unitLabel(pendingRow.unit_id)}» من وحدة الأساس`
+        : "Enter the factor for every extra unit"
+      : null;
+  const canSubmit = !blockedHint && !metaQ.isLoading;
+
+  /* ── التصفير لصنف جديد ── */
+  const reset = useCallback(() => {
+    setForm(freshForm());
+    setRows([]);
+    setSalesUomId("");
+    setPurchaseUomId("");
+    setDispatch("INHERIT");
+    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    requestAnimationFrame(() => nameRef.current?.focus());
+  }, []);
+
+  /* ── الحفظ — نفس منطق نموذج المنتج تماماً ── */
+  const save = useCallback(
+    async (andNew: boolean) => {
+      if (saving) return;
+      if (!form.name_ar.trim()) {
+        toast.error(ar ? "اسم المنتج بالعربية مطلوب" : "An Arabic product name is required.");
+        nameRef.current?.focus();
+        return;
+      }
+      const quota = checkQuota("products", countQ.data ?? 0);
+      if (!quota.allowed) {
+        toast.error(ar ? quota.message?.ar : quota.message?.en);
+        return;
+      }
+      const policyCheck = validateItemPolicy(policy);
+      if (!policyCheck.valid) {
+        toast.error(ar ? policyCheck.errors[0] : "The selected item policy is not valid.");
+        return;
+      }
+      if (pendingRow) {
+        toast.error(blockedHint ?? "");
+        return;
+      }
+      const liveRows = rows.filter((r) => r.unit_id && r.unit_id !== form.unit_id);
+      if (allowAlternates && liveRows.length > 0 && !form.unit_id) {
+        toast.error(ar ? "اختر وحدة أساس قبل حفظ الوحدات البديلة" : "Choose a base unit first.");
+        return;
+      }
+      const costingMethod = costingQ.data ?? "MOVING_AVERAGE";
+      setSaving(true);
+      try {
+        const payload = {
+          name: form.name.trim() || form.name_ar.trim(),
+          name_ar: form.name_ar.trim() || null,
+          sku: form.sku.trim() || null,
+          barcode: form.barcode.trim() || null,
+          category_id: form.category_id || null,
+          item_class: form.item_class || null,
+          brand_id: config.enableBrands ? form.brand_id || null : null,
+          unit_id: config.enableUnits ? form.unit_id || null : null,
+          ...(uomSchemaReady
+            ? {
+                base_uom_id: config.enableUnits ? form.unit_id || null : null,
+                sales_uom_id: policy.is_sellable ? salesUomId || form.unit_id || null : null,
+                purchase_uom_id: policy.is_purchasable
+                  ? purchaseUomId || form.unit_id || null
+                  : null,
+              }
+            : {}),
+          cost_price: Number(form.cost_price) || 0,
+          sale_price: Number(form.sale_price) || 0,
+          tax_rate: Number(form.tax_rate) || 0,
+          min_stock: tracked ? Number(form.min_stock) || 0 : 0,
+          track_expiry: policy.tracking === "BATCH",
+          package_weight_kg: tracked ? form.package_weight_kg || null : null,
+          package_type_id: tracked ? form.package_type_id || null : null,
+          shelf_location: form.shelf_location.trim() || null,
+          origin_id: config.enableOrigins ? form.origin_id || null : null,
+          quality_grade_id: config.enableQualityGrades ? form.quality_grade_id || null : null,
+          is_active: form.is_active,
+          item_nature: policy.item_nature,
+          inventory_policy: policy.inventory_policy,
+          tracking: policy.tracking,
+          costing_method: policy.inventory_policy === "TRACKED" ? costingMethod : "NONE",
+          is_sellable: policy.is_sellable,
+          is_purchasable: policy.is_purchasable,
+          batch_dispatch_strategy:
+            policy.tracking === "BATCH" && dispatch !== "INHERIT" ? dispatch : null,
+          is_custody_item: false,
+        };
+        const { data: saved, error } = await (supabase.from("products") as any)
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) {
+          const e = error as { code?: string; message?: string };
+          if (e.code === "23505" || /duplicate key|products_barcode_key/i.test(e.message ?? "")) {
+            toast.error(
+              ar ? "هذا الباركود مستخدم لمنتج آخر بالفعل." : "This barcode is already in use.",
+            );
+            return;
+          }
+          toast.error(e.message ?? "Unable to save the product.");
+          return;
+        }
+
+        if (allowAlternates && form.unit_id) {
+          const baseIncrement = ["COUNT", "PACKAGING"].includes(baseUnit?.dimension_code ?? "")
+            ? 1
+            : 0.001;
+          const salesId = liveRows.some((r) => r.unit_id === salesUomId && r.can_sell)
+            ? salesUomId
+            : form.unit_id;
+          const purchaseId = liveRows.some((r) => r.unit_id === purchaseUomId && r.can_purchase)
+            ? purchaseUomId
+            : form.unit_id;
+          const units = [
+            {
+              unitId: form.unit_id,
+              factorToBase: 1,
+              conversionBasis: "STANDARD",
+              conversionNote: null as string | null,
+              quantityIncrement: baseIncrement,
+              canSell: policy.is_sellable,
+              canPurchase: policy.is_purchasable,
+              defaultSale: policy.is_sellable && salesId === form.unit_id,
+              defaultPurchase: policy.is_purchasable && purchaseId === form.unit_id,
+              isBase: true,
+              salePrice: null as number | null,
+              purchasePrice: null as number | null,
+            },
+            ...liveRows.map((r) => {
+              const rowUnit = meta.units.find((u) => u.id === r.unit_id);
+              const derived = deriveConversion(rowUnit, baseUnit);
+              const basis = derived?.basis ?? r.conversion_basis;
+              const factor =
+                basis === "STANDARD" && derived?.factor ? derived.factor : r.factor_to_base;
+              const note =
+                basis === "STANDARD"
+                  ? null
+                  : r.conversion_note.trim() ||
+                    buildConversionNote(
+                      rowUnit?.name_ar || rowUnit?.name || "",
+                      String(Number(factor)),
+                      baseUnit?.name_ar || baseUnit?.name || "",
+                    );
+              return {
+                unitId: r.unit_id,
+                factorToBase: Number(factor),
+                conversionBasis: basis,
+                conversionNote: note,
+                quantityIncrement: Number(r.quantity_increment),
+                canSell: policy.is_sellable && r.can_sell,
+                canPurchase: policy.is_purchasable && r.can_purchase,
+                defaultSale: policy.is_sellable && r.can_sell && salesId === r.unit_id,
+                defaultPurchase:
+                  policy.is_purchasable && r.can_purchase && purchaseId === r.unit_id,
+                isBase: false,
+                salePrice: r.sale_price.trim() === "" ? null : Number(r.sale_price),
+                purchasePrice: r.purchase_price.trim() === "" ? null : Number(r.purchase_price),
+              };
+            }),
+          ];
+          const barcodes = [
+            ...(form.barcode.trim()
+              ? [{ unitId: form.unit_id, barcode: form.barcode.trim(), isPrimary: true }]
+              : []),
+            ...liveRows.flatMap((r) =>
+              splitBarcodes(r.barcodes).map((barcode, i) => ({
+                unitId: r.unit_id,
+                barcode,
+                isPrimary: i === 0,
+              })),
+            ),
+          ];
+          try {
+            await saveProductUomSettingsFn({
+              data: { productId: saved.id, units, barcodes, companyId: 1 },
+            });
+          } catch (uomError) {
+            console.error("[product-create] unit settings save failed", uomError);
+            toast.error(
+              ar
+                ? `حُفظ الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
+                : `The item was saved, but its units were not: ${(uomError as Error).message}`,
+            );
+            void qc.invalidateQueries({ queryKey: productKeys.all });
+            navigate({ to: "/products", search: { productId: saved.id } as any });
+            return;
+          }
+        }
+
+        if (userId) saveUserItemPolicyPreferences(userId, policy);
+        void qc.invalidateQueries({ queryKey: productKeys.all });
+        toast.success(
+          ar ? `تم إنشاء الصنف «${form.name_ar.trim()}»` : `Item "${payload.name}" created`,
+        );
+        if (andNew) reset();
+        else navigate({ to: "/products", search: { productId: saved.id } as any });
+      } catch (unexpected) {
+        console.error("[product-create] save failed", unexpected);
+        toast.error(
+          ar
+            ? "تعذّر الاتصال بالخادم أثناء الحفظ. تحقق من الاتصال ثم أعد المحاولة."
+            : "Could not reach the server while saving.",
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      saving,
+      form,
+      ar,
+      checkQuota,
+      countQ.data,
+      policy,
+      pendingRow,
+      blockedHint,
+      rows,
+      allowAlternates,
+      costingQ.data,
+      config,
+      uomSchemaReady,
+      salesUomId,
+      purchaseUomId,
+      tracked,
+      dispatch,
+      baseUnit,
+      meta.units,
+      qc,
+      navigate,
+      userId,
+      reset,
+    ],
+  );
+
+  /* ── التنقل بين الأقسام ── */
+  const jumpTo = useCallback((id: SectionId) => {
+    const el = document.getElementById(`product-create-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveSection(id);
+    const first = el.querySelector<HTMLElement>(
+      "input:not([disabled]), button[data-form-nav]:not([disabled])",
+    );
+    window.setTimeout(() => first?.focus({ preventScroll: true }), 250);
+  }, []);
+
+  /* إبراز القسم الظاهر في شريط الأقسام */
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        const id = visible?.target.getAttribute("data-section") as SectionId | null;
+        if (id) setActiveSection(id);
+      },
+      { root, rootMargin: "0px 0px -60% 0px", threshold: 0 },
+    );
+    root.querySelectorAll("[data-section]").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [tracked]);
+
+  /* ── اختصارات لوحة المفاتيح على مستوى الشاشة ── */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (quickAdd || scannerOpen) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        void save(event.shiftKey);
+        return;
+      }
+      if (event.key === "F2") {
+        event.preventDefault();
+        nameRef.current?.focus();
+        nameRef.current?.select();
+        return;
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        const code = event.code;
+        if (code === "KeyN") {
+          event.preventDefault();
+          addUnit();
+          return;
+        }
+        const digit = /^Digit([1-4])$/.exec(code)?.[1];
+        if (digit) {
+          event.preventDefault();
+          const section = SECTIONS[Number(digit) - 1];
+          if (section && (section.id !== "stock" || tracked)) jumpTo(section.id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save, addUnit, jumpTo, quickAdd, scannerOpen, tracked]);
+
+  /* ── خيارات القوائم ── */
+  const categoryOptions = useMemo(() => {
+    const byParent = new Map<string | null, typeof meta.categories>();
+    for (const c of meta.categories) {
+      const p = c.parent_id ?? null;
+      byParent.set(p, [...(byParent.get(p) ?? []), c]);
+    }
+    const out: { id: string; label: string; level: number; icon: ReactNode }[] = [];
+    const walk = (parent: string | null, level: number) => {
+      for (const c of byParent.get(parent) ?? []) {
+        out.push({
+          id: c.id,
+          label: labelOf(c.name, c.name_ar),
+          level,
+          icon: <Tag className="size-3.5" />,
+        });
+        if (level < 6) walk(c.id, level + 1);
+      }
+    };
+    walk(null, 0);
+    // تصنيفات أبوها غير موجود
+    for (const c of meta.categories)
+      if (!out.some((o) => o.id === c.id))
+        out.push({
+          id: c.id,
+          label: labelOf(c.name, c.name_ar),
+          level: 0,
+          icon: <Tag className="size-3.5" />,
+        });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta.categories, ar]);
+
+  const roleKey = (form.item_class || "") as ItemClass | "";
+  const roleHint = roleKey ? ROLE_HINTS[roleKey] : null;
+  const natureChoices: { key: NatureKey; title: string; hint: string; icon: ReactNode }[] = [
+    {
+      key: "stock",
+      title: ar ? "سلعة مخزنية" : "Stocked good",
+      hint: ar ? "رصيد وتكلفة" : "Stock & cost",
+      icon: <Package className="size-4" />,
+    },
+    {
+      key: "service",
+      title: ar ? "خدمة" : "Service",
+      hint: ar ? "بلا مخزون" : "No stock",
+      icon: <Sparkles className="size-4" />,
+    },
+    {
+      key: "nonstock",
+      title: ar ? "غير مخزني" : "Non-stocked",
+      hint: ar ? "بلا رصيد" : "Untracked",
+      icon: <Boxes className="size-4" />,
+    },
+  ];
+  const currentNature = natureChoices.find((n) => n.key === nature)!;
+
+  const visibleSections = SECTIONS.filter((s) => s.id !== "stock" || tracked);
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
+          <div
+            ref={rootRef}
+            data-form-nav-scope
+            dir={ar ? "rtl" : "ltr"}
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
+          >
+            {/* ───────────── العمود الرئيسي */}
+            <div className="flex min-w-0 flex-col overflow-visible px-1 lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+              <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
+                {/* الترويسة: العنوان + طبيعة الصنف + الحالة */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-8 place-items-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
+                      <PackageCheck className="size-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-[13px] font-black leading-tight text-foreground">
+                        {ar ? "بطاقة صنف جديد" : "New item card"}
+                      </h2>
+                      <p className="text-[10px] text-muted-foreground">
+                        {ar
+                          ? "كل بيانات الصنف ووحداته وأسعاره في شاشة واحدة"
+                          : "Everything about the item on one screen"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <div
+                      role="radiogroup"
+                      aria-label={ar ? "طبيعة الصنف" : "Item nature"}
+                      className="flex gap-0.5 rounded-xl border border-border/75 bg-surface-2/60 p-0.5"
+                    >
+                      {natureChoices.map((choice) => {
+                        const active = nature === choice.key;
+                        return (
+                          <button
+                            key={choice.key}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => applyNature(choice.key)}
+                            title={choice.hint}
+                            className={cn(
+                              "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold transition [&_svg]:size-3.5",
+                              active
+                                ? "border border-border/70 bg-card text-primary shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {choice.icon}
+                            <span className="hidden sm:inline">{choice.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => set("is_active", !form.is_active)}
+                      aria-pressed={form.is_active}
+                      className={cn(
+                        "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-bold transition",
+                        form.is_active
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "border-border/80 text-muted-foreground",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          form.is_active ? "bg-emerald-500" : "bg-muted-foreground/50",
+                        )}
+                      />
+                      {form.is_active ? (ar ? "نشط" : "Active") : ar ? "موقوف" : "Inactive"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={reset}
+                      title={ar ? "تفريغ البطاقة" : "Clear the card"}
+                      className="grid size-9 cursor-pointer place-items-center rounded-xl border border-border/70 text-muted-foreground transition hover:border-rose-500/40 hover:text-rose-500"
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* شريط الأقسام */}
+                <nav
+                  aria-label={ar ? "أقسام البطاقة" : "Card sections"}
+                  className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 bg-card px-2 py-1.5 [scrollbar-width:none]"
+                >
+                  {visibleSections.map((s, i) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => jumpTo(s.id)}
+                      className={cn(
+                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-bold transition",
+                        activeSection === s.id
+                          ? "bg-primary/10 text-primary"
+                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                      )}
+                    >
+                      {s.icon}
+                      {ar ? s.ar : s.en}
+                      <kbd className="hidden rounded border border-current/20 px-1 font-mono text-[9px] font-medium opacity-60 md:inline">
+                        Alt+{SECTIONS.indexOf(s) + 1}
+                      </kbd>
+                      {i < visibleSections.length - 1 && <span className="sr-only">,</span>}
+                    </button>
+                  ))}
+                </nav>
+
+                {/* الأقسام */}
+                <div
+                  ref={scrollRef}
+                  className="min-h-0 flex-1 space-y-3 overflow-visible p-2.5 sm:p-3 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar"
+                >
+                  {/* ═══ ① الهوية والتصنيف ═══ */}
+                  <Section
+                    id="identity"
+                    index={1}
+                    icon={<Tag className="size-3.5" />}
+                    title={ar ? "الهوية والتصنيف" : "Identity & classification"}
+                    hint={
+                      ar
+                        ? "كيف يظهر الصنف في الفواتير والبحث والتقارير"
+                        : "How the item appears everywhere"
+                    }
+                  >
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                      <PosLabeledField
+                        label={ar ? "اسم الصنف بالعربية *" : "Arabic name *"}
+                        htmlFor="pc-name-ar"
+                        emphasis
+                        className="sm:col-span-7"
+                      >
+                        <input
+                          id="pc-name-ar"
+                          ref={nameRef}
+                          data-form-nav=""
+                          value={form.name_ar}
+                          onChange={(e) => set("name_ar", e.target.value)}
+                          placeholder={
+                            ar ? "مثال: أرز بسمتي فاخر ١٠ كجم" : "e.g. Premium basmati rice"
+                          }
+                          className={cn(
+                            POS_FIELD_CLASS,
+                            "h-11 border-primary/30 text-sm font-bold focus:border-primary",
+                          )}
+                          autoComplete="off"
+                        />
+                      </PosLabeledField>
+                      <PosLabeledField
+                        label={ar ? "الاسم بالإنجليزية" : "English name"}
+                        htmlFor="pc-name-en"
+                        className="sm:col-span-5"
+                      >
+                        <input
+                          id="pc-name-en"
+                          dir="ltr"
+                          data-form-nav=""
+                          value={form.name}
+                          onChange={(e) => set("name", e.target.value)}
+                          placeholder="Premium basmati rice"
+                          className={cn(POS_FIELD_CLASS, "h-11 text-sm")}
+                          autoComplete="off"
+                        />
+                      </PosLabeledField>
+
+                      <PosLabeledField
+                        label={ar ? "رمز الصنف (SKU)" : "SKU"}
+                        icon={<Hash />}
+                        htmlFor="pc-sku"
+                        className="sm:col-span-4"
+                      >
+                        <div className="flex gap-1">
+                          <input
+                            id="pc-sku"
+                            dir="ltr"
+                            data-form-nav=""
+                            value={form.sku}
+                            onChange={(e) => set("sku", e.target.value)}
+                            placeholder="ITM-0001"
+                            className={cn(POS_FIELD_CLASS, "flex-1 font-mono")}
+                            autoComplete="off"
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => set("sku", generateSku())}
+                            title={ar ? "توليد رمز تلقائي" : "Generate"}
+                            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-border/80 text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+                          >
+                            <Wand2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </PosLabeledField>
+
+                      <PosLabeledField
+                        label={ar ? "الباركود الرئيسي" : "Main barcode"}
+                        icon={<ScanBarcode />}
+                        htmlFor="pc-barcode"
+                        className="sm:col-span-4"
+                      >
+                        <div className="flex gap-1">
+                          <input
+                            id="pc-barcode"
+                            dir="ltr"
+                            data-form-nav=""
+                            value={form.barcode}
+                            onChange={(e) => set("barcode", e.target.value)}
+                            placeholder={ar ? "امسح أو اكتب" : "Scan or type"}
+                            className={cn(POS_FIELD_CLASS, "flex-1 font-mono")}
+                            autoComplete="off"
+                          />
+                          {isModuleEnabled("barcode") && (
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              onClick={() => setScannerOpen(true)}
+                              title={ar ? "مسح بالكاميرا" : "Scan with camera"}
+                              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-border/80 text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+                            >
+                              <ScanBarcode className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </PosLabeledField>
+
+                      <PosLabeledField
+                        label={ar ? "التصنيف" : "Category"}
+                        icon={<Tag />}
+                        className="sm:col-span-4"
+                      >
+                        <FormCombobox
+                          title={ar ? "التصنيف" : "Category"}
+                          value={form.category_id}
+                          onChange={(v) => set("category_id", v)}
+                          placeholder={ar ? "بدون تصنيف" : "No category"}
+                          lang={lang}
+                          icon={<Tag className="size-4" />}
+                          options={categoryOptions}
+                          onAddNew={canManage ? () => openQuickAdd("category") : undefined}
+                          addNewLabel={ar ? "إضافة تصنيف" : "Add category"}
+                          className="h-9 rounded-xl"
+                        />
+                      </PosLabeledField>
+
+                      <PosLabeledField
+                        label={ar ? "دور الصنف" : "Item role"}
+                        icon={<Boxes />}
+                        className="sm:col-span-4"
+                      >
+                        <FormCombobox
+                          title={ar ? "دور الصنف" : "Item role"}
+                          subtitle={
+                            ar
+                              ? "يحدد أين يظهر الصنف في التصنيع والتقارير"
+                              : "Where the item appears in production and reports"
+                          }
+                          value={form.item_class}
+                          onChange={(v) => set("item_class", v)}
+                          placeholder={ar ? "تلقائي حسب الطبيعة" : "Automatic"}
+                          clearLabel={ar ? "تلقائي" : "Automatic"}
+                          lang={lang}
+                          icon={<Boxes className="size-4" />}
+                          options={(Object.keys(ITEM_ROLE_STYLES) as ItemClass[]).map((role) => ({
+                            id: role,
+                            label: ar
+                              ? ITEM_ROLE_STYLES[role].labelAr
+                              : ITEM_ROLE_STYLES[role].labelEn,
+                            sublabel: ar ? ROLE_HINTS[role].ar : ROLE_HINTS[role].en,
+                            icon: ROLE_HINTS[role].icon,
+                            tone: ROLE_HINTS[role].tone,
+                            keywords: ITEM_ROLE_STYLES[role].labelEn,
+                          }))}
+                          className="h-9 rounded-xl"
+                        />
+                      </PosLabeledField>
+
+                      {config.enableBrands && (
+                        <PosLabeledField
+                          label={ar ? "العلامة التجارية" : "Brand"}
+                          icon={<Award />}
+                          className="sm:col-span-4"
+                        >
+                          <FormCombobox
+                            title={ar ? "العلامة التجارية" : "Brand"}
+                            value={form.brand_id}
+                            onChange={(v) => set("brand_id", v)}
+                            placeholder={ar ? "بدون علامة" : "No brand"}
+                            lang={lang}
+                            icon={<Award className="size-4" />}
+                            options={meta.brands.map((b) => ({
+                              id: b.id,
+                              label: labelOf(b.name, b.name_ar),
+                            }))}
+                            onAddNew={canManage ? () => openQuickAdd("brand") : undefined}
+                            addNewLabel={ar ? "إضافة علامة" : "Add brand"}
+                            className="h-9 rounded-xl"
+                          />
+                        </PosLabeledField>
+                      )}
+
+                      <PosLabeledField
+                        label={ar ? "متاح للتداول" : "Availability"}
+                        icon={<ShieldCheck />}
+                        className={config.enableBrands ? "sm:col-span-4" : "sm:col-span-8"}
+                      >
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <SwitchPill
+                            checked={policy.is_sellable}
+                            onChange={(v) => setPolicy((p) => ({ ...p, is_sellable: v }))}
+                            label={ar ? "للبيع" : "For sale"}
+                          />
+                          <SwitchPill
+                            checked={policy.is_purchasable}
+                            onChange={(v) => setPolicy((p) => ({ ...p, is_purchasable: v }))}
+                            label={ar ? "للشراء" : "For purchase"}
+                          />
+                        </div>
+                      </PosLabeledField>
+                    </div>
+                  </Section>
+
+                  {/* ═══ ② الوحدات والأسعار ═══ */}
+                  {config.enableUnits ? (
+                    <Section
+                      id="units"
+                      index={2}
+                      icon={<Layers3 className="size-3.5" />}
+                      title={ar ? "الوحدات والأسعار" : "Units & prices"}
+                      hint={
+                        ar
+                          ? "وحدة الأساس أولاً، ثم الكرتون أو الدرزن أو الكيس… مع سعر كل وحدة وباركودها"
+                          : "Base unit first, then cartons, dozens… each with its prices and barcodes"
+                      }
+                      action={
+                        baseUnit && rows.length > 0 ? (
+                          <span className="rounded-full border border-primary/25 bg-primary/[0.06] px-2 py-0.5 text-[10px] font-bold text-primary">
+                            {toSystemDigits(rows.filter((r) => r.unit_id).length + 1)}{" "}
+                            {ar ? "وحدات" : "units"}
+                          </span>
+                        ) : null
+                      }
+                    >
+                      <ProductUnitsGrid
+                        isRtl={ar}
+                        units={meta.units}
+                        baseUnitId={form.unit_id}
+                        onBaseUnitChange={changeBaseUnit}
+                        baseSalePrice={form.sale_price}
+                        onBaseSalePriceChange={(v) => set("sale_price", v)}
+                        baseCostPrice={form.cost_price}
+                        onBaseCostPriceChange={(v) => set("cost_price", v)}
+                        baseBarcode={form.barcode}
+                        onBaseBarcodeChange={(v) => set("barcode", v)}
+                        onScanBaseBarcode={
+                          isModuleEnabled("barcode") ? () => setScannerOpen(true) : undefined
+                        }
+                        showBarcode={uomSchemaReady}
+                        rows={rows}
+                        onRowsChange={setRows}
+                        canSell={policy.is_sellable}
+                        canPurchase={policy.is_purchasable}
+                        allowAlternates={allowAlternates}
+                        canViewCost={canViewCost}
+                        salesUnitId={salesUomId}
+                        purchaseUnitId={purchaseUomId}
+                        onAddUnit={addUnit}
+                        onCreateUnit={
+                          canManage
+                            ? () => openQuickAdd("unit", form.unit_id ? "row" : "base")
+                            : undefined
+                        }
+                        currencySymbol={currencySymbol}
+                        disabled={saving}
+                      />
+                    </Section>
+                  ) : (
+                    <Section
+                      id="units"
+                      index={2}
+                      icon={<Layers3 className="size-3.5" />}
+                      title={ar ? "الأسعار" : "Prices"}
+                    >
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {canViewCost && (
+                          <PosLabeledField label={ar ? "سعر الشراء" : "Cost price"}>
+                            <QuantityInput
+                              data-form-nav=""
+                              value={form.cost_price}
+                              onValueChange={(v) => set("cost_price", v)}
+                              decimals={4}
+                              groupThousands
+                              min={0}
+                              className={POS_FIELD_CLASS}
+                            />
+                          </PosLabeledField>
+                        )}
+                        <PosLabeledField label={ar ? "سعر البيع" : "Sale price"} emphasis>
+                          <QuantityInput
+                            data-form-nav=""
+                            value={form.sale_price}
+                            onValueChange={(v) => set("sale_price", v)}
+                            decimals={4}
+                            groupThousands
+                            min={0}
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                      </div>
+                    </Section>
+                  )}
+
+                  {/* ═══ ③ المخزون والتخزين ═══ */}
+                  {tracked && (
+                    <Section
+                      id="stock"
+                      index={3}
+                      icon={<Warehouse className="size-3.5" />}
+                      title={ar ? "المخزون والتخزين" : "Stock & storage"}
+                      hint={
+                        ar
+                          ? "حد إعادة الطلب، مكان الرف، التعبئة وتتبع الدفعات"
+                          : "Reorder level, shelf, packing and batch tracking"
+                      }
+                    >
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+                        <PosLabeledField
+                          label={
+                            ar
+                              ? `الحد الأدنى للمخزون${baseUnit ? ` (${unitLabel(form.unit_id)})` : ""}`
+                              : "Minimum stock"
+                          }
+                          icon={<Warehouse />}
+                        >
+                          <QuantityInput
+                            data-form-nav=""
+                            value={form.min_stock}
+                            onValueChange={(v) => set("min_stock", v)}
+                            decimals={3}
+                            min={0}
+                            unit={baseUnit?.short_name || undefined}
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                        <PosLabeledField
+                          label={ar ? "موقع الرف" : "Shelf location"}
+                          icon={<MapPin />}
+                          htmlFor="pc-shelf"
+                        >
+                          <input
+                            id="pc-shelf"
+                            data-form-nav=""
+                            value={form.shelf_location}
+                            onChange={(e) => set("shelf_location", e.target.value)}
+                            placeholder={ar ? "مثال: A-03-2" : "e.g. A-03-2"}
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                        <PosLabeledField
+                          label={ar ? "نوع العبوة" : "Package type"}
+                          icon={<Package />}
+                        >
+                          <FormCombobox
+                            title={ar ? "نوع العبوة" : "Package type"}
+                            value={form.package_type_id}
+                            onChange={(v) => set("package_type_id", v)}
+                            placeholder={ar ? "بدون" : "None"}
+                            lang={lang}
+                            icon={<Package className="size-4" />}
+                            options={meta.packagingTypes
+                              .filter((p) => p.is_active || p.id === form.package_type_id)
+                              .map((p) => ({
+                                id: p.id,
+                                label: ar ? p.name_ar : p.name_en || p.name_ar,
+                                sublabel: p.code,
+                              }))}
+                            onAddNew={canManage ? () => openQuickAdd("packagingType") : undefined}
+                            addNewLabel={ar ? "إضافة نوع عبوة" : "Add package type"}
+                            className="h-9 rounded-xl"
+                          />
+                        </PosLabeledField>
+                        <PosLabeledField
+                          label={ar ? "وزن العبوة (كجم)" : "Package weight (kg)"}
+                          icon={<Weight />}
+                        >
+                          <QuantityInput
+                            data-form-nav=""
+                            value={form.package_weight_kg}
+                            onValueChange={(v) => set("package_weight_kg", v)}
+                            decimals={3}
+                            min={0}
+                            unit={ar ? "كجم" : "kg"}
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                        <div className="sm:col-span-2">
+                          <SwitchPill
+                            checked={policy.tracking === "BATCH"}
+                            onChange={(v) =>
+                              setPolicy((p) => ({ ...p, tracking: v ? "BATCH" : "NONE" }))
+                            }
+                            label={ar ? "تتبع الدفعات والصلاحية" : "Batch & expiry tracking"}
+                            hint={
+                              ar
+                                ? "يُطلب رقم الدفعة وتاريخ الانتهاء عند الاستلام"
+                                : "Batch number and expiry requested on receipt"
+                            }
+                          />
+                        </div>
+                        {policy.tracking === "BATCH" && (
+                          <div className="sm:col-span-2">
+                            <div className="grid h-9 grid-cols-4 gap-0.5 rounded-xl border border-border/75 bg-surface-2/60 p-0.5">
+                              {(
+                                [
+                                  ["INHERIT", ar ? "افتراضي" : "Default"],
+                                  ["FEFO", "FEFO"],
+                                  ["FIFO", "FIFO"],
+                                  ["MANUAL", ar ? "يدوي" : "Manual"],
+                                ] as [DispatchStrategy, string][]
+                              ).map(([value, label]) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  data-form-nav=""
+                                  aria-pressed={dispatch === value}
+                                  onClick={() => setDispatch(value)}
+                                  title={ar ? "طريقة صرف الدفعات" : "Batch dispatch strategy"}
+                                  className={cn(
+                                    "cursor-pointer rounded-lg text-[11px] font-bold transition",
+                                    dispatch === value
+                                      ? "border border-border/70 bg-card text-primary shadow-xs"
+                                      : "text-muted-foreground hover:text-foreground",
+                                  )}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </Section>
+                  )}
+
+                  {/* ═══ ④ بيانات إضافية ═══ */}
+                  <Section
+                    id="extra"
+                    index={tracked ? 4 : 3}
+                    icon={<FileText className="size-3.5" />}
+                    title={ar ? "بيانات إضافية" : "More details"}
+                    hint={ar ? "الضريبة وبلد المنشأ ودرجة الجودة" : "Tax, origin and quality"}
+                  >
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <PosLabeledField label={ar ? "نسبة الضريبة" : "Tax rate"} icon={<Percent />}>
+                        <QuantityInput
+                          data-form-nav=""
+                          value={form.tax_rate}
+                          onValueChange={(v) => set("tax_rate", v)}
+                          decimals={2}
+                          min={0}
+                          max={100}
+                          unit="%"
+                          placeholder="0"
+                          className={POS_FIELD_CLASS}
+                        />
+                      </PosLabeledField>
+                      {config.enableOrigins && (
+                        <PosLabeledField label={ar ? "بلد المنشأ" : "Origin"} icon={<Globe2 />}>
+                          <FormCombobox
+                            title={ar ? "بلد المنشأ" : "Country of origin"}
+                            value={form.origin_id}
+                            onChange={(v) => set("origin_id", v)}
+                            placeholder={ar ? "غير محدد" : "Not set"}
+                            lang={lang}
+                            icon={<Globe2 className="size-4" />}
+                            options={meta.origins.map((o) => ({
+                              id: o.id,
+                              label: ar ? o.name_ar || o.name : o.name,
+                              sublabel: o.code,
+                            }))}
+                            onAddNew={canManage ? () => openQuickAdd("origin") : undefined}
+                            className="h-9 rounded-xl"
+                          />
+                        </PosLabeledField>
+                      )}
+                      {config.enableQualityGrades && (
+                        <PosLabeledField
+                          label={ar ? "درجة الجودة" : "Quality grade"}
+                          icon={<Award />}
+                        >
+                          <FormCombobox
+                            title={ar ? "درجة الجودة" : "Quality grade"}
+                            value={form.quality_grade_id}
+                            onChange={(v) => set("quality_grade_id", v)}
+                            placeholder={ar ? "غير محدد" : "Not set"}
+                            lang={lang}
+                            icon={<Award className="size-4" />}
+                            options={meta.qualities.map((q) => ({
+                              id: q.id,
+                              label: ar ? q.name_ar || q.name : q.name,
+                              sublabel: q.code,
+                            }))}
+                            onAddNew={canManage ? () => openQuickAdd("quality") : undefined}
+                            className="h-9 rounded-xl"
+                          />
+                        </PosLabeledField>
+                      )}
+                      {!tracked && (
+                        <PosLabeledField
+                          label={ar ? "موقع الرف" : "Shelf location"}
+                          icon={<MapPin />}
+                          htmlFor="pc-shelf-2"
+                        >
+                          <input
+                            id="pc-shelf-2"
+                            data-form-nav=""
+                            value={form.shelf_location}
+                            onChange={(e) => set("shelf_location", e.target.value)}
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                      )}
+                    </div>
+                  </Section>
+
+                  <div className="h-20 lg:h-4" aria-hidden />
+                </div>
+              </div>
+            </div>
+
+            {/* ───────────── العمود الجانبي */}
+            <div className="px-1 lg:h-full lg:min-h-0 lg:px-0">
+              <ProductCreateSummary
+                isRtl={ar}
+                name={form.name_ar.trim()}
+                nameEn={form.name.trim()}
+                sku={form.sku.trim()}
+                barcode={form.barcode.trim()}
+                natureLabel={currentNature.title}
+                natureIcon={roleHint?.icon ?? currentNature.icon}
+                roleLabel={
+                  roleKey
+                    ? ar
+                      ? ITEM_ROLE_STYLES[roleKey].labelAr
+                      : ITEM_ROLE_STYLES[roleKey].labelEn
+                    : null
+                }
+                roleTone={roleHint?.tone ?? "bg-primary/10 text-primary"}
+                categoryLabel={
+                  categoryOptions.find((c) => c.id === form.category_id)?.label ?? null
+                }
+                baseUnitLabel={unitLabel(form.unit_id)}
+                isActive={form.is_active}
+                currencySymbol={currencySymbol}
+                canViewCost={canViewCost}
+                ladder={ladder}
+                canSell={policy.is_sellable}
+                canPurchase={policy.is_purchasable}
+                salesUnitId={salesUomId}
+                purchaseUnitId={purchaseUomId}
+                onSalesUnitChange={setSalesUomId}
+                onPurchaseUnitChange={setPurchaseUomId}
+                completeness={completeness}
+                saving={saving}
+                canSubmit={canSubmit}
+                blockedHint={blockedHint}
+                onSave={() => void save(false)}
+                onSaveAndNew={() => void save(true)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* شريط الحفظ للجوال */}
+        <div className="sticky bottom-0 z-20 border-t border-border/70 bg-card/95 px-3 py-2 backdrop-blur lg:hidden pb-app-safe">
+          <SaveButtons
+            isRtl={ar}
+            compact
+            saving={saving}
+            canSubmit={canSubmit}
+            blockedHint={blockedHint}
+            onSave={() => void save(false)}
+            onSaveAndNew={() => void save(true)}
+          />
+        </div>
+      </div>
+
+      <BarcodeScanner
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(code) => {
+          set("barcode", code);
+          setScannerOpen(false);
+        }}
+      />
+      <CatalogQuickAddDialog
+        kind={quickAdd}
+        onClose={() => setQuickAdd(null)}
+        context={{
+          units: meta.units,
+          origins: meta.origins,
+          qualities: meta.qualities,
+          packagingTypes: meta.packagingTypes,
+        }}
+        onCreated={handleQuickAddCreated}
+      />
+    </div>
+  );
+}

@@ -49,6 +49,7 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
 
   // المنتجات والمخزون
   "/products": { allowedRoles: STOCK },
+  "/product-create": { allowedRoles: STOCK },
   "/inventory": { allowedRoles: STOCK },
   "/catalog": { allowedRoles: STOCK },
   "/barcodes": { allowedRoles: ["owner", "manager", "warehouse", "cashier"] },
