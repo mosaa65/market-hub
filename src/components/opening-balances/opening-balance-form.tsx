@@ -6,6 +6,7 @@
  *   - عمود مستند رئيسي: بحث موحد (مخزون · عملاء · موردين · صناديق وبنوك) + جدول بنود تفاعلي.
  *   - سلة جانبية ثابتة (360px): تاريخ السريان + ملخص الترحيلات + توازن حـ/ 3111 + الحفظ والترحيل.
  */
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -342,12 +343,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   // اختصارات لوحة المفاتيح المطابقة لشاشات الفاتورة والمرتجعات
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
-
-      if (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (isDocumentFinderSlash(event, finderRef.current)) {
         event.preventDefault();
         focusFinder();
         return;

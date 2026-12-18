@@ -1,5 +1,11 @@
 import * as React from "react";
 import { Calendar, GripVertical, Layers, Package, Trash2 } from "lucide-react";
+import {
+  focusLineRowStart,
+  handleLineCellNavigation,
+  lineCellProps,
+  LINE_GRID_ATTRIBUTE,
+} from "@/lib/keyboard/line-grid-navigation";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
@@ -71,6 +77,7 @@ export function PurchaseLinesGrid({
   allocatedCostsMap,
 }: PurchaseLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
+  const gridRef = React.useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = React.useRef(0);
   const [activeRow, setActiveRow] = React.useState<number | null>(null);
 
@@ -85,7 +92,11 @@ export function PurchaseLinesGrid({
     handledFocusRequestRef.current = focusLineRequest;
     const row = lines.findIndex((line) => line.lineKey === focusLineKey);
     if (row < 0) return;
-    requestAnimationFrame(() => focusCell(row, "qty"));
+    requestAnimationFrame(() => {
+      // يبدأ السطر الجديد من الوحدة إن كان للصنف أكثر من وحدة.
+      if (focusLineRowStart(gridRef.current, row)) setActiveRow(row);
+      else focusCell(row, "qty");
+    });
   }, [focusLineKey, focusLineRequest, lines]);
 
   function focusCell(row: number, field: "qty" | "price") {
@@ -119,6 +130,11 @@ export function PurchaseLinesGrid({
     row: number,
     field: "qty" | "price",
   ) {
+    // الوحدة ← الكمية ← السعر، ورجوعًا بـ Shift+Enter أو الأسهم الأفقية.
+    if (handleLineCellNavigation(event)) {
+      setActiveRow(row);
+      return;
+    }
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       const dir = event.key === "ArrowUp" ? -1 : 1;
@@ -199,7 +215,9 @@ export function PurchaseLinesGrid({
 
   return (
     <div
+      ref={gridRef}
       data-form-nav-skip
+      {...{ [LINE_GRID_ATTRIBUTE]: "" }}
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">
@@ -298,6 +316,8 @@ export function PurchaseLinesGrid({
                       <select
                         value={line.uomId ?? unitOptions[0]?.id ?? ""}
                         onChange={(e) => onUnitChange(index, e.target.value || null)}
+                        onKeyDown={(e) => handleLineCellNavigation(e)}
+                        {...lineCellProps(index, "unit")}
                         data-form-nav
                         aria-label={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
                         className="h-8 w-full rounded-lg border border-border/70 bg-surface px-1 text-center text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
@@ -333,6 +353,7 @@ export function PurchaseLinesGrid({
                         e.currentTarget.select();
                       }}
                       onKeyDown={(e) => handleKeyDown(e, index, "qty")}
+                      {...lineCellProps(index, "qty")}
                       className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
                       containerClassName="[&_input]:h-8 [&_input]:text-center"
                       aria-label={
@@ -357,6 +378,7 @@ export function PurchaseLinesGrid({
                           e.currentTarget.select();
                         }}
                         onKeyDown={(e) => handleKeyDown(e, index, "price")}
+                        {...lineCellProps(index, "price")}
                         className="h-8 rounded-lg border-border/70 bg-surface text-center [text-align:center]"
                         containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={
