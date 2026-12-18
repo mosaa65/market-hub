@@ -76,8 +76,8 @@ export interface FormComboboxProps {
   dataFormNav?: boolean;
   /** فلاتر سريعة أعلى القائمة؛ تُخفى الفلاتر التي لا تطابق أي خيار. */
   filters?: FormComboboxFilter[];
-  /** يظهر زر «إضافة» ثابت في أسفل القائمة. */
-  onAddNew?: () => void;
+  /** يظهر زر «إضافة» ثابت في أسفل القائمة. يستقبل نص البحث الحالي ليُستخدم اسماً مقترحاً. */
+  onAddNew?: (query: string) => void;
   addNewLabel?: string;
 }
 
@@ -107,6 +107,7 @@ export function FormCombobox({
 }: FormComboboxProps) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<string>("__all__");
+  const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
@@ -185,7 +186,10 @@ export function FormCombobox({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setFilter("__all__");
+        if (next) {
+          setFilter("__all__");
+          setSearch("");
+        }
       }}
     >
       <PopoverTrigger asChild>
@@ -296,6 +300,8 @@ export function FormCombobox({
         >
           <CommandInput
             ref={searchInputRef}
+            value={search}
+            onValueChange={setSearch}
             placeholder={
               searchPlaceholder ?? (isArabic ? `ابحث في ${title}...` : `Search ${title}...`)
             }
@@ -446,8 +452,10 @@ export function FormCombobox({
             <button
               type="button"
               onClick={() => {
+                const query = search.trim();
                 setOpen(false);
-                onAddNew();
+                setSearch("");
+                onAddNew(query);
               }}
               className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary/35 bg-primary/[0.05] text-xs font-bold text-primary transition hover:bg-primary/10"
             >

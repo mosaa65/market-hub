@@ -700,7 +700,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
           onClose={() => setOpen(false)}
           context={{ units: data ?? [], origins: [], qualities: [], packagingTypes: [] }}
           onCreated={() => {
-            setOpen(false);
+            // النافذة تُغلق نفسها بعد الحفظ؛ قد تُستدعى مرتين (وحدة مرجعية جديدة + الوحدة).
             qc.invalidateQueries({ queryKey: ["catalog", tab] });
             qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
             qc.invalidateQueries({ queryKey: ["products-meta"] });

@@ -120,7 +120,12 @@ function buildServiceFixture(overrides?: {
 
   const periodChecks: string[] = [];
   const reversedJournals: Array<{ entryId: string; reason: string }> = [];
-  const createdJournals: Array<{ sourceType: string; memo: string; debitTotal: number }> = [];
+  const createdJournals: Array<{
+    sourceType: string;
+    memo: string;
+    debitTotal: number;
+    lines: any[];
+  }> = [];
 
   const accountingService = {
     assertPeriodOpen: async (_tx: any, date: string | null) => {
@@ -145,6 +150,7 @@ function buildServiceFixture(overrides?: {
         sourceType: input.sourceType,
         memo: input.memo,
         debitTotal,
+        lines: input.lines ?? [],
       });
       return { entryId: `new-je-${seq}`, entryNumber: `JV-${seq}` };
     },
@@ -540,6 +546,15 @@ async function main() {
           "production_completion",
         ],
       );
+
+      // سداد التكلفة المباشرة: مدين حساب التكلفة (5251) لا 2221، فلا يبقى مستحق مدين معلّق
+      const dcPay = createdJournals.find((j) => j.sourceType === "production_direct_cost_payment");
+      assert.ok(dcPay, "قيد سداد التكلفة المباشرة موجود");
+      assert.ok(
+        dcPay.lines.some((l: any) => l.account_code === "5251" && Number(l.debit) > 0),
+        "مدين 5251",
+      );
+      assert.ok(!dcPay.lines.some((l: any) => l.account_code === "2221"), "بلا 2221");
 
       // لقطة المراجعة في invoice_revisions + سجل التدقيق audit_logs
       const revInsert = calls.find((c) => c.name === "insertOrderRevision");
