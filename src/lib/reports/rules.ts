@@ -8,8 +8,8 @@
  *  4. تحقق الفرز الحتمي والترتيب المنطقي لحركات المخزون لحساب الرصيد اللحظي.
  */
 
-export const EPSILON = 0.005;
-export const DECIMALS = 2;
+const EPSILON = 0.005;
+const DECIMALS = 2;
 
 /**
  * تقريب مالي آمن إلى منزلتين عشريتين.
@@ -132,7 +132,7 @@ export interface CalculatedStockMovementRow extends RawStockMovement {
 /**
  * تحديد ما إذا كانت الحركة إدخالاً أم إخراجاً.
  */
-export function isStockInbound(kind: StockDeltaKind): boolean {
+function isStockInbound(kind: StockDeltaKind): boolean {
   return (
     kind === "receipt" ||
     kind === "return_in" ||
@@ -179,7 +179,7 @@ export function isInboundMovement(movementType: string, quantity = 0): boolean {
 /**
  * الترتيب الحتمي لحركات المخزون عند تساوي الوقت.
  */
-export function compareStockMovements(a: RawStockMovement, b: RawStockMovement): number {
+function compareStockMovements(a: RawStockMovement, b: RawStockMovement): number {
   if (a.createdAt !== b.createdAt) {
     return a.createdAt.localeCompare(b.createdAt);
   }

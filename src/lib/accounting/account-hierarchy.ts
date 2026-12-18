@@ -27,7 +27,7 @@ export interface AccountFilterScope {
  * `parent_id` nor `parent_code`. Keeps standard 4-digit / >4-digit COA
  * conventions working even on partially linked rows.
  */
-export function inferStandardParentCode(code: string): string | null {
+function inferStandardParentCode(code: string): string | null {
   const clean = code.trim();
   if (!clean) return null;
   if (["1000", "2000", "3000", "4000", "5000"].includes(clean)) {

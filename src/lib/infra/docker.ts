@@ -287,7 +287,7 @@ export async function composeVersion(): Promise<string | null> {
 }
 
 /** إعادة إنشاء حاوية supabase — عبر supabase CLI فقط (لا docker rm يدوي). */
-export async function recreateSupabaseService(
+async function recreateSupabaseService(
   service: string,
   projectId = LOCAL_PROJECT_ID,
 ): Promise<{ ok: boolean; output: string }> {
@@ -304,7 +304,7 @@ export async function recreateSupabaseService(
   return { ok: stop.ok && start.ok, output: stop.output + "\n" + start.output };
 }
 
-export async function engineAvailable(): Promise<boolean> {
+async function engineAvailable(): Promise<boolean> {
   const tools = await resolveTools();
   if (!tools.docker) return false;
   const res = await docker(["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 15_000 });

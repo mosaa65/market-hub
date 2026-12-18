@@ -9,7 +9,7 @@ export interface StockSettings {
   paddingDigits: number;
 }
 
-export const DEFAULT_STOCK_SETTINGS: StockSettings = {
+const DEFAULT_STOCK_SETTINGS: StockSettings = {
   skuPrefix: "PRD-",
   stackPrefix: "STK-",
   batchPrefix: "BAT-",
@@ -59,10 +59,7 @@ export function saveStockSettings(patch: Partial<StockSettings>): StockSettings 
   return merged;
 }
 
-export function generateStackCode(
-  seqNumber: number = 1,
-  settings?: Partial<StockSettings>,
-): string {
+function generateStackCode(seqNumber: number = 1, settings?: Partial<StockSettings>): string {
   const cfg = { ...getStockSettings(), ...settings };
   const prefix = (cfg.stackPrefix || "STK-").trim();
   const paddedSeq = String(seqNumber).padStart(cfg.paddingDigits || 4, "0");

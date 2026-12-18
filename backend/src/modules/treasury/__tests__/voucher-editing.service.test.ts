@@ -22,14 +22,28 @@ const session: ServerSession = {
 };
 
 function assertNoInvalidInvoiceStatusEnumLiteral(sql: string) {
-  if (/status\s+(?:IN|NOT\s+IN|=|<>|!=)\s*/i.test(sql) && /sales_invoices|purchase_invoices/i.test(sql)) {
+  if (
+    /status\s+(?:IN|NOT\s+IN|=|<>|!=)\s*/i.test(sql) &&
+    /sales_invoices|purchase_invoices/i.test(sql)
+  ) {
     const matches = sql.matchAll(/'([a-z_]+)'(?:::(?:public\.)?invoice_status)?/gi);
     for (const m of matches) {
       const lit = m[1].toLowerCase();
       if (lit === "reversed") {
         assert.fail(`SQL query sent invalid invoice_status enum value "reversed": ${sql}`);
       }
-      if (["draft", "confirmed", "cancelled", "returned", "reversed", "paid", "partial", "unpaid"].includes(lit)) {
+      if (
+        [
+          "draft",
+          "confirmed",
+          "cancelled",
+          "returned",
+          "reversed",
+          "paid",
+          "partial",
+          "unpaid",
+        ].includes(lit)
+      ) {
         assert.ok(
           VALID_INVOICE_STATUSES.has(lit),
           `Invalid invoice_status literal "${lit}" in SQL: ${sql}`,
@@ -49,7 +63,12 @@ function buildFixture(opts?: {
   const calls: Array<{ op: string; args?: any }> = [];
   const sqlQueries: string[] = [];
   const reversedEntries: Array<{ entryId: string; reason: string; reversalDate: string }> = [];
-  const createdEntries: Array<{ sourceType: string; sourceId: string; entryDate: string; lines: any[] }> = [];
+  const createdEntries: Array<{
+    sourceType: string;
+    sourceId: string;
+    entryDate: string;
+    lines: any[];
+  }> = [];
   const periodChecks: string[] = [];
 
   const customerRow = {
@@ -91,7 +110,10 @@ function buildFixture(opts?: {
       sqlQueries.push(sql);
       assertNoInvalidInvoiceStatusEnumLiteral(sql);
 
-      if (sql.includes("FROM public.journal_entries") && sql.includes("source_type = 'customer_refund'")) {
+      if (
+        sql.includes("FROM public.journal_entries") &&
+        sql.includes("source_type = 'customer_refund'")
+      ) {
         return { rows: [{ cnt: "0" }], rowCount: 1 };
       }
       if (sql.includes("FROM public.sales_invoices") && sql.includes("status IN")) {
@@ -370,7 +392,10 @@ async function run() {
 
     const revAllocIdx = calls.findIndex((c) => c.op === "reverseCustomerPaymentAllocations");
     const reAllocIdx = calls.findIndex((c) => c.op === "allocateCustomerPayment");
-    assert.ok(revAllocIdx >= 0 && reAllocIdx > revAllocIdx, "Allocations must reverse before reallocating");
+    assert.ok(
+      revAllocIdx >= 0 && reAllocIdx > revAllocIdx,
+      "Allocations must reverse before reallocating",
+    );
     assert.equal(calls[reAllocIdx].args.amount, 650);
 
     const revInsert = calls.find((c) => c.op === "insertVoucherRevision");
@@ -404,7 +429,10 @@ async function run() {
 
     const revAllocIdx = calls.findIndex((c) => c.op === "reverseSupplierPaymentAllocations");
     const reAllocIdx = calls.findIndex((c) => c.op === "allocateSupplierPayment");
-    assert.ok(revAllocIdx >= 0 && reAllocIdx > revAllocIdx, "Supplier allocations must reverse before reallocating");
+    assert.ok(
+      revAllocIdx >= 0 && reAllocIdx > revAllocIdx,
+      "Supplier allocations must reverse before reallocating",
+    );
     assert.equal(calls[reAllocIdx].args.amount, 450);
   }
 

@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { CompanyBankAccount, BankAccountKind } from "@/lib/payments/treasury-types";
 
-export const COMPANY_BANK_ACCOUNTS_QUERY_KEY = ["treasury", "company_bank_accounts"] as const;
+const COMPANY_BANK_ACCOUNTS_QUERY_KEY = ["treasury", "company_bank_accounts"] as const;
 
 const db = supabase as any;
 

@@ -74,7 +74,7 @@ function getDaysInMonth(year: number, month: number): number {
 }
 
 /** يحوّل أي ترتيب يوم/شهر/سنة مكتوب أو ملصوق إلى YYYY-MM-DD، أو null إن كان غير صالح. */
-export function normalizeTypedDate(raw: string): string | null {
+function normalizeTypedDate(raw: string): string | null {
   const latin = toLatinDigits(raw);
   const parts = latin
     .split(/[^\d]+/)
@@ -411,8 +411,11 @@ export function PosDatePicker({
               controlClassName,
             )}
           >
-            {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) */}
-            <div className="flex flex-1 items-center justify-center gap-0.5 text-center font-mono text-xs font-bold text-foreground">
+            {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) — «/» هنا فاصل تاريخ لا اختصار بحث */}
+            <div
+              data-slash-keep
+              className="flex flex-1 items-center justify-center gap-0.5 text-center font-mono text-xs font-bold text-foreground"
+            >
               {/* خانة اليوم */}
               <input
                 ref={dayRef}

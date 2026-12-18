@@ -13,7 +13,7 @@ function errorMessage(error: unknown): string {
   return "تعذّر إكمال العملية";
 }
 
-export const payrollKeys = {
+const payrollKeys = {
   periods: () => [...hrKeys.all, "payroll-periods"] as const,
   runs: (filters: { status?: string; period_id?: string }) =>
     [...hrKeys.all, "payroll-runs", filters] as const,
@@ -36,7 +36,7 @@ export function useHrPayrollPeriods() {
   });
 }
 
-export function useHrPayrollPeriodMutations() {
+function useHrPayrollPeriodMutations() {
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: payrollKeys.periods() });
 
@@ -81,7 +81,7 @@ export function useHrPayrollRuns(filters: { status?: string; period_id?: string 
   });
 }
 
-export function useHrPayrollRun(id: string | undefined) {
+function useHrPayrollRun(id: string | undefined) {
   return useQuery({
     queryKey: payrollKeys.run(id ?? ""),
     queryFn: () => nestApi.hr.getPayrollRun(id!),
@@ -99,7 +99,7 @@ export function useHrPayrollPayslips(runId: string | undefined) {
   });
 }
 
-export function useHrPayrollLineComponents(lineId: string | null) {
+function useHrPayrollLineComponents(lineId: string | null) {
   return useQuery({
     queryKey: payrollKeys.line(lineId ?? ""),
     queryFn: () => nestApi.hr.getPayrollLine(lineId!),
@@ -108,7 +108,7 @@ export function useHrPayrollLineComponents(lineId: string | null) {
   });
 }
 
-export function useHrPayrollRunActions() {
+function useHrPayrollRunActions() {
   const qc = useQueryClient();
   const invalidate = (id?: string) => {
     void qc.invalidateQueries({ queryKey: [...hrKeys.all, "payroll-runs"] });
@@ -256,7 +256,7 @@ export type { HrPayrollPeriod };
 
 /* ------------------------ محاسبة الرواتب (المرحلة 6) ------------------------ */
 
-export function useHrPayrollJournal(runId: string | undefined) {
+function useHrPayrollJournal(runId: string | undefined) {
   return useQuery({
     queryKey: payrollKeys.journal(runId ?? ""),
     queryFn: () => nestApi.hr.getPayrollJournal(runId!),

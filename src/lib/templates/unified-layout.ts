@@ -735,7 +735,7 @@ function themeCss(
   `;
 }
 
-export function withRevisionSuffix(number: string, revision?: number | null): string {
+function withRevisionSuffix(number: string, revision?: number | null): string {
   const value = Math.floor(Number(revision));
   if (!number || !Number.isFinite(value) || value <= 1) return number;
   return `${number} (${formatRevisionVersion(value)})`;

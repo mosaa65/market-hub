@@ -113,7 +113,7 @@ export function exportStatementToCsv(options: StatementExportOptions): void {
 }
 
 /** تصدير الكشف إلى جدول HTML (قابل للطباعة والنسخ) */
-export function exportStatementToHtmlTable(options: StatementExportOptions): void {
+function exportStatementToHtmlTable(options: StatementExportOptions): void {
   const { result, layout, lang, filename, currencySymbol } = options;
   exportToHTMLTable({
     filename,
@@ -138,7 +138,7 @@ export function statementFilename(result: StatementResult, lang: "ar" | "en"): s
 }
 
 /** نص ملخص للاستخدام في تنبيهات النسخ */
-export function statementTextSummary(
+function statementTextSummary(
   result: StatementResult,
   layout: StatementLayout,
   lang: "ar" | "en",
@@ -154,5 +154,3 @@ export function statementTextSummary(
   ];
   return lines.join("\n");
 }
-
-export { esc };

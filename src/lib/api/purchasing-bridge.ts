@@ -158,7 +158,7 @@ export async function executeUpdatePurchase(
   };
 }
 
-export async function executePurchaseReturn(args: {
+async function executePurchaseReturn(args: {
   invoiceId: string;
   warehouseId: string;
   supplierId: string;

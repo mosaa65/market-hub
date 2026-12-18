@@ -56,7 +56,7 @@ export function fmtDate(iso: string | null | undefined, lang: "ar" | "en" = "ar"
 }
 
 /** تاريخ ووقت */
-export function fmtDateTime(iso: string | null | undefined, lang: "ar" | "en" = "ar"): string {
+function fmtDateTime(iso: string | null | undefined, lang: "ar" | "en" = "ar"): string {
   return formatFormalDateTime(iso, { showTime: true, isRtl: lang === "ar" }).full;
 }
 
@@ -150,13 +150,13 @@ export function directionLabel(
 }
 
 /** لون دلالي للرصيد — يستخدمه العرض والطباعة */
-export function directionTone(direction: StatementDirection): "positive" | "negative" | "neutral" {
+function directionTone(direction: StatementDirection): "positive" | "negative" | "neutral" {
   if (direction === "zero") return "neutral";
   return direction === "debit" ? "positive" : "negative";
 }
 
 /** حجم الكشف نصيًا */
-export function rowCountLabel(count: number, lang: "ar" | "en"): string {
+function rowCountLabel(count: number, lang: "ar" | "en"): string {
   if (lang === "ar") return `${count} حركة`;
   return count === 1 ? "1 entry" : `${count} entries`;
 }

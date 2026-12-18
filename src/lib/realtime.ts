@@ -190,7 +190,7 @@ export function registerRealtimeRowPatcher<T>(table: string, mapper: RealtimeRow
  * Whether an INSERT payload can be folded straight into the cached stream.
  * Without a registered mapper the payload is trusted as a complete row.
  */
-export function canPatchRealtimeInsert<T extends { id: string | number }>(
+function canPatchRealtimeInsert<T extends { id: string | number }>(
   table: string,
   payload: T,
 ): boolean {

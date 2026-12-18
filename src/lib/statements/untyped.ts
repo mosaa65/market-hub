@@ -18,7 +18,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /** جداول موجودة في قاعدة البيانات وغير معرّفة في الأنواع المولَّدة */
-export const UNTYPED_TABLES = {
+const UNTYPED_TABLES = {
   /** migration 20260912140000 — دفتر حركة العميل (مصدر الحقيقة للأرصدة) */
   customerLedger: "customer_ledger",
 } as const;
@@ -103,7 +103,7 @@ export function customerLedgerTable<T = Record<string, unknown>>(): UntypedQuery
  * توثيق الجداول/الأعمدة التي تحتاج إعادة توليد types.ts.
  * لا تُستخدم في وقت التشغيل — مرجع هندسي فقط.
  */
-export const STALE_TYPES_NOTES = [
+const STALE_TYPES_NOTES = [
   "customer_ledger (migration 20260912140000) غير معرّف في types.ts المولَّد",
   "company_settings.catalog_modules (migration 20260915020000) غير معرّف في types.ts المولَّد",
   "Views: customer_ledger_balances / customer_balance_reconciliation غير معرّفة في types.ts المولَّد",

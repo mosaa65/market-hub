@@ -20,7 +20,7 @@ function errorMessage(error: unknown): string {
   return "تعذّر إكمال العملية";
 }
 
-export const attendanceKeys = {
+const attendanceKeys = {
   shifts: () => [...hrKeys.all, "shifts"] as const,
   shiftAssignments: (filters: { employee_id?: string; shift_id?: string; active_on?: string }) =>
     [...hrKeys.all, "shift-assignments", filters] as const,

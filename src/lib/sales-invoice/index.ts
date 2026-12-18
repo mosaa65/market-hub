@@ -31,7 +31,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { executeSale } from "@/lib/api/sales-bridge";
 import { toCreateSaleItems } from "./sale-payload";
-export { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { todayKey } from "@/lib/time/business-date";
 
@@ -354,7 +353,7 @@ export interface SellableProduct {
  * priced freely, because the fee for grinding a specific customer's grain is
  * a negotiation, not a catalogue lookup.
  */
-export async function fetchMillingServices() {
+async function fetchMillingServices() {
   const { data, error } = await db
     .from("products")
     .select("id, sku, name, name_ar, sale_price, tax_rate")
@@ -472,12 +471,12 @@ export function lineTotal(l: InvoiceLine): number {
   return Number(l.quantity) * Number(l.unit_price);
 }
 
-export function invoiceTotals(lines: InvoiceLine[], discount = 0) {
+function invoiceTotals(lines: InvoiceLine[], discount = 0) {
   const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   const tax = 0; // tax_rate is per line and settled by the engine at posting
   const total = Math.max(0, subtotal - discount);
   return { subtotal, tax, total };
 }
 
-export const yer = (v: number | null | undefined) =>
+const yer = (v: number | null | undefined) =>
   `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ر.ي`;

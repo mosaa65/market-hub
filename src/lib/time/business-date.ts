@@ -16,7 +16,7 @@
  */
 
 /** المنطقة الزمنية المحاسبية للنظام — مطابقة لـ business_timezone() في قاعدة البيانات. */
-export const BUSINESS_TIME_ZONE = "Asia/Aden";
+const BUSINESS_TIME_ZONE = "Asia/Aden";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -35,7 +35,7 @@ export function todayKey(): string {
 }
 
 /** لحظة كاملة بالـ ISO — للطوابع الزمنية، لا لتواريخ المستندات. */
-export function nowIso(): string {
+function nowIso(): string {
   return new Date().toISOString();
 }
 

@@ -146,7 +146,7 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettingsRow = {
 };
 
 /** The worker writes a heartbeat every 10 s; 90 s without one = offline. */
-export const WORKER_HEARTBEAT_TIMEOUT_MS = 90_000;
+const WORKER_HEARTBEAT_TIMEOUT_MS = 90_000;
 
 export const WEEKDAYS_AR = [
   "الأحد",
@@ -259,7 +259,7 @@ function zonedToUtc(parts: Omit<ZonedParts, "weekday">, timezone: string): Date 
   return new Date(guess);
 }
 
-export function isValidTimezone(value: string): boolean {
+function isValidTimezone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
     return true;
@@ -333,7 +333,7 @@ export function describeSchedule(
 }
 
 /** Expected gap between two scheduled backups, in hours. */
-export function scheduleIntervalHours(frequency: BackupFrequency): number {
+function scheduleIntervalHours(frequency: BackupFrequency): number {
   return frequency === "twice_daily" ? 12 : frequency === "weekly" ? 168 : 24;
 }
 

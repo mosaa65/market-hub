@@ -1282,5 +1282,4 @@ export function ExpenseRegister({
   );
 }
 
-export { EMPTY_EXPENSE_FILTERS };
 export type { ExpenseListFilters };

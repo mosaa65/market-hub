@@ -1957,5 +1957,3 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
     </div>
   );
 }
-
-export default BackupSection;

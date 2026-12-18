@@ -177,7 +177,7 @@ export interface SummaryStripProps {
  * SummaryStrip — the balance/KPI bar used on customers, suppliers, inventory and
  * dashboard-style pages. Replaces the bespoke strips currently duplicated there.
  */
-export function SummaryStrip({ items, className, end }: SummaryStripProps) {
+function SummaryStrip({ items, className, end }: SummaryStripProps) {
   return (
     <div
       className={cn(
@@ -228,7 +228,7 @@ export interface PageSectionProps {
   className?: string;
 }
 
-export function PageSection({
+function PageSection({
   title,
   description,
   actions,
@@ -255,5 +255,4 @@ export function PageSection({
   );
 }
 
-export { applyFilters, applySearch };
 export type { FilterValues };

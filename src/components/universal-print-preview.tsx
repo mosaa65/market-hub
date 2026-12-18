@@ -1,7 +1,6 @@
 import { LuxuryPrintPreviewModal, type LuxuryPaperFormat } from "./luxury-print-preview-modal";
 import type { PrintRequest } from "@/lib/printing";
 
-export { LuxuryPrintPreviewModal };
 export type { LuxuryPaperFormat };
 
 interface UniversalPrintPreviewProps {

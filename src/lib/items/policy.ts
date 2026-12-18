@@ -82,7 +82,7 @@ export const DEFAULT_ITEM_POLICY: ItemPolicy = {
 
 /** Policy for a service: never tracked, never valued, and by design never
  *  purchasable as stock (it can still be bought as an expense — see below). */
-export const SERVICE_ITEM_POLICY: ItemPolicy = {
+const SERVICE_ITEM_POLICY: ItemPolicy = {
   item_nature: "SERVICE",
   inventory_policy: "UNTRACKED",
   tracking: "NONE",
@@ -93,7 +93,7 @@ export const SERVICE_ITEM_POLICY: ItemPolicy = {
 
 /** A physical good the business has chosen not to track. This is the correct
  *  answer to "flour we sell without managing bags", NOT the SERVICE nature. */
-export const UNTRACKED_GOOD_ITEM_POLICY: ItemPolicy = {
+const UNTRACKED_GOOD_ITEM_POLICY: ItemPolicy = {
   item_nature: "GOOD",
   inventory_policy: "UNTRACKED",
   tracking: "NONE",
@@ -108,7 +108,7 @@ export const UNTRACKED_GOOD_ITEM_POLICY: ItemPolicy = {
  * Resolves the effective policy for an item, applying the company override
  * first — exactly like `public.item_effective_policy()`.
  */
-export function resolveEffectivePolicy(
+function resolveEffectivePolicy(
   item: ItemPolicy,
   companyOverride?: Partial<CompanyItemPolicy> | null,
 ): ItemPolicy {
@@ -129,7 +129,7 @@ export function resolveEffectivePolicy(
  * `direction` is 'out' for a sale and 'in' for a purchase. Returns exactly what
  * the database will do, so the UI never has to assume.
  */
-export function itemStockEffect(
+function itemStockEffect(
   policy: ItemPolicy,
   direction: "in" | "out",
   companyOverride?: Partial<CompanyItemPolicy> | null,
@@ -148,7 +148,7 @@ export function itemStockEffect(
 }
 
 /** The invoice line classification the server will record. */
-export function itemLineType(
+function itemLineType(
   policy: ItemPolicy,
   options: { isAdHoc?: boolean; companyOverride?: Partial<CompanyItemPolicy> | null } = {},
 ): InvoiceLineType {
@@ -266,7 +266,7 @@ export const COSTING_METHOD_LABELS: Record<CostingMethod, { ar: string; en: stri
   NONE: { ar: "بدون تقييم", en: "None" },
 };
 
-export const LINE_TYPE_LABELS: Record<InvoiceLineType, { ar: string; en: string }> = {
+const LINE_TYPE_LABELS: Record<InvoiceLineType, { ar: string; en: string }> = {
   STOCKED_GOOD: { ar: "سلعة مخزنية", en: "Stocked good" },
   UNTRACKED_GOOD: { ar: "سلعة غير متتبعة", en: "Untracked good" },
   SERVICE: { ar: "خدمة", en: "Service" },
@@ -275,7 +275,7 @@ export const LINE_TYPE_LABELS: Record<InvoiceLineType, { ar: string; en: string 
 };
 
 /** A short, plain-language sentence describing what a policy means in practice. */
-export function describeItemPolicy(policy: ItemPolicy, lang: string): string {
+function describeItemPolicy(policy: ItemPolicy, lang: string): string {
   const ar = lang === "ar";
   const effective = policy;
 
@@ -319,7 +319,7 @@ export interface WizardStep {
  *
  * This turns the answers into a policy the database will accept.
  */
-export function policyFromWizard(step: WizardStep): ItemPolicy {
+function policyFromWizard(step: WizardStep): ItemPolicy {
   if (step.nature === "SERVICE") {
     return {
       ...SERVICE_ITEM_POLICY,
@@ -338,7 +338,7 @@ export function policyFromWizard(step: WizardStep): ItemPolicy {
 }
 
 /** Fields that must be hidden when stock is not tracked (design section 16). */
-export function visibleItemFields(policy: ItemPolicy) {
+function visibleItemFields(policy: ItemPolicy) {
   const tracks = policy.inventory_policy === "TRACKED";
   return {
     warehouse: tracks,

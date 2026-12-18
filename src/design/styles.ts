@@ -9,7 +9,7 @@
 
 /* ---------- Focus & state primitives ---------- */
 
-export const focusRing =
+const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-0";
 
 export const disabledState = "disabled:cursor-not-allowed disabled:opacity-50";
@@ -53,7 +53,7 @@ export const fieldSize = {
 export type FieldSize = keyof typeof fieldSize;
 
 /** Padding applied when a leading/trailing adornment (icon, suffix) is present. */
-export const fieldAdornmentPadding = {
+const fieldAdornmentPadding = {
   start: "ps-9",
   end: "pe-9",
   both: "ps-9 pe-9",
@@ -62,7 +62,7 @@ export const fieldAdornmentPadding = {
 
 /* ---------- Typography ---------- */
 
-export const typography = {
+const typography = {
   pageTitle: "text-title text-foreground",
   pageSubtitle: "text-sm text-muted-foreground",
   sectionTitle: "text-section text-foreground",
@@ -75,7 +75,7 @@ export const typography = {
 
 /* ---------- Surfaces ---------- */
 
-export const surface = {
+const surface = {
   panel: "rounded-[16px] border-border/80 bg-surface",
   panelElevated: "rounded-[16px] border-border/80 bg-surface-elevated shadow-[var(--shadow-panel)]",
   card: "rounded-[14px] border-border/70 bg-surface/80",
@@ -133,7 +133,7 @@ export const toneClasses: Record<Tone, { badge: string; icon: string; text: stri
 
 /* ---------- Table ---------- */
 
-export const tableClasses = {
+const tableClasses = {
   wrapper: "relative w-full",
   scroller: "w-full overflow-x-auto overscroll-x-contain",
   table: "w-full border-collapse text-sm",

@@ -115,7 +115,7 @@ export interface ApiResponse<T> {
   data?: T;
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   readonly code: string;
   readonly details?: unknown;
   readonly status: number;

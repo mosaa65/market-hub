@@ -150,7 +150,7 @@ export function ItemRoleBadge({
 }
 
 /** A bare colour dot, for dense tables where a full chip would crowd the row. */
-export function ItemRoleDot({
+function ItemRoleDot({
   itemClass,
   itemNature,
   inventoryPolicy,

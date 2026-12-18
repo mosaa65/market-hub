@@ -20,6 +20,7 @@ export interface WarehouseFormDialogProps {
   initial?: Partial<WarehouseRecord> | null;
   onSaved?: (record: WarehouseRecord) => void;
   hint?: string;
+  lockDefault?: boolean;
 }
 
 export function WarehouseFormDialog({
@@ -28,6 +29,7 @@ export function WarehouseFormDialog({
   initial,
   onSaved,
   hint,
+  lockDefault = false,
 }: WarehouseFormDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -37,6 +39,7 @@ export function WarehouseFormDialog({
   const [code, setCode] = useState("");
   const [address, setAddress] = useState("");
   const [isDefault, setIsDefault] = useState(false);
+  const [isActive, setIsActive] = useState(true);
   const [showAdditional, setShowAdditional] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -47,6 +50,7 @@ export function WarehouseFormDialog({
       setCode(initial?.code ?? "");
       setAddress(initial?.address ?? "");
       setIsDefault(Boolean(initial?.is_default));
+      setIsActive(initial?.is_active ?? true);
       setShowAdditional(
         Boolean(initial?.address || (initial?.name && initial.name !== initial.name_ar)),
       );
@@ -74,7 +78,7 @@ export function WarehouseFormDialog({
         code: code.trim() || null,
         address: address.trim() || null,
         is_default: isDefault,
-        is_active: true,
+        is_active: isActive,
       };
 
       if (isDefault) {
@@ -196,8 +200,9 @@ export function WarehouseFormDialog({
             <input
               type="checkbox"
               checked={isDefault}
+              disabled={lockDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="size-4 rounded-md border-border text-amber-500 focus:ring-amber-500/30"
+              className="size-4 rounded-md border-border text-amber-500 focus:ring-amber-500/30 disabled:opacity-50"
             />
             <div className="min-w-0 flex-1">
               <span className="block text-xs font-bold text-foreground">
@@ -210,6 +215,21 @@ export function WarehouseFormDialog({
               </span>
             </div>
           </label>
+
+          {initial?.id && (
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-border/70 bg-surface/50 p-3 transition hover:bg-surface">
+              <input
+                type="checkbox"
+                checked={isActive}
+                disabled={lockDefault}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="size-4 rounded-md border-border text-amber-500 focus:ring-amber-500/30 disabled:opacity-50"
+              />
+              <span className="text-xs font-bold text-foreground">
+                {isAr ? "المستودع نشط" : "Warehouse is active"}
+              </span>
+            </label>
+          )}
 
           {/* قسم معلومات إضافية قابل للطي */}
           <div className="pt-1">

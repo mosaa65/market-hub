@@ -38,7 +38,7 @@ export interface DomainDimensionConfig {
 }
 
 // ── 1. أبعاد مجال المبيعات (Sales) ──
-export const SALES_DIMENSIONS: DomainDimensionConfig[] = [
+const SALES_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "customer",
     labelAr: "العميل",
@@ -136,7 +136,7 @@ export const SALES_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 // ── 2. أبعاد مجال المشتريات (Purchases) ──
-export const PURCHASES_DIMENSIONS: DomainDimensionConfig[] = [
+const PURCHASES_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "supplier",
     labelAr: "المورد",
@@ -212,7 +212,7 @@ export const PURCHASES_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 // ── 3. أبعاد مجال المخزون (Inventory) ──
-export const INVENTORY_DIMENSIONS: DomainDimensionConfig[] = [
+const INVENTORY_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "product",
     labelAr: "الصنف",
@@ -272,7 +272,7 @@ export const INVENTORY_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 // ── 4. أبعاد مجال العملاء (Customers) ──
-export const CUSTOMERS_DIMENSIONS: DomainDimensionConfig[] = [
+const CUSTOMERS_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "customer",
     labelAr: "العميل",
@@ -308,7 +308,7 @@ export const CUSTOMERS_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 // ── 5. أبعاد مجال الموردين (Suppliers) ──
-export const SUPPLIERS_DIMENSIONS: DomainDimensionConfig[] = [
+const SUPPLIERS_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "supplier",
     labelAr: "المورد",
@@ -344,7 +344,7 @@ export const SUPPLIERS_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 // ── 6. أبعاد مجال الرقابة والعمليات (Operations Audit) ──
-export const OPERATIONS_AUDIT_DIMENSIONS: DomainDimensionConfig[] = [
+const OPERATIONS_AUDIT_DIMENSIONS: DomainDimensionConfig[] = [
   {
     key: "user",
     labelAr: "المستخدم / الكاشير",
@@ -396,7 +396,7 @@ export const OPERATIONS_AUDIT_DIMENSIONS: DomainDimensionConfig[] = [
 ];
 
 /** قاموس استرجاع الأبعاد المتاحة لأي مجال */
-export const DOMAIN_DIMENSIONS_MAP: Record<ReportDomain, DomainDimensionConfig[]> = {
+const DOMAIN_DIMENSIONS_MAP: Record<ReportDomain, DomainDimensionConfig[]> = {
   sales: SALES_DIMENSIONS,
   purchases: PURCHASES_DIMENSIONS,
   inventory: INVENTORY_DIMENSIONS,

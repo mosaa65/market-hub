@@ -30,7 +30,7 @@ export function toVoucherDateKey(value: string | null | undefined): string {
   return `${y}-${m}-${d}`;
 }
 
-export function classifyPaymentMethodGroup(method: string | null | undefined): string {
+function classifyPaymentMethodGroup(method: string | null | undefined): string {
   const m = (method || "").toLowerCase().trim();
   if (m === "cash") return "cash";
   if (["bank", "bank_transfer", "transfer", "card"].includes(m)) return "bank";
@@ -92,7 +92,7 @@ export function matchesVoucherFilters(
   return true;
 }
 
-export function voucherPresetToDataTableSort(preset: string): DataTableSort | null {
+function voucherPresetToDataTableSort(preset: string): DataTableSort | null {
   switch (preset) {
     case "newest":
       return { key: "date", direction: "desc" };

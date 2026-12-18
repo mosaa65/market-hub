@@ -4,7 +4,7 @@ import type { ChequeRecord, ChequeStatus } from "@/lib/payments/treasury-types";
 import { bounceChequeFn, clearChequeFn } from "@/functions/treasury/cheques";
 import { todayKey } from "@/lib/time/business-date";
 
-export const CHEQUES_QUERY_KEY = ["treasury", "cheques"] as const;
+const CHEQUES_QUERY_KEY = ["treasury", "cheques"] as const;
 
 const db = supabase as any;
 

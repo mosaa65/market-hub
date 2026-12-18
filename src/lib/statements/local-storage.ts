@@ -72,6 +72,6 @@ export function saveReportPreferences(patch: Partial<ReportPreferences>): Report
   return next;
 }
 
-export function reportPreferencesEventName(): string {
+function reportPreferencesEventName(): string {
   return EVENT_NAME;
 }

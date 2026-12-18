@@ -346,7 +346,7 @@ export async function fetchInvoiceReturnItems(
 }
 
 /** أصناف الكتالوج للإرجاع المباشر بلا فاتورة. */
-export async function fetchCatalogReturnItems(kind: ReturnKind): Promise<ReturnItemOption[]> {
+async function fetchCatalogReturnItems(kind: ReturnKind): Promise<ReturnItemOption[]> {
   const { data, error } = await supabase
     .from("products")
     .select(

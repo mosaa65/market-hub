@@ -15,7 +15,7 @@
 
 import type { ReportExportPayload } from "./types";
 
-export const DEFAULT_CHUNK_SIZE = 500;
+const DEFAULT_CHUNK_SIZE = 500;
 
 export interface ChunkedExportOptions {
   /** عدد الصفوف في كل دفعة. القيمة الافتراضية 500. */
@@ -69,7 +69,7 @@ export async function runChunkedExport<T>(
 }
 
 /** إتاحة الفرصة للمتصفح لمعالجة الأحداث قبل الدفعة التالية. */
-export function yieldToMainThread(): Promise<void> {
+function yieldToMainThread(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
       window.requestAnimationFrame(() => resolve());

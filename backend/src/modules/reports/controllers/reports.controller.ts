@@ -57,7 +57,8 @@ export class ReportsController {
 
   @Get("financial-reconciliation")
   @ApiOperation({
-    summary: "تقرير المطابقة المالية الشامل (العملاء، الموردون، طبقات المخزون، الصناديق والبنوك مقابل الأستاذ)",
+    summary:
+      "تقرير المطابقة المالية الشامل (العملاء، الموردون، طبقات المخزون، الصناديق والبنوك مقابل الأستاذ)",
   })
   @ApiResponse({ status: 200, description: "تم جلب تقرير المطابقة المالية بنجاح" })
   async getFinancialReconciliation(@CurrentUser() session: ServerSession) {

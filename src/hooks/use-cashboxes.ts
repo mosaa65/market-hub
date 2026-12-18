@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Cashbox } from "@/lib/payments/treasury-types";
 
-export const CASHBOXES_QUERY_KEY = ["treasury", "cashboxes"] as const;
+const CASHBOXES_QUERY_KEY = ["treasury", "cashboxes"] as const;
 
 const db = supabase as any;
 

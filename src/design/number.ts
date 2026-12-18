@@ -75,7 +75,7 @@ export function parseNumber(raw: string | null | undefined): number | null {
 }
 
 /** Parse an integer, ignoring a fractional part the user may have typed. */
-export function parseInt10(raw: string | null | undefined): number | null {
+function parseInt10(raw: string | null | undefined): number | null {
   const n = parseNumber(raw);
   if (n == null) return null;
   return Math.trunc(n);
@@ -88,7 +88,7 @@ export interface NumericBounds {
   max?: number;
 }
 
-export function clampNumber(value: number, { min, max }: NumericBounds): number {
+function clampNumber(value: number, { min, max }: NumericBounds): number {
   let out = value;
   if (min != null && out < min) out = min;
   if (max != null && out > max) out = max;
@@ -101,7 +101,7 @@ export function clampNumber(value: number, { min, max }: NumericBounds): number 
  * Format a number for display inside an input (no currency symbol, no grouping by
  * default so the user can keep editing it).
  */
-export function formatNumberInput(
+function formatNumberInput(
   value: number | null,
   {
     decimals = 2,
@@ -121,7 +121,7 @@ export function formatNumberInput(
  * Group the integer part with thousands separators while the user types, preserving
  * the fractional part verbatim so the caret does not jump on every keystroke.
  */
-export function groupWhileTyping(raw: string, separator = ","): string {
+function groupWhileTyping(raw: string, separator = ","): string {
   const cleaned = sanitizeNumericString(raw);
   if (cleaned === "") return "";
   const negative = cleaned.startsWith("-");
@@ -133,7 +133,7 @@ export function groupWhileTyping(raw: string, separator = ","): string {
 }
 
 /** Remove grouping separators before storing. */
-export function ungroup(value: string): string {
+function ungroup(value: string): string {
   return sanitizeNumericString(value.replace(/,/g, ""));
 }
 

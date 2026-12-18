@@ -45,12 +45,12 @@ const ENTRY_TYPE_MAP: Record<string, LedgerEntry["kind"]> = {
   advance_settlement: "adjustment",
 };
 
-export function mapLedgerEntryType(entryType: string): LedgerEntry["kind"] {
+function mapLedgerEntryType(entryType: string): LedgerEntry["kind"] {
   return ENTRY_TYPE_MAP[entryType] ?? "adjustment";
 }
 
 /** تحويل صف دفتر خام إلى حركة موحّدة (بلا أي حساب أرصدة) */
-export function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
+function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
   return {
     id: `ledger:${row.id}`,
     occurredAt: row.occurred_at,

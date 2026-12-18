@@ -339,9 +339,7 @@ export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
   ) as BankAccountItem[];
 }
 
-export async function fetchWarehouses(): Promise<
-  { id: string; name_ar: string | null; name: string }[]
-> {
+async function fetchWarehouses(): Promise<{ id: string; name_ar: string | null; name: string }[]> {
   return unwrap(
     await db.from("warehouses").select("id, name, name_ar").eq("is_active", true).order("name_ar"),
     "تعذّر تحميل المستودعات",
@@ -414,4 +412,4 @@ export const yer = (v: number | null | undefined) =>
   `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ر.ي`;
 
 /** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
-export const YER_SYMBOL = "ر.ي";
+const YER_SYMBOL = "ر.ي";

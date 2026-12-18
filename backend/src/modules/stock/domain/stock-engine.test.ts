@@ -260,20 +260,21 @@ async function main() {
       layerVal: 0,
     });
     await assert.rejects(
-      () => engine.postStockDelta(tx, {
-        productId: PRODUCT_ID,
-        warehouseId: WAREHOUSE_ID,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: -1,
-        unitCost: null,
-        movementKind: "ISSUE",
-        sourceType: "milling_fuel",
-        sourceId: "44444-4444-4444-8444-444",
-        note: "ديزل الطحن",
-        actorId: ACTOR_ID,
-        movementTypeLegacy: null,
-      }),
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -1,
+          unitCost: null,
+          movementKind: "ISSUE",
+          sourceType: "milling_fuel",
+          sourceId: "44444-4444-4444-8444-444",
+          note: "ديزل الطحن",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
       BusinessRuleError,
     );
     assert.equal(state.inventoryQty, 0);
@@ -307,20 +308,21 @@ async function main() {
     assert.equal(state.movements.length, 1);
 
     await assert.rejects(
-      () => engine.postStockDelta(tx, {
-        productId: PRODUCT_ID,
-        warehouseId: WAREHOUSE_ID,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: -1,
-        unitCost: null,
-        movementKind: "ISSUE",
-        sourceType: "production_material",
-        sourceId: "55555-5555-4555-8555-555",
-        note: "صرف إنتاج",
-        actorId: ACTOR_ID,
-        movementTypeLegacy: null,
-      }),
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -1,
+          unitCost: null,
+          movementKind: "ISSUE",
+          sourceType: "production_material",
+          sourceId: "55555-5555-4555-8555-555",
+          note: "صرف إنتاج",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
       BusinessRuleError,
     );
     assert.equal(state.movements.length, 1);

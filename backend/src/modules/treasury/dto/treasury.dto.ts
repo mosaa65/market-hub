@@ -169,8 +169,7 @@ export const recordTreasuryTransferSchema = z
     path: ["toCashboxId"],
   })
   .refine(
-    (v) =>
-      (v.fromCashboxId ?? v.fromBankAccountId) !== (v.toCashboxId ?? v.toBankAccountId),
+    (v) => (v.fromCashboxId ?? v.fromBankAccountId) !== (v.toCashboxId ?? v.toBankAccountId),
     { message: "لا يمكن التحويل إلى نفس الوعاء المالي", path: ["toCashboxId"] },
   );
 

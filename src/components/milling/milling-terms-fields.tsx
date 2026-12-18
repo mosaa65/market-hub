@@ -37,7 +37,7 @@ export const MILLING_BAG_SIZES = [
   { kg: 10, ar: "كيس 10 كجم", en: "Bag 10 kg" },
 ] as const;
 
-export const MILLING_OUTPUT_OPTIONS: {
+const MILLING_OUTPUT_OPTIONS: {
   value: MillingOutputChoice;
   ar: string;
   en: string;
@@ -48,7 +48,7 @@ export const MILLING_OUTPUT_OPTIONS: {
   { value: "BRAN", ar: "جرش نخالة", en: "Bran" },
 ];
 
-export const MILLING_FEE_BASES: { value: MillingFeeBasis; ar: string; en: string }[] = [
+const MILLING_FEE_BASES: { value: MillingFeeBasis; ar: string; en: string }[] = [
   { value: "BAG", ar: "لكل شوال", en: "Per sack" },
   { value: "TON", ar: "لكل طن", en: "Per ton" },
   { value: "LUMP_SUM", ar: "مبلغ مقطوع", en: "Lump sum" },
@@ -70,7 +70,7 @@ export interface MillingTermsValue {
   allowedLoss: string;
 }
 
-export const EMPTY_MILLING_TERMS: MillingTermsValue = {
+const EMPTY_MILLING_TERMS: MillingTermsValue = {
   millingType: "FLOUR_GRADE_1",
   feeBasis: "BAG",
   feePerBag: 0,
@@ -91,7 +91,7 @@ export const EMPTY_MILLING_TERMS: MillingTermsValue = {
  * cartouche is silently zero rather than an error, so the caller passes the
  * same numbers it displays.
  */
-export function computeMillingFee(
+function computeMillingFee(
   terms: Pick<MillingTermsValue, "feeBasis" | "feePerBag" | "feePerTon" | "lumpSum">,
   bagCount: number,
   bagSizeKg: number,
@@ -138,7 +138,7 @@ export interface MillingTermsFieldsProps {
  * document — an intake receipt, a direct ticket — decides what happens to the
  * value it reads back.
  */
-export function MillingTermsFields({
+function MillingTermsFields({
   value,
   onChange,
   bagCount,
@@ -349,7 +349,7 @@ export function MillingTermsFields({
  * offered, which meant a merchant filling small sacks had no choice at that
  * counter.
  */
-export function MillingBagSizeSelect({
+function MillingBagSizeSelect({
   value,
   onChange,
   isRtl = true,

@@ -81,7 +81,7 @@ const VALID_DISPLAY_STATUSES = new Set<string>([
   "unpaid",
 ]);
 
-export function isSalesDisplayStatus(value: string): value is SalesStatusFilter {
+function isSalesDisplayStatus(value: string): value is SalesStatusFilter {
   return VALID_DISPLAY_STATUSES.has(value);
 }
 
@@ -123,7 +123,7 @@ export function resolveSalesStatusBreakdown(inv: {
   });
 }
 
-export function isCashPartyInvoice(
+function isCashPartyInvoice(
   inv: { customer_id?: string | null; customers?: { is_system?: boolean | null } | null },
   cashCustomerIds?: ReadonlySet<string>,
 ): boolean {

@@ -7,10 +7,10 @@
  *   - سلة جانبية ثابتة (360px): التاريخ + السبب + ملخص الفروقات + القيد المتوقع + الاعتماد.
  * الاعتماد يعبر postStockAdjustment (معاملة واحدة: حركة مخزون + قيد أستاذ موزون).
  */
+import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Loader2, Plus, Receipt, Scale, Trash2 } from "lucide-react";
+import { CheckCircle2, Loader2, Plus, Scale, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -27,6 +27,7 @@ import { playSuccessChime } from "@/lib/communication/audio";
 import { toast } from "@/components/ui/sonner";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { OpeningItemFinder } from "@/components/opening-balances/opening-item-finder";
 import { SettlementLinesGrid, type SettlementGridLine } from "./settlement-lines-grid";
 import { SettlementSummaryPanel, type SettlementStats } from "./settlement-summary-panel";
@@ -49,7 +50,6 @@ export function StockSettlementForm({
 }: StockSettlementFormProps) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const rootRef = useFormNavigationScope<HTMLDivElement>();
 
@@ -64,7 +64,6 @@ export function StockSettlementForm({
   const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const [focusProductId, setFocusProductId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
-  const [lastPosted, setLastPosted] = useState<number | null>(null);
 
   /* ── البيانات المرجعية (نفس مصادر شاشة القيود الافتتاحية) ─────── */
   const warehousesQ = useQuery({
@@ -240,14 +239,26 @@ export function StockSettlementForm({
     return { stats: s, postableLines: postable };
   }, [lines, ledgerOf, unitCostOf]);
 
-  /* السبب المقترح تلقائياً ما لم يختره المستخدم */
+  const reasonOptions = useMemo(() => {
+    if (stats.shortfallQty > 0 && stats.surplusQty > 0) return ["mixed", "other"];
+    if (stats.shortfallQty > 0) return ["shortfall", "damaged", "expiry", "other"];
+    if (stats.surplusQty > 0) return ["surplus", "stocktake", "other"];
+    return [];
+  }, [stats.shortfallQty, stats.surplusQty]);
+
+  /* السبب المقترح يتبع اتجاه الفرق ما لم يختره المستخدم. */
   useEffect(() => {
+    if (reason && !reasonOptions.includes(reason)) {
+      setReasonTouched(false);
+      setReason("");
+      return;
+    }
     if (reasonTouched) return;
-    if (stats.shortfallQty > 0 && stats.surplusQty > 0) setReason("stocktake");
+    if (stats.shortfallQty > 0 && stats.surplusQty > 0) setReason("mixed");
     else if (stats.shortfallQty > 0) setReason("shortfall");
     else if (stats.surplusQty > 0) setReason("surplus");
     else setReason("");
-  }, [stats.shortfallQty, stats.surplusQty, reasonTouched]);
+  }, [stats.shortfallQty, stats.surplusQty, reasonTouched, reason, reasonOptions]);
 
   const costsReady = !costLayersQ.isFetching;
   const canSubmit =
@@ -293,7 +304,6 @@ export function StockSettlementForm({
           result.message || (isRtl ? "فشل تنفيذ التسوية" : "Failed to apply adjustment"),
         );
       playSuccessChime({ volume: 0.2 });
-      setLastPosted(postableLines.length);
       toast.success(
         isRtl
           ? "تم اعتماد التسوية وترحيل قيدها المحاسبي"
@@ -303,7 +313,10 @@ export function StockSettlementForm({
       queryClient.invalidateQueries({ queryKey: ["settlements"] });
       queryClient.invalidateQueries({ queryKey: ["settlement_balances"] });
       queryClient.invalidateQueries({ queryKey: ["settlement_cost_layers"] });
-      navigate({ to: "/settlements" });
+      setLines([]);
+      setReason("");
+      setReasonTouched(false);
+      setNote("");
     } catch (err) {
       toast.error(
         (err as Error).message || (isRtl ? "فشل تنفيذ التسوية" : "Failed to apply adjustment"),
@@ -321,18 +334,16 @@ export function StockSettlementForm({
     effectiveDate,
     isRtl,
     queryClient,
-    navigate,
   ]);
 
   /* اختصارات لوحة المفاتيح المطابقة لشاشات الفاتورة */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
       if (
-        (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) ||
+        isDocumentFinderSlash(
+          event,
+          rootRef.current?.querySelector<HTMLElement>("[data-opening-finder]") ?? null,
+        ) ||
         event.key === "F2"
       ) {
         event.preventDefault();
@@ -383,43 +394,32 @@ export function StockSettlementForm({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {lastPosted !== null && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => navigate({ to: "/settlements" })}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/20"
-                      >
-                        <Receipt className="size-3" />
-                        <span>{isRtl ? "آخر تسوية ✓" : "Last posted ✓"}</span>
-                      </button>
-                    )}
-
                     {warehouses.length > 0 && (
-                      <select
+                      <WarehousePicker
+                        options={warehouses.map((w) => ({
+                          id: w.id,
+                          name: w.name,
+                          name_ar: w.name_ar,
+                          is_default: Boolean(w.is_default),
+                        }))}
                         value={warehouseId}
-                        onChange={(e) => setWarehouseId(e.target.value)}
-                        data-form-nav
-                        aria-label={isRtl ? "المستودع" : "Warehouse"}
-                        className="max-w-40 rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
-                      >
-                        {warehouses.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {isRtl ? w.name_ar || w.name : w.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setWarehouseId}
+                        lang={lang}
+                        dataFormNav
+                        onAddNew={() => setWarehouseDialogOpen(true)}
+                        className="h-9 w-auto min-w-36 rounded-xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
+                      />
                     )}
 
                     <button
                       type="button"
                       tabIndex={-1}
                       onClick={() => setWarehouseDialogOpen(true)}
-                      className="grid size-6 cursor-pointer place-items-center rounded-md border border-border/70 bg-surface text-muted-foreground transition hover:border-primary/40 hover:text-primary"
-                      title={isRtl ? "إضافة مستودع جديد" : "New warehouse"}
-                      aria-label={isRtl ? "إضافة مستودع جديد" : "New warehouse"}
+                      className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
+                      title={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
+                      aria-label={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
                     >
-                      <Plus className="size-3.5" />
+                      <Plus className="size-4" />
                     </button>
 
                     {lines.length > 0 && (
@@ -490,7 +490,7 @@ export function StockSettlementForm({
                         onRequestAdd={focusFinder}
                         onExitForward={() =>
                           rootRef.current
-                            ?.querySelector<HTMLElement>("[data-summary-submit]")
+                            ?.querySelector<HTMLElement>("[data-settlement-reason]")
                             ?.focus()
                         }
                       />

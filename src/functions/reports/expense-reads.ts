@@ -51,7 +51,7 @@ export const expenseSummaryFn = async (args: { data: any }) => {
   return (data ?? {}) as any;
 };
 
-export const expenseReportGroupedFn = async () => [];
+const expenseReportGroupedFn = async () => [];
 
 export const expenseLookupsFn = async () => {
   const { data, error } = await supabase.rpc("expense_lookups", { p_include_archived: false });

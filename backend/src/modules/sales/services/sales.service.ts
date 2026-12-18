@@ -654,7 +654,9 @@ export class SalesService {
           });
           returnInventoryDeltaByAccount.set(
             line.inventoryCode,
-            round2((returnInventoryDeltaByAccount.get(line.inventoryCode) ?? 0) + stockVal.layerDelta),
+            round2(
+              (returnInventoryDeltaByAccount.get(line.inventoryCode) ?? 0) + stockVal.layerDelta,
+            ),
           );
         }
       }

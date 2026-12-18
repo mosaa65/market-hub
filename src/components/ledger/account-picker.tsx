@@ -59,7 +59,7 @@ function AccountCodeChip({ code }: { code: string }) {
   );
 }
 
-export function accountCategoryLabel(code: string, lang = "ar"): string {
+function accountCategoryLabel(code: string, lang = "ar"): string {
   const prefix = code.trim().slice(0, 1);
   if (prefix === "1") return lang === "ar" ? "أصول" : "Assets";
   if (prefix === "2") return lang === "ar" ? "التزامات" : "Liabilities";

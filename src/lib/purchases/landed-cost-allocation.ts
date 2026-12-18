@@ -87,7 +87,7 @@ export function previewLandedCostAllocation(
 }
 
 /** يقسم مبلغاً على الأسطر حسب القيمة أو الكمية (لزر «توزيع» السريع). */
-export function splitAmountAcrossLines(
+function splitAmountAcrossLines(
   lines: readonly AllocationPreviewLine[],
   amount: number,
   splitMethod: "BY_VALUE" | "BY_QUANTITY",

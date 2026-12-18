@@ -59,7 +59,7 @@ export function prepareCommunicationSend(
 }
 
 /** رسائل المنع بالعربية والإنجليزية. */
-export function sendBlockMessage(
+function sendBlockMessage(
   reason: SendBlockReason | undefined,
   language: "ar" | "en",
 ): string | null {
@@ -84,7 +84,7 @@ export function sendBlockMessage(
 }
 
 /** يفتح واتساب من نتيجة مُجهّزة فقط. لا يُفتح أي رابط إن مُنِع الإرسال. */
-export function openPreparedWhatsApp(prepared: PreparedSend): boolean {
+function openPreparedWhatsApp(prepared: PreparedSend): boolean {
   if (!prepared.canSendWhatsApp || !prepared.rendered.whatsAppUrl) return false;
   if (typeof window === "undefined") return false;
   window.open(prepared.rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
@@ -92,7 +92,7 @@ export function openPreparedWhatsApp(prepared: PreparedSend): boolean {
 }
 
 /** يفتح SMS من نتيجة مُجهّزة فقط. */
-export function openPreparedSms(prepared: PreparedSend): boolean {
+function openPreparedSms(prepared: PreparedSend): boolean {
   const { rendered } = prepared;
   if (!prepared.canSendSms || !rendered.recipientPhone || !rendered.smsText) return false;
   const url = buildSmsLink(rendered.recipientPhone, rendered.smsText);
@@ -103,7 +103,7 @@ export function openPreparedSms(prepared: PreparedSend): boolean {
 }
 
 /** ينسخ نص الرسالة المُجهّزة إلى الحافظة (للاستخدام التشغيلي فقط بعد البوابة). */
-export function copyPreparedMessage(prepared: PreparedSend): boolean {
+function copyPreparedMessage(prepared: PreparedSend): boolean {
   if (!prepared.canSendWhatsApp || !prepared.rendered.text) return false;
   if (typeof navigator === "undefined" || !navigator.clipboard) return false;
   void navigator.clipboard.writeText(prepared.rendered.text);
@@ -111,7 +111,7 @@ export function copyPreparedMessage(prepared: PreparedSend): boolean {
 }
 
 /** يشارك النص عبر واجهة المشاركة الأصلية بعد البوابة. */
-export function sharePreparedMessage(prepared: PreparedSend, title: string): boolean {
+function sharePreparedMessage(prepared: PreparedSend, title: string): boolean {
   if (!prepared.canSendWhatsApp || !prepared.rendered.text) return false;
   if (typeof navigator === "undefined" || !navigator.share) return false;
   void navigator.share({ title, text: prepared.rendered.text }).catch(() => undefined);
@@ -119,7 +119,7 @@ export function sharePreparedMessage(prepared: PreparedSend, title: string): boo
 }
 
 /** إرسال مباشر مسموح فقط للحالات التشخيصية/اليدوية مع بوابة كاملة. */
-export function sendWhatsAppThroughPolicy(context: UnifiedCommunicationContext): boolean {
+function sendWhatsAppThroughPolicy(context: UnifiedCommunicationContext): boolean {
   const prepared = prepareCommunicationSend(context);
   return openPreparedWhatsApp(prepared);
 }
@@ -151,4 +151,4 @@ export function openWhatsAppGated(input: {
 }
 
 /** كشف وصول مباشر للتوافق مع الاختبارات فقط. */
-export const _internal = { buildWhatsAppLink, openWhatsAppDirect };
+const _internal = { buildWhatsAppLink, openWhatsAppDirect };

@@ -27,7 +27,7 @@ function storageKey(userId?: string | null) {
 
 /** Returns `{}` for a missing/corrupt value — an unreadable preference must not
  *  break the navigation. */
-export function readSidebarSectionState(userId?: string | null): SidebarSectionState {
+function readSidebarSectionState(userId?: string | null): SidebarSectionState {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(storageKey(userId));
@@ -44,10 +44,7 @@ export function readSidebarSectionState(userId?: string | null): SidebarSectionS
   }
 }
 
-export function writeSidebarSectionState(
-  userId: string | null | undefined,
-  state: SidebarSectionState,
-) {
+function writeSidebarSectionState(userId: string | null | undefined, state: SidebarSectionState) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(storageKey(userId), JSON.stringify(state));
@@ -145,7 +142,7 @@ export function useSidebarSections({
  * sections share a first segment (`/settings` lives under "settings" while
  * `/milling/*` spans "milling").
  */
-export function resolveActiveSectionKey(params: {
+function resolveActiveSectionKey(params: {
   pathname: string;
   sections: { key: string; paths: string[] }[];
 }): string | null {

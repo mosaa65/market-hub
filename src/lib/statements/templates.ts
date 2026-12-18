@@ -38,7 +38,7 @@ interface TemplateDefinition {
   entityHints?: StatementEntityType[];
 }
 
-export const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
+const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
   detailed: {
     id: "detailed",
     titleKey: "customer",
@@ -138,7 +138,7 @@ export const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition
   },
 };
 
-export const TEMPLATE_ORDER: StatementTemplateId[] = [
+const TEMPLATE_ORDER: StatementTemplateId[] = [
   "detailed",
   "compact",
   "customer",
@@ -236,7 +236,7 @@ export function defaultTemplateFor(entityType: StatementEntityType): StatementTe
 }
 
 /** تسمية قالب جاهزة للعرض في القوائم */
-export function templateLabel(id: StatementTemplateId, lang: "ar" | "en"): string {
+function templateLabel(id: StatementTemplateId, lang: "ar" | "en"): string {
   const arLabels: Record<StatementTemplateId, string> = {
     detailed: "مفصّل (افتراضي)",
     compact: "مختصر",
@@ -258,7 +258,7 @@ export function templateLabel(id: StatementTemplateId, lang: "ar" | "en"): strin
  * الأعمدة القابلة للإظهار/الإخفاء داخل قالب معيّن — تُستخدم في لوحة
  * التصدير والإعدادات لتوضيح ما سيظهر فعلًا.
  */
-export function availableFieldsForTemplate(
+function availableFieldsForTemplate(
   templateId: StatementTemplateId,
   lang: "ar" | "en",
 ): { key: StatementFieldKey; label: string }[] {

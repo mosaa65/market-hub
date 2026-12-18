@@ -64,7 +64,6 @@ import {
 } from "@/lib/payments/payment-rules";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
 
-export { roundMoney };
 export type { PaymentCustomer };
 
 // The hooks below are consumed under their familiar names by the three
@@ -150,7 +149,7 @@ export function usePaymentPanel({
  * It never touches the total-0 case (an empty cart has no payment decision to
  * make), and it never overrides a method the panel itself just set.
  */
-export function usePaymentMethodReconcile({
+function usePaymentMethodReconcile({
   result,
   method,
   onMethodChange,

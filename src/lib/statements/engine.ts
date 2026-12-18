@@ -44,7 +44,7 @@ const KIND_RANK: Record<Exclude<StatementEntryKind, "opening">, number> = {
 export const EPSILON = 0.005;
 
 /** عدد المنازل العشرية المعتمد في النظام */
-export const DECIMALS = 2;
+const DECIMALS = 2;
 
 // ---------------------------------------------------------------------------
 // Numeric helpers — تمنع أخطاء الفاصلة العائمة
@@ -388,7 +388,7 @@ function bucketOf(
 }
 
 /** تجميع الحركات لكل جهة — يُستخدم في كشف الديون */
-export function groupByEntity(entries: LedgerEntry[]): Map<string, LedgerEntry[]> {
+function groupByEntity(entries: LedgerEntry[]): Map<string, LedgerEntry[]> {
   const map = new Map<string, LedgerEntry[]>();
   for (const entry of entries) {
     const key = extractEntityKey(entry);
@@ -406,7 +406,7 @@ function extractEntityKey(entry: LedgerEntry): string | null {
 }
 
 /** أعلى/أدنى تاريخ داخل مجموعة حركات — لبناء كشف افتراضي بلا فلتر */
-export function entriesRange(entries: LedgerEntry[]): { from: string | null; to: string | null } {
+function entriesRange(entries: LedgerEntry[]): { from: string | null; to: string | null } {
   if (entries.length === 0) return { from: null, to: null };
   const keys = entries
     .map((e) => dayKey(e.occurredAt))

@@ -7,13 +7,7 @@ export interface StockDeltaArgs extends StockKeys {
   signedQty: number;
   unitCost: number | null;
   movementKind:
-    | "RECEIPT"
-    | "ISSUE"
-    | "ADJUSTMENT"
-    | "OPENING"
-    | "TRANSFER_IN"
-    | "TRANSFER_OUT"
-    | "PRODUCTION";
+    "RECEIPT" | "ISSUE" | "ADJUSTMENT" | "OPENING" | "TRANSFER_IN" | "TRANSFER_OUT" | "PRODUCTION";
   sourceType: string | null;
   sourceId: string | null;
   note: string | null;

@@ -111,7 +111,7 @@ const KIND_ICONS: Record<FieldIconKind, LucideIcon> = {
 };
 
 /** Used when nothing else matches, so no field is ever icon-less. */
-export const DEFAULT_FIELD_ICON: LucideIcon = Type;
+const DEFAULT_FIELD_ICON: LucideIcon = Type;
 
 /**
  * Keyword → icon, checked against the field's label/placeholder/name.
@@ -193,4 +193,4 @@ export function resolveFieldIcon(options: ResolveFieldIconOptions = {}): LucideI
 }
 
 /** All available kickens, exported for tooling/galleries. */
-export const FIELD_ICON_KINDS = Object.keys(KIND_ICONS) as FieldIconKind[];
+const FIELD_ICON_KINDS = Object.keys(KIND_ICONS) as FieldIconKind[];

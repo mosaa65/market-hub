@@ -179,7 +179,7 @@ function renderFooter(
 // Main builder
 // ---------------------------------------------------------------------------
 
-export function buildStatementHtml(options: StatementPrintOptions): string {
+function buildStatementHtml(options: StatementPrintOptions): string {
   const {
     result,
     layout,
@@ -229,7 +229,7 @@ export function buildStatementHtml(options: StatementPrintOptions): string {
 // Window management — نفس منطق fallback الموجود في pdf.ts (iframe عند الحجب)
 // ---------------------------------------------------------------------------
 
-export function openStatementPrintWindow(html: string): void {
+function openStatementPrintWindow(html: string): void {
   openPrintWindow(html);
 }
 

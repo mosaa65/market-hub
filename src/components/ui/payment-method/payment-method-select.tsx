@@ -1,5 +1,6 @@
 "use client";
 
+import { ShortcutKeyBadge, usePrimaryShortcutTarget } from "@/components/ui/shortcut-key-badge";
 import { normalizeForSearch } from "@/design/fuzzy";
 import * as React from "react";
 import {
@@ -560,6 +561,15 @@ export function PaymentMethodSelect({
     return () => window.removeEventListener("keydown", handleGlobalKey);
   }, [disabled, loading]);
 
+  // الشارة «−» تظهر فقط على زر طرق الدفع الذي سيفتحه الاختصار فعلًا.
+  const showShortcutBadge = usePrimaryShortcutTarget(
+    triggerRef,
+    () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-pm-trigger]")).filter(
+        (el) => el.offsetParent !== null,
+      )[0],
+  );
+
   return (
     <div className={cn("relative min-w-0", className)}>
       {label && (
@@ -581,6 +591,14 @@ export function PaymentMethodSelect({
             aria-expanded={open}
             data-form-nav
             data-pm-trigger
+            aria-keyshortcuts={showShortcutBadge && !disabled ? "-" : undefined}
+            title={
+              showShortcutBadge && !disabled
+                ? isAr
+                  ? "اختصار الفتح: − من أي مكان"
+                  : "Shortcut: press − anywhere"
+                : undefined
+            }
             disabled={disabled || loading}
             onKeyDown={(e) => {
               if (disabled || loading) return;
@@ -599,12 +617,13 @@ export function PaymentMethodSelect({
               }
             }}
             className={cn(
-              "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-primary/40 hover:bg-primary/[0.035]",
+              "group relative h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-primary/40 hover:bg-primary/[0.035]",
               open && "border-primary/60 ring-2 ring-primary/15",
               (disabled || loading) && "cursor-not-allowed opacity-60",
               triggerClassName,
             )}
           >
+            {showShortcutBadge && !disabled && <ShortcutKeyBadge keyLabel="−" tone="emerald" />}
             {/* الجانب الأيمن: الأيقونة المعبرة + اسم طريقة الدفع والحساب في المنتصف */}
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <PaymentMethodAvatar

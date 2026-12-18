@@ -158,7 +158,7 @@ export function openWhatsAppDirect(
  * Formats a phone number for user interface display.
  * Example: `+967 771 234 567` or `0771 234 567`
  */
-export function formatPhoneDisplay(
+function formatPhoneDisplay(
   phone: string | null | undefined,
   defaultCountryDialCode?: string,
 ): string {

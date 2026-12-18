@@ -13,7 +13,7 @@ function errorMessage(error: unknown): string {
   return "تعذّر إكمال العملية";
 }
 
-export const leaveKeys = {
+const leaveKeys = {
   types: () => [...hrKeys.all, "leave-types"] as const,
   balances: (filters: { year?: number; employee_id?: string; leave_type_id?: string }) =>
     [...hrKeys.all, "leave-balances", filters] as const,

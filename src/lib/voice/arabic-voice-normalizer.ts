@@ -34,7 +34,7 @@ const SPOKEN_PUNCTUATION: [RegExp, string][] = [
 /**
  * Transliterates Eastern Arabic numerals (٠-٩) into Western ASCII digits (0-9).
  */
-export function normalizeDigitsToAscii(text: string): string {
+function normalizeDigitsToAscii(text: string): string {
   if (!text) return "";
   return text.replace(/[٠-٩]/g, (digit) => EASTERN_TO_ASCII_DIGITS[digit] ?? digit);
 }

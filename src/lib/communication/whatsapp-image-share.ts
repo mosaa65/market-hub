@@ -99,7 +99,7 @@ export function buildWhatsAppWebChatUrl(
  * Detects whether the current browser runs on a desktop OS (Windows/macOS/Linux)
  * vs mobile (Android/iOS).
  */
-export function isDesktopPlatform(): boolean {
+function isDesktopPlatform(): boolean {
   if (typeof navigator === "undefined") return true;
   const ua = navigator.userAgent || "";
   if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
@@ -111,7 +111,7 @@ export function isDesktopPlatform(): boolean {
 /**
  * Checks whether `navigator.share` supports sharing PNG image files directly.
  */
-export function canNativeSharePngFile(file: File): boolean {
+function canNativeSharePngFile(file: File): boolean {
   if (
     typeof navigator === "undefined" ||
     typeof navigator.share !== "function" ||
@@ -137,7 +137,7 @@ function normalizePngBlob(blob: Blob): Blob {
  * Writes a PNG Blob (or Promise<Blob> for Chromium gesture preservation) to the OS clipboard.
  * Never writes text alongside the image.
  */
-export async function copyPngToClipboard(pngInput: Blob | Promise<Blob>): Promise<boolean> {
+async function copyPngToClipboard(pngInput: Blob | Promise<Blob>): Promise<boolean> {
   if (
     typeof navigator === "undefined" ||
     !navigator.clipboard ||
@@ -179,7 +179,7 @@ export async function copyPngToClipboard(pngInput: Blob | Promise<Blob>): Promis
  * the current ERP tab, monitors blur/visibilitychange briefly, and opens WhatsApp Web
  * if WhatsApp Desktop did not take focus.
  */
-export async function launchWhatsAppDesktopWithWebFallback(params: {
+async function launchWhatsAppDesktopWithWebFallback(params: {
   desktopUrl: string;
   webUrl: string;
   timeoutMs?: number;

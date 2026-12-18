@@ -1,5 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
+  handleLineCellNavigation,
+  lineCellProps,
+  LINE_GRID_ATTRIBUTE,
+} from "@/lib/keyboard/line-grid-navigation";
+import {
   ArrowLeftRight,
   GripVertical,
   Landmark,
@@ -307,6 +312,7 @@ const OpeningLineRow = memo(function OpeningLineRow({
                 e.currentTarget.select();
               }}
               onKeyDown={(e) => onCellKeyDown(e, index, "qty")}
+              {...lineCellProps(index, "qty")}
               className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
               containerClassName="[&_input]:h-8 [&_input]:text-center"
               aria-label={isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`}
@@ -344,6 +350,7 @@ const OpeningLineRow = memo(function OpeningLineRow({
               e.currentTarget.select();
             }}
             onKeyDown={(e) => onCellKeyDown(e, index, "amount")}
+            {...lineCellProps(index, "amount")}
             placeholder="0"
             className="h-8 rounded-lg border-border/70 bg-surface text-center [text-align:center]"
             containerClassName="[&_input]:h-8 [&_input]:text-center"
@@ -457,6 +464,12 @@ export function OpeningLinesGrid({
       const len = linesRef.current.length;
       const isStockRow = linesRef.current[row]?.section === "STOCK";
 
+      // الكمية ← التكلفة/المبلغ، ورجوعًا بـ Shift+Enter أو الأسهم الأفقية.
+      if (handleLineCellNavigation(event)) {
+        setActiveRow(row);
+        return;
+      }
+
       if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
         const dir = event.key === "ArrowUp" ? -1 : 1;
@@ -560,6 +573,7 @@ export function OpeningLinesGrid({
   return (
     <div
       data-form-nav-skip
+      {...{ [LINE_GRID_ATTRIBUTE]: "" }}
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">

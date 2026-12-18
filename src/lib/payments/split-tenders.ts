@@ -18,7 +18,7 @@
  * `credit` ليس قناة تحصيل، لكنه جزء مشروع من التوزيع: ما تبقّى بعد كل قناة
  * فعلية يصبح ذمة على العميل. ولذلك يظهر في هذا الثابت خارج قائمة القنوات أدناه.
  */
-export const CORE_SPLIT_METHODS = ["cash", "credit", "bank_transfer", "mobile_money"] as const;
+const CORE_SPLIT_METHODS = ["cash", "credit", "bank_transfer", "mobile_money"] as const;
 
 export type CoreSplitMethod = (typeof CORE_SPLIT_METHODS)[number];
 
@@ -41,7 +41,7 @@ export function isSplitTender(method: string | null | undefined): boolean {
 }
 
 /** هل التوزيع يحتوي على أي جزء فعلي (غير آجل)؟ */
-export function hasRealTender(allocations: Readonly<Record<string, number>>): boolean {
+function hasRealTender(allocations: Readonly<Record<string, number>>): boolean {
   return Object.entries(allocations).some(
     ([method, amount]) => isSplitTender(method) && Number(amount) > 0,
   );
@@ -79,7 +79,7 @@ const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
  * @param allocations خريطة الطرق الأربع بمبالغها.
  * @param total إجمالي المستند (بعد الخصم والضريبة).
  */
-export function buildSplitTenders(
+function buildSplitTenders(
   allocations: Readonly<Record<string, number>>,
   total: number,
 ): BuildSplitTenderResult {
@@ -119,7 +119,7 @@ export function buildSplitTenders(
  * الملخص النصي الذي يُحفظ في الملاحظات ليقرأه المحاسب على الفاتورة المطبوعة.
  * يطابق الصيغة التي يتعرّف عليها `isSplitPaymentValue`.
  */
-export function describeSplitTenders(
+function describeSplitTenders(
   result: BuildSplitTenderResult,
   labels: Record<string, string>,
   lang: "ar" | "en" = "ar",
@@ -138,10 +138,7 @@ export function describeSplitTenders(
  * هل هذا المستند دفع مجزأ؟
  * `split` مخزّنة كطريقة واحدة، أو طريقة مفردة مع تفصيل في الملاحظات.
  */
-export function looksLikeSplitPayment(
-  method: string | null | undefined,
-  note?: string | null,
-): boolean {
+function looksLikeSplitPayment(method: string | null | undefined, note?: string | null): boolean {
   if (method === "split") return true;
   if (!note) return false;
   return (

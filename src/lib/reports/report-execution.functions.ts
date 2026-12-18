@@ -970,7 +970,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
  * تبقى القراءة في الخادم وتعيد أول 100 نتيجة فقط؛ لا تحمل الواجهة كتالوج
  * المنتجات كاملاً عند فتح التقرير.
  */
-export const searchReportProducts = createServerFn({ method: "POST" })
+const searchReportProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => productOptionsSchema.parse(data))
   .handler(async ({ data, context }: any) => {
@@ -1060,7 +1060,7 @@ const comparisonRequestSchema = z.object({
  * تُشتق الفترة السابقة من طول الفترة الحالية، ثم تُجمع القيم مرتين على الخادم،
  * فلا يصل أي تجميع خام إلى المتصفح.
  */
-export const executeComparisonReport = createServerFn({ method: "POST" })
+const executeComparisonReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => comparisonRequestSchema.parse(data))
   .handler(async ({ data, context }: any) => {
@@ -1190,7 +1190,7 @@ const exceptionsRequestSchema = z.object({
  * كل مصدر يُستعلم عنه مباشرة من العرض المخصص له في قاعدة البيانات (RLS نافذة)،
  * والفرز والعدّ يحدثان في الخادم قبل إعادة صفحة واحدة للواجهة.
  */
-export const executeExceptionsReport = createServerFn({ method: "POST" })
+const executeExceptionsReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => exceptionsRequestSchema.parse(data))
   .handler(async ({ data, context }: any) => {

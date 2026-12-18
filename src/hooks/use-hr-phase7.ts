@@ -11,7 +11,7 @@ function err(error: unknown): string {
   return error instanceof Error ? error.message : "تعذّر إكمال العملية";
 }
 
-export const p7Keys = {
+const p7Keys = {
   loans: (filters: { status?: string; employee_id?: string }) =>
     [...hrKeys.all, "loans", filters] as const,
   loan: (id: string) => [...hrKeys.all, "loan", id] as const,
@@ -40,7 +40,7 @@ export function useHrLoans(
   });
 }
 
-export function useHrLoan(id: string | undefined) {
+function useHrLoan(id: string | undefined) {
   return useQuery({
     queryKey: p7Keys.loan(id ?? ""),
     queryFn: () => nestApi.hr.getLoan(id!),
@@ -83,7 +83,7 @@ export function useHrLoanMutations() {
 
 /* ------------------------------ الدفع (P-02) ------------------------------ */
 
-export function useHrPaymentsSummary(runId: string | undefined) {
+function useHrPaymentsSummary(runId: string | undefined) {
   return useQuery({
     queryKey: p7Keys.payments(runId ?? ""),
     queryFn: () => nestApi.hr.getPaymentsSummary(runId!),
@@ -92,7 +92,7 @@ export function useHrPaymentsSummary(runId: string | undefined) {
   });
 }
 
-export function useHrPayRun() {
+function useHrPayRun() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (dto: Parameters<typeof nestApi.hr.payRun>[0]) => nestApi.hr.payRun(dto),

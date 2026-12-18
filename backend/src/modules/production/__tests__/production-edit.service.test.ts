@@ -548,9 +548,7 @@ async function main() {
       );
 
       // سداد التكلفة المباشرة: مدين حساب التكلفة (5251) لا 2221، فلا يبقى مستحق مدين معلّق
-      const dcPay = createdJournals.find(
-        (j: any) => j.sourceType === "production_direct_cost_payment",
-      );
+      const dcPay = createdJournals.find((j) => j.sourceType === "production_direct_cost_payment");
       assert.ok(dcPay, "قيد سداد التكلفة المباشرة موجود");
       assert.ok(
         dcPay.lines.some((l: any) => l.account_code === "5251" && Number(l.debit) > 0),

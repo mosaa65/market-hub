@@ -5,7 +5,7 @@ import {
   ArrowDown,
   ArrowDownUp,
   ArrowUp,
-  Building2,
+  Barcode,
   CheckCircle2,
   Plus,
   RotateCcw,
@@ -37,7 +37,9 @@ import { BarcodeScanner } from "@/components/barcode-scanner";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
-import { useIsDesktop, useMediaQuery } from "@/hooks/use-media-query";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { CartLine as CartLineRow } from "@/components/commerce/cart-line";
 import { MobileProductPicker } from "@/components/commerce/mobile-product-picker";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
@@ -150,6 +152,7 @@ interface Warehouse {
   id: string;
   name: string;
   name_ar: string | null;
+  is_default?: boolean | null;
 }
 
 interface Supplier {
@@ -331,6 +334,7 @@ function PurchasePOSPage() {
   >({});
   const [purchaseUomsLoaded, setPurchaseUomsLoaded] = useState(false);
   const [stockMap, setStockMap] = useState<Record<string, number>>({});
+  const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
 
@@ -402,7 +406,8 @@ function PurchasePOSPage() {
   const [transferRef, setTransferRef] = useState("");
 
   // Mobile workspace: cart-first, catalogue opened on demand.
-  const isDesktop = useIsDesktop();
+  // نفس نقطة التحول في نقطة البيع: من 800px يظهر الفهرس بجانب السلة.
+  const isDesktop = useMediaQuery("(min-width: 800px)");
   const isTouchDevice = useMediaQuery("(pointer: coarse)");
   const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
   // Keyboard-only operation: the checkout column is one navigation scope, so
@@ -521,7 +526,11 @@ function PurchasePOSPage() {
         vModelsRes,
         compatsRes,
       ] = await Promise.allSettled([
-        supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
+        supabase
+          .from("warehouses")
+          .select("id,name,name_ar,is_default")
+          .eq("is_active", true)
+          .order("name"),
         supabase.from("suppliers").select("id,name,phone,balance,is_system").order("name"),
         (async () => {
           // Complete catalog pagination with deterministic ordering
@@ -747,7 +756,12 @@ function PurchasePOSPage() {
 
       // Auto-select warehouse
       if (loadedWarehouses.length > 0) {
-        setWarehouseId(loadedWarehouses[0].id);
+        setWarehouseId((current) =>
+          loadedWarehouses.some((w) => w.id === current)
+            ? current
+            : ((loadedWarehouses as Warehouse[]).find((w) => w.is_default) ?? loadedWarehouses[0])
+                .id,
+        );
       }
 
       // Use the stable system supplier for cash purchases. Avoid name matching,
@@ -1770,11 +1784,12 @@ function PurchasePOSPage() {
     <>
       {/* شريط التنقل الجانبي لصفحات قسم المشتريات — يظهر من lg لأعلى */}
       <SectionSideNav section="procurement" className="pos-side-nav" />
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
-        {/* ─── Top Executive Command Deck (phones & tablets) ─── */}
-        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-x-auto overscroll-x-contain rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
-          <div className="flex w-full min-w-0 flex-1 items-center justify-between gap-1 sm:gap-1.5">
-            {/* Supplier Selector with default cash supplier */}
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[800px]:grid-cols-[minmax(0,1fr)_clamp(300px,28vw,400px)] min-[800px]:grid-rows-[auto_minmax(0,1fr)]">
+        {/* ─── Top Executive Command Deck (phones & tablets) — مطابق لنقطة البيع ─── */}
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface px-1.5 py-1.5 shadow-xs sm:gap-2 sm:px-3 sm:py-2 min-[800px]:hidden">
+          {/* Quick Command Controls: Supplier, Warehouse, Date, Barcode, Guide */}
+          <div className="flex w-full min-w-0 flex-1 items-center gap-1 sm:gap-1.5 md:gap-2">
+            {/* Supplier Selector */}
             <div className="flex min-w-0 flex-1 items-center gap-1 2xl:flex-none">
               <PartyPicker
                 options={suppliers}
@@ -1783,43 +1798,31 @@ function PurchasePOSPage() {
                 lang={lang}
                 label={lang === "ar" ? "المورد" : "Supplier"}
                 kind="supplier"
-                className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                className="h-10 w-full min-w-0 max-w-none flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
               />
               <button
                 type="button"
                 onClick={() => setNewSupplierOpen(true)}
-                title={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
-                aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
-                className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
                 disabled={!canManageSuppliers}
+                className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
+                title={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
+                aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
               >
                 <UserPlus className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Warehouse Selector */}
-            <div
-              className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300 sm:h-9 sm:w-auto sm:justify-start sm:gap-1.5 sm:px-2 xl:px-3"
-              title={`${lang === "ar" ? "المستودع" : "Warehouse"}: ${warehouses.find((w) => w.id === warehouseId)?.[lang === "ar" ? "name_ar" : "name"] || warehouses.find((w) => w.id === warehouseId)?.name || ""}`}
-            >
-              <Building2 className="size-4 shrink-0 sm:size-3.5" aria-hidden="true" />
-              <select
-                dir={lang === "ar" ? "rtl" : "ltr"}
-                aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
-                value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
-                className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none opacity-0 outline-none focus-visible:rounded-full focus-visible:ring-2 focus-visible:ring-amber-500 sm:static sm:z-auto sm:h-full sm:w-auto sm:min-w-0 sm:max-w-24 sm:appearance-none sm:bg-transparent sm:pe-4 sm:text-[11px] sm:font-semibold sm:opacity-100 sm:outline-none xl:max-w-40 xl:pe-0 xl:text-xs"
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                  </option>
-                ))}
-              </select>
-              <span className="hidden shrink-0 text-[11px] font-medium xl:inline">
-                {lang === "ar" ? "المستودع" : "Warehouse"}
-              </span>
-            </div>
+            {/* منتقي المستودع الموحد — أيقونة على الجوال، واسم المستودع من sm */}
+            <WarehousePicker
+              options={warehouses}
+              value={warehouseId}
+              onChange={setWarehouseId}
+              lang={lang}
+              compactOnSmall
+              dataFormNav={false}
+              onAddNew={() => setWarehouseDialogOpen(true)}
+              className="h-10 shrink-0 sm:max-w-44"
+            />
 
             <div className="flex shrink-0 items-center gap-1 2xl:contents">
               {/* Purchase Date */}
@@ -1828,9 +1831,11 @@ function PurchasePOSPage() {
                 onChange={setPurchaseDate}
                 lang={lang}
                 label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+                responsive
+                className="pos-date-responsive w-9 min-[780px]:w-[180px]"
+                controlClassName="!min-w-0"
               />
 
-              {/* Barcode reader / camera scanner */}
               {catalogConfig.enableBarcode &&
                 (isDesktop && !isTouchDevice ? (
                   <button
@@ -1852,7 +1857,7 @@ function PurchasePOSPage() {
                     }
                     className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition xl:w-auto xl:px-3 ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
                   >
-                    <ScanBarcode className="h-4 w-4" />
+                    <Barcode className="h-4 w-4" />
                     <span className="hidden text-[11px] font-semibold lg:inline">
                       {lang === "ar" ? "قارئ" : "Reader"}
                     </span>
@@ -1881,14 +1886,14 @@ function PurchasePOSPage() {
         </header>
 
         {/* ─── Main Content Split: Catalog (Desktop) & Cart (All) ─── */}
-        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 lg:contents">
+        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 min-[800px]:contents">
           {/* ─── Products Panel (Desktop & Tablet) ─── */}
           {isDesktop && (
-            <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 lg:col-start-1 lg:row-start-2">
+            <div className="pos-catalog-panel flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 min-[800px]:col-start-1 min-[800px]:row-start-2">
               <div className="mb-1.5 rounded-xl border border-border/70 bg-surface/90 p-1.5 shadow-sm sm:rounded-2xl sm:p-2">
-                <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="pos-sale-context flex min-w-0 items-center gap-1.5">
+                  <div className="min-w-[170px] flex-1">
+                    <div className="mb-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground min-[1200px]:block">
                       {lang === "ar" ? "البيانات الأساسية" : "Purchase context"}
                     </div>
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1899,42 +1904,35 @@ function PurchasePOSPage() {
                         lang={lang}
                         label={lang === "ar" ? "المورد" : "Supplier"}
                         kind="supplier"
-                        className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                        className="h-10 w-full min-w-0 max-w-none flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
                       />
                       <button
                         type="button"
                         onClick={() => setNewSupplierOpen(true)}
+                        disabled={!canManageSuppliers}
                         className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
                         title={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
                         aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
-                        disabled={!canManageSuppliers}
                       >
                         <UserPlus className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="relative min-w-[150px] xl:w-[170px]">
-                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      {lang === "ar" ? "المستودع" : "Warehouse"}
-                    </label>
-                    <select
-                      dir={lang === "ar" ? "rtl" : "ltr"}
-                      aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
+                  <div className="pos-warehouse-control self-end">
+                    <WarehousePicker
+                      options={warehouses}
                       value={warehouseId}
-                      onChange={(e) => setWarehouseId(e.target.value)}
-                      className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-3 text-xs font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    >
-                      {warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setWarehouseId}
+                      lang={lang}
+                      dataFormNav={false}
+                      onAddNew={() => setWarehouseDialogOpen(true)}
+                      className="h-10"
+                    />
                   </div>
 
-                  <div className="min-w-[170px] xl:w-[190px]">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <div className="pos-sale-date min-w-0 shrink">
+                    <div className="mb-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground min-[1200px]:block">
                       {lang === "ar" ? "تاريخ الشراء" : "Invoice date"}
                     </div>
                     <PosDatePicker
@@ -1942,10 +1940,13 @@ function PurchasePOSPage() {
                       onChange={setPurchaseDate}
                       lang={lang}
                       label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+                      responsive
+                      className="pos-date-responsive w-full min-w-[36px]"
+                      controlClassName="!min-w-0"
                     />
                   </div>
 
-                  <div className="flex items-center gap-1.5 self-end pb-1 xl:pb-0">
+                  <div className="pos-context-actions flex items-center gap-1.5 self-end pb-1 xl:pb-0">
                     {catalogConfig.enableBarcode &&
                       (isDesktop && !isTouchDevice ? (
                         <button
@@ -1970,7 +1971,7 @@ function PurchasePOSPage() {
                           }
                           className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
                         >
-                          <ScanBarcode className="h-4 w-4" />
+                          <Barcode className="h-4 w-4" />
                           <span className="text-[11px] font-semibold">
                             {lang === "ar" ? "باركود" : "Barcode"}
                           </span>
@@ -2133,7 +2134,7 @@ function PurchasePOSPage() {
                     )}
                   </div>
                 ) : viewMode === "cards" ? (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                  <div className="pos-product-grid grid gap-2.5">
                     {visibleFiltered.map((p) => {
                       const stock = stockMap[p.id] ?? 0;
                       const purchaseUom = getDefaultPurchaseUom(p);
@@ -2481,7 +2482,7 @@ function PurchasePOSPage() {
           )}
 
           {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 lg:col-start-2 lg:row-start-2">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface p-1.5 shadow-xl ring-1 ring-border/50 sm:p-2 min-[800px]:col-start-2 min-[800px]:row-start-2">
             {/* Cart Header */}
             <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
               <div className="flex items-center gap-2">
@@ -2877,7 +2878,7 @@ function PurchasePOSPage() {
                     type="button"
                     onClick={openPurchaseQuotation}
                     disabled={cart.length === 0}
-                    className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-foreground text-background px-4 text-xs font-bold shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
+                    className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl border border-border/80 bg-surface px-4 text-xs font-bold text-foreground transition hover:bg-surface-2 active:scale-95 disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
                   >
                     <FileText className="h-4 w-4" />
                     <span className="hidden sm:inline">
@@ -2962,13 +2963,6 @@ function PurchasePOSPage() {
           />
         </div>
 
-        {/* New Supplier — the SAME form used by the Suppliers page. */}
-        <SupplierFormDialog
-          open={newSupplierOpen}
-          onClose={() => setNewSupplierOpen(false)}
-          onSaved={(record) => handleSupplierSaved(record)}
-        />
-
         {/* Unified purchase-invoice print preview — same sheet as the Sales POS. */}
         {purchasePrintRequest ? (
           <UniversalPrintPreview
@@ -3030,6 +3024,25 @@ function PurchasePOSPage() {
           />
         ) : null}
       </div>
+
+      {/* مستودع جديد — نفس نموذج صفحة المستودعات ونقطة البيع. */}
+      <WarehouseFormDialog
+        open={warehouseDialogOpen}
+        onClose={() => setWarehouseDialogOpen(false)}
+        onSaved={(created) => {
+          if (!created?.id) return;
+          setWarehouses((prev) => [
+            {
+              id: created.id,
+              name: created.name,
+              name_ar: created.name_ar ?? null,
+              is_default: created.is_default,
+            },
+            ...prev.filter((w) => w.id !== created.id),
+          ]);
+          setWarehouseId(created.id);
+        }}
+      />
 
       {/* New Supplier — the SAME form used by the Suppliers page. */}
       <SupplierFormDialog
@@ -3135,7 +3148,7 @@ function PurchasePOSPage() {
 function CatalogSkeleton({ viewMode }: { viewMode: "cards" | "list" | "table" }) {
   if (viewMode === "cards") {
     return (
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+      <div className="pos-product-grid grid gap-2.5">
         {Array.from({ length: 12 }).map((_, i) => (
           <div
             key={i}

@@ -10,7 +10,7 @@ import type { GitBranch, GitCommit, GitFileStatus, GitStatusReport, GitUpdateChe
 const REPO = process.cwd();
 const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/;
 
-export function gitAvailable(): boolean {
+function gitAvailable(): boolean {
   return existsSync(path.join(REPO, ".git"));
 }
 

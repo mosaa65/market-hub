@@ -152,7 +152,7 @@ const KIND_META: Record<
   },
 };
 
-export const UNIT_DIMENSIONS: {
+const UNIT_DIMENSIONS: {
   id: UnitDimension;
   label: string;
   examples: string;
@@ -752,11 +752,8 @@ export function CatalogQuickAddDialog({
                             label: unitLabel(u),
                             sublabel: describeUnitConversion(u, context.units),
                           }))}
-                          createAction={{
-                            label: (q) =>
-                              q ? `إضافة «${q}» كوحدة مرجعية جديدة` : "إضافة وحدة مرجعية جديدة",
-                            onCreate: (q) => setNewRef({ name: q, factor: null }),
-                          }}
+                          addNewLabel="إضافة وحدة مرجعية جديدة"
+                          onAddNew={(q) => setNewRef({ name: q, factor: null })}
                           className="h-11"
                         />
                       )}

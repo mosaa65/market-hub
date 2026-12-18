@@ -15,6 +15,7 @@ export default tseslint.config(
       "scripts",
       "public",
       "screenshots",
+      "video-production",
       "docs",
       "supabase",
       "backups",

@@ -1217,7 +1217,8 @@ export class ProductionRepository {
       }
       if (
         o.batch_id &&
-        (Number(o.batch_used_cnt) > 0 || Number(o.batch_qty ?? 0) + 0.0005 < Number(o.base_quantity))
+        (Number(o.batch_used_cnt) > 0 ||
+          Number(o.batch_qty ?? 0) + 0.0005 < Number(o.base_quantity))
       ) {
         blockers.push(
           `تم صرف أو بيع أو تخصيص جزء من دفعة الناتج (${o.batch_number ?? o.batch_id}) بعد الترحيل`,

@@ -96,7 +96,7 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
   }
 }
 
-export function readSidebarPreferences(userId?: string | null): SidebarPreferences {
+function readSidebarPreferences(userId?: string | null): SidebarPreferences {
   if (typeof window === "undefined") return { ...DEFAULT_SIDEBAR_PREFERENCES };
   try {
     return parseSidebarPreferences(window.localStorage.getItem(storageKey(userId)));

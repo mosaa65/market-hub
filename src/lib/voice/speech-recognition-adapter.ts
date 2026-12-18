@@ -18,7 +18,7 @@ export function isSpeechRecognitionSupported(): boolean {
   return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
 }
 
-export function getSpeechRecognitionConstructor(): any {
+function getSpeechRecognitionConstructor(): any {
   if (typeof window === "undefined") return null;
   const win = window as unknown as IWindowWithSpeech;
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;

@@ -197,7 +197,7 @@ export function StatementIntegrityBadge({
  * شارة اشتقاق البيانات — تظهر لكشف المورد (قرار المستخدم #2: وسم واضح).
  * تُوضّح أن حركات السداد مُشتقّة من purchase_invoices.paid بلا تاريخ سداد مستقل.
  */
-export function DerivedDataBadge({ className }: { className?: string }) {
+function DerivedDataBadge({ className }: { className?: string }) {
   const { lang } = useI18n();
   const ar = lang === "ar";
   return (

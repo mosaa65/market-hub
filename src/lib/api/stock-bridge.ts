@@ -7,7 +7,7 @@
  */
 import { nestApi } from "@/lib/api/nest-client";
 
-export async function executeDirectStockIn(args: {
+async function executeDirectStockIn(args: {
   productId: string;
   warehouseId: string;
   quantity: number;

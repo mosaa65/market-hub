@@ -315,7 +315,7 @@ export async function createAndPostProductionOrder(input: {
   return (res as unknown as { orderId: string }).orderId;
 }
 
-export async function reverseProductionOrder(orderId: string, reason: string): Promise<string> {
+async function reverseProductionOrder(orderId: string, reason: string): Promise<string> {
   const res = await reverseProductionOrderFn({ data: { orderId, reason } });
   return (res as unknown as { orderId: string }).orderId;
 }

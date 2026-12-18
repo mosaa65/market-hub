@@ -53,6 +53,10 @@ qa-login*.mjs
 dev-server.log
 metadata.json
 
+# Heavy local media assets (not part of the app repo)
+video-production/
+screenshots/
+
 .qa-session.json
 temp_*.txt
 .aistudio/

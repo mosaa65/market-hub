@@ -906,7 +906,9 @@ export class TreasuryService {
           }
           const code = await this.bankAccountCode(tx, bankAccountId);
           if (!code) {
-            throw new BusinessRuleError("الحساب البنكي / المحفظة غير مربوطة بحساب في شجرة الحسابات");
+            throw new BusinessRuleError(
+              "الحساب البنكي / المحفظة غير مربوطة بحساب في شجرة الحسابات",
+            );
           }
           return code;
         }
@@ -962,12 +964,19 @@ export class TreasuryService {
         "UPDATE public.treasury_transfers SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
         [transferId, entryId],
       );
-      await this.insertAudit(tx, session.userId, "treasury_transfer.create", "treasury_transfer", transferId, {
-        transferNumber,
-        amount,
-        fromCode,
-        toCode,
-      });
+      await this.insertAudit(
+        tx,
+        session.userId,
+        "treasury_transfer.create",
+        "treasury_transfer",
+        transferId,
+        {
+          transferNumber,
+          amount,
+          fromCode,
+          toCode,
+        },
+      );
 
       return { transferId, transferNumber, journalEntryId: entryId };
     });

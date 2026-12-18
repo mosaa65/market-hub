@@ -95,7 +95,7 @@ export function formatQuantity(
  * دالة مركزية لتنسيق النسب المئوية.
  * مثال: 15.5 → "15.5%"
  */
-export function formatPercent(
+function formatPercent(
   n: number | string | null | undefined,
   decimals = 1,
   locale = "en-US",
@@ -175,7 +175,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
  * Currency with grouping — the full-form alternative to `money()`.
  * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.50 ر.ي"
  */
-export function moneyGrouped(n: number, locale?: string) {
+function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
   const numberLocale = locale || "en-US";
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";

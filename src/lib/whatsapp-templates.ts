@@ -29,7 +29,7 @@ export function debtReminderMessage(opts: { name: string; balance: string; lang:
 }
 
 /** إيصال استلام دفعة (تحصيل). */
-export function paymentReceiptMessage(opts: {
+function paymentReceiptMessage(opts: {
   name: string;
   amount: string;
   date: string;

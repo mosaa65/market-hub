@@ -88,7 +88,7 @@ export const PAYMENT_CONTEXT_LABELS: Record<PaymentContext, { ar: string; en: st
   purchase_returns: { ar: "مرتجعات المشتريات", en: "Purchase Returns" },
 };
 
-export function isPaymentContext(value: string): value is PaymentContext {
+function isPaymentContext(value: string): value is PaymentContext {
   return (PAYMENT_CONTEXTS as readonly string[]).includes(value);
 }
 
@@ -124,7 +124,7 @@ export const LEDGER_KIND_ACCOUNT_CODE: Record<LedgerKind, string | null> = {
  * تُستخدم **للعرض فقط** حين لا تُحمّل الشجرة: كان السجل يعرض «1111 — البنك
  * التجاري» وهو اسم لا وجود له؛ الحساب 1111 هو «حسابات البنوك» التجميعي.
  */
-export const DEFAULT_ACCOUNT_NAMES: Record<string, { ar: string; en: string }> = {
+const DEFAULT_ACCOUNT_NAMES: Record<string, { ar: string; en: string }> = {
   "1101": { ar: "النقدية بالصندوق", en: "Cash on hand" },
   "1111": { ar: "حسابات البنوك", en: "Bank accounts" },
   "1131": { ar: "المحافظ الإلكترونية", en: "E-wallets" },
@@ -598,7 +598,7 @@ export function getShippedPaymentMethod(id: string): PaymentMethodDefinition | u
  * The settings screen uses it to decide whether to offer Delete (tenant) or
  * only Disable (developer).
  */
-export function isShippedPaymentMethod(id: string): boolean {
+function isShippedPaymentMethod(id: string): boolean {
   return CATALOG_BY_ID.has(id);
 }
 
@@ -669,7 +669,7 @@ export function requiresPaymentReference(id: string | null | undefined): boolean
  * account — the alternative is discovering it at posting time from a database
  * error, long after the customer has left.
  */
-export function paymentLedgerAccountCode(method: {
+function paymentLedgerAccountCode(method: {
   id?: string | null;
   legacyValue?: string | null;
   defaultAccountCode?: string | null;
@@ -922,7 +922,7 @@ export function paymentMethodLabel(
  * when it knows it (a settings row, a picker) and accept the generic name when
  * it does not (a historic invoice that never recorded the institution).
  */
-export function paymentMethodDisplayName(
+function paymentMethodDisplayName(
   value: string | null | undefined,
   lang: "ar" | "en",
   overrides?: PaymentMethodOverrides | null,

@@ -19,7 +19,7 @@ export interface ProductClassTone {
   activeClass: string;
 }
 
-export const PRODUCT_CLASS_TONES: Record<string, ProductClassTone> = {
+const PRODUCT_CLASS_TONES: Record<string, ProductClassTone> = {
   RAW_MATERIAL: {
     label: "حبوب خام",
     icon: Wheat,
@@ -50,7 +50,7 @@ export const PRODUCT_CLASS_TONES: Record<string, ProductClassTone> = {
   },
 };
 
-export const FALLBACK_CLASS_TONE: ProductClassTone = {
+const FALLBACK_CLASS_TONE: ProductClassTone = {
   label: "صنف",
   icon: Package,
   iconClass: "bg-muted text-muted-foreground",

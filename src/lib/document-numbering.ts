@@ -113,7 +113,7 @@ export const NUMBERING_PRESETS: NumberingPreset[] = [
 ];
 
 /** Date shortcuts are presets over the tokens, not a parallel code path. */
-export const DATE_PART_PRESETS: { id: NumberingDatePart; labelAr: string; labelEn: string }[] = [
+const DATE_PART_PRESETS: { id: NumberingDatePart; labelAr: string; labelEn: string }[] = [
   { id: "none", labelAr: "بدون تاريخ", labelEn: "No date" },
   { id: "year", labelAr: "YYYY", labelEn: "YYYY" },
   { id: "year_month", labelAr: "YYYY-MM", labelEn: "YYYY-MM" },
@@ -134,7 +134,7 @@ export function formatHasToken(format: string, token: string): boolean {
 }
 
 /** Apply a date preset by rewriting the date tokens inside a format string. */
-export function applyDatePreset(format: string, datePart: NumberingDatePart): string {
+function applyDatePreset(format: string, datePart: NumberingDatePart): string {
   const dateTokens = ["{YYYY}", "{YY}", "{MM}", "{DD}"];
   const parts = parseFormatParts(format).filter((p) => !dateTokens.includes(p));
 
@@ -229,10 +229,7 @@ export function formatDocumentNumber(sequence: number, options: FormatOptions): 
  * Break a formatted document number into color-coded segments for the live UI preview.
  * Joining the returned segment values reproduces `formatDocumentNumber` output.
  */
-export function segmentDocumentNumber(
-  sequence: number,
-  options: FormatOptions,
-): FormattedNumberSegment[] {
+function segmentDocumentNumber(sequence: number, options: FormatOptions): FormattedNumberSegment[] {
   const { prefix = "", format = "{SEQ}", padding = 0 } = options;
   const sep = resolveSeparator(options.separator);
   const at = options.at ?? new Date();

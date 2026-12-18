@@ -103,7 +103,7 @@ export function registerPrintAdapters(adapters: PrintAdapter[]): void {
   for (const adapter of adapters) registry.set(adapter.id, adapter);
 }
 
-export function getPrintAdapter(id: PrintMethod): PrintAdapter | undefined {
+function getPrintAdapter(id: PrintMethod): PrintAdapter | undefined {
   return registry.get(id);
 }
 

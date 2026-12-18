@@ -268,7 +268,7 @@ export interface OpResult<T = string> {
  */
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 
-export function translateCustodyError(msg: string): string {
+function translateCustodyError(msg: string): string {
   if (!msg) return "حدث خطأ غير متوقع في معالجة العملية.";
   return translateRpcError(msg, "ar", msg);
 }
@@ -321,7 +321,7 @@ export interface GrainType {
 }
 
 /** أنواع الحبوب المرجعية النشطة — مصدر القائمة في شاشة الطحن. */
-export async function fetchGrainTypes(): Promise<GrainType[]> {
+async function fetchGrainTypes(): Promise<GrainType[]> {
   const { data, error } = await db
     .from("grain_types")
     .select(
@@ -334,7 +334,7 @@ export async function fetchGrainTypes(): Promise<GrainType[]> {
 }
 
 /** نوع حبة واحد بالمعرّف — يستخدمه فورم الطحن لتعبئة الفاقد الافتراضي. */
-export async function fetchGrainType(id: string): Promise<GrainType | null> {
+async function fetchGrainType(id: string): Promise<GrainType | null> {
   if (!id) return null;
   const { data, error } = await db
     .from("grain_types")
@@ -446,7 +446,7 @@ export interface CustodyIntakeInput {
   notes?: string;
 }
 
-export async function custodyIntake(input: CustodyIntakeInput): Promise<OpResult> {
+async function custodyIntake(input: CustodyIntakeInput): Promise<OpResult> {
   if (!input.customerId) return { ok: false, message: "اختر العميل أولاً." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   if (!input.itemId) return { ok: false, message: "اختر صنف الحبوب." };
@@ -482,7 +482,7 @@ export interface CustodyIntakeLineInput {
   kg: number;
 }
 
-export async function custodyIntakeMulti(input: {
+async function custodyIntakeMulti(input: {
   customerId: string;
   warehouseId: string;
   lines: CustodyIntakeLineInput[];
@@ -695,7 +695,7 @@ export async function fetchMillingServiceDocument(
   return (data ?? null) as MillingServiceDocument | null;
 }
 
-export async function fetchMillingDocuments(options?: {
+async function fetchMillingDocuments(options?: {
   customerId?: string;
   status?: string;
   search?: string;
@@ -1021,7 +1021,7 @@ export function buildMillingDocumentUnifiedDoc(
   };
 }
 
-export function syncAutoWeightOnItemChange(
+function syncAutoWeightOnItemChange(
   newItem: ProductOption | null | undefined,
   currentBags: number | string,
   isCurrentlyAuto: boolean,
@@ -1045,7 +1045,7 @@ export function syncAutoWeightOnItemChange(
 }
 
 /** رقم السند من معرّف السطر — لاستخدام طباعة السند بعد الحفظ مباشرة. */
-export async function fetchCustodyDocNumber(entryId: string): Promise<string | null> {
+async function fetchCustodyDocNumber(entryId: string): Promise<string | null> {
   const { data, error } = await db
     .from("custody_ledger")
     .select("doc_number")
@@ -1070,7 +1070,7 @@ export interface CustodyMillingInput {
   grainTypeId?: string | null;
 }
 
-export async function custodyMilling(input: CustodyMillingInput): Promise<OpResult> {
+async function custodyMilling(input: CustodyMillingInput): Promise<OpResult> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   if (!input.grainItemId) return { ok: false, message: "اختر صنف الحبوب المطحونة." };
@@ -1492,7 +1492,7 @@ export interface CustodyAdjustmentInput {
   reason: string;
 }
 
-export async function custodyAdjustment(input: CustodyAdjustmentInput): Promise<OpResult> {
+async function custodyAdjustment(input: CustodyAdjustmentInput): Promise<OpResult> {
   if (!input.customerId || !input.warehouseId || !input.itemId) {
     return { ok: false, message: "يرجى تحديد العميل والمخزن والصنف." };
   }
@@ -1548,7 +1548,7 @@ export interface UnlinkedMillingEntry {
   doc_number: string;
   created_at: string;
 }
-export async function fetchUnlinkedMillingEntries(): Promise<UnlinkedMillingEntry[]> {
+async function fetchUnlinkedMillingEntries(): Promise<UnlinkedMillingEntry[]> {
   const { data, error } = await db
     .from("custody_ledger")
     .select("id, customer_id, doc_number, created_at")
@@ -1561,7 +1561,7 @@ export async function fetchUnlinkedMillingEntries(): Promise<UnlinkedMillingEntr
 }
 
 /** فواتير مبيعات مؤكدة ولم تُسدَّد بالكامل لعميل — مرشّحات لربط الأجور. */
-export async function fetchCustomerOpenInvoices(customerId: string) {
+async function fetchCustomerOpenInvoices(customerId: string) {
   const { data, error } = await db
     .from("sales_invoices")
     .select("id, invoice_number, total, paid, status, payment_status, created_at")
@@ -1594,10 +1594,7 @@ export async function fetchCustomerOpenInvoices(customerId: string) {
  * بالأمانات. الفاتورة نفسها تُنشأ من شاشات المبيعات القياسية (ق5: سطر واحد)،
  * وهذا الربط فقط ما يجعلها تظهر في التبويب المالي للكشف.
  */
-export async function linkCustodyInvoice(
-  custodyEntryId: string,
-  invoiceId: string,
-): Promise<OpResult> {
+async function linkCustodyInvoice(custodyEntryId: string, invoiceId: string): Promise<OpResult> {
   if (!custodyEntryId || !invoiceId) {
     return { ok: false, message: "سطر التشغيل والفاتورة مطلوبان." };
   }
@@ -1610,7 +1607,7 @@ export async function linkCustodyInvoice(
 }
 
 /** الفاقد المكتشف — يُكتشف لا يُدخل (ق2). تنبيه ولا يمنع. */
-export async function fetchDetectedLoss(): Promise<CustodyLossRow[]> {
+async function fetchDetectedLoss(): Promise<CustodyLossRow[]> {
   const { data, error } = await db
     .from("custody_detected_loss")
     .select("*")
@@ -1621,7 +1618,7 @@ export async function fetchDetectedLoss(): Promise<CustodyLossRow[]> {
 
 /* ---------------------------------------------------------------- misc */
 
-export const MILLING_MODULE_ID = "milling_operations";
+const MILLING_MODULE_ID = "milling_operations";
 
 /* ------------------------------------- print vouchers (05 §بند 8.4) */
 
@@ -1655,7 +1652,7 @@ const VOUCHER_TITLES: Record<CustodyVoucherData["entryType"], string> = {
   ADJUSTMENT: "سند تعديل جردي",
 };
 
-export async function buildCustodyVoucher(docNumber: string): Promise<CustodyVoucherData | null> {
+async function buildCustodyVoucher(docNumber: string): Promise<CustodyVoucherData | null> {
   if (!docNumber?.trim()) return null;
 
   /* سطور السند من السجل الوحيد — بلا حالة شاشة ولا حساب محلي. */
@@ -1700,7 +1697,7 @@ export async function buildCustodyVoucher(docNumber: string): Promise<CustodyVou
 }
 
 /** يحوّل سند الأمانة إلى UnifiedDocumentData لمحرك الطباعة القياسي. */
-export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData {
+function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData {
   const isDelivery = v.entryType === "DELIVERY";
   const title = VOUCHER_TITLES[v.entryType];
   return {
@@ -1819,7 +1816,7 @@ export function buildCustodyDeliveryDoc({
  * صادر منتج المصدر + وارد النواتج بعدّ صافٍ، فاقد اختياري بوحدات،
  * بلا توزيع تكلفة ولا قيود — تكلفة كل منتج ثابتة يدوياً.
  */
-export async function convertStock(input: {
+async function convertStock(input: {
   warehouseId: string;
   sourceItemId: string;
   sourceQty: number;
@@ -1860,7 +1857,7 @@ export async function convertStock(input: {
   return { ok: true, data: (res as unknown as { ref: string }).ref };
 }
 
-export async function smartManufacture(input: {
+async function smartManufacture(input: {
   warehouseId: string;
   grainItemId: string;
   grainQty: number;

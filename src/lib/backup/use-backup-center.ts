@@ -14,7 +14,7 @@ import {
   type ProtectionState,
 } from "./control-plane";
 
-export const BACKUP_CENTER_QUERY_KEY = ["backup-center"] as const;
+const BACKUP_CENTER_QUERY_KEY = ["backup-center"] as const;
 
 export interface BackupCenterData {
   /** false when migration 20261211000001 is not applied yet. */

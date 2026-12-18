@@ -280,30 +280,39 @@ export function VortexMetricCard({
       {(displaySubtitle || trend) && (
         <div className="mt-2 sm:mt-3 flex items-center justify-between text-xs pt-1.5 sm:pt-2 border-t border-border/40 gap-1">
           {trend ? (
-            <div
-              className={cn(
-                "flex items-center gap-0.5 sm:gap-1 font-bold text-[10px] sm:text-[11px] shrink-0",
-                trend.direction === "up" || trend.isPositive === true
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : trend.direction === "down" || trend.isPositive === false
-                    ? "text-rose-600 dark:text-rose-400"
-                    : "text-muted-foreground",
-              )}
-            >
-              {(trend.direction === "up" || trend.isPositive === true) && (
-                <TrendingUp className="size-3 sm:size-3.5" />
-              )}
-              {(trend.direction === "down" || trend.isPositive === false) && (
-                <TrendingDown className="size-3 sm:size-3.5" />
-              )}
-              {trend.direction === "neutral" && <Minus className="size-3 sm:size-3.5" />}
-              <span>{trend.value}</span>
-              {trend.label && (
-                <span className="hidden sm:inline font-normal text-muted-foreground">
-                  ({trend.label})
-                </span>
-              )}
-            </div>
+            (() => {
+              // الأيقونة تتبع الاتجاه، واللون يتبع الدلالة (isPositive) إن وُجدت.
+              const dir =
+                trend.direction ??
+                (trend.isPositive === true
+                  ? "up"
+                  : trend.isPositive === false
+                    ? "down"
+                    : "neutral");
+              const good = dir === "neutral" ? null : (trend.isPositive ?? dir === "up");
+              return (
+                <div
+                  className={cn(
+                    "flex items-center gap-0.5 sm:gap-1 font-bold text-[10px] sm:text-[11px] shrink-0",
+                    good === true
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : good === false
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-muted-foreground",
+                  )}
+                >
+                  {dir === "up" && <TrendingUp className="size-3 sm:size-3.5" />}
+                  {dir === "down" && <TrendingDown className="size-3 sm:size-3.5" />}
+                  {dir === "neutral" && <Minus className="size-3 sm:size-3.5" />}
+                  <span>{trend.value}</span>
+                  {trend.label && (
+                    <span className="hidden sm:inline font-normal text-muted-foreground">
+                      ({trend.label})
+                    </span>
+                  )}
+                </div>
+              );
+            })()
           ) : (
             <div />
           )}

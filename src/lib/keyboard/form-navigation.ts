@@ -36,7 +36,7 @@
  * `onKeyDown` — فحقل يُضاف لاحقاً يدخل الترتيب تلقائياً بلا نسخ كود.
  */
 
-export const FORM_NAVIGATION_ATTRIBUTE = "data-form-nav";
+const FORM_NAVIGATION_ATTRIBUTE = "data-form-nav";
 
 /**
  * A field that owns its keys itself (a combobox with an active option, a grid
@@ -130,7 +130,7 @@ export function moveFieldFocus(from: HTMLElement, direction: Direction): boolean
 }
 
 /** First text field of the scope, for "start typing anywhere" recovery. */
-export function firstTextField(from: HTMLElement): HTMLElement | null {
+function firstTextField(from: HTMLElement): HTMLElement | null {
   const scope = navigationScope(from);
   if (!scope) return null;
   return (

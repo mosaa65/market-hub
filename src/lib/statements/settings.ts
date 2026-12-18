@@ -64,7 +64,7 @@ export interface StatementSettings {
 // Defaults
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_FIELD_LABELS: Record<StatementFieldKey, { ar: string; en: string }> = {
+const DEFAULT_FIELD_LABELS: Record<StatementFieldKey, { ar: string; en: string }> = {
   index: { ar: "م", en: "#" },
   date: { ar: "التاريخ", en: "Date" },
   reference: { ar: "المرجع", en: "Reference" },
@@ -183,7 +183,7 @@ export function getStatementSettings(): StatementSettings {
 }
 
 /** الحفظ: محلي فوري + مزامنة سحابية داخل عمود JSONB موجود */
-export function saveStatementSettings(next: StatementSettings): void {
+function saveStatementSettings(next: StatementSettings): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -194,7 +194,7 @@ export function saveStatementSettings(next: StatementSettings): void {
   }
 }
 
-export function resetStatementSettings(): StatementSettings {
+function resetStatementSettings(): StatementSettings {
   const defaults = { ...DEFAULT_STATEMENT_SETTINGS };
   saveStatementSettings(defaults);
   return defaults;

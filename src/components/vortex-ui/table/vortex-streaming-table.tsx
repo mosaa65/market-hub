@@ -107,7 +107,7 @@ const hideClass: Record<string, string> = {
   lg: "hidden lg:table-cell",
 };
 
-export function VortexStreamingTable<T extends { id: string | number }>({
+function VortexStreamingTable<T extends { id: string | number }>({
   columns,
   rows,
   isLoading,

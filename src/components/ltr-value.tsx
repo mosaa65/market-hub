@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /** Class that keeps a value LTR and isolated regardless of the page direction. */
-export const ltrValueClass = "[unicode-bidi:isolate]";
+const ltrValueClass = "[unicode-bidi:isolate]";
 
 export function Ltr({
   children,
@@ -34,5 +34,3 @@ export function Ltr({
     </Tag>
   );
 }
-
-export default Ltr;

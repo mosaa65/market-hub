@@ -303,7 +303,7 @@ export function Pill({ children, tone = "amber" }: { children: ReactNode; tone?:
   );
 }
 
-export function StatTile({
+function StatTile({
   title,
   value,
   unit,
@@ -374,7 +374,7 @@ export function fmtNum(n: number | null | undefined): string {
 /* ------------------------------------------------------------------ table */
 
 /** جدول بسيط بأعمدة ثابتة — يُستخدم أيضاً من شاشة الأرصدة الافتتاحية. */
-export function MillingTable({
+function MillingTable({
   headers,
   minWidth,
   children,
@@ -401,7 +401,7 @@ export function MillingTable({
   );
 }
 
-export function MillingRow({
+function MillingRow({
   children,
   className,
   onClick,
@@ -424,7 +424,7 @@ export function MillingRow({
   );
 }
 
-export function Cell({
+function Cell({
   children,
   className,
   align = "start",

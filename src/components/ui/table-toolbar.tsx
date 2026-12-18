@@ -62,7 +62,7 @@ export interface TableToolbarLabels {
   clearSearch?: string;
 }
 
-export const AR_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
+const AR_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
   filter: "فلترة",
   sort: "ترتيب",
   filterTitle: "تصفية النتائج",
@@ -82,7 +82,7 @@ export const AR_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
   clearSearch: "مسح البحث",
 };
 
-export const EN_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
+const EN_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
   filter: "Filter",
   sort: "Sort",
   filterTitle: "Filter results",
@@ -106,7 +106,7 @@ export const EN_TOOLBAR_LABELS: Required<TableToolbarLabels> = {
  * Resolves the toolbar's copy. `lang` is optional so a caller that already has
  * i18n can pass it; defaults to Arabic, which is the app's default direction.
  */
-export function resolveToolbarLabels(
+function resolveToolbarLabels(
   lang?: string,
   overrides?: TableToolbarLabels,
 ): Required<TableToolbarLabels> {

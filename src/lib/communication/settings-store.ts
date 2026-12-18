@@ -48,7 +48,7 @@ async function readCloudSettings(): Promise<CommunicationSettings> {
   }
 }
 
-export function loadCommunicationSettings(): Promise<CommunicationSettings> {
+function loadCommunicationSettings(): Promise<CommunicationSettings> {
   if (!cloudLoad) {
     cloudLoad = readCloudSettings().finally(() => {
       cloudLoad = null;
@@ -119,7 +119,7 @@ function writeCloudSettings(settings: CommunicationSettings): Promise<void> {
   return task;
 }
 
-export async function saveCommunicationSettings(value: unknown): Promise<CommunicationSettings> {
+async function saveCommunicationSettings(value: unknown): Promise<CommunicationSettings> {
   const settings = normalizeCommunicationSettings(value);
   await writeCloudSettings(settings);
   return updateCache(settings);
