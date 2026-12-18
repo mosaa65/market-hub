@@ -2748,7 +2748,8 @@ function ProductDialog({
   const [form, setForm] = useState({
     name: initial?.name ?? "",
     name_ar: initial?.name_ar ?? "",
-    item_class: initial?.item_class ?? "",
+    // منتج جديد: الدور الافتراضي «منتج تام»، ويبقى قابلاً للتغيير.
+    item_class: initial ? (initial.item_class ?? "") : "FINISHED_GOOD",
     sku: initial?.sku ?? "",
     barcode: initial?.barcode ?? initialBarcode ?? "",
     category_id: initial?.category_id ?? "",
@@ -3521,7 +3522,7 @@ function ProductDialog({
                     icon: <Package className="size-4" />,
                     selected:
                       policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "GOOD",
@@ -3529,14 +3530,21 @@ function ProductDialog({
                         costing_method: "MOVING_AVERAGE",
                         is_sellable: true,
                         is_purchasable: true,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "FINISHED_GOOD" }
+                          : f,
+                      );
+                    },
                   },
                   {
                     key: "service",
                     title: lang === "ar" ? "خدمة" : "Service",
                     icon: <Sparkles className="size-4" />,
                     selected: policy.item_nature === "SERVICE",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "SERVICE",
@@ -3545,7 +3553,14 @@ function ProductDialog({
                         costing_method: "NONE",
                         is_sellable: true,
                         is_purchasable: false,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "SERVICE" }
+                          : f,
+                      );
+                    },
                   },
                   {
                     key: "nonstock",
@@ -3553,7 +3568,7 @@ function ProductDialog({
                     icon: <Boxes className="size-4" />,
                     selected:
                       policy.item_nature === "GOOD" && policy.inventory_policy === "UNTRACKED",
-                    apply: () =>
+                    apply: () => {
                       setPolicy((current) => ({
                         ...current,
                         item_nature: "GOOD",
@@ -3562,7 +3577,14 @@ function ProductDialog({
                         costing_method: "NONE",
                         is_sellable: true,
                         is_purchasable: true,
-                      })),
+                      }));
+                      // يتبع الدور الطبيعة ما دام على قيمته التلقائية.
+                      setForm((f) =>
+                        ["", "FINISHED_GOOD", "SERVICE", "NON_STOCK_ITEM"].includes(f.item_class)
+                          ? { ...f, item_class: "NON_STOCK_ITEM" }
+                          : f,
+                      );
+                    },
                   },
                 ].map((choice) => (
                   <button

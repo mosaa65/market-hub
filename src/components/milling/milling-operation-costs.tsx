@@ -57,7 +57,10 @@ export function MillingOperationCosts({
 
   const enabled = settings.data?.enabled !== false;
   const ratePerBag = settings.data?.autoCalculate ? (settings.data?.fuelRatePerBag ?? 0) : 0;
-  const laborDefault = settings.data?.laborDefault ?? 100;
+  /** أجر العامل لكل كيس مطحون (الافتراضي 100). */
+  const laborPerBag = settings.data?.laborDefault ?? 100;
+  const autoLabor =
+    milledBags > 0 && laborPerBag > 0 ? Math.round(milledBags * laborPerBag * 100) / 100 : 0;
   const defaultFuel = pickDefaultFuel(fuel.items, settings.data?.defaultDieselProductId);
   const selectedFuel = fuel.items.find((item) => item.id === value.dieselProductId);
   const autoQuantity = milledBags > 0 && ratePerBag > 0 ? roundQty(milledBags * ratePerBag) : 0;
@@ -73,8 +76,8 @@ export function MillingOperationCosts({
       directLaborCost:
         value.directLaborCost !== ""
           ? value.directLaborCost
-          : laborDefault > 0
-            ? String(laborDefault)
+          : autoLabor > 0
+            ? String(autoLabor)
             : "",
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,6 +90,14 @@ export function MillingOperationCosts({
     if (next !== value.dieselQuantity) onChange({ ...value, dieselQuantity: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoQuantity, value.dieselProductId]);
+
+  // 3) أجور العمالة تتبع عدد الأكياس (أكياس × أجر الكيس) ما لم تُعدَّل يدوياً.
+  useEffect(() => {
+    if (!enabled || !settings.isSuccess || laborTouched.current) return;
+    const next = autoLabor > 0 ? String(autoLabor) : "";
+    if (next !== value.directLaborCost) onChange({ ...value, directLaborCost: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLabor, enabled, settings.isSuccess]);
 
   const quantity = Number(value.dieselQuantity) || 0;
   const labor = Number(value.directLaborCost) || 0;
@@ -168,6 +179,19 @@ export function MillingOperationCosts({
             aria-label="أجور عمال الطحن المباشرة"
             className="h-9 rounded-xl border-border/80 bg-background text-sm font-bold text-primary"
           />
+          {autoLabor > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                laborTouched.current = false;
+                onChange({ ...value, directLaborCost: String(autoLabor) });
+              }}
+              className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
+              title="إعادة الاحتساب التلقائي"
+            >
+              {fmt(milledBags, 0)} كيس × {fmt(laborPerBag)} = {fmt(autoLabor)}
+            </button>
+          )}
         </div>
       </div>
 

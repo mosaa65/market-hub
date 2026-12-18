@@ -12,9 +12,11 @@ import { supabase } from "@/integrations/supabase/client";
  * - enabled: تفعيل بطاقة الوقود والأجور وترحيلها.
  * - fuelRatePerBag: لتر ديزل لكل كيس مطحون (الافتراضي 0.700).
  * - autoCalculate: الاحتساب التلقائي مفعّل متى كان المعدل أكبر من صفر.
- * - laborDefault: أجور العمالة المباشرة الافتراضية لكل عملية طحن (الافتراضي 100).
+ * - laborDefault: أجر العمالة المباشرة لكل كيس مطحون (الافتراضي 100)؛ الأجور = الأكياس × الأجر.
  * - defaultDieselProductId: صنف الديزل الافتراضي (اختياري).
- * - productionFuelRatePerBag / productionLaborDefault: نفس المفهوم لشاشة الإنتاج.
+ * - productionFuelRatePerBag / productionLaborDefault: لكل كيس مادة خام في شاشة الإنتاج.
+ *
+ * ملاحظة: العمودان *_direct_labor_default يحملان الآن «الأجر لكل كيس» (الاسم محفوظ للتوافق).
  *
  * يُقرأ الصف بـ select("*") حتى لا يفشل الاستعلام إذا لم يُطبَّق ترحيل الأعمدة الجديدة بعد.
  */

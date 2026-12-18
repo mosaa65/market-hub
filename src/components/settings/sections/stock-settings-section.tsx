@@ -556,10 +556,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                   <div className="grid gap-3 pt-2 sm:grid-cols-2">
                     <div className="grid gap-1.5">
                       <Label className="text-xs font-semibold">
-                        {t(
-                          "أجور العمالة المباشرة الافتراضية لكل عملية طحن",
-                          "Default direct labor per milling operation",
-                        )}
+                        {t("أجر العمالة المباشرة لكل كيس مطحون", "Direct labor per milled bag")}
                       </Label>
                       <AmountInput
                         min={0}
@@ -611,8 +608,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                     <div className="grid gap-1.5">
                       <Label className="text-xs font-semibold">
                         {t(
-                          "أجور العمالة المباشرة الافتراضية لكل أمر إنتاج",
-                          "Default direct labor per production order",
+                          "أجر العمالة المباشرة لكل كيس مادة خام",
+                          "Direct labor per raw-material bag",
                         )}
                       </Label>
                       <AmountInput
