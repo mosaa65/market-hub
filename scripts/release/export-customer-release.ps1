@@ -3,7 +3,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')]
     [string]$ReleaseTag,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA "VortexERP\release-packages"),
-    [switch]$IncludeSupabaseImages
+    [switch]$IncludeSupabaseImages,
+    [switch]$ResumePartial
 )
 
 Set-StrictMode -Version Latest
@@ -114,6 +115,44 @@ function Test-DockerImageExists([string]$Image) {
     throw "Could not inspect Docker image tag '$Image' (exit $($inspection.ExitCode)).`n$errorText"
 }
 
+function Get-TarEntryText([string]$ArchivePath, [string]$EntryPath) {
+    $tarCommand = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if (-not $tarCommand) { return $null }
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $rawOutput = @(& $tarCommand.Source -xOf $ArchivePath $EntryPath 2>&1)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) { return $null }
+
+    return (@($rawOutput | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+        else { [string]$_ }
+    }) -join "`n")
+}
+
+function Test-DockerArchiveMatchesImage([string]$ArchivePath, [string]$Image, [string]$ImageId) {
+    $ociIndexText = Get-TarEntryText $ArchivePath "index.json"
+    $dockerManifestText = Get-TarEntryText $ArchivePath "manifest.json"
+    if (-not $ociIndexText -or -not $dockerManifestText) { return $false }
+
+    try {
+        $ociIndex = ConvertFrom-Json -InputObject $ociIndexText -ErrorAction Stop
+        $dockerManifest = @(ConvertFrom-Json -InputObject $dockerManifestText -ErrorAction Stop)
+        $matchingIndex = @($ociIndex.manifests | Where-Object { $_.digest -eq $ImageId })
+        $matchingTag = @($dockerManifest | Where-Object { $_.RepoTags -contains $Image })
+        return ($matchingIndex.Count -eq 1 -and $matchingTag.Count -eq 1)
+    }
+    catch {
+        return $false
+    }
+}
+
 $sourceWorktree = @(& git -C $RepoRoot status --porcelain=v1 --untracked-files=all)
 if ($LASTEXITCODE -ne 0) { throw "Could not inspect the Git working tree; release provenance is unknown." }
 if ($sourceWorktree.Count -gt 0) {
@@ -167,7 +206,18 @@ function Assert-LinuxAmd64Image([string]$Image) {
 }
 
 $releaseDirectory = Join-Path $OutputDirectory $ReleaseTag
-if (Test-Path -LiteralPath $releaseDirectory) { throw "Release output already exists; choose another tag or review it manually: $releaseDirectory" }
+if (Test-Path -LiteralPath $releaseDirectory) {
+    if (-not $ResumePartial) { throw "Release output already exists; use -ResumePartial only for an incomplete export created by this script: $releaseDirectory" }
+    if (Test-Path -LiteralPath (Join-Path $releaseDirectory "release.json")) {
+        throw "The release already has a manifest and cannot be resumed as a partial export: $releaseDirectory"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $releaseDirectory "images") -PathType Container)) {
+        throw "The existing release directory has no images folder and cannot be resumed safely: $releaseDirectory"
+    }
+}
+elseif ($ResumePartial) {
+    throw "-ResumePartial was specified but no partial release directory exists: $releaseDirectory"
+}
 $imageDirectory = Join-Path $releaseDirectory "images"
 $deployOutput = Join-Path $releaseDirectory "deploy"
 $scriptsOutput = Join-Path $releaseDirectory "scripts"
@@ -233,9 +283,18 @@ try {
     for ($index = 0; $index -lt $images.Count; $index++) {
         $archiveName = "image-{0:D2}.tar" -f ($index + 1)
         $archivePath = Join-Path $imageDirectory $archiveName
-        Write-Host "Exporting image $($index + 1)/$($images.Count): $($images[$index])" -ForegroundColor Cyan
-        & docker save --output $archivePath $images[$index]
-        if ($LASTEXITCODE -ne 0) { throw "Docker could not export image $($images[$index])." }
+        $reuseArchive = $false
+        if ($ResumePartial -and (Test-Path -LiteralPath $archivePath -PathType Leaf)) {
+            $reuseArchive = Test-DockerArchiveMatchesImage $archivePath $images[$index] $imageRecords[$index].id
+        }
+        if ($reuseArchive) {
+            Write-Host "Reusing verified image $($index + 1)/$($images.Count): $($images[$index])" -ForegroundColor DarkCyan
+        }
+        else {
+            Write-Host "Exporting image $($index + 1)/$($images.Count): $($images[$index])" -ForegroundColor Cyan
+            & docker save --output $archivePath $images[$index]
+            if ($LASTEXITCODE -ne 0) { throw "Docker could not export image $($images[$index])." }
+        }
 
         $archive = Get-Item -LiteralPath $archivePath
         if ($archive.Length -ge 3.5GB) {
@@ -377,7 +436,9 @@ END $$;
         # Edge Runtime volume. Customer first-install machines can therefore
         # boot the functions offline without pulling jsr:/esm.sh dependencies.
         $cacheHelperName = "vortex-deno-cache-export-$([guid]::NewGuid().ToString('N'))"
-        $cacheHelperCommand = 'mkdir -p /tmp/vortex-deno-cache && cp -a /root/.cache/deno/. /tmp/vortex-deno-cache/ && test -n "$(find /tmp/vortex-deno-cache -type f -print -quit)"'
+        # Avoid nested shell quotes here: Windows PowerShell 5.1 can strip them
+        # while forwarding the command string to Docker's native argument parser.
+        $cacheHelperCommand = 'mkdir -p /tmp/vortex-deno-cache && cp -a /root/.cache/deno/. /tmp/vortex-deno-cache/ && find /tmp/vortex-deno-cache -type f -print -quit > /tmp/vortex-deno-cache-first-file && test -s /tmp/vortex-deno-cache-first-file'
         $cacheHelper = Invoke-DockerCaptured @(
             "run", "--name", $cacheHelperName, "--pull=never",
             "--mount", "type=volume,source=$denoCacheVolume,target=/root/.cache/deno",
