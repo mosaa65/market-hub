@@ -622,7 +622,7 @@ export class CustodyDocumentRepository {
   async insertMillingRevision(
     tx: PoolClient,
     args: {
-      documentType: "milling_intake" | "milling_delivery";
+      documentType: "milling_intake" | "milling_delivery" | "milling_operation";
       documentId: string;
       documentNumber: string;
       revisionNumber: number;
