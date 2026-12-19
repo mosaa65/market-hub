@@ -64,7 +64,10 @@ for (const file of files) {
   const beginMatch = /^(?<prefix>(?:\s+|--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/\s*|SET\s+(?:(?:LOCAL|SESSION)\s+)?search_path\s+(?:TO|=)\s*[^;]+;\s*)*)BEGIN\s*;/i.exec(sql);
   const commitMatch = /\bCOMMIT\s*;\s*(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/\s*)|(?:NOTIFY\b[^;]*;\s*))*\s*$/i.exec(sql);
   if (Boolean(beginMatch) !== Boolean(commitMatch)) {
-    const hash = createHash("sha256").update(sql, "utf8").digest("hex").toUpperCase();
+    const hash = createHash("sha256")
+      .update(sql.replace(/\r\n?/g, "\n"), "utf8")
+      .digest("hex")
+      .toUpperCase();
     const isKnownLegacyOpenBegin =
       version === legacyTransactionException.version &&
       file === legacyTransactionException.name &&
