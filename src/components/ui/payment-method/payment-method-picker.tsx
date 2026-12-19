@@ -7,7 +7,7 @@ import { normalizeForSearch } from "@/design/fuzzy";
  */
 
 import { useMemo, useState, useRef } from "react";
-import { Check, ChevronDown, Sparkles, Wallet } from "lucide-react";
+import { Check, ChevronDown, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,20 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import {
   getPaymentMethodDefinition,
@@ -106,8 +119,17 @@ export function PaymentMethodPicker({
 }: PaymentMethodPickerProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const compact = useIsCompactViewport();
+  const allowedSorts = useMemo<PickerSortId[]>(() => ["usage", "recent", "name"], []);
+  const [sort, setSort] = usePickerSort("payment-method", "usage", allowedSorts);
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePickerUsage("payment-method");
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (next) refreshUsage();
+  };
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -139,6 +161,8 @@ export function PaymentMethodPicker({
     );
   }, [options, allowedLegacyValues, value]);
 
+  const showSort = selectableOptions.length >= PICKER_SORT_MIN_OPTIONS;
+
   const labelFor = (method: PaymentMethodPickerMethod): string => {
     const name = isRtl ? method.nameAr : (method.nameEn ?? method.nameAr);
     if (name && name.trim()) return name;
@@ -168,7 +192,15 @@ export function PaymentMethodPicker({
         ? paymentMethodLabel(value, isRtl ? "ar" : "en")
         : undefined;
 
+  const sortedOptions = showSort
+    ? sortPickerItems(selectableOptions, sort, usage, {
+        id: (m) => m.id,
+        name: (m) => labelFor(m),
+      })
+    : selectableOptions;
+
   const select = (id: string) => {
+    recordUsage(id);
     onChange(id);
     setOpen(false);
     setSearchQuery("");
@@ -246,41 +278,42 @@ export function PaymentMethodPicker({
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent
-          align={isRtl ? "end" : "start"}
-          sideOffset={5}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            searchInputRef.current?.focus();
-          }}
-          collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          sticky="always"
-          avoidCollisions
-          className="max-h-[min(28rem,72dvh)] w-[min(360px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
+        <PickerSurface
+          open={open}
+          onOpenChange={setOpen}
+          compact={compact}
+          title={ariaLabel ?? (isRtl ? "طريقة الدفع" : "Payment method")}
+          isArabic={isRtl}
+          focusRef={searchInputRef}
+          maxHeight="28rem"
+          widthClassName="w-[min(360px,calc(100vw-1rem))]"
         >
-          <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-primary/10 text-primary">
-                <Wallet className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <span className="block truncate text-sm font-bold text-foreground">
-                  {ariaLabel ?? (isRtl ? "طريقة الدفع" : "Payment method")}
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {isRtl ? "اختر من القائمة أو ابحث" : "Select or search"}
-                </span>
-              </div>
-            </div>
-            <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
-              {selectableOptions.length}
-            </span>
-          </div>
+          <PickerHeader
+            icon={<Wallet />}
+            title={ariaLabel ?? (isRtl ? "طريقة الدفع" : "Payment method")}
+            subtitle={isRtl ? "اختر من القائمة أو ابحث" : "Select or search"}
+            count={selectableOptions.length}
+            compact={compact}
+            isArabic={isRtl}
+            onClose={() => setOpen(false)}
+          />
+          {showSort && (
+            <PickerSortChips
+              allowed={allowedSorts}
+              value={sort}
+              onChange={setSort}
+              isArabic={isRtl}
+              onAfterChange={() => {
+                listRef.current?.scrollTo({ top: 0 });
+                searchInputRef.current?.focus();
+              }}
+            />
+          )}
 
           <Command
             dir={isRtl ? "rtl" : "ltr"}
             filter={paymentCommandFilter}
-            className="rounded-none bg-transparent"
+            className={PICKER_COMMAND_CLASS}
           >
             <CommandInput
               ref={searchInputRef}
@@ -290,13 +323,13 @@ export function PaymentMethodPicker({
               placeholder={isRtl ? "ابحث عن طريقة دفع..." : "Search payment method..."}
               className="h-11 text-xs"
             />
-            <CommandList className="max-h-[min(20rem,46dvh)] p-1.5 custom-scrollbar">
+            <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
               <CommandEmpty className="py-8 text-center text-xs text-muted-foreground">
                 {isRtl ? "لا توجد نتائج مطابقة" : "No matching results"}
               </CommandEmpty>
 
               <CommandGroup>
-                {selectableOptions.map((method) => {
+                {sortedOptions.map((method) => {
                   const active = value === method.id;
                   return (
                     <CommandItem
@@ -368,7 +401,7 @@ export function PaymentMethodPicker({
               </CommandGroup>
             </CommandList>
           </Command>
-        </PopoverContent>
+        </PickerSurface>
       </Popover>
     </div>
   );

@@ -56,6 +56,7 @@ import {
   ArrowRight,
   ArrowLeft,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";

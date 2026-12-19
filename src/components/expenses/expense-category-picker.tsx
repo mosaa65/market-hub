@@ -1,14 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import {
-  AlertCircle,
-  Check,
-  ChevronDown,
-  Landmark,
-  RefreshCw,
-  Sparkles,
-  Tag,
-  Tags,
-} from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Landmark, RefreshCw, Tag, Tags } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +11,20 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import type { ExpenseLookupCategory } from "@/lib/expenses/types";
 
@@ -37,6 +41,9 @@ export interface ExpenseCategoryPickerProps {
   onRetry?: () => void;
   invalid?: boolean;
   disabled?: boolean;
+  /** مفتاح حفظ الفرز؛ الافتراضي المسار الحالي. */
+  sortScope?: string;
+  defaultSort?: PickerSortId;
 }
 
 /* ------------------------------------------------------------------ */
@@ -135,8 +142,12 @@ export function ExpenseCategoryPicker({
   onRetry,
   invalid = false,
   disabled = false,
+  sortScope,
+  defaultSort = "usage",
 }: ExpenseCategoryPickerProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const compact = useIsCompactViewport();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
@@ -149,24 +160,32 @@ export function ExpenseCategoryPicker({
   const fallbackLabel =
     emptyLabel ?? (isArabic ? "اختر تصنيف المصروف..." : "Select expense category...");
 
-  /**
-   * عند وجود عدد كبير من التصنيفات، نبرز الأكثر استخداماً في أعلى القائمة
-   * (مثل قسم الجهة الافتراضية في قائمة العملاء) لتسهيل الوصول السريع مع منع التكرار.
-   */
-  const { frequent, regular } = useMemo(() => {
-    if (categories.length < 6) {
-      return { frequent: [] as ExpenseLookupCategory[], regular: categories };
-    }
-    const topUsed = [...categories]
-      .filter((category) => Number(category.usage_count ?? 0) > 0)
-      .sort((a, b) => Number(b.usage_count ?? 0) - Number(a.usage_count ?? 0))
-      .slice(0, 3);
-    const frequentIds = new Set(topUsed.map((category) => category.id));
-    const rest = categories.filter((category) => !frequentIds.has(category.id));
-    return { frequent: topUsed, regular: rest };
-  }, [categories]);
+  // ── الفرز (محفوظ لكل شاشة): الأكثر استخداماً يجمع عدّاد الخادم وعدّاد الجهاز ──
+  const allowedSorts = useMemo<PickerSortId[]>(() => ["usage", "recent", "code", "name"], []);
+  const showSort = categories.length >= PICKER_SORT_MIN_OPTIONS;
+  const [sort, setSort] = usePickerSort("expense-category", defaultSort, allowedSorts, sortScope);
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePickerUsage("expense-category");
+
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (next) refreshUsage();
+  };
+
+  const sorted = useMemo(
+    () =>
+      showSort
+        ? sortPickerItems(categories, sort, usage, {
+            id: (c) => c.id,
+            name: (c) => categoryDisplayName(c, isArabic),
+            code: (c) => c.account_code,
+            serverUsage: (c) => Number(c.usage_count ?? 0),
+          })
+        : categories,
+    [categories, sort, usage, showSort, isArabic],
+  );
 
   const select = (nextValue: string) => {
+    recordUsage(nextValue);
     onChange(nextValue);
     setOpen(false);
     if (triggerRef.current) {
@@ -325,41 +344,45 @@ export function ExpenseCategoryPicker({
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent
-        align={isArabic ? "end" : "start"}
-        sideOffset={5}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }}
-        collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        sticky="always"
-        avoidCollisions
-        className="max-h-[min(28rem,70dvh)] w-[min(380px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        compact={compact}
+        title={label}
+        isArabic={isArabic}
+        focusRef={searchInputRef}
       >
         {/* الهدر المتدرج المطابق لقائمة العملاء في نقطة البيع */}
-        <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-primary/10 text-primary">
-              <Tags className="size-4.5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-foreground">{label}</span>
-              <span className="block text-[11px] text-muted-foreground">
-                {isArabic
-                  ? "اختر من القائمة أو ابحث بالاسم أو رمز الحساب"
-                  : "Select or search by name or account code"}
-              </span>
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
-            {categories.length}
-          </span>
-        </div>
+        <PickerHeader
+          icon={<Tags />}
+          title={label}
+          subtitle={
+            isArabic
+              ? "اختر من القائمة أو ابحث بالاسم أو رمز الحساب"
+              : "Select or search by name or account code"
+          }
+          count={categories.length}
+          compact={compact}
+          isArabic={isArabic}
+          onClose={() => setOpen(false)}
+        />
+        {showSort && (
+          <PickerSortChips
+            allowed={allowedSorts}
+            value={sort}
+            onChange={setSort}
+            isArabic={isArabic}
+            labels={{ code: isArabic ? "رمز الحساب" : "Account code" }}
+            onAfterChange={() => {
+              listRef.current?.scrollTo({ top: 0 });
+              searchInputRef.current?.focus();
+            }}
+          />
+        )}
 
         <Command
           dir={isArabic ? "rtl" : "ltr"}
-          className="rounded-none bg-transparent"
+          className={PICKER_COMMAND_CLASS}
           /*
            * Enter بعد اختيار بند (يُغلق قائمة cmdk) ينقل التركيز لخطوة السلسلة:
            * المبلغ ← طريقة السداد ← البيان ← بند الإنتاج التالي ← زر الترحيل.
@@ -381,7 +404,7 @@ export function ExpenseCategoryPicker({
             }
             className="h-11 text-xs"
           />
-          <CommandList className="max-h-[min(22rem,48dvh)] p-1.5">
+          <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
             {error && categories.length === 0 ? (
               <div className="flex flex-col items-center gap-2.5 px-3 py-6 text-center">
                 <span className="grid size-9 place-items-center rounded-full bg-destructive/10 text-destructive">
@@ -437,43 +460,16 @@ export function ExpenseCategoryPicker({
                   </>
                 ) : null}
 
-                {frequent.length > 0 ? (
-                  <CommandGroup
-                    heading={
-                      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
-                        <Sparkles className="size-3" />
-                        {isArabic ? "الأكثر استخداماً" : "Most used"}
-                      </span>
-                    }
-                    className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-                  >
-                    {frequent.map(renderCategoryItem)}
-                  </CommandGroup>
-                ) : null}
-
-                {frequent.length > 0 && regular.length > 0 ? (
-                  <CommandSeparator className="my-1 bg-border/50" />
-                ) : null}
-
-                {regular.length > 0 ? (
-                  <CommandGroup
-                    heading={
-                      frequent.length > 0 ? (
-                        <span className="text-[10px] font-semibold text-muted-foreground">
-                          {isArabic ? "بقية التصنيفات" : "Other categories"}
-                        </span>
-                      ) : undefined
-                    }
-                    className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-                  >
-                    {regular.map(renderCategoryItem)}
+                {sorted.length > 0 ? (
+                  <CommandGroup className="p-0 [&_[cmdk-group-items]]:space-y-1">
+                    {sorted.map(renderCategoryItem)}
                   </CommandGroup>
                 ) : null}
               </>
             )}
           </CommandList>
         </Command>
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   );
 }

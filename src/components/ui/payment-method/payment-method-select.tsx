@@ -31,7 +31,20 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -203,8 +216,24 @@ export function PaymentMethodSelect({
   } = useCompanyBankAccounts();
 
   const treasuryLoading = cashboxesLoading || bankAccountsLoading;
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpenState] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const compact = useIsCompactViewport();
+  const paymentSorts = React.useMemo<PickerSortId[]>(() => ["usage", "recent", "name"], []);
+  const [sort, setSort] = usePickerSort("payment-method", "usage", paymentSorts);
+  const {
+    usage: paymentUsage,
+    record: recordPaymentUsage,
+    refresh: refreshPaymentUsage,
+  } = usePickerUsage("payment-method");
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      setOpenState(next);
+      if (next) refreshPaymentUsage();
+    },
+    [refreshPaymentUsage],
+  );
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -390,6 +419,7 @@ export function PaymentMethodSelect({
         chartAccountId?: string | null;
       },
     ) => {
+      recordPaymentUsage(method.id);
       onChange(method);
       if (onSettlementChange && settlement) {
         const configured = method.defaultAccount;
@@ -483,6 +513,8 @@ export function PaymentMethodSelect({
       defaultWallet,
       banks,
       defaultBank,
+      recordPaymentUsage,
+      setOpen,
     ],
   );
 
@@ -490,7 +522,7 @@ export function PaymentMethodSelect({
     setOpen(false);
     setSearchQuery("");
     onChooseSplit?.();
-  }, [onChooseSplit]);
+  }, [onChooseSplit, setOpen]);
 
   /**
    * تجميع طرق الدفع في فئات منظمة ومريحة للتصفح
@@ -519,8 +551,24 @@ export function PaymentMethodSelect({
       }
     }
 
-    return { cashList, bankList, walletList, cardList, creditList, otherList };
-  }, [options]);
+    if (options.length < PICKER_SORT_MIN_OPTIONS) {
+      return { cashList, bankList, walletList, cardList, creditList, otherList };
+    }
+    // الفرز داخل كل فئة مع إبقاء ترتيب الفئات (نقدي ← آجل ← بنك ← محفظة ← بطاقة).
+    const order = (list: ResolvedPaymentMethod[]) =>
+      sortPickerItems(list, sort, paymentUsage, {
+        id: (m) => m.id,
+        name: (m) => (isAr ? m.nameAr : (m.nameEn ?? m.nameAr)) ?? "",
+      });
+    return {
+      cashList: order(cashList),
+      bankList: order(bankList),
+      walletList: order(walletList),
+      cardList: order(cardList),
+      creditList: order(creditList),
+      otherList: order(otherList),
+    };
+  }, [options, sort, paymentUsage, isAr]);
 
   const selectedName = selected
     ? isAr
@@ -559,7 +607,7 @@ export function PaymentMethodSelect({
 
     window.addEventListener("keydown", handleGlobalKey);
     return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [disabled, loading]);
+  }, [disabled, loading, setOpen]);
 
   // الشارة «−» تظهر فقط على زر طرق الدفع الذي سيفتحه الاختصار فعلًا.
   const showShortcutBadge = usePrimaryShortcutTarget(
@@ -687,44 +735,43 @@ export function PaymentMethodSelect({
         </PopoverTrigger>
 
         {/* ── القائمة المنبثقة: مطابقة لتصميم Popover في قائمة العملاء ودليل الحسابات ── */}
-        <PopoverContent
-          align={isAr ? "end" : "start"}
-          sideOffset={5}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            searchInputRef.current?.focus();
-          }}
-          collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          sticky="always"
-          avoidCollisions
-          className="max-h-[min(30rem,75dvh)] w-[min(380px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
+        <PickerSurface
+          open={open}
+          onOpenChange={setOpen}
+          compact={compact}
+          title={label ?? t("methodAndAccount")}
+          isArabic={isAr}
+          focusRef={searchInputRef}
         >
           {/* هيدر القائمة: تدرج أنيق بلون الـ primary مع أيقونة وعنوان وعدد الطرق */}
-          <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/15 bg-primary/10 text-primary">
-                <Wallet className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <span className="block truncate text-sm font-bold text-foreground">
-                  {label ?? t("methodAndAccount")}
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  {isAr
-                    ? "اختر طريقة الدفع أو الصندوق أو البنك"
-                    : "Select method, cashbox, or bank"}
-                </span>
-              </div>
-            </div>
-            <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
-              {options.length + (onChooseSplit ? 1 : 0)}
-            </span>
-          </div>
+          <PickerHeader
+            icon={<Wallet />}
+            title={label ?? t("methodAndAccount")}
+            subtitle={
+              isAr ? "اختر طريقة الدفع أو الصندوق أو البنك" : "Select method, cashbox, or bank"
+            }
+            count={options.length + (onChooseSplit ? 1 : 0)}
+            compact={compact}
+            isArabic={isAr}
+            onClose={() => setOpen(false)}
+          />
+          {options.length >= PICKER_SORT_MIN_OPTIONS && (
+            <PickerSortChips
+              allowed={paymentSorts}
+              value={sort}
+              onChange={setSort}
+              isArabic={isAr}
+              onAfterChange={() => {
+                listRef.current?.scrollTo({ top: 0 });
+                searchInputRef.current?.focus();
+              }}
+            />
+          )}
 
           <Command
             dir={isAr ? "rtl" : "ltr"}
             filter={paymentCommandFilter}
-            className="rounded-none bg-transparent"
+            className={PICKER_COMMAND_CLASS}
           >
             <CommandInput
               ref={searchInputRef}
@@ -738,7 +785,7 @@ export function PaymentMethodSelect({
               }
               className="h-11 text-xs"
             />
-            <CommandList className="max-h-[min(22rem,50dvh)] p-1.5 custom-scrollbar">
+            <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
               <CommandEmpty className="py-8 text-center text-xs text-muted-foreground">
                 {t("noResults")}
               </CommandEmpty>
@@ -1106,7 +1153,7 @@ export function PaymentMethodSelect({
               )}
             </CommandList>
           </Command>
-        </PopoverContent>
+        </PickerSurface>
       </Popover>
 
       {/* ── تفاصيل التسوية الإضافية (اختيار الصندوق/البنك إن رغب، ورقم الحوالة) ── */}

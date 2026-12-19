@@ -100,6 +100,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "opening_balances",
   },
   {
+    key: "owner_drawings",
+    titleAr: "مسحوبات المالك",
+    titleEn: "Owner Drawings",
+    styleCategory: "owner_drawings",
+    matches: (entry) => entry.category === "owner_drawings",
+  },
+  {
     key: "hr",
     titleAr: "الموارد البشرية",
     titleEn: "Human Resources",
@@ -195,6 +202,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "finance")!,
   DAILY_GROUPS.find((g) => g.key === "treasury")!,
   DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
+  DAILY_GROUPS.find((g) => g.key === "owner_drawings")!,
   DAILY_GROUPS.find((g) => g.key === "hr")!,
   DAILY_GROUPS.find((g) => g.key === "statements")!,
   DAILY_GROUPS.find((g) => g.key === "reports")!,
@@ -246,6 +254,7 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
     "batches",
   ],
   opening_balances: ["opening-balances-create", "opening-balances"],
+  owner_drawings: ["owner-drawing-new", "owner-drawings"],
 };
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {

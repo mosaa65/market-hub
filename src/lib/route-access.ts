@@ -122,6 +122,8 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/finance": { allowedRoles: FINANCE },
   "/daily-journal": { allowedRoles: FINANCE },
   "/general-ledger": { allowedRoles: FINANCE },
+  "/owner-drawings": { allowedRoles: FINANCE },
+  "/owner-drawings/new": { allowedRoles: FINANCE },
   "/trial-balance": { allowedRoles: FINANCE },
   "/income-statement": { allowedRoles: FINANCE },
   "/balance-sheet": { allowedRoles: FINANCE },

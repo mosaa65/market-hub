@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { BookOpen, Check, ChevronDown, Landmark, Layers, Sparkles, Wallet } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Landmark, Layers, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +11,20 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { money } from "@/lib/format";
 
 export interface AccountOption {
@@ -75,6 +88,9 @@ export interface AccountPickerProps {
   onChange: (code: string) => void;
   lang?: string;
   className?: string;
+  /** مفتاح حفظ الفرز؛ الافتراضي المسار الحالي. */
+  sortScope?: string;
+  defaultSort?: PickerSortId;
 }
 
 export function AccountPicker({
@@ -83,30 +99,54 @@ export function AccountPicker({
   onChange,
   lang = "ar",
   className,
+  sortScope,
+  defaultSort = "code",
 }: AccountPickerProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const isArabic = lang === "ar";
+  const compact = useIsCompactViewport();
+
+  // ── الفرز (محفوظ لكل شاشة) ──
+  const hasBalance = accounts.some((account) => account.balance !== undefined);
+  const allowedSorts = useMemo<PickerSortId[]>(
+    () =>
+      hasBalance
+        ? ["code", "usage", "recent", "balance", "name"]
+        : ["code", "usage", "recent", "name"],
+    [hasBalance],
+  );
+  const showSort = accounts.length >= PICKER_SORT_MIN_OPTIONS;
+  const [sort, setSort] = usePickerSort("account", defaultSort, allowedSorts, sortScope);
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePickerUsage("account");
+
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (next) refreshUsage();
+  };
 
   const selected = useMemo(
     () => accounts.find((account) => account.code === value),
     [accounts, value],
   );
 
-  const { frequent, regular } = useMemo(() => {
-    if (accounts.length < 5) {
-      return { frequent: [] as AccountOption[], regular: accounts };
-    }
-    const top = [...accounts]
-      .sort((a, b) => (b.usage_count ?? 0) - (a.usage_count ?? 0))
-      .slice(0, 3);
-    const topCodes = new Set(top.map((a) => a.code));
-    return {
-      frequent: top,
-      regular: accounts.filter((a) => !topCodes.has(a.code)),
-    };
-  }, [accounts]);
+  const sorted = useMemo(
+    () =>
+      showSort
+        ? sortPickerItems(accounts, sort, usage, {
+            id: (a) => a.code,
+            name: (a) => a.name_ar,
+            code: (a) => a.code,
+            balance: (a) => a.balance,
+            serverUsage: (a) => a.usage_count,
+          })
+        : accounts,
+    [accounts, sort, usage, showSort],
+  );
 
   const select = (nextCode: string) => {
+    recordUsage(nextCode);
     onChange(nextCode);
     setOpen(false);
   };
@@ -231,49 +271,56 @@ export function AccountPicker({
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent
-        align="end"
-        sideOffset={6}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }}
-        className="max-h-[min(30rem,72dvh)] w-[min(400px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/80 bg-popover p-0 shadow-2xl"
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        compact={compact}
+        title={isArabic ? "قائمة الحسابات" : "Chart of Accounts"}
+        isArabic={isArabic}
+        focusRef={searchInputRef}
+        widthClassName="w-[min(400px,calc(100vw-1rem))]"
       >
-        <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-primary/[0.14] via-primary/[0.05] to-transparent px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary">
-              <BookOpen className="size-4" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-foreground">
-                {lang === "ar" ? "قائمة الحسابات" : "Chart of Accounts"}
-              </span>
-              <span className="block text-[11px] text-muted-foreground">
-                {lang === "ar"
-                  ? "ابحث باسم الحساب أو الرمز أو التصنيف"
-                  : "Search by account name, code or category"}
-              </span>
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-muted-foreground">
-            {accounts.length}
-          </span>
-        </div>
+        <PickerHeader
+          icon={<BookOpen />}
+          title={isArabic ? "قائمة الحسابات" : "Chart of Accounts"}
+          subtitle={
+            isArabic
+              ? "ابحث باسم الحساب أو الرمز أو التصنيف"
+              : "Search by account name, code or category"
+          }
+          count={accounts.length}
+          compact={compact}
+          isArabic={isArabic}
+          onClose={() => setOpen(false)}
+          toneClassName="from-primary/[0.14] via-primary/[0.05]"
+          iconClassName="rounded-full border-primary/20 bg-primary/10 text-primary"
+        />
+        {showSort && (
+          <PickerSortChips
+            allowed={allowedSorts}
+            value={sort}
+            onChange={setSort}
+            isArabic={isArabic}
+            onAfterChange={() => {
+              listRef.current?.scrollTo({ top: 0 });
+              searchInputRef.current?.focus();
+            }}
+          />
+        )}
 
-        <Command dir={lang === "ar" ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+        <Command dir={isArabic ? "rtl" : "ltr"} className={PICKER_COMMAND_CLASS}>
           <CommandInput
             ref={searchInputRef}
             placeholder={
-              lang === "ar"
+              isArabic
                 ? "ابحث بالاسم أو رمز الحساب (مثال: 1101 أو الصندوق)..."
                 : "Search name or code..."
             }
             className="h-11 text-xs"
           />
-          <CommandList className="max-h-[min(22rem,50dvh)] p-1.5">
+          <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
             <CommandEmpty className="py-8 text-center text-xs text-muted-foreground">
-              {lang === "ar" ? "لا توجد حسابات مطابقة للبحث" : "No matching accounts found"}
+              {isArabic ? "لا توجد حسابات مطابقة للبحث" : "No matching accounts found"}
             </CommandEmpty>
 
             <CommandItem
@@ -290,7 +337,7 @@ export function AccountPicker({
                 <Layers className="size-3.5" />
               </span>
               <span className="min-w-0 flex-1 truncate text-xs font-semibold">
-                {lang === "ar" ? "عرض كل الحسابات" : "Show all accounts"}
+                {isArabic ? "عرض كل الحسابات" : "Show all accounts"}
               </span>
               <Check
                 className={cn("size-4 shrink-0 text-primary", !value ? "opacity-100" : "opacity-0")}
@@ -299,39 +346,14 @@ export function AccountPicker({
 
             <CommandSeparator className="my-1.5 bg-border/60" />
 
-            {frequent.length > 0 ? (
-              <CommandGroup
-                heading={
-                  <span className="flex items-center gap-1.5 text-[10px] font-semibold text-primary/85">
-                    <Sparkles className="size-3" />
-                    {lang === "ar" ? "الأكثر حركة" : "Most active"}
-                  </span>
-                }
-                className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-              >
-                {frequent.map(renderAccountItem)}
-              </CommandGroup>
-            ) : null}
-
-            {frequent.length > 0 && regular.length > 0 ? (
-              <CommandSeparator className="my-1.5 bg-border/60" />
-            ) : null}
-
-            {regular.length > 0 ? (
-              <CommandGroup
-                heading={
-                  <span className="text-[10px] font-semibold text-muted-foreground">
-                    {lang === "ar" ? "بقية الحسابات" : "Other accounts"}
-                  </span>
-                }
-                className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
-              >
-                {regular.map(renderAccountItem)}
+            {sorted.length > 0 ? (
+              <CommandGroup className="p-0 [&_[cmdk-group-items]]:space-y-1">
+                {sorted.map(renderAccountItem)}
               </CommandGroup>
             ) : null}
           </CommandList>
         </Command>
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   );
 }
