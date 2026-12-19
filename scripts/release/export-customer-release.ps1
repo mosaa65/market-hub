@@ -32,6 +32,8 @@ $ProductionCompose = Join-Path $DeployDirectory "compose.production.yaml"
 $LocalOverride = Join-Path $DeployDirectory "compose.local-production.override.yaml"
 $CustomerCompose = Join-Path $DeployDirectory "compose.customer.yaml"
 $CustomerSupabaseOverride = Join-Path $DeployDirectory "supabase-customer.override.yaml"
+$ProgressHelper = Join-Path $PSScriptRoot "customer-operation-progress.ps1"
+$MigrationCheck = Join-Path $RepoRoot "scripts/checks/check-migrations-order.mjs"
 
 $repoRootFullPath = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd('\', '/')
 $outputFullPath = [System.IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\', '/')
@@ -44,9 +46,32 @@ if ($outputFullPath -eq [System.IO.Path]::GetPathRoot($outputFullPath).TrimEnd('
     throw "Release output must be a dedicated folder, not a drive root."
 }
 
-foreach ($path in @($AppEnv, $StackEnv, (Join-Path $StackDirectory "docker-compose.yml"), $ProductionCompose, $LocalOverride, $CustomerCompose, $CustomerSupabaseOverride)) {
+foreach ($path in @($AppEnv, $StackEnv, (Join-Path $StackDirectory "docker-compose.yml"), $ProductionCompose, $LocalOverride, $CustomerCompose, $CustomerSupabaseOverride, $ProgressHelper, $MigrationCheck)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release build input is missing: $path" }
 }
+
+$nodeCommand = Get-Command node -ErrorAction SilentlyContinue
+if (-not $nodeCommand) { throw "Node.js is required on the build machine to validate migration files before exporting a release." }
+# Windows PowerShell 5.1 can turn native stderr into a terminating
+# NativeCommandError when ErrorActionPreference is Stop. Migration warnings are
+# expected on stderr, so capture them without losing Node's real exit code.
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+    $migrationCheckRawOutput = @(& $nodeCommand.Source $MigrationCheck 2>&1)
+    $migrationCheckExitCode = $LASTEXITCODE
+}
+finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+$migrationCheckOutput = @($migrationCheckRawOutput | ForEach-Object {
+    if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+    else { [string]$_ }
+})
+if ($migrationCheckExitCode -ne 0) {
+    throw "Migration preflight failed; no release images or package were produced:`n$($migrationCheckOutput -join "`n")"
+}
+Write-Host ($migrationCheckOutput -join "`n") -ForegroundColor Green
 
 $composeVersion = (& docker compose version --short).Trim().TrimStart('v')
 if ($LASTEXITCODE -ne 0 -or $composeVersion -notmatch '^\d+\.\d+\.\d+') {
@@ -261,9 +286,9 @@ exit /b %EXIT_CODE%
     Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/backup/backup-local-production.ps1") -Destination (Join-Path $scriptsOutput "backup-local-production.ps1")
     Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/db/protect-local-production-env.ps1") -Destination (Join-Path $scriptsOutput "protect-local-production-env.ps1")
     Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/db/apply-customer-system-seeds.ps1") -Destination (Join-Path $scriptsOutput "apply-customer-system-seeds.ps1")
-    Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/db/bootstrap-local-owner.mjs") -Destination (Join-Path $scriptsOutput "bootstrap-local-owner.mjs")
     Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/db/initialize-customer-docker-env.mjs") -Destination (Join-Path $scriptsOutput "initialize-customer-docker-env.mjs")
     Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/release/verify-release-images.ps1") -Destination (Join-Path $scriptsOutput "verify-release-images.ps1")
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "scripts/release/customer-operation-progress.ps1") -Destination (Join-Path $scriptsOutput "customer-operation-progress.ps1")
     Copy-Item -LiteralPath (Join-Path $DeployDirectory "install-new-customer.ps1") -Destination (Join-Path $deployOutput "install-new-customer.ps1")
     foreach ($migration in Get-ChildItem -LiteralPath (Join-Path $RepoRoot "supabase/migrations") -Filter "*.sql" -File) {
         Copy-Item -LiteralPath $migration.FullName -Destination (Join-Path $migrationsOutput $migration.Name)
@@ -421,7 +446,7 @@ Vortex ERP customer release: $ReleaseTag
 - The package contains no Git checkout, Node/npm installer, private environment file, database data, or Supabase Storage data.
 - For a schema-changing release, the updater creates a database and Storage backup, previews the bundled SQL, and asks before applying it.
 - Run install.bat for a clean customer installation or update.bat to load and activate this release; database migrations still require review and confirmation.
-- Use -IncludeSupabaseImages to add pinned Supabase images, the warmed Deno dependency cache, and a clean stack template for first-time installations. The installer generates unique secrets inside the bundled backend image, keeps database and Storage in stable host directories, applies system references and platform-admin accounts with installation-specific random passwords, then creates a customer owner. The platform-admin credentials are written to the protected data directory.
+- Use -IncludeSupabaseImages to add pinned Supabase images, the warmed Deno dependency cache, and a clean stack template for first-time installations. The installer generates unique secrets inside the bundled backend image, keeps database and Storage in stable host directories, applies system references and platform-admin accounts with installation-specific random passwords, and does not create a store owner. Sign in as a platform administrator to create the first store owner in the app. Progress and command output are logged under the installation directory's logs folder.
 - Never place customer .env files, database dumps, or Storage folders in this release directory.
 
 See deploy/update-customer-images.ps1 and release.json for the supported update path and exact image tags.

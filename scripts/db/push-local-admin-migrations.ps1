@@ -233,6 +233,59 @@ SELECT (
         throw "The migration ledger is missing or empty, but public contains $objectCount database objects. Refusing to apply the full migration history; reconcile or back up this database first."
     }
 }
+
+function Get-ValidatedMigrationSql([object]$Migration) {
+    $sql = Get-Content -LiteralPath $Migration.File.FullName -Raw
+    if ($sql -match '(?im)^\s*--\s*pg-delta:\s*transaction\s*=\s*false\s*$' -or
+        $sql -match '(?i)\b(?:CREATE|DROP|REINDEX)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b') {
+        throw "Non-transactional migration is not supported by this runner: $($Migration.File.Name)"
+    }
+
+    # Keep safe SQL preamble statements such as SET search_path, which some
+    # valid migrations place before their own BEGIN. The runner wraps the whole
+    # migration in a transaction, so that preamble still executes transactionally.
+    $beginPattern = '(?is)\A(?<prefix>(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?search_path\s+(?:TO|=)\s*[^;]+;\s*))*)BEGIN\s*;'
+    # Some historical migrations notify PostgREST after their own COMMIT.
+    # Remove only the wrapper COMMIT and retain those legal post-commit NOTIFYs
+    # inside the transaction this runner adds around the migration.
+    $commitPattern = '(?ims)^\s*COMMIT\s*;\s*(?<post>(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:NOTIFY\b[^;]*;\s*))*)\z'
+    $beginMatch = [regex]::Match($sql, $beginPattern)
+    $commitMatch = [regex]::Match($sql, $commitPattern)
+    $isKnownLegacyOpenBegin = $false
+    if ($beginMatch.Success -xor $commitMatch.Success) {
+        $knownLegacyVersion = "20261129000001"
+        $knownLegacyName = "20261129000001_restore_expense_read_and_management_rpc.sql"
+        $knownLegacyHash = "3B712B344B76BBBDDA90657DE736020BB055491713FF17BDC64798F0AC774158"
+        $currentHash = (Get-FileHash -LiteralPath $Migration.File.FullName -Algorithm SHA256).Hash
+        $isKnownLegacyOpenBegin = $beginMatch.Success -and -not $commitMatch.Success -and
+            $Migration.Version -eq $knownLegacyVersion -and
+            $Migration.File.Name -eq $knownLegacyName -and
+            $currentHash -eq $knownLegacyHash
+        if (-not $isKnownLegacyOpenBegin) {
+            throw "Migration has an unmatched outer BEGIN/COMMIT: $($Migration.File.Name)"
+        }
+
+        # This migration is already applied in existing databases and must stay
+        # byte-for-byte immutable. For a fresh install, remove its known stray
+        # outer BEGIN and let this runner's transaction commit the full file.
+        $migrationPreamble = $beginMatch.Groups['prefix'].Value
+        $sql = $migrationPreamble + $sql.Substring($beginMatch.Index + $beginMatch.Length)
+        Write-Host "Normalized the checksum-pinned legacy transaction wrapper for $($Migration.File.Name); its migration file was not edited." -ForegroundColor Yellow
+    }
+    if ($beginMatch.Success -and -not $isKnownLegacyOpenBegin) {
+        if (-not $commitMatch.Success) {
+            throw "Migration has an unmatched outer BEGIN/COMMIT: $($Migration.File.Name)"
+        }
+        $postCommitSql = $commitMatch.Groups['post'].Value
+        $migrationBodyStart = $beginMatch.Index + $beginMatch.Length
+        if ($commitMatch.Index -lt $migrationBodyStart) {
+            throw "Migration outer COMMIT precedes its BEGIN: $($Migration.File.Name)"
+        }
+        $migrationPreamble = $beginMatch.Groups['prefix'].Value
+        $sql = $migrationPreamble + $sql.Substring($migrationBodyStart, $commitMatch.Index - $migrationBodyStart) + $postCommitSql
+    }
+    return $sql
+}
 $unknownVersions = @($ledgerVersions | Where-Object { -not $localVersions.ContainsKey($_) })
 if ($unknownVersions.Count -gt 0) {
     throw "The database ledger contains versions missing from supabase/migrations: $($unknownVersions -join ', '). No migrations were run."
@@ -250,8 +303,13 @@ if ($pending.Count -eq 0) {
 Write-Host "Target: local Docker PostgreSQL at 127.0.0.1:5433, effective role supabase_admin." -ForegroundColor Yellow
 Write-Host "Pending migrations:"
 $pending | ForEach-Object { Write-Host "  $($_.File.Name)" }
+$validatedMigrationSql = @{}
+foreach ($migration in $pending) {
+    $validatedMigrationSql[$migration.Version] = Get-ValidatedMigrationSql $migration
+}
+Write-Host "Preflight passed: every pending migration has a supported transaction boundary." -ForegroundColor Green
 if ($DryRun) {
-    Write-Host "Dry run only; no SQL was applied." -ForegroundColor Cyan
+    Write-Host "Dry run only; pending-file transaction checks passed and no SQL was applied." -ForegroundColor Cyan
     return
 }
 
@@ -265,37 +323,7 @@ if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY LOCAL ADMIN MIGRATIONS
 }
 
 foreach ($migration in $pending) {
-    $sql = Get-Content -LiteralPath $migration.File.FullName -Raw
-    if ($sql -match '(?im)^\s*--\s*pg-delta:\s*transaction\s*=\s*false\s*$' -or
-        $sql -match '(?i)\b(?:CREATE|DROP|REINDEX)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b') {
-        throw "Non-transactional migration is not supported by this runner: $($migration.File.Name)"
-    }
-
-    # Keep safe SQL preamble statements such as SET search_path, which some
-    # valid migrations place before their own BEGIN. The runner wraps the whole
-    # migration in a transaction, so that preamble still executes transactionally.
-    $beginPattern = '(?is)\A(?<prefix>(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?search_path\s+(?:TO|=)\s*[^;]+;\s*))*)BEGIN\s*;'
-    # Some historical migrations notify PostgREST after their own COMMIT.
-    # Remove only the wrapper COMMIT and retain those legal post-commit NOTIFYs
-    # inside the transaction this runner adds around the migration.
-    $commitPattern = '(?ims)^\s*COMMIT\s*;\s*(?<post>(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*)|(?:NOTIFY\b[^;]*;\s*))*)\z'
-    $beginMatch = [regex]::Match($sql, $beginPattern)
-    $commitMatch = [regex]::Match($sql, $commitPattern)
-    if ($beginMatch.Success -xor $commitMatch.Success) {
-        throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
-    }
-    if ($beginMatch.Success) {
-        if (-not $commitMatch.Success) {
-            throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
-        }
-        $postCommitSql = $commitMatch.Groups['post'].Value
-        $migrationBodyStart = $beginMatch.Index + $beginMatch.Length
-        if ($commitMatch.Index -lt $migrationBodyStart) {
-            throw "Migration outer COMMIT precedes its BEGIN: $($migration.File.Name)"
-        }
-        $migrationPreamble = $beginMatch.Groups['prefix'].Value
-        $sql = $migrationPreamble + $sql.Substring($migrationBodyStart, $commitMatch.Index - $migrationBodyStart) + $postCommitSql
-    }
+    $sql = $validatedMigrationSql[$migration.Version]
 
     $escapedName = $migration.Name.Replace("'", "''")
     $historyInsert = "INSERT INTO supabase_migrations.schema_migrations (version, name, statements) VALUES ('$($migration.Version)', '$escapedName', NULL);"

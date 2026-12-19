@@ -34,7 +34,9 @@ if (Test-Path -LiteralPath $DataDirectory -PathType Container) {
 $ReleaseDirectory = Split-Path -Parent $PSScriptRoot
 $ManifestPath = Join-Path $ReleaseDirectory "release.json"
 $HashPath = Join-Path $ReleaseDirectory "images/SHA256.txt"
+$ProgressScript = Join-Path $ReleaseDirectory "scripts/customer-operation-progress.ps1"
 $DeployDirectory = Join-Path $InstallDirectory "deploy"
+$LogDirectory = Join-Path $InstallDirectory "logs"
 $StackDirectory = Join-Path $DeployDirectory "supabase-stack"
 $InstalledCompose = Join-Path $DeployDirectory "compose.customer.yaml"
 $InstalledAppEnv = Join-Path $DeployDirectory ".env.local-production"
@@ -43,13 +45,19 @@ $StackOverride = Join-Path $StackDirectory "docker-compose.local-production.over
 $StackEnv = Join-Path $StackDirectory ".env"
 $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrations.ps1"
 $SeedRunner = Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.ps1"
-$OwnerScript = Join-Path $InstallDirectory "scripts/bootstrap-local-owner.mjs"
-$EnvGenerator = Join-Path $InstallDirectory "scripts/initialize-customer-docker-env.mjs"
 $PlatformAdminCredentials = Join-Path $DataDirectory "platform-admin-credentials.txt"
 
 foreach ($path in @($ManifestPath, $HashPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release package is incomplete: $path" }
 }
+if (-not (Test-Path -LiteralPath $ProgressScript -PathType Leaf)) { throw "Release progress monitor is missing: $ProgressScript" }
+$dockerCommand = Get-Command docker -ErrorAction SilentlyContinue
+if (-not $dockerCommand) { throw "Docker Desktop CLI was not found. Start or install Docker Desktop first." }
+$powershellCommand = Get-Command powershell.exe -ErrorAction SilentlyContinue
+if (-not $powershellCommand) { throw "Windows PowerShell was not found. This customer installer requires powershell.exe." }
+$ProgressScript = [System.IO.Path]::GetFullPath($ProgressScript)
+. $ProgressScript
+$OperationLog = Join-Path $LogDirectory ("install-{0}-{1}.log" -f $ReleaseTag, (Get-Date -Format "yyyyMMdd-HHmmss"))
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 if ($manifest.release_tag -ne $ReleaseTag -or $manifest.contains_supabase_images -ne $true -or
     $manifest.supabase_template_included -ne $true -or
@@ -96,11 +104,12 @@ foreach ($path in @(
     (Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.ps1"),
     (Join-Path $InstallDirectory "scripts/backup-local-production.ps1"),
     (Join-Path $InstallDirectory "scripts/protect-local-production-env.ps1"),
-    (Join-Path $InstallDirectory "scripts/bootstrap-local-owner.mjs"),
     (Join-Path $InstallDirectory "scripts/initialize-customer-docker-env.mjs")
 )) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing installation material: $path" }
 }
+Initialize-VortexCustomerOperationLog -Path $OperationLog
+Write-VortexCustomerProgress -Stage "PREFLIGHT" -Message "Package and empty install paths verified." -LogPath $OperationLog
 New-Item -ItemType Directory -Force -Path $DeployDirectory, $StackDirectory, (Join-Path $InstallDirectory "scripts"), (Join-Path $InstallDirectory "supabase/migrations"), (Join-Path $InstallDirectory "supabase/seeds/01_system") | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $templateDirectory -Force) {
     Copy-Item -LiteralPath $item.FullName -Destination $StackDirectory -Recurse -Force
@@ -111,7 +120,6 @@ foreach ($scriptName in @(
     "apply-customer-system-seeds.ps1",
     "backup-local-production.ps1",
     "protect-local-production-env.ps1",
-    "bootstrap-local-owner.mjs",
     "initialize-customer-docker-env.mjs"
 )) {
     Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "scripts/$scriptName") -Destination (Join-Path $InstallDirectory "scripts/$scriptName")
@@ -129,8 +137,9 @@ $icaclsPath = Join-Path $env:SystemRoot "System32/icacls.exe"
 if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to the new database, Storage, and backup data directory." }
 
 foreach ($imageArchivePath in $imageArchivePaths) {
-    & docker load --input $imageArchivePath
-    if ($LASTEXITCODE -ne 0) { throw "Could not load image archive: $(Split-Path -Leaf $imageArchivePath)" }
+    $imageName = Split-Path -Leaf $imageArchivePath
+    Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments @("load", "--input", $imageArchivePath) `
+        -Description "Loading customer image archive $imageName" -LogPath $OperationLog | Out-Null
 }
 Assert-ReleaseImagesLoaded $manifest
 
@@ -139,27 +148,33 @@ if ($edgeRuntimeImages.Count -ne 1) { throw "The first-install package must cont
 $denoCacheSource = (Join-Path $StackDirectory "deno-cache").Replace('\', '/')
 & docker volume create supabase_deno-cache *> $null
 if ($LASTEXITCODE -ne 0) { throw "Could not prepare the persistent Supabase Deno dependency cache volume." }
-& docker run --rm --pull=never --network none `
-    --mount "type=volume,source=supabase_deno-cache,target=/root/.cache/deno" `
-    --mount "type=bind,source=$denoCacheSource,target=/seed,readonly" `
-    --entrypoint sh $edgeRuntimeImages[0] -c "mkdir -p /root/.cache/deno && cp -a /seed/. /root/.cache/deno/"
-if ($LASTEXITCODE -ne 0) { throw "Could not seed the Supabase Deno dependency cache from the offline release package." }
+$denoCacheArgs = @(
+    "run", "--rm", "--pull=never", "--network", "none",
+    "--mount", "type=volume,source=supabase_deno-cache,target=/root/.cache/deno",
+    "--mount", "type=bind,source=$denoCacheSource,target=/seed,readonly",
+    "--entrypoint", "sh", $edgeRuntimeImages[0], "-c", "mkdir -p /root/.cache/deno && cp -a /seed/. /root/.cache/deno/"
+)
+Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments $denoCacheArgs `
+    -Description "Preparing the offline Supabase function dependency cache" -LogPath $OperationLog | Out-Null
 
 $backendImage = "vortex-erp-backend:$ReleaseTag"
 $stackSource = $StackDirectory.Replace('\', '/')
 $deploySource = $DeployDirectory.Replace('\', '/')
 $scriptSource = (Join-Path $InstallDirectory "scripts").Replace('\', '/')
 $dataPath = $DataDirectory.Replace('\', '/').TrimEnd('/')
-& docker run --rm `
-    --mount "type=bind,source=$stackSource,target=/stack" `
-    --mount "type=bind,source=$deploySource,target=/deploy" `
-    --mount "type=bind,source=$scriptSource,target=/app/scripts,readonly" `
-    --env "VORTEX_RELEASE=$ReleaseTag" `
-    --env "VORTEX_DATA_DIR=$dataPath" `
-    --env "VORTEX_STACK_DIRECTORY=/stack" `
-    --env "VORTEX_DEPLOY_DIRECTORY=/deploy" `
-    --entrypoint node $backendImage /app/scripts/initialize-customer-docker-env.mjs
-if ($LASTEXITCODE -ne 0) { throw "Could not generate private customer configuration. No Supabase containers were started." }
+$environmentArgs = @(
+    "run", "--rm",
+    "--mount", "type=bind,source=$stackSource,target=/stack",
+    "--mount", "type=bind,source=$deploySource,target=/deploy",
+    "--mount", "type=bind,source=$scriptSource,target=/app/scripts,readonly",
+    "--env", "VORTEX_RELEASE=$ReleaseTag",
+    "--env", "VORTEX_DATA_DIR=$dataPath",
+    "--env", "VORTEX_STACK_DIRECTORY=/stack",
+    "--env", "VORTEX_DEPLOY_DIRECTORY=/deploy",
+    "--entrypoint", "node", $backendImage, "/app/scripts/initialize-customer-docker-env.mjs"
+)
+Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments $environmentArgs `
+    -Description "Generating private customer environment files" -LogPath $OperationLog | Out-Null
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory "scripts/protect-local-production-env.ps1")
 if ($LASTEXITCODE -ne 0) {
@@ -173,29 +188,34 @@ $supabaseArgs = @(
 )
 & docker @supabaseArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw "The generated Supabase Compose configuration is invalid. No containers were started." }
-Write-Host "Starting the pinned Supabase images with persistent data under $dataPath ..." -ForegroundColor Cyan
-& docker @supabaseArgs up -d --pull never --wait
-if ($LASTEXITCODE -ne 0) { throw "Supabase did not become ready. Keep the generated data directory and inspect Docker logs before retrying." }
+Write-VortexCustomerProgress -Stage "SUPABASE" -Message "Starting pinned services with persistent data under $dataPath." -LogPath $OperationLog
+Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments ($supabaseArgs + @("up", "-d", "--pull", "never", "--wait")) `
+    -Description "Starting Supabase and waiting for database and API health checks" -LogPath $OperationLog | Out-Null
 
 $previousErrorPreference = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
-    $migrationPreview = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $MigrationRunner -DryRun 2>&1)
-    $migrationExitCode = $LASTEXITCODE
+    $migrationPreviewResult = Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
+        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-DryRun") `
+        -Description "Previewing first-install schema migrations" -LogPath $OperationLog
+    $migrationPreview = @($migrationPreviewResult.Output)
+    $migrationExitCode = $migrationPreviewResult.ExitCode
 }
 finally { $ErrorActionPreference = $previousErrorPreference }
-if ($migrationExitCode -ne 0) { throw "Migration preview failed; no app containers were started:`n$($migrationPreview -join "`n")" }
+if ($migrationExitCode -ne 0) { throw "Migration preview failed; no app containers were started. Log: $OperationLog" }
 if (($migrationPreview -join "`n") -match "up to date") { throw "A new empty customer database unexpectedly has an existing application migration ledger." }
-Write-Host ($migrationPreview -join "`n")
 $migrationConfirmation = (Read-Host "Type yes to initialize the new empty customer database").Trim()
 if ($migrationConfirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled. Supabase is running with an empty application schema; no application images were started." }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $MigrationRunner -Yes
-if ($LASTEXITCODE -ne 0) { throw "Schema initialization failed. Preserve the generated data directory and review the migration ledger." }
+Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
+    -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes") `
+    -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog | Out-Null
 
 $seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS to add references and platform accounts (no sample company/products)").Trim()
 if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SeedRunner -Yes -IncludePlatformAdmins -PlatformAdminCredentialsPath $PlatformAdminCredentials
-if ($LASTEXITCODE -ne 0) { throw "Customer reference seeds failed. Preserve the database and review the seed transaction before continuing." }
+Write-VortexCustomerProgress -Stage "SEEDS" -Message "Applying system references and platform-admin accounts." -LogPath $OperationLog
+Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
+    -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $SeedRunner, "-Yes", "-IncludePlatformAdmins", "-PlatformAdminCredentialsPath", $PlatformAdminCredentials) `
+    -Description "Applying system references and creating platform-admin accounts" -LogPath $OperationLog | Out-Null
 
 $appArgs = @(
     "compose", "--project-name", "vortex-erp", "--env-file", $InstalledAppEnv,
@@ -203,66 +223,14 @@ $appArgs = @(
 )
 & docker @appArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw "Customer application Compose configuration is invalid." }
-& docker @appArgs up -d --no-build --pull never --wait app backend
-if ($LASTEXITCODE -ne 0) { throw "The app or backend failed its health check. Keep the database and data directories intact while diagnosing." }
-
-$ownerEmail = (Read-Host "Owner email").Trim().ToLowerInvariant()
-$ownerName = (Read-Host "Owner full name").Trim()
-if ($ownerEmail -notmatch '^[^\s@]+@[^\s@]+\.[^\s@]{2,}$' -or $ownerName.Length -lt 2 -or $ownerName.Length -gt 120 -or $ownerName -match '[\r\n]') {
-    throw "Enter a valid owner email and a name of 2 to 120 characters without line breaks. The app is running; create the owner before customer use."
-}
-$securePassword = Read-Host "Owner password (16 to 128 characters)" -AsSecureString
-$secureConfirmation = Read-Host "Confirm owner password" -AsSecureString
-$ownerPassword = $null
-$ownerPasswordConfirmation = $null
-$ownerInputPath = Join-Path $env:TEMP "vortex-owner-bootstrap-$([guid]::NewGuid().ToString('N')).json"
-try {
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-    try { $ownerPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureConfirmation)
-    try { $ownerPasswordConfirmation = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
-    if ($ownerPassword -cne $ownerPasswordConfirmation -or $ownerPassword.Length -lt 16 -or $ownerPassword.Length -gt 128 -or $ownerPassword -match '[\r\n]') {
-        throw "The owner passwords must match and contain 16 to 128 characters on one line."
-    }
-
-    New-Item -ItemType File -Path $ownerInputPath | Out-Null
-    $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $icaclsPath = Join-Path $env:SystemRoot "System32/icacls.exe"
-    & $icaclsPath $ownerInputPath /inheritance:r /grant:r "*${ownerSid}:(F)" "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to the temporary owner credential file." }
-
-    $ownerInput = [ordered]@{
-        apiUrl = "http://api-gw:8000"
-        supabaseTarget = "docker"
-        secretKey = (Get-Content -LiteralPath $InstalledAppEnv | Where-Object { $_.StartsWith("SUPABASE_SECRET_KEY=", [StringComparison]::Ordinal) } | Select-Object -First 1).Substring("SUPABASE_SECRET_KEY=".Length)
-        databasePassword = (Get-Content -LiteralPath $StackEnv | Where-Object { $_.StartsWith("POSTGRES_PASSWORD=", [StringComparison]::Ordinal) } | Select-Object -First 1).Substring("POSTGRES_PASSWORD=".Length)
-        databaseUrl = "postgresql://postgres@supabase-db:5432/postgres?sslmode=disable"
-        email = $ownerEmail
-        fullName = $ownerName
-        password = $ownerPassword
-    }
-    [System.IO.File]::WriteAllText($ownerInputPath, ($ownerInput | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
-
-    $ownerInputSource = $ownerInputPath.Replace('\', '/')
-    & docker run --rm --network supabase_default `
-        --mount "type=bind,source=$ownerInputSource,target=/run/secrets/owner-bootstrap.json,readonly" `
-        --mount "type=bind,source=$scriptSource,target=/app/scripts,readonly" `
-        --env "SUPABASE_BOOTSTRAP_INPUT_FILE=/run/secrets/owner-bootstrap.json" `
-        --entrypoint node $backendImage /app/scripts/bootstrap-local-owner.mjs
-    if ($LASTEXITCODE -ne 0) { throw "Owner account setup failed. Keep the installation data intact and inspect the Auth user before retrying." }
-}
-finally {
-    $ownerPassword = $null
-    $ownerPasswordConfirmation = $null
-    Remove-Item -LiteralPath $ownerInputPath -Force -ErrorAction SilentlyContinue
-    $securePassword.Dispose()
-    $secureConfirmation.Dispose()
-}
+Write-VortexCustomerProgress -Stage "APPLICATION" -Message "Starting Vortex ERP application services." -LogPath $OperationLog
+Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments ($appArgs + @("up", "-d", "--no-build", "--pull", "never", "--wait", "app", "backend")) `
+    -Description "Starting Vortex ERP and waiting for application health checks" -LogPath $OperationLog | Out-Null
 
 Write-Host "New customer installation is ready at http://localhost:3000." -ForegroundColor Green
 Write-Host "Persistent PostgreSQL data: $dataPath/supabase-postgres"
 Write-Host "Persistent Supabase Storage: $dataPath/supabase-storage"
 Write-Host "Initial platform-admin credentials: $PlatformAdminCredentials (keep private; change after first sign-in)."
+Write-Host "Create the store owner by signing in as a platform administrator and using the in-app user-management screen."
 Write-Host "These data directories are outside the image archive; back them up with scripts/backup-local-production.ps1."
+Write-Host "Installation progress and command output: $OperationLog"

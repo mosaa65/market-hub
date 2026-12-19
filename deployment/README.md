@@ -2,7 +2,7 @@
 
 | المستند | الوصف |
 | :-- | :-- |
-| [`database-and-docker-commands.md`](database-and-docker-commands.md) | المرجع المعتمد لأوامر قواعد البيانات وDocker. |
+| [`database-and-docker-commands.md`](../docs/deployment/database-and-docker-commands.md) | المرجع المعتمد لأوامر قواعد البيانات وDocker. |
 | [`local-production-docker-runbook.md`](local-production-docker-runbook.md) | مرجع بيئة الإنتاج المحلية على Docker. |
 | [`docker-cache-policy.md`](docker-cache-policy.md) | سياسة كاش Docker والبناء بدون إنترنت. |
 | [`windows-customer-installation.md`](windows-customer-installation.md) | تجهيز العميل على Windows. |
