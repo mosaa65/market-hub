@@ -33,6 +33,7 @@ export type RouteCategory =
   | "finance"
   | "treasury"
   | "opening_balances"
+  | "owner_drawings"
   | "hr"
   | "production"
   | "milling"
@@ -964,6 +965,42 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "expenses",
     requiredRoles: FINANCE,
     i18nKey: "nav.finance",
+  },
+  {
+    id: "owner-drawings",
+    path: "/owner-drawings",
+    titleAr: "سجل مسحوبات المالك",
+    titleEn: "Owner Drawings",
+    descriptionAr: "السحوبات الشخصية للمالك والشركاء — تُخصم من حقوق الملكية",
+    descriptionEn: "Personal withdrawals by owners and partners, charged to equity",
+    keywords: [
+      "مسحوبات",
+      "مسحوبات المالك",
+      "سحب شخصي",
+      "جاري المالك",
+      "سحوبات الشركاء",
+      "إيجار بيت المالك",
+      "مصاريف مدارس",
+      "owner drawings",
+      "withdrawals",
+    ],
+    category: "owner_drawings",
+    moduleId: "core",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.owner_drawings",
+  },
+  {
+    id: "owner-drawing-new",
+    path: "/owner-drawings/new",
+    titleAr: "تسجيل سحب للمالك",
+    titleEn: "New Owner Drawing",
+    descriptionAr: "سحب نقدي أو بنكي للمالك أو دفع مصروف شخصي عنه",
+    descriptionEn: "Record cash/bank taken by the owner or paid on the owner's behalf",
+    keywords: ["سحب جديد", "تسجيل مسحوبات", "new drawing", "owner withdrawal"],
+    category: "owner_drawings",
+    moduleId: "core",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.owner_drawing_new",
   },
   {
     id: "daily-journal",
@@ -1943,6 +1980,7 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
   { category: "finance", titleKey: "nav.section.finance" },
   { category: "treasury", titleKey: "nav.section.treasury" },
   { category: "opening_balances", titleKey: "nav.section.opening_balances" },
+  { category: "owner_drawings", titleKey: "nav.section.owner_drawings" },
   // الموارد البشرية — نطاق تشغيلي يسبق الإدارة ويلي الأرصدة الافتتاحية.
   { category: "hr", titleKey: "nav.section.hr" },
   { category: "admin", titleKey: "nav.section.admin" },

@@ -931,15 +931,15 @@ export const PART1_ARTICLES: HelpArticle[] = [
     ],
     prevSlug: "catalog-and-dimensions",
     nextStep: {
-      slug: "opening-balances",
-      title: "إدخال الأرصدة الافتتاحية",
-      reason: "أدخل بضاعتك الحالية وأرصدة العملاء والموردين والخزينة قبل بداية العمل.",
+      slug: "units-conversion-guide",
+      title: "دليل الوحدات والتحويلات",
+      reason: "افهم وحدة الأساس والوحدة المرجعية وأساس التحويل الصحيح قبل إدخال أي صنف.",
     },
   },
   {
     slug: "opening-balances",
     chapterId: "catalog-opening",
-    order: 3,
+    order: 4,
     kind: "core",
     title: "إدخال الأرصدة الافتتاحية (المخزون، الأطراف، الخزينة، رأس المال)",
     shortSummary:
@@ -1034,7 +1034,7 @@ export const PART1_ARTICLES: HelpArticle[] = [
         a: "يمكنك إنشاء قيد افتتاحي إضافي مخصص لهذا العميل يقابله حساب رأس المال أو تسوية الأرصدة الافتتاحية.",
       },
     ],
-    prevSlug: "products-master",
+    prevSlug: "units-conversion-guide",
     nextStep: {
       slug: "pos-vs-sales-invoice",
       title: "الفرق بين نقطة البيع وفاتورة المبيعات",

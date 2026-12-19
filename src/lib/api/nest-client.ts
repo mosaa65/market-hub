@@ -986,6 +986,38 @@ export const nestApi = {
   },
 
   // Treasury Domain
+  /** مسحوبات المالك: تخفيض حقوق الملكية (مدين 32xx / دائن صندوق أو بنك). */
+  ownerDrawings: {
+    create: (dto: {
+      drawingDate?: string | null;
+      amount: number;
+      purpose: string;
+      ownerAccountId: string;
+      description: string;
+      beneficiaryName?: string | null;
+      referenceNo?: string | null;
+      notes?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentMethodId?: string | null;
+      paymentMethod?: string | null;
+      requestKey?: string | null;
+    }) =>
+      request<{
+        ok: true;
+        drawingId: string;
+        drawingNumber: string;
+        journalEntryNumber: string | null;
+        duplicate: boolean;
+      }>("treasury/owner-drawings", { method: "POST", body: JSON.stringify(dto) }),
+
+    reverse: (dto: { drawingId: string; reason: string; reversalDate?: string | null }) =>
+      request<{ ok: true; drawingId: string; drawingNumber: string; reversalEntryNumber: string }>(
+        "treasury/owner-drawings/reverse",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+  },
+
   treasury: {
     recordCustomerPayment: (dto: {
       customerId: string;

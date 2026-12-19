@@ -1,6 +1,7 @@
 import type { TenantRole } from "@/lib/route-access";
 import { HELP_CHAPTERS, ROLE_ONBOARDING_PATHS } from "./chapters-meta";
 import { PART1_ARTICLES } from "./chapters/part1-foundation";
+import { UNITS_GUIDE_ARTICLE } from "./chapters/part1-units-guide";
 import { PART2_ARTICLES } from "./chapters/part2-commerce";
 import { PART3_ARTICLES } from "./chapters/part3-stock-treasury";
 import { PART4_ARTICLES } from "./chapters/part4-production-milling";
@@ -12,6 +13,7 @@ export type * from "./types";
 
 export const ALL_HELP_ARTICLES: HelpArticle[] = [
   ...PART1_ARTICLES,
+  UNITS_GUIDE_ARTICLE,
   ...PART2_ARTICLES,
   ...PART3_ARTICLES,
   ...PART4_ARTICLES,
@@ -107,9 +109,15 @@ export function searchHelpArticles(
       article.commonErrors.map((e) => `${e.error} ${e.cause} ${e.solution}`).join(" "),
     );
     const faqsNorm = normalizeArabicSearch(article.faqs.map((f) => `${f.q} ${f.a}`).join(" "));
+    const tablesNorm = normalizeArabicSearch(
+      [article.comparison, ...(article.tables ?? [])]
+        .filter(Boolean)
+        .map((t) => `${t!.title} ${t!.headers.join(" ")} ${t!.rows.flat().join(" ")}`)
+        .join(" "),
+    );
     const goalNorm = normalizeArabicSearch(article.goal);
 
-    const combined = `${titleNorm} ${summaryNorm} ${keywordsNorm} ${routesNorm} ${goalNorm} ${stepsNorm} ${errorsNorm} ${faqsNorm}`;
+    const combined = `${titleNorm} ${summaryNorm} ${keywordsNorm} ${routesNorm} ${goalNorm} ${stepsNorm} ${errorsNorm} ${faqsNorm} ${tablesNorm}`;
     const allTokensMatch = tokens.every((tok) => combined.includes(tok));
     if (!allTokensMatch) continue;
 
@@ -179,6 +187,7 @@ const ROUTE_TO_HELP_SLUG: Record<string, string> = {
   "/payment-vouchers": "suppliers-ledger-and-vouchers",
   "/purchase-returns": "purchase-returns",
   "/products": "products-master",
+  "/product-create": "products-master",
   "/catalog": "catalog-and-dimensions",
   "/inventory": "inventory-and-stock-movements",
   "/settlements": "inventory-and-stock-movements",

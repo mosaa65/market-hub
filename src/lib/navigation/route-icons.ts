@@ -61,6 +61,7 @@ import {
   Wheat,
   HelpCircle,
   type LucideIcon,
+  HandCoins,
 } from "lucide-react";
 
 /** أيقونة حسب معرّف المسار في السجل المركزي. */
@@ -111,6 +112,8 @@ const ICONS: Record<string, LucideIcon> = {
   finance: Wallet,
   "daily-journal": BookOpen,
   "general-ledger": BookOpen,
+  "owner-drawings": HandCoins,
+  "owner-drawing-new": FilePlus2,
   "trial-balance": Scale,
   "income-statement": PieChart,
   "balance-sheet": Landmark,

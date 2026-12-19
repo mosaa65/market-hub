@@ -16,7 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Boxes,
   CircleOff,
@@ -322,9 +322,16 @@ function SwitchPill({
 
 export interface ProductCreateWorkspaceProps {
   initialBarcode?: string;
+  /**
+   * وضع التعديل: معرّف منتج قائم. تُحمّل بياناته (مع الوحدات والأسعار
+   * والباركودات) وتُملأ بها البطاقة، ويصبح الحفظ تحديثًا للمنتج نفسه
+   * بدل إنشاء منتج جديد.
+   */
+  productId?: string;
 }
 
-export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspaceProps) {
+export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCreateWorkspaceProps) {
+  const editing = Boolean(productId);
   const { lang } = useI18n();
   const ar = lang === "ar";
   const navigate = useNavigate();
@@ -376,6 +383,136 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
       setForm((f) => ({ ...f, [key]: value })),
     [],
   );
+
+  /* ── وضع التعديل: تحميل المنتج القائم ووحداته وأسعاره ── */
+  const editProductQuery = useQuery({
+    queryKey: ["product-create-edit", productId],
+    enabled: editing && Boolean(productId),
+    retry: false,
+    queryFn: async () => {
+      const { data: product, error: productError } = await (supabase as any)
+        .from("products")
+        .select(
+          "id, name, name_ar, item_class, sku, barcode, category_id, brand_id, unit_id, base_uom_id, sales_uom_id, purchase_uom_id, cost_price, sale_price, tax_rate, min_stock, package_weight_kg, package_type_id, shelf_location, origin_id, quality_grade_id, is_active, item_nature, inventory_policy, tracking, costing_method, is_sellable, is_purchasable, batch_dispatch_strategy",
+        )
+        .eq("id", productId)
+        .maybeSingle();
+      if (productError) throw productError;
+      if (!product) return null;
+
+      const unitsResult = await (supabase as any)
+        .from("product_uoms")
+        .select(
+          "id, unit_id, factor_to_base, conversion_basis, conversion_note, quantity_increment, can_purchase, can_sell, is_default_purchase, is_default_sale, is_base",
+        )
+        .eq("product_id", productId)
+        .eq("is_active", true)
+        .order("is_base", { ascending: false });
+      // جدول الوحدات قد لا يكون موجودًا في قواعد قديمة — نعتبر الخطأ فارغًا فقط إن غاب الجدول.
+      const uomRows = (unitsResult.error ? [] : (unitsResult.data ?? [])) as any[];
+      const ids = uomRows.map((row) => row.id);
+      const [priceResult, barcodeResult] =
+        ids.length > 0
+          ? await Promise.all([
+              (supabase as any)
+                .from("product_uom_prices")
+                .select("product_uom_id, sale_price, purchase_price")
+                .in("product_uom_id", ids),
+              (supabase as any)
+                .from("product_uom_barcodes")
+                .select("product_uom_id, barcode, is_primary, is_active")
+                .in("product_uom_id", ids)
+                .eq("is_active", true),
+            ])
+          : [
+              { data: [], error: null },
+              { data: [], error: null },
+            ];
+
+      // سبب قواعد حقوق الباركود في قاعدة التعديل — نتجاهل أخطاء القراءة الناعمة هنا.
+      return {
+        product,
+        rows: uomRows,
+        prices: (priceResult.data ?? []) as any[],
+        barcodes: (barcodeResult.data ?? []) as any[],
+      };
+    },
+  });
+
+  useEffect(() => {
+    const data = editProductQuery.data;
+    if (!editing || !data) return;
+    const p = data.product as any;
+    setForm({
+      name: p.name ?? "",
+      name_ar: p.name_ar ?? "",
+      item_class: p.item_class ?? "",
+      sku: p.sku ?? "",
+      barcode: p.barcode ?? "",
+      category_id: p.category_id ?? "",
+      brand_id: p.brand_id ?? "",
+      unit_id: p.base_uom_id ?? p.unit_id ?? "",
+      cost_price: p.cost_price != null ? Number(p.cost_price) : null,
+      sale_price: p.sale_price != null ? Number(p.sale_price) : null,
+      tax_rate: p.tax_rate != null ? Number(p.tax_rate) : null,
+      min_stock: p.min_stock != null ? Number(p.min_stock) : null,
+      package_weight_kg: p.package_weight_kg != null ? Number(p.package_weight_kg) : null,
+      package_type_id: p.package_type_id ?? "",
+      shelf_location: p.shelf_location ?? "",
+      origin_id: p.origin_id ?? "",
+      quality_grade_id: p.quality_grade_id ?? "",
+      is_active: p.is_active ?? true,
+    });
+    const inventoryPolicy = p.inventory_policy ?? "TRACKED";
+    setPolicy({
+      item_nature: p.item_nature ?? "GOOD",
+      inventory_policy: inventoryPolicy,
+      tracking: p.tracking ?? "NONE",
+      costing_method:
+        inventoryPolicy === "TRACKED" && p.costing_method === "NONE"
+          ? "MOVING_AVERAGE"
+          : (p.costing_method ?? "MOVING_AVERAGE"),
+      is_sellable: p.is_sellable ?? true,
+      is_purchasable: p.is_purchasable ?? true,
+    });
+    setDispatch((p.batch_dispatch_strategy as DispatchStrategy | null) ?? "INHERIT");
+
+    const baseRow = data.rows.find((row: any) => row.is_base);
+    const baseId = p.base_uom_id ?? p.unit_id ?? baseRow?.unit_id ?? "";
+    setSalesUomId(p.sales_uom_id ?? baseId);
+    setPurchaseUomId(p.purchase_uom_id ?? baseId);
+
+    const priceById = new Map<string, any>(
+      data.prices.map((price: any) => [price.product_uom_id, price]),
+    );
+    const codesById = new Map<string, any[]>();
+    for (const code of data.barcodes) {
+      codesById.set(code.product_uom_id, [...(codesById.get(code.product_uom_id) ?? []), code]);
+    }
+    setRows(
+      data.rows
+        .filter((row: any) => !row.is_base)
+        .map((row: any) => {
+          const price = priceById.get(row.id);
+          const codes = (codesById.get(row.id) ?? []).sort(
+            (a, b) => Number(b.is_primary) - Number(a.is_primary),
+          );
+          return {
+            key: newRowKey(),
+            unit_id: row.unit_id,
+            factor_to_base: String(row.factor_to_base),
+            conversion_basis: row.conversion_basis,
+            conversion_note: row.conversion_note ?? "",
+            quantity_increment: String(row.quantity_increment),
+            can_purchase: row.can_purchase,
+            can_sell: row.can_sell,
+            sale_price: price?.sale_price == null ? "" : String(price.sale_price),
+            purchase_price: price?.purchase_price == null ? "" : String(price.purchase_price),
+            barcodes: codes.map((code) => code.barcode).join("\n"),
+          } satisfies UnitDraft;
+        }),
+    );
+  }, [editing, editProductQuery.data]);
 
   const nature = natureOf(policy);
   const tracked = policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED";
@@ -656,15 +793,20 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
   const pendingRow = rows.find(
     (r) => r.unit_id && r.conversion_basis !== "STANDARD" && !(Number(r.factor_to_base) > 0),
   );
-  const blockedHint = !form.name_ar.trim()
+  const loadingEdit = editing && editProductQuery.isLoading;
+  const blockedHint = loadingEdit
     ? ar
-      ? "اكتب اسم الصنف بالعربية للحفظ"
-      : "Enter the Arabic name to save"
-    : pendingRow
+      ? "جارٍ تحميل بيانات الصنف..."
+      : "Loading item data..."
+    : !form.name_ar.trim()
       ? ar
-        ? `حدد محتوى وحدة «${unitLabel(pendingRow.unit_id)}» من وحدة الأساس`
-        : "Enter the factor for every extra unit"
-      : null;
+        ? "اكتب اسم الصنف بالعربية للحفظ"
+        : "Enter the Arabic name to save"
+      : pendingRow
+        ? ar
+          ? `حدد محتوى وحدة «${unitLabel(pendingRow.unit_id)}» من وحدة الأساس`
+          : "Enter the factor for every extra unit"
+        : null;
   const canSubmit = !blockedHint && !metaQ.isLoading;
 
   /* ── التصفير لصنف جديد ── */
@@ -687,10 +829,12 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
         nameRef.current?.focus();
         return;
       }
-      const quota = checkQuota("products", countQ.data ?? 0);
-      if (!quota.allowed) {
-        toast.error(ar ? quota.message?.ar : quota.message?.en);
-        return;
+      if (!editing) {
+        const quota = checkQuota("products", countQ.data ?? 0);
+        if (!quota.allowed) {
+          toast.error(ar ? quota.message?.ar : quota.message?.en);
+          return;
+        }
       }
       const policyCheck = validateItemPolicy(policy);
       if (!policyCheck.valid) {
@@ -748,8 +892,11 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
             policy.tracking === "BATCH" && dispatch !== "INHERIT" ? dispatch : null,
           is_custody_item: false,
         };
-        const { data: saved, error } = await (supabase.from("products") as any)
-          .insert(payload)
+        const { data: saved, error } = await (
+          editing
+            ? (supabase.from("products") as any).update(payload).eq("id", productId)
+            : (supabase.from("products") as any).insert(payload)
+        )
           .select("id")
           .single();
         if (error) {
@@ -846,7 +993,7 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
             console.error("[product-create] unit settings save failed", uomError);
             toast.error(
               ar
-                ? `حُفظ الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
+                ? `${editing ? "حُفظت بيانات الصنف" : "حُفظ الصنف"}، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
                 : `The item was saved, but its units were not: ${(uomError as Error).message}`,
             );
             void qc.invalidateQueries({ queryKey: productKeys.all });
@@ -855,12 +1002,18 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
           }
         }
 
-        if (userId) saveUserItemPolicyPreferences(userId, policy);
+        if (userId && !editing) saveUserItemPolicyPreferences(userId, policy);
         void qc.invalidateQueries({ queryKey: productKeys.all });
         toast.success(
-          ar ? `تم إنشاء الصنف «${form.name_ar.trim()}»` : `Item "${payload.name}" created`,
+          editing
+            ? ar
+              ? `تم حفظ تعديلات الصنف «${form.name_ar.trim()}»`
+              : `Item "${payload.name}" updated`
+            : ar
+              ? `تم إنشاء الصنف «${form.name_ar.trim()}»`
+              : `Item "${payload.name}" created`,
         );
-        if (andNew) reset();
+        if (andNew && !editing) reset();
         else navigate({ to: "/products", search: { productId: saved.id } as any });
       } catch (unexpected) {
         console.error("[product-create] save failed", unexpected);
@@ -875,6 +1028,8 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
     },
     [
       saving,
+      editing,
+      productId,
       form,
       ar,
       checkQuota,
@@ -1044,7 +1199,13 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
                     </span>
                     <div>
                       <h2 className="text-[13px] font-black leading-tight text-foreground">
-                        {ar ? "بطاقة صنف جديد" : "New item card"}
+                        {ar
+                          ? editing
+                            ? "تعديل الصنف"
+                            : "بطاقة صنف جديد"
+                          : editing
+                            ? "Edit item"
+                            : "New item card"}
                       </h2>
                       <p className="text-[10px] text-muted-foreground">
                         {ar
@@ -1102,14 +1263,16 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
                       />
                       {form.is_active ? (ar ? "نشط" : "Active") : ar ? "موقوف" : "Inactive"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={reset}
-                      title={ar ? "تفريغ البطاقة" : "Clear the card"}
-                      className="grid size-9 cursor-pointer place-items-center rounded-xl border border-border/70 text-muted-foreground transition hover:border-rose-500/40 hover:text-rose-500"
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </button>
+                    {!editing && (
+                      <button
+                        type="button"
+                        onClick={reset}
+                        title={ar ? "تفريغ البطاقة" : "Clear the card"}
+                        className="grid size-9 cursor-pointer place-items-center rounded-xl border border-border/70 text-muted-foreground transition hover:border-rose-500/40 hover:text-rose-500"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1700,6 +1863,8 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
                 blockedHint={blockedHint}
                 onSave={() => void save(false)}
                 onSaveAndNew={() => void save(true)}
+                saveLabel={editing ? (ar ? "حفظ التعديلات" : "Save changes") : undefined}
+                hideSaveAndNew={editing}
               />
             </div>
           </div>
@@ -1715,6 +1880,8 @@ export function ProductCreateWorkspace({ initialBarcode }: ProductCreateWorkspac
             blockedHint={blockedHint}
             onSave={() => void save(false)}
             onSaveAndNew={() => void save(true)}
+            saveLabel={editing ? (ar ? "حفظ التعديلات" : "Save changes") : undefined}
+            hideSaveAndNew={editing}
           />
         </div>
       </div>

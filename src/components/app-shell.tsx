@@ -199,6 +199,14 @@ const CATEGORY_STYLES: Record<
     activeBg:
       "bg-gradient-to-r from-purple-500/15 via-purple-500/5 to-transparent border-purple-500/20",
   },
+  owner_drawings: {
+    iconBoxActive: "bg-lime-500/20 text-lime-600 ring-1 ring-lime-500/40 dark:text-lime-400",
+    iconBoxInactive: "bg-lime-500/10 text-lime-600 dark:text-lime-400 group-hover:bg-lime-500/20",
+    iconActive: "text-lime-600 stroke-[2.4] dark:text-lime-400",
+    iconInactive: "text-lime-600 dark:text-lime-400 group-hover:scale-110",
+    accentPill: "bg-lime-500",
+    activeBg: "bg-gradient-to-r from-lime-500/15 via-lime-500/5 to-transparent border-lime-500/20",
+  },
   customers: {
     iconBoxActive:
       "bg-indigo-500/20 text-indigo-600 ring-1 ring-indigo-500/40 dark:text-indigo-400",
@@ -380,6 +388,7 @@ const SidebarContents = memo(function SidebarContents({
     finance: "finance",
     treasury: "treasury-registers",
     opening_balances: "opening-balances",
+    owner_drawings: "owner-drawings",
     reports: "reports",
     statements: "statement-cash",
     admin: "users",
