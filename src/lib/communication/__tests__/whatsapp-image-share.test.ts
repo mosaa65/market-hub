@@ -232,9 +232,15 @@ describe("Unified PNG Render Source & Scaling", () => {
   });
 
   it("computes crisp high-DPI scale for thermal and page profiles with safe cap", () => {
-    assert.equal(computeSafePngScale({ widthPx: 302, heightPx: 800, isThermal: true }), 3);
-    assert.equal(computeSafePngScale({ widthPx: 794, heightPx: 1123, isThermal: false }), 2.25);
-    assert.ok(computeSafePngScale({ widthPx: 302, heightPx: 5000, isThermal: true }) <= 1.5);
+    // الحراري الضيق يُكبَّر أكثر (حتى 4x) ليبقى واضحاً بعد ضغط واتساب.
+    assert.equal(computeSafePngScale({ widthPx: 302, heightPx: 800, isThermal: true }), 4);
+    // A4 يستهدف عرض ~1600px.
+    const a4 = computeSafePngScale({ widthPx: 794, heightPx: 1123, isThermal: false });
+    assert.ok(a4 >= 2 && a4 <= 2.05);
+    // إيصال طويل جداً: لا يتجاوز حدود اللوحة (ضلع 16000 ومساحة 16 مليون بكسل).
+    const longScale = computeSafePngScale({ widthPx: 302, heightPx: 5000, isThermal: true });
+    assert.ok(5000 * longScale <= 16000);
+    assert.ok(302 * 5000 * longScale * longScale <= 16_000_000);
     assert.equal(getPaperWidthPx("thermal-80"), 302);
     assert.equal(getPaperWidthPx("thermal-58"), 220);
   });
