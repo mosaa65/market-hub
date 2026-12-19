@@ -154,11 +154,11 @@ const BASIS_META: Record<
   },
 };
 
-/** رقم مقروء: فواصل آلاف وحتى 6 خانات عشرية، بأرقام النظام. */
+/** رقم مقروء: فواصل آلاف وحتى 9 خانات عشرية، بأرقام النظام. */
 function fmt(value: number): string {
   if (!Number.isFinite(value)) return "—";
   return toSystemDigits(
-    new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(Number(value.toFixed(6))),
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 9 }).format(Number(value.toFixed(9))),
   );
 }
 
@@ -626,7 +626,7 @@ export function ProductUomSettingsEditor({
                       ? () => {
                           const typed = Number(row.sale_price);
                           if (!(typed > 0)) return;
-                          onBasePriceChange("sale", Number((typed / factorNumber).toFixed(4)));
+                          onBasePriceChange("sale", Number((typed / factorNumber).toFixed(9)));
                           update(index, { sale_price: "" });
                         }
                       : null
@@ -656,7 +656,7 @@ export function ProductUomSettingsEditor({
                       ? () => {
                           const typed = Number(row.purchase_price);
                           if (!(typed > 0)) return;
-                          onBasePriceChange("purchase", Number((typed / factorNumber).toFixed(4)));
+                          onBasePriceChange("purchase", Number((typed / factorNumber).toFixed(9)));
                           update(index, { purchase_price: "" });
                         }
                       : null
@@ -870,11 +870,11 @@ function InlinePriceCell({
             data-form-nav=""
             value={value === "" ? null : Number(value)}
             onValueChange={(next) => onValue(next == null ? "" : String(next))}
-            decimals={6}
+            decimals={9}
             min={0}
             disabled={disabled}
             aria-label={priceLabel}
-            placeholder={auto != null ? String(Number(auto.toFixed(4))) : undefined}
+            placeholder={auto != null ? String(Number(auto.toFixed(9))) : undefined}
             className="h-9 rounded-lg pe-14"
           />
           {typed && onAnchor ? (

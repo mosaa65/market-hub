@@ -403,8 +403,8 @@ export class InventoryService {
                   AND $1::numeric = round($1::numeric, 12)
                   AND $2::numeric > 0
                   AND $2::numeric = round($2::numeric, 6)
-                  AND ($3::numeric IS NULL OR ($3::numeric >= 0 AND $3::numeric = round($3::numeric, 6)))
-                  AND ($4::numeric IS NULL OR ($4::numeric >= 0 AND $4::numeric = round($4::numeric, 6)))
+                  AND ($3::numeric IS NULL OR ($3::numeric >= 0 AND $3::numeric = round($3::numeric, 9)))
+                  AND ($4::numeric IS NULL OR ($4::numeric >= 0 AND $4::numeric = round($4::numeric, 9)))
                   -- المخزون يحتفظ بـ 0.001 من وحدة الأساس؛ الخطوة تُدوَّر لـ 6 خانات،
                   -- فيكفي أن يقع المعامل×الخطوة ضمن نصف آخر خانة من الخطوة (وليس
                   -- مساواة تامة مستحيلة لمعاملات مثل 24).

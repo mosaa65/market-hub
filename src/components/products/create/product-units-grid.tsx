@@ -6,6 +6,12 @@
  *   • كل صف بعده وحدة إضافية: كم وحدة أساس تحتوي، سعر شرائها وبيعها،
  *     الهامش المحسوب، باركوداتها، وهل تُستخدم في البيع / الشراء.
  *   • السعر الفارغ يُقترح تلقائياً = سعر الأساس × المحتوى (يظهر باهتاً).
+ *   • «التسعير من وحدة»: اختر أي وحدة (مثلاً علبة 1000 لتر) واكتب سعرها، فيُقسَم
+ *     على محتواها ليصبح سعر وحدة الأساس، ثم يُضرب في محتوى كل وحدة أخرى — أكبر
+ *     أو أصغر — للشراء والبيع كلٌّ على حدة.
+ *   • الصف الواحد يبقى سطراً واحداً: الأعمدة مضغوطة وتتبع عرض الحاوية نفسها
+ *     (container query) لا عرض الشاشة، وعمود الباركود يُخفى من زر رأس القسم.
+ *   • الأسعار حتى 9 منازل عشرية (تطابق numeric(24,9) في قاعدة البيانات).
  *
  * لوحة المفاتيح:
  *   ↵ / Tab      الحقل التالي (نفس طبقة التنقل الموحدة في النظام)
@@ -13,10 +19,11 @@
  *   Alt+N        وحدة جديدة (من الشاشة الأم)
  *   Alt+Delete   حذف الصف الحالي
  */
-import { useCallback, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowLeftRight,
   Barcode,
+  Calculator,
   Crown,
   Lock,
   Plus,
@@ -25,6 +32,7 @@ import {
   ShoppingCart,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -73,11 +81,19 @@ export interface ProductUnitsGridProps {
 const unitName = (unit: UnitChoice | undefined, ar: boolean) =>
   unit ? (ar ? unit.name_ar || unit.name : unit.name || unit.name_ar || "") : "";
 
-export function fmtNumber(value: number | null | undefined, max = 4): string {
+/** دقة أسعار وتكاليف الوحدة — تطابق numeric(24,9) في الخادم. */
+export const PRICE_DECIMALS = 9;
+
+/** تقريب لـ 9 منازل دون ذيول الفاصلة العائمة (0.30000000000000004). */
+export function roundPrice(value: number): number {
+  return Number(value.toFixed(PRICE_DECIMALS));
+}
+
+export function fmtNumber(value: number | null | undefined, max = PRICE_DECIMALS): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return toSystemDigits(
     new Intl.NumberFormat("en-US", { maximumFractionDigits: max }).format(
-      Number(value.toFixed(max)),
+      Number(value.toFixed(Math.min(max, 12))),
     ),
   );
 }
@@ -122,20 +138,50 @@ export function unitOption(unit: UnitChoice, ar: boolean, extra?: Partial<FormCo
 
 const DIM_ORDER = ["COUNT", "MASS", "VOLUME", "LENGTH", "AREA", "TIME", "PACKAGING", "CUSTOM"];
 
-/* أعمدة الصف على الشاشات العريضة — رأس الجدول والصفوف يتشاركانها. */
-const ROW_GRID =
-  "xl:grid-cols-[2rem_minmax(9.5rem,1.35fr)_minmax(6.5rem,0.85fr)_minmax(7rem,1fr)_minmax(7rem,1fr)_4.75rem_minmax(8rem,1fr)_6.5rem_2rem]";
+/*
+ * تخطيط الصف يتبع عرض الحاوية (`@container`) لا الشاشة: الجدول يعيش داخل عمود
+ * من واجهة الصنف وليس بعرض الشاشة كاملة، فكان `xl:` يفرض سطراً واحداً أعرض من
+ * الحاوية ويخرج عنها. السطر الواحد يظهر متى اتسعت الحاوية له، وإخفاء الباركود
+ * يُصغّر الحد المطلوب فيظهر السطر الواحد في حاوية أضيق.
+ * الأصناف كاملة حرفية هنا ليلتقطها Tailwind.
+ */
+const LAYOUT = {
+  withBarcode: {
+    grid: "@3xl:grid-cols-[1.75rem_minmax(7.5rem,1.4fr)_minmax(4.75rem,0.75fr)_minmax(5.5rem,1fr)_minmax(5.5rem,1fr)_3.25rem_minmax(6rem,1fr)_3.75rem_1.5rem]",
+    show: "@3xl:grid",
+    hide: "@3xl:hidden",
+    one: "@3xl:col-span-1",
+    block: "@3xl:block",
+    flex: "@3xl:flex",
+    center: "@3xl:items-center",
+    justify: "@3xl:justify-center",
+  },
+  noBarcode: {
+    grid: "@2xl:grid-cols-[1.75rem_minmax(7.5rem,1.4fr)_minmax(4.75rem,0.75fr)_minmax(5.5rem,1fr)_minmax(5.5rem,1fr)_3.25rem_3.75rem_1.5rem]",
+    show: "@2xl:grid",
+    hide: "@2xl:hidden",
+    one: "@2xl:col-span-1",
+    block: "@2xl:block",
+    flex: "@2xl:flex",
+    center: "@2xl:items-center",
+    justify: "@2xl:justify-center",
+  },
+} as const;
+type Layout = (typeof LAYOUT)[keyof typeof LAYOUT];
 
 const CELL_INPUT =
-  "h-9 rounded-lg border-border/70 bg-background text-center font-mono text-[13px] font-bold tabular-nums [direction:ltr]";
+  "h-8 rounded-md border-border/70 bg-background px-1.5 text-center font-mono text-[12px] font-bold tabular-nums [direction:ltr]";
 
-function CellLabel({ children }: { children: ReactNode }) {
+function CellLabel({ children, L }: { children: ReactNode; L: Layout }) {
   return (
-    <span className="mb-1 block text-[10px] font-semibold text-muted-foreground xl:hidden">
+    <span className={cn("mb-1 block text-[10px] font-semibold text-muted-foreground", L.hide)}>
       {children}
     </span>
   );
 }
+
+/** «base» = التسعير من وحدة الأساس (السلوك الافتراضي)، وإلا مفتاح صف الوحدة. */
+type PriceAnchor = "base" | string;
 
 export function ProductUnitsGrid({
   isRtl,
@@ -164,9 +210,11 @@ export function ProductUnitsGrid({
   disabled = false,
 }: ProductUnitsGridProps) {
   const ar = isRtl;
+  const L: Layout = showBarcode ? LAYOUT.withBarcode : LAYOUT.noBarcode;
   const gridRef = useRef<HTMLDivElement | null>(null);
   const baseUnit = units.find((u) => u.id === baseUnitId);
   const baseLabel = unitName(baseUnit, ar);
+  const [anchor, setAnchor] = useState<PriceAnchor>("base");
 
   const sortedUnits = useMemo(
     () =>
@@ -188,10 +236,69 @@ export function ProductUnitsGrid({
   );
   const suggestions = compatible.filter((u) => !used.has(u.id)).slice(0, 6);
 
+  const anchorRow = anchor === "base" ? null : (rows.find((r) => r.key === anchor) ?? null);
+  const anchorFactor = anchorRow ? Number(anchorRow.factor_to_base) || 0 : 1;
+  const anchorActive = Boolean(anchorRow && anchorRow.unit_id && anchorFactor > 0);
+
   const update = useCallback(
     (key: string, patch: Partial<UnitDraft>) =>
       onRowsChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r))),
     [rows, onRowsChange],
+  );
+
+  /**
+   * التسعير من وحدة: سعر الوحدة المختارة ÷ محتواها = سعر الأساس، ثم
+   * سعر كل وحدة = سعر الوحدة المختارة × (محتواها ÷ محتوى الوحدة المختارة).
+   * الحساب من السعر المُدخل مباشرة (لا من سعر أساس مقرّب) حتى لا تتراكم الكسور،
+   * والوحدة المختارة تحتفظ بسعرها كما كُتب حرفياً.
+   */
+  const applyAnchor = useCallback(
+    (key: string, prices: { sale?: number | null; purchase?: number | null }) => {
+      const source = rows.find((r) => r.key === key);
+      const fA = source ? Number(source.factor_to_base) || 0 : 0;
+      if (!source || !(fA > 0)) return;
+      const kinds = (["sale", "purchase"] as const).filter((k) => k in prices);
+      let next = rows;
+      for (const kind of kinds) {
+        const price = prices[kind] ?? null;
+        const field = kind === "sale" ? "sale_price" : "purchase_price";
+        if (price == null) {
+          next = next.map((r) => (r.key === key ? { ...r, [field]: "" } : r));
+          continue;
+        }
+        const base = roundPrice(price / fA);
+        if (kind === "sale") onBaseSalePriceChange(base);
+        else onBaseCostPriceChange(base);
+        next = next.map((r) => {
+          if (r.key === key) return { ...r, [field]: String(price) };
+          const f = Number(r.factor_to_base) || 0;
+          if (!r.unit_id || !(f > 0)) return r;
+          return { ...r, [field]: String(roundPrice((price * f) / fA)) };
+        });
+      }
+      onRowsChange(next);
+    },
+    [rows, onRowsChange, onBaseSalePriceChange, onBaseCostPriceChange],
+  );
+
+  const chooseAnchor = useCallback(
+    (key: PriceAnchor) => {
+      if (key === "base" || anchor === key) {
+        setAnchor("base");
+        return;
+      }
+      setAnchor(key);
+      // سعر مكتوب مسبقاً في الوحدة المختارة يُوزَّع فوراً على بقية الوحدات.
+      const row = rows.find((r) => r.key === key);
+      if (!row) return;
+      const prices: { sale?: number; purchase?: number } = {};
+      if (row.sale_price.trim() !== "" && Number(row.sale_price) > 0)
+        prices.sale = Number(row.sale_price);
+      if (canViewCost && row.purchase_price.trim() !== "" && Number(row.purchase_price) > 0)
+        prices.purchase = Number(row.purchase_price);
+      if (Object.keys(prices).length > 0) applyAnchor(key, prices);
+    },
+    [anchor, rows, canViewCost, applyAnchor],
   );
 
   const changeUnit = useCallback(
@@ -212,8 +319,11 @@ export function ProductUnitsGrid({
   );
 
   const removeRow = useCallback(
-    (key: string) => onRowsChange(rows.filter((r) => r.key !== key)),
-    [rows, onRowsChange],
+    (key: string) => {
+      if (anchor === key) setAnchor("base");
+      onRowsChange(rows.filter((r) => r.key !== key));
+    },
+    [rows, onRowsChange, anchor],
   );
 
   /* ↑/↓ = نفس العمود في الصف المجاور، Alt+Delete = حذف الصف. */
@@ -263,13 +373,14 @@ export function ProductUnitsGrid({
     onChange: (v: number | null) => void,
     suggested: number | null,
     enabled: boolean,
+    isAnchor: boolean,
   ) => (
     <div data-grid-row={rowIndex} data-grid-col={kind} className="min-w-0">
-      <CellLabel>
+      <CellLabel L={L}>
         {kind === "sale" ? (ar ? "سعر البيع" : "Sale price") : ar ? "سعر الشراء" : "Purchase price"}
       </CellLabel>
       {kind === "purchase" && !canViewCost ? (
-        <span className="flex h-9 items-center justify-center rounded-lg border border-dashed border-border/70 text-[11px] text-muted-foreground">
+        <span className="flex h-8 items-center justify-center rounded-md border border-dashed border-border/70 text-[10px] text-muted-foreground">
           {ar ? "مخفي" : "Hidden"}
         </span>
       ) : (
@@ -278,11 +389,12 @@ export function ProductUnitsGrid({
             data-form-nav=""
             value={value}
             onValueChange={onChange}
-            decimals={4}
+            decimals={PRICE_DECIMALS}
             min={0}
             groupThousands
             disabled={disabled || !enabled}
             placeholder={suggested != null ? fmtNumber(suggested) : "0.00"}
+            title={value != null ? fmtNumber(value) : undefined}
             aria-label={
               kind === "sale"
                 ? ar
@@ -297,12 +409,13 @@ export function ProductUnitsGrid({
               kind === "sale"
                 ? "border-primary/30 bg-primary/[0.03] text-primary focus:border-primary"
                 : "text-foreground",
+              isAnchor && "border-amber-500/60 ring-1 ring-amber-500/30",
               !enabled && "opacity-45",
             )}
             containerClassName="min-w-0 w-full"
           />
           {value == null && suggested != null && enabled && (
-            <span className="pointer-events-none absolute -top-1.5 start-1.5 rounded bg-sky-500/12 px-1 text-[8px] font-bold text-sky-700 dark:text-sky-300">
+            <span className="pointer-events-none absolute -top-1.5 start-1 rounded bg-sky-500/12 px-1 text-[8px] font-bold text-sky-700 dark:text-sky-300">
               {ar ? "تلقائي" : "auto"}
             </span>
           )}
@@ -310,6 +423,38 @@ export function ProductUnitsGrid({
       )}
     </div>
   );
+
+  /** زر «سعّر من هذه الوحدة» يجاور رقم الصف — صغير ولا يأخذ عموداً خاصاً. */
+  const anchorButton = (key: PriceAnchor, label: string, enabled: boolean) => {
+    const active = anchor === key || (key === "base" && !anchorActive);
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        disabled={disabled || !enabled}
+        onClick={() => chooseAnchor(key)}
+        aria-pressed={active}
+        title={
+          ar
+            ? active
+              ? `التسعير من «${label}» — اكتب سعرها فتُحسب بقية الوحدات`
+              : `سعّر من «${label}»`
+            : active
+              ? `Pricing from "${label}"`
+              : `Price from "${label}"`
+        }
+        className={cn(
+          "grid size-5 shrink-0 place-items-center rounded transition",
+          active
+            ? "bg-amber-500 text-white shadow-sm"
+            : "text-muted-foreground/50 hover:bg-amber-500/15 hover:text-amber-600",
+          !enabled && "pointer-events-none opacity-30",
+        )}
+      >
+        <Calculator className="size-3" />
+      </button>
+    );
+  };
 
   const usagePills = (
     rowIndex: number,
@@ -320,8 +465,8 @@ export function ProductUnitsGrid({
     isDefaultPurchase: boolean,
   ) => (
     <div data-grid-row={rowIndex} data-grid-col="usage" className="min-w-0">
-      <CellLabel>{ar ? "الاستخدام" : "Used for"}</CellLabel>
-      <div className="flex h-9 items-center gap-1">
+      <CellLabel L={L}>{ar ? "الاستخدام" : "Used for"}</CellLabel>
+      <div className="flex h-8 items-center gap-0.5">
         {(
           [
             {
@@ -349,20 +494,25 @@ export function ProductUnitsGrid({
             type="button"
             data-form-nav=""
             aria-pressed={pill.on}
+            aria-label={pill.label}
             disabled={disabled || !pill.allowed || !onToggle}
             onClick={() => onToggle?.(pill.flag)}
-            title={pill.isDefault ? (ar ? "الوحدة الافتراضية" : "Default unit") : undefined}
+            title={
+              pill.isDefault
+                ? `${pill.label} — ${ar ? "الوحدة الافتراضية" : "default"}`
+                : pill.label
+            }
             className={cn(
-              "relative inline-flex h-7 flex-1 items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              "relative inline-flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-md border text-[10px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
               pill.on ? pill.tone : "border-border/70 text-muted-foreground/70",
               !onToggle && "cursor-default",
               !pill.allowed && "opacity-40",
             )}
           >
             {pill.icon}
-            <span>{pill.label}</span>
+            <span className={L.hide}>{pill.label}</span>
             {pill.isDefault && pill.on && (
-              <Crown className="absolute -top-1.5 end-0.5 size-2.5 text-amber-500" aria-hidden />
+              <Crown className="absolute -top-1.5 end-0 size-2.5 text-amber-500" aria-hidden />
             )}
           </button>
         ))}
@@ -370,85 +520,176 @@ export function ProductUnitsGrid({
     </div>
   );
 
+  const barcodeInput =
+    "h-8 w-full min-w-0 rounded-md border border-border/70 bg-background px-1.5 font-mono text-[11px] outline-none transition placeholder:font-sans placeholder:text-[10px] placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/15";
+
   return (
-    <div className="space-y-2.5">
-      {/* رأس الجدول — للشاشات العريضة فقط */}
+    <div className="@container space-y-2">
+      {/* شريط «التسعير من وحدة» — يظهر عند اختيار وحدة غير الأساس */}
+      {anchorActive && anchorRow ? (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-2 py-1.5 text-[11px] text-amber-800 animate-in fade-in slide-in-from-top-1 duration-200 dark:text-amber-200">
+          <Calculator className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            {ar ? (
+              <>
+                التسعير من{" "}
+                <b>
+                  «
+                  {unitName(
+                    units.find((u) => u.id === anchorRow.unit_id),
+                    ar,
+                  )}
+                  »
+                </b>
+                {" — "}اكتب سعر شرائها أو بيعها فيُقسَم على{" "}
+                <b className="font-mono">{fmtNumber(anchorFactor)}</b> {baseLabel} لسعر الأساس، ثم
+                تُحسب بقية الوحدات.
+              </>
+            ) : (
+              <>
+                Pricing from{" "}
+                <b>
+                  {unitName(
+                    units.find((u) => u.id === anchorRow.unit_id),
+                    ar,
+                  )}
+                </b>{" "}
+                — its price ÷ {fmtNumber(anchorFactor)} {baseLabel} sets the base price; every other
+                unit follows.
+              </>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAnchor("base")}
+            className="grid size-5 shrink-0 place-items-center rounded hover:bg-amber-500/20"
+            aria-label={ar ? "العودة للتسعير من وحدة الأساس" : "Back to base-unit pricing"}
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* رأس الجدول — حين تتسع الحاوية للسطر الواحد */}
       <div
         className={cn(
-          "hidden items-center gap-2 rounded-xl border border-border/60 bg-muted/35 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground xl:grid",
-          ROW_GRID,
+          "hidden items-center gap-1.5 rounded-lg border border-border/60 bg-muted/35 px-1.5 py-1 text-[10px] font-bold text-muted-foreground",
+          L.show,
+          L.grid,
         )}
       >
         <span className="text-center">#</span>
         <span>{ar ? "الوحدة" : "Unit"}</span>
         <span className="text-center">{ar ? "المحتوى" : "Contains"}</span>
-        <span className="text-center">
-          {ar ? "سعر الشراء" : "Purchase"} <span className="font-normal">({currencySymbol})</span>
+        <span className="truncate text-center">
+          {ar ? "الشراء" : "Purchase"} <span className="font-normal">({currencySymbol})</span>
         </span>
-        <span className="text-center">
-          {ar ? "سعر البيع" : "Sale"} <span className="font-normal">({currencySymbol})</span>
+        <span className="truncate text-center">
+          {ar ? "البيع" : "Sale"} <span className="font-normal">({currencySymbol})</span>
         </span>
         <span className="text-center">{ar ? "الهامش" : "Margin"}</span>
-        <span className="text-center">{ar ? "الباركود" : "Barcode"}</span>
-        <span className="text-center">{ar ? "الاستخدام" : "Used for"}</span>
+        {showBarcode && <span className="text-center">{ar ? "الباركود" : "Barcode"}</span>}
+        <span className="text-center">{ar ? "الاستخدام" : "Use"}</span>
         <span />
       </div>
 
-      <div ref={gridRef} onKeyDown={onGridKeyDown} className="space-y-1.5" data-units-grid>
+      <div ref={gridRef} onKeyDown={onGridKeyDown} className="space-y-1" data-units-grid>
         {/* ═══ صف وحدة الأساس ═══ */}
         <div
           className={cn(
-            "grid grid-cols-2 items-end gap-2 rounded-xl border border-primary/25 bg-gradient-to-l from-primary/[0.06] via-card to-card p-2 shadow-xs sm:grid-cols-4 xl:items-center",
-            ROW_GRID,
+            "grid grid-cols-2 items-end gap-1.5 rounded-lg border border-primary/25 bg-gradient-to-l from-primary/[0.06] via-card to-card p-1.5 shadow-xs @md:grid-cols-4",
+            L.center,
+            L.grid,
           )}
         >
-          <span className="col-span-2 flex items-center gap-1.5 sm:col-span-4 xl:col-span-1 xl:justify-center">
-            <span className="grid size-6 place-items-center rounded-md bg-primary text-[10px] font-black text-primary-foreground">
+          <span
+            className={cn("col-span-2 flex items-center gap-1 @md:col-span-4", L.one, L.justify)}
+          >
+            <span className="grid size-5 place-items-center rounded bg-primary text-[10px] font-black text-primary-foreground">
               {toSystemDigits(1)}
             </span>
-            <span className="text-[11px] font-bold text-primary xl:hidden">
+            <span className={cn("flex-1 text-[11px] font-bold text-primary", L.hide)}>
               {ar ? "وحدة الأساس — يُحفظ بها المخزون والتكلفة" : "Base unit — stock & cost"}
             </span>
+            {rows.length > 0 && (
+              <span className={L.hide}>{anchorButton("base", baseLabel, Boolean(baseUnitId))}</span>
+            )}
           </span>
 
-          <div data-grid-row={0} data-grid-col="unit" className="col-span-2 min-w-0 xl:col-span-1">
-            <CellLabel>{ar ? "وحدة الأساس" : "Base unit"}</CellLabel>
-            <FormCombobox
-              title={ar ? "وحدة الأساس" : "Base unit"}
-              subtitle={
-                ar ? "يُحفظ بها رصيد المخزون والتكلفة" : "Stock and cost are kept in this unit"
-              }
-              value={baseUnitId}
-              onChange={onBaseUnitChange}
-              placeholder={ar ? "اختر وحدة الأساس" : "Choose base unit"}
-              clearable={false}
-              lang={ar ? "ar" : "en"}
-              options={baseOptions}
-              filters={unitDimensionFilters(ar)}
-              onAddNew={onCreateUnit ? () => onCreateUnit() : undefined}
-              addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a unit"}
-              disabled={disabled}
-              className="h-9 rounded-xl"
-            />
+          <div data-grid-row={0} data-grid-col="unit" className={cn("col-span-2 min-w-0", L.one)}>
+            <CellLabel L={L}>{ar ? "وحدة الأساس" : "Base unit"}</CellLabel>
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <FormCombobox
+                  title={ar ? "وحدة الأساس" : "Base unit"}
+                  subtitle={
+                    ar ? "يُحفظ بها رصيد المخزون والتكلفة" : "Stock and cost are kept in this unit"
+                  }
+                  value={baseUnitId}
+                  onChange={onBaseUnitChange}
+                  placeholder={ar ? "اختر وحدة الأساس" : "Choose base unit"}
+                  clearable={false}
+                  lang={ar ? "ar" : "en"}
+                  options={baseOptions}
+                  filters={unitDimensionFilters(ar)}
+                  onAddNew={onCreateUnit ? () => onCreateUnit() : undefined}
+                  addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a unit"}
+                  disabled={disabled}
+                  className="h-8 rounded-lg text-[12px]"
+                />
+              </div>
+              {rows.length > 0 && (
+                <span className={cn("hidden", L.block)}>
+                  {anchorButton("base", baseLabel, Boolean(baseUnitId))}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="min-w-0">
-            <CellLabel>{ar ? "المحتوى" : "Contains"}</CellLabel>
-            <span className="flex h-9 items-center justify-center gap-1 rounded-lg border border-primary/20 bg-primary/[0.05] font-mono text-[13px] font-black text-primary">
-              <Lock className="size-3 opacity-70" />
+            <CellLabel L={L}>{ar ? "المحتوى" : "Contains"}</CellLabel>
+            <span className="flex h-8 items-center justify-center gap-1 rounded-md border border-primary/20 bg-primary/[0.05] font-mono text-[12px] font-black text-primary">
+              <Lock className="size-2.5 opacity-70" />
               {toSystemDigits(1)}
             </span>
           </div>
 
-          {priceCell(0, "purchase", baseCostPrice, onBaseCostPriceChange, null, true)}
-          {priceCell(0, "sale", baseSalePrice, onBaseSalePriceChange, null, canSell)}
+          {priceCell(
+            0,
+            "purchase",
+            baseCostPrice,
+            (v) => {
+              if (anchorActive) setAnchor("base");
+              onBaseCostPriceChange(v);
+            },
+            null,
+            true,
+            false,
+          )}
+          {priceCell(
+            0,
+            "sale",
+            baseSalePrice,
+            (v) => {
+              if (anchorActive) setAnchor("base");
+              onBaseSalePriceChange(v);
+            },
+            null,
+            canSell,
+            false,
+          )}
 
-          <MarginCell sale={baseSalePrice} cost={canViewCost ? baseCostPrice : null} ar={ar} />
+          <MarginCell
+            sale={baseSalePrice}
+            cost={canViewCost ? baseCostPrice : null}
+            ar={ar}
+            L={L}
+          />
 
-          {showBarcode ? (
+          {showBarcode && (
             <div data-grid-row={0} data-grid-col="barcode" className="min-w-0">
-              <CellLabel>{ar ? "الباركود" : "Barcode"}</CellLabel>
-              <div className="flex items-center gap-1">
+              <CellLabel L={L}>{ar ? "الباركود" : "Barcode"}</CellLabel>
+              <div className="relative">
                 <input
                   data-form-nav=""
                   dir="ltr"
@@ -457,7 +698,7 @@ export function ProductUnitsGrid({
                   placeholder="628100…"
                   disabled={disabled}
                   aria-label={ar ? "باركود وحدة الأساس" : "Base unit barcode"}
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-border/70 bg-background px-2 font-mono text-[12px] outline-none transition placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  className={cn(barcodeInput, onScanBaseBarcode && "pe-7")}
                 />
                 {onScanBaseBarcode && (
                   <button
@@ -465,15 +706,13 @@ export function ProductUnitsGrid({
                     tabIndex={-1}
                     onClick={onScanBaseBarcode}
                     title={ar ? "مسح بالكاميرا" : "Scan with camera"}
-                    className="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+                    className="absolute inset-y-0 end-0 grid w-7 place-items-center text-muted-foreground transition hover:text-primary"
                   >
-                    <ScanBarcode className="size-4" />
+                    <ScanBarcode className="size-3.5" />
                   </button>
                 )}
               </div>
             </div>
-          ) : (
-            <span className="hidden xl:block" />
           )}
 
           {usagePills(
@@ -484,19 +723,27 @@ export function ProductUnitsGrid({
             salesUnitId === baseUnitId,
             purchaseUnitId === baseUnitId,
           )}
-          <span className="hidden xl:block" />
+          <span className={cn("hidden", L.block)} />
         </div>
 
         {/* ═══ الوحدات الإضافية ═══ */}
         {rows.map((row, index) => {
           const rowIndex = index + 1;
           const unit = units.find((u) => u.id === row.unit_id);
+          const label = unitName(unit, ar);
           const factor = Number(row.factor_to_base) || 0;
           const locked = row.conversion_basis === "STANDARD" && Boolean(row.unit_id);
+          const isAnchor = anchorActive && anchor === row.key;
           const sale = row.sale_price.trim() === "" ? null : Number(row.sale_price);
           const purchase = row.purchase_price.trim() === "" ? null : Number(row.purchase_price);
-          const suggestedSale = baseSalePrice != null && factor > 0 ? baseSalePrice * factor : null;
-          const suggestedCost = baseCostPrice != null && factor > 0 ? baseCostPrice * factor : null;
+          const suggestedSale =
+            baseSalePrice != null && factor > 0 ? roundPrice(baseSalePrice * factor) : null;
+          const suggestedCost =
+            baseCostPrice != null && factor > 0 ? roundPrice(baseCostPrice * factor) : null;
+          const conversionText =
+            row.unit_id && factor > 0
+              ? `${toSystemDigits(1)} ${label} = ${fmtNumber(factor, 12)} ${baseLabel}`
+              : undefined;
           const options = compatible
             .filter((u) => u.id === row.unit_id || !used.has(u.id))
             .map((u) => {
@@ -516,30 +763,53 @@ export function ProductUnitsGrid({
                         : "Custom",
               });
             });
+          const canAnchor = Boolean(row.unit_id) && factor > 0;
           return (
             <div
               key={row.key}
               className={cn(
-                "group grid grid-cols-2 items-end gap-2 rounded-xl border border-border/70 bg-card p-2 transition hover:border-primary/25 sm:grid-cols-4 xl:items-center",
+                "group grid grid-cols-2 items-end gap-1.5 rounded-lg border bg-card p-1.5 transition @md:grid-cols-4",
+                isAnchor
+                  ? "border-amber-500/45 bg-amber-500/[0.04]"
+                  : "border-border/70 hover:border-primary/25",
                 "animate-in fade-in slide-in-from-top-1 duration-200",
-                ROW_GRID,
+                L.center,
+                L.grid,
               )}
             >
-              <span className="col-span-1 flex items-center gap-1.5 sm:col-span-3 xl:col-span-1 xl:justify-center">
-                <span className="grid size-6 place-items-center rounded-md border border-border/70 bg-surface-2 font-mono text-[10px] font-bold text-muted-foreground">
+              <span
+                className={cn(
+                  "col-span-1 flex items-center gap-1 @md:col-span-3",
+                  L.one,
+                  L.justify,
+                )}
+              >
+                <span
+                  className={cn(
+                    "grid size-5 place-items-center rounded border border-border/70 bg-surface-2 font-mono text-[10px] font-bold text-muted-foreground",
+                    "hidden",
+                    L.flex,
+                  )}
+                >
                   {toSystemDigits(rowIndex + 1)}
                 </span>
-                <span className="text-[11px] font-semibold text-muted-foreground xl:hidden">
-                  {ar ? "وحدة إضافية" : "Extra unit"}
+                <span className={cn("flex items-center gap-1", L.hide)}>
+                  <span className="grid size-5 place-items-center rounded border border-border/70 bg-surface-2 font-mono text-[10px] font-bold text-muted-foreground">
+                    {toSystemDigits(rowIndex + 1)}
+                  </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {ar ? "وحدة إضافية" : "Extra unit"}
+                  </span>
+                  {anchorButton(row.key, label, canAnchor)}
                 </span>
               </span>
-              <span className="flex justify-end sm:col-span-1 xl:hidden">
+              <span className={cn("flex justify-end @md:col-span-1", L.hide)}>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => removeRow(row.key)}
                   aria-label={ar ? "حذف الوحدة" : "Remove unit"}
-                  className="grid size-8 place-items-center rounded-lg text-muted-foreground/70 transition hover:bg-rose-500/10 hover:text-rose-500"
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground/70 transition hover:bg-rose-500/10 hover:text-rose-500"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -548,41 +818,50 @@ export function ProductUnitsGrid({
               <div
                 data-grid-row={rowIndex}
                 data-grid-col="unit"
-                className="col-span-2 min-w-0 xl:col-span-1"
+                className={cn("col-span-2 min-w-0", L.one)}
               >
-                <CellLabel>{ar ? "الوحدة" : "Unit"}</CellLabel>
-                <FormCombobox
-                  title={ar ? "وحدة إضافية" : "Extra unit"}
-                  subtitle={
-                    ar
-                      ? `الوحدات المتوافقة مع «${baseLabel}»`
-                      : `Units compatible with "${baseLabel}"`
-                  }
-                  value={row.unit_id}
-                  onChange={(value) => changeUnit(row.key, value)}
-                  placeholder={ar ? "اختر الوحدة" : "Choose unit"}
-                  clearable={false}
-                  lang={ar ? "ar" : "en"}
-                  options={options}
-                  filters={unitDimensionFilters(ar)}
-                  onAddNew={onCreateUnit ? () => onCreateUnit() : undefined}
-                  addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a unit"}
-                  disabled={disabled}
-                  className="h-9 rounded-xl"
-                />
+                <CellLabel L={L}>{ar ? "الوحدة" : "Unit"}</CellLabel>
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <FormCombobox
+                      title={ar ? "وحدة إضافية" : "Extra unit"}
+                      subtitle={
+                        ar
+                          ? `الوحدات المتوافقة مع «${baseLabel}»`
+                          : `Units compatible with "${baseLabel}"`
+                      }
+                      value={row.unit_id}
+                      onChange={(value) => changeUnit(row.key, value)}
+                      placeholder={ar ? "اختر الوحدة" : "Choose unit"}
+                      clearable={false}
+                      lang={ar ? "ar" : "en"}
+                      options={options}
+                      filters={unitDimensionFilters(ar)}
+                      onAddNew={onCreateUnit ? () => onCreateUnit() : undefined}
+                      addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a unit"}
+                      disabled={disabled}
+                      className="h-8 rounded-lg text-[12px]"
+                    />
+                  </div>
+                  <span className={cn("hidden", L.block)}>
+                    {anchorButton(row.key, label, canAnchor)}
+                  </span>
+                </div>
               </div>
 
-              <div data-grid-row={rowIndex} data-grid-col="factor" className="min-w-0">
-                <CellLabel>
+              <div
+                data-grid-row={rowIndex}
+                data-grid-col="factor"
+                className="min-w-0"
+                title={conversionText}
+              >
+                <CellLabel L={L}>
                   {ar ? `المحتوى (${baseLabel || "أساس"})` : `Contains (${baseLabel || "base"})`}
                 </CellLabel>
                 {locked ? (
-                  <span
-                    title={ar ? "تحويل قياسي محسوب تلقائياً" : "Standard conversion"}
-                    className="flex h-9 items-center justify-center gap-1 rounded-lg border border-sky-500/25 bg-sky-500/[0.06] font-mono text-[13px] font-black text-sky-700 dark:text-sky-300"
-                  >
-                    <Lock className="size-3 opacity-70" />
-                    {fmtNumber(factor, 6)}
+                  <span className="flex h-8 min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-sky-500/25 bg-sky-500/[0.06] px-1 font-mono text-[12px] font-black text-sky-700 dark:text-sky-300">
+                    <Lock className="size-2.5 shrink-0 opacity-70" />
+                    <span className="truncate">{fmtNumber(factor, 12)}</span>
                   </span>
                 ) : (
                   <QuantityInput
@@ -598,7 +877,6 @@ export function ProductUnitsGrid({
                     decimals={6}
                     min={0}
                     disabled={disabled || !row.unit_id}
-                    unit={baseUnit?.short_name || undefined}
                     placeholder="24"
                     aria-label={ar ? `محتوى الصف ${rowIndex + 1}` : `Factor, row ${rowIndex + 1}`}
                     className={cn(CELL_INPUT, "border-amber-500/30 bg-amber-500/[0.04]")}
@@ -611,41 +889,49 @@ export function ProductUnitsGrid({
                 rowIndex,
                 "purchase",
                 purchase,
-                (v) => update(row.key, { purchase_price: v == null ? "" : String(v) }),
+                (v) =>
+                  isAnchor
+                    ? applyAnchor(row.key, { purchase: v })
+                    : update(row.key, { purchase_price: v == null ? "" : String(v) }),
                 canViewCost ? suggestedCost : null,
                 canPurchase && row.can_purchase,
+                isAnchor,
               )}
               {priceCell(
                 rowIndex,
                 "sale",
                 sale,
-                (v) => update(row.key, { sale_price: v == null ? "" : String(v) }),
+                (v) =>
+                  isAnchor
+                    ? applyAnchor(row.key, { sale: v })
+                    : update(row.key, { sale_price: v == null ? "" : String(v) }),
                 suggestedSale,
                 canSell && row.can_sell,
+                isAnchor,
               )}
 
               <MarginCell
                 sale={sale ?? suggestedSale}
                 cost={canViewCost ? (purchase ?? suggestedCost) : null}
                 ar={ar}
+                L={L}
               />
 
-              {showBarcode ? (
+              {showBarcode && (
                 <div data-grid-row={rowIndex} data-grid-col="barcode" className="min-w-0">
-                  <CellLabel>{ar ? "الباركود" : "Barcode"}</CellLabel>
+                  <CellLabel L={L}>{ar ? "الباركود" : "Barcode"}</CellLabel>
                   <input
                     data-form-nav=""
                     dir="ltr"
                     value={row.barcodes}
                     onChange={(e) => update(row.key, { barcodes: e.target.value })}
-                    placeholder={ar ? "باركود، أو أكثر بفاصلة" : "One or more, comma separated"}
+                    placeholder={ar ? "باركود، أو أكثر بفاصلة" : "Comma separated"}
+                    title={row.barcodes || undefined}
                     disabled={disabled || !row.unit_id}
                     aria-label={ar ? `باركود الصف ${rowIndex + 1}` : `Barcode, row ${rowIndex + 1}`}
-                    className="h-9 w-full min-w-0 rounded-lg border border-border/70 bg-background px-2 font-mono text-[12px] outline-none transition placeholder:font-sans placeholder:text-[10px] placeholder:text-muted-foreground/50 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    className={barcodeInput}
                   />
                 </div>
-              ) : (
-                <span className="hidden xl:block" />
               )}
 
               {usagePills(
@@ -657,36 +943,28 @@ export function ProductUnitsGrid({
                 Boolean(row.unit_id) && purchaseUnitId === row.unit_id,
               )}
 
-              <span className="hidden justify-center xl:flex">
+              <span className={cn("hidden justify-center", L.flex)}>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => removeRow(row.key)}
                   aria-label={ar ? "حذف الوحدة" : "Remove unit"}
                   title="Alt+Delete"
-                  className="grid size-8 place-items-center rounded-lg text-muted-foreground/60 opacity-60 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
+                  className="grid size-6 place-items-center rounded-md text-muted-foreground/60 opacity-60 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
               </span>
 
-              {row.unit_id && factor > 0 && (
-                <p className="col-span-full -mt-0.5 flex items-center gap-1.5 ps-1 text-[10px] text-muted-foreground">
-                  <ArrowLeftRight className="size-3 text-primary/70" />
-                  <span className="font-semibold text-foreground/80">
-                    {toSystemDigits(1)} {unitName(unit, ar)} = {fmtNumber(factor, 6)} {baseLabel}
-                  </span>
-                  {!locked && (
-                    <span className="rounded bg-amber-500/10 px-1 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                      {row.conversion_basis === "FIXED_PACKAGE"
-                        ? ar
-                          ? "محتوى عبوة"
-                          : "Package"
-                        : ar
-                          ? "خاص بالصنف"
-                          : "Item-specific"}
-                    </span>
+              {conversionText && (
+                <p
+                  className={cn(
+                    "col-span-full -mt-0.5 flex items-center gap-1.5 ps-1 text-[10px] text-muted-foreground",
+                    L.hide,
                   )}
+                >
+                  <ArrowLeftRight className="size-3 text-primary/70" />
+                  <span className="font-semibold text-foreground/80">{conversionText}</span>
                 </p>
               )}
             </div>
@@ -696,14 +974,14 @@ export function ProductUnitsGrid({
 
       {/* ═══ إضافة وحدة + اقتراحات سريعة ═══ */}
       {allowAlternates ? (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-surface/40 px-2 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-border/80 bg-surface/40 px-2 py-1.5">
           <button
             type="button"
             data-form-nav=""
             data-add-unit
             onClick={() => onAddUnit()}
             disabled={disabled || !baseUnitId || compatible.length <= rows.length}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 text-[11px] font-bold text-primary transition hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2.5 text-[11px] font-bold text-primary transition hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Plus className="size-3.5" />
             {ar ? "إضافة وحدة" : "Add unit"}
@@ -727,7 +1005,7 @@ export function ProductUnitsGrid({
                     onClick={() => onAddUnit(u.id)}
                     disabled={disabled}
                     className={cn(
-                      "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10px] font-bold transition hover:scale-[1.03] active:scale-95",
+                      "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] font-bold transition hover:scale-[1.03] active:scale-95",
                       dim.chip,
                     )}
                   >
@@ -738,6 +1016,12 @@ export function ProductUnitsGrid({
               })}
             </>
           )}
+          {rows.length > 0 && baseUnitId && (
+            <span className="ms-auto hidden items-center gap-1 text-[10px] text-muted-foreground sm:flex">
+              <Calculator className="size-3 text-amber-600" />
+              {ar ? "سعّر من أي وحدة بزر الحاسبة" : "Use the calculator to price from any unit"}
+            </span>
+          )}
           {!baseUnitId && (
             <span className="text-[10px] text-amber-600 dark:text-amber-400">
               {ar
@@ -747,7 +1031,7 @@ export function ProductUnitsGrid({
           )}
         </div>
       ) : (
-        <p className="flex items-center gap-1.5 rounded-xl border border-dashed border-border/70 px-3 py-2 text-[10px] text-muted-foreground">
+        <p className="flex items-center gap-1.5 rounded-lg border border-dashed border-border/70 px-3 py-2 text-[10px] text-muted-foreground">
           <Barcode className="size-3" />
           {ar
             ? "إدارة الوحدات الإضافية متاحة للمالك والمدير فقط."
@@ -758,26 +1042,33 @@ export function ProductUnitsGrid({
   );
 }
 
-function MarginCell({ sale, cost, ar }: { sale: number | null; cost: number | null; ar: boolean }) {
+function MarginCell({
+  sale,
+  cost,
+  ar,
+  L,
+}: {
+  sale: number | null;
+  cost: number | null;
+  ar: boolean;
+  L: Layout;
+}) {
   const margin = marginOf(sale, cost);
   return (
     <div className="min-w-0">
-      <CellLabel>{ar ? "الهامش" : "Margin"}</CellLabel>
+      <CellLabel L={L}>{ar ? "الهامش" : "Margin"}</CellLabel>
       <span
+        title={
+          margin != null && sale != null && cost != null
+            ? `${sale - cost >= 0 ? "+" : "−"}${fmtNumber(Math.abs(sale - cost))}`
+            : undefined
+        }
         className={cn(
-          "flex h-9 flex-col items-center justify-center rounded-lg bg-muted/30 font-mono leading-none tabular-nums",
+          "flex h-8 items-center justify-center rounded-md bg-muted/30 font-mono text-[11px] font-black leading-none tabular-nums",
           marginTone(margin),
         )}
       >
-        <span className="text-[12px] font-black">
-          {margin == null ? "—" : `${fmtNumber(margin, 1)}%`}
-        </span>
-        {margin != null && sale != null && cost != null && (
-          <span className="mt-0.5 text-[9px] font-semibold opacity-80">
-            {sale - cost >= 0 ? "+" : "−"}
-            {fmtNumber(Math.abs(sale - cost), 2)}
-          </span>
-        )}
+        {margin == null ? "—" : `${fmtNumber(margin, 1)}%`}
       </span>
     </div>
   );

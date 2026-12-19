@@ -321,7 +321,7 @@ export function ProductCreateSummary({
                             ? ar
                               ? "أساس"
                               : "base"
-                            : `= ${fmtNumber(row.factor, 4)} ${baseUnitLabel}`}
+                            : `= ${fmtNumber(row.factor, 12)} ${baseUnitLabel}`}
                           {row.barcodes > 0 && ` · ${toSystemDigits(row.barcodes)}▮`}
                         </span>
                       </div>
@@ -332,7 +332,7 @@ export function ProductCreateSummary({
                           row.purchaseAuto && "text-muted-foreground/70 italic",
                         )}
                       >
-                        {canViewCost ? fmtNumber(row.purchase, 2) : "•••"}
+                        {canViewCost ? fmtNumber(row.purchase) : "•••"}
                       </span>
                       <span
                         className={cn(
@@ -341,7 +341,7 @@ export function ProductCreateSummary({
                           row.saleAuto && "font-semibold text-primary/60 italic",
                         )}
                       >
-                        {fmtNumber(row.sale, 2)}
+                        {fmtNumber(row.sale)}
                       </span>
                       <span
                         className={cn(
@@ -488,7 +488,7 @@ export function ProductCreateSummary({
                 {ar ? `سعر بيع ${baseUnitLabel || "الأساس"}` : `Base sale price`}
               </span>
               <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
-                {fmtNumber(base?.sale ?? null, 2)}
+                {fmtNumber(base?.sale ?? null)}
                 <span className="ms-1 text-xs font-bold text-muted-foreground">
                   {currencySymbol}
                 </span>
