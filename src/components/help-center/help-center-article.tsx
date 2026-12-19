@@ -93,6 +93,53 @@ const CALLOUT_META: Record<
   },
 };
 
+function HelpMatrixTable({
+  table,
+  id,
+}: {
+  table: { title: string; headers: string[]; rows: string[][] };
+  id: string;
+}) {
+  return (
+    <section id={id} className="scroll-mt-6 space-y-3">
+      <h2 className="text-base font-extrabold text-foreground">{table.title}</h2>
+      <div className="overflow-x-auto rounded-xl border border-border/80 bg-card">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border/80 bg-surface text-xs text-muted-foreground">
+              {table.headers.map((h) => (
+                <th key={h} className="p-3 text-start font-bold text-foreground">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, idx) => (
+              <tr
+                key={idx}
+                className="border-b border-border/50 transition-colors last:border-0 hover:bg-surface/50"
+              >
+                {row.map((cell, ci) => (
+                  <td
+                    key={ci}
+                    className={cn(
+                      "p-3 text-xs leading-relaxed",
+                      ci === 0 ? "font-bold text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function loadSavedSteps(slug: string): Record<number, boolean> {
   if (typeof window === "undefined") return {};
   try {
@@ -541,45 +588,13 @@ export function HelpCenterArticleView({ article }: { article: HelpArticle }) {
 
             {/* Optional Comparison Matrix */}
             {article.comparison ? (
-              <section id="sec-comparison" className="scroll-mt-6 space-y-3">
-                <h2 className="text-base font-extrabold text-foreground">
-                  {article.comparison.title}
-                </h2>
-                <div className="overflow-x-auto rounded-xl border border-border/80 bg-card">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-border/80 bg-surface text-xs text-muted-foreground">
-                        {article.comparison.headers.map((h) => (
-                          <th key={h} className="p-3 text-start font-bold text-foreground">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {article.comparison.rows.map((row, idx) => (
-                        <tr
-                          key={idx}
-                          className="border-b border-border/50 transition-colors last:border-0 hover:bg-surface/50"
-                        >
-                          {row.map((cell, ci) => (
-                            <td
-                              key={ci}
-                              className={cn(
-                                "p-3 text-xs leading-relaxed",
-                                ci === 0 ? "font-bold text-foreground" : "text-muted-foreground",
-                              )}
-                            >
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+              <HelpMatrixTable table={article.comparison} id="sec-comparison" />
             ) : null}
+
+            {/* Optional Reference Tables (e.g. units guide) */}
+            {article.tables?.map((table, idx) => (
+              <HelpMatrixTable key={idx} table={table} id={`sec-table-${idx}`} />
+            ))}
 
             {/* 5. Interactive Checkable Execution Steps */}
             <section id="sec-steps" className="scroll-mt-6 space-y-3">

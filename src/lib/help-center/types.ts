@@ -103,6 +103,8 @@ export interface HelpArticle {
   notes: HelpCallout[];
   commonErrors: HelpCommonError[];
   comparison?: HelpComparisonTable;
+  /** جداول مرجعية إضافية تُعرض بعد جدول المقارنة (دليل الوحدات مثلاً). */
+  tables?: HelpComparisonTable[];
   flow?: HelpWorkflowDiagram;
   faqs: HelpFaq[];
   nextStep?: HelpNextStep;

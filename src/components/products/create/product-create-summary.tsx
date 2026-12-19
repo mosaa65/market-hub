@@ -73,6 +73,9 @@ export interface ProductCreateSummaryProps {
   blockedHint: string | null;
   onSave: () => void;
   onSaveAndNew: () => void;
+  /** نص زر الحفظ (يُمرّر لـ SaveButtons) — وضع التعديل يستخدم «حفظ التعديلات». */
+  saveLabel?: string;
+  hideSaveAndNew?: boolean;
 }
 
 const stepLabel =
@@ -181,6 +184,8 @@ export function ProductCreateSummary({
   blockedHint,
   onSave,
   onSaveAndNew,
+  saveLabel,
+  hideSaveAndNew = false,
 }: ProductCreateSummaryProps) {
   const ar = isRtl;
   const done = completeness.filter((c) => c.done).length;
@@ -508,6 +513,8 @@ export function ProductCreateSummary({
           blockedHint={blockedHint}
           onSave={onSave}
           onSaveAndNew={onSaveAndNew}
+          saveLabel={saveLabel}
+          hideSaveAndNew={hideSaveAndNew}
         />
       </div>
     </div>
@@ -522,6 +529,8 @@ export function SaveButtons({
   onSave,
   onSaveAndNew,
   compact = false,
+  saveLabel,
+  hideSaveAndNew = false,
 }: {
   isRtl: boolean;
   saving: boolean;
@@ -530,6 +539,10 @@ export function SaveButtons({
   onSave: () => void;
   onSaveAndNew: () => void;
   compact?: boolean;
+  /** نص زر الحفظ — يستخدمه وضع التعديل («حفظ التعديلات»). */
+  saveLabel?: string;
+  /** إخفاء زر «حفظ وجديد» في وضع التعديل. */
+  hideSaveAndNew?: boolean;
 }) {
   const ar = isRtl;
   return (
@@ -547,24 +560,26 @@ export function SaveButtons({
           ) : (
             <CheckCircle2 className="size-4" />
           )}
-          {ar ? "حفظ الصنف" : "Save item"}
+          {saveLabel ?? (ar ? "حفظ الصنف" : "Save item")}
           {!compact && (
             <kbd className="rounded border border-primary-foreground/30 px-1 font-mono text-[9px] font-semibold opacity-80">
               Ctrl+↵
             </kbd>
           )}
         </button>
-        <button
-          type="button"
-          data-form-nav=""
-          onClick={onSaveAndNew}
-          disabled={saving || !canSubmit}
-          title={ar ? "حفظ وبدء صنف جديد (Ctrl+Shift+↵)" : "Save & new (Ctrl+Shift+↵)"}
-          className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-primary transition hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus className="size-4" />
-          {compact ? null : ar ? "حفظ وجديد" : "Save & new"}
-        </button>
+        {!hideSaveAndNew && (
+          <button
+            type="button"
+            data-form-nav=""
+            onClick={onSaveAndNew}
+            disabled={saving || !canSubmit}
+            title={ar ? "حفظ وبدء صنف جديد (Ctrl+Shift+↵)" : "Save & new (Ctrl+Shift+↵)"}
+            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-3 text-xs font-bold text-primary transition hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="size-4" />
+            {compact ? null : ar ? "حفظ وجديد" : "Save & new"}
+          </button>
+        )}
       </div>
       {blockedHint && !saving && (
         <p className="text-center text-[10px] font-medium text-amber-600 dark:text-amber-400">

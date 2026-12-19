@@ -10,8 +10,9 @@ import { ModuleGuard } from "@/lib/modules";
 import { ProductCreateWorkspace } from "@/components/products/create/product-create-workspace";
 
 export const Route = createFileRoute("/_app/product-create")({
-  validateSearch: (search: Record<string, unknown>): { barcode?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { barcode?: string; productId?: string } => ({
     barcode: typeof search.barcode === "string" ? search.barcode : undefined,
+    productId: typeof search.productId === "string" ? search.productId : undefined,
   }),
   head: () => ({ meta: [{ title: "إضافة صنف — فورتيكس ERP" }] }),
   component: () => (
@@ -22,6 +23,6 @@ export const Route = createFileRoute("/_app/product-create")({
 });
 
 function ProductCreateRoute() {
-  const { barcode } = useSearch({ from: "/_app/product-create" });
-  return <ProductCreateWorkspace initialBarcode={barcode} />;
+  const { barcode, productId } = useSearch({ from: "/_app/product-create" });
+  return <ProductCreateWorkspace initialBarcode={barcode} productId={productId} />;
 }

@@ -2601,9 +2601,13 @@ function ProductsPage() {
                       size="sm"
                       className="rounded-xl h-9 gap-1.5 text-xs font-bold flex-1 sm:flex-initial"
                       onClick={() => {
-                        setEditing(selectedProductDetail);
+                        // فتح بطاقة التعديل الجديدة الكبيرة مع بيانات الصنف
+                        const id = selectedProductDetail.id;
                         setSelectedProductDetail(null);
-                        setOpen(true);
+                        void navigateTo({
+                          to: "/product-create",
+                          search: { productId: id } as any,
+                        });
                       }}
                     >
                       <Pencil className="size-3.5" />

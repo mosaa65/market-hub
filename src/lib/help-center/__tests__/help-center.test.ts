@@ -23,7 +23,7 @@ const chapterSet = new Set(HELP_CHAPTERS.map((c) => c.id));
 
 // 1. Structure counts & uniqueness
 assert.equal(HELP_CHAPTERS.length, 13, "Expected 13 user-journey chapters");
-assert.equal(ALL_HELP_ARTICLES.length, 59, "Expected 59 Help Center articles");
+assert.equal(ALL_HELP_ARTICLES.length, 60, "Expected 60 Help Center articles");
 assert.equal(slugSet.size, ALL_HELP_ARTICLES.length, "All article slugs must be unique");
 
 // 2. Chapter completeness & broken-link check
