@@ -387,13 +387,20 @@ export class InventoryService {
       const baseResult = await tx.query<{
         dimension_code: string;
         factor_to_reference: string | null;
+        is_base_eligible: boolean;
       }>(
-        `SELECT dimension_code, factor_to_reference::text
+        `SELECT dimension_code, factor_to_reference::text, is_base_eligible
            FROM public.units WHERE id = $1::uuid`,
         [base.unitId],
       );
       const baseUnit = baseResult.rows[0];
       if (!baseUnit) throw new BusinessRuleError("Base unit does not exist");
+      if (
+        !baseUnit.is_base_eligible &&
+        (product.base_uom_id ?? product.unit_id) !== base.unitId
+      ) {
+        throw new BusinessRuleError("Packaging and custom units cannot be new inventory base units");
+      }
 
       for (const unit of input.units) {
         const basis = unit.conversionBasis || "STANDARD";

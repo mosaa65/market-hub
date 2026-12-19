@@ -34,24 +34,51 @@
 
 BEGIN;
 
-INSERT INTO public.units (name, short_name, name_ar, dimension_code, factor_to_reference) VALUES
-  -- ── الوحدات القياسية الأساسية (النظام المتري والعد) ──────────────────────
-  ('Kilogram',    'kg',   'كيلوجرام',   'MASS',      1000),
-  ('Gram',        'g',    'جرام',       'MASS',      1),
-  ('Piece',       'حبة',  'حبة',        'COUNT',     1),
-  -- ── وحدات الحجم (المرجع اللتر) — معامل المليلتر مقابل اللتر لا يُكتب 1 ────
-  ('Litre',       'لتر',  'لتر',        'VOLUME',    1),
-  ('Millilitre',  'مل',   'مليلتر',     'VOLUME',    0.001),
-  ('CubicMetre',  'م³',   'متر مكعب',   'VOLUME',    1000),
-  -- ── العبوات الأساسية (تُستخدم كوحدة افتراضية للمنتجات) ─────────────────────
-  ('كيس',         'كيس',  'كيس',        'PACKAGING', NULL),
-  ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL)
+INSERT INTO public.units (name, short_name, name_ar, dimension_code, factor_to_reference, is_base_eligible) VALUES
+  -- العدد: المرجع قطعة واحدة.
+  ('Piece',       'pcs',   'قطعة',       'COUNT',     1,          true),
+  ('Pair',        'pr',    'زوج',        'COUNT',     2,          true),
+  ('Dozen',       'dz',    'دستة',       'COUNT',     12,         true),
+  -- الكتلة: المرجع جرام.
+  ('Milligram',   'mg',    'ملليجرام',   'MASS',      0.001,      true),
+  ('Gram',        'g',     'جرام',       'MASS',      1,          true),
+  ('Kilogram',    'kg',    'كيلوجرام',   'MASS',      1000,       true),
+  ('MetricTonne', 't',     'طن متري',    'MASS',      1000000,    true),
+  -- الحجم: المرجع مليلتر.
+  ('Millilitre',  'mL',    'مليلتر',     'VOLUME',    1,          true),
+  ('Centilitre',  'cL',    'سنتيلتر',    'VOLUME',    10,         true),
+  ('Litre',       'L',     'لتر',        'VOLUME',    1000,       true),
+  ('CubicMetre',  'm3',    'متر مكعب',   'VOLUME',    1000000,    true),
+  ('USGallon',    'US gal','غالون أمريكي','VOLUME',   3785.411784,true),
+  -- الطول: المرجع مليمتر.
+  ('Millimetre',  'mm',    'مليمتر',     'LENGTH',    1,          true),
+  ('Centimetre',  'cm',    'سنتيمتر',    'LENGTH',    10,         true),
+  ('Metre',       'm',     'متر',        'LENGTH',    1000,       true),
+  ('Kilometre',   'km',    'كيلومتر',    'LENGTH',    1000000,    true),
+  -- المساحة: المرجع متر مربع.
+  ('SquareMetre', 'm2',    'متر مربع',   'AREA',      1,          true),
+  ('SquareFoot',  'ft2',   'قدم مربع',   'AREA',      0.09290304, true),
+  ('Hectare',     'ha',    'هكتار',      'AREA',      10000,      true),
+  -- الزمن: المرجع ثانية.
+  ('Second',      's',     'ثانية',      'TIME',      1,          true),
+  ('Minute',      'min',   'دقيقة',      'TIME',      60,         true),
+  ('Hour',        'h',     'ساعة',       'TIME',      3600,       true),
+  ('Day',         'd',     'يوم',        'TIME',      86400,      true),
+  -- وحدات التعبئة لا تصلح كمرجع قياس؛ معاملها خاص بكل صنف.
+  ('كيس',         'كيس',  'كيس',        'PACKAGING', NULL,       false),
+  ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL,       false),
+  ('Box',         'صندوق','صندوق',      'PACKAGING', NULL,       false),
+  ('Carton',      'كرتون','كرتون',      'PACKAGING', NULL,       false),
+  ('Case',        'علبة', 'علبة',       'PACKAGING', NULL,       false),
+  ('Bottle',      'زجاجة','زجاجة',      'PACKAGING', NULL,       false),
+  ('Canister',    'جالون','جالون',      'PACKAGING', NULL,       false)
   -- حُذف صف ('Bag', 'كيس') لأنه كان يُظهر «كيس» مرتين؛ النسخة الموجودة في القواعد القائمة
   -- يدمجها 20261224000002_merge_duplicate_units.sql.
 ON CONFLICT (name) DO UPDATE
   SET name_ar = EXCLUDED.name_ar,
       short_name = EXCLUDED.short_name,
       dimension_code = EXCLUDED.dimension_code,
-      factor_to_reference = EXCLUDED.factor_to_reference;
+      factor_to_reference = EXCLUDED.factor_to_reference,
+      is_base_eligible = EXCLUDED.is_base_eligible;
 
 COMMIT;

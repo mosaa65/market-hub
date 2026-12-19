@@ -364,7 +364,13 @@ export function ProductUnitsGrid({
     [rows, removeRow],
   );
 
-  const baseOptions = useMemo(() => sortedUnits.map((u) => unitOption(u, ar)), [sortedUnits, ar]);
+  const baseOptions = useMemo(
+    () =>
+      sortedUnits
+        .filter((unit) => unit.is_base_eligible !== false || unit.id === baseUnitId)
+        .map((unit) => unitOption(unit, ar)),
+    [sortedUnits, ar, baseUnitId],
+  );
 
   const priceCell = (
     rowIndex: number,

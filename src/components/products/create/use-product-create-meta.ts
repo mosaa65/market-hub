@@ -30,6 +30,7 @@ export interface ProductCreateMeta {
     short_name: string;
     dimension_code?: string;
     factor_to_reference?: number | null;
+    is_base_eligible?: boolean;
   }[];
   origins: { id: string; code: string; name: string; name_ar: string }[];
   qualities: { id: string; name: string; name_ar: string; code?: string; sort_order?: number }[];
@@ -56,7 +57,9 @@ export function useProductCreateMeta() {
         supabase.from("brands").select("id, name, name_ar").order("name"),
         (supabase as any)
           .from("units")
-          .select("id, name, name_ar, short_name, dimension_code, factor_to_reference")
+          .select(
+            "id, name, name_ar, short_name, dimension_code, factor_to_reference, is_base_eligible",
+          )
           .order("name_ar"),
         (supabase as any)
           .from("countries_of_origin")
