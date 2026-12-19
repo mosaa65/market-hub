@@ -85,7 +85,13 @@ import {
   useProductUomSchemaReady,
   type ProductCreateMeta,
 } from "./use-product-create-meta";
-import { ProductUnitsGrid, defaultQuantityIncrement, type UnitDraft } from "./product-units-grid";
+import {
+  PRICE_DECIMALS,
+  ProductUnitsGrid,
+  defaultQuantityIncrement,
+  roundPrice,
+  type UnitDraft,
+} from "./product-units-grid";
 import {
   ProductCreateSummary,
   SaveButtons,
@@ -220,6 +226,8 @@ const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 /* ─────────────────────────────────────────────────────────── مكونات صغيرة ── */
+
+const UNIT_BARCODE_PREF_KEY = "product-create.units.show-barcode";
 
 function Section({
   id,
@@ -370,6 +378,22 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
   const [dispatch, setDispatch] = useState<DispatchStrategy>("INHERIT");
   const [saving, setSaving] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  /** عمود الباركود في «الوحدات والأسعار» — تفضيل محفوظ على الجهاز. */
+  const [unitBarcodeVisible, setUnitBarcodeVisible] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem(UNIT_BARCODE_PREF_KEY) !== "0";
+  });
+  const toggleUnitBarcode = useCallback(() => {
+    setUnitBarcodeVisible((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(UNIT_BARCODE_PREF_KEY, next ? "1" : "0");
+      } catch {
+        /* التخزين المحلي غير متاح — يبقى التفضيل للجلسة فقط */
+      }
+      return next;
+    });
+  }, []);
   const [quickAdd, setQuickAdd] = useState<CatalogQuickAddKind | null>(null);
   const quickAddTargetRef = useRef<"base" | "row">("base");
   const [activeSection, setActiveSection] = useState<SectionId>("identity");
@@ -963,13 +987,10 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 defaultPurchase:
                   policy.is_purchasable && r.can_purchase && purchaseId === r.unit_id,
                 isBase: false,
-                // تقريب لـ 6 خانات كما يفرض الخادم (نصف آخر خانة في الأسعار).
-                salePrice:
-                  r.sale_price.trim() === "" ? null : Number(Number(r.sale_price).toFixed(6)),
+                // تقريب لـ 9 خانات كما يفرض الخادم (numeric(24,9)).
+                salePrice: r.sale_price.trim() === "" ? null : roundPrice(Number(r.sale_price)),
                 purchasePrice:
-                  r.purchase_price.trim() === ""
-                    ? null
-                    : Number(Number(r.purchase_price).toFixed(6)),
+                  r.purchase_price.trim() === "" ? null : roundPrice(Number(r.purchase_price)),
               };
             }),
           ];
@@ -1530,12 +1551,25 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                           : "Base unit first, then cartons, dozens… each with its prices and barcodes"
                       }
                       action={
-                        baseUnit && rows.length > 0 ? (
-                          <span className="rounded-full border border-primary/25 bg-primary/[0.06] px-2 py-0.5 text-[10px] font-bold text-primary">
-                            {toSystemDigits(rows.filter((r) => r.unit_id).length + 1)}{" "}
-                            {ar ? "وحدات" : "units"}
-                          </span>
-                        ) : null
+                        <div className="flex items-center gap-1.5">
+                          {baseUnit && rows.length > 0 ? (
+                            <span className="rounded-full border border-primary/25 bg-primary/[0.06] px-2 py-0.5 text-[10px] font-bold text-primary">
+                              {toSystemDigits(rows.filter((r) => r.unit_id).length + 1)}{" "}
+                              {ar ? "وحدات" : "units"}
+                            </span>
+                          ) : null}
+                          {uomSchemaReady ? (
+                            <UnitBarcodeToggle
+                              ar={ar}
+                              on={unitBarcodeVisible}
+                              onToggle={toggleUnitBarcode}
+                              filled={
+                                (form.barcode.trim() ? 1 : 0) +
+                                rows.filter((r) => r.barcodes.trim()).length
+                              }
+                            />
+                          ) : null}
+                        </div>
                       }
                     >
                       <ProductUnitsGrid
@@ -1552,7 +1586,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                         onScanBaseBarcode={
                           isModuleEnabled("barcode") ? () => setScannerOpen(true) : undefined
                         }
-                        showBarcode={uomSchemaReady}
+                        showBarcode={uomSchemaReady && unitBarcodeVisible}
                         rows={rows}
                         onRowsChange={setRows}
                         canSell={policy.is_sellable}
@@ -1585,7 +1619,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                               data-form-nav=""
                               value={form.cost_price}
                               onValueChange={(v) => set("cost_price", v)}
-                              decimals={4}
+                              decimals={PRICE_DECIMALS}
                               groupThousands
                               min={0}
                               className={POS_FIELD_CLASS}
@@ -1597,7 +1631,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                             data-form-nav=""
                             value={form.sale_price}
                             onValueChange={(v) => set("sale_price", v)}
-                            decimals={4}
+                            decimals={PRICE_DECIMALS}
                             groupThousands
                             min={0}
                             className={POS_FIELD_CLASS}
@@ -1906,5 +1940,64 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
         onCreated={handleQuickAddCreated}
       />
     </div>
+  );
+}
+
+/** زر رأس قسم الوحدات: إظهار/إخفاء عمود الباركود دون مسح ما أُدخل فيه. */
+function UnitBarcodeToggle({
+  ar,
+  on,
+  onToggle,
+  filled,
+}: {
+  ar: boolean;
+  on: boolean;
+  onToggle: () => void;
+  filled: number;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      title={
+        ar
+          ? on
+            ? "إخفاء عمود الباركود لتوفير المساحة (لا يُمسح ما أُدخل)"
+            : "إظهار عمود الباركود"
+          : on
+            ? "Hide the barcode column (entered barcodes are kept)"
+            : "Show the barcode column"
+      }
+      className={cn(
+        "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10px] font-bold transition",
+        on
+          ? "border-primary/30 bg-primary/10 text-primary"
+          : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <ScanBarcode className="size-3" />
+      {ar ? "الباركود" : "Barcode"}
+      {!on && filled > 0 ? (
+        <span className="rounded-full bg-muted px-1 font-mono text-[9px]">
+          {toSystemDigits(filled)}
+        </span>
+      ) : null}
+      <span
+        aria-hidden
+        className={cn(
+          "relative h-3 w-5 rounded-full transition",
+          on ? "bg-primary" : "bg-muted-foreground/30",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 size-2 rounded-full bg-white shadow transition-all",
+            on ? "end-0.5" : "start-0.5",
+          )}
+        />
+      </span>
+    </button>
   );
 }
