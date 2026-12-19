@@ -185,9 +185,28 @@ $applicationImages = @(
     "vortex-erp-backend:$ReleaseTag",
     "vortex-erp-backup-worker:$ReleaseTag"
 )
-foreach ($image in $applicationImages) {
-    if (Test-DockerImageExists $image) {
-        throw "Release image tag already exists locally and will not be overwritten: $image"
+if ($ResumePartial) {
+    $partialImageDirectory = Join-Path (Join-Path $OutputDirectory $ReleaseTag) "images"
+    for ($index = 0; $index -lt $applicationImages.Count; $index++) {
+        $image = $applicationImages[$index]
+        if (-not (Test-DockerImageExists $image)) {
+            throw "Cannot resume safely because the already-exported release image is missing locally: $image"
+        }
+
+        $inspection = Invoke-DockerCaptured @("image", "inspect", "--format", '{{.Id}}', $image)
+        $imageId = ($inspection.Output -join "`n").Trim()
+        $archivePath = Join-Path $partialImageDirectory ("image-{0:D2}.tar" -f ($index + 1))
+        if ($inspection.ExitCode -ne 0 -or $imageId -notmatch '^sha256:[A-Fa-f0-9]{64}$' -or
+            -not (Test-DockerArchiveMatchesImage $archivePath $image $imageId)) {
+            throw "Cannot resume safely: the partial archive for $image does not match the local image. No image was overwritten."
+        }
+    }
+}
+else {
+    foreach ($image in $applicationImages) {
+        if (Test-DockerImageExists $image) {
+            throw "Release image tag already exists locally and will not be overwritten: $image"
+        }
     }
 }
 
@@ -235,9 +254,14 @@ try {
         "-f", $ProductionCompose,
         "-f", $LocalOverride
     )
-    Write-Host "Building frontend, backend, and backup-worker images with the repository's locked npm dependencies..." -ForegroundColor Cyan
-    & docker compose @buildArgs build app backend backup-worker
-    if ($LASTEXITCODE -ne 0) { throw "Application image build failed. No customer archive was produced." }
+    if ($ResumePartial) {
+        Write-Host "Reusing the existing application images after matching each image ID to its partial archive..." -ForegroundColor DarkCyan
+    }
+    else {
+        Write-Host "Building frontend, backend, and backup-worker images with the repository's locked npm dependencies..." -ForegroundColor Cyan
+        & docker compose @buildArgs build app backend backup-worker
+        if ($LASTEXITCODE -ne 0) { throw "Application image build failed. No customer archive was produced." }
+    }
 
     $images = @($applicationImages)
     $edgeRuntimeImage = $null
