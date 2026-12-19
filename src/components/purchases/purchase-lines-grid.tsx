@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Calendar, GripVertical, Layers, Package, Trash2 } from "lucide-react";
+import { Calendar, GripVertical, Layers, Package, RotateCcw, Trash2 } from "lucide-react";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
@@ -53,6 +53,13 @@ export interface PurchaseLinesGridProps {
     string,
     { allocatedPerUnit: number; totalAllocated: number; effectiveUnitCost: number }
   >;
+  /** يظهر عمود «المحملة» فقط عند وجود تكاليف شراء على الفاتورة. */
+  showLandedColumn?: boolean;
+  /** الحصص اليدوية لكل سطر من التكاليف (المبلغ الكلي للسطر). */
+  manualShares?: ReadonlyMap<string, number>;
+  onManualShareChange?: (lineKey: string, value: number | null) => void;
+  /** صفوف إضافية تظهر في نهاية البنود (بنود التكاليف). تستلم عدد أعمدة الجدول. */
+  renderTrailingRows?: (columnCount: number) => React.ReactNode;
 }
 
 interface CellHandle {
@@ -75,7 +82,12 @@ export function PurchaseLinesGrid({
   onExitForward,
   deleteShortcutHint,
   allocatedCostsMap,
+  showLandedColumn = false,
+  manualShares,
+  onManualShareChange,
+  renderTrailingRows,
 }: PurchaseLinesGridProps) {
+  const columnCount = showLandedColumn ? 8 : 7;
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
   const gridRef = React.useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = React.useRef(0);
@@ -222,7 +234,12 @@ export function PurchaseLinesGrid({
     >
       <div className="overflow-x-auto">
         {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
-        <table className="w-full min-w-[620px] border-collapse text-right text-xs">
+        <table
+          className={cn(
+            "w-full border-collapse text-right text-xs",
+            showLandedColumn ? "min-w-[760px]" : "min-w-[620px]",
+          )}
+        >
           <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">م</th>
@@ -232,6 +249,11 @@ export function PurchaseLinesGrid({
               <th className="w-32 px-2 py-2.5 text-center">
                 {isRtl ? "سعر الشراء" : "Cost Price"}
               </th>
+              {showLandedColumn && (
+                <th className="w-32 px-2 py-2.5 text-center text-amber-700 dark:text-amber-300">
+                  {isRtl ? "التكاليف المحملة" : "Landed costs"}
+                </th>
+              )}
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
@@ -264,8 +286,10 @@ export function PurchaseLinesGrid({
 
                   <td className="px-3 py-2 align-middle">
                     <div className="flex flex-col gap-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-foreground">{line.product.name}</span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="min-w-0 break-words font-semibold leading-snug text-foreground">
+                          {line.product.name}
+                        </span>
                         {line.product.sku && (
                           <span className="rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
                             {line.product.sku}
@@ -385,47 +409,27 @@ export function PurchaseLinesGrid({
                           isRtl ? `سعر شراء البند ${index + 1}` : `Cost of line ${index + 1}`
                         }
                       />
-                      {(() => {
-                        const alloc = allocatedCostsMap?.get(line.lineKey);
-                        if (!alloc || alloc.allocatedPerUnit <= 0) return null;
-                        return (
-                          <div
-                            className="mt-1 flex items-center justify-center gap-1 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400"
-                            title={
-                              isRtl
-                                ? `التكلفة المحملة بعد الشحن: ${money(alloc.effectiveUnitCost)} (+${money(alloc.allocatedPerUnit)} للوحدة)`
-                                : `Landed cost: ${money(alloc.effectiveUnitCost)} (+${money(alloc.allocatedPerUnit)}/unit)`
-                            }
-                          >
-                            <span className="text-[9px] font-normal text-muted-foreground">
-                              {isRtl ? "المحملة:" : "Landed:"}
-                            </span>
-                            <span>{toSystemDigits(money(alloc.effectiveUnitCost))}</span>
-                          </div>
-                        );
-                      })()}
                     </div>
                   </td>
+
+                  {/* التكاليف المحملة: تلقائية، ويمكن تعديل حصة الصنف يدوياً */}
+                  {showLandedColumn && (
+                    <td className="px-2 py-2 align-middle">
+                      <LandedShareCell
+                        isRtl={isRtl}
+                        index={index}
+                        alloc={allocatedCostsMap?.get(line.lineKey)}
+                        manual={manualShares?.get(line.lineKey)}
+                        onChange={(v) => onManualShareChange?.(line.lineKey, v)}
+                      />
+                    </td>
+                  )}
 
                   {/* الإجمالي */}
                   <td className="px-3 py-2 align-middle text-end">
                     <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
                       {toSystemDigits(money(lineAmount))}
                     </span>
-                    {(() => {
-                      const alloc = allocatedCostsMap?.get(line.lineKey);
-                      if (!alloc || alloc.totalAllocated <= 0) return null;
-                      return (
-                        <div
-                          className="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400"
-                          title={
-                            isRtl ? "نصيب البند من التكاليف الإضافية" : "Allocated landed costs"
-                          }
-                        >
-                          +{toSystemDigits(money(alloc.totalAllocated))}
-                        </div>
-                      );
-                    })()}
                   </td>
 
                   {/* إجراء حذف */}
@@ -445,6 +449,7 @@ export function PurchaseLinesGrid({
               );
             })}
           </tbody>
+          {renderTrailingRows?.(columnCount)}
           <tfoot className="sticky bottom-0 z-10 bg-muted">
             <tr className="border-t border-border/70 text-xs">
               <td />
@@ -460,6 +465,18 @@ export function PurchaseLinesGrid({
                 )}
               </td>
               <td />
+              {showLandedColumn && (
+                <td className="px-2 py-2 text-center font-mono text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  {toSystemDigits(
+                    money(
+                      lines.reduce(
+                        (s, l) => s + (allocatedCostsMap?.get(l.lineKey)?.totalAllocated ?? 0),
+                        0,
+                      ),
+                    ),
+                  )}
+                </td>
+              )}
               <td className="px-3 py-2 text-end font-mono font-bold text-foreground">
                 {toSystemDigits(
                   money(
@@ -477,6 +494,75 @@ export function PurchaseLinesGrid({
             </tr>
           </tfoot>
         </table>
+      </div>
+    </div>
+  );
+}
+
+interface LandedShareCellProps {
+  isRtl: boolean;
+  index: number;
+  alloc?: { allocatedPerUnit: number; totalAllocated: number; effectiveUnitCost: number };
+  manual?: number;
+  onChange: (value: number | null) => void;
+}
+
+/** حقل حصة الصنف من التكاليف: يعرض التوزيع التلقائي، والكتابة فيه تثبّت حصة يدوية. */
+function LandedShareCell({ isRtl, index, alloc, manual, onChange }: LandedShareCellProps) {
+  const isManual = manual !== undefined;
+  const shown = isManual ? manual : Math.round((alloc?.totalAllocated ?? 0) * 100) / 100;
+  return (
+    <div className="min-w-24">
+      <div className="relative">
+        <AmountInput
+          min={0}
+          showInWords={false}
+          value={shown}
+          onValueChange={(v) => {
+            // إعادة تنسيق القيمة عند المغادرة لا تُعد تعديلاً يدوياً.
+            if (!isManual && Math.abs((v ?? 0) - shown) < 0.005) return;
+            onChange(v ?? 0);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          className={cn(
+            "h-8 rounded-lg text-center [text-align:center]",
+            isManual
+              ? "border-amber-500/50 bg-amber-500/10 font-bold text-amber-800 dark:text-amber-200"
+              : "border-dashed border-border/80 bg-surface-2/40 text-muted-foreground",
+          )}
+          containerClassName="[&_input]:h-8 [&_input]:text-center"
+          aria-label={
+            isRtl
+              ? `حصة البند ${index + 1} من التكاليف${isManual ? " (يدوية)" : " (تلقائية)"}`
+              : `Line ${index + 1} cost share${isManual ? " (manual)" : " (auto)"}`
+          }
+        />
+      </div>
+      <div className="mt-1 flex items-center justify-center gap-1 text-[9px] leading-none">
+        {isManual ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => onChange(null)}
+            className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-300"
+            title={isRtl ? "العودة للتوزيع التلقائي" : "Back to automatic split"}
+          >
+            <RotateCcw className="size-2.5" />
+            {isRtl ? "يدوي" : "Manual"}
+          </button>
+        ) : (
+          <span className="rounded-full bg-muted px-1.5 py-0.5 font-semibold text-muted-foreground">
+            {isRtl ? "تلقائي" : "Auto"}
+          </span>
+        )}
+        {alloc && alloc.allocatedPerUnit > 0 && (
+          <span
+            className="font-mono font-bold text-emerald-600 dark:text-emerald-400"
+            title={isRtl ? "تكلفة الوحدة بعد التحميل" : "Unit cost after landed costs"}
+          >
+            {toSystemDigits(money(alloc.effectiveUnitCost))}
+          </span>
+        )}
       </div>
     </div>
   );

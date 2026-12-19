@@ -1,0 +1,455 @@
+/**
+ * بنود تكاليف الشراء داخل جدول الفاتورة نفسه.
+ *
+ * - التكلفة (شحن، تنزيل، جمارك…) بند واحد بنوعه وطريقة دفعه ومبلغه، يظهر في
+ *   نهاية بنود الأصناف بنفس شكلها، ويتوزع تلقائياً على كل الأصناف بالقيمة أو
+ *   الكمية. لا توجد شاشة منفصلة ولا تكرار لقائمة الأصناف.
+ * - تُضاف التكلفة من نافذة بحث بأسلوب بحث الأصناف: اكتب اسم النوع واختر بـ Enter.
+ * - حصة صنف معيّن يمكن تعديلها يدوياً من عمود «المحملة» في صفه.
+ */
+import * as React from "react";
+import { Check, Layers, Search, Trash2, Truck } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { money } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { landedCostTypeLabel } from "@/lib/purchases/landed-cost-types";
+import { AmountInput } from "@/components/ui/amount-input";
+import { Modal } from "@/components/ui/modal";
+import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+
+export interface LandedCostDraftItem {
+  id: string;
+  /** بنود قديمة فقط: مفتاح سطر تخصه التكلفة. البنود الجديدة عامة دائماً (فارغ). */
+  lineKey?: string | null;
+  costTypeId: string;
+  costTypeCode?: string;
+  description: string;
+  /** يُحفظ فقط لبنود قديمة سُجّلت آجلًا على مورد خدمة حتى لا يتغير قيدها. */
+  supplierId?: string;
+  amount: number | string;
+  taxRate: number;
+  /** `cash` على الصندوق، `bank` على البنك/المحفظة. `credit` لبنود قديمة فقط. */
+  paymentMethod: "credit" | "cash" | "bank";
+  paymentMethodId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentReference?: string | null;
+}
+
+export interface LandedCostTypeItem {
+  id: string;
+  code: string;
+  name: string;
+  name_ar: string;
+  default_split_method?: string;
+}
+
+export type LandedSplitMethod = "BY_VALUE" | "BY_QUANTITY";
+
+/** تحويل قيمة طريقة الدفع من الكتالوج إلى نوع التسوية الذي يرحّله الخادم. */
+export function toLandedCostSettlement(
+  legacyValue?: string | null,
+): LandedCostDraftItem["paymentMethod"] {
+  if (legacyValue === "credit") return "credit";
+  if (!legacyValue || legacyValue === "cash") return "cash";
+  return "bank";
+}
+
+/* ───────────────────────────── صفوف التكاليف داخل الجدول ───────────────────────────── */
+
+export interface PurchaseCostRowsProps {
+  isRtl: boolean;
+  costs: LandedCostDraftItem[];
+  costTypes: LandedCostTypeItem[];
+  /** عدد أعمدة الجدول الحالي (يتغير بظهور عمود «المحملة»). */
+  columnCount: number;
+  showLandedColumn: boolean;
+  splitMethod: LandedSplitMethod;
+  onSplitMethodChange: (method: LandedSplitMethod) => void;
+  onChange: (id: string, patch: Partial<LandedCostDraftItem>) => void;
+  onRemove: (id: string) => void;
+  /** بند أضيف للتو: يأخذ التركيز على حقل المبلغ. */
+  focusCostId?: string | null;
+}
+
+export function PurchaseCostRows({
+  isRtl,
+  costs,
+  costTypes,
+  columnCount,
+  showLandedColumn,
+  splitMethod,
+  onSplitMethodChange,
+  onChange,
+  onRemove,
+  focusCostId,
+}: PurchaseCostRowsProps) {
+  // طرق الدفع المفعّلة للمشتريات. الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
+  const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
+    usePaymentMethodsForContext("purchases", { includeCredit: true });
+  const paymentMethods = React.useMemo(
+    () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
+    [allPaymentMethods],
+  );
+
+  if (costs.length === 0) return null;
+
+  const total = costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+  return (
+    <tbody className="divide-y divide-border/60 border-t-2 border-amber-500/25">
+      {/* عنوان مجموعة التكاليف + طريقة التوزيع */}
+      <tr className="bg-amber-500/[0.06]">
+        <td colSpan={columnCount} className="px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="grid size-6 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <Truck className="size-3.5" />
+            </span>
+            <span className="text-[11px] font-bold text-foreground">
+              {isRtl ? "تكاليف الشراء" : "Purchase costs"}
+            </span>
+            <span className="hidden text-[10px] text-muted-foreground sm:inline">
+              {isRtl ? "تتوزع تلقائياً على كل الأصناف" : "Split automatically across all items"}
+            </span>
+            <div className="ms-auto flex items-center gap-2">
+              <span className="text-[10px] font-semibold text-muted-foreground">
+                {isRtl ? "التوزيع" : "Split"}
+              </span>
+              <div
+                role="radiogroup"
+                aria-label={isRtl ? "طريقة التوزيع" : "Split method"}
+                className="inline-grid grid-cols-2 rounded-full border border-border/80 bg-surface p-0.5"
+              >
+                {(["BY_VALUE", "BY_QUANTITY"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    tabIndex={-1}
+                    aria-checked={splitMethod === m}
+                    onClick={() => onSplitMethodChange(m)}
+                    className={cn(
+                      "h-6 rounded-full px-2.5 text-[10px] font-bold transition",
+                      splitMethod === m
+                        ? "bg-amber-600 text-white shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m === "BY_VALUE" ? (isRtl ? "بالقيمة" : "Value") : isRtl ? "بالكمية" : "Qty"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </td>
+      </tr>
+
+      {costs.map((cost, index) => {
+        const type = costTypes.find((t) => t.id === cost.costTypeId);
+        const label = landedCostTypeLabel(type, isRtl) || cost.description;
+        const amount = Number(cost.amount) || 0;
+        const settlementMethod =
+          cost.paymentMethod === "bank" ? "bank_transfer" : cost.paymentMethod;
+        return (
+          <tr
+            key={cost.id}
+            className="group bg-amber-500/[0.025] transition-colors hover:bg-amber-500/[0.06]"
+          >
+            <td className="px-2 py-2 text-center align-middle font-mono text-[11px] text-amber-700/80 dark:text-amber-300/80">
+              {toSystemDigits(index + 1)}
+            </td>
+
+            {/* نوع التكلفة هو «اسم البند» */}
+            <td className="px-3 py-2 align-middle">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <Truck className="size-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="break-words text-xs font-semibold leading-snug text-foreground">
+                    {label}
+                  </p>
+                  <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <Layers className="size-2.5" />
+                    {isRtl ? "على كل الأصناف" : "All items"}
+                  </p>
+                </div>
+              </div>
+            </td>
+
+            {/* طريقة الدفع — تحت عمودي الوحدة والكمية */}
+            <td colSpan={2} className="px-2 py-2 align-middle">
+              <PaymentMethodSelect
+                context="purchases"
+                methods={paymentMethods}
+                loading={paymentMethodsLoading}
+                triggerClassName="h-8 rounded-lg text-[11px]"
+                hideReference
+                includeCredit={cost.paymentMethod === "credit"}
+                value={cost.paymentMethodId || settlementMethod}
+                onChange={(method) =>
+                  onChange(cost.id, {
+                    paymentMethodId: method.id,
+                    paymentMethod: toLandedCostSettlement(method.legacyValue),
+                  })
+                }
+                settlement={{
+                  method: settlementMethod,
+                  paymentMethodId: cost.paymentMethodId ?? null,
+                  cashboxId: cost.cashboxId ?? null,
+                  bankAccountId: cost.bankAccountId ?? null,
+                  reference: cost.paymentReference ?? "",
+                }}
+                onSettlementChange={(next) =>
+                  onChange(cost.id, {
+                    paymentMethodId: next.paymentMethodId ?? cost.paymentMethodId ?? null,
+                    paymentMethod: toLandedCostSettlement(next.method),
+                    cashboxId: next.cashboxId ?? null,
+                    bankAccountId: next.bankAccountId ?? null,
+                    paymentReference: next.reference?.trim() ? next.reference : null,
+                  })
+                }
+              />
+            </td>
+
+            {/* المبلغ — نفس حقل سعر الشراء */}
+            <td className="px-2 py-2 align-middle">
+              <div className="min-w-24">
+                <AmountInput
+                  min={0}
+                  showInWords={false}
+                  value={cost.amount === "" ? null : Number(cost.amount)}
+                  onValueChange={(v) => onChange(cost.id, { amount: v ?? "" })}
+                  onFocus={(e) => e.currentTarget.select()}
+                  autoFocus={cost.id === focusCostId}
+                  placeholder={isRtl ? "المبلغ" : "Amount"}
+                  className="h-8 rounded-lg border-amber-500/30 bg-surface text-center [text-align:center]"
+                  containerClassName="[&_input]:h-8 [&_input]:text-center"
+                  aria-label={isRtl ? `مبلغ ${label}` : `${label} amount`}
+                />
+              </div>
+            </td>
+
+            {showLandedColumn && (
+              <td className="px-2 py-2 text-center align-middle text-[10px] text-muted-foreground">
+                —
+              </td>
+            )}
+
+            <td className="px-3 py-2 text-end align-middle">
+              <span className="font-mono text-[13px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                {toSystemDigits(money(amount))}
+              </span>
+            </td>
+
+            <td className="px-2 py-2 text-center align-middle">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => onRemove(cost.id)}
+                title={isRtl ? "حذف التكلفة" : "Remove cost"}
+                aria-label={isRtl ? `حذف ${label}` : `Remove ${label}`}
+                className="grid size-7 place-items-center rounded-lg text-muted-foreground/70 transition hover:bg-rose-500/10 hover:text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </td>
+          </tr>
+        );
+      })}
+
+      {costs.length > 1 && (
+        <tr className="bg-amber-500/[0.04] text-xs">
+          <td />
+          <td
+            colSpan={columnCount - (showLandedColumn ? 4 : 3)}
+            className="px-3 py-1.5 text-[11px] font-semibold text-muted-foreground"
+          >
+            {isRtl ? "إجمالي التكاليف" : "Total costs"}
+          </td>
+          <td className="px-3 py-1.5 text-end font-mono text-[13px] font-black text-amber-700 dark:text-amber-300">
+            {toSystemDigits(money(total))}
+          </td>
+          <td />
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+/* ───────────────────────────── نافذة إضافة تكلفة ───────────────────────────── */
+
+export interface PurchaseCostTypePickerProps {
+  open: boolean;
+  onClose: () => void;
+  isRtl: boolean;
+  costTypes: LandedCostTypeItem[];
+  /** أنواع مضافة مسبقاً (للإشارة فقط؛ يمكن إضافة النوع نفسه مرة أخرى). */
+  usedTypeIds?: ReadonlySet<string>;
+  itemsCount: number;
+  onPick: (type: LandedCostTypeItem) => void;
+}
+
+export function PurchaseCostTypePicker({
+  open,
+  onClose,
+  isRtl,
+  costTypes,
+  usedTypeIds,
+  itemsCount,
+  onPick,
+}: PurchaseCostTypePickerProps) {
+  const [query, setQuery] = React.useState("");
+  const [activeIndex, setActiveIndex] = React.useState(0);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIndex(0);
+    const id = window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.clearTimeout(id);
+  }, [open]);
+
+  const results = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return costTypes;
+    return costTypes.filter((t) =>
+      fuzzyMatch([landedCostTypeLabel(t, isRtl), t.name_ar, t.name, t.code].join(" "), q),
+    );
+  }, [costTypes, query, isRtl]);
+
+  React.useEffect(() => {
+    setActiveIndex((i) => Math.min(i, Math.max(0, results.length - 1)));
+  }, [results.length]);
+
+  React.useEffect(() => {
+    const node = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    node?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
+
+  function choose(type: LandedCostTypeItem | undefined) {
+    if (!type) return;
+    onPick(type);
+    onClose();
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) event.stopPropagation();
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((i) => Math.min(i + 1, Math.max(0, results.length - 1)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((i) => Math.max(0, i - 1));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(results[activeIndex] ?? results[0]);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      eyebrow={isRtl ? "تكاليف الشراء" : "Purchase costs"}
+      title={isRtl ? "إضافة تكلفة على الفاتورة" : "Add a cost to the invoice"}
+      description={
+        isRtl
+          ? `اختر نوع التكلفة، ثم حدّد طريقة الدفع والمبلغ في بندها. تتوزع على ${toSystemDigits(itemsCount)} صنف تلقائياً.`
+          : `Pick the cost type, then set payment and amount on its line. It is split across ${itemsCount} item(s).`
+      }
+    >
+      <div className="flex flex-col gap-3" dir={isRtl ? "rtl" : "ltr"}>
+        <div className="flex h-11 items-center gap-2.5 rounded-xl border border-border/80 bg-surface px-3.5 transition focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/10">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={onKeyDown}
+            data-form-nav-skip
+            role="combobox"
+            aria-expanded
+            aria-controls="purchase-cost-type-results"
+            aria-autocomplete="list"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="done"
+            placeholder={isRtl ? "ابحث عن نوع التكلفة… (شحن، تنزيل، جمارك)" : "Search cost type…"}
+            aria-label={isRtl ? "ابحث عن نوع التكلفة" : "Search cost type"}
+            className="h-full min-w-0 flex-1 truncate bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/80"
+          />
+        </div>
+
+        <div
+          ref={listRef}
+          id="purchase-cost-type-results"
+          role="listbox"
+          className="max-h-[min(55vh,22rem)] overflow-y-auto overscroll-contain rounded-xl border border-border/70 bg-surface p-1 custom-scrollbar"
+        >
+          {results.length === 0 ? (
+            <div className="px-3 py-8 text-center">
+              <p className="text-sm font-semibold text-foreground">
+                {isRtl ? "لا يوجد نوع تكلفة مطابق" : "No matching cost type"}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {isRtl ? "جرّب اسماً آخر." : "Try another name."}
+              </p>
+            </div>
+          ) : (
+            results.map((type, index) => {
+              const used = usedTypeIds?.has(type.id);
+              const active = index === activeIndex;
+              return (
+                <button
+                  key={type.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  data-index={index}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => choose(type)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start transition",
+                    active ? "bg-primary/10 ring-1 ring-primary/25" : "hover:bg-muted/60",
+                  )}
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                    <Truck className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">
+                      {landedCostTypeLabel(type, isRtl)}
+                    </span>
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl
+                        ? "تكلفة واحدة موزعة على كل الأصناف"
+                        : "One cost split across all items"}
+                    </span>
+                  </span>
+                  {used && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Check className="size-3" />
+                      {isRtl ? "مضافة" : "Added"}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
