@@ -4,11 +4,26 @@ import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { cn } from "@/lib/utils";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
@@ -32,6 +47,9 @@ interface WarehousePickerProps {
   onAddNew?: () => void;
   compactOnSmall?: boolean;
   dataFormNav?: boolean;
+  /** مفتاح حفظ الفرز؛ الافتراضي المسار الحالي. */
+  sortScope?: string;
+  defaultSort?: PickerSortId;
 }
 
 export function WarehousePicker({
@@ -46,8 +64,12 @@ export function WarehousePicker({
   onAddNew,
   compactOnSmall = false,
   dataFormNav = true,
+  sortScope,
+  defaultSort = "usage",
 }: WarehousePickerProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const compact = useIsCompactViewport();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
@@ -55,7 +77,19 @@ export function WarehousePicker({
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر المستودع…" : "Select warehouse…");
   const defaultLabel = label ?? (isArabic ? "المستودع" : "Warehouse");
 
+  // ── الفرز (محفوظ لكل شاشة) ──
+  const allowedSorts = useMemo<PickerSortId[]>(() => ["usage", "recent", "code", "name"], []);
+  const showSort = options.length >= PICKER_SORT_MIN_OPTIONS;
+  const [sort, setSort] = usePickerSort("warehouse", defaultSort, allowedSorts, sortScope);
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePickerUsage("warehouse");
+
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (next) refreshUsage();
+  };
+
   const select = (nextValue: string) => {
+    recordUsage(nextValue);
     onChange(nextValue);
     setOpen(false);
     if (triggerRef.current) {
@@ -68,8 +102,17 @@ export function WarehousePicker({
   const { pinned, regular } = useMemo(() => {
     const pinnedOptions = options.filter((option) => option.is_default);
     const rest = options.filter((option) => !option.is_default);
-    return { pinned: pinnedOptions, regular: rest };
-  }, [options]);
+    return {
+      pinned: pinnedOptions,
+      regular: showSort
+        ? sortPickerItems(rest, sort, usage, {
+            id: (w) => w.id,
+            name: (w) => w.name_ar || w.name,
+            code: (w) => w.code,
+          })
+        : rest,
+    };
+  }, [options, showSort, sort, usage]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -138,167 +181,173 @@ export function WarehousePicker({
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent
-        align={isArabic ? "end" : "start"}
-        sideOffset={5}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }}
-        collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        sticky="always"
-        avoidCollisions
-        className="max-h-[min(28rem,70dvh)] w-[min(340px,calc(100vw-1rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        compact={compact}
+        title={isArabic ? "المستودعات والمخازن" : "Warehouses"}
+        isArabic={isArabic}
+        focusRef={searchInputRef}
+        widthClassName="w-[min(360px,calc(100vw-1rem))]"
       >
         {/* الترويسة الأنيقة */}
-        <div className="flex items-center justify-between border-b border-border/70 bg-gradient-to-b from-amber-500/[0.12] via-amber-500/[0.04] to-transparent px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/15 text-amber-600 dark:text-amber-400">
-              <Warehouse className="size-4.5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-foreground">
-                {isArabic ? "المستودعات والمخازن" : "Warehouses"}
-              </span>
-              <span className="block text-[11px] text-muted-foreground">
-                {isArabic ? "اختر المستودع المعتمد للعملية" : "Select warehouse"}
-              </span>
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
-            {options.length}
-          </span>
-        </div>
-
-        {/* المستودع الافتراضي المثبت في الأعلى إن وجد */}
-        {pinned.length > 0 && (
-          <div className="border-b border-border/70 bg-gradient-to-b from-amber-500/[0.08] to-transparent p-1.5">
-            <div className="mb-1 flex items-center gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700/80 dark:text-amber-300/80">
-              <Sparkles className="size-3" />
-              {isArabic ? "المستودع الافتراضي" : "Default Warehouse"}
-            </div>
-            {pinned.map((option) => {
-              const active = value === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => select(option.id)}
-                  className={cn(
-                    "flex min-h-11 w-full items-center justify-between rounded-xl border px-2.5 py-2 text-start transition",
-                    active
-                      ? "border-amber-500/40 bg-amber-500/10"
-                      : "border-transparent hover:border-amber-500/20 hover:bg-amber-500/[0.06]",
-                  )}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                      <Warehouse className="size-3.5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="block truncate text-xs font-bold text-foreground">
-                          {option.name_ar || option.name}
-                        </span>
-                        <span className="rounded-md border border-amber-500/30 bg-amber-500/15 px-1.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                          {isArabic ? "افتراضي" : "Default"}
-                        </span>
-                      </div>
-                      {option.code && (
-                        <span className="block font-mono text-[10px] text-muted-foreground">
-                          {option.code}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <Check
-                    className={cn(
-                      "size-4 shrink-0 text-amber-600 dark:text-amber-400",
-                      active ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                </button>
-              );
-            })}
-          </div>
+        <PickerHeader
+          icon={<Warehouse />}
+          title={isArabic ? "المستودعات والمخازن" : "Warehouses"}
+          subtitle={isArabic ? "اختر المستودع المعتمد للعملية" : "Select warehouse"}
+          count={options.length}
+          compact={compact}
+          isArabic={isArabic}
+          onClose={() => setOpen(false)}
+          toneClassName="from-amber-500/[0.12] via-amber-500/[0.04]"
+          iconClassName="rounded-xl border-amber-500/20 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+        />
+        {showSort && (
+          <PickerSortChips
+            allowed={allowedSorts}
+            value={sort}
+            onChange={setSort}
+            isArabic={isArabic}
+            onAfterChange={() => {
+              listRef.current?.scrollTo({ top: 0 });
+              searchInputRef.current?.focus();
+            }}
+          />
         )}
 
-        {/* بقية المستودعات مع البحث */}
-        <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+        <Command dir={isArabic ? "rtl" : "ltr"} className={PICKER_COMMAND_CLASS}>
           <CommandInput
             ref={searchInputRef}
             placeholder={isArabic ? "ابحث عن مستودع أو كود..." : "Search warehouse or code..."}
-            className="h-10 text-xs"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && regular.length === 0 && pinned.length > 0) {
-                e.preventDefault();
-                select(pinned[0].id);
-              }
-            }}
+            className="h-11 text-xs"
           />
-          <CommandList className="max-h-[min(20rem,42dvh)] p-1.5">
+          <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
             <CommandEmpty className="py-6 text-xs text-muted-foreground">
               {isArabic ? "لا توجد مستودعات مطابقة للبحث" : "No matching warehouses"}
             </CommandEmpty>
 
-            {regular.map((option) => {
-              const active = value === option.id;
-              return (
-                <CommandItem
-                  key={option.id}
-                  value={`${option.name_ar || option.name} ${option.code ?? ""}`}
-                  onSelect={() => select(option.id)}
-                  className={cn(
-                    "min-h-12 items-center justify-between rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors",
-                    active
-                      ? "bg-amber-500/[0.09] text-foreground ring-amber-500/30"
-                      : "ring-transparent hover:bg-muted/60",
-                  )}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Warehouse className="size-3.5" />
+            {/* المستودع الافتراضي المثبت في الأعلى إن وجد */}
+            {pinned.length > 0 && (
+              <>
+                <CommandGroup
+                  heading={
+                    <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700/80 dark:text-amber-300/80">
+                      <Sparkles className="size-3" />
+                      {isArabic ? "المستودع الافتراضي" : "Default Warehouse"}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-foreground">
-                        {option.name_ar || option.name}
-                      </span>
-                      {option.code && (
-                        <span className="block font-mono text-[10px] text-muted-foreground">
-                          {option.code}
-                        </span>
+                  }
+                  className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+                >
+                  {pinned.map((option) => {
+                    const active = value === option.id;
+                    return (
+                      <CommandItem
+                        key={option.id}
+                        value={`${option.name_ar || option.name} ${option.code ?? ""} default افتراضي`}
+                        onSelect={() => select(option.id)}
+                        className={cn(
+                          "flex min-h-11 w-full cursor-pointer items-center justify-between rounded-xl border px-2.5 py-2 text-start transition",
+                          active
+                            ? "border-amber-500/40 bg-amber-500/10"
+                            : "border-transparent hover:border-amber-500/20 hover:bg-amber-500/[0.06] data-[selected=true]:bg-amber-500/[0.08]",
+                        )}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                            <Warehouse className="size-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="block truncate text-xs font-bold text-foreground">
+                                {option.name_ar || option.name}
+                              </span>
+                              <span className="rounded-md border border-amber-500/30 bg-amber-500/15 px-1.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                                {isArabic ? "افتراضي" : "Default"}
+                              </span>
+                            </div>
+                            {option.code && (
+                              <span className="block font-mono text-[10px] text-muted-foreground">
+                                {option.code}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <Check
+                          className={cn(
+                            "size-4 shrink-0 text-amber-600 dark:text-amber-400",
+                            active ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+                {regular.length > 0 && <CommandSeparator className="my-1 bg-border/50" />}
+              </>
+            )}
+
+            {regular.length > 0 && (
+              <CommandGroup className="p-0 [&_[cmdk-group-items]]:space-y-1">
+                {regular.map((option) => {
+                  const active = value === option.id;
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={`${option.name_ar || option.name} ${option.code ?? ""}`}
+                      onSelect={() => select(option.id)}
+                      className={cn(
+                        "min-h-12 items-center justify-between rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors",
+                        active
+                          ? "bg-amber-500/[0.09] text-foreground ring-amber-500/30"
+                          : "ring-transparent hover:bg-muted/60",
                       )}
-                    </div>
-                  </div>
-                  <Check
-                    className={cn(
-                      "size-4 shrink-0 text-amber-600 dark:text-amber-400",
-                      active ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                </CommandItem>
-              );
-            })}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                          <Warehouse className="size-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-foreground">
+                            {option.name_ar || option.name}
+                          </span>
+                          {option.code && (
+                            <span className="block font-mono text-[10px] text-muted-foreground">
+                              {option.code}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <Check
+                        className={cn(
+                          "size-4 shrink-0 text-amber-600 dark:text-amber-400",
+                          active ? "opacity-100" : "opacity-0",
+                        )}
+                      />
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
 
         {/* زر إضافة مستودع جديد أسفل القائمة إن تم تمرير onAddNew */}
         {onAddNew && (
-          <div className="border-t border-border/70 p-2 bg-muted/20">
+          <div className="shrink-0 border-t border-border/70 bg-muted/20 p-1.5">
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
                 onAddNew();
               }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition"
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 text-xs font-bold text-amber-700 transition hover:bg-amber-500/10 dark:text-amber-300"
             >
               <Plus className="size-3.5" />
               <span>{isArabic ? "إضافة مستودع جديد" : "Add New Warehouse"}</span>
             </button>
           </div>
         )}
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   );
 }
