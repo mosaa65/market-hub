@@ -29,6 +29,7 @@ import {
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
   ReverseMillingOperationDto,
+  UpdateMillingOperationDto,
 } from "../dto/milling.dto";
 
 @ApiTags("Milling")
@@ -41,13 +42,42 @@ export class MillingController {
   @Post("operations/reverse")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "عكس عملية طحن: إعادة الوقود للمخزون + عكس القيود ووسم التكلفة",
+    summary: "عكس عملية طحن كاملة: إعادة الحبوب وسحب النواتج من الأمانة + إعادة الوقود وعكس القيود",
   })
   async reverseOperation(
     @CurrentUser() session: ServerSession,
     @Body() dto: ReverseMillingOperationDto,
   ) {
     return this.millingService.reverseMillingOperation(session, dto);
+  }
+
+  @Get("operations/:operationNumber/edit-context")
+  @ApiOperation({ summary: "سياق تعديل عملية طحن: الحبوب والنواتج والتكاليف والنسخة" })
+  async getOperationEditContext(
+    @CurrentUser() session: ServerSession,
+    @Param("operationNumber") operationNumber: string,
+  ) {
+    return this.millingService.getOperationEditContext(session, operationNumber);
+  }
+
+  @Get("operations/:operationNumber/revisions")
+  @ApiOperation({ summary: "سجل تعديلات عملية الطحن" })
+  async getOperationRevisions(
+    @CurrentUser() session: ServerSession,
+    @Param("operationNumber") operationNumber: string,
+  ) {
+    return this.millingService.getOperationRevisions(session, operationNumber);
+  }
+
+  @Patch("operations/:operationNumber")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل عملية طحن معتمدة بنسخة جديدة وسبب إلزامي" })
+  async updateOperation(
+    @CurrentUser() session: ServerSession,
+    @Param("operationNumber") operationNumber: string,
+    @Body() dto: UpdateMillingOperationDto,
+  ) {
+    return this.millingService.updateMillingOperation(session, operationNumber, dto);
   }
 
   @Post("custody/intake")

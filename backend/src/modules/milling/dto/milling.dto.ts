@@ -226,3 +226,19 @@ export const updateMillingDeliverySchema = z.object({
 });
 
 export class UpdateMillingDeliveryDto extends createZodDto(updateMillingDeliverySchema) {}
+
+/** تعديل عملية طحن من سجلات الطحن: الحبوب والنواتج والوقود والعمالة مع سبب إلزامي. */
+export const updateMillingOperationSchema = z.object({
+  grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
+  outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
+  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  directLaborCost: z.number().min(0).optional(),
+  notes: z.string().nullable().optional(),
+  editReason: z.string().trim().min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export type UpdateMillingOperationInput = z.infer<typeof updateMillingOperationSchema>;
+
+export class UpdateMillingOperationDto extends createZodDto(updateMillingOperationSchema) {}

@@ -98,6 +98,7 @@ import { Route as AppMillingDeliveryRouteImport } from './routes/_app.milling.de
 import { Route as AppMillingIntakeRouteImport } from './routes/_app.milling.intake'
 import { Route as AppMillingManufactureRouteImport } from './routes/_app.milling.manufacture'
 import { Route as AppMillingMillingRouteImport } from './routes/_app.milling.milling'
+import { Route as AppMillingOperationsRouteImport } from './routes/_app.milling.operations'
 import { Route as AppMillingPerformanceRouteImport } from './routes/_app.milling.performance'
 import { Route as AppMillingProductionOrdersRouteImport } from './routes/_app.milling.production-orders'
 import { Route as AppMillingProductsRouteImport } from './routes/_app.milling.products'
@@ -572,6 +573,11 @@ const AppMillingMillingRoute = AppMillingMillingRouteImport.update({
   path: '/milling',
   getParentRoute: () => AppMillingRoute,
 } as any)
+const AppMillingOperationsRoute = AppMillingOperationsRouteImport.update({
+  id: '/operations',
+  path: '/operations',
+  getParentRoute: () => AppMillingRoute,
+} as any)
 const AppMillingPerformanceRoute = AppMillingPerformanceRouteImport.update({
   id: '/performance',
   path: '/performance',
@@ -804,6 +810,7 @@ export interface FileRoutesByFullPath {
   '/milling/intake': typeof AppMillingIntakeRoute
   '/milling/manufacture': typeof AppMillingManufactureRoute
   '/milling/milling': typeof AppMillingMillingRoute
+  '/milling/operations': typeof AppMillingOperationsRoute
   '/milling/performance': typeof AppMillingPerformanceRoute
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
@@ -921,6 +928,7 @@ export interface FileRoutesByTo {
   '/milling/intake': typeof AppMillingIntakeRoute
   '/milling/manufacture': typeof AppMillingManufactureRoute
   '/milling/milling': typeof AppMillingMillingRoute
+  '/milling/operations': typeof AppMillingOperationsRoute
   '/milling/performance': typeof AppMillingPerformanceRoute
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
@@ -1040,6 +1048,7 @@ export interface FileRoutesById {
   '/_app/milling/intake': typeof AppMillingIntakeRoute
   '/_app/milling/manufacture': typeof AppMillingManufactureRoute
   '/_app/milling/milling': typeof AppMillingMillingRoute
+  '/_app/milling/operations': typeof AppMillingOperationsRoute
   '/_app/milling/performance': typeof AppMillingPerformanceRoute
   '/_app/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/_app/milling/products': typeof AppMillingProductsRoute
@@ -1159,6 +1168,7 @@ export interface FileRouteTypes {
     | '/milling/intake'
     | '/milling/manufacture'
     | '/milling/milling'
+    | '/milling/operations'
     | '/milling/performance'
     | '/milling/production-orders'
     | '/milling/products'
@@ -1276,6 +1286,7 @@ export interface FileRouteTypes {
     | '/milling/intake'
     | '/milling/manufacture'
     | '/milling/milling'
+    | '/milling/operations'
     | '/milling/performance'
     | '/milling/production-orders'
     | '/milling/products'
@@ -1394,6 +1405,7 @@ export interface FileRouteTypes {
     | '/_app/milling/intake'
     | '/_app/milling/manufacture'
     | '/_app/milling/milling'
+    | '/_app/milling/operations'
     | '/_app/milling/performance'
     | '/_app/milling/production-orders'
     | '/_app/milling/products'
@@ -2055,6 +2067,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMillingMillingRouteImport
       parentRoute: typeof AppMillingRoute
     }
+    '/_app/milling/operations': {
+      id: '/_app/milling/operations'
+      path: '/operations'
+      fullPath: '/milling/operations'
+      preLoaderRoute: typeof AppMillingOperationsRouteImport
+      parentRoute: typeof AppMillingRoute
+    }
     '/_app/milling/performance': {
       id: '/_app/milling/performance'
       path: '/performance'
@@ -2376,6 +2395,7 @@ interface AppMillingRouteChildren {
   AppMillingIntakeRoute: typeof AppMillingIntakeRoute
   AppMillingManufactureRoute: typeof AppMillingManufactureRoute
   AppMillingMillingRoute: typeof AppMillingMillingRoute
+  AppMillingOperationsRoute: typeof AppMillingOperationsRoute
   AppMillingPerformanceRoute: typeof AppMillingPerformanceRoute
   AppMillingProductionOrdersRoute: typeof AppMillingProductionOrdersRoute
   AppMillingProductsRoute: typeof AppMillingProductsRoute
@@ -2390,6 +2410,7 @@ const AppMillingRouteChildren: AppMillingRouteChildren = {
   AppMillingIntakeRoute: AppMillingIntakeRoute,
   AppMillingManufactureRoute: AppMillingManufactureRoute,
   AppMillingMillingRoute: AppMillingMillingRoute,
+  AppMillingOperationsRoute: AppMillingOperationsRoute,
   AppMillingPerformanceRoute: AppMillingPerformanceRoute,
   AppMillingProductionOrdersRoute: AppMillingProductionOrdersRoute,
   AppMillingProductsRoute: AppMillingProductsRoute,

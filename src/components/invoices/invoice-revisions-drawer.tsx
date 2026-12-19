@@ -29,14 +29,24 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { getSaleRevisions, type InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { getPurchaseRevisions } from "@/lib/api/purchasing-bridge";
-import { getMillingDeliveryRevisions, getMillingIntakeRevisions } from "@/lib/milling/custody";
+import {
+  getMillingDeliveryRevisions,
+  getMillingIntakeRevisions,
+  getMillingOperationRevisions,
+} from "@/lib/milling/custody";
 import { getProductionOrderRevisions } from "@/lib/production/production-orders";
 import { cn } from "@/lib/utils";
 
 export interface InvoiceRevisionsDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  type: "sale" | "purchase" | "milling_intake" | "milling_delivery" | "production_order";
+  type:
+    | "sale"
+    | "purchase"
+    | "milling_intake"
+    | "milling_delivery"
+    | "milling_operation"
+    | "production_order";
   invoiceId: string | null;
   invoiceNumber?: string | null;
   initialRevisions?: InvoiceRevisionRecord[];
@@ -78,7 +88,9 @@ export function InvoiceRevisionsDrawer({
             ? getMillingIntakeRevisions(invoiceId)
             : type === "production_order"
               ? getProductionOrderRevisions(invoiceId)
-              : getMillingDeliveryRevisions(invoiceId);
+              : type === "milling_operation"
+                ? getMillingOperationRevisions(invoiceId)
+                : getMillingDeliveryRevisions(invoiceId);
 
     fetcher
       .then((rows) => {
@@ -138,6 +150,10 @@ export function InvoiceRevisionsDrawer({
                         ? isRtl
                           ? "سجل تعديلات سند التسليم"
                           : "Delivery Revision History"
+                        : type === "milling_operation"
+                          ? isRtl
+                            ? "سجل تعديلات سند الطحن"
+                            : "Milling Run Revision History"
                         : isRtl
                           ? "سجل تعديلات الفاتورة"
                           : "Invoice Revision History"}
@@ -153,6 +169,10 @@ export function InvoiceRevisionsDrawer({
                   ? isRtl
                     ? "توثيق كامل لكل تعديل على تشغيلة الإنتاج مع القيود العكسية والجديدة ولقطة التكاليف والمواد والنواتج قبل وبعد"
                     : "Complete audit timeline showing reversed/reposted journals and before/after production cost, material, and output snapshots"
+                  : type === "milling_operation"
+                    ? isRtl
+                      ? "توثيق كامل لكل تعديل على عملية الطحن: الحبوب والنواتج والوقود والعمالة قبل وبعد"
+                      : "Complete audit timeline of grains, outputs, fuel and labor before/after each edit"
                   : type === "milling_delivery"
                     ? isRtl
                       ? "توثيق كامل لكل تعديل على سند التسليم ولقطة الأرصدة والكميات قبل وبعد"
@@ -345,6 +365,48 @@ export function InvoiceRevisionsDrawer({
                             </span>
                           </div>
                         </div>
+                      </div>
+                    ) : type === "milling_operation" ? (
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        {[
+                          {
+                            label: isRtl ? "الحبوب (كجم)" : "Grains (kg)",
+                            prev: Number(rev.before_snapshot?.totalGrainKg ?? 0),
+                            next: Number(rev.after_snapshot?.totalGrainKg ?? 0),
+                            tone: "text-amber-500",
+                            isMoney: false,
+                          },
+                          {
+                            label: isRtl ? "النواتج (كجم)" : "Outputs (kg)",
+                            prev: Number(rev.before_snapshot?.totalOutputKg ?? 0),
+                            next: Number(rev.after_snapshot?.totalOutputKg ?? 0),
+                            tone: "text-emerald-500",
+                            isMoney: false,
+                          },
+                          {
+                            label: isRtl ? "تكلفة التشغيل" : "Run cost",
+                            prev: Number(rev.before_snapshot?.total ?? 0),
+                            next: Number(rev.after_snapshot?.total ?? 0),
+                            tone: "text-foreground",
+                            isMoney: true,
+                          },
+                        ].map((m) => (
+                          <div
+                            key={m.label}
+                            className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5"
+                          >
+                            <span className="text-[10px] text-muted-foreground block">{m.label}</span>
+                            <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                              <span className="text-muted-foreground line-through">
+                                {toSystemDigits(m.isMoney ? money(m.prev) : m.prev)}
+                              </span>
+                              <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                              <span className={cn("font-bold", m.tone)}>
+                                {toSystemDigits(m.isMoney ? money(m.next) : m.next)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     ) : type === "milling_delivery" ? (
                       <div className="grid grid-cols-3 gap-2 text-xs">

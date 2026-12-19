@@ -34,6 +34,10 @@ import {
   millingDocumentProcessFn,
   updateMillingDeliveryFn,
   updateMillingIntakeFn,
+  getMillingOperationEditContextFn,
+  getMillingOperationRevisionsFn,
+  updateMillingOperationFn,
+  reverseMillingOperationFn,
 } from "@/functions/milling/custody";
 import type { InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { convertStockFn, smartManufactureFn } from "@/functions/production/smart-manufacture";
@@ -1899,3 +1903,234 @@ async function smartManufacture(input: {
 
 /* V5 (rebuild-plan-v2 §6): مسار «مستهلكات تعبئة» من المخزون ملغى رسمياً.
    الأكياس/الخيط/الزيت = سندات مصروفات عادية في وحدة المصروفات — لا صرف مخزني. */
+
+
+/* ------------------------------------------------ milling runs register */
+
+export interface MillingOperationLine {
+  id: string;
+  item_id: string;
+  item_name: string;
+  item_sku: string;
+  bags: number;
+  kg: number;
+}
+
+export interface MillingOperationRecord {
+  id: string;
+  operation_number: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string | null;
+  warehouse_id: string;
+  warehouse_name: string;
+  milling_document_id: string | null;
+  milling_document_number: string | null;
+  diesel_product_id: string | null;
+  diesel_product_name: string | null;
+  diesel_quantity: number;
+  diesel_total_cost: number;
+  direct_labor_cost: number;
+  total_cost: number;
+  created_at: string;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  revision_count: number;
+  last_edit_reason: string | null;
+  last_edited_at: string | null;
+  notes: string | null;
+  grains: MillingOperationLine[];
+  outputs: MillingOperationLine[];
+  grain_kg: number;
+  grain_bags: number;
+  output_kg: number;
+  output_bags: number;
+  loss_kg: number;
+  /** النواتج ÷ الحبوب × 100 */
+  yield_pct: number | null;
+}
+
+/**
+ * سجل عمليات الطحن: صف تكلفة لكل عملية + سطور دفتر الأمانة بنفس الرقم
+ * (MILLING = حبوب مصروفة، ADJUSTMENT بدخول = ناتج مضاف).
+ */
+export async function fetchMillingOperations(limit = 400): Promise<MillingOperationRecord[]> {
+  const { data: rawOps, error } = await db
+    .from("milling_operation_costs")
+    .select("*, customers(name, phone), warehouses(name, name_ar), products(name, name_ar)")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  const ops = (rawOps ?? []) as any[];
+  if (ops.length === 0) return [];
+
+  const numbers = ops.map((o) => o.operation_number).filter(Boolean);
+  const docIds = [...new Set(ops.map((o) => o.milling_document_id).filter(Boolean))];
+
+  const linesByNumber = new Map<string, any[]>();
+  for (let i = 0; i < numbers.length; i += 150) {
+    const chunk = numbers.slice(i, i + 150);
+    const { data: rawLines, error: lErr } = await db
+      .from("custody_ledger")
+      .select(
+        "id, entry_type, item_id, doc_number, bags_in, bags_out, kg_in, kg_out, created_at, products(name, name_ar, sku)",
+      )
+      .in("doc_number", chunk)
+      .in("entry_type", ["MILLING", "ADJUSTMENT"])
+      .order("created_at", { ascending: true });
+    if (lErr) throw lErr;
+    for (const l of rawLines ?? []) {
+      const arr = linesByNumber.get(l.doc_number) ?? [];
+      arr.push(l);
+      linesByNumber.set(l.doc_number, arr);
+    }
+  }
+
+  const docNumbers = new Map<string, string>();
+  if (docIds.length > 0) {
+    const { data: docs } = await db
+      .from("milling_service_documents")
+      .select("id, document_number")
+      .in("id", docIds);
+    for (const d of docs ?? []) docNumbers.set(d.id, d.document_number);
+  }
+
+  const toLine = (l: any, dir: "in" | "out"): MillingOperationLine => ({
+    id: l.id,
+    item_id: l.item_id,
+    item_name: l.products?.name_ar || l.products?.name || "—",
+    item_sku: l.products?.sku || "",
+    bags: Number(dir === "in" ? l.bags_in : l.bags_out) || 0,
+    kg: Number(dir === "in" ? l.kg_in : l.kg_out) || 0,
+  });
+  const sum = (arr: MillingOperationLine[], k: "kg" | "bags") =>
+    Math.round(arr.reduce((a, l) => a + l[k], 0) * 1000) / 1000;
+
+  return ops.map((o) => {
+    const lines = linesByNumber.get(o.operation_number) ?? [];
+    const grains = lines.filter((l) => l.entry_type === "MILLING").map((l) => toLine(l, "out"));
+    const outputs = lines
+      .filter((l) => l.entry_type === "ADJUSTMENT" && Number(l.kg_in) + Number(l.bags_in) > 0)
+      .map((l) => toLine(l, "in"));
+    const grainKg = sum(grains, "kg");
+    const outputKg = sum(outputs, "kg");
+    const diesel = Number(o.diesel_total_cost ?? 0);
+    const labor = Number(o.direct_labor_cost ?? 0);
+    return {
+      id: o.operation_id ?? o.id,
+      operation_number: o.operation_number,
+      customer_id: o.customer_id ?? null,
+      customer_name: o.customers?.name || "عميل غير محدد",
+      customer_phone: o.customers?.phone ?? null,
+      warehouse_id: o.warehouse_id,
+      warehouse_name: o.warehouses?.name_ar || o.warehouses?.name || "—",
+      milling_document_id: o.milling_document_id ?? null,
+      milling_document_number: o.milling_document_id
+        ? (docNumbers.get(o.milling_document_id) ?? null)
+        : null,
+      diesel_product_id: o.diesel_product_id ?? null,
+      diesel_product_name: o.products?.name_ar || o.products?.name || null,
+      diesel_quantity: Number(o.diesel_quantity ?? 0),
+      diesel_total_cost: diesel,
+      direct_labor_cost: labor,
+      total_cost: Math.round((diesel + labor) * 100) / 100,
+      created_at: o.created_at,
+      reversed_at: o.reversed_at ?? null,
+      reversal_reason: o.reversal_reason ?? null,
+      revision_count: Number(o.revision_count ?? 1) || 1,
+      last_edit_reason: o.last_edit_reason ?? null,
+      last_edited_at: o.last_edited_at ?? null,
+      notes: o.notes ?? null,
+      grains,
+      outputs,
+      grain_kg: grainKg,
+      grain_bags: sum(grains, "bags"),
+      output_kg: outputKg,
+      output_bags: sum(outputs, "bags"),
+      loss_kg: Math.max(0, Math.round((grainKg - outputKg) * 1000) / 1000),
+      yield_pct: grainKg > 0 ? (outputKg / grainKg) * 100 : null,
+    };
+  });
+}
+
+export type MillingOperationEditContext = Awaited<
+  ReturnType<typeof getMillingOperationEditContextFn>
+>;
+
+export async function getMillingOperationEditContext(
+  operationNumber: string,
+): Promise<MillingOperationEditContext> {
+  return getMillingOperationEditContextFn(operationNumber);
+}
+
+export async function getMillingOperationRevisions(
+  operationNumber: string,
+): Promise<InvoiceRevisionRecord[]> {
+  const res = await getMillingOperationRevisionsFn(operationNumber);
+  return (Array.isArray(res) ? res : []) as InvoiceRevisionRecord[];
+}
+
+export async function executeUpdateMillingOperation(
+  operationNumber: string,
+  input: {
+    grains: CustodyIntakeLineInput[];
+    outputs: CustodyLine[];
+    dieselProductId: string;
+    dieselQuantity: number;
+    directLaborCost?: number;
+    notes?: string | null;
+    editReason: string;
+    expectedRevision?: number;
+  },
+): Promise<OpResult<{ operationNumber: string; revisionNumber: number }>> {
+  const grains = (input.grains ?? []).filter(
+    (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
+  );
+  const outputs = (input.outputs ?? []).filter(
+    (o) => o.itemId && ((o.bags ?? 0) > 0 || (o.kg ?? 0) > 0),
+  );
+  if (grains.length === 0) return { ok: false, message: "سجّل صنف حبوب واحداً على الأقل." };
+  if (outputs.length === 0) return { ok: false, message: "أضف ناتجاً واحداً على الأقل." };
+  if (!input.dieselProductId || !(input.dieselQuantity > 0)) {
+    return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
+  }
+  if (!input.editReason || input.editReason.trim().length < 3) {
+    return { ok: false, message: "سبب التعديل إلزامي (3 أحرف على الأقل)." };
+  }
+  try {
+    const res = await updateMillingOperationFn(operationNumber, {
+      grains: grains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+      outputs: outputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
+      dieselProductId: input.dieselProductId,
+      dieselQuantity: input.dieselQuantity,
+      directLaborCost: input.directLaborCost ?? 0,
+      notes: input.notes ?? null,
+      editReason: input.editReason.trim(),
+      expectedRevision: input.expectedRevision,
+    });
+    return {
+      ok: true,
+      data: { operationNumber: res.operationNumber, revisionNumber: res.revisionNumber },
+    };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
+}
+
+export async function reverseMillingOperation(
+  operationNumber: string,
+  reason: string,
+): Promise<OpResult<{ grainsReturnedKg: number; outputsWithdrawnKg: number }>> {
+  if (!reason || reason.trim().length < 3) {
+    return { ok: false, message: "سبب العكس إلزامي (3 أحرف على الأقل)." };
+  }
+  try {
+    const res = await reverseMillingOperationFn(operationNumber, reason.trim());
+    return {
+      ok: true,
+      data: { grainsReturnedKg: res.grainsReturnedKg, outputsWithdrawnKg: res.outputsWithdrawnKg },
+    };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
+}

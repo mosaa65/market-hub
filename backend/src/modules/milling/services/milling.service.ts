@@ -38,6 +38,7 @@ import {
   UpdateMillingIntakeDto,
   UpdateMillingDeliveryDto,
   ReverseMillingOperationInput,
+  UpdateMillingOperationInput,
 } from "../dto/milling.dto";
 
 @Injectable()
@@ -107,29 +108,23 @@ export class MillingService {
     throw new AuthorizationError("غير مصرح لك بعرض سجل تعديلات سندات المطحنة");
   }
 
-  private async postMillingOperationCosts(
+  /**
+   * صرف الوقود من المخزون + قيدا الوقود والعمالة لعملية طحن (دون صف التكلفة).
+   * يُستخدم عند الإنشاء وعند تعديل العملية بعد عكس تكاليفها السابقة.
+   */
+  private async postOperationCostEntries(
     session: ServerSession,
     tx: any,
     args: {
       operationId: string;
       operationNumber: string;
-      requestId?: string | null;
-      idempotencyKey?: string | null;
-      millingDocumentId?: string | null;
-      customerId: string;
       warehouseId: string;
       dieselProductId?: string | null;
       dieselQuantity?: number;
       directLaborCost?: number;
       entryDate?: string | null;
     },
-  ): Promise<{ dieselCost: number; laborCost: number }> {
-    const settings = await this.millingCostsSettings(tx);
-    if (!settings.enabled) {
-      throw new BusinessRuleError(
-        "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن صرف وقود أو تسجيل أجور على عمليات الطحن",
-      );
-    }
+  ): Promise<{ productId: string | null; quantity: number; dieselCost: number; laborCost: number }> {
     const productId = args.dieselProductId ?? null;
     const quantity = Number(args.dieselQuantity ?? 0);
     const laborCost = round2(Number(args.directLaborCost ?? 0));
@@ -228,6 +223,38 @@ export class MillingService {
       });
     }
 
+    return { productId, quantity, dieselCost, laborCost };
+  }
+
+  private async postMillingOperationCosts(
+    session: ServerSession,
+    tx: any,
+    args: {
+      operationId: string;
+      operationNumber: string;
+      requestId?: string | null;
+      idempotencyKey?: string | null;
+      millingDocumentId?: string | null;
+      customerId: string;
+      warehouseId: string;
+      dieselProductId?: string | null;
+      dieselQuantity?: number;
+      directLaborCost?: number;
+      entryDate?: string | null;
+    },
+  ): Promise<{ dieselCost: number; laborCost: number }> {
+    const settings = await this.millingCostsSettings(tx);
+    if (!settings.enabled) {
+      throw new BusinessRuleError(
+        "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن صرف وقود أو تسجيل أجور على عمليات الطحن",
+      );
+    }
+    const { productId, quantity, dieselCost, laborCost } = await this.postOperationCostEntries(
+      session,
+      tx,
+      args,
+    );
+
     await tx.query(
       `INSERT INTO public.milling_operation_costs
          (operation_id, operation_number, request_id, milling_document_id, customer_id, warehouse_id,
@@ -313,13 +340,263 @@ export class MillingService {
     });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* سجلات الطحن: تحميل العملية، عكسها الكامل، وتعديلها بنسخة جديدة      */
+  /* ------------------------------------------------------------------ */
+
+  private async lockOperationRow(tx: any, operationNumber: string) {
+    const { rows } = await tx.query(
+      `SELECT c.operation_id::text, c.operation_number, c.milling_document_id::text,
+              c.customer_id::text, c.warehouse_id::text, c.diesel_product_id::text,
+              c.diesel_quantity, c.diesel_unit_cost, c.diesel_total_cost, c.direct_labor_cost,
+              c.reversed_at, c.reversal_reason, c.created_at,
+              coalesce(c.revision_count, 1) AS revision_count, c.notes,
+              c.last_edit_reason, c.last_edited_at
+         FROM public.milling_operation_costs c
+        WHERE c.operation_number = $1 OR c.operation_id::text = $1
+        FOR UPDATE OF c`,
+      [operationNumber],
+    );
+    const op = rows[0];
+    if (!op) throw new NotFoundError("عملية الطحن", operationNumber);
+    return op as {
+      operation_id: string;
+      operation_number: string;
+      milling_document_id: string | null;
+      customer_id: string | null;
+      warehouse_id: string;
+      diesel_product_id: string | null;
+      diesel_quantity: string;
+      diesel_unit_cost: string;
+      diesel_total_cost: string;
+      direct_labor_cost: string;
+      reversed_at: string | null;
+      reversal_reason: string | null;
+      created_at: string;
+      revision_count: number;
+      notes: string | null;
+      last_edit_reason: string | null;
+      last_edited_at: string | null;
+    };
+  }
+
+  /** سطور دفتر الأمانة الأصلية للعملية: MILLING = حبوب مصروفة، ADJUSTMENT = ناتج مضاف. */
+  private async loadOperationLines(tx: any, operationNumber: string, lock = false) {
+    const { rows } = await tx.query(
+      `SELECT l.id::text, l.entry_type::text, l.item_id::text,
+              coalesce(nullif(p.name_ar, ''), p.name, '—') AS item_name,
+              l.bags_in, l.bags_out, l.kg_in, l.kg_out
+         FROM public.custody_ledger l
+         LEFT JOIN public.products p ON p.id = l.item_id
+        WHERE l.doc_number = $1
+          AND l.entry_type IN ('MILLING', 'ADJUSTMENT')
+        ORDER BY l.created_at, l.id
+        ${lock ? "FOR UPDATE OF l" : ""}`,
+      [operationNumber],
+    );
+    const grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }> =
+      [];
+    const outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }> =
+      [];
+    for (const r of rows) {
+      if (r.entry_type === "MILLING") {
+        grains.push({
+          id: r.id,
+          itemId: r.item_id,
+          itemName: r.item_name,
+          bags: Number(r.bags_out),
+          kg: Number(r.kg_out),
+        });
+      } else if (Number(r.kg_in) > 0 || Number(r.bags_in) > 0) {
+        outputs.push({
+          id: r.id,
+          itemId: r.item_id,
+          itemName: r.item_name,
+          bags: Number(r.bags_in),
+          kg: Number(r.kg_in),
+        });
+      }
+    }
+    return { grains, outputs };
+  }
+
+  private operationSnapshot(
+    op: Awaited<ReturnType<MillingService["lockOperationRow"]>>,
+    lines: Awaited<ReturnType<MillingService["loadOperationLines"]>>,
+  ): Record<string, unknown> {
+    const strip = (l: { itemId: string; itemName: string; bags: number; kg: number }) => ({
+      itemId: l.itemId,
+      itemName: l.itemName,
+      bags: l.bags,
+      kg: l.kg,
+    });
+    return {
+      operationNumber: op.operation_number,
+      grains: lines.grains.map(strip),
+      outputs: lines.outputs.map(strip),
+      totalGrainKg: round2(lines.grains.reduce((a, l) => a + l.kg, 0)),
+      totalOutputKg: round2(lines.outputs.reduce((a, l) => a + l.kg, 0)),
+      dieselProductId: op.diesel_product_id,
+      dieselQuantity: Number(op.diesel_quantity),
+      dieselTotalCost: Number(op.diesel_total_cost),
+      directLaborCost: Number(op.direct_labor_cost),
+      total: round2(Number(op.diesel_total_cost) + Number(op.direct_labor_cost)),
+      notes: op.notes ?? null,
+    };
+  }
+
   /**
-   * عكس كامل لعملية طحن مسجّلة:
-   * 1) يعيد الوقود المصروف إلى مخزون المنشأة بالتكلفة الفعلية المخزنة على العملية.
-   * 2) يعكس قيد تكلفة الوقود وقيد أجور العمالة المرتبطين بـ operation_id.
-   * 3) يوسم صف التكلفة بالعكس حتى لا يظهر مرة أخرى في تقارير الأداء.
-   * حركة أمانات الحبوب/النواتج لا يلمسها العكس تلقائياً — هي عمل العميل
-   * الفعلي (طحن + تسليم)، ويكفي أن يُعاد الوقود والتكلفة فقط عند الخطأ.
+   * عكس تكاليف العملية: إعادة الوقود بالتكلفة الحرفية المخزنة + عكس قيدي الوقود والعمالة.
+   */
+  private async undoOperationCosts(
+    session: ServerSession,
+    tx: any,
+    op: Awaited<ReturnType<MillingService["lockOperationRow"]>>,
+    reason: string,
+  ): Promise<{ fuelRestocked: number; reversedEntryIds: string[] }> {
+    let fuelRestocked = 0;
+    const qty = Number(op.diesel_quantity);
+    const unitCost = Number(op.diesel_unit_cost);
+    if (op.diesel_product_id && qty > 0) {
+      const { totalCost } = await this.stockEngine.postStockDelta(tx, {
+        productId: op.diesel_product_id,
+        warehouseId: op.warehouse_id,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: qty,
+        unitCost: unitCost > 0 ? unitCost : null,
+        exactUnitCost: unitCost > 0 ? unitCost : null,
+        movementKind: "ISSUE",
+        sourceType: "milling_fuel_reversal",
+        sourceId: op.operation_id,
+        note: `إعادة وقود عملية الطحن ${op.operation_number}: ${reason}`,
+        actorId: session.userId,
+        movementTypeLegacy: "adjustment",
+      });
+      fuelRestocked = round2(totalCost);
+    }
+
+    const { rows: entries } = await tx.query(
+      `SELECT e.id::text AS id
+         FROM public.journal_entries e
+        WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
+          AND e.source_id = $1::uuid
+          AND e.status = 'POSTED'
+          AND NOT EXISTS (
+            SELECT 1 FROM public.journal_entries r
+             WHERE r.reverses_id = e.id::uuid
+               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
+          )`,
+      [op.operation_id],
+    );
+    const reversedEntryIds: string[] = [];
+    for (const e of entries as Array<{ id: string }>) {
+      await this.accountingService.reverseJournalEntryInner(tx, session, {
+        entryId: e.id,
+        reason: `عملية الطحن ${op.operation_number}: ${reason}`,
+      });
+      reversedEntryIds.push(e.id);
+    }
+    return { fuelRestocked, reversedEntryIds };
+  }
+
+  /** يمنع ترك رصيد نواتج سالب في أمانة العميل ما لم تسمح المنشأة بالسالب. */
+  private async assertNonNegativeCustody(
+    tx: any,
+    customerId: string,
+    warehouseId: string,
+    items: Array<{ itemId: string; itemName: string }>,
+    context: string,
+  ): Promise<void> {
+    if (await this.custodyRepo.getAllowNegativeCustodyDelivery(tx)) return;
+    const seen = new Set<string>();
+    for (const it of items) {
+      if (seen.has(it.itemId)) continue;
+      seen.add(it.itemId);
+      const bal = await this.custodyRepo.lockCustodyBalance(tx, customerId, warehouseId, it.itemId);
+      if (bal.kg < -0.0005 || bal.bags < -0.0005) {
+        throw new BusinessRuleError(
+          `${context}: رصيد ${it.itemName} في أمانة العميل سيصبح سالباً (${round2(bal.kg)} كجم / ${round2(bal.bags)} كيس) — غالباً سُلّمت النواتج للعميل، فعدّل أو اعكس سند التسليم أولاً`,
+        );
+      }
+    }
+  }
+
+  private assertOperationDirectlyEditable(
+    op: Awaited<ReturnType<MillingService["lockOperationRow"]>>,
+    action: "تعديل" | "عكس",
+  ) {
+    if (op.reversed_at) {
+      throw new BusinessRuleError(
+        `عملية الطحن ${op.operation_number} معكوسة مسبقاً — لا يمكن ${action}ها`,
+      );
+    }
+    if (op.milling_document_id) {
+      throw new BusinessRuleError(
+        `عملية الطحن ${op.operation_number} جزء من مستند خدمة مطحنة — ${action}ها يتم من سجلات الاستلام والتسليم`,
+      );
+    }
+    if (!op.customer_id) {
+      throw new BusinessRuleError(`عملية الطحن ${op.operation_number} بلا عميل — لا يمكن ${action}ها`);
+    }
+  }
+
+  async getOperationEditContext(session: ServerSession, operationNumber: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingViewRole(session, tx);
+      const op = await this.lockOperationRow(tx, operationNumber);
+      const lines = await this.loadOperationLines(tx, op.operation_number);
+      const blockers: string[] = [];
+      if (op.reversed_at) blockers.push("العملية معكوسة");
+      if (op.milling_document_id)
+        blockers.push("العملية جزء من مستند خدمة — تُعدّل من سجلات الاستلام والتسليم");
+      return {
+        operationId: op.operation_id,
+        operationNumber: op.operation_number,
+        customerId: op.customer_id,
+        warehouseId: op.warehouse_id,
+        millingDocumentId: op.milling_document_id,
+        dieselProductId: op.diesel_product_id,
+        dieselQuantity: Number(op.diesel_quantity),
+        dieselTotalCost: Number(op.diesel_total_cost),
+        directLaborCost: Number(op.direct_labor_cost),
+        notes: op.notes ?? null,
+        createdAt: op.created_at,
+        revisionCount: Number(op.revision_count ?? 1),
+        reversedAt: op.reversed_at,
+        grains: lines.grains,
+        outputs: lines.outputs,
+        blockers,
+      };
+    });
+  }
+
+  async getOperationRevisions(session: ServerSession, operationNumber: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingViewRole(session, tx);
+      const { rows } = await tx.query(
+        `SELECT r.id::text, r.document_type, r.document_id::text, r.document_number,
+                r.revision_number, r.edit_reason, r.edited_by::text,
+                coalesce(nullif(trim(p.full_name), ''), r.edited_by::text) AS edited_by_name,
+                r.edited_at::text, r.before_snapshot, r.after_snapshot,
+                r.reversed_journal_entry_id::text, r.new_journal_entry_id::text
+           FROM public.invoice_revisions r
+           LEFT JOIN public.profiles p ON p.id = r.edited_by
+          WHERE r.document_type = 'milling_operation'
+            AND (r.document_number = $1 OR r.document_id::text = $1)
+          ORDER BY r.revision_number DESC`,
+        [operationNumber],
+      );
+      return rows;
+    });
+  }
+
+  /**
+   * عكس كامل لعملية طحن مسجّلة (ذرّي في معاملة واحدة):
+   * 1) إعادة الحبوب المصروفة إلى أمانة العميل وسحب النواتج المضافة (سطور تسوية عكسية).
+   * 2) إعادة الوقود إلى مخزون المنشأة بالتكلفة الفعلية المخزنة على العملية.
+   * 3) عكس قيد تكلفة الوقود وقيد أجور العمالة، ووسم صف التكلفة بالعكس.
+   * العمليات المرتبطة بمستند خدمة مطحنة تُدار من سجلات الاستلام والتسليم.
    */
   async reverseMillingOperation(
     session: ServerSession,
@@ -329,85 +606,63 @@ export class MillingService {
     operationNumber: string;
     fuelRestocked: number;
     laborReversed: number;
+    grainsReturnedKg: number;
+    outputsWithdrawnKg: number;
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingEditRole(session, tx);
       const reason = (input.reason ?? "").trim();
       if (!reason) throw new BusinessRuleError("سبب العكس إلزامي");
 
-      const { rows: ops } = await tx.query<{
-        operation_id: string;
-        operation_number: string;
-        diesel_product_id: string;
-        diesel_quantity: string;
-        diesel_unit_cost: string;
-        diesel_total_cost: string;
-        direct_labor_cost: string;
-        warehouse_id: string;
-        reversed_at: string | null;
-      }>(
-        `SELECT operation_id::text, operation_number, diesel_product_id::text,
-                diesel_quantity, diesel_unit_cost, diesel_total_cost,
-                direct_labor_cost, warehouse_id::text, reversed_at
-           FROM public.milling_operation_costs
-          WHERE operation_number = $1
-          FOR UPDATE`,
-        [input.operationNumber],
-      );
-      const op = ops[0];
-      if (!op) throw new NotFoundError("عملية الطحن", input.operationNumber);
-      if (op.reversed_at) {
-        throw new BusinessRuleError(
-          `عملية الطحن ${op.operation_number} معكوسة مسبقاً — لا يمكن عكسها مرتين`,
-        );
-      }
+      const op = await this.lockOperationRow(tx, input.operationNumber);
+      this.assertOperationDirectlyEditable(op, "عكس");
+      const customerId = op.customer_id as string;
+      const lines = await this.loadOperationLines(tx, op.operation_number, true);
+      const reversalRef = `${op.operation_number}-R`;
 
-      // 1) إعادة الوقود إلى المخزون بالتكلفة المخزنة على العملية (حركة عكس حرفية).
-      let fuelRestocked = 0;
-      const qty = Number(op.diesel_quantity);
-      const unitCost = Number(op.diesel_unit_cost);
-      if (op.diesel_product_id && qty > 0) {
-        const { totalCost } = await this.stockEngine.postStockDelta(tx, {
-          productId: op.diesel_product_id,
+      // 1) أمانة العميل: الحبوب تعود، والنواتج تُسحب
+      for (const g of lines.grains) {
+        if (g.kg <= 0 && g.bags <= 0) continue;
+        await this.custodyDocRepo.insertAdjustment(tx, {
+          customerId,
           warehouseId: op.warehouse_id,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: qty,
-          // تكلفة العكس الحرفية: التكلفة الفعلية التي خرجت عند الصرف
-          unitCost: unitCost > 0 ? unitCost : null,
-          exactUnitCost: unitCost > 0 ? unitCost : null,
-          movementKind: "ISSUE",
-          sourceType: "milling_fuel_reversal",
-          sourceId: op.operation_id,
-          note: `إعادة وقود عكس عملية الطحن ${op.operation_number}: ${reason}`,
-          actorId: session.userId,
-          movementTypeLegacy: "adjustment",
+          itemId: g.itemId,
+          bagsDelta: g.bags,
+          kgDelta: g.kg,
+          reason: `عكس الطحنة ${op.operation_number} — إعادة حبوب: ${reason}`,
+          referenceNumber: reversalRef,
+          createdBy: session.userId,
         });
-        fuelRestocked = round2(totalCost);
       }
-
-      // 2) عكس قيود العملية المحاسبية (وقود 5352/مخزون + عمالة 5351/2221)
-      const { rows: entries } = await tx.query<{ id: string }>(
-        `SELECT e.id::text AS id
-           FROM public.journal_entries e
-          WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
-            AND e.source_id = $1::uuid
-            AND e.status = 'POSTED'
-            AND NOT EXISTS (
-              SELECT 1 FROM public.journal_entries r
-               WHERE r.reverses_id = e.id::uuid
-                 OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
-            )`,
-        [op.operation_id],
+      for (const o of lines.outputs) {
+        if (o.kg <= 0 && o.bags <= 0) continue;
+        await this.custodyDocRepo.insertAdjustment(tx, {
+          customerId,
+          warehouseId: op.warehouse_id,
+          itemId: o.itemId,
+          bagsDelta: -o.bags,
+          kgDelta: -o.kg,
+          reason: `عكس الطحنة ${op.operation_number} — سحب ناتج: ${reason}`,
+          referenceNumber: reversalRef,
+          createdBy: session.userId,
+        });
+      }
+      await this.assertNonNegativeCustody(
+        tx,
+        customerId,
+        op.warehouse_id,
+        lines.outputs,
+        "تعذر عكس الطحنة",
       );
-      for (const e of entries) {
-        await this.accountingService.reverseJournalEntryInner(tx, session, {
-          entryId: e.id,
-          reason: `عكس عملية الطحن ${op.operation_number}: ${reason}`,
-        });
-      }
 
-      // 3) وسم صف التكلفة بالعكس
+      // 2+3) الوقود والقيود
+      const { fuelRestocked, reversedEntryIds } = await this.undoOperationCosts(
+        session,
+        tx,
+        op,
+        `عكس: ${reason}`,
+      );
+
       await tx.query(
         `UPDATE public.milling_operation_costs
             SET reversed_at = now(), reversal_reason = $2, reversed_by = $3::uuid
@@ -415,12 +670,15 @@ export class MillingService {
         [op.operation_id, reason, session.userId],
       );
 
+      const grainsReturnedKg = round2(lines.grains.reduce((a, l) => a + l.kg, 0));
+      const outputsWithdrawnKg = round2(lines.outputs.reduce((a, l) => a + l.kg, 0));
       await tx.query(
         `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
          VALUES ($1::uuid, 'milling.operation.reversed', 'milling_operation_cost', $2::uuid,
            jsonb_build_object('operation_number', $3::text, 'reason', $4::text,
                               'fuel_restocked', $5::numeric, 'labor_reversed', $6::numeric,
-                              'reversed_entries', $7::int))`,
+                              'reversed_entries', $7::int, 'grains_returned_kg', $8::numeric,
+                              'outputs_withdrawn_kg', $9::numeric))`,
         [
           session.userId,
           op.operation_id,
@@ -428,7 +686,9 @@ export class MillingService {
           reason,
           String(fuelRestocked),
           String(round2(Number(op.direct_labor_cost))),
-          entries.length,
+          reversedEntryIds.length,
+          String(grainsReturnedKg),
+          String(outputsWithdrawnKg),
         ],
       );
 
@@ -437,6 +697,199 @@ export class MillingService {
         operationNumber: op.operation_number,
         fuelRestocked,
         laborReversed: round2(Number(op.direct_labor_cost)),
+        grainsReturnedKg,
+        outputsWithdrawnKg,
+      };
+    });
+  }
+
+  /**
+   * تعديل عملية طحن معتمدة: يعكس أثرها (الأمانة + الوقود + القيود) ثم يعيد ترحيلها
+   * بالقيم الجديدة تحت نفس الرقم، ويرفع رقم النسخة ويحفظ لقطة قبل/بعد في سجل التعديلات.
+   */
+  async updateMillingOperation(
+    session: ServerSession,
+    operationNumber: string,
+    input: UpdateMillingOperationInput,
+  ): Promise<{
+    ok: true;
+    operationNumber: string;
+    revisionNumber: number;
+    dieselCost: number;
+    laborCost: number;
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingEditRole(session, tx);
+      const settings = await this.millingCostsSettings(tx);
+      if (!settings.enabled) {
+        throw new BusinessRuleError(
+          "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن إعادة ترحيل وقود وأجور العملية",
+        );
+      }
+      const reason = (input.editReason ?? "").trim();
+      if (reason.length < 3) throw new ValidationError("سبب التعديل إلزامي (3 أحرف على الأقل)");
+
+      const op = await this.lockOperationRow(tx, operationNumber);
+      this.assertOperationDirectlyEditable(op, "تعديل");
+      const currentRevision = Number(op.revision_count ?? 1);
+      if (input.expectedRevision && input.expectedRevision !== currentRevision) {
+        throw new BusinessRuleError(
+          `تم تعديل عملية الطحن ${op.operation_number} من مستخدم آخر (النسخة الحالية V${currentRevision}) — أعد تحميل الشاشة`,
+        );
+      }
+      const customerId = op.customer_id as string;
+      const before = await this.loadOperationLines(tx, op.operation_number, true);
+      const beforeSnapshot = this.operationSnapshot(op, before);
+
+      // 1) عكس التكاليف السابقة
+      const { reversedEntryIds } = await this.undoOperationCosts(
+        session,
+        tx,
+        op,
+        `تعديل V${currentRevision + 1}: ${reason}`,
+      );
+
+      // 2) حذف سطور الأمانة السابقة ثم التحقق من رصيد الحبوب للقيم الجديدة
+      await tx.query(
+        `DELETE FROM public.custody_ledger
+          WHERE doc_number = $1 AND entry_type IN ('MILLING', 'ADJUSTMENT')`,
+        [op.operation_number],
+      );
+      type Line = { itemId: string; bags: number; kg: number };
+      const grains = input.grains as Line[];
+      const outputs = input.outputs as Line[];
+      const requested = new Map<string, { bags: number; kg: number }>();
+      for (const g of grains) {
+        const r = requested.get(g.itemId) ?? { bags: 0, kg: 0 };
+        r.bags += g.bags;
+        r.kg += g.kg;
+        requested.set(g.itemId, r);
+      }
+      for (const [itemId, r] of requested) {
+        const bal = await this.custodyRepo.lockCustodyBalance(tx, customerId, op.warehouse_id, itemId);
+        if (bal.kg < r.kg || (r.bags > 0 && bal.bags < r.bags)) {
+          throw new BusinessRuleError(
+            `رصيد أمانات الحبوب غير كافٍ للتعديل: المتاح (${round2(bal.kg)} كجم / ${round2(bal.bags)} كيس)، المطلوب (${round2(r.kg)} كجم / ${round2(r.bags)} كيس)`,
+          );
+        }
+      }
+
+      // 3) إعادة ترحيل التكاليف
+      const costs = await this.postOperationCostEntries(session, tx, {
+        operationId: op.operation_id,
+        operationNumber: op.operation_number,
+        warehouseId: op.warehouse_id,
+        dieselProductId: input.dieselProductId,
+        dieselQuantity: input.dieselQuantity,
+        directLaborCost: input.directLaborCost ?? 0,
+      });
+      if (!costs.productId || costs.quantity <= 0) {
+        throw new BusinessRuleError("يجب اختيار صنف الديزل وتحديد الكمية المصروفة لكل عملية طحن");
+      }
+
+      // 4) سطور الأمانة الجديدة بنفس الرقم والتاريخ الأصلي
+      const nextRevision = currentRevision + 1;
+      const notes = input.notes ?? op.notes ?? "";
+      for (const g of grains) {
+        await this.custodyRepo.insertCustodyMovement(tx, {
+          customerId,
+          warehouseId: op.warehouse_id,
+          itemId: g.itemId,
+          movementType: "MILLING_INPUT",
+          bags: g.bags,
+          kg: g.kg,
+          referenceNumber: op.operation_number,
+          notes: `صرف حبوب للطحن — ${notes}`,
+          createdBy: session.userId,
+          createdAt: op.created_at,
+          revisionCount: nextRevision,
+          editedBy: session.userId,
+          editReason: reason,
+        });
+      }
+      for (const o of outputs) {
+        await this.custodyRepo.insertCustodyMovement(tx, {
+          customerId,
+          warehouseId: op.warehouse_id,
+          itemId: o.itemId,
+          movementType: "OUTPUT",
+          bags: o.bags,
+          kg: o.kg,
+          referenceNumber: op.operation_number,
+          notes: `ناتج طحن — ${notes}`,
+          createdBy: session.userId,
+          createdAt: op.created_at,
+          revisionCount: nextRevision,
+          editedBy: session.userId,
+          editReason: reason,
+        });
+      }
+      // تقليل ناتج سبق تسليمه لا يجوز أن يترك أمانة سالبة
+      await this.assertNonNegativeCustody(
+        tx,
+        customerId,
+        op.warehouse_id,
+        before.outputs,
+        "تعذر تعديل الطحنة",
+      );
+
+      // 5) تحديث صف التكلفة والنسخة
+      await tx.query(
+        `UPDATE public.milling_operation_costs
+            SET diesel_product_id = $2::uuid,
+                diesel_quantity = $3::numeric,
+                diesel_total_cost = $4::numeric,
+                diesel_unit_cost = CASE WHEN $3::numeric > 0
+                                        THEN round($4::numeric / $3::numeric, 4) ELSE 0 END,
+                direct_labor_cost = $5::numeric,
+                notes = $6,
+                revision_count = $7::int,
+                last_edited_at = now(),
+                last_edited_by = $8::uuid,
+                last_edit_reason = $9
+          WHERE operation_id = $1::uuid`,
+        [
+          op.operation_id,
+          costs.productId,
+          String(costs.quantity),
+          String(costs.dieselCost),
+          String(costs.laborCost),
+          input.notes ?? op.notes ?? null,
+          nextRevision,
+          session.userId,
+          reason,
+        ],
+      );
+
+      const updatedOp = await this.lockOperationRow(tx, op.operation_number);
+      const after = await this.loadOperationLines(tx, op.operation_number);
+      await this.custodyDocRepo.insertMillingRevision(tx, {
+        documentType: "milling_operation",
+        documentId: op.operation_id,
+        documentNumber: op.operation_number,
+        revisionNumber: nextRevision,
+        editReason: reason,
+        editedBy: session.userId,
+        beforeSnapshot,
+        afterSnapshot: this.operationSnapshot(updatedOp, after),
+        reversedJournalEntryId: reversedEntryIds[0] ?? null,
+        newJournalEntryId: null,
+      });
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'milling.operation.edited', 'milling_operation_cost', $2::uuid,
+           jsonb_build_object('operation_number', $3::text, 'reason', $4::text,
+                              'revision', $5::int))`,
+        [session.userId, op.operation_id, op.operation_number, reason, nextRevision],
+      );
+
+      return {
+        ok: true as const,
+        operationNumber: op.operation_number,
+        revisionNumber: nextRevision,
+        dieselCost: costs.dieselCost,
+        laborCost: costs.laborCost,
       };
     });
   }
