@@ -65,11 +65,17 @@ import {
 import { PurchaseLinesGrid, type PurchaseCartLine, type UnitOption } from "./purchase-lines-grid";
 import { PurchaseSummaryPanel, type SummarySupplier } from "./purchase-summary-panel";
 import {
-  PurchaseLandedCostsSection,
+  PurchaseCostRows,
+  PurchaseCostTypePicker,
   type LandedCostDraftItem,
-} from "./purchase-landed-costs-section";
+  type LandedCostTypeItem,
+} from "./purchase-cost-lines";
 import { landedCostTypeLabel, normalizeLandedCostTypes } from "@/lib/purchases/landed-cost-types";
-import { previewLandedCostAllocation } from "@/lib/purchases/landed-cost-allocation";
+import {
+  previewLandedCostAllocation,
+  splitSharedCostsByShares,
+} from "@/lib/purchases/landed-cost-allocation";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -117,7 +123,6 @@ export function PurchaseInvoiceComposer({
   const [invoiceDate, setInvoiceDate] = useState(todayKey);
 
   // Inline Landed Costs
-  const [activeSection, setActiveSection] = useState<"items" | "costs">("items");
   const [landedCosts, setLandedCosts] = useState<LandedCostDraftItem[]>([]);
   const [landedSplitMethod, setLandedSplitMethod] = useState<"BY_VALUE" | "BY_QUANTITY">(
     "BY_VALUE",
@@ -131,6 +136,13 @@ export function PurchaseInvoiceComposer({
       default_split_method?: string;
     }>
   >([]);
+
+  /** حصص يدوية من التكاليف لبعض الأصناف (المبلغ الكلي للسطر)؛ الباقي يتوزع تلقائياً. */
+  const [manualShares, setManualShares] = useState<Record<string, number>>({});
+  const [costPickerOpen, setCostPickerOpen] = useState(false);
+  const [focusCostId, setFocusCostId] = useState<string | null>(null);
+  // على الجوال لا نفتح حقل الكمية بعد اختيار الصنف حتى تختفي لوحة المفاتيح.
+  const isTouchDevice = useMediaQuery("(pointer: coarse)");
 
   // Dialogs & Modals
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
@@ -623,8 +635,8 @@ export function PurchaseInvoiceComposer({
       const lineKeyByItemId = new Map(
         editContext.items.map((item, idx) => [String(item.id), `edit-${item.id}-${idx}`]),
       );
-      setLandedCosts(
-        editContext.inlineLandedCosts.costItems.map((cost, idx) => {
+      const drafts: LandedCostDraftItem[] = editContext.inlineLandedCosts.costItems.map(
+        (cost, idx) => {
           const matchedType = costTypes.find((ct) => ct.id === cost.costTypeId);
           const pm: "credit" | "cash" | "bank" =
             cost.paymentMethod === "cash" || cost.paymentMethod === "bank"
@@ -650,10 +662,65 @@ export function PurchaseInvoiceComposer({
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
           };
-        }),
+        },
       );
+
+      // البنود المرتبطة بأصناف (قديمة أو مقسّمة يدوياً) تعود بنداً واحداً لكل نوع
+      // وطريقة دفع، وتصبح حصة الصنف يدوية بنفس المبلغ المحمّل فعلاً عليه.
+      const splitMethod = sm === "BY_QUANTITY" ? "BY_QUANTITY" : "BY_VALUE";
+      const hydratedLines = hydratedCart.map((line) => ({
+        lineKey: line.lineKey,
+        quantity: Math.max(0, Number(line.quantity) || 0),
+        unitPrice: Math.max(0, Number(line.unitPrice) || 0),
+        baseQuantity:
+          Math.max(0, Number(line.quantity) || 0) * Math.max(0, Number(line.uomFactor) || 1),
+      }));
+      const hasTargeted = drafts.some((d) => d.lineKey);
+      const merged: LandedCostDraftItem[] = [];
+      const mergeKey = (d: LandedCostDraftItem) =>
+        [
+          d.costTypeId,
+          d.paymentMethod,
+          d.cashboxId ?? "",
+          d.bankAccountId ?? "",
+          d.paymentReference ?? "",
+          d.supplierId ?? "",
+          d.taxRate,
+        ].join("|");
+      for (const d of drafts) {
+        const key = mergeKey(d);
+        const existing = d.lineKey ? merged.find((m) => mergeKey(m) === key) : undefined;
+        if (existing) {
+          existing.amount = String(
+            Math.round(((Number(existing.amount) || 0) + (Number(d.amount) || 0)) * 100) / 100,
+          );
+        } else {
+          merged.push({ ...d, lineKey: null });
+        }
+      }
+      let shares: Record<string, number> = {};
+      if (hasTargeted) {
+        const original = previewLandedCostAllocation(hydratedLines, drafts, splitMethod);
+        const targetedKeys = new Set(drafts.filter((d) => d.lineKey).map((d) => d.lineKey!));
+        for (const key of targetedKeys) {
+          shares[key] = Math.round((original.get(key)?.totalAllocated ?? 0) * 100) / 100;
+        }
+        // إن طابق التوزيع التلقائي التوزيع المحفوظ فلا حاجة لحصص يدوية.
+        const auto = previewLandedCostAllocation(hydratedLines, merged, splitMethod);
+        const sameAsAuto = hydratedLines.every(
+          (l) =>
+            Math.abs(
+              (auto.get(l.lineKey)?.totalAllocated ?? 0) -
+                (original.get(l.lineKey)?.totalAllocated ?? 0),
+            ) < 0.02,
+        );
+        if (sameAsAuto) shares = {};
+      }
+      setManualShares(shares);
+      setLandedCosts(merged);
     } else {
       setLandedCosts([]);
+      setManualShares({});
     }
 
     setEditHydrated(true);
@@ -752,7 +819,8 @@ export function PurchaseInvoiceComposer({
       const lineKey =
         existingLine?.lineKey ?? `${product.id}-${targetUomId ?? "base"}-${Date.now()}`;
       setFocusLineKey(lineKey);
-      setFocusLineRequest((request) => request + 1);
+      // على الجوال يبقى التركيز خارج الجدول حتى تُغلق لوحة المفاتيح بعد الاختيار.
+      if (!isTouchDevice) setFocusLineRequest((request) => request + 1);
 
       setCart((prev) => {
         const existingIndex = prev.findIndex(
@@ -778,7 +846,7 @@ export function PurchaseInvoiceComposer({
         return [...prev, newLine];
       });
     },
-    [cart],
+    [cart, isTouchDevice],
   );
 
   // Update line
@@ -904,22 +972,6 @@ export function PurchaseInvoiceComposer({
     [costTypes, isRtl],
   );
 
-  // تكلفة كل صنف تُكتب في صفه بجدول المعاينة: تعديل أول حقل ينشئ البند.
-  const handleLineCostChange = useCallback(
-    (lineKey: string, patch: Partial<LandedCostDraftItem>) => {
-      setLandedCosts((prev) => {
-        const exists = prev.some((c) => c.lineKey === lineKey);
-        if (!exists) return [...prev, newLandedCostDraft(lineKey, patch)];
-        return prev.map((c) => (c.lineKey === lineKey ? { ...c, ...patch } : c));
-      });
-    },
-    [newLandedCostDraft],
-  );
-
-  const handleLineCostClear = useCallback((lineKey: string) => {
-    setLandedCosts((prev) => prev.filter((c) => c.lineKey !== lineKey));
-  }, []);
-
   const handleRemoveSharedCost = useCallback((id: string) => {
     setLandedCosts((prev) => prev.filter((c) => c.id !== id));
   }, []);
@@ -938,22 +990,160 @@ export function PurchaseInvoiceComposer({
 
   // بند واحد على كل الأصناف (بلا سطر): يُحفظ بنداً واحداً ويوزعه الخادم حسب القيمة أو الكمية،
   // بدل إنشاء بند منفصل لكل صنف.
-  const handleAddSharedCost = useCallback(
-    (patch: Partial<LandedCostDraftItem> = {}) => {
-      setLandedCosts((prev) => [...prev, newLandedCostDraft(null, patch)]);
+  const handleAddCostOfType = useCallback(
+    (type: LandedCostTypeItem) => {
+      const draft = newLandedCostDraft(null, {
+        costTypeId: type.id,
+        costTypeCode: type.code,
+        description: landedCostTypeLabel(type, isRtl),
+      });
+      setFocusCostId(draft.id);
+      setLandedCosts((prev) => [...prev, draft]);
     },
-    [newLandedCostDraft],
+    [newLandedCostDraft, isRtl],
   );
+
+  const openCostPicker = useCallback(() => {
+    if (cart.length === 0) {
+      toast.error(isRtl ? "أضف أصناف الفاتورة أولاً" : "Add invoice items first");
+      focusFinder();
+      return;
+    }
+    setCostPickerOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart.length, isRtl]);
+
+  const handleManualShareChange = useCallback((lineKey: string, value: number | null) => {
+    setManualShares((prev) => {
+      const next = { ...prev };
+      if (value === null) delete next[lineKey];
+      else next[lineKey] = Math.max(0, Math.round(value * 100) / 100);
+      return next;
+    });
+  }, []);
 
   const handleSharedCostChange = useCallback((id: string, patch: Partial<LandedCostDraftItem>) => {
     setLandedCosts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   }, []);
 
   // Allocated costs map for lines grid and the costs table
+  // الحصص اليدوية لأصناف ما زالت في الفاتورة فقط.
+  const activeManualShares = useMemo(() => {
+    const keys = new Set(cart.map((l) => l.lineKey));
+    const map = new Map<string, number>();
+    for (const [key, value] of Object.entries(manualShares)) {
+      if (keys.has(key)) map.set(key, value);
+    }
+    return map;
+  }, [manualShares, cart]);
+
   const allocatedCostsMap = useMemo(
-    () => previewLandedCostAllocation(allocationLines, activeLandedCosts, landedSplitMethod),
-    [allocationLines, activeLandedCosts, landedSplitMethod],
+    () =>
+      previewLandedCostAllocation(
+        allocationLines,
+        activeLandedCosts,
+        landedSplitMethod,
+        activeManualShares,
+      ),
+    [allocationLines, activeLandedCosts, landedSplitMethod, activeManualShares],
   );
+
+  /**
+   * بنود التكاليف المرسلة للخادم. بلا حصص يدوية: كل تكلفة بند واحد يوزعه الخادم.
+   * مع حصص يدوية: تُقسم كل تكلفة (بنوعها وطريقة دفعها) على الأصناف بحسب الحصص
+   * النهائية، ويرتبط كل جزء بصنفه حتى يطابق التحميل ما يظهر في الشاشة.
+   */
+  const buildInlineCostItems = useCallback(():
+    { ok: true; items: Array<Record<string, unknown>> } | { ok: false; message: string } => {
+    const valid = activeLandedCosts.filter((c) => Number(c.amount) > 0);
+    const base = (cost: LandedCostDraftItem) => ({
+      costTypeId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        cost.costTypeId,
+      )
+        ? cost.costTypeId
+        : null,
+      // لا يوجد حقل بيان في الشاشة: البيان هو اسم نوع التكلفة.
+      description: landedCostTypeLabel(
+        costTypes.find((t) => t.id === cost.costTypeId),
+        isRtl,
+      ),
+      supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
+      amount: Math.round(Number(cost.amount) * 100) / 100,
+      taxRate: Number(cost.taxRate) || 0,
+      paymentMethod: cost.paymentMethod,
+      paymentMethodId: cost.paymentMethodId || null,
+      cashboxId: cost.cashboxId || null,
+      bankAccountId: cost.bankAccountId || null,
+      paymentReference: cost.paymentReference || null,
+    });
+    const shared = valid.filter((c) => !c.lineKey);
+    const targeted = valid.filter((c) => c.lineKey);
+    const targetedItems = targeted.map((cost) => ({
+      ...base(cost),
+      targetLineIndex: cart.findIndex((l) => l.lineKey === cost.lineKey),
+    }));
+    if (activeManualShares.size === 0 || shared.length === 0) {
+      return {
+        ok: true,
+        items: [
+          ...shared.map((cost) => ({ ...base(cost), targetLineIndex: null })),
+          ...targetedItems,
+        ],
+      };
+    }
+    const sharedTotal =
+      Math.round(shared.reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100;
+    const manualTotal =
+      Math.round([...activeManualShares.values()].reduce((s, v) => s + v, 0) * 100) / 100;
+    if (manualTotal > sharedTotal + 0.005) {
+      return {
+        ok: false,
+        message: isRtl
+          ? `مجموع الحصص اليدوية (${toSystemDigits(money(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
+          : `Manual shares (${money(manualTotal)}) exceed total costs (${money(sharedTotal)})`,
+      };
+    }
+    if (activeManualShares.size >= cart.length && Math.abs(manualTotal - sharedTotal) > 0.005) {
+      return {
+        ok: false,
+        message: isRtl
+          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(money(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
+          : `All items have manual shares totalling ${money(manualTotal)}, not ${money(sharedTotal)}`,
+      };
+    }
+    const sharedOnly = previewLandedCostAllocation(
+      allocationLines,
+      shared,
+      landedSplitMethod,
+      activeManualShares,
+    );
+    const portions = splitSharedCostsByShares(
+      shared.map((c) => Number(c.amount) || 0),
+      cart.map((l) => ({
+        lineKey: l.lineKey,
+        share: sharedOnly.get(l.lineKey)?.totalAllocated ?? 0,
+      })),
+    );
+    return {
+      ok: true,
+      items: [
+        ...portions.map((p) => ({
+          ...base(shared[p.costIndex]),
+          amount: p.amount,
+          targetLineIndex: cart.findIndex((l) => l.lineKey === p.lineKey),
+        })),
+        ...targetedItems,
+      ],
+    };
+  }, [
+    activeLandedCosts,
+    activeManualShares,
+    allocationLines,
+    cart,
+    costTypes,
+    isRtl,
+    landedSplitMethod,
+  ]);
 
   // Selected supplier & warehouse objects
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
@@ -1082,6 +1272,12 @@ export function PurchaseInvoiceComposer({
     setSubmitting(true);
     try {
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
+      const costBuild = buildInlineCostItems();
+      if (!costBuild.ok) {
+        toast.error(costBuild.message);
+        return;
+      }
+      const inlineCostItems = costBuild.items;
       // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (create_purchase سابقًا).
       let purchaseId: string;
       try {
@@ -1102,31 +1298,7 @@ export function PurchaseInvoiceComposer({
               validLandedCosts.length > 0
                 ? {
                     splitMethod: landedSplitMethod,
-                    costItems: validLandedCosts.map((cost) => ({
-                      costTypeId:
-                        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-                          cost.costTypeId,
-                        )
-                          ? cost.costTypeId
-                          : null,
-                      // لا يوجد حقل بيان في الشاشة: البيان هو اسم نوع التكلفة.
-                      description: landedCostTypeLabel(
-                        costTypes.find((t) => t.id === cost.costTypeId),
-                        isRtl,
-                      ),
-                      supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
-                      amount: Math.round(Number(cost.amount) * 100) / 100,
-                      taxRate: Number(cost.taxRate) || 0,
-                      paymentMethod: cost.paymentMethod,
-                      paymentMethodId: cost.paymentMethodId || null,
-                      cashboxId: cost.cashboxId || null,
-                      bankAccountId: cost.bankAccountId || null,
-                      paymentReference: cost.paymentReference || null,
-                      // التكلفة تخص صنفها؛ بلا سطر = بند واحد موزع على كل الأصناف.
-                      targetLineIndex: cost.lineKey
-                        ? cart.findIndex((l) => l.lineKey === cost.lineKey)
-                        : null,
-                    })),
+                    costItems: inlineCostItems as never,
                   }
                 : null,
             items: cart.map((l) => ({
@@ -1226,7 +1398,7 @@ export function PurchaseInvoiceComposer({
       // Reset cart, costs and inputs
       setCart([]);
       setLandedCosts([]);
-      setActiveSection("items");
+      setManualShares({});
       setDiscount("");
       setPaid("");
       setNote("");
@@ -1250,6 +1422,12 @@ export function PurchaseInvoiceComposer({
     setSubmitting(true);
     try {
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
+      const costBuild = buildInlineCostItems();
+      if (!costBuild.ok) {
+        toast.error(costBuild.message);
+        return;
+      }
+      const inlineCostItems = costBuild.items;
       const updated = await executeUpdatePurchase(editInvoiceId, {
         warehouseId,
         supplierId,
@@ -1267,30 +1445,7 @@ export function PurchaseInvoiceComposer({
           validLandedCosts.length > 0
             ? {
                 splitMethod: landedSplitMethod,
-                costItems: validLandedCosts.map((cost) => ({
-                  costTypeId:
-                    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-                      cost.costTypeId,
-                    )
-                      ? cost.costTypeId
-                      : null,
-                  description: landedCostTypeLabel(
-                    costTypes.find((t) => t.id === cost.costTypeId),
-                    isRtl,
-                  ),
-                  supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
-                  amount: Math.round(Number(cost.amount) * 100) / 100,
-                  taxRate: Number(cost.taxRate) || 0,
-                  paymentMethod: cost.paymentMethod,
-                  paymentMethodId: cost.paymentMethodId || null,
-                  cashboxId: cost.cashboxId || null,
-                  bankAccountId: cost.bankAccountId || null,
-                  paymentReference: cost.paymentReference || null,
-                  // التكلفة تخص صنفها؛ بلا سطر = بند واحد موزع على كل الأصناف.
-                  targetLineIndex: cost.lineKey
-                    ? cart.findIndex((l) => l.lineKey === cost.lineKey)
-                    : null,
-                })),
+                costItems: inlineCostItems as never,
               }
             : null,
         items: cart.map((l) => ({
@@ -1571,139 +1726,49 @@ export function PurchaseInvoiceComposer({
           dir={isRtl ? "rtl" : "ltr"}
           className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
         >
-          {/* Left Column: Product Search & Document Lines OR Landed Costs */}
+          {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
           <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
-            {/* Header Switcher: Items vs Landed Costs */}
-            <div className="flex items-center justify-between border-b border-border/60 pb-2 px-1">
-              <div className="inline-flex items-center rounded-xl bg-muted/60 p-1 border border-border/50">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection("items")}
-                  className={cn(
-                    "flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
-                    activeSection === "items"
-                      ? "bg-background text-foreground shadow-xs border border-border/60"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <ShoppingBag className="size-3.5" />
-                  <span>{isRtl ? "أصناف الفاتورة" : "Invoice Items"}</span>
-                  <span className="rounded-full bg-primary/10 text-primary px-1.5 py-0.2 text-[10px] font-mono">
-                    {toSystemDigits(cart.length)}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSection("costs");
-                  }}
-                  className={cn(
-                    "flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
-                    activeSection === "costs"
-                      ? "bg-amber-600 text-white shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Truck className="size-3.5" />
-                  <span>{isRtl ? "تكاليف ومصاريف الشراء" : "Landed Costs"}</span>
-                  {landedCostsCount > 0 ? (
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.2 text-[10px] font-mono font-bold",
-                        activeSection === "costs"
-                          ? "bg-white/20 text-white"
-                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                      )}
-                    >
-                      {toSystemDigits(money(totalLandedCosts))}
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] font-mono">
-                      0
-                    </span>
-                  )}
-                </button>
+            <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
+              {/* ترويسة المستند: البحث والمستودع فقط */}
+              <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
+                <div ref={finderRef} className="min-w-0 flex-1">
+                  <PurchaseProductFinder
+                    products={products}
+                    isRtl={isRtl}
+                    disabled={loading || (isEditMode && !editHydrated)}
+                    onPick={handlePickProduct}
+                    onTabForward={() => {
+                      const firstInput = scopeRef.current?.querySelector(
+                        "[data-line-grid] input",
+                      ) as HTMLInputElement | null;
+                      firstInput?.focus();
+                      firstInput?.select();
+                    }}
+                  />
+                </div>
+                <WarehousePicker
+                  options={warehouses}
+                  value={warehouseId}
+                  onChange={setWarehouseId}
+                  lang={isRtl ? "ar" : "en"}
+                  disabled={loading || (isEditMode && !editHydrated)}
+                  compactOnSmall
+                  className="h-11 shrink-0"
+                />
               </div>
 
-              {/* Quick Badge if on items tab and costs are present */}
-              {activeSection === "items" && totalLandedCosts > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSection("costs")}
-                  className="inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg border border-amber-500/25 transition shadow-xs"
-                  title={isRtl ? "عرض وتعديل تكاليف الشراء المحملة" : "View landed costs"}
+              {/* البنود + التكاليف — الجسم الوحيد الذي يتمرّر */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
+                <div
+                  className="min-h-0 flex-1 overflow-visible lg:overflow-y-auto lg:overscroll-contain custom-scrollbar"
+                  data-line-grid
                 >
-                  <Truck className="size-3.5" />
-                  <span>
-                    {isRtl ? "تكاليف محملة:" : "Landed:"}{" "}
-                    <strong>{toSystemDigits(money(totalLandedCosts))}</strong>
-                  </span>
-                </button>
-              )}
-            </div>
-
-            {activeSection === "items" ? (
-              <>
-                {/* Top Bar: Search + Warehouse Picker */}
-                <div className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 px-1 py-1 backdrop-blur-sm">
-                  <div ref={finderRef} className="min-w-[220px] flex-1">
-                    <PurchaseProductFinder
-                      products={products}
-                      isRtl={isRtl}
-                      disabled={loading || (isEditMode && !editHydrated)}
-                      onPick={handlePickProduct}
-                      onTabForward={() => {
-                        const firstInput = scopeRef.current?.querySelector(
-                          "table input",
-                        ) as HTMLInputElement | null;
-                        firstInput?.focus();
-                        firstInput?.select();
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <WarehousePicker
-                      options={warehouses}
-                      value={warehouseId}
-                      onChange={setWarehouseId}
-                      lang={isRtl ? "ar" : "en"}
-                      disabled={loading || (isEditMode && !editHydrated)}
-                      compactOnSmall
-                      className="h-11"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection("costs");
-                      }}
-                      className={cn(
-                        "inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold shadow-sm transition active:scale-95",
-                        landedCostsCount > 0
-                          ? "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
-                          : "border-border/80 bg-surface hover:bg-muted/60 text-muted-foreground hover:text-foreground",
-                      )}
-                      title={isRtl ? "إضافة تكاليف مشتريات (شحن، جمارك، نقل)" : "Add Landed Costs"}
-                    >
-                      <Truck className="size-4 text-amber-600 dark:text-amber-400" />
-                      <span className="hidden sm:inline font-semibold">
-                        {landedCostsCount > 0
-                          ? `${isRtl ? "تكاليف:" : "Costs:"} ${toSystemDigits(money(totalLandedCosts))}`
-                          : isRtl
-                            ? "+ تكاليف شحن"
-                            : "+ Landed Costs"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Lines Grid */}
-                <div className="min-h-0 overflow-visible lg:overflow-auto lg:flex-1">
                   {loading || (isEditMode && !editHydrated && !editLoadError) ? (
-                    <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
-                      <Loader2 className="size-7 animate-spin text-primary" />
+                    <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
+                      <Loader2 className="size-5 animate-spin text-primary" />
+                      <span className="text-sm">
+                        {isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}
+                      </span>
                     </div>
                   ) : (
                     <PurchaseLinesGrid
@@ -1719,6 +1784,23 @@ export function PurchaseInvoiceComposer({
                       onRequestAdd={focusFinder}
                       deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
                       allocatedCostsMap={allocatedCostsMap}
+                      showLandedColumn={activeLandedCosts.length > 0}
+                      manualShares={activeManualShares}
+                      onManualShareChange={handleManualShareChange}
+                      renderTrailingRows={(columnCount) => (
+                        <PurchaseCostRows
+                          isRtl={isRtl}
+                          costs={activeLandedCosts}
+                          costTypes={costTypes}
+                          columnCount={columnCount}
+                          showLandedColumn={activeLandedCosts.length > 0}
+                          splitMethod={landedSplitMethod}
+                          onSplitMethodChange={setLandedSplitMethod}
+                          onChange={handleSharedCostChange}
+                          onRemove={handleRemoveSharedCost}
+                          focusCostId={focusCostId}
+                        />
+                      )}
                       onExitForward={() =>
                         scopeRef.current
                           ?.querySelector<HTMLElement>("[data-party-picker='supplier']")
@@ -1728,68 +1810,52 @@ export function PurchaseInvoiceComposer({
                   )}
                 </div>
 
-                {/* Convenient Landed Costs Quick Banner below Items */}
-                <div className="mt-1 flex items-center justify-between rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent p-3 shadow-xs">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-9 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                      <Truck className="size-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-foreground">
-                        {isRtl
-                          ? "تكاليف الشراء الإضافية (شحن، رسوم جمركية، تفريغ)"
-                          : "Additional Landed Costs (Freight, Customs, Handling)"}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {landedCostsCount > 0
-                          ? isRtl
-                            ? `تمت إضافة ${toSystemDigits(landedCostsCount)} بنود تكاليف بقيمة ${toSystemDigits(money(totalLandedCosts))} محملة على الأصناف`
-                            : `${landedCostsCount} cost items (${money(totalLandedCosts)}) allocated to items`
-                          : isRtl
-                            ? "هل توجد أجور نقل أو شحن على هذه الفاتورة؟ أضفها لتوزيعها آلياً على تكلفة الأصناف"
-                            : "Any transport or shipping on this purchase? Add to allocate onto item costs"}
-                      </p>
-                    </div>
-                  </div>
+                {/* تذييل المستند: زر إضافة تكلفة + اختصارات لوحة المفاتيح */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveSection("costs");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/25 transition active:scale-95 shadow-xs shrink-0"
+                    onClick={openCostPicker}
+                    disabled={loading || (isEditMode && !editHydrated)}
+                    className="inline-flex h-9 items-center gap-2 rounded-full border border-amber-500/35 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-800 shadow-xs transition hover:bg-amber-500/20 active:scale-95 disabled:pointer-events-none disabled:opacity-50 dark:text-amber-200"
                   >
-                    <span>
-                      {landedCostsCount > 0
-                        ? isRtl
-                          ? "إدارة وتوزيع التكاليف"
-                          : "Manage Costs"
-                        : isRtl
-                          ? "+ إضافة تكلفة شحن"
-                          : "+ Add Landed Cost"}
+                    <span className="grid size-5 place-items-center rounded-full bg-amber-500/20">
+                      <Truck className="size-3" />
                     </span>
+                    <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
+                    {totalLandedCosts > 0 && (
+                      <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
+                        {toSystemDigits(money(totalLandedCosts))}
+                      </span>
+                    )}
                   </button>
+                  <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground md:flex">
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
+                      {isRtl ? "بين البنود" : "lines"}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
+                      {isRtl ? "الخلية التالية" : "next cell"}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">Tab</kbd>
+                      {isRtl ? "إلى السداد" : "to payment"}
+                    </span>
+                  </p>
                 </div>
-              </>
-            ) : (
-              <div className="min-h-0 overflow-visible lg:overflow-auto lg:flex-1 p-1">
-                <PurchaseLandedCostsSection
-                  isRtl={isRtl}
-                  costTypes={costTypes}
-                  items={cart}
-                  costs={activeLandedCosts}
-                  allocations={allocatedCostsMap}
-                  splitMethod={landedSplitMethod}
-                  onLineCostChange={handleLineCostChange}
-                  onLineCostClear={handleLineCostClear}
-                  onAddSharedCost={handleAddSharedCost}
-                  onSharedCostChange={handleSharedCostChange}
-                  onRemoveSharedCost={handleRemoveSharedCost}
-                  onSplitMethodChange={setLandedSplitMethod}
-                  onBackToItems={() => setActiveSection("items")}
-                />
               </div>
-            )}
+            </div>
           </div>
+
+          <PurchaseCostTypePicker
+            open={costPickerOpen}
+            onClose={() => setCostPickerOpen(false)}
+            isRtl={isRtl}
+            costTypes={costTypes}
+            usedTypeIds={new Set(activeLandedCosts.map((c) => c.costTypeId))}
+            itemsCount={cart.length}
+            onPick={handleAddCostOfType}
+          />
 
           {/* Right Column: POS-Style Purchase Summary Panel */}
           <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
@@ -1836,7 +1902,7 @@ export function PurchaseInvoiceComposer({
                 warehouseLabel={warehouseLabel}
                 landedCostsTotal={totalLandedCosts}
                 landedCostsCount={landedCostsCount}
-                onOpenLandedCosts={() => setActiveSection("costs")}
+                onOpenLandedCosts={openCostPicker}
                 isEditMode={isEditMode}
               />
             </div>

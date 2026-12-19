@@ -123,6 +123,10 @@ export function PurchaseProductFinder({
       uom.barcodes.some((code) => code.toLowerCase() === exactCode),
     );
     onPick(product, scannedUom?.unit_id);
+    // على الشاشات اللمسية: إخفاء لوحة المفاتيح بعد الاختيار كما في فاتورة المبيعات.
+    if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+      inputRef.current?.blur();
+    }
     setQuery("");
     setOpen(false);
     setActiveIndex(0);
@@ -203,6 +207,10 @@ export function PurchaseProductFinder({
           }}
           onKeyDown={onKeyDown}
           data-form-nav-skip
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
           role="combobox"
           aria-expanded={open}
           aria-controls="purchase-product-results"
@@ -212,7 +220,7 @@ export function PurchaseProductFinder({
           placeholder={
             isRtl ? "ابحث باسم الصنف أو الباركود… ( / )" : "Search item or barcode… ( / )"
           }
-          className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
+          className="h-full min-w-0 flex-1 truncate bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
         />
         {query && (
           <span className="hidden shrink-0 rounded-md border border-border/60 bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
