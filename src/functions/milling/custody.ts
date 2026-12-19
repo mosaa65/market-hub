@@ -143,3 +143,19 @@ export const getMillingDeliveryRevisionsFn = async (idOrDocNumber: string) => {
 export const updateMillingDeliveryFn = async (idOrDocNumber: string, data: any) => {
   return nestApi.milling.updateDelivery(idOrDocNumber, data);
 };
+
+export const getMillingOperationEditContextFn = async (operationNumber: string) => {
+  return nestApi.milling.getOperationEditContext(operationNumber);
+};
+
+export const getMillingOperationRevisionsFn = async (operationNumber: string) => {
+  return nestApi.milling.getOperationRevisions(operationNumber);
+};
+
+export const updateMillingOperationFn = async (operationNumber: string, data: any) => {
+  return nestApi.milling.updateOperation(operationNumber, data);
+};
+
+export const reverseMillingOperationFn = async (operationNumber: string, reason: string) => {
+  return nestApi.milling.reverseOperation({ operationNumber, reason });
+};

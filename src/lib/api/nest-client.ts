@@ -1973,6 +1973,68 @@ export const nestApi = {
         method: "PATCH",
         body: JSON.stringify(dto),
       }),
+
+    getOperationEditContext: (operationNumber: string) =>
+      request<{
+        operationId: string;
+        operationNumber: string;
+        customerId: string | null;
+        warehouseId: string;
+        millingDocumentId: string | null;
+        dieselProductId: string | null;
+        dieselQuantity: number;
+        dieselTotalCost: number;
+        directLaborCost: number;
+        notes: string | null;
+        createdAt: string;
+        revisionCount: number;
+        reversedAt: string | null;
+        grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
+        outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
+        blockers: string[];
+      }>(`milling/operations/${encodeURIComponent(operationNumber)}/edit-context`),
+
+    getOperationRevisions: (operationNumber: string) =>
+      request<Array<Record<string, any>>>(
+        `milling/operations/${encodeURIComponent(operationNumber)}/revisions`,
+      ),
+
+    updateOperation: (
+      operationNumber: string,
+      dto: {
+        grains: Array<{ itemId: string; bags: number; kg: number }>;
+        outputs: Array<{ itemId: string; bags: number; kg: number }>;
+        dieselProductId: string;
+        dieselQuantity: number;
+        directLaborCost?: number;
+        notes?: string | null;
+        editReason: string;
+        expectedRevision?: number;
+      },
+    ) =>
+      request<{
+        ok: true;
+        operationNumber: string;
+        revisionNumber: number;
+        dieselCost: number;
+        laborCost: number;
+      }>(`milling/operations/${encodeURIComponent(operationNumber)}`, {
+        method: "PATCH",
+        body: JSON.stringify(dto),
+      }),
+
+    reverseOperation: (dto: { operationNumber: string; reason: string }) =>
+      request<{
+        ok: boolean;
+        operationNumber: string;
+        fuelRestocked: number;
+        laborReversed: number;
+        grainsReturnedKg: number;
+        outputsWithdrawnKg: number;
+      }>("milling/operations/reverse", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Reports Domain

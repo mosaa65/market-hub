@@ -5,7 +5,7 @@
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
-import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
 import {
@@ -25,6 +25,8 @@ import {
   X,
   Phone,
   StickyNote,
+  PencilLine,
+  ArrowRight,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
@@ -36,6 +38,10 @@ import {
   capacityKgOf,
   type ProductOption,
 } from "@/lib/milling";
+import {
+  executeUpdateMillingOperation,
+  getMillingOperationEditContext,
+} from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -57,7 +63,8 @@ import {
 export const Route = createFileRoute("/_app/milling/milling")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { customerId?: string; warehouseId?: string; itemId?: string } => ({
+  ): { customerId?: string; warehouseId?: string; itemId?: string; editId?: string } => ({
+    editId: typeof search.editId === "string" && search.editId ? search.editId : undefined,
     customerId: typeof search.customerId === "string" ? search.customerId : undefined,
     warehouseId: typeof search.warehouseId === "string" ? search.warehouseId : undefined,
     itemId: typeof search.itemId === "string" ? search.itemId : undefined,
@@ -92,7 +99,12 @@ function MillingMillPage() {
     customerId: initialCustomerId,
     warehouseId: initialWarehouseId,
     itemId: initialItemId,
+    editId,
   } = useSearch({ from: "/_app/milling/milling" });
+  const navigate = useNavigate();
+  const isEditMode = Boolean(editId);
+  const [editReason, setEditReason] = useState("");
+  const [hydratedEditId, setHydratedEditId] = useState("");
 
   // الحقول الأساسية
   const [customerId, setCustomerId] = useState(initialCustomerId || "");
@@ -196,14 +208,64 @@ function MillingMillPage() {
     enabled: Boolean(customerId && warehouseId),
   });
 
+  // سياق تعديل عملية طحن سابقة (عند الوصول من سجل الطحن بـ ?editId=)
+  const editContext = useQuery({
+    queryKey: ["milling", "operation-edit-context", editId],
+    queryFn: () => getMillingOperationEditContext(editId!),
+    enabled: isEditMode,
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    const ctx = editContext.data;
+    if (!ctx || !editId || hydratedEditId === editId) return;
+    setCustomerId(ctx.customerId ?? "");
+    setWarehouseId(ctx.warehouseId);
+    setGrains(
+      ctx.grains.map((g) => ({ itemId: g.itemId, bags: String(g.bags || ""), kg: String(g.kg || "") })),
+    );
+    setOutputs(
+      ctx.outputs.map((o) => ({ itemId: o.itemId, bags: String(o.bags || ""), kg: String(o.kg || "") })),
+    );
+    setOperationCosts({
+      dieselProductId: ctx.dieselProductId ?? "",
+      dieselQuantity: ctx.dieselQuantity ? String(ctx.dieselQuantity) : "",
+      directLaborCost: ctx.directLaborCost ? String(ctx.directLaborCost) : "",
+    });
+    setNotes(ctx.notes ?? "");
+    setEditReason("");
+    setHydratedEditId(editId);
+  }, [editContext.data, editId, hydratedEditId]);
+
   // أرصدة الحبوب الخام المودعة للعميل في هذا المستودع
-  const grainBalances = useMemo(
-    () =>
-      (balances.data ?? []).filter(
-        (b) => b.item_class === "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
-      ),
-    [balances.data],
-  );
+  // في وضع التعديل تُضاف كميات العملية الأصلية لأنها ستُعاد للرصيد قبل الترحيل الجديد.
+  const grainBalances = useMemo(() => {
+    const list = (balances.data ?? []).map((b) => ({ ...b }));
+    const ctx = isEditMode ? editContext.data : undefined;
+    if (ctx && ctx.warehouseId === warehouseId && (ctx.customerId ?? "") === customerId) {
+      for (const g of ctx.grains) {
+        const found = list.find((b) => b.item_id === g.itemId);
+        if (found) {
+          found.bags_balance = Number(found.bags_balance) + Number(g.bags || 0);
+          found.kg_balance = Number(found.kg_balance) + Number(g.kg || 0);
+        } else {
+          list.push({
+            customer_id: customerId,
+            warehouse_id: warehouseId,
+            item_id: g.itemId,
+            sku: "",
+            name_ar: g.itemName,
+            item_class: "RAW_MATERIAL",
+            bags_balance: Number(g.bags || 0),
+            kg_balance: Number(g.kg || 0),
+          } as (typeof list)[number]);
+        }
+      }
+    }
+    return list.filter(
+      (b) => b.item_class === "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
+    );
+  }, [balances.data, isEditMode, editContext.data, warehouseId, customerId]);
 
   // تعبئة تلقائية للعميل والمستودع والصنف عند التحويل من شاشة الأرصدة أو الكشوفات
   useEffect(() => {
@@ -484,11 +546,39 @@ function MillingMillPage() {
     !overGrainLine &&
     grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
     outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)) &&
-    canPostMilling,
+    canPostMilling &&
+    (!isEditMode || (editReason.trim().length >= 3 && Boolean(editContext.data))),
   );
 
   const submit = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      if (isEditMode && editId) {
+        const res = await executeUpdateMillingOperation(editId, {
+          grains: grains.map((g) => ({
+            itemId: g.itemId,
+            bags: Number(g.bags) || 0,
+            kg: Number(g.kg) || 0,
+          })),
+          outputs: outputs.map((o) => ({
+            itemId: o.itemId,
+            bags: Number(o.bags) || 0,
+            kg: Number(o.kg) || 0,
+          })),
+          dieselProductId: operationCosts.dieselProductId || "",
+          dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
+          directLaborCost: Number(operationCosts.directLaborCost) || 0,
+          notes: notes.trim() || null,
+          editReason,
+          expectedRevision: editContext.data?.revisionCount,
+        });
+        if (!res.ok) return { ok: false as const, message: res.message };
+        return {
+          ok: true as const,
+          data: res.data?.operationNumber ?? editId,
+          revision: res.data?.revisionNumber,
+          edited: true,
+        };
+      }
       const lossNote = actualLossKg > 0 ? `[فاقد تشغيلي مقيّد: ${actualLossKg} كجم]` : "";
       const combinedNotes = [notes.trim(), lossNote].filter(Boolean).join(" — ");
       submitRequestIdRef.current =
@@ -516,7 +606,17 @@ function MillingMillPage() {
         return;
       }
 
-      const docNumber = res.data ?? "";
+      const docNumber = (res as any).data ?? "";
+      if ((res as any).edited) {
+        toast.success(
+          `تم تعديل سند الطحن ${docNumber} — النسخة v${(res as any).revision ?? ""}`,
+        );
+        setHydratedEditId("");
+        setEditReason("");
+        void qc.invalidateQueries({ queryKey: ["milling"] });
+        void navigate({ to: "/milling/operations", search: { highlight: docNumber } as any });
+        return;
+      }
       toast.success(
         docNumber
           ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
@@ -589,6 +689,15 @@ function MillingMillPage() {
                 )}
                 <button
                   type="button"
+                  onClick={() => void navigate({ to: "/milling/operations" })}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary/15 active:scale-95 cursor-pointer"
+                  title="سجل عمليات الطحن"
+                >
+                  <Layers className="size-3" />
+                  <span className="hidden sm:inline">سجل الطحن</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleResetCounter}
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
                   title="تفريغ الحقول وبدء عملية جديدة"
@@ -599,9 +708,67 @@ function MillingMillPage() {
               </div>
             </div>
 
+            {isEditMode && (
+              <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/[0.06] px-4 py-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="grid size-7 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                      <PencilLine className="size-3.5" />
+                    </span>
+                    <span className="font-bold text-foreground">تعديل سند الطحن</span>
+                    <span className="font-mono font-bold text-primary bg-primary/10 border border-primary/25 px-2 py-0.5 rounded-lg">
+                      {editId}
+                    </span>
+                    {editContext.data && (
+                      <span className="text-[11px] text-muted-foreground">
+                        النسخة الحالية v{editContext.data.revisionCount} ← ستُحفظ v
+                        {editContext.data.revisionCount + 1}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void navigate({ to: "/milling/operations" })}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                  >
+                    <ArrowRight className="size-3" />
+                    إلغاء والعودة للسجل
+                  </button>
+                </div>
+                {editContext.isLoading ? (
+                  <p className="text-[11px] text-muted-foreground">جاري تحميل بيانات العملية…</p>
+                ) : editContext.error ? (
+                  <p className="text-[11px] text-rose-500">
+                    {(editContext.error as Error).message || "تعذر تحميل العملية"}
+                  </p>
+                ) : editContext.data?.reversedAt ? (
+                  <p className="text-[11px] text-rose-500">هذه العملية معكوسة ولا يمكن تعديلها.</p>
+                ) : (editContext.data?.blockers?.length ?? 0) > 0 ? (
+                  <ul className="text-[11px] text-rose-500 list-disc ps-4">
+                    {editContext.data!.blockers.map((b) => (
+                      <li key={b}>{b}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <input
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    placeholder="سبب التعديل (إلزامي) — مثال: تصحيح وزن الدقيق"
+                    className="h-9 w-full rounded-xl border border-amber-500/30 bg-background px-3 text-xs outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+                  />
+                )}
+              </div>
+            )}
+
             {/* العميل والمستودع بالأعلى بتصميمهما الأصلي الأنيق */}
             <div className="shrink-0 p-3 pb-2.5 space-y-2 border-b border-border/60 bg-surface/50">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div
+                className={cn(
+                  "grid grid-cols-1 gap-2.5 sm:grid-cols-2",
+                  isEditMode && "pointer-events-none opacity-70",
+                )}
+                title={isEditMode ? "لا يمكن تغيير العميل أو المستودع أثناء التعديل" : undefined}
+              >
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                     العميل *
@@ -614,7 +781,7 @@ function MillingMillPage() {
                         setCustomerId(nextId);
                         setGrains([]);
                       }}
-                      autoFocus
+                      autoFocus={!isEditMode}
                       onSelectForward={() => {
                         grainSearchInputRef.current?.focus();
                         grainSearchInputRef.current?.select();
@@ -1621,12 +1788,12 @@ function MillingMillPage() {
                   {submit.isPending ? (
                     <>
                       <RefreshCw className="h-4 w-4 animate-spin" />
-                      <span>جارٍ حفظ عملية الطحن وترحيل الأرصدة…</span>
+                      <span>{isEditMode ? "جارٍ حفظ التعديل وإعادة الترحيل…" : "جارٍ حفظ عملية الطحن وترحيل الأرصدة…"}</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="h-5 w-5" />
-                      <span>حفظ واعتماد عملية الطحن</span>
+                      <span>{isEditMode ? "حفظ تعديل سند الطحن" : "حفظ واعتماد عملية الطحن"}</span>
                       <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
                         Ctrl+↵
                       </kbd>

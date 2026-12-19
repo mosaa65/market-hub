@@ -1201,6 +1201,24 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.milling_records",
   },
   {
+    id: "milling-operations",
+    path: "/milling/operations",
+    titleAr: "سجل عمليات الطحن",
+    titleEn: "Milling Runs Register",
+    descriptionAr:
+      "سندات الطحن والتشغيل: الحبوب المصروفة والنواتج والاستخلاص والفاقد والتكاليف مع التعديل والعكس والطباعة",
+    descriptionEn:
+      "Milling run vouchers: grains consumed, outputs, yield, loss and costs with edit, reversal and print",
+    keywords: withSynonyms(
+      ["سجل", "سجلات", "طحن", "طحنة", "طحنات", "سند طحن", "تشغيل", "عكس", "استخلاص", "milling runs", "operations"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "milling",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+    i18nKey: "nav.milling_operations",
+  },
+  {
     id: "milling-balances",
     path: "/milling/balances",
     titleAr: "كشف أرصدة الحبوب والنواتج",
