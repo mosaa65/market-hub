@@ -26,6 +26,7 @@ import {
   type PartyEntity,
   type PartySortId,
 } from "@/components/commerce/party-picker-sort";
+import { useIsCompactViewport } from "@/components/ui/picker-kit";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -92,20 +93,6 @@ const SORT_ICONS: Record<PartySortId, typeof Flame> = {
 
 /** شاشات التحصيل والسداد: الأولوية لمن عليه/له رصيد. */
 const DEBT_FIRST_PATHS = /payments|treasury|voucher|receipt|debts|ledger|statement|collection/i;
-
-/** الجوال: القائمة تُفتح دائماً لوحةً ثابتة أعلى الشاشة بدل منبثقة تقفز فوق/تحت الحقل. */
-function useIsCompactViewport() {
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const query = window.matchMedia("(max-width: 639px)");
-    const update = () => setCompact(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return compact;
-}
 
 /* ------------------------------------------------------------------ */
 /* أفاتار دائري معبّر: حرف أول من الاسم + لون ثابت مشتق من الاسم        */

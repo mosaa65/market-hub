@@ -9,7 +9,20 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PICKER_COMMAND_CLASS,
+  PICKER_LIST_CLASS,
+  PICKER_SORT_MIN_OPTIONS,
+  PickerHeader,
+  PickerSortChips,
+  PickerSurface,
+  sortPickerItems,
+  useIsCompactViewport,
+  usePickerSort,
+  usePickerUsage,
+  type PickerSortId,
+} from "@/components/ui/picker-kit";
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/form-navigation";
@@ -27,6 +40,9 @@ import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/f
  *   • ارتفاع اللوحة = أقل من 30rem والمساحة المتاحة فعليًا
  *     (`--radix-popover-content-available-height`)، والقائمة وحدها هي التي
  *     تتمرر؛ الرأس والبحث والفلاتر وزر الإضافة تبقى ظاهرة دائمًا.
+ *   • الجوال: لوحة ثابتة أعلى الشاشة (PickerSurface) بدل منبثقة تقفز.
+ *   • فرز محفوظ لكل شاشة (الأكثر استخداماً/آخر استخدام/أبجدي) للقوائم المسطحة
+ *     فقط؛ القوائم الشجرية (level > 0) تحتفظ بترتيبها الهرمي.
  */
 
 export interface FormComboboxOption {
@@ -79,6 +95,13 @@ export interface FormComboboxProps {
   /** يظهر زر «إضافة» ثابت في أسفل القائمة. يستقبل نص البحث الحالي ليُستخدم اسماً مقترحاً. */
   onAddNew?: (query: string) => void;
   addNewLabel?: string;
+  /** نوع القائمة لعدّاد الاستخدام (الافتراضي = العنوان). */
+  sortEntity?: string;
+  /** مفتاح حفظ الفرز؛ الافتراضي نوع القائمة + المسار الحالي. */
+  sortScope?: string;
+  defaultSort?: PickerSortId;
+  /** تعطيل حبوب الفرز لقوائم ترتيبها مقصود. */
+  sortable?: boolean;
 }
 
 const ICON_CIRCLE = "grid shrink-0 place-items-center rounded-full";
@@ -104,8 +127,14 @@ export function FormCombobox({
   filters,
   onAddNew,
   addNewLabel,
+  sortEntity,
+  sortScope,
+  defaultSort = "usage",
+  sortable = true,
 }: FormComboboxProps) {
   const [open, setOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const compact = useIsCompactViewport();
   const [filter, setFilter] = useState<string>("__all__");
   const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -135,6 +164,14 @@ export function FormCombobox({
     [options, filter, showFilters],
   );
 
+  // ── الفرز: للقوائم المسطحة فقط حتى لا تنكسر الشجرة ──
+  const isTree = useMemo(() => options.some((option) => (option.level ?? 0) > 0), [options]);
+  const showSort = sortable && !isTree && options.length >= PICKER_SORT_MIN_OPTIONS;
+  const allowedSorts = useMemo<PickerSortId[]>(() => ["usage", "recent", "name"], []);
+  const entity = `form:${sortEntity ?? title}`;
+  const [sort, setSort] = usePickerSort(entity, defaultSort, allowedSorts, sortScope);
+  const { usage, record: recordUsage, refresh: refreshUsage } = usePickerUsage(entity);
+
   /** يجمع الخيارات حسب `group` مع الحفاظ على ترتيب ظهورها. */
   const groups = useMemo(() => {
     const ordered: { heading: string; items: FormComboboxOption[] }[] = [];
@@ -149,10 +186,19 @@ export function FormCombobox({
       }
       bucket.items.push(option);
     }
-    return ordered;
-  }, [filtered]);
+    if (!showSort) return ordered;
+    // الفرز داخل كل مجموعة مع إبقاء ترتيب المجموعات كما هو.
+    return ordered.map((bucket) => ({
+      heading: bucket.heading,
+      items: sortPickerItems(bucket.items, sort, usage, {
+        id: (o) => o.id,
+        name: (o) => o.label,
+      }),
+    }));
+  }, [filtered, showSort, sort, usage]);
 
   const selectAndAdvance = (nextValue: string) => {
+    recordUsage(nextValue);
     onChange(nextValue);
     setOpen(false);
     if (dataFormNav && triggerRef.current) {
@@ -189,6 +235,7 @@ export function FormCombobox({
         if (next) {
           setFilter("__all__");
           setSearch("");
+          refreshUsage();
         }
       }}
     >
@@ -254,50 +301,43 @@ export function FormCombobox({
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent
-        align={isArabic ? "end" : "start"}
-        sideOffset={6}
-        collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        avoidCollisions
-        sticky="always"
-        {...{ [FORM_NAVIGATION_SKIP_ATTRIBUTE]: "" }}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          searchInputRef.current?.focus();
-        }}
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        compact={compact}
+        title={title}
+        isArabic={isArabic}
+        focusRef={searchInputRef}
+        maxHeight="30rem"
+        widthClassName="w-[min(380px,calc(100vw-1.5rem))]"
+        className="z-[70]"
+        contentProps={{ [FORM_NAVIGATION_SKIP_ATTRIBUTE]: "" }}
         onEscapeKeyDown={(e) => {
           e.stopPropagation();
         }}
-        onWheel={(e) => e.stopPropagation()}
-        className="z-[70] flex max-h-[min(30rem,var(--radix-popover-content-available-height,70dvh))] w-[min(380px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-primary/[0.12] via-primary/[0.05] to-transparent px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            {icon && (
-              <span
-                className={cn(
-                  ICON_CIRCLE,
-                  "size-9 border border-primary/15 bg-primary/10 text-primary [&_svg]:size-4",
-                )}
-              >
-                {icon}
-              </span>
-            )}
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-foreground">{title}</span>
-              <span className="block truncate text-[11px] text-muted-foreground">
-                {subtitle ?? (isArabic ? "اختر من القائمة أو ابحث" : "Select or search")}
-              </span>
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-background/80 px-2 py-1 text-[10px] font-medium text-muted-foreground">
-            {toSystemDigits(String(options.length))}
-          </span>
-        </div>
-        <Command
-          dir={isArabic ? "rtl" : "ltr"}
-          className="flex min-h-0 flex-1 flex-col rounded-none bg-transparent"
-        >
+        <PickerHeader
+          icon={icon}
+          title={title}
+          subtitle={subtitle ?? (isArabic ? "اختر من القائمة أو ابحث" : "Select or search")}
+          count={toSystemDigits(String(options.length))}
+          compact={compact}
+          isArabic={isArabic}
+          onClose={() => setOpen(false)}
+        />
+        {showSort && (
+          <PickerSortChips
+            allowed={allowedSorts}
+            value={sort}
+            onChange={setSort}
+            isArabic={isArabic}
+            onAfterChange={() => {
+              listRef.current?.scrollTo({ top: 0 });
+              searchInputRef.current?.focus();
+            }}
+          />
+        )}
+        <Command dir={isArabic ? "rtl" : "ltr"} className={PICKER_COMMAND_CLASS}>
           <CommandInput
             ref={searchInputRef}
             value={search}
@@ -349,7 +389,7 @@ export function FormCombobox({
               })}
             </div>
           )}
-          <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain p-1.5 custom-scrollbar">
+          <CommandList ref={listRef} className={PICKER_LIST_CLASS}>
             <CommandEmpty className="py-8 text-center text-xs text-muted-foreground">
               {emptyText ?? (isArabic ? "لا توجد نتائج مطابقة" : "No matching results")}
             </CommandEmpty>
@@ -464,7 +504,7 @@ export function FormCombobox({
             </button>
           </div>
         )}
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   );
 }
