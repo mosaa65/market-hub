@@ -39,6 +39,7 @@ import { Route as AppLoyaltyRouteImport } from './routes/_app.loyalty'
 import { Route as AppMillingRouteImport } from './routes/_app.milling'
 import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
 import { Route as AppOpeningBalancesRouteImport } from './routes/_app.opening-balances'
+import { Route as AppOwnerDrawingsRouteImport } from './routes/_app.owner-drawings'
 import { Route as AppPaymentVouchersRouteImport } from './routes/_app.payment-vouchers'
 import { Route as AppPaymentsRouteImport } from './routes/_app.payments'
 import { Route as AppPlansRouteImport } from './routes/_app.plans'
@@ -105,6 +106,7 @@ import { Route as AppOpeningBalancesCreateRouteImport } from './routes/_app.open
 import { Route as AppOpeningBalancesEquityRouteImport } from './routes/_app.opening-balances.equity'
 import { Route as AppOpeningBalancesPartiesRouteImport } from './routes/_app.opening-balances.parties'
 import { Route as AppOpeningBalancesTreasuryRouteImport } from './routes/_app.opening-balances.treasury'
+import { Route as AppOwnerDrawingsNewRouteImport } from './routes/_app.owner-drawings.new'
 import { Route as AppProductionOrdersRouteImport } from './routes/_app.production.orders'
 import { Route as AppPurchaseReturnsNewRouteImport } from './routes/_app.purchase-returns.new'
 import { Route as AppReportsCustomersRouteImport } from './routes/_app.reports.customers'
@@ -271,6 +273,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppOpeningBalancesRoute = AppOpeningBalancesRouteImport.update({
   id: '/opening-balances',
   path: '/opening-balances',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppOwnerDrawingsRoute = AppOwnerDrawingsRouteImport.update({
+  id: '/owner-drawings',
+  path: '/owner-drawings',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPaymentVouchersRoute = AppPaymentVouchersRouteImport.update({
@@ -610,6 +617,11 @@ const AppOpeningBalancesTreasuryRoute =
     path: '/treasury',
     getParentRoute: () => AppOpeningBalancesRoute,
   } as any)
+const AppOwnerDrawingsNewRoute = AppOwnerDrawingsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AppOwnerDrawingsRoute,
+} as any)
 const AppProductionOrdersRoute = AppProductionOrdersRouteImport.update({
   id: '/orders',
   path: '/orders',
@@ -733,6 +745,7 @@ export interface FileRoutesByFullPath {
   '/milling': typeof AppMillingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/opening-balances': typeof AppOpeningBalancesRouteWithChildren
+  '/owner-drawings': typeof AppOwnerDrawingsRouteWithChildren
   '/payment-vouchers': typeof AppPaymentVouchersRoute
   '/payments': typeof AppPaymentsRoute
   '/plans': typeof AppPlansRoute
@@ -799,6 +812,7 @@ export interface FileRoutesByFullPath {
   '/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
+  '/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/reports/customers': typeof AppReportsCustomersRoute
@@ -848,6 +862,7 @@ export interface FileRoutesByTo {
   '/milling': typeof AppMillingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/opening-balances': typeof AppOpeningBalancesRouteWithChildren
+  '/owner-drawings': typeof AppOwnerDrawingsRouteWithChildren
   '/payment-vouchers': typeof AppPaymentVouchersRoute
   '/payments': typeof AppPaymentsRoute
   '/plans': typeof AppPlansRoute
@@ -914,6 +929,7 @@ export interface FileRoutesByTo {
   '/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
+  '/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/reports/customers': typeof AppReportsCustomersRoute
@@ -965,6 +981,7 @@ export interface FileRoutesById {
   '/_app/milling': typeof AppMillingRouteWithChildren
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/opening-balances': typeof AppOpeningBalancesRouteWithChildren
+  '/_app/owner-drawings': typeof AppOwnerDrawingsRouteWithChildren
   '/_app/payment-vouchers': typeof AppPaymentVouchersRoute
   '/_app/payments': typeof AppPaymentsRoute
   '/_app/plans': typeof AppPlansRoute
@@ -1031,6 +1048,7 @@ export interface FileRoutesById {
   '/_app/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/_app/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/_app/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
+  '/_app/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
   '/_app/production/orders': typeof AppProductionOrdersRoute
   '/_app/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/_app/reports/customers': typeof AppReportsCustomersRoute
@@ -1082,6 +1100,7 @@ export interface FileRouteTypes {
     | '/milling'
     | '/notifications'
     | '/opening-balances'
+    | '/owner-drawings'
     | '/payment-vouchers'
     | '/payments'
     | '/plans'
@@ -1148,6 +1167,7 @@ export interface FileRouteTypes {
     | '/opening-balances/equity'
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
+    | '/owner-drawings/new'
     | '/production/orders'
     | '/purchase-returns/new'
     | '/reports/customers'
@@ -1197,6 +1217,7 @@ export interface FileRouteTypes {
     | '/milling'
     | '/notifications'
     | '/opening-balances'
+    | '/owner-drawings'
     | '/payment-vouchers'
     | '/payments'
     | '/plans'
@@ -1263,6 +1284,7 @@ export interface FileRouteTypes {
     | '/opening-balances/equity'
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
+    | '/owner-drawings/new'
     | '/production/orders'
     | '/purchase-returns/new'
     | '/reports/customers'
@@ -1313,6 +1335,7 @@ export interface FileRouteTypes {
     | '/_app/milling'
     | '/_app/notifications'
     | '/_app/opening-balances'
+    | '/_app/owner-drawings'
     | '/_app/payment-vouchers'
     | '/_app/payments'
     | '/_app/plans'
@@ -1379,6 +1402,7 @@ export interface FileRouteTypes {
     | '/_app/opening-balances/equity'
     | '/_app/opening-balances/parties'
     | '/_app/opening-balances/treasury'
+    | '/_app/owner-drawings/new'
     | '/_app/production/orders'
     | '/_app/purchase-returns/new'
     | '/_app/reports/customers'
@@ -1616,6 +1640,13 @@ declare module '@tanstack/react-router' {
       path: '/opening-balances'
       fullPath: '/opening-balances'
       preLoaderRoute: typeof AppOpeningBalancesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/owner-drawings': {
+      id: '/_app/owner-drawings'
+      path: '/owner-drawings'
+      fullPath: '/owner-drawings'
+      preLoaderRoute: typeof AppOwnerDrawingsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/payment-vouchers': {
@@ -2080,6 +2111,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOpeningBalancesTreasuryRouteImport
       parentRoute: typeof AppOpeningBalancesRoute
     }
+    '/_app/owner-drawings/new': {
+      id: '/_app/owner-drawings/new'
+      path: '/new'
+      fullPath: '/owner-drawings/new'
+      preLoaderRoute: typeof AppOwnerDrawingsNewRouteImport
+      parentRoute: typeof AppOwnerDrawingsRoute
+    }
     '/_app/production/orders': {
       id: '/_app/production/orders'
       path: '/orders'
@@ -2379,6 +2417,17 @@ const AppOpeningBalancesRouteChildren: AppOpeningBalancesRouteChildren = {
 const AppOpeningBalancesRouteWithChildren =
   AppOpeningBalancesRoute._addFileChildren(AppOpeningBalancesRouteChildren)
 
+interface AppOwnerDrawingsRouteChildren {
+  AppOwnerDrawingsNewRoute: typeof AppOwnerDrawingsNewRoute
+}
+
+const AppOwnerDrawingsRouteChildren: AppOwnerDrawingsRouteChildren = {
+  AppOwnerDrawingsNewRoute: AppOwnerDrawingsNewRoute,
+}
+
+const AppOwnerDrawingsRouteWithChildren =
+  AppOwnerDrawingsRoute._addFileChildren(AppOwnerDrawingsRouteChildren)
+
 interface AppProductionRouteChildren {
   AppProductionOrdersRoute: typeof AppProductionOrdersRoute
 }
@@ -2487,6 +2536,7 @@ interface AppRouteChildren {
   AppMillingRoute: typeof AppMillingRouteWithChildren
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppOpeningBalancesRoute: typeof AppOpeningBalancesRouteWithChildren
+  AppOwnerDrawingsRoute: typeof AppOwnerDrawingsRouteWithChildren
   AppPaymentVouchersRoute: typeof AppPaymentVouchersRoute
   AppPaymentsRoute: typeof AppPaymentsRoute
   AppPlansRoute: typeof AppPlansRoute
@@ -2547,6 +2597,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMillingRoute: AppMillingRouteWithChildren,
   AppNotificationsRoute: AppNotificationsRoute,
   AppOpeningBalancesRoute: AppOpeningBalancesRouteWithChildren,
+  AppOwnerDrawingsRoute: AppOwnerDrawingsRouteWithChildren,
   AppPaymentVouchersRoute: AppPaymentVouchersRoute,
   AppPaymentsRoute: AppPaymentsRoute,
   AppPlansRoute: AppPlansRoute,
@@ -2591,7 +2642,6 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
 import type { getRouter } from './router.tsx'
 import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
