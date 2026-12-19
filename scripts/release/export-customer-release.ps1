@@ -163,8 +163,11 @@ $sourceCommit = (& git -C $RepoRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[A-Fa-f0-9]{40,64}$') {
     throw "Could not resolve the full source commit; release provenance is unknown."
 }
-$sourceBranch = (& git -C $RepoRoot branch --show-current).Trim()
-if ($LASTEXITCODE -ne 0) { throw "Could not resolve the source branch." }
+$sourceBranchOutput = @(& git -C $RepoRoot branch --show-current)
+$sourceBranchExitCode = $LASTEXITCODE
+if ($sourceBranchExitCode -ne 0) { throw "Could not resolve the source branch." }
+$sourceBranch = if ($sourceBranchOutput.Count -gt 0) { [string]$sourceBranchOutput[0] } else { "" }
+$sourceBranch = $sourceBranch.Trim()
 if (-not $sourceBranch) { $sourceBranch = "detached" }
 
 & docker info *> $null
