@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
-import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/form-navigation";
+import { isNavigationSkipped, moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 /* ------------------------------------------------------------------ panel */
 
@@ -183,11 +183,7 @@ export function MillingSelect({
       {...props}
       onKeyDown={(e) => {
         onKeyDown?.(e);
-        if (
-          e.key === "Enter" &&
-          !e.defaultPrevented &&
-          !e.currentTarget.closest(`[${FORM_NAVIGATION_SKIP_ATTRIBUTE}]`)
-        ) {
+        if (e.key === "Enter" && !e.defaultPrevented && !isNavigationSkipped(e.currentTarget)) {
           const moved = moveFieldFocus(e.currentTarget, e.shiftKey ? "previous" : "next");
           if (moved) {
             e.preventDefault();

@@ -39,6 +39,17 @@
 const FORM_NAVIGATION_ATTRIBUTE = "data-form-nav";
 
 /**
+ * حقل البحث عن الأصناف في شاشة مستند (فاتورة، مشتريات، إنتاج، نقطة بيع...).
+ *
+ * يدخل ترتيب التنقل بلا `data-form-nav` حتى لا تسرق طبقة النموذج مفاتيحه
+ * (Enter فيه يضيف صنفًا)، ويُعرَف به هدف «/» وهدف الرجوع من أول بند.
+ */
+export const DOCUMENT_FINDER_ATTRIBUTE = "data-document-finder";
+
+/** يُوضع على النطاق الذي رُبطت به طبقة التنقل، فتعرف الطبقة العامة أنه مخدوم. */
+export const FORM_NAVIGATION_ATTACHED_ATTRIBUTE = "data-form-nav-attached";
+
+/**
  * A field that owns its keys itself (a combobox with an active option, a grid
  * cell with row navigation). The layer below must not steal Enter/arrows from
  * it — its own handler decides, and stops propagation when it has acted.
@@ -48,12 +59,32 @@ const FORM_NAVIGATION_ATTRIBUTE = "data-form-nav";
  */
 export const FORM_NAVIGATION_SKIP_ATTRIBUTE = "data-form-nav-skip";
 
+/**
+ * Re-enables the shared navigation inside a skipped area — e.g. the purchase
+ * cost rows sit inside the line-grid table (which owns its cells' keys), yet
+ * their payment method and amount are ordinary fields that need Enter /
+ * Shift+Enter like any other.
+ */
+export const FORM_NAVIGATION_ZONE_ATTRIBUTE = "data-form-nav-zone";
+
+/** Does a control (or a wrapper) own its keys, so the shared layers must leave them? */
+export function isNavigationSkipped(el: Element): boolean {
+  const owner = el.closest(
+    `[${FORM_NAVIGATION_SKIP_ATTRIBUTE}], [${FORM_NAVIGATION_ZONE_ATTRIBUTE}]`,
+  );
+  return Boolean(owner?.hasAttribute(FORM_NAVIGATION_SKIP_ATTRIBUTE));
+}
+
 /** العناصر التي تُعتبر حقولاً قابلة للتنقل، بترتيب ظهورها في الصفحة. */
 const FIELD_SELECTOR = [
   `input[${FORM_NAVIGATION_ATTRIBUTE}]`,
   `select[${FORM_NAVIGATION_ATTRIBUTE}]`,
   `textarea[${FORM_NAVIGATION_ATTRIBUTE}]`,
   `button[${FORM_NAVIGATION_ATTRIBUTE}]`,
+  `input[${DOCUMENT_FINDER_ATTRIBUTE}]`,
+  // خلايا جداول البنود (الكمية، السعر، الوحدة) — الرجوع من العميل يصل إلى آخر خلية.
+  "input[data-line-cell]",
+  "select[data-line-cell]",
 ].join(",");
 
 /** عناصر لا يقفز إليها التنقل حتى لو وُسمت: معطّلة أو مخفية. */
@@ -202,7 +233,7 @@ export function attachFormNavigation(scope: HTMLElement): () => void {
     // A control that manages its own keys keeps them entirely (see the
     // attribute's comment). Checked on the element and on any wrapper, so a
     // combobox can mark its outer box instead of every inner input.
-    if (active.closest(`[${FORM_NAVIGATION_SKIP_ATTRIBUTE}]`)) return;
+    if (isNavigationSkipped(active)) return;
 
     // Escape is deliberately NOT intercepted: the browser reverts the field's
     // pending edit and leaves focus where it is (see rule 6 above).
@@ -225,5 +256,9 @@ export function attachFormNavigation(scope: HTMLElement): () => void {
   };
 
   scope.addEventListener("keydown", handler, true);
-  return () => scope.removeEventListener("keydown", handler, true);
+  scope.setAttribute(FORM_NAVIGATION_ATTACHED_ATTRIBUTE, "");
+  return () => {
+    scope.removeEventListener("keydown", handler, true);
+    scope.removeAttribute(FORM_NAVIGATION_ATTACHED_ATTRIBUTE);
+  };
 }

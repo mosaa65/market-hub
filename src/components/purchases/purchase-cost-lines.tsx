@@ -100,7 +100,10 @@ export function PurchaseCostRows({
   const total = costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
   return (
-    <tbody className="divide-y divide-border/60 border-t-2 border-amber-500/25">
+    <tbody
+      data-form-nav-zone=""
+      className="divide-y divide-border/60 border-t-2 border-amber-500/25"
+    >
       {/* عنوان مجموعة التكاليف + طريقة التوزيع */}
       <tr className="bg-amber-500/[0.06]">
         <td colSpan={columnCount} className="px-3 py-1.5">
@@ -219,6 +222,7 @@ export function PurchaseCostRows({
             <td className="px-2 py-2 align-middle">
               <div className="min-w-24">
                 <AmountInput
+                  data-form-nav
                   min={0}
                   showInWords={false}
                   value={cost.amount === "" ? null : Number(cost.amount)}
