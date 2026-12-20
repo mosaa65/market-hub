@@ -38,7 +38,8 @@ export const createOwnerDrawingSchema = z
     paymentMethod: z.string().max(50).nullable().optional(),
     requestKey: z.string().max(100).nullable().optional(),
   })
-  .refine((v) => Boolean(v.cashboxId) !== Boolean(v.bankAccountId), {
+  // بدون صندوق ولا بنك يُصرف من الصندوق الافتراضي (كفاتورة المشتريات والرصيد الافتتاحي).
+  .refine((v) => !(v.cashboxId && v.bankAccountId), {
     message: "حدد مصدر السحب: صندوقًا واحدًا أو حسابًا بنكيًا واحدًا",
     path: ["cashboxId"],
   });
