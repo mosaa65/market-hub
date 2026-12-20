@@ -31,7 +31,7 @@ import {
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 import {
   AMOUNT_TONE_CLASS,
@@ -252,10 +252,7 @@ export function OperationSuccessModal({
     amountDirectionProp ?? (payment && !invoice ? "in" : "neutral");
   const formatAmount = (value: number) =>
     toSystemDigits(
-      new Intl.NumberFormat("en-US", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-      }).format(value),
+      formatAmountNumber(value),
     );
 
   return (

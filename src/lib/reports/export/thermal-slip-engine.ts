@@ -7,7 +7,7 @@
  */
 
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
-import { formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
 
 function esc(s: unknown): string {
@@ -155,7 +155,7 @@ export function generateThermalSlipHtml(payload: ReportExportPayload): string {
           <tr>
             <td class="text-right">${esc(name)}</td>
             <td class="text-center mono">${qty}</td>
-            <td class="text-left mono">${Number(total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            <td class="text-left mono">${formatAmountNumber(Number(total))}</td>
           </tr>`;
         })
         .join("")}

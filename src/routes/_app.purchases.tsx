@@ -43,7 +43,7 @@ import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -3251,7 +3251,7 @@ function CreateDialog({
                 min={0}
                 value={toNumberOrNull(paid)}
                 onValueChange={(v) => setPaid(v == null ? "" : String(v))}
-                placeholder={t("purchases.paid_default", total.toFixed(2))}
+                placeholder={t("purchases.paid_default", formatAmountNumber(total, { grouping: false }))}
                 aria-label={t("common.paid")}
               />
             ) : null}

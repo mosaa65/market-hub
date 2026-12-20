@@ -1,7 +1,7 @@
 import { Ltr } from "@/components/ltr-value";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { getCurrencySymbol } from "@/lib/currencies";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -32,10 +32,7 @@ export function HrMoney({
   const resolvedNegative = negative || amount < 0;
   const absValue = Math.abs(Number(amount) || 0);
   const formatted = toSystemDigits(
-    new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    }).format(absValue),
+    formatAmountNumber(absValue),
   );
   const resolvedSymbol = currency
     ? getCurrencySymbol(currency, isRtl ? "ar-YE" : "en")

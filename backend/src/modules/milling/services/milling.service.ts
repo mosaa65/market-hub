@@ -41,6 +41,12 @@ import {
   UpdateMillingOperationInput,
 } from "../dto/milling.dto";
 
+
+/** سعر/أجرة الوحدة يُحفظ بـ 9 منازل حتى لا يضيع كسر القسمة عند إعادة الضرب بالكمية. */
+function roundUnit9(value: number): number {
+  return Math.round((Number(value) || 0) * 1e9) / 1e9;
+}
+
 @Injectable()
 export class MillingService {
   constructor(
@@ -261,7 +267,7 @@ export class MillingService {
           diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost,
           direct_labor_cost, created_by)
        VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8::numeric,
-               CASE WHEN $8::numeric > 0 THEN round($9::numeric / $8::numeric, 4) ELSE 0 END,
+               CASE WHEN $8::numeric > 0 THEN round($9::numeric / $8::numeric, 9) ELSE 0 END,
                $9::numeric, $10::numeric, $11::uuid)`,
       [
         args.operationId,
@@ -281,7 +287,7 @@ export class MillingService {
     await tx.query(
       `UPDATE public.milling_operation_costs
           SET diesel_unit_cost = CASE WHEN $2::numeric > 0
-                                      THEN round($3::numeric / $2::numeric, 4) ELSE 0 END
+                                      THEN round($3::numeric / $2::numeric, 9) ELSE 0 END
         WHERE operation_id = $1::uuid`,
       [args.operationId, String(quantity), String(dieselCost)],
     );
@@ -840,7 +846,7 @@ export class MillingService {
                 diesel_quantity = $3::numeric,
                 diesel_total_cost = $4::numeric,
                 diesel_unit_cost = CASE WHEN $3::numeric > 0
-                                        THEN round($4::numeric / $3::numeric, 4) ELSE 0 END,
+                                        THEN round($4::numeric / $3::numeric, 9) ELSE 0 END,
                 direct_labor_cost = $5::numeric,
                 notes = $6,
                 revision_count = $7::int,
@@ -1583,7 +1589,7 @@ export class MillingService {
           invoiceId,
           productId: input.serviceItemId,
           quantity: input.feeQuantity ?? 0,
-          unitPrice: round2((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
+          unitPrice: roundUnit9((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
           taxRate: 0,
           taxAmount: 0,
           total: gross,
@@ -1596,7 +1602,7 @@ export class MillingService {
           customerId: input.customerId,
           warehouseId: input.warehouseId,
           billingBasis: input.billingBasis,
-          feePerUnit: round2((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
+          feePerUnit: roundUnit9((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
           feeQuantity: input.feeQuantity ?? 0,
           invoiceId,
           status: "RECEIVED",

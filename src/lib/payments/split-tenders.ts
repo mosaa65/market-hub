@@ -19,6 +19,7 @@
  * فعلية يصبح ذمة على العميل. ولذلك يظهر في هذا الثابت خارج قائمة القنوات أدناه.
  */
 export const CORE_SPLIT_METHODS = ["cash", "credit", "bank_transfer", "mobile_money"] as const;
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 export type CoreSplitMethod = (typeof CORE_SPLIT_METHODS)[number];
 
@@ -150,16 +151,16 @@ export function describeSplitTenders(
   lang: "ar" | "en" = "ar",
 ): string {
   const parts = result.tenders.map(
-    (line) => `${labels[line.method] ?? line.method}: ${line.amount.toFixed(2)}`,
+    (line) => `${labels[line.method] ?? line.method}: ${formatAmountNumber(line.amount)}`,
   );
   if (result.customerCredit > 0) {
     parts.push(
-      `${lang === "ar" ? "من حساب العميل" : "Customer credit"}: ${result.customerCredit.toFixed(2)}`,
+      `${lang === "ar" ? "من حساب العميل" : "Customer credit"}: ${formatAmountNumber(result.customerCredit)}`,
     );
   }
   if (result.credit > 0) {
     parts.push(
-      `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${result.credit.toFixed(2)}`,
+      `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${formatAmountNumber(result.credit)}`,
     );
   }
   const head = lang === "ar" ? "الدفع بأكثر من طريقة" : "Split";

@@ -22,6 +22,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { customerLedgerTable } from "../untyped";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 /** نوع السطر في سجل العميل */
 export type CustomerMovementKind = "invoice" | "receipt" | "refund" | "opening" | "adjustment";
@@ -138,9 +139,7 @@ function formatSplits(splits: InvoiceRow["customer_payment_splits"]): string | n
       const method = String(part.method ?? "").trim();
       const amount = Number(part.amount ?? 0);
       if (!method || amount <= 0) return null;
-      return `${METHOD_LABELS[method] ?? method} ${amount.toLocaleString("en-US", {
-        maximumFractionDigits: 2,
-      })}`;
+      return `${METHOD_LABELS[method] ?? method} ${formatAmountNumber(amount)}`;
     })
     .filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" | ") : null;

@@ -88,10 +88,7 @@ export interface ReportPrintData {
 // ---------------------------------------------------------------------------
 
 function fmtMoney(n: number, cur = "") {
-  const formatted = new Intl.NumberFormat("ar-YE", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(n);
+  const formatted = formatAmountNumber(n, { locale: "ar-YE" });
   return cur ? `${formatted} ${cur}` : formatted;
 }
 
@@ -109,6 +106,7 @@ function esc(s: unknown) {
 // ---------------------------------------------------------------------------
 
 import { printInvoice, Labels } from "./invoice-print";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 export function getDefaultArabicLabels(): Labels {
   return {
@@ -165,7 +163,7 @@ async function generateInvoicePdfDoc(doc: InvoiceDoc) {
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   const w = pdf.internal.pageSize.getWidth();
   const cur = doc.currency ?? "";
-  const m = (n: number) => `${cur} ${Number(n).toFixed(2)}`;
+  const m = (n: number) => `${cur} ${formatAmountNumber(Number(n))}`;
   const rtl = true;
 
   pdf.setFontSize(18).setFont("helvetica", "bold");

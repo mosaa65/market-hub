@@ -1,4 +1,4 @@
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import type { PaperProfileId } from "./paper-profiles";
 
 export type DocumentType =
@@ -244,7 +244,8 @@ function formatPrintQuantity(value: number): string {
     maximumFractionDigits: 6,
     useGrouping: true,
   }).format(Number.isFinite(quantity) ? quantity : 0);
-  return toSystemDigits(formatted.replace(/0+$/, "").replace(/[.,]$/, ""));
+  // Intl لا يكتب أصفارًا عشرية زائدة أصلًا؛ قصّ الأصفار من النص كان يحوّل 2,000 إلى 2.
+  return toSystemDigits(formatted);
 }
 
 /** Remove a unit suffix from older invoice snapshots before rendering its dedicated unit column. */
@@ -260,11 +261,6 @@ export function productNameWithoutUnit(product: unknown, unit?: unknown): string
 }
 
 export function formatMoney(n?: number, cur = ""): string {
-  const value = Number(n ?? 0);
-  const formatted = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 6,
-    useGrouping: true,
-  }).format(Number.isFinite(value) ? value : 0);
+  const formatted = formatAmountNumber(Number(n ?? 0));
   return `${cur ? `${cur} ` : ""}${toSystemDigits(formatted)}`;
 }

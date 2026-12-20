@@ -548,7 +548,7 @@ export class PurchasingService {
               String(line.quantity),
               String(line.unitCost),
               String(alloc.allocatedCost),
-              String(round2(alloc.allocatedCost / (line.quantity || 1))),
+              String(Math.round((alloc.allocatedCost / (line.quantity || 1)) * 1e9) / 1e9),
               String(alloc.effectiveUnitCost),
             ],
           );
@@ -1544,7 +1544,7 @@ export class PurchasingService {
               String(line.quantity),
               String(line.unitCost),
               String(alloc.allocatedCost),
-              String(round2(alloc.allocatedCost / (line.quantity || 1))),
+              String(Math.round((alloc.allocatedCost / (line.quantity || 1)) * 1e9) / 1e9),
               String(alloc.effectiveUnitCost),
             ],
           );

@@ -12,6 +12,7 @@ import {
 } from "@/functions/expenses/expense-settings";
 import { parseAmount } from "@/lib/expenses/query-keys";
 import { useToastMessage } from "@/hooks/use-toast-message";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 type ApprovalRule = { id: string; min_amount: number | string; required_role_rank: 40 | 50 };
 
@@ -138,9 +139,7 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
                 className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 border-t border-border/60 px-3 py-2.5 text-sm"
               >
                 <span className="font-mono tabular-nums">
-                  {Number(rule.min_amount).toLocaleString(isAr ? "ar" : "en-US", {
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatAmountNumber(Number(rule.min_amount), { locale: isAr ? "ar" : "en-US" })}
                 </span>
                 <span>
                   {rule.required_role_rank >= 50

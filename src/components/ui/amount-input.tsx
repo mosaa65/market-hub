@@ -19,6 +19,7 @@ import { FieldInput, type FieldInputProps } from "./input";
 import { parseNumber, sanitizeNumericString } from "@/design/number";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { numberToArabicWords } from "@/lib/templates/tafqeet";
+import { MONEY_MAX_DECIMALS } from "@/lib/format-preferences";
 
 export interface AmountInputProps extends Omit<
   FieldInputProps,
@@ -117,7 +118,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     {
       value,
       onValueChange,
-      decimals = 2,
+      decimals = MONEY_MAX_DECIMALS,
       min,
       max,
       currency,

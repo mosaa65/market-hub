@@ -971,7 +971,7 @@ export function buildMillingDocumentUnifiedDoc(
   const feePerUnit =
     Number(details.fee_per_unit) > 0
       ? Number(details.fee_per_unit)
-      : Number((subtotal / feeQty).toFixed(2));
+      : Number((subtotal / feeQty).toFixed(9));
   lines.push({
     product: "أجور طحن وتجهيز (العملية كاملة)",
     qty: feeQty,

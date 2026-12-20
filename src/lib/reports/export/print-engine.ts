@@ -9,7 +9,7 @@
  */
 
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
-import { formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
 
@@ -37,10 +37,7 @@ export function generateReportPrintHtml(
   const formatPrintCell = (val: any, col: ReportColumnDefinition): string => {
     if (val === undefined || val === null || val === "") return "—";
     if (col.dataType === "money") {
-      return `${Number(val || 0).toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })} <small class="unit">${col.unit || currencySymbol}</small>`;
+      return `${formatAmountNumber(Number(val || 0))} <small class="unit">${col.unit || currencySymbol}</small>`;
     }
     if (col.dataType === "quantity") {
       return Number(val || 0).toLocaleString("en-US", {
@@ -90,7 +87,7 @@ export function generateReportPrintHtml(
                 : "text-right";
           if (col.aggregate === "sum") {
             const sum = rows.reduce((acc, r) => acc + (Number(r[col.key]) || 0), 0);
-            return `<td class="${align}">${Number(sum.toFixed(2)).toLocaleString("en-US")} <small class="unit">${col.unit || currencySymbol}</small></td>`;
+            return `<td class="${align}">${formatAmountNumber(sum)} <small class="unit">${col.unit || currencySymbol}</small></td>`;
           }
           if (col.aggregate === "count") {
             return `<td class="${align}">${rows.length}</td>`;
@@ -115,7 +112,7 @@ export function generateReportPrintHtml(
           let formattedVal = "—";
           if (val !== undefined && val !== null) {
             if (m.format === "money") {
-              formattedVal = `${Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`;
+              formattedVal = `${formatAmountNumber(Number(val))} ${currencySymbol}`;
             } else if (m.format === "quantity") {
               formattedVal = Number(val).toLocaleString("en-US", { maximumFractionDigits: 3 });
             } else if (m.format === "percentage") {

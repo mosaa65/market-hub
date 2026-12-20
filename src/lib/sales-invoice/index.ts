@@ -33,6 +33,7 @@ import { executeSale } from "@/lib/api/sales-bridge";
 import { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { todayKey } from "@/lib/time/business-date";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 const db = supabase as any;
 
@@ -479,4 +480,4 @@ function invoiceTotals(lines: InvoiceLine[], discount = 0) {
 }
 
 const yer = (v: number | null | undefined) =>
-  `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ر.ي`;
+  `${formatAmountNumber(v ?? 0)} ر.ي`;

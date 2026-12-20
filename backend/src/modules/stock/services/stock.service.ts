@@ -246,15 +246,17 @@ export class StockService {
             (await this.stockRepo.productCostPrice(tx, item.productId, input.warehouseId)) ?? 0;
         }
 
+        // القيد المحاسبي بدقة العملة، أما قيمة سطر التسوية فتُحفظ بقيمتها الحقيقية.
         const lineTotal = roundN(Math.abs(item.quantity) * unitCost, 2);
-        totalValue = roundN(totalValue + lineTotal, 2);
+        const exactLineTotal = roundN(Math.abs(item.quantity) * unitCost, 9);
+        totalValue = roundN(totalValue + exactLineTotal, 9);
 
         await this.stockRepo.insertStockAdjustmentItem(tx, {
           adjustmentId,
           productId: item.productId,
           quantity: item.quantity,
           unitCost,
-          totalCost: lineTotal,
+          totalCost: exactLineTotal,
           note: item.note ?? null,
         });
 
