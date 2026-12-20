@@ -12,6 +12,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { CalendarRange, Check, Keyboard, X } from "lucide-react";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DashboardPeriodNavigator } from "@/components/dashboard/dashboard-period-navigator";
 import {
@@ -140,30 +141,41 @@ export function StatementDateControls({
             <p className="text-xs font-bold text-foreground">
               {isAr ? "إدخال الفترة يدويًا" : "Enter the period"}
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1">
                 <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
                   {isAr ? "من تاريخ" : "From"}
                 </span>
-                <input
-                  type="date"
+                <PosDatePicker
                   value={draftFrom}
-                  max={draftTo || undefined}
-                  onChange={(event) => setDraftFrom(event.target.value)}
+                  onChange={(value) => {
+                    setDraftFrom(value);
+                    if (value && draftTo && value > draftTo) setDraftTo(value);
+                  }}
+                  lang={lang}
+                  label={isAr ? "من تاريخ" : "From"}
+                  compactMobile={false}
+                  allowEmpty
                   className={inputClass}
-                  autoFocus
+                  controlClassName="min-w-0"
                 />
               </label>
               <label className="space-y-1">
                 <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
                   {isAr ? "إلى تاريخ" : "To"}
                 </span>
-                <input
-                  type="date"
+                <PosDatePicker
                   value={draftTo}
-                  min={draftFrom || undefined}
-                  onChange={(event) => setDraftTo(event.target.value)}
+                  onChange={(value) => {
+                    setDraftTo(value);
+                    if (value && draftFrom && value < draftFrom) setDraftFrom(value);
+                  }}
+                  lang={lang}
+                  label={isAr ? "إلى تاريخ" : "To"}
+                  compactMobile={false}
+                  allowEmpty
                   className={inputClass}
+                  controlClassName="min-w-0"
                 />
               </label>
             </div>
