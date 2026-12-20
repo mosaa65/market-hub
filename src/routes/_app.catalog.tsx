@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -43,19 +43,14 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
 import { confirmAction } from "@/components/ui/confirm-host";
-import {
-  CatalogQuickAddDialog,
-  describeUnitConversion,
-  unitDimensionLabel,
-} from "@/components/products/catalog-quick-add-dialog";
 
 export const Route = createFileRoute("/_app/catalog")({
-  head: () => ({ meta: [{ title: "الفهرس والتصنيفات — فورتيكس ERP" }] }),
+  head: () => ({ meta: [{ title: "التصنيفات والفهرس — فورتيكس ERP" }] }),
   component: CatalogPage,
 });
 
 /** كل أبعاد الفهرس قابلة للعرض من خلال إعداد النشاط. */
-type Tab = "categories" | "units" | "brands" | "origins" | "qualities" | "makes" | "models";
+type Tab = "categories" | "brands" | "origins" | "qualities" | "makes" | "models";
 
 type Item = {
   id: string;
@@ -72,7 +67,6 @@ type Item = {
 
 const TAB_ICONS: Record<Tab, any> = {
   categories: FolderTree,
-  units: Scale,
   brands: Tag,
   origins: Globe,
   qualities: Award,
@@ -89,7 +83,6 @@ function CatalogPage() {
     () => [
       { key: "categories", label: t("catalog.categories") || "التصنيفات", icon: FolderTree },
       { key: "brands", label: lang === "ar" ? "العلامات التجارية" : "Brands", icon: Tag },
-      { key: "units", label: t("catalog.units") || "وحدات القياس", icon: Scale },
       { key: "origins", label: lang === "ar" ? "بلدان المنشأ" : "Origins", icon: Globe },
       { key: "qualities", label: lang === "ar" ? "درجات الجودة" : "Quality grades", icon: Award },
       { key: "makes", label: lang === "ar" ? "ماركات المركبات" : "Vehicle makes", icon: Car },
@@ -119,7 +112,10 @@ function CatalogPage() {
       const [cats, brands, units] = await Promise.all([
         supabase.from("categories").select("id", { count: "exact", head: true }),
         supabase.from("brands").select("id", { count: "exact", head: true }),
-        supabase.from("units").select("id", { count: "exact", head: true }),
+        (supabase as any)
+          .from("units")
+          .select("id", { count: "exact", head: true })
+          .eq("is_active", true),
       ]);
       return {
         categories: cats.count ?? 0,
@@ -132,10 +128,10 @@ function CatalogPage() {
   return (
     <div className="space-y-4 pb-12">
       <PageHeader
-        title={lang === "ar" ? "فهرس المنتجات والأبعاد" : t("catalog.title")}
+        title={lang === "ar" ? "التصنيفات والفهرس" : t("catalog.title")}
         subtitle={
           lang === "ar"
-            ? "إدارة التصنيفات وأبعاد المنتجات بحسب نشاط منشأتك"
+            ? "إدارة التصنيفات والعلامات وأبعاد المنتجات بحسب نشاط منشأتك"
             : "Manage product categories and dimensions for your business"
         }
         actions={
@@ -178,19 +174,22 @@ function CatalogPage() {
           highlight={tab === "brands"}
           className="cursor-pointer"
         />
-        <VortexMetricCard
-          title={lang === "ar" ? "وحدات القياس" : "Measurement units"}
-          value={stats?.units ?? 0}
-          type="count"
-          currency={false}
-          icon={<Scale className="size-5" />}
-          iconClassName="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-          badge={lang === "ar" ? "وحدة" : "Unit"}
-          subtitle={lang === "ar" ? "كجم، طن، شوال، كيس، قطعة" : "kg, tonne, sack, bag, piece"}
-          onClick={() => setTab("units")}
-          highlight={tab === "units"}
-          className="cursor-pointer"
-        />
+        {/* وحدات القياس صارت شاشة مستقلة؛ البطاقة هنا اختصار إليها. */}
+        <Link to="/units" className="block">
+          <VortexMetricCard
+            title={lang === "ar" ? "وحدات القياس" : "Measurement units"}
+            value={stats?.units ?? 0}
+            type="count"
+            currency={false}
+            icon={<Scale className="size-5" />}
+            iconClassName="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
+            badge={lang === "ar" ? "شاشة مستقلة" : "Own screen"}
+            subtitle={
+              lang === "ar" ? "الوحدات المفعّلة — افتح وحدات القياس" : "Active units — open Units"
+            }
+            className="h-full cursor-pointer"
+          />
+        </Link>
         <VortexMetricCard
           title={lang === "ar" ? "الأقسام المفعّلة" : "Enabled sections"}
           value={availableTabs.length}
@@ -264,28 +263,24 @@ function CatalogTable({ tab }: { tab: Tab }) {
       ? "categories"
       : tab === "brands"
         ? "brands"
-        : tab === "units"
-          ? "units"
-          : tab === "origins"
-            ? "countries_of_origin"
-            : tab === "qualities"
-              ? "quality_grades"
-              : tab === "makes"
-                ? "vehicle_makes"
-                : tab === "models"
-                  ? "vehicle_models"
-                  : "quality_grades";
+        : tab === "origins"
+          ? "countries_of_origin"
+          : tab === "qualities"
+            ? "quality_grades"
+            : tab === "makes"
+              ? "vehicle_makes"
+              : tab === "models"
+                ? "vehicle_models"
+                : "quality_grades";
 
   const cols =
-    tab === "units"
-      ? "id, name, name_ar, short_name, dimension_code, factor_to_reference"
-      : tab === "qualities"
-        ? "id, name, name_ar, code, sort_order"
-        : tab === "origins"
-          ? "id, name, name_ar, code"
-          : tab === "models"
-            ? "id, name, name_ar, make_id, vehicle_makes(id, name, name_ar)"
-            : "id, name, name_ar";
+    tab === "qualities"
+      ? "id, name, name_ar, code, sort_order"
+      : tab === "origins"
+        ? "id, name, name_ar, code"
+        : tab === "models"
+          ? "id, name, name_ar, make_id, vehicle_makes(id, name, name_ar)"
+          : "id, name, name_ar";
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["catalog", tab],
@@ -350,60 +345,54 @@ function CatalogTable({ tab }: { tab: Tab }) {
       ? t("catalog.new_category") || "إضافة تصنيف"
       : tab === "brands"
         ? t("catalog.new_brand") || "إضافة علامة تجارية"
-        : tab === "units"
-          ? t("catalog.new_unit") || "إضافة وحدة قياس"
-          : tab === "origins"
+        : tab === "origins"
+          ? lang === "ar"
+            ? "إضافة دولة منشأ"
+            : "Add Origin"
+          : tab === "qualities"
             ? lang === "ar"
-              ? "إضافة دولة منشأ"
-              : "Add Origin"
-            : tab === "qualities"
+              ? "إضافة درجة جودة"
+              : "Add Quality Grade"
+            : tab === "makes"
               ? lang === "ar"
-                ? "إضافة درجة جودة"
-                : "Add Quality Grade"
-              : tab === "makes"
+                ? "إضافة ماركة مركبة"
+                : "Add Vehicle Make"
+              : tab === "models"
                 ? lang === "ar"
-                  ? "إضافة ماركة مركبة"
-                  : "Add Vehicle Make"
-                : tab === "models"
-                  ? lang === "ar"
-                    ? "إضافة موديل مركبة"
-                    : "Add Vehicle Model"
-                  : lang === "ar"
-                    ? "إضافة درجة حبوب"
-                    : "Add Grain Grade";
+                  ? "إضافة موديل مركبة"
+                  : "Add Vehicle Model"
+                : lang === "ar"
+                  ? "إضافة درجة حبوب"
+                  : "Add Grain Grade";
 
   const tabTitle =
     tab === "categories"
       ? lang === "ar"
         ? "قائمة التصنيفات"
         : "Categories"
-      : tab === "units"
+      : tab === "brands"
         ? lang === "ar"
-          ? "وحدات القياس"
-          : "Measurement Units"
-        : tab === "brands"
+          ? "العلامات التجارية"
+          : "Brands"
+        : tab === "origins"
           ? lang === "ar"
-            ? "العلامات التجارية"
-            : "Brands"
-          : tab === "origins"
+            ? "بلدان المنشأ"
+            : "Origins"
+          : tab === "qualities"
             ? lang === "ar"
-              ? "بلدان المنشأ"
-              : "Origins"
-            : tab === "qualities"
+              ? "درجات الجودة"
+              : "Quality grades"
+            : tab === "makes"
               ? lang === "ar"
-                ? "درجات الجودة"
-                : "Quality grades"
-              : tab === "makes"
+                ? "ماركات المركبات"
+                : "Vehicle makes"
+              : tab === "models"
                 ? lang === "ar"
-                  ? "ماركات المركبات"
-                  : "Vehicle makes"
-                : tab === "models"
-                  ? lang === "ar"
-                    ? "موديلات المركبات"
-                    : "Vehicle models"
-                  : lang === "ar"
-                    ? "درجات وأنواع الحبوب"
-                    : "Grain Grades";
+                  ? "موديلات المركبات"
+                  : "Vehicle models"
+                : lang === "ar"
+                  ? "درجات وأنواع الحبوب"
+                  : "Grain Grades";
 
   // Export current list to CSV
   const handleExportCsv = () => {
@@ -414,13 +403,11 @@ function CatalogTable({ tab }: { tab: Tab }) {
     const headers = [
       lang === "ar" ? "الاسم العربي" : "Arabic Name",
       lang === "ar" ? "الاسم اللاتيني" : "Latin Name",
-      ...(tab === "units" ? [lang === "ar" ? "الرمز المختصر" : "Short Code"] : []),
     ];
 
     const rows = filtered.map((item) => [
       `"${(item.name_ar || "").replace(/"/g, '""')}"`,
       `"${(item.name || "").replace(/"/g, '""')}"`,
-      ...(tab === "units" ? [`"${(item.short_name || "").replace(/"/g, '""')}"`] : []),
     ]);
 
     const csvContent = "" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -446,16 +433,6 @@ function CatalogTable({ tab }: { tab: Tab }) {
   const itemSecondaryName = (item: Item) =>
     lang === "ar" ? item.name || item.name_ar || "—" : item.name_ar || item.name || "—";
   const itemDetail = (item: Item) => {
-    if (tab === "units") {
-      // النوع + التحويل: «عدد · 1 دستة = 12 حبة»، أو «عبوة · تُحدد لكل صنف».
-      const type = unitDimensionLabel(item.dimension_code);
-      const conversion = describeUnitConversion(item, data ?? []);
-      return conversion
-        ? `${type} · ${conversion}`
-        : item.dimension_code === "PACKAGING" || item.dimension_code === "CUSTOM"
-          ? `${type} · تُحدد لكل صنف`
-          : type;
-    }
     if (tab === "models") {
       return lang === "ar"
         ? item.vehicle_makes?.name_ar || item.vehicle_makes?.name || "—"
@@ -500,13 +477,6 @@ function CatalogTable({ tab }: { tab: Tab }) {
     });
   })();
 
-  // Build set of existing unit names for quick-add deduplication
-  const existingUnitNames = useMemo(() => {
-    if (tab !== "units") return new Set<string>();
-    // الاسم اللاتيني والعربي معاً: «Bag» و«كيس» وحدة واحدة، فلا يُضاف «كيس» مرة ثانية.
-    return new Set((data ?? []).flatMap((u) => [u.name, u.name_ar].filter(Boolean) as string[]));
-  }, [data, tab]);
-
   const columns: DataTableColumn<Item>[] = [
     {
       key: "name",
@@ -526,24 +496,20 @@ function CatalogTable({ tab }: { tab: Tab }) {
         <span className="font-mono text-xs text-muted-foreground">{itemSecondaryName(item)}</span>
       ),
     },
-    ...(tab === "units" || tab === "models" || tab === "origins" || tab === "qualities"
+    ...(tab === "models" || tab === "origins" || tab === "qualities"
       ? [
           {
             key: "details",
             header:
-              tab === "units"
+              tab === "models"
                 ? lang === "ar"
-                  ? "النوع والتحويل"
-                  : "Type & conversion"
-                : tab === "models"
-                  ? lang === "ar"
-                    ? "الماركة التابعة"
-                    : "Make"
-                  : lang === "ar"
-                    ? "الكود"
-                    : "Code",
+                  ? "الماركة التابعة"
+                  : "Make"
+                : lang === "ar"
+                  ? "الكود"
+                  : "Code",
             sortable: true,
-            width: tab === "units" ? "w-[260px]" : "w-[180px]",
+            width: "w-[180px]",
             sortValue: itemDetail,
             cell: (item: Item) => <CatalogDetail value={itemDetail(item)} tab={tab} />,
           } satisfies DataTableColumn<Item>,
@@ -569,16 +535,6 @@ function CatalogTable({ tab }: { tab: Tab }) {
 
   return (
     <div className="space-y-4">
-      {tab === "units" && (
-        <QuickAddUnits
-          existingNames={existingUnitNames}
-          onAdded={() => {
-            qc.invalidateQueries({ queryKey: ["catalog", "units"] });
-            qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
-          }}
-        />
-      )}
-
       <RecordsView<Item>
         toolbar={
           <RecordsToolbar
@@ -691,25 +647,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
         }}
       />
 
-      {/* Vortex Luxury Dialog */}
-      {/* الوحدات: النموذج نفسه المستخدم في نموذج الصنف (النوع + كم تساوي) للإضافة والتعديل. */}
-      {tab === "units" && (
-        <CatalogQuickAddDialog
-          kind={open ? "unit" : null}
-          editingUnit={editing}
-          onClose={() => setOpen(false)}
-          context={{ units: data ?? [], origins: [], qualities: [], packagingTypes: [] }}
-          onCreated={() => {
-            // النافذة تُغلق نفسها بعد الحفظ؛ قد تُستدعى مرتين (وحدة مرجعية جديدة + الوحدة).
-            qc.invalidateQueries({ queryKey: ["catalog", tab] });
-            qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
-            qc.invalidateQueries({ queryKey: ["products-meta"] });
-            qc.invalidateQueries({ queryKey: ["products"] });
-            qc.invalidateQueries({ queryKey: ["pos-live-meta"] });
-          }}
-        />
-      )}
-      {open && tab !== "units" && (
+      {open && (
         <CatalogSheetDialog
           open={open}
           tab={tab}
@@ -725,485 +663,6 @@ function CatalogTable({ tab }: { tab: Tab }) {
           }}
         />
       )}
-    </div>
-  );
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// Quick-add unit shortcut groups
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-type UnitPreset = {
-  name: string;
-  short_name: string;
-  name_ar: string;
-  dimension_code: string;
-  factor_to_reference: number | null;
-};
-
-type UnitGroup = {
-  label: string;
-  icon: any;
-  color: string;
-  units: UnitPreset[];
-};
-
-const UNIT_SHORTCUT_GROUPS: UnitGroup[] = [
-  {
-    label: "وحدات العدّ والتعبئة",
-    icon: Package,
-    color: "text-blue-500 bg-blue-500/10 border-blue-500/20",
-    units: [
-      {
-        name: "قطعة",
-        short_name: "قطعة",
-        name_ar: "قطعة",
-        dimension_code: "COUNT",
-        factor_to_reference: 1,
-      },
-      {
-        name: "حبة",
-        short_name: "حبة",
-        name_ar: "حبة",
-        dimension_code: "COUNT",
-        factor_to_reference: 1,
-      },
-      {
-        name: "زوج",
-        short_name: "زوج",
-        name_ar: "زوج",
-        dimension_code: "COUNT",
-        factor_to_reference: 2,
-      },
-      {
-        name: "دستة",
-        short_name: "دستة",
-        name_ar: "دستة",
-        dimension_code: "COUNT",
-        factor_to_reference: 12,
-      },
-      {
-        name: "طقم",
-        short_name: "طقم",
-        name_ar: "طقم",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "كيس",
-        short_name: "كيس",
-        name_ar: "كيس",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "قطمة",
-        short_name: "قطمة",
-        name_ar: "قطمة",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "قطب",
-        short_name: "قطب",
-        name_ar: "قطب",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "كرتون",
-        short_name: "كرتون",
-        name_ar: "كرتون",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "علبة",
-        short_name: "علبة",
-        name_ar: "علبة",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "عبوة",
-        short_name: "عبوة",
-        name_ar: "عبوة",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "صندوق",
-        short_name: "صندوق",
-        name_ar: "صندوق",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "حزمة",
-        short_name: "حزمة",
-        name_ar: "حزمة",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-      {
-        name: "رزمة ورق",
-        short_name: "رزمة",
-        name_ar: "رزمة ورق",
-        dimension_code: "PACKAGING",
-        factor_to_reference: null,
-      },
-    ],
-  },
-  {
-    label: "وحدات الوزن",
-    icon: Weight,
-    color: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-    units: [
-      {
-        name: "مليغرام",
-        short_name: "ملجم",
-        name_ar: "مليغرام",
-        dimension_code: "MASS",
-        factor_to_reference: 0.001,
-      },
-      {
-        name: "جرام",
-        short_name: "جم",
-        name_ar: "جرام",
-        dimension_code: "MASS",
-        factor_to_reference: 1,
-      },
-      {
-        name: "كيلوجرام",
-        short_name: "كجم",
-        name_ar: "كيلوجرام",
-        dimension_code: "MASS",
-        factor_to_reference: 1000,
-      },
-      {
-        name: "طن متري",
-        short_name: "طن",
-        name_ar: "طن متري",
-        dimension_code: "MASS",
-        factor_to_reference: 1000000,
-      },
-    ],
-  },
-  {
-    label: "وحدات الحجم",
-    icon: Droplets,
-    color: "text-cyan-500 bg-cyan-500/10 border-cyan-500/20",
-    units: [
-      {
-        // المرجع في الحجم هو اللتر (معامل 1) كما في وحدات الوزن المرجعها الجرام.
-        name: "مليلتر",
-        short_name: "مل",
-        name_ar: "مليلتر",
-        dimension_code: "VOLUME",
-        factor_to_reference: 0.001,
-      },
-      {
-        name: "لتر",
-        short_name: "لتر",
-        name_ar: "لتر",
-        dimension_code: "VOLUME",
-        factor_to_reference: 1,
-      },
-      {
-        name: "متر مكعب",
-        short_name: "م³",
-        name_ar: "متر مكعب",
-        dimension_code: "VOLUME",
-        factor_to_reference: 1000,
-      },
-    ],
-  },
-  {
-    label: "وحدات الطول والمساحة",
-    icon: Ruler,
-    color: "text-orange-500 bg-orange-500/10 border-orange-500/20",
-    units: [
-      {
-        name: "مليمتر",
-        short_name: "مم",
-        name_ar: "مليمتر",
-        dimension_code: "LENGTH",
-        factor_to_reference: 0.001,
-      },
-      {
-        name: "سنتيمتر",
-        short_name: "سم",
-        name_ar: "سنتيمتر",
-        dimension_code: "LENGTH",
-        factor_to_reference: 0.01,
-      },
-      {
-        name: "متر",
-        short_name: "م",
-        name_ar: "متر",
-        dimension_code: "LENGTH",
-        factor_to_reference: 1,
-      },
-      {
-        name: "كيلومتر",
-        short_name: "كم",
-        name_ar: "كيلومتر",
-        dimension_code: "LENGTH",
-        factor_to_reference: 1000,
-      },
-      {
-        name: "سنتيمتر مربع",
-        short_name: "سم²",
-        name_ar: "سنتيمتر مربع",
-        dimension_code: "AREA",
-        factor_to_reference: 0.0001,
-      },
-      {
-        name: "متر مربع",
-        short_name: "م²",
-        name_ar: "متر مربع",
-        dimension_code: "AREA",
-        factor_to_reference: 1,
-      },
-      {
-        name: "هكتار",
-        short_name: "هكتار",
-        name_ar: "هكتار",
-        dimension_code: "AREA",
-        factor_to_reference: 10000,
-      },
-    ],
-  },
-  {
-    label: "وحدات الزمن",
-    icon: Clock,
-    color: "text-violet-500 bg-violet-500/10 border-violet-500/20",
-    units: [
-      {
-        name: "ثانية",
-        short_name: "ث",
-        name_ar: "ثانية",
-        dimension_code: "TIME",
-        factor_to_reference: 1,
-      },
-      {
-        name: "دقيقة",
-        short_name: "دقيقة",
-        name_ar: "دقيقة",
-        dimension_code: "TIME",
-        factor_to_reference: 60,
-      },
-      {
-        name: "ساعة",
-        short_name: "ساعة",
-        name_ar: "ساعة",
-        dimension_code: "TIME",
-        factor_to_reference: 3600,
-      },
-      {
-        name: "يوم",
-        short_name: "يوم",
-        name_ar: "يوم",
-        dimension_code: "TIME",
-        factor_to_reference: 86400,
-      },
-    ],
-  },
-];
-
-function QuickAddUnits({
-  existingNames,
-  onAdded,
-}: {
-  existingNames: Set<string>;
-  onAdded: () => void;
-}) {
-  const { lang } = useI18n();
-  const [loading, setLoading] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
-
-  const addGroup = async (group: UnitGroup, groupIdx: number) => {
-    const key = group.label;
-    setLoading(key);
-    try {
-      // Filter out already-existing units
-      const toInsert = group.units.filter((u) => !existingNames.has(u.name));
-      if (toInsert.length === 0) {
-        toast.info(
-          lang === "ar"
-            ? "جميع وحدات هذه المجموعة موجودة مسبقاً"
-            : "All units in this group already exist",
-        );
-        setLoading(null);
-        return;
-      }
-      const { error } = await supabase.from("units").upsert(
-        toInsert.map((u) => ({
-          name: u.name,
-          short_name: u.short_name,
-          name_ar: u.name_ar,
-          dimension_code: u.dimension_code,
-          factor_to_reference: u.factor_to_reference,
-        })),
-        { onConflict: "name" },
-      );
-      if (error) throw error;
-      toast.success(
-        lang === "ar"
-          ? `تم إضافة ${toInsert.length} وحدة من ${group.label}`
-          : `Added ${toInsert.length} units from ${group.label}`,
-      );
-      onAdded();
-    } catch (err: any) {
-      toast.error(err?.message || "Error");
-    } finally {
-      setLoading(null);
-    }
-  };
-
-  const addSingle = async (unit: UnitPreset) => {
-    if (existingNames.has(unit.name)) {
-      toast.info(lang === "ar" ? "هذه الوحدة موجودة مسبقاً" : "This unit already exists");
-      return;
-    }
-    setLoading(unit.name);
-    try {
-      const { error } = await supabase.from("units").upsert(
-        [
-          {
-            name: unit.name,
-            short_name: unit.short_name,
-            name_ar: unit.name_ar,
-            dimension_code: unit.dimension_code,
-            factor_to_reference: unit.factor_to_reference,
-          },
-        ],
-        { onConflict: "name" },
-      );
-      if (error) throw error;
-      toast.success(
-        lang === "ar" ? `تم إضافة وحدة «${unit.name_ar}»` : `Added unit "${unit.name}"`,
-      );
-      onAdded();
-    } catch (err: any) {
-      toast.error(err?.message || "Error");
-    } finally {
-      setLoading(null);
-    }
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <Hash className="size-4 text-primary" />
-        <h3 className="text-sm font-bold text-foreground">
-          {lang === "ar" ? "إضافة سريعة للوحدات" : "Quick Add Units"}
-        </h3>
-        <span className="rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 text-[10px] text-muted-foreground">
-          {lang === "ar" ? "اختصارات" : "Shortcuts"}
-        </span>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        {UNIT_SHORTCUT_GROUPS.map((group, gi) => {
-          const Icon = group.icon;
-          const existCount = group.units.filter((u) => existingNames.has(u.name)).length;
-          const allExist = existCount === group.units.length;
-          const isExpanded = expanded === gi;
-          const isLoading = loading === group.label;
-
-          return (
-            <div
-              key={group.label}
-              className="card-mullak overflow-hidden rounded-2xl border transition-all duration-200 hover:border-primary/30"
-            >
-              {/* Group header — click to expand/collapse */}
-              <button
-                type="button"
-                onClick={() => setExpanded(isExpanded ? null : gi)}
-                className="flex w-full items-center gap-2.5 p-3 text-start transition hover:bg-muted/30"
-              >
-                <div
-                  className={`grid size-8 shrink-0 place-items-center rounded-full border ${group.color}`}
-                >
-                  <Icon className="size-3.5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-foreground">{group.label}</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {existCount}/{group.units.length} {lang === "ar" ? "مضافة" : "added"}
-                  </p>
-                </div>
-                <ChevronDown
-                  className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
-                />
-              </button>
-
-              {/* Add-all button */}
-              <div className="border-t border-border/40 px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => addGroup(group, gi)}
-                  disabled={allExist || isLoading}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20 active:scale-95 disabled:opacity-40"
-                >
-                  {isLoading ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : allExist ? (
-                    <CheckCircle2 className="size-3 text-emerald-500" />
-                  ) : (
-                    <Plus className="size-3" />
-                  )}
-                  <span>
-                    {allExist
-                      ? lang === "ar"
-                        ? "مضافة بالكامل"
-                        : "All added"
-                      : lang === "ar"
-                        ? "إضافة الكل"
-                        : "Add all"}
-                  </span>
-                </button>
-              </div>
-
-              {/* Expanded — individual unit pills */}
-              {isExpanded && (
-                <div className="border-t border-border/40 bg-muted/20 p-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.units.map((unit) => {
-                      const exists = existingNames.has(unit.name);
-                      const unitLoading = loading === unit.name;
-                      return (
-                        <button
-                          key={unit.name}
-                          type="button"
-                          onClick={() => addSingle(unit)}
-                          disabled={exists || unitLoading}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
-                            exists
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
-                              : "border-border/60 bg-card text-foreground hover:border-primary/40 hover:bg-primary/10"
-                          } disabled:cursor-default`}
-                          title={unit.short_name}
-                        >
-                          {unitLoading ? (
-                            <Loader2 className="size-3 animate-spin" />
-                          ) : exists ? (
-                            <Check className="size-3" />
-                          ) : (
-                            <Plus className="size-3" />
-                          )}
-                          <span>{unit.name_ar}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -1387,33 +846,29 @@ function CatalogSheetDialog({
         ? initial
           ? "تعديل العلامة التجارية"
           : "إضافة علامة تجارية"
-        : tab === "units"
+        : tab === "origins"
           ? initial
-            ? t("catalog.edit_unit") || "تعديل وحدة القياس"
-            : t("catalog.new_unit") || "إضافة وحدة قياس"
-          : tab === "origins"
+            ? "تعديل دولة المنشأ"
+            : "إضافة دولة منشأ"
+          : tab === "qualities"
             ? initial
-              ? "تعديل دولة المنشأ"
-              : "إضافة دولة منشأ"
-            : tab === "qualities"
+              ? "تعديل درجة الجودة"
+              : "إضافة درجة جودة"
+            : tab === "makes"
               ? initial
-                ? "تعديل درجة الجودة"
-                : "إضافة درجة جودة"
-              : tab === "makes"
+                ? "تعديل ماركة المركبة"
+                : "إضافة ماركة مركبة"
+              : tab === "models"
                 ? initial
-                  ? "تعديل ماركة المركبة"
-                  : "إضافة ماركة مركبة"
-                : tab === "models"
-                  ? initial
-                    ? "تعديل موديل المركبة"
-                    : "إضافة موديل مركبة"
-                  : initial
-                    ? lang === "ar"
-                      ? "تعديل درجة الحبوب"
-                      : "Edit Grain Grade"
-                    : lang === "ar"
-                      ? "إضافة درجة حبوب"
-                      : "New Grain Grade";
+                  ? "تعديل موديل المركبة"
+                  : "إضافة موديل مركبة"
+                : initial
+                  ? lang === "ar"
+                    ? "تعديل درجة الحبوب"
+                    : "Edit Grain Grade"
+                  : lang === "ar"
+                    ? "إضافة درجة حبوب"
+                    : "New Grain Grade";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -1431,15 +886,13 @@ function CatalogSheetDialog({
         ? "categories"
         : tab === "brands"
           ? "brands"
-          : tab === "units"
-            ? "units"
-            : tab === "origins"
-              ? "countries_of_origin"
-              : tab === "qualities"
-                ? "quality_grades"
-                : tab === "makes"
-                  ? "vehicle_makes"
-                  : "vehicle_models";
+          : tab === "origins"
+            ? "countries_of_origin"
+            : tab === "qualities"
+              ? "quality_grades"
+              : tab === "makes"
+                ? "vehicle_makes"
+                : "vehicle_models";
 
     const base = {
       name: form.name.trim() || form.name_ar.trim(),
@@ -1454,15 +907,13 @@ function CatalogSheetDialog({
         .toUpperCase();
 
     const payload =
-      tab === "units"
-        ? { ...base, short_name: form.short_name.trim() || form.name.trim().slice(0, 4) || "unit" }
-        : tab === "qualities"
-          ? { ...base, code: baseCode, sort_order: Number(form.sort_order) || 0 }
-          : tab === "origins"
-            ? { ...base, code: baseCode }
-            : tab === "models"
-              ? { ...base, make_id: form.make_id }
-              : base;
+      tab === "qualities"
+        ? { ...base, code: baseCode, sort_order: Number(form.sort_order) || 0 }
+        : tab === "origins"
+          ? { ...base, code: baseCode }
+          : tab === "models"
+            ? { ...base, make_id: form.make_id }
+            : base;
 
     const q: any = supabase.from(table as "categories");
     const { error } = initial
@@ -1544,9 +995,7 @@ function CatalogSheetDialog({
                 ? "مثال: زيوت ومحركات، فلاتر، إطارات..."
                 : tab === "brands"
                   ? "مثال: تويوتا، نيسان، بوش..."
-                  : tab === "units"
-                    ? "مثال: حبة، درزن، كرتون، لتر..."
-                    : "أدخل الاسم بالعربية"
+                  : "أدخل الاسم بالعربية"
             }
             required
           />
@@ -1563,20 +1012,6 @@ function CatalogSheetDialog({
             placeholder="e.g. Engine Oil, Toyota, Box"
           />
         </div>
-
-        {tab === "units" && (
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              {t("catalog.short_name") || "الرمز المختصر للوحدة"}
-            </label>
-            <input
-              value={form.short_name}
-              onChange={(e) => setForm({ ...form, short_name: e.target.value })}
-              className="h-11 w-full rounded-xl border border-border/80 bg-background px-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-              placeholder="مثال: حبة، كرتون، PCS، KG"
-            />
-          </div>
-        )}
 
         {tab === "models" && (
           <div>

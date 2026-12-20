@@ -5,6 +5,7 @@
  * المنتجات، فلا تُقرأ الجداول مرتين عند التنقل بين الشاشتين، وأي إضافة سريعة
  * (وحدة / تصنيف / علامة) تظهر في الشاشتين فوراً.
  */
+import { selectableUnits } from "@/lib/units/unit-registry";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { productKeys } from "@/lib/query-keys";
@@ -58,7 +59,7 @@ export function useProductCreateMeta() {
         (supabase as any)
           .from("units")
           .select(
-            "id, name, name_ar, short_name, dimension_code, factor_to_reference, is_base_eligible",
+            "id, name, name_ar, short_name, dimension_code, factor_to_reference, is_base_eligible, is_active, sort_order",
           )
           .order("name_ar"),
         (supabase as any)
@@ -75,13 +76,25 @@ export function useProductCreateMeta() {
           .order("sort_order")
           .order("code"),
       ]);
+      // الوحدات غير المفعّلة لا تظهر في القوائم. وحدات الأصناف المحفوظة مفعّلة دائمًا
+      // (القاعدة تمنع إلغاء تفعيل وحدة مستخدمة في صنف)، فلا تختفي قيمة محفوظة.
       const u = uResponse.error
-        ? await supabase.from("units").select("id, name, name_ar, short_name").order("name_ar")
+        ? await (supabase as any)
+            .from("units")
+            .select(
+              "id, name, name_ar, short_name, dimension_code, factor_to_reference, is_base_eligible",
+            )
+            .order("name_ar")
+            .then((r: any) =>
+              r.error
+                ? supabase.from("units").select("id, name, name_ar, short_name").order("name_ar")
+                : r,
+            )
         : uResponse;
       return {
         categories: (c.data ?? []) as ProductCreateMeta["categories"],
         brands: (b.data ?? []) as ProductCreateMeta["brands"],
-        units: (u.data ?? []) as ProductCreateMeta["units"],
+        units: selectableUnits((u.data ?? []) as any[]) as ProductCreateMeta["units"],
         origins: (origins.data ?? []) as ProductCreateMeta["origins"],
         qualities: (qualities.data ?? []) as ProductCreateMeta["qualities"],
         packagingTypes: (packagingTypes.data ?? []) as PackagingTypeRow[],

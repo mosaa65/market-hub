@@ -189,6 +189,7 @@ const ROUTE_TO_HELP_SLUG: Record<string, string> = {
   "/products": "products-master",
   "/product-create": "products-master",
   "/catalog": "catalog-and-dimensions",
+  "/units": "units-conversion-guide",
   "/inventory": "inventory-and-stock-movements",
   "/settlements": "inventory-and-stock-movements",
   "/stock-settlement": "stock-settlement-count",

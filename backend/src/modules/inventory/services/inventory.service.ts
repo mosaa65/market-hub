@@ -402,6 +402,26 @@ export class InventoryService {
         throw new BusinessRuleError("Packaging and custom units cannot be new inventory base units");
       }
 
+      // وحدات القياس غير المفعّلة لا تُضاف إلى صنف؛ الوحدات المرتبطة به مسبقًا تبقى مقبولة.
+      const inactiveResult = await tx.query<{ label: string }>(
+        `SELECT coalesce(u.name_ar, u.name) AS label
+           FROM public.units u
+          WHERE u.id = ANY($1::uuid[])
+            AND coalesce((to_jsonb(u) ->> 'is_active')::boolean, true) = false
+            AND NOT EXISTS (
+              SELECT 1 FROM public.product_uoms pu
+               WHERE pu.product_id = $2::uuid AND pu.unit_id = u.id
+            )`,
+        [input.units.map((unit) => unit.unitId), input.productId],
+      );
+      if (inactiveResult.rows.length > 0) {
+        throw new BusinessRuleError(
+          `Activate the unit first in Units of Measure: ${inactiveResult.rows
+            .map((row) => row.label)
+            .join(", ")}`,
+        );
+      }
+
       for (const unit of input.units) {
         const basis = unit.conversionBasis || "STANDARD";
         const note = unit.conversionNote?.trim() || null;

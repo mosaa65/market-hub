@@ -67,6 +67,7 @@ import { Route as AppTaxDeclarationsRouteImport } from './routes/_app.tax-declar
 import { Route as AppTransfersRouteImport } from './routes/_app.transfers'
 import { Route as AppTreasuryRouteImport } from './routes/_app.treasury'
 import { Route as AppTrialBalanceRouteImport } from './routes/_app.trial-balance'
+import { Route as AppUnitsRouteImport } from './routes/_app.units'
 import { Route as AppUsersRouteImport } from './routes/_app.users'
 import { Route as AppVortexUiRouteImport } from './routes/_app.vortex-ui'
 import { Route as AppWarehousesRouteImport } from './routes/_app.warehouses'
@@ -414,6 +415,11 @@ const AppTreasuryRoute = AppTreasuryRouteImport.update({
 const AppTrialBalanceRoute = AppTrialBalanceRouteImport.update({
   id: '/trial-balance',
   path: '/trial-balance',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppUnitsRoute = AppUnitsRouteImport.update({
+  id: '/units',
+  path: '/units',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUsersRoute = AppUsersRouteImport.update({
@@ -779,6 +785,7 @@ export interface FileRoutesByFullPath {
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRoute
   '/trial-balance': typeof AppTrialBalanceRoute
+  '/units': typeof AppUnitsRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
@@ -897,6 +904,7 @@ export interface FileRoutesByTo {
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRoute
   '/trial-balance': typeof AppTrialBalanceRoute
+  '/units': typeof AppUnitsRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
@@ -1017,6 +1025,7 @@ export interface FileRoutesById {
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/treasury': typeof AppTreasuryRoute
   '/_app/trial-balance': typeof AppTrialBalanceRoute
+  '/_app/units': typeof AppUnitsRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/vortex-ui': typeof AppVortexUiRoute
   '/_app/warehouses': typeof AppWarehousesRoute
@@ -1137,6 +1146,7 @@ export interface FileRouteTypes {
     | '/transfers'
     | '/treasury'
     | '/trial-balance'
+    | '/units'
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
@@ -1255,6 +1265,7 @@ export interface FileRouteTypes {
     | '/transfers'
     | '/treasury'
     | '/trial-balance'
+    | '/units'
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
@@ -1374,6 +1385,7 @@ export interface FileRouteTypes {
     | '/_app/transfers'
     | '/_app/treasury'
     | '/_app/trial-balance'
+    | '/_app/units'
     | '/_app/users'
     | '/_app/vortex-ui'
     | '/_app/warehouses'
@@ -1848,6 +1860,13 @@ declare module '@tanstack/react-router' {
       path: '/trial-balance'
       fullPath: '/trial-balance'
       preLoaderRoute: typeof AppTrialBalanceRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/units': {
+      id: '/_app/units'
+      path: '/units'
+      fullPath: '/units'
+      preLoaderRoute: typeof AppUnitsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/users': {
@@ -2585,6 +2604,7 @@ interface AppRouteChildren {
   AppTransfersRoute: typeof AppTransfersRoute
   AppTreasuryRoute: typeof AppTreasuryRoute
   AppTrialBalanceRoute: typeof AppTrialBalanceRoute
+  AppUnitsRoute: typeof AppUnitsRoute
   AppUsersRoute: typeof AppUsersRoute
   AppVortexUiRoute: typeof AppVortexUiRoute
   AppWarehousesRoute: typeof AppWarehousesRoute
@@ -2646,6 +2666,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppTransfersRoute: AppTransfersRoute,
   AppTreasuryRoute: AppTreasuryRoute,
   AppTrialBalanceRoute: AppTrialBalanceRoute,
+  AppUnitsRoute: AppUnitsRoute,
   AppUsersRoute: AppUsersRoute,
   AppVortexUiRoute: AppVortexUiRoute,
   AppWarehousesRoute: AppWarehousesRoute,

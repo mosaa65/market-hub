@@ -42,21 +42,18 @@ export type Database = {
         Row: {
           created_at: string;
           id: string;
-          is_base_eligible: boolean;
           name: string;
           name_ar: string | null;
         };
         Insert: {
           created_at?: string;
           id?: string;
-          is_base_eligible?: boolean;
           name: string;
           name_ar?: string | null;
         };
         Update: {
           created_at?: string;
           id?: string;
-          is_base_eligible?: boolean;
           name?: string;
           name_ar?: string | null;
         };
@@ -1805,27 +1802,39 @@ export type Database = {
           dimension_code: string;
           factor_to_reference: number | null;
           id: string;
+          is_active: boolean;
+          is_base_eligible: boolean;
+          is_system: boolean;
           name: string;
           name_ar: string | null;
           short_name: string;
+          sort_order: number;
         };
         Insert: {
           created_at?: string;
           dimension_code?: string;
           factor_to_reference?: number | null;
           id?: string;
+          is_active?: boolean;
+          is_base_eligible?: boolean;
+          is_system?: boolean;
           name: string;
           name_ar?: string | null;
           short_name: string;
+          sort_order?: number;
         };
         Update: {
           created_at?: string;
           dimension_code?: string;
           factor_to_reference?: number | null;
           id?: string;
+          is_active?: boolean;
+          is_base_eligible?: boolean;
+          is_system?: boolean;
           name?: string;
           name_ar?: string | null;
           short_name?: string;
+          sort_order?: number;
         };
         Relationships: [];
       };
@@ -1948,7 +1957,13 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      unit_usage_summary: {
+        Row: {
+          product_count: number | null;
+          unit_id: string | null;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
       request_backup_job: {

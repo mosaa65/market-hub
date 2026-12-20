@@ -14,6 +14,7 @@
  * الوحدات، Alt+N وحدة جديدة، Alt+1…4 الأقسام، F2 الاسم،
  * Ctrl+↵ حفظ، Ctrl+Shift+↵ حفظ وجديد.
  */
+import { UnitFormDialog } from "@/components/units/unit-form-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -724,7 +725,8 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
     const key = metaKey[kind];
     qc.setQueryData(productKeys.meta(), (current: ProductCreateMeta | undefined) => {
       const next = { ...(current ?? meta) };
-      (next as any)[key] = [...((next[key] as unknown[]) ?? []), row];
+      const existing = ((next[key] as { id?: string }[]) ?? []).filter((r) => r?.id !== row.id);
+      (next as any)[key] = [...existing, row];
       return next;
     });
     if (kind === "category") set("category_id", row.id);
@@ -1928,8 +1930,16 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
           setScannerOpen(false);
         }}
       />
+      {/* وحدة القياس: النموذج الموحّد (تفعيل من كتالوج النظام أو بناء على مرجع) ويختارها مباشرة. */}
+      <UnitFormDialog
+        open={quickAdd === "unit"}
+        pickMode
+        initialMode="catalog"
+        onClose={() => setQuickAdd(null)}
+        onSaved={(unit) => handleQuickAddCreated("unit", unit as Record<string, any>)}
+      />
       <CatalogQuickAddDialog
-        kind={quickAdd}
+        kind={quickAdd === "unit" ? null : quickAdd}
         onClose={() => setQuickAdd(null)}
         context={{
           units: meta.units,

@@ -47,6 +47,7 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/dashboard",
       "/products",
       "/catalog",
+      "/units",
       "/inventory",
       "/sales",
       "/customers",

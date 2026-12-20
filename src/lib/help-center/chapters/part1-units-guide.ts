@@ -17,7 +17,7 @@ export const UNITS_GUIDE_ARTICLE: HelpArticle = {
   planTier: "starter",
   roles: ["owner", "manager", "accountant", "warehouse"],
   appRoutes: [
-    { path: "/catalog", label: "التصنيفات والوحدات" },
+    { path: "/units", label: "وحدات القياس" },
     { path: "/products", label: "المنتجات والأسعار" },
     { path: "/product-create", label: "بطاقة الصنف (وحدات وأسعار)" },
   ],
