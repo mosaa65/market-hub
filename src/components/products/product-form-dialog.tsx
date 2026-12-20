@@ -39,6 +39,7 @@
  * خانات — الهوية / التعبئة / ملاحظات — حتى يرى المشغّل أين يقف قبل الحفظ.
  */
 
+import { selectableUnits } from "@/lib/units/unit-registry";
 import { useEffect, useRef, useState } from "react";
 import { getStockSettings } from "@/lib/stock-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -223,8 +224,16 @@ export function ProductFormDialog({
       const [unitsRes, categoriesRes, packagingRes] = await Promise.all([
         db
           .from("units")
-          .select("id, name_ar, name, short_name")
-          .order("short_name", { ascending: true }),
+          .select("id, name_ar, name, short_name, is_active")
+          .order("short_name", { ascending: true })
+          .then((r: any) =>
+            r.error
+              ? db
+                  .from("units")
+                  .select("id, name_ar, name, short_name")
+                  .order("short_name", { ascending: true })
+              : r,
+          ),
         db.from("categories").select("id, name, name_ar").order("name_ar", { ascending: true }),
         db
           .from("packaging_types")
@@ -233,7 +242,8 @@ export function ProductFormDialog({
           .order("sort_order", { ascending: true }),
       ]);
       return {
-        units: (unitsRes.data ?? []) as {
+        // الوحدات غير المفعّلة لا تظهر في القائمة (وحدات الأصناف المحفوظة مفعّلة دائمًا).
+        units: selectableUnits((unitsRes.data ?? []) as { id: string; is_active?: boolean }[]) as {
           id: string;
           name_ar: string | null;
           name: string;

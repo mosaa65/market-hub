@@ -788,7 +788,7 @@ export const PART1_ARTICLES: HelpArticle[] = [
     roles: ["owner", "manager", "accountant", "warehouse"],
     appRoutes: [
       { path: "/settings?section=catalog", label: "تخصيص النشاط" },
-      { path: "/catalog", label: "التصنيفات والوحدات" },
+      { path: "/catalog", label: "التصنيفات والفهرس" },
     ],
     keywords: ["كتالوج", "تصنيفات", "وحدات", "أبعاد", "درجات الحبوب", "ماركات", "منشأ"],
     goal: "تبسيط شاشة إضافة الأصناف بإظهار الخصائص التي تهم نشاطك التجاري أو الصناعي فقط.",

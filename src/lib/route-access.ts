@@ -52,6 +52,7 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/product-create": { allowedRoles: STOCK },
   "/inventory": { allowedRoles: STOCK },
   "/catalog": { allowedRoles: STOCK },
+  "/units": { allowedRoles: STOCK },
   "/barcodes": { allowedRoles: ["owner", "manager", "warehouse", "cashier"] },
   "/settlements": { allowedRoles: STOCK },
   "/transfers": { allowedRoles: STOCK_OPS },
