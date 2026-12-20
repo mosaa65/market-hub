@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Landmark,
   Plus,
-  Sparkles,
   Trash2,
   WalletCards,
 } from "lucide-react";
@@ -246,59 +245,100 @@ export function SplitPaymentEditor({
         </span>
       </div>
 
-      {customerCreditMethod && resolution.availableCustomerCredit > 0 && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3 text-emerald-700 dark:text-emerald-300">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-500/10">
-            <WalletCards className="size-4.5" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold">
-              {isAr ? "رصيد دائن متاح للعميل" : "Available customer credit"}
-            </p>
-            <p className="truncate text-[11px] opacity-80">{customer?.name}</p>
-          </div>
-          <strong className="font-mono text-sm tabular-nums" dir="ltr">
-            {money(resolution.availableCustomerCredit)}
-          </strong>
-        </div>
-      )}
-
-      {(resolution.unallocated > 0 || methods.some((method) => !used.has(method.id))) && (
-        <div className="flex flex-wrap gap-2">
-          {deferredMethod && resolution.unallocated > 0 && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => fillRemaining(DEFERRED_SPLIT_METHOD)}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3 text-[11px] font-bold text-amber-700 transition hover:bg-amber-500/[0.12] disabled:opacity-50 dark:text-amber-300"
-            >
-              <Landmark className="size-3.5" aria-hidden />
-              {isAr ? "إضافة المتبقي آجلًا" : "Defer remainder"}
-              <span className="font-mono tabular-nums" dir="ltr">
-                {money(resolution.unallocated)}
-              </span>
-            </button>
-          )}
-          {customerCreditMethod &&
-            resolution.unallocated > 0 &&
-            resolution.availableCustomerCredit > resolution.advanceApplied && (
+      {(() => {
+        // Suggested allocations share one row: what the party's credit can still
+        // cover, and deferring whatever is left. Each tile shows its amount and
+        // applies it with one click.
+        const creditLeft = roundMoney(
+          Math.max(0, resolution.availableCustomerCredit - resolution.advanceApplied),
+        );
+        const creditFill = roundMoney(Math.min(creditLeft, resolution.unallocated));
+        const showCredit = Boolean(customerCreditMethod) && resolution.availableCustomerCredit > 0;
+        const showDeferred = Boolean(deferredMethod) && resolution.unallocated > 0;
+        if (!showCredit && !showDeferred) return null;
+        const partyLabel = isAr
+          ? context === "purchases"
+            ? "المورد"
+            : "العميل"
+          : context === "purchases"
+            ? "supplier"
+            : "customer";
+        const tile =
+          "group flex min-h-[3.25rem] min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-start transition disabled:cursor-default disabled:opacity-60";
+        return (
+          <div className={cn("grid gap-2", showCredit && showDeferred ? "grid-cols-2" : "grid-cols-1")}>
+            {showCredit && (
+              <button
+                type="button"
+                disabled={disabled || creditFill <= 0}
+                onClick={() => fillRemaining(CUSTOMER_CREDIT_SPLIT_METHOD, creditLeft)}
+                title={
+                  isAr
+                    ? `رصيد دائن متاح: ${money(resolution.availableCustomerCredit)}`
+                    : `Available credit: ${money(resolution.availableCustomerCredit)}`
+                }
+                className={cn(
+                  tile,
+                  "cursor-pointer border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-700 hover:bg-emerald-500/[0.11] dark:text-emerald-300",
+                )}
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-500/12">
+                  <WalletCards className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-bold">
+                    {isAr ? `من حساب ${partyLabel}` : `From ${partyLabel} account`}
+                  </span>
+                  <span className="block truncate text-[10px] opacity-75">
+                    {creditFill > 0
+                      ? isAr
+                        ? `متاح ${money(creditLeft)}`
+                        : `${money(creditLeft)} available`
+                      : isAr
+                        ? creditLeft > 0
+                          ? "لا متبقٍ لتغطيته"
+                          : "استُخدم الرصيد كاملًا"
+                        : creditLeft > 0
+                          ? "Nothing left to cover"
+                          : "Credit fully used"}
+                  </span>
+                </span>
+                {creditFill > 0 && (
+                  <strong className="shrink-0 font-mono text-xs tabular-nums" dir="ltr">
+                    +{money(creditFill)}
+                  </strong>
+                )}
+              </button>
+            )}
+            {showDeferred && (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() =>
-                  fillRemaining(
-                    CUSTOMER_CREDIT_SPLIT_METHOD,
-                    resolution.availableCustomerCredit - resolution.advanceApplied,
-                  )
-                }
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-500/[0.12] disabled:opacity-50 dark:text-emerald-300"
+                onClick={() => fillRemaining(DEFERRED_SPLIT_METHOD)}
+                className={cn(
+                  tile,
+                  "cursor-pointer border-amber-500/25 bg-amber-500/[0.07] text-amber-700 hover:bg-amber-500/[0.12] dark:text-amber-300",
+                )}
               >
-                <Sparkles className="size-3.5" aria-hidden />
-                {isAr ? "تعبئة المتبقي من حساب العميل" : "Fill from customer account"}
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-amber-500/12">
+                  <Landmark className="size-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-bold">
+                    {isAr ? `آجل على حساب ${partyLabel}` : "Defer remainder"}
+                  </span>
+                  <span className="block truncate text-[10px] opacity-75">
+                    {isAr ? "المتبقي غير الموزع" : "Unallocated remainder"}
+                  </span>
+                </span>
+                <strong className="shrink-0 font-mono text-xs tabular-nums" dir="ltr">
+                  {money(resolution.unallocated)}
+                </strong>
               </button>
             )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       <div className="space-y-2.5">
         {rows.map((row, index) => {

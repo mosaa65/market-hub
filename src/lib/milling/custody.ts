@@ -16,6 +16,7 @@
  * المرجع: docs/milling/00_خطة_التبسيط_المعتمدة.md
  */
 
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { supabase } from "@/integrations/supabase/client";
 import {
   createMillingServiceDocumentFn,
@@ -637,7 +638,9 @@ export async function createMillingServiceDocumentMulti(input: {
   const resolvedMethod = input.paymentMethod === "split" ? "split" : input.paymentMethod;
   const resolvedPaid =
     input.paymentMethod === "split"
-      ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
+      ? // Only real tender channels are cash received; customer credit and
+        // deferred lines are settled on the customer account by the server.
+        splitCashTenderTotal(paymentSplits)
       : (input.paid ?? 0);
 
   try {
@@ -1371,7 +1374,9 @@ export async function executeUpdateMillingIntake(
   const resolvedMethod = input.paymentMethod === "split" ? "split" : input.paymentMethod;
   const resolvedPaid =
     input.paymentMethod === "split"
-      ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
+      ? // Only real tender channels are cash received; customer credit and
+        // deferred lines are settled on the customer account by the server.
+        splitCashTenderTotal(paymentSplits)
       : (input.paid ?? 0);
 
   try {

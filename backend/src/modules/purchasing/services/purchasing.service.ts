@@ -131,7 +131,9 @@ export class PurchasingService {
           total,
           cashPaid: paid,
           currentBalance: currentSupplierBalance,
+          customerCreditRequested: splitSettlement?.customerCreditRequested,
           deferredAllocated: splitSettlement?.deferredAllocated,
+          party: "supplier",
           hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
         });
         if ("error" in settled) throw new BusinessRuleError(settled.error);
@@ -1144,7 +1146,9 @@ export class PurchasingService {
           total,
           cashPaid,
           currentBalance: currentSupplierBalance,
+          customerCreditRequested: splitSettlement?.customerCreditRequested,
           deferredAllocated: splitSettlement?.deferredAllocated,
+          party: "supplier",
           hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
         });
         if ("error" in settled) throw new BusinessRuleError(settled.error);
