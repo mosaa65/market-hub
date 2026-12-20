@@ -1,4 +1,6 @@
 import { FormCombobox } from "@/components/products/product-form-combobox";
+import { UnitFormDialog } from "@/components/units/unit-form-dialog";
+import { selectableUnits } from "@/lib/units/unit-registry";
 import {
   CatalogQuickAddDialog,
   unitDimensionLabel,
@@ -674,7 +676,9 @@ function ProductsPage() {
         supabase.from("brands").select("id, name, name_ar").order("name"),
         (supabase as any)
           .from("units")
-          .select("id, name, name_ar, short_name, dimension_code, factor_to_reference")
+          .select(
+            "id, name, name_ar, short_name, dimension_code, factor_to_reference, is_base_eligible, is_active, sort_order",
+          )
           .order("name_ar"),
         (supabase as any)
           .from("countries_of_origin")
@@ -690,13 +694,23 @@ function ProductsPage() {
           .order("sort_order")
           .order("code"),
       ]);
+      // الوحدات غير المفعّلة لا تظهر في القوائم. وحدات الأصناف المحفوظة مفعّلة دائمًا
+      // (القاعدة تمنع إلغاء تفعيل وحدة مستخدمة في صنف)، فلا تختفي قيمة محفوظة.
       const u = uResponse.error
-        ? await supabase.from("units").select("id, name, name_ar, short_name").order("name_ar")
+        ? await (supabase as any)
+            .from("units")
+            .select("id, name, name_ar, short_name, dimension_code, factor_to_reference")
+            .order("name_ar")
+            .then((r: any) =>
+              r.error
+                ? supabase.from("units").select("id, name, name_ar, short_name").order("name_ar")
+                : r,
+            )
         : uResponse;
       return {
         categories: c.data ?? [],
         brands: b.data ?? [],
-        units: u.data ?? [],
+        units: selectableUnits((u.data ?? []) as any[]),
         origins: origins.data ?? [],
         qualities: qualities.data ?? [],
         packagingTypes: (packagingTypes.data ?? []) as PackagingTypeRow[],
@@ -3452,7 +3466,10 @@ function ProductDialog({
     const metaKey = metaKeyByKind[kind];
     dialogQc.setQueryData(productKeys.meta(), (current: typeof meta | undefined) => {
       const next = { ...(current ?? meta) };
-      const rows = [...((next[metaKey] as unknown[]) ?? []), row] as any[];
+      const rows = [
+        ...((next[metaKey] as { id?: string }[]) ?? []).filter((r) => r?.id !== row.id),
+        row,
+      ] as any[];
       rows.sort((a: any, b: any) => {
         if (kind === "quality" || kind === "packagingType") {
           return (a.sort_order ?? 0) - (b.sort_order ?? 0);
@@ -4443,8 +4460,16 @@ function ProductDialog({
           }}
         />
       )}
+      {/* وحدة القياس: النموذج الموحّد (تفعيل من كتالوج النظام أو بناء على مرجع) ويختارها مباشرة. */}
+      <UnitFormDialog
+        open={quickAddKind === "unit"}
+        pickMode
+        initialMode="catalog"
+        onClose={() => setQuickAddKind(null)}
+        onSaved={(unit) => handleQuickAddCreated("unit", unit as Record<string, any>)}
+      />
       <CatalogQuickAddDialog
-        kind={quickAddKind}
+        kind={quickAddKind === "unit" ? null : quickAddKind}
         onClose={() => setQuickAddKind(null)}
         context={{
           units: meta.units,
