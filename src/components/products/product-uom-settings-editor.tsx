@@ -307,7 +307,7 @@ export function ProductUomSettingsEditor({
             </h3>
             <p className="mt-0.5 max-w-xl text-[11px] leading-5 text-muted-foreground">
               {ar
-                ? "كل وحدة في سطر واحد: حدد التحويل، فعّل البيع/الشراء، واكتب سعرها — أو اكتب سعرها واضغط «أساس» ليُحسب سعر وحدة الأساس منها."
+                ? "أضف وحدات مثل الكرتون أو الكيس، وحدد كم تحتوي من وحدة الأساس وسعرها."
                 : "One row per unit: set the conversion, enable sale/purchase, type its price — or type it and press 'Base' to derive the base-unit price."}
             </p>
           </div>
@@ -530,245 +530,274 @@ export function ProductUomSettingsEditor({
         return (
           <article
             key={`${row.unit_id || "new"}-${index}`}
-            className="rounded-xl border border-border/60 bg-background/60 p-2 shadow-2xs"
+            className="relative overflow-hidden rounded-2xl border border-border/60 bg-background/70 shadow-2xs"
           >
-            {/* كل شيء في سطر واحد يلتف على الشاشات الصغيرة — بلا تمرير أفقي */}
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
-              <span
-                className={cn(
-                  "grid size-8 shrink-0 place-items-center rounded-full [&_svg]:size-3.5",
-                  meta.tone,
-                )}
-              >
-                {meta.icon()}
-              </span>
-              <div className="w-36 min-w-[9rem] flex-1 sm:w-40 sm:flex-none">
-                <FormCombobox
-                  title={ar ? "الوحدة الإضافية" : "Additional unit"}
-                  subtitle={
-                    ar
-                      ? `الوحدات المتاحة حسب وحدة الأساس «${baseLabel}»`
-                      : `Units available for base ${baseLabel}`
-                  }
-                  value={row.unit_id}
-                  onChange={(value) => changeUnit(index, value)}
-                  clearable={false}
-                  lang={lang}
-                  disabled={disabled}
-                  icon={<ArrowLeftRight className="size-3.5" />}
-                  placeholder={ar ? "اختر وحدة" : "Choose a unit"}
-                  options={unitOptions}
-                  filters={unitDimensionFilters(ar)}
-                  onAddNew={onCreateUnit}
-                  addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a new unit"}
-                  className="h-9"
-                />
-              </div>
-              <span className="shrink-0 text-xs font-black text-muted-foreground">=</span>
-              <div className="w-[4.5rem] shrink-0">
-                <QuantityInput
-                  data-form-nav=""
-                  value={row.factor_to_base === "" ? null : factorNumber}
-                  onValueChange={(next) =>
-                    update(index, { factor_to_base: next == null ? "" : String(next) })
-                  }
-                  decimals={6}
-                  min={0.000001}
-                  disabled={disabled || isStandard}
-                  aria-label={ar ? `كم ${baseLabel} في ${label}` : "Conversion factor"}
-                  className={cn(
-                    "h-9 rounded-lg text-center text-xs font-black",
-                    !isStandard && !(factorNumber > 0) && "border-destructive/60",
-                  )}
-                />
-              </div>
-              <span
-                className={cn(
-                  "hidden h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-bold lg:inline-flex",
-                  baseMeta.tone,
-                )}
-              >
-                {baseMeta.icon("size-3")}
-                {baseLabel}
-              </span>
-              <span
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold",
-                  basis.cls,
-                )}
-                title={isStandard ? basis.hint : ar ? `كم ${baseLabel} داخل ${label}؟` : basis.hint}
-              >
-                {basis.label}
-              </span>
-
-              <span className="mx-0.5 hidden h-6 w-px shrink-0 bg-border sm:block" />
-
-              {canSell && (
-                <InlinePriceCell
-                  tone="emerald"
-                  ar={ar}
-                  active={row.can_sell}
-                  disabled={disabled}
-                  onToggle={() => update(index, { can_sell: !row.can_sell })}
-                  icon={<ShoppingBag className="size-3" />}
-                  toggleLabel={ar ? "بيع" : "Sell"}
-                  fullToggleLabel={ar ? "تُباع بهذه الوحدة" : "Sold in this unit"}
-                  priceLabel={ar ? `سعر بيع ${label}` : `Sales price per ${label}`}
-                  value={row.sale_price}
-                  onValue={(v) => update(index, { sale_price: v })}
-                  factor={factorNumber}
-                  basePrice={baseSalePrice ?? null}
-                  anchorLabel={
-                    ar ? "أساس: اجعل هذا السعر سعر وحدة الأساس" : "Set as base-unit price"
-                  }
-                  onAnchor={
-                    onBasePriceChange && factorNumber > 0
-                      ? () => {
-                          const typed = Number(row.sale_price);
-                          if (!(typed > 0)) return;
-                          onBasePriceChange("sale", Number((typed / factorNumber).toFixed(9)));
-                          update(index, { sale_price: "" });
-                        }
-                      : null
-                  }
-                />
+            {/* شريط لوني من اليمين يعبّر عن نوع الوحدة */}
+            <span
+              aria-hidden
+              className={cn(
+                "absolute inset-y-0 start-0 w-1 bg-current opacity-70",
+                meta.tone
+                  .split(" ")
+                  .filter((c) => c.includes("text-"))
+                  .join(" "),
               )}
-              {canPurchase && (
-                <InlinePriceCell
-                  tone="sky"
-                  ar={ar}
-                  active={row.can_purchase}
-                  disabled={disabled}
-                  onToggle={() => update(index, { can_purchase: !row.can_purchase })}
-                  icon={<ShoppingCart className="size-3" />}
-                  toggleLabel={ar ? "شراء" : "Buy"}
-                  fullToggleLabel={ar ? "تُشترى بهذه الوحدة" : "Bought in this unit"}
-                  priceLabel={ar ? `سعر شراء ${label}` : `Purchase price per ${label}`}
-                  value={row.purchase_price}
-                  onValue={(v) => update(index, { purchase_price: v })}
-                  factor={factorNumber}
-                  basePrice={baseCostPrice ?? null}
-                  anchorLabel={
-                    ar ? "أساس: اجعل هذا السعر تكلفة وحدة الأساس" : "Set as base-unit cost"
-                  }
-                  onAnchor={
-                    onBasePriceChange && factorNumber > 0
-                      ? () => {
-                          const typed = Number(row.purchase_price);
-                          if (!(typed > 0)) return;
-                          onBasePriceChange("purchase", Number((typed / factorNumber).toFixed(9)));
-                          update(index, { purchase_price: "" });
-                        }
-                      : null
-                  }
-                />
-              )}
-
-              <span className="ms-auto flex shrink-0 items-center gap-0.5">
-                <button
-                  type="button"
-                  aria-label={ar ? "خيارات متقدمة" : "Advanced options"}
-                  title={
-                    ar
-                      ? "خيارات متقدمة: الباركود، أصغر كمية، البيان"
-                      : "Advanced: barcodes, step, note"
-                  }
-                  aria-expanded={open}
-                  onClick={() => setExpanded((cur) => ({ ...cur, [index]: !open }))}
-                  disabled={disabled}
+            />
+            <div className="space-y-2.5 p-3 ps-4">
+              {/* ── السطر 1: الوحدة + نوع التحويل + الإجراءات ── */}
+              <div className="flex items-center gap-2">
+                <span
                   className={cn(
-                    "grid size-8 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground",
-                    (open || !stepOk) && "text-primary",
+                    "grid size-9 shrink-0 place-items-center rounded-xl [&_svg]:size-4",
+                    meta.tone,
                   )}
                 >
-                  <ChevronDown className={cn("size-4 transition", open && "rotate-180")} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={ar ? "حذف الوحدة" : "Remove unit"}
-                  title={ar ? "حذف الوحدة" : "Remove unit"}
-                  onClick={() => removeRow(index)}
-                  disabled={disabled}
-                  className="grid size-8 place-items-center rounded-full text-destructive transition hover:bg-destructive/10"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </span>
-            </div>
-            {!stepOk && !open && (
-              <p className="mt-1 flex items-center gap-1 text-[10px] font-medium text-destructive">
-                <AlertTriangle className="size-3 shrink-0" />
-                {ar
-                  ? "خطوة الكمية لا تتحول بدقة إلى وحدة الأساس؛ افتح الخيارات المتقدمة واجعلها أكبر (مثل 1)."
-                  : "Quantity step does not convert exactly; open advanced and use a larger step."}
-              </p>
-            )}
-            {open && (
-              <div className="mt-2 grid grid-cols-1 gap-2 border-t border-border/50 pt-2 sm:grid-cols-3">
-                <label className="space-y-1 text-[11px] font-bold text-muted-foreground">
-                  <span>{ar ? "أصغر كمية مسموحة في الفاتورة" : "Quantity step"}</span>
+                  {meta.icon()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <FormCombobox
+                    title={ar ? "الوحدة الإضافية" : "Additional unit"}
+                    subtitle={
+                      ar
+                        ? `الوحدات المتاحة حسب وحدة الأساس «${baseLabel}»`
+                        : `Units available for base ${baseLabel}`
+                    }
+                    value={row.unit_id}
+                    onChange={(value) => changeUnit(index, value)}
+                    clearable={false}
+                    lang={lang}
+                    disabled={disabled}
+                    icon={<ArrowLeftRight className="size-3.5" />}
+                    placeholder={ar ? "اختر وحدة" : "Choose a unit"}
+                    options={unitOptions}
+                    filters={unitDimensionFilters(ar)}
+                    onAddNew={onCreateUnit}
+                    addNewLabel={ar ? "إضافة وحدة قياس جديدة" : "Create a new unit"}
+                    className="h-10"
+                  />
+                </div>
+                <span className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label={ar ? "خيارات متقدمة" : "Advanced options"}
+                    title={
+                      ar
+                        ? "خيارات متقدمة: الباركود، أصغر كمية، البيان"
+                        : "Advanced: barcodes, step, note"
+                    }
+                    aria-expanded={open}
+                    onClick={() => setExpanded((cur) => ({ ...cur, [index]: !open }))}
+                    disabled={disabled}
+                    className={cn(
+                      "grid size-9 place-items-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground",
+                      (open || !stepOk) && "bg-primary/10 text-primary",
+                    )}
+                  >
+                    <ChevronDown className={cn("size-4 transition", open && "rotate-180")} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={ar ? "حذف الوحدة" : "Remove unit"}
+                    title={ar ? "حذف الوحدة" : "Remove unit"}
+                    onClick={() => removeRow(index)}
+                    disabled={disabled}
+                    className="grid size-9 place-items-center rounded-xl text-destructive transition hover:bg-destructive/10"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </span>
+              </div>
+
+              {/* ── السطر 2: معادلة التحويل بشكل مقروء ── */}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/50 bg-muted/30 px-2.5 py-2">
+                <span className="text-xs font-bold text-muted-foreground">
+                  {toSystemDigits("1")} {label}
+                </span>
+                <span className="text-xs font-black text-muted-foreground">=</span>
+                <div className="w-24 shrink-0">
                   <QuantityInput
                     data-form-nav=""
-                    value={row.quantity_increment === "" ? null : Number(row.quantity_increment)}
+                    value={row.factor_to_base === "" ? null : factorNumber}
                     onValueChange={(next) =>
-                      update(index, { quantity_increment: next == null ? "" : String(next) })
+                      update(index, { factor_to_base: next == null ? "" : String(next) })
                     }
                     decimals={6}
                     min={0.000001}
-                    disabled={disabled}
-                    className={cn("h-9 rounded-lg", !stepOk && "border-destructive/60")}
-                  />
-                  {!stepOk && (
-                    <span className="block text-[10px] font-medium text-destructive">
-                      {ar
-                        ? "هذه الخطوة لا تتحول بدقة إلى وحدة الأساس؛ اجعلها أكبر (مثل 1)."
-                        : "This step does not convert exactly; use a larger step."}
-                    </span>
-                  )}
-                </label>
-                {!isStandard && (
-                  <label className="space-y-1 text-[11px] font-bold text-muted-foreground">
-                    <span>{ar ? "بيان التحويل" : "Conversion note"}</span>
-                    <input
-                      data-form-nav=""
-                      value={row.conversion_note}
-                      onChange={(event) => update(index, { conversion_note: event.target.value })}
-                      disabled={disabled}
-                      className={cn(textClass, "h-9 rounded-lg")}
-                      placeholder={
-                        factorNumber > 0
-                          ? buildConversionNote(label, String(factorNumber), baseLabel)
-                          : ar
-                            ? "مثال: الكرتون يحتوي 24 حبة"
-                            : "e.g. carton contains 24 pieces"
-                      }
-                    />
-                  </label>
-                )}
-                <label
-                  className={cn(
-                    "space-y-1 text-[11px] font-bold text-muted-foreground",
-                    isStandard && "sm:col-span-2",
-                  )}
-                >
-                  <span>
-                    {ar ? "باركود هذه الوحدة (كل رمز في سطر)" : "Barcodes (one per line)"}
-                  </span>
-                  <textarea
-                    data-form-nav=""
-                    value={row.barcodes}
-                    onChange={(event) => update(index, { barcodes: event.target.value })}
-                    disabled={disabled}
-                    rows={2}
-                    dir="ltr"
+                    disabled={disabled || isStandard}
+                    aria-label={ar ? `كم ${baseLabel} في ${label}` : "Conversion factor"}
                     className={cn(
-                      fieldSurfaceClass,
-                      "min-h-16 w-full resize-y rounded-lg px-3 py-2 text-sm",
+                      "h-9 rounded-lg text-center text-sm font-black",
+                      !isStandard && !(factorNumber > 0) && "border-destructive/60",
                     )}
                   />
-                </label>
+                </div>
+                <span
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-bold",
+                    baseMeta.tone,
+                  )}
+                >
+                  {baseMeta.icon("size-3")}
+                  {baseLabel}
+                </span>
+                <span
+                  className={cn(
+                    "ms-auto inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                    basis.cls,
+                  )}
+                  title={
+                    isStandard ? basis.hint : ar ? `كم ${baseLabel} داخل ${label}؟` : basis.hint
+                  }
+                >
+                  {basis.icon}
+                  {basis.label}
+                </span>
               </div>
-            )}
+
+              {/* ── السطر 3: البيع والشراء — بطاقتان متجاورتان ── */}
+              {(canSell || canPurchase) && (
+                <div
+                  className={cn(
+                    "grid grid-cols-1 gap-2",
+                    canSell && canPurchase && "sm:grid-cols-2",
+                  )}
+                >
+                  {canSell && (
+                    <InlinePriceCell
+                      tone="emerald"
+                      ar={ar}
+                      active={row.can_sell}
+                      disabled={disabled}
+                      onToggle={() => update(index, { can_sell: !row.can_sell })}
+                      icon={<ShoppingBag className="size-3.5" />}
+                      toggleLabel={ar ? "تُباع بهذه الوحدة" : "Sold in this unit"}
+                      fullToggleLabel={ar ? "تُباع بهذه الوحدة" : "Sold in this unit"}
+                      priceLabel={ar ? `سعر بيع ${label}` : `Sales price per ${label}`}
+                      value={row.sale_price}
+                      onValue={(v) => update(index, { sale_price: v })}
+                      factor={factorNumber}
+                      basePrice={baseSalePrice ?? null}
+                      anchorLabel={
+                        ar ? "أساس: اجعل هذا السعر سعر وحدة الأساس" : "Set as base-unit price"
+                      }
+                      onAnchor={
+                        onBasePriceChange && factorNumber > 0
+                          ? () => {
+                              const typed = Number(row.sale_price);
+                              if (!(typed > 0)) return;
+                              onBasePriceChange("sale", Number((typed / factorNumber).toFixed(9)));
+                              update(index, { sale_price: "" });
+                            }
+                          : null
+                      }
+                    />
+                  )}
+                  {canPurchase && (
+                    <InlinePriceCell
+                      tone="sky"
+                      ar={ar}
+                      active={row.can_purchase}
+                      disabled={disabled}
+                      onToggle={() => update(index, { can_purchase: !row.can_purchase })}
+                      icon={<ShoppingCart className="size-3.5" />}
+                      toggleLabel={ar ? "تُشترى بهذه الوحدة" : "Bought in this unit"}
+                      fullToggleLabel={ar ? "تُشترى بهذه الوحدة" : "Bought in this unit"}
+                      priceLabel={ar ? `سعر شراء ${label}` : `Purchase price per ${label}`}
+                      value={row.purchase_price}
+                      onValue={(v) => update(index, { purchase_price: v })}
+                      factor={factorNumber}
+                      basePrice={baseCostPrice ?? null}
+                      anchorLabel={
+                        ar ? "أساس: اجعل هذا السعر تكلفة وحدة الأساس" : "Set as base-unit cost"
+                      }
+                      onAnchor={
+                        onBasePriceChange && factorNumber > 0
+                          ? () => {
+                              const typed = Number(row.purchase_price);
+                              if (!(typed > 0)) return;
+                              onBasePriceChange(
+                                "purchase",
+                                Number((typed / factorNumber).toFixed(9)),
+                              );
+                              update(index, { purchase_price: "" });
+                            }
+                          : null
+                      }
+                    />
+                  )}
+                </div>
+              )}
+
+              {!stepOk && !open && (
+                <p className="flex items-center gap-1 text-[11px] font-medium text-destructive">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  {ar
+                    ? "خطوة الكمية لا تتحول بدقة إلى وحدة الأساس؛ افتح الخيارات المتقدمة واجعلها أكبر (مثل 1)."
+                    : "Quantity step does not convert exactly; open advanced and use a larger step."}
+                </p>
+              )}
+              {open && (
+                <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-dashed border-border/70 p-2.5 sm:grid-cols-2">
+                  <label className="space-y-1 text-[11px] font-bold text-muted-foreground">
+                    <span>{ar ? "أصغر كمية مسموحة في الفاتورة" : "Quantity step"}</span>
+                    <QuantityInput
+                      data-form-nav=""
+                      value={row.quantity_increment === "" ? null : Number(row.quantity_increment)}
+                      onValueChange={(next) =>
+                        update(index, { quantity_increment: next == null ? "" : String(next) })
+                      }
+                      decimals={6}
+                      min={0.000001}
+                      disabled={disabled}
+                      className={cn("h-9 rounded-lg", !stepOk && "border-destructive/60")}
+                    />
+                    {!stepOk && (
+                      <span className="block text-[10px] font-medium text-destructive">
+                        {ar
+                          ? "هذه الخطوة لا تتحول بدقة إلى وحدة الأساس؛ اجعلها أكبر (مثل 1)."
+                          : "This step does not convert exactly; use a larger step."}
+                      </span>
+                    )}
+                  </label>
+                  {!isStandard && (
+                    <label className="space-y-1 text-[11px] font-bold text-muted-foreground">
+                      <span>{ar ? "بيان التحويل" : "Conversion note"}</span>
+                      <input
+                        data-form-nav=""
+                        value={row.conversion_note}
+                        onChange={(event) => update(index, { conversion_note: event.target.value })}
+                        disabled={disabled}
+                        className={cn(textClass, "h-9 w-full rounded-lg")}
+                        placeholder={
+                          factorNumber > 0
+                            ? buildConversionNote(label, String(factorNumber), baseLabel)
+                            : ar
+                              ? "مثال: الكرتون يحتوي 24 حبة"
+                              : "e.g. carton contains 24 pieces"
+                        }
+                      />
+                    </label>
+                  )}
+                  <label className="space-y-1 text-[11px] font-bold text-muted-foreground sm:col-span-2">
+                    <span>
+                      {ar ? "باركود هذه الوحدة (كل رمز في سطر)" : "Barcodes (one per line)"}
+                    </span>
+                    <textarea
+                      data-form-nav=""
+                      value={row.barcodes}
+                      onChange={(event) => update(index, { barcodes: event.target.value })}
+                      disabled={disabled}
+                      rows={2}
+                      dir="ltr"
+                      className={cn(
+                        fieldSurfaceClass,
+                        "min-h-16 w-full resize-y rounded-lg px-3 py-2 text-sm",
+                      )}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
           </article>
         );
       })}
@@ -837,7 +866,12 @@ function InlinePriceCell({
   const typed = value !== "" && value != null && Number(value) > 0;
   const auto = !typed && basePrice != null && factor > 0 ? basePrice * factor : null;
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div
+      className={cn(
+        "min-w-0 space-y-2 rounded-xl border p-2 transition",
+        active ? t.ring : "border-border/60 bg-muted/20",
+      )}
+    >
       <button
         type="button"
         role="switch"
@@ -847,25 +881,43 @@ function InlinePriceCell({
         data-form-nav=""
         disabled={disabled}
         onClick={onToggle}
-        className={cn(
-          "inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition",
-          active ? t.on : "border-border text-muted-foreground",
-        )}
+        className="flex w-full items-center justify-between gap-2 text-start"
       >
+        <span
+          className={cn(
+            "flex min-w-0 items-center gap-1.5 text-[11px] font-bold",
+            active ? t.text : "text-muted-foreground",
+          )}
+        >
+          <span
+            className={cn(
+              "grid size-6 shrink-0 place-items-center rounded-lg",
+              active ? t.circle : "bg-muted text-muted-foreground",
+            )}
+          >
+            {icon}
+          </span>
+          <span className="truncate">{toggleLabel}</span>
+        </span>
         <span
           aria-hidden
           className={cn(
-            "grid size-3 place-items-center rounded-full border transition",
-            active ? "border-current bg-current" : "border-muted-foreground/50",
+            "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition",
+            active ? "bg-current " + t.text : "bg-muted-foreground/30",
           )}
         >
-          {active && <Check className="size-1.5 text-background" />}
+          <span
+            className={cn(
+              "absolute grid size-4 place-items-center rounded-full bg-background shadow-sm transition-all",
+              active ? "end-0.5" : "start-0.5",
+            )}
+          >
+            {active && <Check className="size-2.5" />}
+          </span>
         </span>
-        {icon}
-        <span className="hidden sm:inline">{toggleLabel}</span>
       </button>
-      {active && (
-        <div className="relative min-w-0 flex-1 sm:w-32 sm:flex-none">
+      {active ? (
+        <div className="relative">
           <QuantityInput
             data-form-nav=""
             value={value === "" ? null : Number(value)}
@@ -874,8 +926,8 @@ function InlinePriceCell({
             min={0}
             disabled={disabled}
             aria-label={priceLabel}
-            placeholder={auto != null ? String(Number(auto.toFixed(9))) : undefined}
-            className="h-9 rounded-lg pe-14"
+            placeholder={auto != null ? String(Number(auto.toFixed(9))) : ar ? "السعر" : "Price"}
+            className="h-9 w-full rounded-lg pe-16"
           />
           {typed && onAnchor ? (
             <button
@@ -884,17 +936,21 @@ function InlinePriceCell({
               title={anchorLabel}
               aria-label={anchorLabel}
               onClick={onAnchor}
-              className="absolute end-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[9px] font-black text-primary transition hover:bg-primary/20"
+              className="absolute end-1.5 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-1 text-[10px] font-black text-primary transition hover:bg-primary/20"
             >
-              <Anchor className="size-2.5" />
+              <Anchor className="size-3" />
               {ar ? "أساس" : "Base"}
             </button>
           ) : !typed && auto != null ? (
-            <span className="pointer-events-none absolute end-1.5 top-1/2 -translate-y-1/2 rounded bg-muted px-1 py-0.5 text-[9px] font-bold text-muted-foreground">
+            <span className="pointer-events-none absolute end-1.5 top-1/2 -translate-y-1/2 rounded-md bg-muted px-1.5 py-1 text-[10px] font-bold text-muted-foreground">
               {ar ? "تلقائي" : "auto"}
             </span>
           ) : null}
         </div>
+      ) : (
+        <p className="px-0.5 text-[10px] text-muted-foreground">
+          {ar ? "غير مفعّلة — اضغط للتفعيل" : "Disabled — tap to enable"}
+        </p>
       )}
     </div>
   );
