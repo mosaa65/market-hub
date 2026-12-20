@@ -214,7 +214,7 @@ export function RecordsFilterPanel({
           icon={<CalendarClock className="size-3.5" aria-hidden />}
         >
           <div
-            className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3"
+            className="grid grid-cols-2 gap-2"
             role="radiogroup"
             aria-label={isAr ? "الفترة الافتراضية" : "Default period"}
           >
@@ -510,7 +510,7 @@ function DateRangeControl({
   return (
     <div className="space-y-2.5">
       <div
-        className="grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-5"
+        className="flex flex-wrap gap-1.5"
         role="radiogroup"
         aria-label={isAr ? "اختصارات الفترة" : "Period shortcuts"}
       >
@@ -524,7 +524,7 @@ function DateRangeControl({
               aria-checked={selected}
               onClick={() => onChange(selected ? undefined : resolveDatePreset(preset))}
               className={cn(
-                "h-8 min-w-0 truncate rounded-full border px-1.5 text-[11px] font-bold transition-all active:scale-95",
+                "h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[11px] font-bold transition-all active:scale-95",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 selected
                   ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
