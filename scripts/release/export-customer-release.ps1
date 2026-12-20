@@ -259,7 +259,7 @@ try {
     }
     else {
         Write-Host "Building frontend, backend, and backup-worker images with the repository's locked npm dependencies..." -ForegroundColor Cyan
-        & docker compose @buildArgs build app backend backup-worker
+        & docker compose @buildArgs build --pull=false app backend backup-worker
         if ($LASTEXITCODE -ne 0) { throw "Application image build failed. No customer archive was produced." }
     }
 

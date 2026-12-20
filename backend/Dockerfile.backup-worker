@@ -15,10 +15,6 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runner
 
-ARG VORTEX_RELEASE=local
-LABEL org.opencontainers.image.title="Vortex ERP Backup Worker" \
-      org.opencontainers.image.version=${VORTEX_RELEASE}
-
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -36,6 +32,10 @@ RUN apt-get update -o Acquire::Retries=8 \
 
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
+
+ARG VORTEX_RELEASE=local
+LABEL org.opencontainers.image.title="Vortex ERP Backup Worker" \
+  org.opencontainers.image.version=${VORTEX_RELEASE}
 
 RUN mkdir -p /var/lib/vortex-backups && chown -R node:node /var/lib/vortex-backups /app
 USER node

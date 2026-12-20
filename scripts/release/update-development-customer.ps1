@@ -152,7 +152,7 @@ try {
         Where-Object { $_.Trim() }
     if ($workerRunning.Count -gt 0) {
         Write-Host "Backup worker is active; building its image too..." -ForegroundColor Cyan
-        Invoke-DockerCompose @("--profile", "backup", "build", "backup-worker") | ForEach-Object { Write-Host $_ }
+        Invoke-DockerCompose @("--profile", "backup", "build", "--pull=false", "backup-worker") | ForEach-Object { Write-Host $_ }
     }
 
     Write-Host "Checking pending database migrations..." -ForegroundColor Cyan
