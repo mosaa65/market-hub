@@ -111,7 +111,7 @@ const supabaseValues = {
   ANON_KEY_ASYMMETRIC: signAsymmetricJwt("anon"),
   SERVICE_ROLE_KEY_ASYMMETRIC: signAsymmetricJwt("service_role"),
   JWT_KEYS: JSON.stringify(privateJwks),
-  JWT_JWKS: JSON.stringify(publicJwks),
+  JWT_JWKS: JSON.stringify({ keys: publicJwks }),
   SUPABASE_PUBLIC_URL: "http://localhost:8000",
   API_EXTERNAL_URL: "http://localhost:8000/auth/v1",
   SITE_URL: "http://localhost:3000",

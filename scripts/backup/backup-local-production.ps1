@@ -5,7 +5,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ScriptFolderName = Split-Path -Leaf $PSScriptRoot
+$RepoRoot = if ($ScriptFolderName -in @("db", "backup")) {
+    Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+} else {
+    Split-Path -Parent $PSScriptRoot
+}
 $StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
 $StackEnv = Join-Path $StackDir ".env"
 $AppEnv = Join-Path $RepoRoot "deploy/.env.local-production"

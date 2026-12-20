@@ -10,6 +10,7 @@
 | [`expenses/`](expenses/) | خطة إعادة تصميم وحدة المصروفات. |
 
 ## خطط نشطة وذات تاريخ
+- [`2026-12-20_plan_multi-currency-erp-design-ar.md`](2026-12-20_plan_multi-currency-erp-design-ar.md) — تصميم نظام العملات المتعددة (Multi-Currency) وتأثيره على النظام وخطة تنفيذه (تصميم فقط، لم يُنفَّذ).
 - [`2026-12-16_plan_project-reorganization.md`](2026-12-16_plan_project-reorganization.md) — خطة إعادة تنظيم المستودع (هذا العمل).
 - [`2026-12-14_plan_purchase-costs-remediation.md`](2026-12-14_plan_purchase-costs-remediation.md)
 - [`2026-12-13_records-and-statements-unification-study-ar.md`](2026-12-13_records-and-statements-unification-study-ar.md)

@@ -7,16 +7,41 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+trap {
+    [Console]::Error.WriteLine($_.ToString())
+    exit 1
+}
 
-$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ScriptFolderName = Split-Path -Leaf $PSScriptRoot
+$RepoRoot = if ($ScriptFolderName -in @("db", "backup")) {
+    Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+} else {
+    Split-Path -Parent $PSScriptRoot
+}
 $StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
 $StackEnvPath = Join-Path $StackDir ".env"
 $AppEnvPath = Join-Path $RepoRoot "deploy/.env.local-production"
 $ComposePath = Join-Path $StackDir "docker-compose.yml"
 $OverridePath = Join-Path $StackDir "docker-compose.local-production.override.yaml"
 $MigrationPath = Join-Path $RepoRoot "supabase/migrations"
+$StackProjectName = if ([string]::IsNullOrWhiteSpace($env:VORTEX_SUPABASE_PROJECT_NAME)) { "supabase" } else { $env:VORTEX_SUPABASE_PROJECT_NAME }
+$ApiPort = 8000
+$DatabasePort = 5433
+if (-not [string]::IsNullOrWhiteSpace($env:VORTEX_INSTALL_API_PORT)) {
+    if ($env:VORTEX_INSTALL_API_PORT -notmatch '^\d{1,5}$' -or [int]$env:VORTEX_INSTALL_API_PORT -lt 1 -or [int]$env:VORTEX_INSTALL_API_PORT -gt 65535) {
+        throw "VORTEX_INSTALL_API_PORT must be a valid TCP port."
+    }
+    $ApiPort = [int]$env:VORTEX_INSTALL_API_PORT
+}
+if (-not [string]::IsNullOrWhiteSpace($env:VORTEX_INSTALL_DATABASE_PORT)) {
+    if ($env:VORTEX_INSTALL_DATABASE_PORT -notmatch '^\d{1,5}$' -or [int]$env:VORTEX_INSTALL_DATABASE_PORT -lt 1 -or [int]$env:VORTEX_INSTALL_DATABASE_PORT -gt 65535) {
+        throw "VORTEX_INSTALL_DATABASE_PORT must be a valid TCP port."
+    }
+    $DatabasePort = [int]$env:VORTEX_INSTALL_DATABASE_PORT
+}
+if ($StackProjectName -notmatch '^[a-z0-9][a-z0-9_-]{0,62}$') { throw "VORTEX_SUPABASE_PROJECT_NAME is not a valid Docker Compose project name." }
 $ComposeArgs = @(
-    "compose", "--project-name", "supabase",
+    "compose", "--project-name", $StackProjectName,
     "--env-file", $StackEnvPath,
     "-f", $ComposePath,
     "-f", $OverridePath
@@ -171,14 +196,14 @@ foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $Mi
 
 if ((Read-EnvValue $AppEnvPath "SUPABASE_TARGET") -ne "docker" -or
     (Read-EnvValue $AppEnvPath "VITE_SUPABASE_TARGET") -ne "docker" -or
-    (Read-EnvValue $AppEnvPath "VITE_SUPABASE_URL") -ne "http://localhost:8000" -or
+    (Read-EnvValue $AppEnvPath "VITE_SUPABASE_URL") -ne "http://localhost:$ApiPort" -or
     (Read-EnvValue $AppEnvPath "SUPABASE_URL") -ne "http://api-gw:8000") {
     throw "Refusing migration: the application environment is not the local Docker target."
 }
 
 $publishedPort = @(Invoke-Docker ($ComposeArgs + @("port", "db", "5432")))
-if ($publishedPort.Count -ne 1 -or $publishedPort[0].Trim() -ne "127.0.0.1:5433") {
-    throw "Refusing migration: the selected Docker database is not isolated at 127.0.0.1:5433."
+if ($publishedPort.Count -ne 1 -or $publishedPort[0].Trim() -ne "127.0.0.1:$DatabasePort") {
+    throw "Refusing migration: the selected Docker database is not isolated at 127.0.0.1:$DatabasePort."
 }
 
 $identity = @(Invoke-AdminPsql @("-Atqc", "SELECT current_user || '|' || rolsuper::text FROM pg_roles WHERE rolname = current_user"))
@@ -300,7 +325,7 @@ if ($pending.Count -eq 0) {
     return
 }
 
-Write-Host "Target: local Docker PostgreSQL at 127.0.0.1:5433, effective role supabase_admin." -ForegroundColor Yellow
+Write-Host "Target: local Docker PostgreSQL at 127.0.0.1:$DatabasePort, effective role supabase_admin." -ForegroundColor Yellow
 Write-Host "Pending migrations:"
 $pending | ForEach-Object { Write-Host "  $($_.File.Name)" }
 $validatedMigrationSql = @{}

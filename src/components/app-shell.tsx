@@ -1082,7 +1082,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
               }}
               className={cn(
-                "grid h-10 w-10 place-items-center rounded-full border transition-all active:scale-95",
+                "hidden md:grid h-10 w-10 place-items-center rounded-full border transition-all active:scale-95",
                 pathname.startsWith("/help")
                   ? "border-primary/50 bg-primary/15 text-primary"
                   : "border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2",

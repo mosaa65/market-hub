@@ -1,18 +1,35 @@
+param(
+    [string]$AppEnvironmentFile,
+    [string]$StackDirectory
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
-$PrivateFiles = @((Join-Path $RepoRoot "deploy/.env.local-production"))
-if (Test-Path -LiteralPath $StackDir -PathType Container) {
+$ScriptFolderName = Split-Path -Leaf $PSScriptRoot
+$RepoRoot = if ($ScriptFolderName -in @("db", "backup")) {
+    Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+} else {
+    Split-Path -Parent $PSScriptRoot
+}
+if ([string]::IsNullOrWhiteSpace($AppEnvironmentFile)) {
+    $AppEnvironmentFile = Join-Path $RepoRoot "deploy/.env.local-production"
+}
+if ([string]::IsNullOrWhiteSpace($StackDirectory)) {
+    $StackDirectory = Join-Path $RepoRoot "deploy/supabase-stack"
+}
+$AppEnvironmentFile = [System.IO.Path]::GetFullPath($AppEnvironmentFile)
+$StackDirectory = [System.IO.Path]::GetFullPath($StackDirectory)
+$PrivateFiles = @($AppEnvironmentFile)
+if (Test-Path -LiteralPath $StackDirectory -PathType Container) {
     $PrivateFiles += @(
-        Get-ChildItem -LiteralPath $StackDir -Force -File |
+        Get-ChildItem -LiteralPath $StackDirectory -Force -File |
             Where-Object { $_.Name -eq ".env" -or $_.Name.StartsWith(".env.", [StringComparison]::Ordinal) } |
             ForEach-Object { $_.FullName }
     )
 }
 if ($PrivateFiles.Count -lt 2) {
-    throw "The self-hosted Supabase environment file was not found under $StackDir."
+    throw "The self-hosted Supabase environment file was not found under $StackDirectory."
 }
 $CurrentUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $IcaclsPath = Join-Path $env:SystemRoot "System32/icacls.exe"

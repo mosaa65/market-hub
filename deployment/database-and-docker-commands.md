@@ -198,150 +198,109 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 
 إذا فشل ترحيل بعد أن بدأ، لا تشغّل `reset` ولا تعاود التطبيق عشوائيًا. احتفظ برسالة الخطأ وافحص سجل الترحيلات وحالة المخطط قبل أي محاولة أخرى. للبذور الإضافية استخدم فقط `npm run db:selfhosted:seed:additions:local` عندما تنطبق شروط وفحوص ذلك السكربت؛ فهو ليس بديلًا عن ترحيلات المخطط.
 
-## 7. تحديث تطبيق Docker فقط
+## 7. تحقق وتحديث Docker المحلي دون إنشاء حزمة
 
-هذا المسار لا يغير قاعدة البيانات ولا يوقف خدمات Supabase:
+### أ. تحقق من المصدر فقط
 
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml config --quiet
+هذه الأوامر لا تبدأ Docker ولا تغير قاعدة البيانات أو الصور:
 
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build app
+    node scripts/checks/check-migrations-order.mjs
+    npm run lint
+    npm run build
+    npm run backend:build
 
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml up -d --no-deps --wait app
-```
+نجاحها يثبت أن المصدر اجتاز هذه الفحوصات فقط؛ لا يثبت أن صورة Docker أو قاعدة محلية قد تحدّثت.
 
-تحقق من الحاوية والرابط:
+### ب. تحديث بيئة التطوير المحلية كاملة
 
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml ps
+على جهاز تطوير متصل بـGit، استخدم المسار الموحد:
 
-Invoke-WebRequest http://localhost:3000
-```
+    npm run update:customer:local
 
-## 7.1 تحديث جهاز عميل تطوير متصل بـGit
+يتطلب هذا الأمر شجرة Git نظيفة وفرعًا يتصل بـupstream. يجلب fast-forward، ويبني صور Vortex، ويعاين الترحيلات، وينشئ نسخة قاعدة وStorage قبل تطبيق الترحيلات المراجعة، ثم يشغّل التطبيق وينتظر الصحة. صور Supabase لا تتغير. لا تشغّله مع تعديلات محلية غير محفوظة.
 
-هذا المسار مخصص لجهاز Windows لديه Git وDocker Desktop، ومستودع المشروع مضبوط على الفرع البعيد المعتمد، وقاعدة Supabase المحلية تعمل عبر Compose. لا يحتاج مسار PowerShell المباشر إلى Node أو npm؛ بناء الصور يستخدم ملفات القفل داخل Docker. من جذر المستودع شغّل أمرًا واحدًا:
+### ج. بناء وتشغيل الصور يدويًا على جهازك
 
-```powershell
-npm run update:customer:local
-```
+استخدم هذا فقط عندما تريد بناء المصدر الحالي محليًا ولا تريد تصدير حزمة. لا يطبق هذا التسلسل ترحيلات قاعدة البيانات:
 
-أو مباشرة دون npm:
+    $composeArgs = @(
+      '--project-name', 'vortex-erp',
+      '--env-file', 'deploy/.env.local-production',
+      '-f', 'deploy/compose.production.yaml',
+      '-f', 'deploy/compose.local-production.override.yaml'
+    )
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/update-development-customer.ps1
-```
+    docker compose @composeArgs build --pull=false app backend
+    docker compose @composeArgs --profile backup build --pull=false backup-worker
 
-استخدم صيغة `npm run` فقط على جهاز عليه Node.js وnpm.
+    docker compose @composeArgs up -d --no-deps --pull never --wait app backend
+    docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait backup-worker
 
-يسحب السكربت تحديثًا سريعًا فقط من upstream للفرع الحالي، ويرفض البدء إذا كان في الشجرة أي تعديل محلي أو ملف غير متتبع. بعد السحب يتحقق من إعداد البيئة وCompose، ويبني backend ثم frontend بوسم commit، ويعيد بناء عامل النسخ إذا كان يعمل. يعاين الترحيلات قبل لمس قاعدة البيانات؛ عند وجود ترحيلات يطلب تأكيدًا، وينشئ نسخة قاعدة وStorage كاملة، ثم يطبقها عبر المشغّل المحلي المحروس. أخيرًا يشغّل backend والواجهة وينتظر فحوصات الصحة. صور Supabase نفسها لا تتحدث بهذا الأمر.
+إذا أضيفت ترحيلات، خذ نسخة احتياطية، ثم عاينها وطبقها حسب القسم 6 قبل تشغيل إصدار التطبيق الذي يعتمد عليها. الخيار --pull=false يمنع طلب تحديث صور الأساس من Docker Hub، لكنه لا يمنع تنزيل حزمة npm عند فقدان طبقة الكاش أو تغير ملفات القفل. لا يستخدم هذا المسار صور Supabase ولا يصدر TAR.
 
-يمكن تحديد مكان النسخة الاحتياطية:
+## 8. إصدار حزمة عميل وتثبيتها أو تحديثها
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/update-development-customer.ps1 `
-  -BackupRoot 'E:\MarketHubBackups'
-```
+هناك نوعان من الحزم. استخدم الحزمة الكاملة عند تثبيت Supabase لأول مرة؛ استخدم حزمة التطبيق عند إصدار كود أو ترحيلات جديدة للعملاء الحاليين.
 
-لا تشغّل الأمر مع تغييرات محلية غير محفوظة؛ راجعها ثم التزم بها أو انقلها إلى stash بنفسك. إذا فشل تشغيل الصور قبل تطبيق ترحيل، يحاول السكربت تشغيل الصور ذات الوسم السابق. بعد تطبيق ترحيل أمامي لا ينفذ رجوعًا تلقائيًا للصور، لأن توافق الصورة القديمة مع المخطط الجديد غير مضمون؛ النسخة الاحتياطية تبقى نقطة الاستعادة. يجب أن تكون الترحيلات متوافقة مع الإصدار السابق أثناء النشر، وأي فشل بعد الترحيل يتطلب مراجعة السجلات قبل قرار الاستعادة.
+### أ. تحديث التطبيق والترحيلات فقط
 
-## 7 مكرر. حزمة صور للعميل دون مصدر المشروع
+اختر وسمًا جديدًا لكل محتوى جديد. المثال التالي ينشئ حزمة تحديث من صور التطبيق الثلاث والترحيلات وبذور النظام، دون إعادة تصدير صور Supabase:
 
-لإعادة بناء وتشغيل صور بيئة المطور المحلية فقط، استخدم الأوامر التالية. تقرأ وسم الإصدار من `deploy/.env.local-production`؛ هذه الخطوة لا تصدّر حزمة للعميل:
+    $releaseTag = '2026.12.21.1'
+    .\scripts\release\export-customer-release.ps1 -ReleaseTag $releaseTag -OutputDirectory 'D:\VortexERP-Releases'
 
-```powershell
-$composeArgs = @(
-  '--project-name', 'vortex-erp',
-  '--env-file', 'deploy/.env.local-production',
-  '-f', 'deploy/compose.production.yaml',
-  '-f', 'deploy/compose.local-production.override.yaml'
-)
+على جهاز العميل القائم، عاين الترحيلات أولًا:
 
-docker compose @composeArgs build app backend
-docker compose @composeArgs --profile backup build backup-worker
+    .\deploy\update-customer-images.ps1 -ReleaseTag $releaseTag -InstallDirectory 'C:\ProgramData\VortexERP'
 
-docker compose @composeArgs up -d --no-deps --pull never --wait app backend
-docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait backup-worker
-```
+بعد مراجعة SQL والنسخة الاحتياطية التي ينشئها السكربت، أعده مع -ApplyMigrations فقط إذا ظهرت ترحيلات معلقة:
 
-لتصدير حزمة إصدار للعميل إلى قرص USB، استخدم سكربت الإصدار التالي. هو يبني الصور الثلاث بنفس الوسم ثم يحفظها في ملفات TAR منفصلة مع ملفات التحديث والترحيلات وملف تحقق SHA-256:
+    .\deploy\update-customer-images.ps1 -ReleaseTag $releaseTag -InstallDirectory 'C:\ProgramData\VortexERP' -ApplyMigrations
 
-```powershell
-.\scripts\export-customer-release.ps1 `
-  -ReleaseTag 2026.12.15.2 `
-  -OutputDirectory 'D:\VortexERP-Releases'
-```
+إذا لم توجد ترحيلات، شغّل الأمر الأول فقط. لا يحتاج جهاز العميل إلى Git أو Node.js أو npm أو اتصال إنترنت؛ السكربت يحمّل TAR ويطبق الترحيلات المحلية المرفقة.
 
-ينشئ السكربت مجلد الإصدار `D:\VortexERP-Releases\2026.12.15.2`. اختر وسمًا جديدًا غير موجود في صور Docker أو مجلدات الحزم؛ لا يعيد السكربت استخدام وسم صورة موجود. كما يشترط أن تكون شجرة Git نظيفة، لذا راجع التعديلات واحفظ التغييرات المعتمدة في commit قبل تشغيله. يجب أن يكون القرص موصولًا وأن تتوفر فيه مساحة تكفي الحزمة.
+### ب. حزمة تثبيت كاملة على جهاز جديد
 
-استخدم وسمًا بصيغة `YYYY.MM.DD.N`؛ يبدأ التسلسل من `1` لكل تاريخ ويزداد للإصدارات الإضافية في اليوم نفسه. يرفض السكربت التاريخ غير الصحيح، أو شجرة Git المعدلة، أو وسم صورة موجودًا مسبقًا. يجب وضع ناتج الإصدار خارج مجلد المستودع.
+استخدم هذا الخيار فقط عندما يحتاج الجهاز صور Supabase المثبتة وقالب الإعداد وكاش Deno أيضًا:
 
-```powershell
-.\scripts\export-customer-release.ps1 -ReleaseTag 2026.12.15.1
-```
+    $releaseTag = '2026.12.21.2'
+    .\scripts\release\export-customer-release.ps1 -ReleaseTag $releaseTag -OutputDirectory 'D:\VortexERP-Releases' -IncludeSupabaseImages
 
-تُبنى صور الواجهة والباكند وعامل النسخ بوسم موحد على `linux/amd64`، وتستخدم ملفات القفل `npm ci` وصورة Node المثبتة بـdigest. يسجل manifest commit المصدر ومعرّف كل صورة. يصدر كل TAR مستقلًا مع SHA-256، ويُسجل أيضًا SHA-256 لكل ملف migration وبذرة عميل. يتحقق التثبيت والتحديث من الأرشيفات ومعرّفات الصور وملفات SQL قبل نسخها أو تطبيقها. لا تضم الحزمة ملفات البيئة الخاصة أو بيانات قاعدة البيانات أو Storage. للتثبيت الجديد، أضف `-IncludeSupabaseImages`؛ يضم حينها صور Supabase المثبتة وقالب تهيئة نظيفًا. تضمين صور Supabase لا يحدّث مكدسًا قائمًا عبر سكربت تحديث Vortex؛ تحديث المكدس له إجراء منفصل.
+شغّل install.bat من مجلد الحزمة، أو نفّذ يدويًا:
 
-يحتوي `release.json` على commit وفرع المصدر وحالة نظافة شجرة العمل والمنصة ومعرّفات الصور، وملف `SHA256.txt` للتحقق من أرشيفات الصور بعد النقل. لا يُعاد استخدام وسم إصدار لإنتاج صور مختلفة.
+    .\deploy\install-new-customer.ps1 -ReleaseTag $releaseTag
 
-على جهاز العميل القائم، انقل مجلد الإصدار وشغّل:
+التثبيت ينشئ بيانات جديدة على القرص، ويطبق الترحيلات وبذور النظام وحسابات مدراء المنصة. لا يحتوي على قاعدة مطور أو بيانات Storage قائمة. لا تستخدمه فوق تثبيت سابق؛ للتحديث استخدم update-customer-images.ps1.
 
-```powershell
-.\deploy\update-customer-images.ps1 `
-  -ReleaseTag 2026.12.15.1 `
-  -InstallDirectory 'C:\ProgramData\VortexERP'
-```
+### ج. قواعد الوسم والاستئناف
 
-حدد `InstallDirectory` إلى جذر التثبيت الذي يحتوي `deploy/.env.local-production` و`deploy/supabase-stack/.env`. إذا وجدت ترحيلات جديدة، يتوقف السكربت دون تشغيل الإصدار الجديد. بعد مراجعة الملفات المرفقة، أعد الأمر مع `-ApplyMigrations` ليأخذ نسخة احتياطية، يعرض الترحيلات، ويطلب تأكيدك قبل تطبيقها. صور الإصدار السابق تبقى في Docker لتسهيل الرجوع بتغيير `VORTEX_RELEASE`.
+- كل تعديل في التطبيق أو ترحيلات قاعدة البيانات يحتاج إصدارًا جديدًا ووسمًا جديدًا بصيغة YYYY.MM.DD.N؛ لا تعِد استخدام 2026.12.20.3 لمحتوى مختلف.
+- مجلد إصدار موجود أو وسم صورة موجود يرفضه المصدر؛ لا يستبدل TAR أو صور الإصدار المكتمل. ResumePartial مخصص لحزمة توقفت قبل كتابة release.json، ويعيد استخدام صورة Docker وأرشيف جزئي متطابقين فقط. لا يستخدم لتحديث محتوى مكتمل أو لتجاوز اختلاف معرّف الصورة.
+- تصدير التحديث العادي يبني ويصدر صور Vortex الثلاث فقط. لا يحتاج إلى صور Supabase ولا يبنيها. الحزمة الكاملة مع IncludeSupabaseImages أبطأ وأكبر لأنها تحتوي 14 صورة في الإصدار الحالي.
+- إذا تغير كود Supabase أو نسخته، خطط لترقية مكدس Supabase كعمل مستقل؛ إضافة صور Supabase إلى حزمة تحديث Vortex لا تقوم وحدها بترقية مكدس العميل.
 
-تأسيس عميل جديد من الحزمة الكاملة:
+### د. تحقق من الحزمة قبل نقلها
 
-```powershell
-.\deploy\install-new-customer.ps1 `
-  -ReleaseTag 2026.12.15.1
-```
+تحقق من الأرشيفات وملفات SQL مقابل SHA-256 وrelease.json:
 
-مرّر `-InstallDirectory` أو `-DataDirectory` عند الحاجة إلى مسارات مختلفة. التثبيت الأول يرفض استخدام مجلد بيانات غير فارغ، ويطبق المراجع العامة فقط؛ لا ينشئ حسابات platform-admin للمطور ولا بيانات Inama Soft التجريبية. مستخدم العميل وبيانات الشركة تُنشأ بعد التثبيت. بيانات قاعدة PostgreSQL وStorage تبقى في `%ProgramData%\VortexERP\data` ولا تُضم إلى الصور.
+    $releaseDirectory = 'D:\VortexERP-Releases\2026.12.20.3'
+    $manifest = Get-Content -LiteralPath (Join-Path $releaseDirectory 'release.json') -Raw | ConvertFrom-Json
+    . (Join-Path $releaseDirectory 'scripts/verify-release-images.ps1')
+    $archives = @(Get-VerifiedReleaseImageArchives -ReleaseDirectory $releaseDirectory -Manifest $manifest)
+    Assert-ReleaseDatabasePayload -ReleaseDirectory $releaseDirectory -Manifest $manifest
+    "Verified $($archives.Count) image archives, $(@($manifest.migration_files).Count) migrations, and $(@($manifest.customer_system_seed_files).Count) system seeds."
 
+لا تنقل الحزمة قبل نجاح التحقق. لا تضع ملفات البيئة الخاصة أو نسخة قاعدة البيانات أو Storage في مجلد الإصدار.
 ## 8. تغييرات Supabase Cloud
 
 `npm run db:cloud:push` هو المساعد المخصص للسحابة. يحتاج `SUPABASE_MIGRATION_DB_URL` في `.env` إلى رابط PostgreSQL المباشر للمشروع المرتبط. اترك `SUPABASE_DB_URL` لاتصال التطبيق عبر Pooler؛ لا يمرر هذا الرابط إلى أداة الترحيل. يتحقق المساعد من المضيف وسجل الترحيلات قبل أن يطلب تأكيدًا يدويًا، ويرفض التاريخ غير المطابق لبادئة ملفات `supabase/migrations/` النشطة. هذا المسار منفصل عن Docker المحلي. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
 
-## 9. سياسة كاش Docker والبناء بدون استهلاك إنترنت (Offline Build Policy)
+## 9. الكاش والبناء دون إنترنت
 
-للحفاظ على باقة الإنترنت ومنع إعادة تنزيل حزم npm أو طبقات النظام مع كل عملية بناء وتطوير:
-
-1. **الاعتماد على الكاش المحلي (Strict Cache Retention):**
-   - **ممنوع قطعيًا** استخدام الراية `--no-cache` في أوامر `docker build` أو `docker compose build`.
-   - **ممنوع نهائياً** تشغيل أوامر تنظيف الكاش العامة مثل: `docker builder prune -a` أو `docker system prune -a`. كاش BuildKit يحتوي على أرشيف npm وحزم Node.js، ومسحه يجبر Docker على إعادة تحميل مئات الميجابايت من الإنترنت.
-2. **الحفاظ على الفاليومز وعدم حذف فاليومات nexora:**
-   - فاليومات `nexora_meili-data`، `nexora_postgres-data`، `nexora_redis-data` محمية وممنوع حذفها مطلقاً.
-   - فاليومات `supabase_db-config` و `supabase_deno-cache` ومجلدات `volumes/db/data` تحتوي على بيانات النظام ولا يجوز المساس بها.
-3. **أوامر البناء والتحديث المعتمدة محلياً:**
-   - **تحديث وبناء الواجهة (Frontend):**
-     ```powershell
-     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml build app
-     ```
-   - **تحديث وبناء الباكند (Backend):**
-     ```powershell
-     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml build backend
-     ```
-   - **تطبيق التحديث وإعادة تشغيل الخدمتين بسرعة وبدون لمس قاعدة البيانات:**
-     ```powershell
-     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml up -d --no-deps app backend
-     ```
-4. **التنظيف الآمن عند الحاجة للمساحة:**
-   - لا تحذف الكاش، بل احذف الحاويات المتوقفة غير المسماة بالمعرّف المباشر فقط: `docker rm <CONTAINER_ID>`.
-   - احذف الصور المهملة بالاسم والتاج صراحة: `docker rmi <IMAGE_NAME>:<TAG>`.
-
+- ابْنِ بالصور والكاش المتاح محليًا، ولا تستخدم --no-cache أو docker builder prune أو docker system prune أو docker volume prune في التحديث المعتاد.
+- --pull=false يمنع تحديث صور الأساس تلقائيًا؛ إذا غابت صورة أساس أو فاتت طبقة اعتماديات npm، قد يحتاج البناء إلى الإنترنت.
+- صور الحزمة التي نُقلت إلى العميل تُحمّل من TAR دون npm أو Git. قاعدة PostgreSQL وStorage ليست داخل TAR وتبقيان في مساري بيانات المضيف.
+- تفاصيل الكاش والصيانة موجودة في docker-cache-policy.md. لا تحذف أي صورة أو حاوية أو Volume قبل التحقق من ارتباطها بخدمة وبيانات قائمة.
 ## أوامر قديمة أو خطرة
 
 - `npm run db:local:start/status/migrate/rebuild` غير معرفة في `package.json`.

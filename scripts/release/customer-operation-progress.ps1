@@ -13,12 +13,17 @@ function Write-VortexCustomerProgress {
     param(
         [Parameter(Mandatory = $true)][string]$Stage,
         [Parameter(Mandatory = $true)][string]$Message,
-        [Parameter(Mandatory = $true)][string]$LogPath
+        [Parameter(Mandatory = $true)][string]$LogPath,
+        [ValidateRange(-1, 100)][int]$PercentComplete = -1
     )
 
-    $line = "[{0}] [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Stage, $Message
+    $progressLabel = if ($PercentComplete -ge 0) { " [$PercentComplete%]" } else { "" }
+    $line = "[{0}] [{1}]{2} {3}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Stage, $progressLabel, $Message
     Write-Host $line -ForegroundColor Cyan
     Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+    if ($PercentComplete -ge 0) {
+        Write-Progress -Activity "Vortex ERP installation or update" -Status "$Stage — $Message" -PercentComplete $PercentComplete
+    }
 }
 
 function ConvertTo-VortexWindowsArgument {
@@ -58,7 +63,8 @@ function Invoke-VortexCustomerProcess {
         [Parameter(Mandatory = $true)][string[]]$Arguments,
         [Parameter(Mandatory = $true)][string]$Description,
         [Parameter(Mandatory = $true)][string]$LogPath,
-        [int]$HeartbeatSeconds = 15
+        [int]$HeartbeatSeconds = 15,
+        [ValidateRange(-1, 100)][int]$ProgressPercent = -1
     )
 
     $stdoutPath = Join-Path ([System.IO.Path]::GetTempPath()) "vortex-customer-$([guid]::NewGuid().ToString('N')).stdout.log"
@@ -70,7 +76,7 @@ function Invoke-VortexCustomerProcess {
     $lastOutputChangeSeconds = 0L
     $allOutput = [System.Collections.Generic.List[string]]::new()
 
-    Write-VortexCustomerProgress -Stage "RUNNING" -Message "$Description — starting." -LogPath $LogPath
+    Write-VortexCustomerProgress -Stage "RUNNING" -Message "$Description — starting." -LogPath $LogPath -PercentComplete $ProgressPercent
     try {
         $quotedArguments = @($Arguments | ForEach-Object { ConvertTo-VortexWindowsArgument -Value $_ })
         $argumentLine = $quotedArguments -join ' '
@@ -110,13 +116,21 @@ function Invoke-VortexCustomerProcess {
                     $quietSeconds = $elapsedSeconds - $lastOutputChangeSeconds
                     $status = "Process is still active; no new output for ${quietSeconds}s, likely waiting on Docker or a health check. Elapsed: $([TimeSpan]::FromSeconds($elapsedSeconds).ToString('hh\:mm\:ss'))."
                 }
-                Write-Progress -Activity $Description -Status $status
-                Write-VortexCustomerProgress -Stage "WAITING" -Message $status -LogPath $LogPath
+                $progressParameters = @{
+                    Activity = "Vortex ERP installation or update"
+                    Status = "$Description — $status"
+                }
+                if ($ProgressPercent -ge 0) { $progressParameters.PercentComplete = $ProgressPercent }
+                Write-Progress @progressParameters
+                Write-VortexCustomerProgress -Stage "WAITING" -Message $status -LogPath $LogPath -PercentComplete $ProgressPercent
                 $lastHeartbeat = $elapsedSeconds
             }
         }
 
         $process.WaitForExit()
+        # Refresh is required by Windows PowerShell 5.1 before ExitCode is read.
+        $process.Refresh()
+        $processExitCode = [int]$process.ExitCode
         foreach ($outputPath in @($stdoutPath, $stderrPath)) {
             if (-not (Test-Path -LiteralPath $outputPath)) { continue }
             foreach ($line in (Get-Content -LiteralPath $outputPath -ErrorAction SilentlyContinue)) {
@@ -128,18 +142,20 @@ function Invoke-VortexCustomerProcess {
         }
 
         $duration = [TimeSpan]::FromSeconds($timer.Elapsed.TotalSeconds).ToString('hh\:mm\:ss')
-        if ($process.ExitCode -ne 0) {
+        if ($processExitCode -ne 0) {
             $diagnostic = ($allOutput | Select-Object -Last 25) -join "`n"
-            Write-VortexCustomerProgress -Stage "FAILED" -Message "$Description failed with exit code $($process.ExitCode) after $duration." -LogPath $LogPath
-            throw "$Description failed with exit code $($process.ExitCode) after $duration. Log: $LogPath`n$diagnostic"
+            Write-VortexCustomerProgress -Stage "FAILED" -Message "$Description failed with exit code $processExitCode after $duration." -LogPath $LogPath -PercentComplete $ProgressPercent
+            throw "$Description failed with exit code $processExitCode after $duration. Log: $LogPath`n$diagnostic"
         }
 
-        Write-Progress -Activity $Description -Completed
-        Write-VortexCustomerProgress -Stage "DONE" -Message "$Description completed in $duration." -LogPath $LogPath
-        return [pscustomobject]@{ ExitCode = [int]$process.ExitCode; Output = [string[]]$allOutput.ToArray() }
+        if ($ProgressPercent -ge 0) {
+            Write-Progress -Activity "Vortex ERP installation or update" -Status "$Description completed" -PercentComplete $ProgressPercent
+        }
+        Write-VortexCustomerProgress -Stage "DONE" -Message "$Description completed in $duration." -LogPath $LogPath -PercentComplete $ProgressPercent
+        return [pscustomobject]@{ ExitCode = $processExitCode; Output = [string[]]$allOutput.ToArray() }
     }
     catch {
-        Write-Progress -Activity $Description -Completed
+        Write-Progress -Activity "Vortex ERP installation or update" -Completed
         throw
     }
     finally {
