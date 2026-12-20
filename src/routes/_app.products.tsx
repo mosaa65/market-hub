@@ -3519,7 +3519,7 @@ function ProductDialog({
       }}
     >
       <div
-        className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-border/70 bg-background shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl"
+        className="flex max-h-[94dvh] w-full max-w-2xl flex-col lg:max-w-3xl overflow-hidden rounded-t-3xl border border-border/70 bg-background shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl"
         onClick={(event) => event.stopPropagation()}
         dir={lang === "ar" ? "rtl" : "ltr"}
       >
