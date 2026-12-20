@@ -4,6 +4,7 @@ import { ArrowDownUp, Filter as FilterIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SearchInput } from "@/components/ui/search-input";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { datePresetLabel, isDatePreset } from "@/lib/records/date-presets";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
@@ -33,6 +34,8 @@ export type FilterValues = Record<
       to?: string;
       /** لنوع `number-range` فقط: from = الحد الأدنى، to = الحد الأعلى. */
       op?: NumberRangeOperator;
+      /** لنوع `date-range` فقط: الاختصار المختار (اليوم، أمس، هذا الأسبوع…). */
+      preset?: string;
     }
   | undefined
 >;
@@ -322,6 +325,7 @@ export function TableToolbar({
           definitions={filters!.definitions}
           values={filters!.values}
           copy={copy}
+          isAr={lang !== "en"}
           onRemove={(key) => {
             const next = { ...filters!.values };
             delete next[key];
@@ -426,11 +430,19 @@ interface ActiveFiltersProps {
   definitions: FilterDefinition[];
   values: FilterValues;
   copy: Required<TableToolbarLabels>;
+  isAr: boolean;
   onRemove: (key: string) => void;
   onClearAll: () => void;
 }
 
-function ActiveFilters({ definitions, values, copy, onRemove, onClearAll }: ActiveFiltersProps) {
+function ActiveFilters({
+  definitions,
+  values,
+  copy,
+  isAr,
+  onRemove,
+  onClearAll,
+}: ActiveFiltersProps) {
   const chips = definitions
     .map((def) => {
       const value = values[def.key];
@@ -439,7 +451,10 @@ function ActiveFilters({ definitions, values, copy, onRemove, onClearAll }: Acti
       if (typeof value === "string") {
         label = def.options?.find((o) => o.value === value)?.label ?? value;
       } else {
-        label = [value.from, value.to].filter(Boolean).join(" → ");
+        label =
+          def.type === "date-range" && isDatePreset(value.preset)
+            ? datePresetLabel(value.preset, isAr)
+            : [value.from, value.to].filter(Boolean).join(" → ");
       }
       if (!label) return null;
       return { key: def.key, label: `${def.label}: ${label}` };

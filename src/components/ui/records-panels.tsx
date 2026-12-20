@@ -15,6 +15,13 @@ import { useI18n } from "@/lib/i18n";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui/table-toolbar";
+import {
+  DATE_PRESETS,
+  datePresetLabel,
+  isDatePreset,
+  matchDatePreset,
+  resolveDatePreset,
+} from "@/lib/records/date-presets";
 
 /**
  * Filter and sort panels shared by every records screen.
@@ -286,25 +293,7 @@ function FilterControl({
   }
 
   if (def.type === "date-range") {
-    const range = typeof value === "object" && value != null ? value : {};
-    return (
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          type="date"
-          aria-label={`${def.label} — ${t("common.from")}`}
-          value={range.from ?? ""}
-          onChange={(event) => onChange({ ...range, from: event.target.value || undefined })}
-          className={controlClass}
-        />
-        <input
-          type="date"
-          aria-label={`${def.label} — ${t("common.to")}`}
-          value={range.to ?? ""}
-          onChange={(event) => onChange({ ...range, to: event.target.value || undefined })}
-          className={controlClass}
-        />
-      </div>
-    );
+    return <DateRangeControl def={def} value={value} onChange={onChange} />;
   }
 
   if (def.type === "number-range") {
@@ -319,6 +308,92 @@ function FilterControl({
       onChange={(event) => onChange(event.target.value || undefined)}
       className={controlClass}
     />
+  );
+}
+
+/**
+ * فلترة التاريخ: اختصارات سريعة بنفس أسلوب لوحة التحكم
+ * (اليوم · أمس · هذا الأسبوع · هذا الشهر · هذه السنة) ثم حقلا «من / إلى»
+ * للإدخال اليدوي. اختيار اختصار يملأ الحقلين، وتعديل أي حقل يدويًا يلغي
+ * الاختصار فتصبح الفترة مخصّصة.
+ */
+function DateRangeControl({
+  def,
+  value,
+  onChange,
+}: {
+  def: FilterDefinition;
+  value: FilterValues[string];
+  onChange: (value: FilterValues[string]) => void;
+}) {
+  const { t, dir } = useI18n();
+  const isAr = dir === "rtl";
+  const range = typeof value === "object" && value != null ? value : {};
+  const activePreset = isDatePreset(range.preset)
+    ? range.preset
+    : matchDatePreset(range.from, range.to);
+
+  const setManual = (patch: { from?: string; to?: string }) => {
+    const next = { from: range.from, to: range.to, ...patch };
+    onChange(next.from || next.to ? { from: next.from, to: next.to } : undefined);
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div
+        className="grid grid-cols-3 gap-1.5 min-[420px]:grid-cols-5"
+        role="radiogroup"
+        aria-label={isAr ? "اختصارات الفترة" : "Period shortcuts"}
+      >
+        {DATE_PRESETS.map((preset) => {
+          const selected = activePreset === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(selected ? undefined : resolveDatePreset(preset))}
+              className={cn(
+                "h-8 min-w-0 truncate rounded-full border px-1.5 text-[11px] font-bold transition-all active:scale-95",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                selected
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-border/60 bg-zinc-50 text-muted-foreground hover:text-foreground dark:bg-zinc-900/60",
+              )}
+            >
+              {datePresetLabel(preset, isAr)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1">
+          <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+            {t("common.from")}
+          </span>
+          <input
+            type="date"
+            aria-label={`${def.label} — ${t("common.from")}`}
+            value={range.from ?? ""}
+            onChange={(event) => setManual({ from: event.target.value || undefined })}
+            className={controlClass}
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+            {t("common.to")}
+          </span>
+          <input
+            type="date"
+            aria-label={`${def.label} — ${t("common.to")}`}
+            value={range.to ?? ""}
+            onChange={(event) => setManual({ to: event.target.value || undefined })}
+            className={controlClass}
+          />
+        </label>
+      </div>
+    </div>
   );
 }
 
