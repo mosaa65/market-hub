@@ -167,9 +167,19 @@ function AuthPage() {
   const idInputRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
+  // الانتقال للوحة التحكم يتم فقط بعد أن تصل الجلسة إلى سياق المصادقة.
+  // كان الانتقال يتم فور نجاح الطلب، فيصل المستخدم للوحة قبل أن يعرف
+  // التطبيق بالجلسة فيُعاد إلى هذه الصفحة، ويضطر للضغط على «دخول» مرة ثانية.
+  const [awaitingSession, setAwaitingSession] = useState(false);
   useEffect(() => {
     if (session) navigate({ to: "/dashboard", replace: true });
   }, [session, navigate]);
+  // احتياط: إن لم تصل الجلسة خلال 10 ثوانٍ نعيد الزر لحالته.
+  useEffect(() => {
+    if (!awaitingSession) return;
+    const id = window.setTimeout(() => setAwaitingSession(false), 10_000);
+    return () => window.clearTimeout(id);
+  }, [awaitingSession]);
 
   // تذكّر آخر طريقة دخول استخدمها المستخدم (تُقرأ بعد التركيب لتفادي اختلاف SSR)
   useEffect(() => {
@@ -180,6 +190,26 @@ function AuthPage() {
       // التخزين غير متاح — نبقى على الافتراضي
     }
   }, []);
+
+  /**
+   * حقل الهاتف يقبل الأرقام فقط (مع + في البداية). وإن ملأ المتصفح أو الحافظة
+   * بريداً إلكترونياً فيه (الحساب المحفوظ بالبريد)، ننقله لوضع البريد بدل أن
+   * يظهر في حقل الرقم.
+   */
+  function handlePhoneInput(raw: string) {
+    if (error) setError(null);
+    if (raw.includes("@")) {
+      setPhoneNumber("");
+      setEmailAddress(raw.trim());
+      switchMode("email");
+      return;
+    }
+    const toWestern = raw
+      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+    const plus = toWestern.trimStart().startsWith("+") ? "+" : "";
+    setPhoneNumber(plus + toWestern.replace(/\D/g, ""));
+  }
 
   function switchMode(mode: AuthMode) {
     if (mode === authMode) return;
@@ -227,7 +257,7 @@ function AuthPage() {
 
   function onSuccess() {
     toast.success(t("auth.signin_success"));
-    navigate({ to: "/dashboard", replace: true });
+    setAwaitingSession(true);
   }
 
   function failValidation(path: PropertyKey | undefined, message: string) {
@@ -291,7 +321,7 @@ function AuthPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (busy) return;
     setError(null);
     setLoading(true);
     try {
@@ -302,6 +332,7 @@ function AuthPage() {
       setLoading(false);
     }
   }
+  const busy = loading || awaitingSession;
 
   const ArrowIcon = isRtl ? ArrowLeft : ArrowRight;
   const idInvalid = error?.field === "id";
@@ -362,7 +393,7 @@ function AuthPage() {
             <SegmentedControl
               value={authMode}
               onChange={switchMode}
-              disabled={loading}
+              disabled={busy}
               options={[
                 { value: "phone", label: tr("الهاتف", "Phone") },
                 { value: "email", label: tr("البريد", "Email") },
@@ -386,7 +417,7 @@ function AuthPage() {
                         setCountry(c);
                         idInputRef.current?.focus();
                       }}
-                      disabled={loading}
+                      disabled={busy}
                       variant="inline"
                     />
                     <span className="my-3 w-px bg-border" aria-hidden />
@@ -394,15 +425,21 @@ function AuthPage() {
                       ref={idInputRef}
                       id="login-phone"
                       value={phoneNumber}
-                      onChange={(e) => {
-                        setPhoneNumber(e.target.value);
-                        if (error) setError(null);
+                      onChange={(e) => handlePhoneInput(e.target.value)}
+                      onPaste={(e) => {
+                        const text = e.clipboardData.getData("text");
+                        if (text.includes("@")) {
+                          e.preventDefault();
+                          handlePhoneInput(text);
+                        }
                       }}
                       type="tel"
+                      name="phone"
                       inputMode="tel"
                       autoComplete="tel-national"
+                      pattern="[0-9+]*"
                       spellCheck={false}
-                      disabled={loading}
+                      disabled={busy}
                       aria-invalid={idInvalid || undefined}
                       className="min-w-0 flex-1 bg-transparent px-3 text-[15px] tracking-wide text-foreground outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed"
                       placeholder={country.placeholder}
@@ -426,7 +463,7 @@ function AuthPage() {
                       autoComplete="username email"
                       autoCapitalize="none"
                       spellCheck={false}
-                      disabled={loading}
+                      disabled={busy}
                       dir="ltr"
                       aria-invalid={idInvalid || undefined}
                       className="min-w-0 flex-1 bg-transparent px-4 text-[15px] text-foreground outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed"
@@ -444,7 +481,7 @@ function AuthPage() {
                   setPassword(v);
                   if (error) setError(null);
                 }}
-                disabled={loading}
+                disabled={busy}
                 invalid={passwordInvalid}
                 label={t("common.password")}
                 showLabel={tr("إظهار كلمة المرور", "Show password")}
@@ -455,10 +492,10 @@ function AuthPage() {
               <Button
                 type="submit"
                 size="lg"
-                loading={loading}
+                loading={busy}
                 className="group h-12 w-full rounded-xl text-[15px] font-bold"
               >
-                {loading ? (
+                {busy ? (
                   tr("جارٍ الدخول…", "Signing in…")
                 ) : (
                   <>
