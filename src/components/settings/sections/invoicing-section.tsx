@@ -37,6 +37,7 @@ import { getCurrencyOptions, getCurrencySymbol, type CurrencyOption } from "@/li
 import { FlagIcon, currencyToCountryCode } from "@/components/ui/flag-icon";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { cn } from "@/lib/utils";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 interface InvoicingSectionProps {
   form: any;
@@ -50,10 +51,7 @@ interface InvoicingSectionProps {
 const TAX_PRESETS = [0, 5, 10, 15] as const;
 
 function formatPreviewAmount(amount: number, symbol: string): string {
-  const formatted = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
+  const formatted = formatAmountNumber(amount);
   return `${formatted} ${symbol}`;
 }
 

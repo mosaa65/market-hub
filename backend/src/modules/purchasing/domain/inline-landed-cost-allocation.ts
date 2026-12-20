@@ -7,6 +7,8 @@
  * مجموع التخصيصات مجموع البنود تماماً.
  */
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** تكاليف الوحدة تُحفظ بـ 9 منازل (numeric(24,9))؛ قصّها لمنزلتين يُحدث فروق تكلفة وهمية. */
+const round9 = (n: number) => Math.round((n + Number.EPSILON) * 1e9) / 1e9;
 
 export interface AllocationLine {
   quantity: number;
@@ -72,10 +74,10 @@ export function allocateInlineLandedCosts(
 
   return lines.map((line, idx) => {
     const q = Math.max(0, Number(line.quantity) || 0);
-    const perUnit = q > 0 ? round2(allocated[idx] / q) : 0;
+    const perUnit = q > 0 ? allocated[idx] / q : 0;
     return {
       allocatedCost: allocated[idx],
-      effectiveUnitCost: round2(line.unitCost + perUnit),
+      effectiveUnitCost: round9(line.unitCost + perUnit),
     };
   });
 }

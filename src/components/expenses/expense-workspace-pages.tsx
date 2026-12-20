@@ -31,7 +31,7 @@ import {
 import type { ExpenseListRow, ExpenseReportGroupBy } from "@/lib/expenses/types";
 import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { useToastMessage } from "@/hooks/use-toast-message";
 
@@ -306,7 +306,7 @@ export function ExpenseServiceCostingPage() {
   );
   const number = (value: number | string | null | undefined) => {
     if (value == null || value === "") return "—";
-    return Number(value).toLocaleString(isAr ? "ar" : "en-US", { maximumFractionDigits: 2 });
+    return formatAmountNumber(Number(value), { locale: isAr ? "ar" : "en-US" });
   };
   const money = (value: number | string | null | undefined) =>
     value == null || value === "" ? "—" : `${number(value)} ${getCompanyCurrencySymbol()}`;

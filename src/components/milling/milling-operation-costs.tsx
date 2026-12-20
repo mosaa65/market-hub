@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fuel, Wand2, ChevronDown } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -24,8 +25,7 @@ const EMPTY_COSTS: MillingOperationCostInput = {
   directLaborCost: "",
 };
 
-const fmt = (value: number, digits = 2) =>
-  value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits });
+const fmt = (value: number, digits = 9) => formatAmountNumber(value, { maxDecimals: digits });
 
 /**
  * بطاقة تكاليف تشغيل الطحن — بنفس أسلوب بطاقة «أجور الخدمة» في سند الاستلام:

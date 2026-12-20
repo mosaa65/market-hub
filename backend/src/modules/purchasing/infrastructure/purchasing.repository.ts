@@ -826,7 +826,7 @@ export class PurchasingRepository {
               sm.warehouse_id::text,
               sum(sm.quantity)::text AS signed_qty,
               CASE WHEN sum(sm.quantity) <> 0 AND sum(coalesce(sm.total_cost, 0)) > 0
-                   THEN round(sum(coalesce(sm.total_cost, 0)) / abs(sum(sm.quantity)), 4)::text
+                   THEN round(sum(coalesce(sm.total_cost, 0)) / abs(sum(sm.quantity)), 9)::text
                    ELSE NULL END AS avg_unit_cost
          FROM public.stock_movements sm
         WHERE sm.source_type = 'purchase_invoice'

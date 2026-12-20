@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { memo } from "react";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -368,7 +369,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
           results.push({
             id: `inv-${inv.id}`,
             title: `${isAr ? "فاتورة رقم" : "Invoice #"} ${inv.invoice_number}`,
-            subtitle: `${customerName} • ${Number(inv.total ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+            subtitle: `${customerName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
             category: "invoice",
             to: `/sales?invoiceId=${inv.id}`,
             badge: isAr ? "مبيعات" : "Sale",
@@ -382,7 +383,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
           results.push({
             id: `pinv-${inv.id}`,
             title: `${isAr ? "فاتورة شراء" : "Purchase"} ${inv.invoice_number}`,
-            subtitle: `${supplierName} • ${Number(inv.total ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+            subtitle: `${supplierName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
             category: "purchase",
             to: `/purchases?invoiceId=${inv.id}`,
             badge: isAr ? "مشتريات" : "Purchase",
@@ -398,7 +399,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `prod-${p.id}`,
               title: p.name_ar || p.name,
-              subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${Number(p.sale_price ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${formatAmountNumber(Number(p.sale_price ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
               category: "product",
               to: `/products?productId=${p.id}`,
               actions: showInventory
@@ -418,7 +419,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `cust-${c.id}`,
               title: c.name,
-              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${Number(c.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${formatAmountNumber(Number(c.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
               category: "customer",
               to: `/customers/${c.id}`,
               actions: showSales
@@ -438,7 +439,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `supp-${s.id}`,
               title: s.name,
-              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${Number(s.balance ?? 0).toLocaleString()} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${formatAmountNumber(Number(s.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
               category: "supplier",
               to: `/suppliers/${s.id}`,
               badge: isAr ? "مورد" : "Supplier",

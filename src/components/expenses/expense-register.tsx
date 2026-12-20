@@ -18,7 +18,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { moneyCell } from "@/lib/format";
-import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
@@ -889,9 +889,9 @@ export function ExpenseRegister({
       row.description ?? "",
       (ar ? row.primary_category_ar || row.primary_category : row.primary_category) ?? "",
       getStatusLabel(row.status, ar),
-      Number(row.total_amount).toFixed(2),
-      Number(row.paid_amount).toFixed(2),
-      Number(row.remaining_amount).toFixed(2),
+      formatAmountNumber(Number(row.total_amount), { grouping: false }),
+      formatAmountNumber(Number(row.paid_amount), { grouping: false }),
+      formatAmountNumber(Number(row.remaining_amount), { grouping: false }),
     ]);
 
     const csv = [header, ...body]

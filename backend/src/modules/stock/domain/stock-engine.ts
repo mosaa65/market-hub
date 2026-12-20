@@ -113,7 +113,7 @@ export class StockEngine {
 
     if (a.signedQty > 0) {
       if (a.unitCost !== null) incomingCost = a.unitCost;
-      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 6);
+      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 9);
       else incomingCost = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
       const eff = incomingCost ?? 0;
       val1 = roundN(val0 + roundN(a.signedQty * eff, 9), 9);
@@ -131,7 +131,7 @@ export class StockEngine {
           ? a.unitCost
           : null;
       if (requestedReversalCost !== null) outCost = requestedReversalCost;
-      else if (qty0 > 0) outCost = roundN(val0 / qty0, 6);
+      else if (qty0 > 0) outCost = roundN(val0 / qty0, 9);
       else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
       val1 = roundN(val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 9), 9);
       if (requestedReversalCost !== null && qty1 > 0 && val1 < 0 && val1 >= -0.02) {
@@ -157,7 +157,7 @@ export class StockEngine {
     if (a.ownerType === "COMPANY") {
       const { rows: avgRows } = await tx.query<{ avg_cost: string | null }>(
         `SELECT CASE WHEN sum(l.quantity) > 0
-                     THEN round(sum(l.total_value) / sum(l.quantity), 6)::text
+                     THEN round(sum(l.total_value) / sum(l.quantity), 9)::text
                      ELSE NULL END AS avg_cost
            FROM public.item_cost_layers l
           WHERE l.product_id = $1::uuid AND l.owner_type = 'COMPANY'`,
@@ -166,7 +166,7 @@ export class StockEngine {
       const companyAvgCost =
         avgRows[0]?.avg_cost !== null && avgRows[0]?.avg_cost !== undefined
           ? Number(avgRows[0].avg_cost)
-          : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 6);
+          : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 9);
 
       if (companyAvgCost > 0) {
         await tx.query(
@@ -328,7 +328,15 @@ export class StockEngine {
       layerDelta = roundN(val1 - val0, 2);
       totalCost =
         a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
-      await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, valuation.unitCost);
+      // قيمة الحركة تُحفظ بدقتها الحقيقية (9 منازل) كما تغيّرت بها طبقة التكلفة؛ القيمة
+      // المعادة للقيود المحاسبية تبقى بدقة العملة (منزلتان).
+      const exactMovementValue = roundN(Math.abs(val1 - val0), 9);
+      await this.stockRepo.updateMovementCosts(
+        tx,
+        movementId,
+        exactMovementValue,
+        valuation.unitCost,
+      );
       actualTotalCost = totalCost;
       actualUnitCost = valuation.unitCost;
     } finally {

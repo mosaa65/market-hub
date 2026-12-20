@@ -2,6 +2,7 @@ import { ArrowUpDown, ArrowUp, ArrowDown, Table2, Building2 } from "lucide-react
 import type { ReportColumnDefinition } from "@/lib/reports/types";
 import { Ltr } from "@/components/ltr-value";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 interface ReportDataTableProps {
   columns: ReportColumnDefinition[];
@@ -40,10 +41,7 @@ export function ReportDataTable({
         return (
           <Ltr>
             <span className="font-mono font-medium">
-              {num.toLocaleString("en-US", {
-                minimumFractionDigits: 0,
-                maximumFractionDigits: 2,
-              })}
+              {formatAmountNumber(num)}
             </span>{" "}
             <span className="text-[10px] text-muted-foreground">{unit}</span>
           </Ltr>

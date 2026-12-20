@@ -22,6 +22,7 @@ export default defineConfig({
      * (`npm run test:scripts`) — تضمينها هنا يفشل بـ "No test suite found".
      */
     include: [
+      "src/lib/__tests__/precision-format.test.ts",
       "src/domains/realtime/*.test.ts",
       "src/domains/*/realtime/*.test.ts",
       "src/domains/inventory/services/stock-movement-documents.test.ts",

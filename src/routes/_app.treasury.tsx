@@ -432,7 +432,7 @@ export function TreasuryRegistersPage() {
             row.debit > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/40"
           }`}
         >
-          {row.debit > 0 ? `+${formatSystemNumber(row.debit, { decimals: 2 })}` : "-"}
+          {row.debit > 0 ? `+${formatSystemNumber(row.debit)}` : "-"}
         </span>
       ),
     },
@@ -445,7 +445,7 @@ export function TreasuryRegistersPage() {
             row.credit > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground/40"
           }`}
         >
-          {row.credit > 0 ? `-${formatSystemNumber(row.credit, { decimals: 2 })}` : "-"}
+          {row.credit > 0 ? `-${formatSystemNumber(row.credit)}` : "-"}
         </span>
       ),
     },
@@ -777,8 +777,8 @@ export function TreasuryRegistersPage() {
                 currency={currencySymbol}
                 subtitle={
                   isRtl
-                    ? `وارد ${formatSystemNumber(stats.inflow, { decimals: 2 })} · صادر ${formatSystemNumber(stats.outflow, { decimals: 2 })}`
-                    : `In ${formatSystemNumber(stats.inflow, { decimals: 2 })} · Out ${formatSystemNumber(stats.outflow, { decimals: 2 })}`
+                    ? `وارد ${formatSystemNumber(stats.inflow)} · صادر ${formatSystemNumber(stats.outflow)}`
+                    : `In ${formatSystemNumber(stats.inflow)} · Out ${formatSystemNumber(stats.outflow)}`
                 }
                 badge={
                   v.isDefault
@@ -889,11 +889,11 @@ export function TreasuryRegistersPage() {
               <div className="flex items-baseline gap-1 font-mono font-black">
                 {row.debit > 0 ? (
                   <span className="text-emerald-600 dark:text-emerald-400">
-                    +{formatSystemNumber(row.debit, { decimals: 2 })}
+                    +{formatSystemNumber(row.debit)}
                   </span>
                 ) : (
                   <span className="text-rose-600 dark:text-rose-400">
-                    -{formatSystemNumber(row.credit, { decimals: 2 })}
+                    -{formatSystemNumber(row.credit)}
                   </span>
                 )}
                 <span className="text-[10px] text-muted-foreground font-normal">
@@ -972,7 +972,7 @@ export function TreasuryRegistersPage() {
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
                     {selectedMovement.debit > 0
-                      ? formatSystemNumber(selectedMovement.debit, { decimals: 2 })
+                      ? formatSystemNumber(selectedMovement.debit)
                       : "-"}
                   </span>
                 </div>
@@ -982,7 +982,7 @@ export function TreasuryRegistersPage() {
                   </span>
                   <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-sm">
                     {selectedMovement.credit > 0
-                      ? formatSystemNumber(selectedMovement.credit, { decimals: 2 })
+                      ? formatSystemNumber(selectedMovement.credit)
                       : "-"}
                   </span>
                 </div>

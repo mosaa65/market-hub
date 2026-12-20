@@ -1,5 +1,6 @@
 import { openPrintWindow } from "@/lib/print/print-window";
 import type { HrPayrollPeriod, HrPayrollRun, HrPayslip } from "@/lib/hr/types";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 /**
  * كشف راتب (FR-PAY-9) — صفحة A4 مستقلة تُطبع عبر iframe المشترك.
@@ -35,10 +36,7 @@ function esc(value: unknown): string {
 }
 
 function money(value: number, symbol: string): string {
-  const formatted = new Intl.NumberFormat("ar", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number.isFinite(value) ? value : 0);
+  const formatted = formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" });
   return `${formatted} <span class="cur">${esc(symbol)}</span>`;
 }
 

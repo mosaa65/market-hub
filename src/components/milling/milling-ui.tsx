@@ -11,7 +11,7 @@
 import * as React from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
 import { FORM_NAVIGATION_SKIP_ATTRIBUTE, moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
@@ -364,10 +364,7 @@ export function QueryErrorGuard({ error }: { error: unknown }) {
 /** رقم بتنسيق عددي نظيف للعرض — فواصل آلاف وأرقام النظام. */
 export function fmtNum(n: number | null | undefined): string {
   const v = Number(n ?? 0);
-  const base = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(v);
+  const base = formatAmountNumber(v);
   return toSystemDigits(base);
 }
 

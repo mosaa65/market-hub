@@ -21,6 +21,7 @@
  * a later visit. So the basis is explicit (per sack, per ton, or a lump sum
  * agreed once) and the agreed total is shown before anything is saved.
  */
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { useMemo } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -313,7 +314,7 @@ function MillingTermsFields({
               <option value="">{isRtl ? "— اختر صنف الكيس —" : "— Select bag item —"}</option>
               {packagingProducts.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({p.sale_price.toLocaleString()} {isRtl ? "ر.ي" : ""})
+                  {p.name} ({formatAmountNumber(p.sale_price)} {isRtl ? "ر.ي" : ""})
                 </option>
               ))}
             </select>
@@ -336,7 +337,7 @@ function MillingTermsFields({
           {isRtl ? "أجرة الطحن المتفق عليها" : "Agreed milling fee"}
         </span>
         <span className="font-mono text-sm font-bold text-amber-700 dark:text-amber-300">
-          {fee.toLocaleString()} {isRtl ? "ر.ي" : ""}
+          {formatAmountNumber(fee)} {isRtl ? "ر.ي" : ""}
         </span>
       </div>
     </div>

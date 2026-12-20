@@ -1,5 +1,5 @@
 import { money } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { paymentMethodLabel, toCatalogId } from "@/lib/payments/payment-methods";
 import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
 import type {
@@ -282,9 +282,7 @@ export function safeFormatDate(value: unknown, _language?: MessageLanguage): str
 function number(value: unknown, _language: MessageLanguage): string {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return "";
-  const formatted = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 2,
-  }).format(parsed);
+  const formatted = formatAmountNumber(parsed);
   return toSystemDigits(formatted);
 }
 

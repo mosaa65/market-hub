@@ -654,7 +654,7 @@ export class ProductionService {
         allocated = roundN(allocatableWip / preparedOutputs.length, 2);
       }
       remainingWip = roundN(remainingWip - allocated, 2);
-      const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 6) : 0;
+      const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 9) : 0;
 
       const outputId = await this.productionRepo.insertProductionOutput(tx, {
         orderId,

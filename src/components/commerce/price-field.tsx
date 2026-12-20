@@ -1,5 +1,6 @@
 import { AmountInput } from "@/components/commerce/amount-input";
 import { cn } from "@/lib/utils";
+import { MONEY_MAX_DECIMALS } from "@/lib/format-preferences";
 
 export interface PriceFieldProps {
   value: number;
@@ -28,7 +29,7 @@ export function PriceField({
         onValueChange={(next) => onChange(next === "" ? min : Number(next))}
         label={ariaLabel ?? "Price"}
         min={min}
-        decimals={2}
+        decimals={MONEY_MAX_DECIMALS}
         disabled={disabled}
         className={cn(
           "h-6.5 w-full min-w-[3.5rem] rounded-md border px-1.5 text-center font-mono text-[11px] font-semibold outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20",

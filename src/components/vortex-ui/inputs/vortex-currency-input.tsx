@@ -4,6 +4,7 @@ import * as React from "react";
 import { Coins, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { MONEY_MAX_DECIMALS } from "@/lib/format-preferences";
 
 export interface VortexCurrencyInputProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
@@ -47,13 +48,13 @@ export const VortexCurrencyInput = React.forwardRef<HTMLInputElement, VortexCurr
       onChange,
       currency,
       currencySymbol,
-      decimals = 2,
+      decimals = MONEY_MAX_DECIMALS,
       min = 0,
       max,
       showClear = false,
       className,
       disabled,
-      placeholder = "0.00",
+      placeholder = "0",
       ...props
     },
     ref,

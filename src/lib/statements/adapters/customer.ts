@@ -12,6 +12,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { LedgerEntry, StatementEntity } from "../types";
 import { customerLedgerTable } from "../untyped";
+import { formatAmountNumber } from "@/lib/format-preferences";
 
 /** صفوف دفتر العميل كما تُقرأ من قاعدة البيانات */
 interface CustomerLedgerRow {
@@ -212,7 +213,7 @@ function formatTenderBreakdown(splits: unknown): string | null {
       const method = String(part.method ?? "").trim();
       const amount = Number(part.amount ?? 0);
       if (!method || amount <= 0) return null;
-      return `${labels[method] ?? method} ${amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+      return `${labels[method] ?? method} ${formatAmountNumber(amount)}`;
     })
     .filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" | ") : null;

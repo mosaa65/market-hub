@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   BarChart,
@@ -413,7 +414,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${Number(val).toLocaleString()} ${currencySymbol}`,
+                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
                         metricLabel,
                       ]}
                       labelFormatter={(label) => `العنصر: ${label}`}
@@ -480,7 +481,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${Number(val).toLocaleString()} ${currencySymbol}`,
+                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
                         metricLabel,
                       ]}
                     />
@@ -513,7 +514,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${Number(val).toLocaleString()} ${currencySymbol}`,
+                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
                         metricLabel,
                       ]}
                     />
@@ -535,7 +536,7 @@ export function ChartReportTemplate({
                 <span className="font-mono font-semibold text-foreground">
                   {metricKey === "quantity"
                     ? `${totalChartValue.toLocaleString()} وحدة`
-                    : `${totalChartValue.toLocaleString()} ${currencySymbol}`}
+                    : `${formatAmountNumber(totalChartValue)} ${currencySymbol}`}
                 </span>
               </span>
             </div>
@@ -580,8 +581,8 @@ export function ChartReportTemplate({
 
                       <span className="font-mono font-bold text-foreground">
                         {metricKey === "quantity"
-                          ? Number(item.value).toLocaleString()
-                          : `${Number(item.value).toLocaleString()} ${currencySymbol}`}
+                          ? formatAmountNumber(Number(item.value))
+                          : `${formatAmountNumber(Number(item.value))} ${currencySymbol}`}
                       </span>
                     </div>
                   </div>

@@ -590,7 +590,7 @@ export class SalesRepository {
   ): Promise<number | null> {
     const { rows } = await tx.query<{ unit_cost: string | null }>(
       `SELECT CASE WHEN sum(sm.quantity) < 0
-                   THEN round(sum(sm.total_cost) / abs(sum(sm.quantity)), 4)::text
+                   THEN round(sum(sm.total_cost) / abs(sum(sm.quantity)), 9)::text
                    ELSE NULL END AS unit_cost
          FROM public.stock_movements sm
         WHERE sm.source_type = 'sales_invoice' AND sm.source_id = $1::uuid

@@ -35,10 +35,58 @@ export function formatRevisionVersion(revision: number | string | null | undefin
   return `v${toSystemDigits(safe)}`;
 }
 
-/** هل للمبلغ كسر عشري حقيقي بعد التقريب لخانتين؟ (5000 → لا، 12.5 → نعم) */
+/**
+ * أقصى منازل عشرية للمبالغ وأسعار/تكاليف الوحدة — مطابقة لدقة التخزين في قاعدة
+ * البيانات (numeric(24,9) لتكاليف الوحدة و numeric(28,9) لقيم المخزون).
+ * التحويل بين الوحدات والمتوسط المرجح ينتجان كسورًا دقيقة؛ قصّها لمنزلتين عند
+ * العرض أو الإدخال يُظهر أرباحًا أو خسائر وهمية.
+ */
+export const MONEY_MAX_DECIMALS = 9;
+
+/**
+ * يزيل ضجيج الفاصلة العائمة (0.1 + 0.2 = 0.30000000000000004) ويقرّب لدقة التخزين،
+ * دون أن يقص الكسور الحقيقية. للعرض فقط — لا يُستخدم لإعادة الحفظ.
+ */
+export function cleanAmount(value: number, maxDecimals = MONEY_MAX_DECIMALS): number {
+  if (!Number.isFinite(value)) return 0;
+  const precise = Number(value.toPrecision(15));
+  return Number(precise.toFixed(maxDecimals));
+}
+
+/** عدد المنازل العشرية الحقيقية في المبلغ (بعد إزالة الأصفار الزائدة)، بحد أقصى 9. */
+export function amountFractionDigits(value: number, maxDecimals = MONEY_MAX_DECIMALS): number {
+  const clean = cleanAmount(value, maxDecimals);
+  if (Number.isInteger(clean)) return 0;
+  const fixed = Math.abs(clean).toFixed(maxDecimals).replace(/0+$/, "");
+  const point = fixed.indexOf(".");
+  return point < 0 ? 0 : fixed.length - point - 1;
+}
+
+/** هل للمبلغ كسر عشري حقيقي؟ (5000 → لا، 12.5 → نعم، 2000.34568 → نعم) */
 export function hasRealFraction(value: number): boolean {
-  if (!Number.isFinite(value)) return false;
-  return Math.round(Math.abs(value) * 100) % 100 !== 0;
+  return amountFractionDigits(value) > 0;
+}
+
+/**
+ * التنسيق الموحد لأرقام المبالغ (بدون رمز عملة ولا تحويل نمط الأرقام):
+ * - الرقم الصحيح بلا منازل: 2000 → "2,000"
+ * - الكسر يظهر بقيمته الحقيقية حتى 9 منازل: 2000.34568 → "2,000.34568"
+ * - الكسر القصير يُكمل لمنزلتين كعرض نقدي: 12.5 → "12.50"
+ */
+export function formatAmountNumber(
+  value: number | string | null | undefined,
+  options?: { locale?: string; grouping?: boolean; maxDecimals?: number; minDecimals?: number },
+): string {
+  const raw = typeof value === "string" ? Number(value) : Number(value ?? 0);
+  const maxDecimals = options?.maxDecimals ?? MONEY_MAX_DECIMALS;
+  const clean = cleanAmount(Number.isFinite(raw) ? raw : 0, maxDecimals);
+  const digits = amountFractionDigits(clean, maxDecimals);
+  const minDecimals = Math.min(digits > 0 ? (options?.minDecimals ?? 2) : 0, maxDecimals);
+  return new Intl.NumberFormat(options?.locale ?? "en-US", {
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: Math.max(minDecimals, digits),
+    useGrouping: options?.grouping ?? true,
+  }).format(clean === 0 ? 0 : clean);
 }
 
 export function formatSystemNumber(
@@ -46,12 +94,15 @@ export function formatSystemNumber(
   options?: { decimals?: number; currency?: string },
 ): string {
   const num = typeof value === "string" ? parseFloat(value) || 0 : value;
-  // لا تُعرض أصفار عشرية وهمية (5,000.00): الكسور تظهر فقط إذا كانت حقيقية.
-  const decimals = options?.decimals ?? (hasRealFraction(num) ? 2 : 0);
-  const formatted = num.toLocaleString("en-US", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
+  // لا تُعرض أصفار عشرية وهمية (5,000.00): الكسور تظهر فقط إذا كانت حقيقية،
+  // وبقيمتها الكاملة حتى 9 منازل (2,000.34568).
+  const formatted =
+    options?.decimals != null
+      ? num.toLocaleString("en-US", {
+          minimumFractionDigits: options.decimals,
+          maximumFractionDigits: options.decimals,
+        })
+      : formatAmountNumber(num);
 
   const converted = toSystemDigits(formatted);
   if (options?.currency) {

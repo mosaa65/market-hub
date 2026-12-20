@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -795,7 +796,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           </span>
           <span className="text-muted-foreground">
             {t("قيمة المخزون", "Stock value")}:{" "}
-            <b className="font-mono text-foreground">{simResult.totalVal.toLocaleString()}</b>
+            <b className="font-mono text-foreground">{formatAmountNumber(simResult.totalVal)}</b>
           </span>
           <span className="inline-flex items-center gap-1 text-muted-foreground">
             {t("التغير", "Change")}:

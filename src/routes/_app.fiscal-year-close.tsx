@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -189,13 +190,13 @@ function FiscalYearClosePage() {
                   <div className="rounded-lg border p-3">
                     <p className="text-xs text-muted-foreground">{t("إجمالي المدين")}</p>
                     <p className="text-lg font-semibold">
-                      {summary?.total_debit.toLocaleString() ?? "0"}
+                      {formatAmountNumber(summary?.total_debit ?? 0)}
                     </p>
                   </div>
                   <div className="rounded-lg border p-3">
                     <p className="text-xs text-muted-foreground">{t("إجمالي الدائن")}</p>
                     <p className="text-lg font-semibold">
-                      {summary?.total_credit.toLocaleString() ?? "0"}
+                      {formatAmountNumber(summary?.total_credit ?? 0)}
                     </p>
                   </div>
                   <div className="rounded-lg border p-3">

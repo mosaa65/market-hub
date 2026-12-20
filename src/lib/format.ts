@@ -1,4 +1,4 @@
-import { hasRealFraction, toSystemDigits } from "./format-preferences";
+import { amountFractionDigits, formatAmountNumber, toSystemDigits } from "./format-preferences";
 import { getCurrencySymbol } from "./currencies";
 import {
   getCachedCompanyProfile,
@@ -44,10 +44,7 @@ export function money(n: number, currency?: string, locale?: string) {
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
   const symbol = getCurrencySymbol(currencyCode, symbolLocale);
 
-  const base = new Intl.NumberFormat(numberLocale, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: Math.max(2, moneyFractionDigits(n)),
-  }).format(n);
+  const base = formatAmountNumber(n, { locale: numberLocale });
   return toSystemDigits(`${base} ${symbol}`);
 }
 
@@ -119,11 +116,7 @@ export function splitAmountAndCurrency(
 ): { amount: string; currency: string | null } {
   if (typeof input === "number") {
     return {
-      amount: new Intl.NumberFormat("en-US", {
-        minimumFractionDigits: hasRealFraction(input) ? 2 : 0,
-        maximumFractionDigits: Math.max(2, moneyFractionDigits(input)),
-        useGrouping: true,
-      }).format(input),
+      amount: formatAmountNumber(input),
       currency: fallbackCurrency || null,
     };
   }
@@ -139,39 +132,27 @@ export function splitAmountAndCurrency(
 }
 
 /**
- * يحدد عدد المنازل العشرية المناسب للمبالغ: الكسور الصغيرة جداً
- * (مثل أسعار التحويل والمتوسط المرجح 0.000333) لا تُقص إلى 2.
+ * عدد المنازل العشرية الحقيقية للمبلغ (حتى 9 منازل مطابقة لدقة التخزين).
+ * الكسور الدقيقة الناتجة من التحويل بين الوحدات أو المتوسط المرجح (0.000333 أو
+ * 2000.34568) لا تُقص إلى منزلتين، والرقم الصحيح يعود 0.
  */
-export function moneyFractionDigits(n: number, max = 2): number {
-  const abs = Math.abs(n);
-  if (!Number.isFinite(abs) || Number.isInteger(n)) return 0;
-  if (abs >= 1) return max;
-  // أرقام أصغر من 1 تحتاج دقة أعلى حتى لا تظهر "0"
-  for (let d = max + 1; d <= 6; d++) {
-    if (Math.round(abs * 10 ** d) / 10 ** d > 0 || abs * 10 ** d >= 1) return d;
-  }
-  return 6;
+export function moneyFractionDigits(n: number, max = 9): number {
+  return amountFractionDigits(n, Math.max(max, 0));
 }
 
 /**
- * Money for dense table cells: always grouped with thousands separators, two
- * decimals only when the amount has a real fraction, no currency symbol (the column header carries the unit).
+ * Money for dense table cells: always grouped with thousands separators, the real
+ * fraction (up to 9 decimals) only when the amount has one, no currency symbol (the column header carries the unit).
  *
  * IMPORTANT: this is display-only. The stored value is untouched — formatting
  * never round-trips back into the database.
  *
- * Examples: 12500 → "12,500"  ·  1234567.5 → "1,234,567.50"
+ * Examples: 12500 → "12,500"  ·  1234567.5 → "1,234,567.50"  ·  2000.34568 → "2,000.34568"
  */
 export function moneyCell(n: number | string | null | undefined, locale = "en-US"): string {
   const value = typeof n === "string" ? Number(n) : n;
   if (value == null || !Number.isFinite(value)) return "—";
-  return toSystemDigits(
-    new Intl.NumberFormat(locale, {
-      minimumFractionDigits: hasRealFraction(value) ? 2 : 0,
-      maximumFractionDigits: Math.max(2, moneyFractionDigits(value)),
-      useGrouping: true,
-    }).format(value),
-  );
+  return toSystemDigits(formatAmountNumber(value, { locale }));
 }
 
 /**
@@ -195,10 +176,6 @@ function moneyGrouped(n: number, locale?: string) {
   const numberLocale = locale || "en-US";
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
   const symbol = getCurrencySymbol(settings.currency || "YER", symbolLocale);
-  const base = new Intl.NumberFormat(numberLocale, {
-    minimumFractionDigits: hasRealFraction(n) ? 2 : 0,
-    maximumFractionDigits: Math.max(2, moneyFractionDigits(n)),
-    useGrouping: true,
-  }).format(n);
+  const base = formatAmountNumber(n, { locale: numberLocale });
   return toSystemDigits(`${base} ${symbol}`);
 }

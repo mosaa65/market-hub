@@ -10,6 +10,7 @@
  * والتذاكر اليومية — لأنها كلها تصل هنا على شكل `UnifiedDocumentData`.
  */
 
+import { formatAmountNumber } from "@/lib/format-preferences";
 import type { PrintRequest } from "./engine";
 import { getCachedCompanyProfile, type CompanyProfile } from "./company-profile";
 import { COMPANY_RIGHTS_TEXT } from "./footer";
@@ -49,7 +50,7 @@ const DEFAULTS: Required<Omit<ThermalEscPosOptions, "company">> = {
 
 function money(value: number | undefined, currency: string | undefined, show: boolean): string {
   if (!show) return "";
-  const amount = Number(value ?? 0).toFixed(2);
+  const amount = formatAmountNumber(Number(value ?? 0), { grouping: false });
   return currency ? `${amount} ${currency}` : amount;
 }
 

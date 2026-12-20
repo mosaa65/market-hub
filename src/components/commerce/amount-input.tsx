@@ -1,5 +1,10 @@
 import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
-import { getDigitPreference, toSystemDigits, type DigitStyle } from "@/lib/format-preferences";
+import {
+  MONEY_MAX_DECIMALS,
+  getDigitPreference,
+  toSystemDigits,
+  type DigitStyle,
+} from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
 export interface AmountInputProps {
@@ -80,7 +85,7 @@ export const AmountInput = forwardRef<HTMLInputElement, AmountInputProps>(functi
     disabled = false,
     invalid = false,
     min = 0,
-    decimals = 2,
+    decimals = MONEY_MAX_DECIMALS,
     showLabel = false,
     dir = "auto",
     icon,
