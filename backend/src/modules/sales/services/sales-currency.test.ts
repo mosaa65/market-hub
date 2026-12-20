@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ServerSession } from "../../../core/auth/session-context";
+import { SalesService } from "./sales.service";
+
+function makeSession(): ServerSession {
+  return {
+    userId: "u-owner",
+    role: "owner",
+    email: "owner@example.com",
+    claims: { sub: "u-owner" },
+  } as unknown as ServerSession;
+}
+
+function buildService() {
+  const captured: {
+    invoice?: any;
+    item?: any;
+    journal?: any;
+  } = {};
+
+  const txRunner = {
+    withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
+  };
+  const salesRepo = {
+    getBaseCurrency: async () => "YER",
+    nextInvoiceNumber: async () => "INV-2026-0001",
+    insertSalesInvoice: async (_tx: unknown, args: any) => {
+      captured.invoice = args;
+      return "inv-1";
+    },
+    getLineUomSnapshot: async () => null,
+    insertSalesInvoiceItem: async (_tx: unknown, args: any) => {
+      captured.item = args;
+      return "item-1";
+    },
+    revenueAccountCodeForProduct: async () => "4111",
+    resolveVesselAccountCode: async () => "1101",
+    getSalesCogsByInventoryAccount: async () => [],
+    recalculateCustomerBalance: async () => 0,
+  };
+  const identityRepo = { hasRole: async () => true };
+  const accountingService = {
+    createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+      captured.journal = input;
+      return { entryId: "je-1", entryNumber: "JE-1" };
+    },
+  };
+  const currencyService = {
+    resolveRateInner: async () => ({ rate: 2650, via: "DIRECT" }),
+  };
+
+  const service = new SalesService(
+    txRunner as never,
+    salesRepo as never,
+    { postStockDelta: async () => ({ layerDelta: 0 }) } as never,
+    identityRepo as never,
+    accountingService as never,
+    { delete: () => undefined } as never,
+    currencyService as never,
+  );
+
+  return { service, captured };
+}
+
+test("createSale in USD converts totals to base and preserves original amounts", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  // Header: currency stored, totals expressed in base (100 USD * 2650)
+  assert.equal(captured.invoice.currencyCode, "USD");
+  assert.equal(captured.invoice.exchangeRate, 2650);
+  assert.equal(captured.invoice.baseCurrencyCode, "YER");
+  assert.equal(captured.invoice.total, 265000);
+  assert.equal(captured.invoice.subtotal, 265000);
+
+  // Item: base unit price = 265000, original preserved = 100
+  assert.equal(captured.item.unitPrice, 265000);
+  assert.equal(captured.item.originalUnitPrice, 100);
+  assert.equal(captured.item.originalTotal, 100);
+  assert.equal(captured.item.currencyCode, "USD");
+  assert.equal(captured.item.exchangeRate, 2650);
+
+  // Journal: entry carries invoice currency/rate; sale lines tagged USD
+  assert.equal(captured.journal.currencyCode, "USD");
+  assert.equal(captured.journal.exchangeRate, 2650);
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  const revLine = captured.journal.lines.find((l: any) => l.account_code === "4111");
+  assert.equal(cashLine.currency_code, "USD");
+  assert.equal(cashLine.exchange_rate, 2650);
+  assert.equal(cashLine.debit, 265000);
+  assert.equal(revLine.currency_code, "USD");
+  assert.equal(revLine.credit, 265000);
+});
+
+test("createSale in base currency keeps rate 1 and original equals base", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    items: [{ quantity: 2, unitPrice: 50, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  assert.equal(captured.invoice.currencyCode, "YER");
+  assert.equal(captured.invoice.exchangeRate, 1);
+  assert.equal(captured.invoice.total, 100);
+  assert.equal(captured.item.unitPrice, 50);
+  assert.equal(captured.item.originalUnitPrice, 50);
+  assert.equal(captured.item.originalTotal, 100);
+  assert.equal(captured.journal.currencyCode, "YER");
+  assert.equal(captured.journal.exchangeRate, 1);
+});

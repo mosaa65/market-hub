@@ -22,6 +22,7 @@ import {
   Lock,
   MoreHorizontal,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Server,
@@ -1852,8 +1853,7 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
         <SettingsStat
           icon={<Clock3 />}
           tone="primary"
-          label={t("النسخة القادمة", "Next backup")}
-          value={
+          label={t("النسخة القادمة", "Next backup
             baseline.schedule_enabled && status.next_run_at
               ? formatRelative(status.next_run_at, isAr, now)
               : t("متوقفة", "Paused")

@@ -29,6 +29,12 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { businessTodayKey } from "../../../core/database/business-time";
+import { CurrencyService } from "../../currency/services/currency.service";
+import {
+  findPartyDefaultCurrency,
+  resolveDocumentCurrency,
+} from "../../currency/services/currency-wiring";
 
 @Injectable()
 export class PurchasingService {
@@ -38,6 +44,7 @@ export class PurchasingService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
+    private readonly currencyService?: CurrencyService,
   ) {}
 
   private async assertPurchasingRole(session: ServerSession, tx: any): Promise<void> {
@@ -67,7 +74,31 @@ export class PurchasingService {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
       }
 
-      // حساب الإجماليات
+      // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من المورد أو الأساسية ───
+      // unitCost المُدخل بعملة الفاتورة؛ نحوّله للأساسي (المخزون يُقيّم بالأساسي دائماً)
+      // ونحفظ الأصل في originalUnitCost/originalLineSubtotal.
+      // احتياط: بعض اختبارات الوحدة تستخدم مستودعاً جزئياً بلا getBaseCurrency.
+      const hasCurrencySupport = typeof this.purchasingRepo.getBaseCurrency === "function";
+      const baseCurrency = hasCurrencySupport
+        ? await this.purchasingRepo.getBaseCurrency(tx)
+        : "YER";
+      const supplierDefaultCurrency = hasCurrencySupport
+        ? await findPartyDefaultCurrency(tx, "suppliers", input.supplierId)
+        : null;
+      const effective = hasCurrencySupport
+        ? await resolveDocumentCurrency({
+            requestedCurrency: input.currencyCode ?? null,
+            requestedRate: input.exchangeRate ?? null,
+            partyDefaultCurrency: supplierDefaultCurrency,
+            baseCurrency,
+            date: input.invoiceDate ?? businessTodayKey(),
+            rateResolver: (from, to, date) =>
+              this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+          })
+        : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
+      const fxRate = effective.exchangeRate;
+
+      // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
@@ -77,7 +108,9 @@ export class PurchasingService {
           throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
         }
         const quantity = item.quantity;
-        const unitCost = item.unitCost;
+        const originalUnitCost = item.unitCost;
+        const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
+        const originalLineSubtotal = round2(quantity * originalUnitCost);
         const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
@@ -90,6 +123,8 @@ export class PurchasingService {
           ...item,
           quantity,
           unitCost,
+          originalUnitCost,
+          originalLineSubtotal,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -166,6 +201,9 @@ export class PurchasingService {
         createdBy: session.userId,
         invoiceDate: input.invoiceDate ?? null,
         taxRecoverable: input.taxRecoverable !== false,
+        currencyCode: effective.currencyCode,
+        exchangeRate: effective.exchangeRate,
+        baseCurrencyCode: effective.baseCurrencyCode,
       });
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
@@ -230,6 +268,10 @@ export class PurchasingService {
           uomConversionFactor: factor !== 1 ? factor : null,
           enteredUnitCost: factor !== 1 ? line.unitCost : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
+          originalUnitCost: line.originalUnitCost,
+          originalTotal: line.originalLineSubtotal,
         });
         insertedItemIds.push(itemId);
 
@@ -443,6 +485,8 @@ export class PurchasingService {
           sourceType: "purchase_invoice",
           sourceId: invoiceId,
           isSystem: true,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
           lines: journalLines,
         });
       }

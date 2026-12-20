@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
@@ -29,6 +30,11 @@ import {
   CreateSalesReturnDto,
   AdjustLoyaltyDto,
 } from "../dto/sales.dto";
+import { CurrencyService } from "../../currency/services/currency.service";
+import {
+  findPartyDefaultCurrency,
+  resolveDocumentCurrency,
+} from "../../currency/services/currency-wiring";
 
 @Injectable()
 export class SalesService {
@@ -39,6 +45,7 @@ export class SalesService {
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
     private readonly cacheService: CacheService,
+    private readonly currencyService?: CurrencyService,
   ) {}
 
   private async assertSalesRole(session: ServerSession, tx: any): Promise<void> {
@@ -79,11 +86,36 @@ export class SalesService {
         throw new ValidationError("يجب أن تحتوي الفاتورة على سطر واحد على الأقل");
       }
 
-      // حساب الإجماليات
+      // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من العميل أو الأساسية ───
+      // unitPrice المُدخل بعملة الفاتورة؛ نحوّله للأساسي للقياس والتقارير،
+      // ونحفظ الأصل في originalUnitPrice/originalTotal.
+      // احتياط: بعض اختبارات الوحدة تستخدم مستودعاً جزئياً بلا getBaseCurrency.
+      const hasCurrencySupport = typeof this.salesRepo.getBaseCurrency === "function";
+      const baseCurrency = hasCurrencySupport ? await this.salesRepo.getBaseCurrency(tx) : "YER";
+      const customerDefaultCurrency = hasCurrencySupport
+        ? await findPartyDefaultCurrency(tx, "customers", input.customerId ?? null)
+        : null;
+      const effective = hasCurrencySupport
+        ? await resolveDocumentCurrency({
+            requestedCurrency: input.currencyCode ?? null,
+            requestedRate: input.exchangeRate ?? null,
+            partyDefaultCurrency: customerDefaultCurrency,
+            baseCurrency,
+            date: input.saleDate ?? businessTodayKey(),
+            rateResolver: (from, to, date) =>
+              this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+          })
+        : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
+      const fxRate = effective.exchangeRate;
+
+      // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitPrice);
+        const originalUnitPrice = item.unitPrice;
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
+        const originalLineSubtotal = round2(item.quantity * originalUnitPrice);
+        const lineSubtotal = round2(item.quantity * baseUnitPrice);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
         const lineTotal = round2(lineSubtotal + lineTax);
@@ -93,6 +125,9 @@ export class SalesService {
 
         return {
           ...item,
+          unitPrice: baseUnitPrice,
+          originalUnitPrice,
+          originalLineSubtotal,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -192,6 +227,9 @@ export class SalesService {
         note: invoiceNote,
         createdBy: session.userId,
         saleDate: input.saleDate ?? null,
+        currencyCode: effective.currencyCode,
+        exchangeRate: effective.exchangeRate,
+        baseCurrencyCode: effective.baseCurrencyCode,
       });
 
       if (advanceApplied > 0) {
@@ -241,6 +279,10 @@ export class SalesService {
           uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
+          originalUnitPrice: line.originalUnitPrice,
+          originalTotal: line.originalLineSubtotal,
         });
 
         // تجميع إيراد السطر الصافي على حسابه المخصص حسب نوع الصنف
@@ -314,6 +356,10 @@ export class SalesService {
         debit?: number;
         credit?: number;
         memo?: string | null;
+        partner_type?: string | null;
+        partner_id?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
@@ -414,13 +460,29 @@ export class SalesService {
       }
 
       if (journalLines.length >= 2) {
+        // عملة القيد = عملة الفاتورة وسعرها المجمّد؛ وتُشتق المبالغ الأصلية
+        // لسطور المنشأ (ذمم/نقد/إيراد/ضريبة). أما سطور تكلفة البضاعة (COGS) فهي
+        // بالأساسي دائماً، ونضع عليها عملة الأساس وسعر 1 صراحةً.
+        const baseCode = effective.baseCurrencyCode;
+        const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
+        const taggedLines = journalLines.map((l) =>
+          cogsMarkers.test(l.memo ?? "")
+            ? { ...l, currency_code: baseCode, exchange_rate: 1 }
+            : {
+                ...l,
+                currency_code: effective.currencyCode,
+                exchange_rate: effective.exchangeRate,
+              },
+        );
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع ${invoiceNumber}`,
           entryDate: input.saleDate ?? null,
           sourceType: "sales_invoice",
           sourceId: invoiceId,
           isSystem: true,
-          lines: journalLines,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
+          lines: taggedLines,
         });
       }
 

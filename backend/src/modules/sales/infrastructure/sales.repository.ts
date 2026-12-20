@@ -32,6 +32,12 @@ export interface InsertInvoiceArgs {
   note: string | null;
   createdBy: string;
   saleDate?: string | null;
+  /** عملة الفاتورة (ISO 4217). افتراضي العملة الأساسية. */
+  currencyCode?: string | null;
+  /** سعر الصرف المجمّد مقابل العملة الأساسية. افتراضي 1. */
+  exchangeRate?: number | null;
+  /** عملة الأساس وقت الإنشاء (Snapshot). */
+  baseCurrencyCode?: string | null;
 }
 
 export interface LineUomSnapshot {
@@ -114,6 +120,15 @@ export class SalesRepository {
     return { factor: Number(row.factor), increment: Number(row.increment) };
   }
 
+  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  async getBaseCurrency(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ currency: string | null }>(
+      "SELECT currency FROM public.company_settings WHERE id = 1",
+    );
+    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+  }
+
   async nextInvoiceNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('sales_invoice') AS n",
@@ -141,11 +156,13 @@ export class SalesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoices
          (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at)
+          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+          currency_code, exchange_rate, base_currency_code)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid,
-               coalesce($17::timestamptz, now()))
+               coalesce($17::timestamptz, now()),
+               coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'))
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
@@ -165,6 +182,9 @@ export class SalesRepository {
         a.note,
         a.createdBy,
         resolveBusinessTimestamp(a.saleDate),
+        a.currencyCode ?? null,
+        a.exchangeRate ?? 1,
+        a.baseCurrencyCode ?? null,
       ],
     );
     return rows[0].id;
@@ -215,15 +235,24 @@ export class SalesRepository {
       lineType?: string | null;
       stockEffect?: string | null;
       description?: string | null;
+      /** عملة الفاتورة وسعرها المجمّد (لحفظ الأصل). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      /** سعر الوحدة الأصلي بالعملة الأجنبية (اختياري). */
+      originalUnitPrice?: number | null;
+      /** الإجمالي الأصلي بالعملة الأجنبية (اختياري). */
+      originalTotal?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoice_items
           (invoice_id, product_id, quantity, unit_price, tax, total, batch_id, batch_number, uom_id,
               line_type, stock_effect, description,
-              entered_quantity, base_quantity, uom_conversion_factor, entered_unit_price, uom_quantity_increment)
+              entered_quantity, base_quantity, uom_conversion_factor, entered_unit_price, uom_quantity_increment,
+              currency_code, exchange_rate, original_unit_price, original_total)
           VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::uuid, $8, $9::uuid,
-                  $10, $11, $12, $13::numeric, $14::numeric, $15::numeric, $16::numeric, $17::numeric)
+                  $10, $11, $12, $13::numeric, $14::numeric, $15::numeric, $16::numeric, $17::numeric,
+                  coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), $20::numeric, $21::numeric)
           RETURNING id::text AS id`,
       [
         item.invoiceId,
@@ -243,6 +272,10 @@ export class SalesRepository {
         item.uomConversionFactor != null ? String(item.uomConversionFactor) : null,
         item.enteredUnitPrice != null ? String(item.enteredUnitPrice) : null,
         item.uomQuantityIncrement != null ? String(item.uomQuantityIncrement) : null,
+        item.currencyCode ?? null,
+        item.exchangeRate ?? 1,
+        item.originalUnitPrice != null ? String(item.originalUnitPrice) : null,
+        item.originalTotal != null ? String(item.originalTotal) : null,
       ],
     );
     return rows[0].id;

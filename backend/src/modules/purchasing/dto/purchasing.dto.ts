@@ -52,6 +52,10 @@ export const createPurchaseSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  /** عملة الفاتورة (ISO 4217) — اختيارية (افتراضي: عملة المورد ثم العملة الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد للفاتورة مقابل العملة الأساسية — اختياري. */
+  exchangeRate: z.number().positive().nullable().optional(),
   /** B5: تاريخ الفاتورة — يُكتب في created_at لتحسب مُشغّل دفتر المورد occurred_at منه. */
   invoiceDate: z
     .string()

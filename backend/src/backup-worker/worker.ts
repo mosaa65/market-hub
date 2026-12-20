@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, copyFile } from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -48,6 +48,7 @@ export interface BackupWorkerConfig {
   timezone: string;
   weeklyDay: number;
   retentionCount: number | "all";
+  localBackupPaths: Array<{ hostPath: string; mountPath: string }>;
 }
 
 export interface ScheduledSlot {
@@ -159,6 +160,17 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWo
     timezone,
     weeklyDay,
     retentionCount,
+    localBackupPaths: [
+      env.BACKUP_ADDITIONAL_PATH_1?.trim()
+        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_1.trim(), mountPath: "/var/lib/vortex-backups-1" }
+        : null,
+      env.BACKUP_ADDITIONAL_PATH_2?.trim()
+        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_2.trim(), mountPath: "/var/lib/vortex-backups-2" }
+        : null,
+      env.BACKUP_ADDITIONAL_PATH_3?.trim()
+        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_3.trim(), mountPath: "/var/lib/vortex-backups-3" }
+        : null,
+    ].filter((item): item is { hostPath: string; mountPath: string } => item !== null),
   };
 }
 
@@ -409,6 +421,7 @@ export interface DatabaseBackupSettings {
   weekly_day?: unknown;
   retention_count?: unknown;
   destination?: unknown;
+  local_backup_paths?: unknown;
 }
 
 export interface EffectiveSettings {
@@ -472,6 +485,15 @@ export function mergeDatabaseSettings(
     row.destination === "both"
   ) {
     config.destination = row.destination;
+  }
+  if (Array.isArray(row.local_backup_paths)) {
+    config.localBackupPaths = row.local_backup_paths
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .slice(0, 3)
+      .map((hostPath, index) => ({
+        hostPath: hostPath.trim(),
+        mountPath: `/var/lib/vortex-backups-${index + 1}`,
+      }));
   }
   return {
     config,
@@ -670,7 +692,7 @@ export class BackupWorker {
 
   private async refreshSettings(): Promise<void> {
     const rows = await this.controlQuery<DatabaseBackupSettings & Record<string, unknown>>(
-      `SELECT schedule_enabled, frequency, execution_time, timezone, weekly_day, retention_count, destination
+      `SELECT schedule_enabled, frequency, execution_time, timezone, weekly_day, retention_count, destination, local_backup_paths
          FROM public.backup_settings WHERE id = 1`,
     );
     // Database unreachable → keep the last known effective settings.

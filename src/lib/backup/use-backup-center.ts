@@ -121,6 +121,7 @@ export function useBackupCenterActions() {
         timezone: settings.timezone,
         weekly_day: settings.weekly_day,
         retention_count: settings.retention_count,
+        local_backup_paths: (settings.local_backup_paths ?? []).slice(0, 3),
         destination: settings.destination,
         alerts_enabled: settings.alerts_enabled,
         stale_after_hours: settings.stale_after_hours,
