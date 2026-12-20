@@ -41,13 +41,15 @@ supabase/seeds/
 │
 └── 05_local_production/         ← مخصص لبذور Docker المحلية فقط
     ├── 01_milling_catalog.sql   كتالوج المطحنة المعتمد (مصدر وحيد — لا نسخة عيّنة موازية)
-    └── 02_company_defaults.sql هوية وإعدادات نسخة Docker المحلية
+    ├── 02_company_defaults.sql  هوية وإعدادات نسخة Docker المحلية
+    └── 03_milling_product_uoms.sql وحدات منتجات المطحنة (كيس/قطمة)
 ```
 
 > **ملاحظة (2026-12-16):** لا توجد حاليًا مجلدات `02_company/` أو `03_samples/` — أي بيانات خاصة بمنشأة تُدخل من التطبيق، والكتالوج الوحيد المتاح للعرض هو `05_local_production/01_milling_catalog.sql` للبيئة المحلية.
 
-يشغّل `scripts/db/apply-selfhosted-seeds.mjs` بذرة `05_local_production` على قاعدة
-Docker المحلية فقط. كما يشغّل بذرة `06_platform_admins.sql` لهذا الهدف وحده.
+يشغّل `scripts/db/apply-selfhosted-seeds.mjs` بذور `05_local_production` على قاعدة
+Docker المحلية فقط، بما فيها وحدات منتجات المطحنة. كما يشغّل بذرة
+`06_platform_admins.sql` لهذا الهدف وحده.
 لا تُدرج أيًا منهما في `supabase/config.toml` أو مسار بذور السحابة.
 
 ---

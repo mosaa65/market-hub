@@ -322,6 +322,15 @@ if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY LOCAL ADMIN MIGRATIONS
     throw "Cancelled; no migrations were applied."
 }
 
+if (@($pending | Where-Object Version -eq "20261216000001").Count -gt 0) {
+    $bucketSeedPath = Join-Path $RepoRoot "supabase/seeds/01_system/13_storage_buckets.sql"
+    if (-not (Test-Path -LiteralPath $bucketSeedPath -PathType Leaf)) {
+        throw "Required storage bucket seed is missing: $bucketSeedPath"
+    }
+    Write-Host "Applying the required tenant-backups bucket seed before its dependent migration..." -ForegroundColor Cyan
+    Invoke-AdminPsql @("-c", (Get-Content -LiteralPath $bucketSeedPath -Raw)) | ForEach-Object { Write-Host $_ }
+}
+
 foreach ($migration in $pending) {
     $sql = $validatedMigrationSql[$migration.Version]
 

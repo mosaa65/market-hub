@@ -50,9 +50,10 @@ try {
         throw "Local production PostgreSQL is not healthy; no seed was applied."
     }
 
-    $ledger = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT count(*) || '|' || coalesce(max(version), 'none') FROM supabase_migrations.schema_migrations")
-    if ($LASTEXITCODE -ne 0 -or $ledger.Count -ne 1 -or $ledger[0].Trim() -ne "17|017") {
-        throw "Refusing local seed: expected all 17 baseline migrations through 017. Found: $($ledger -join ', ')"
+    $baselineVersions = (1..17 | ForEach-Object { "'{0:D3}'" -f $_ }) -join ","
+    $ledger = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version IN ($baselineVersions)")
+    if ($LASTEXITCODE -ne 0 -or $ledger.Count -ne 1 -or $ledger[0].Trim() -ne "17") {
+        throw "Refusing local seed: expected baseline migration versions 001 through 017. Found: $($ledger -join ', ')"
     }
 
     Push-Location $RepoRoot

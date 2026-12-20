@@ -44,6 +44,7 @@ const systemSeeds = [
 const platformAdminSeeds = ["06_platform_admins.sql"];
 const localProductionSeeds = [
   "05_local_production/01_milling_catalog.sql",
+  "05_local_production/03_milling_product_uoms.sql",
   "05_local_production/02_company_defaults.sql",
 ];
 const seedMode = process.argv[2] ?? "all";
@@ -69,11 +70,13 @@ try {
 
   if (seedMode === "local-additions") {
     const ledger = await client.query(
-      "SELECT count(*)::int AS count, max(version) AS latest FROM supabase_migrations.schema_migrations",
+      `SELECT count(*)::int AS count
+         FROM supabase_migrations.schema_migrations
+        WHERE version IN (${Array.from({ length: 17 }, (_, index) => `'${String(index + 1).padStart(3, "0")}'`).join(",")})`,
     );
-    if (ledger.rows[0]?.count !== 17 || ledger.rows[0]?.latest !== "017") {
+    if (ledger.rows[0]?.count !== 17) {
       throw new Error(
-        "Refusing local seed: expected all 17 baseline migrations through 017 to be applied.",
+        "Refusing local seed: expected baseline migration versions 001 through 017 to be applied.",
       );
     }
   }

@@ -48,6 +48,7 @@ const systemSeeds = [
 const platformAdminSeeds = ["06_platform_admins.sql"];
 const localProductionSeeds = [
   "05_local_production/01_milling_catalog.sql",
+  "05_local_production/03_milling_product_uoms.sql",
   "05_local_production/02_company_defaults.sql",
 ];
 
