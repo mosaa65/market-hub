@@ -30,6 +30,19 @@ import {
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
 
+/**
+ * لا يُسمح بشراء بند بسعر صفر أو أقل — سعر الشراء يصنع تكلفة المخزون ومتوسطها.
+ * مخطط Zod يمنعه عند الطلب، وهذا الحارس يمنعه لأي مستدعٍ داخلي.
+ */
+export function assertPurchaseCostPositive(unitCost: number, index: number): void {
+  const cost = Number(unitCost);
+  if (!Number.isFinite(cost) || cost <= 0) {
+    throw new ValidationError(
+      `لا يمكن الشراء بسعر صفر — أدخل سعر شراء أكبر من صفر للبند رقم ${index + 1}`,
+    );
+  }
+}
+
 @Injectable()
 export class PurchasingService {
   constructor(
@@ -70,7 +83,7 @@ export class PurchasingService {
       // حساب الإجماليات
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item) => {
+      const processedLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -78,6 +91,7 @@ export class PurchasingService {
         }
         const quantity = item.quantity;
         const unitCost = item.unitCost;
+        assertPurchaseCostPositive(unitCost, index);
         const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
@@ -1016,7 +1030,7 @@ export class PurchasingService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item) => {
+      const processedLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -1024,6 +1038,7 @@ export class PurchasingService {
         }
         const quantity = item.quantity;
         const unitCost = item.unitCost;
+        assertPurchaseCostPositive(unitCost, index);
         const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
