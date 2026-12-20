@@ -20,7 +20,7 @@ import {
   periodModeLabel,
   startOfDay,
 } from "@/components/dashboard/dashboard-period";
-import { datePresetLabel, matchDatePreset } from "@/lib/records/date-presets";
+import { datePresetLabel, datePresetMode, matchDatePreset } from "@/lib/records/date-presets";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +59,10 @@ export function StatementDateControls({
   const isAr = lang.startsWith("ar");
   const [manualOpen, setManualOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
-  const [mode, setMode] = useState<DashboardPeriodMode>("month");
+  const [mode, setMode] = useState<DashboardPeriodMode>(() => {
+    const preset = matchDatePreset(from, to);
+    return preset ? datePresetMode(preset) : "month";
+  });
   const [anchor, setAnchor] = useState<Date>(() => parseDay(from) ?? startOfDay(new Date()));
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);

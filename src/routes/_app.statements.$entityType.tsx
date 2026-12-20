@@ -75,6 +75,13 @@ import { getReportPreferences, saveReportPreferences } from "@/lib/statements/lo
 import { reportTypeForEntity } from "@/lib/statements/report-registry";
 import { VortexDateBadge } from "@/components/vortex-ui";
 import { CopyNumberButton } from "@/components/vouchers/voucher-display";
+import { getRecordsFilterSettings } from "@/lib/records/filter-settings";
+import {
+  datePresetMode,
+  isDatePreset,
+  matchDatePreset,
+  resolveDatePreset,
+} from "@/lib/records/date-presets";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   CustomerFormDialog,
@@ -191,6 +198,9 @@ const STATEMENT_SORT_OPTIONS = [
   { value: "reference-desc", label: "رقم المرجع: تنازلي" },
 ];
 
+/** مفتاح حفظ «إعدادات الفلترة» لشاشات الكشوفات (عملاء، موردين، صندوق). */
+const STATEMENT_FILTER_SETTINGS_SCOPE = "statements";
+
 /** عدد الحركات المعروضة في كل دفعة — نفس حجم صفحة سجل المبيعات. */
 const STATEMENT_PAGE_SIZE = 50;
 
@@ -241,7 +251,17 @@ export function StatementPage() {
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
-  const savedPreferences = useMemo(() => getReportPreferences(), []);
+  /*
+   * الفترة عند فتح الكشف: إن حدّد المستخدم فترة افتراضية في «إعدادات الفلترة»
+   * (اليوم، أمس، هذا الأسبوع…) تُحسب لحظة الفتح وتتقدّم على آخر فترة محفوظة.
+   */
+  const savedPreferences = useMemo(() => {
+    const prefs = getReportPreferences();
+    const { defaultDatePreset } = getRecordsFilterSettings(STATEMENT_FILTER_SETTINGS_SCOPE);
+    if (!defaultDatePreset) return prefs;
+    const range = resolveDatePreset(defaultDatePreset);
+    return { ...prefs, from: range.from, to: range.to, preset: datePresetMode(defaultDatePreset) };
+  }, []);
   const queryClient = useQueryClient();
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
@@ -277,11 +297,12 @@ export function StatementPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState("all");
   const [recordFilters, setRecordFilters] = useState<
-    Record<string, string | { from?: string; to?: string } | undefined>
+    Record<string, string | { from?: string; to?: string; preset?: string } | undefined>
   >(() => ({
     date: {
       from: savedPreferences.from || undefined,
       to: savedPreferences.to || undefined,
+      preset: matchDatePreset(savedPreferences.from, savedPreferences.to) ?? undefined,
     },
     include_zero: savedPreferences.includeZeroRows || settings.includeZeroRowsDefault ? "true" : "",
   }));
@@ -696,7 +717,11 @@ export function StatementPage() {
     setActivePreset(next.preset);
     setRecordFilters((current) => ({
       ...current,
-      date: { from: next.from || undefined, to: next.to || undefined },
+      date: {
+        from: next.from || undefined,
+        to: next.to || undefined,
+        preset: matchDatePreset(next.from, next.to) ?? undefined,
+      },
     }));
   }
 
@@ -706,7 +731,13 @@ export function StatementPage() {
     if (dateRange && typeof dateRange === "object") {
       setFrom(dateRange.from ?? "");
       setTo(dateRange.to ?? "");
-      setActivePreset("custom");
+      setActivePreset(
+        "preset" in dateRange && isDatePreset(dateRange.preset)
+          ? datePresetMode(dateRange.preset)
+          : dateRange.from || dateRange.to
+            ? "custom"
+            : "all",
+      );
     } else {
       setFrom("");
       setTo("");
@@ -1261,6 +1292,7 @@ export function StatementPage() {
             setFiltersOpen(false);
           }}
           title={ar ? "تصفية الكشف" : "Filter statement"}
+          settingsScope={STATEMENT_FILTER_SETTINGS_SCOPE}
         />
         <RecordsSortPanel
           open={sortOpen}
