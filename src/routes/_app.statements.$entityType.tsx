@@ -74,6 +74,7 @@ import { statementToContext } from "@/lib/communication";
 import { getReportPreferences, saveReportPreferences } from "@/lib/statements/local-storage";
 import { reportTypeForEntity } from "@/lib/statements/report-registry";
 import { VortexDateBadge } from "@/components/vortex-ui";
+import { CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   CustomerFormDialog,
@@ -113,27 +114,11 @@ interface PartyOption {
 
 const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
   {
-    key: "index",
-    labelAr: "م",
-    labelEn: "#",
-    defaultVisible: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
     key: "date",
     labelAr: "العملية والتاريخ",
     labelEn: "Operation & date",
     defaultVisible: true,
     essential: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
-    key: "reference",
-    labelAr: "المرجع",
-    labelEn: "Reference",
-    defaultVisible: true,
     groupAr: "الحركة",
     groupEn: "Movement",
   },
@@ -797,7 +782,14 @@ export function StatementPage() {
     setShareOpen(true);
   }
 
-  const columns = (layout?.columns ?? []).filter((column) => visibleColumns[column.key]);
+  /*
+   * أعمدة السجل على الشاشة بنفس تنسيق سجلات المبيعات والمشتريات: عمود «العملية
+   * والتاريخ» يحمل رقم المرجع مع زر النسخ وشارة التاريخ والوقت، فلا داعي لعمود
+   * الترقيم «م» ولا لعمود «المرجع» المنفصل (يبقيان في الطباعة والتصدير).
+   */
+  const columns = (layout?.columns ?? []).filter(
+    (column) => column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
+  );
 
   const renderCell = (row: StatementTransaction, key: StatementFieldKey): React.ReactNode => {
     switch (key) {
@@ -805,8 +797,13 @@ export function StatementPage() {
         return <Ltr className="font-mono text-xs text-muted-foreground">{row.index}</Ltr>;
       case "date":
         return (
-          <div className="flex min-w-[10.5rem] flex-col items-start gap-1">
-            <Ltr className="font-mono text-xs font-bold text-primary">{row.reference ?? "—"}</Ltr>
+          <div className="flex min-w-[10.5rem] flex-col items-start py-0.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Ltr className="truncate font-mono text-xs font-bold text-primary">
+                {row.reference ?? "—"}
+              </Ltr>
+              {row.reference ? <CopyNumberButton value={row.reference} /> : null}
+            </div>
             <VortexDateBadge
               date={row.occurredAt}
               variant="subtle"
