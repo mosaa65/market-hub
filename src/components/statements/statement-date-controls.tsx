@@ -1,17 +1,18 @@
 /**
  * StatementDateControls — مكوّن التاريخ في شاشات الكشوفات.
  *
- * يوضع بجانب منتقي العميل/المورد مباشرة:
- *   1. حقلا «من / إلى» بنفس مكوّن التاريخ العادي المستخدم في نقطة البيع (PosDatePicker).
- *   2. زر صغير بأيقونة ونص («الفترة») يفتح مكوّن الفلترة الزمنية الخاص بلوحة التحكم
- *      (يوم / أسبوع / شهر / سنة) داخل نافذة منبثقة — فلا يظهر كاملًا في الشاشة.
+ * زرّان فقط، بمسافة واضحة بينهما:
+ *   1. «إدخال يدوي»: نافذة صغيرة فيها حقلا «من / إلى» يكتب فيهما المستخدم
+ *      التاريخ مباشرة، ولا يُطبَّق شيء إلا عند الضغط على «تطبيق».
+ *   2. «الفترة»: مكوّن الفترة الخاص بلوحة التحكم (يوم / أسبوع / شهر / سنة
+ *      مع اختصارات اليوم وأمس…) داخل نافذة منبثقة.
  *
- * اختيار فترة من لوحة التحكم يملأ «من / إلى» تلقائيًا ببداية ونهاية الفترة.
+ * كان هنا سابقًا حقلا تاريخ منفصلان (PosDatePicker) إضافة لزر الفترة، فتزاحمت
+ * الأزرار وتعلّقت على الشاشات الضيقة.
  */
-import { useMemo, useState } from "react";
-import { CalendarRange, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CalendarRange, Check, Keyboard, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { DashboardPeriodNavigator } from "@/components/dashboard/dashboard-period-navigator";
 import {
   type DashboardPeriodMode,
@@ -19,6 +20,8 @@ import {
   periodModeLabel,
   startOfDay,
 } from "@/components/dashboard/dashboard-period";
+import { datePresetLabel, matchDatePreset } from "@/lib/records/date-presets";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
 export interface StatementDateControlsProps {
@@ -37,6 +40,15 @@ function parseDay(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+const triggerBase =
+  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+const triggerIdle =
+  "border-border/70 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground";
+const triggerActive = "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+
+const inputClass =
+  "h-10 w-full rounded-xl border border-border/70 bg-surface px-3 font-mono text-sm text-foreground transition-[border-color,box-shadow] focus:border-primary/60 focus:outline-none focus:ring-4 focus:ring-primary/12";
+
 export function StatementDateControls({
   from,
   to,
@@ -45,61 +57,152 @@ export function StatementDateControls({
   className,
 }: StatementDateControlsProps) {
   const isAr = lang.startsWith("ar");
-  const [open, setOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState(false);
   const [mode, setMode] = useState<DashboardPeriodMode>("month");
   const [anchor, setAnchor] = useState<Date>(() => parseDay(from) ?? startOfDay(new Date()));
+  const [draftFrom, setDraftFrom] = useState(from);
+  const [draftTo, setDraftTo] = useState(to);
   const now = new Date();
 
-  // هل الفترة الحالية مطابقة لفترة لوحة التحكم المختارة؟ لعرض اسمها على الزر.
+  // كل فتح للإدخال اليدوي يبدأ من الفترة المطبّقة حاليًا.
+  useEffect(() => {
+    if (manualOpen) {
+      setDraftFrom(from);
+      setDraftTo(to);
+    }
+  }, [manualOpen, from, to]);
+
+  // الفترة الحالية مطابقة لفترة لوحة التحكم المختارة؟ لعرض اسمها على الزر.
   const activeRange = useMemo(() => {
     if (!from || !to) return null;
     const range = getDashboardPeriod(mode, anchor);
     return range.startDay === from && range.endDay === to ? range : null;
   }, [from, to, mode, anchor]);
+  const matchedPreset = useMemo(() => matchDatePreset(from, to), [from, to]);
 
   const hasDates = Boolean(from || to);
+  const isManual = hasDates && !activeRange && !matchedPreset;
+  const periodLabel = matchedPreset
+    ? datePresetLabel(matchedPreset, isAr)
+    : activeRange
+      ? periodModeLabel(activeRange.mode, isAr)
+      : isAr
+        ? "الفترة"
+        : "Period";
+  const manualLabel = isManual
+    ? [from, to]
+        .filter(Boolean)
+        .map((day) => toSystemDigits(day))
+        .join(" → ")
+    : isAr
+      ? "إدخال يدوي"
+      : "Manual dates";
+  const draftInvalid = Boolean(draftFrom && draftTo && draftFrom > draftTo);
 
   return (
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", className)}>
-      <PosDatePicker
-        value={from}
-        onChange={(value) => onChange({ from: value, to, preset: value || to ? "custom" : "all" })}
-        lang={lang}
-        label={isAr ? "من تاريخ" : "From"}
-        allowEmpty
-        responsive
-        className="pos-date-responsive w-9 min-[780px]:w-[160px]"
-        controlClassName="!min-w-0"
-      />
-      <PosDatePicker
-        value={to}
-        onChange={(value) =>
-          onChange({ from, to: value, preset: from || value ? "custom" : "all" })
-        }
-        lang={lang}
-        label={isAr ? "إلى تاريخ" : "To"}
-        allowEmpty
-        responsive
-        className="pos-date-responsive w-9 min-[780px]:w-[160px]"
-        controlClassName="!min-w-0"
-      />
-
-      <Popover open={open} onOpenChange={setOpen}>
+    <div className={cn("flex min-w-0 flex-wrap items-center gap-2.5", className)}>
+      {/* 1) إدخال التاريخ يدويًا */}
+      <Popover open={manualOpen} onOpenChange={setManualOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
-            className={cn(
-              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold transition-colors",
-              activeRange
-                ? "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                : "border-border/70 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
+            className={cn(triggerBase, isManual ? triggerActive : triggerIdle, "max-w-[15rem]")}
+            aria-label={isAr ? "إدخال التاريخ يدويًا" : "Enter dates manually"}
+          >
+            <Keyboard className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate" dir={isManual ? "ltr" : undefined}>
+              {manualLabel}
+            </span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          className="w-[min(92vw,20rem)] rounded-2xl border border-border/70 bg-popover p-3.5 shadow-xl"
+        >
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (draftInvalid) return;
+              onChange({
+                from: draftFrom,
+                to: draftTo,
+                preset: draftFrom || draftTo ? "custom" : "all",
+              });
+              setManualOpen(false);
+            }}
+          >
+            <p className="text-xs font-bold text-foreground">
+              {isAr ? "إدخال الفترة يدويًا" : "Enter the period"}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+                  {isAr ? "من تاريخ" : "From"}
+                </span>
+                <input
+                  type="date"
+                  value={draftFrom}
+                  max={draftTo || undefined}
+                  onChange={(event) => setDraftFrom(event.target.value)}
+                  className={inputClass}
+                  autoFocus
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+                  {isAr ? "إلى تاريخ" : "To"}
+                </span>
+                <input
+                  type="date"
+                  value={draftTo}
+                  min={draftFrom || undefined}
+                  onChange={(event) => setDraftTo(event.target.value)}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            {draftInvalid && (
+              <p className="text-[11px] text-amber-700">
+                {isAr ? "تاريخ البداية بعد تاريخ النهاية." : "Start date is after end date."}
+              </p>
             )}
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={draftInvalid}
+                className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-foreground text-xs font-bold text-background transition hover:opacity-95 active:scale-[0.98] disabled:opacity-40"
+              >
+                <Check className="size-3.5 text-primary" aria-hidden />
+                {isAr ? "تطبيق" : "Apply"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftFrom("");
+                  setDraftTo("");
+                }}
+                className="h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                {isAr ? "مسح" : "Clear"}
+              </button>
+            </div>
+          </form>
+        </PopoverContent>
+      </Popover>
+
+      {/* 2) مكوّن الفترة الخاص بلوحة التحكم */}
+      <Popover open={periodOpen} onOpenChange={setPeriodOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={cn(triggerBase, activeRange || matchedPreset ? triggerActive : triggerIdle)}
             aria-label={isAr ? "فلترة بالفترة (يوم / أسبوع / شهر)" : "Filter by period"}
           >
             <CalendarRange className="size-3.5" aria-hidden />
-            <span>
-              {activeRange ? periodModeLabel(activeRange.mode, isAr) : isAr ? "الفترة" : "Period"}
-            </span>
+            <span>{periodLabel}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent
