@@ -1146,6 +1146,14 @@ export function SalesInvoiceComposer({
     if (lines.length === 0) {
       return toast.error(isRtl ? "أضف بندًا واحدًا على الأقل" : "Add at least one line item");
     }
+    const zeroPriced = cart.find((line) => !((Number(line.unitPrice) || 0) > 0));
+    if (zeroPriced) {
+      return toast.error(
+        isRtl
+          ? `لا يمكن البيع بسعر صفر — أدخل سعر بيع للبند: ${zeroPriced.product.name}`
+          : `Cannot sell at zero price — enter a price for: ${zeroPriced.product.name}`,
+      );
+    }
     if (discountN > subtotal) {
       return toast.error(
         isRtl

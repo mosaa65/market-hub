@@ -1442,6 +1442,14 @@ function PurchasePOSPage() {
           : "Invalid quantity or cost price",
       );
     }
+    const zeroCost = cart.find((l) => !(Number(l.unit_cost) > 0));
+    if (zeroCost) {
+      return toast.error(
+        lang === "ar"
+          ? `لا يمكن الشراء بسعر صفر — أدخل سعر شراء للبند: ${zeroCost.name}`
+          : `Cannot purchase at zero price — enter a cost for: ${zeroCost.name}`,
+      );
+    }
     const missingBatch = cart.find(
       (line) => line.tracking === "BATCH" && !line.batch_number.trim(),
     );
