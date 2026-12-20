@@ -738,30 +738,6 @@ const SidebarContents = memo(function SidebarContents({
         })}
       </nav>
 
-      {/* ERP Tour trigger button */}
-      <div className={cn("px-2.5 pb-1", collapsed && "flex justify-center p-2 pb-1")}>
-        <button
-          type="button"
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent("open-vortex-welcome"));
-            if (onNavigate) onNavigate();
-          }}
-          className={cn(
-            "group relative flex items-center rounded-xl text-xs font-semibold text-muted-foreground hover:bg-primary/10 hover:text-primary transition-all duration-200 border border-transparent hover:border-primary/20",
-            collapsed ? "h-9 w-9 justify-center p-0" : "w-full gap-2.5 px-3 py-2",
-          )}
-          title={isAr ? "جولة في النظام والتعريف بالواجهات" : "ERP Guided Tour"}
-          aria-label={isAr ? "جولة في النظام" : "ERP Guided Tour"}
-        >
-          <div className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
-            <Sparkles className="size-3.5 group-hover:scale-110 transition-transform" />
-          </div>
-          {!collapsed && (
-            <span className="truncate">{isAr ? "جولة في النظام" : "ERP System Tour"}</span>
-          )}
-        </button>
-      </div>
-
       {/* الآلة الحاسبة — على الجوال لا يوجد زر لها في الهيدر، فتصل من هنا */}
       {onNavigate && (
         <div className="px-2.5 pb-1">

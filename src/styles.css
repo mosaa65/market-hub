@@ -1787,3 +1787,95 @@ tr.vortex-record-highlight > td:first-child {
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 45%, transparent);
   }
 }
+
+/* ── شاشة الترحيب الافتتاحية ───────────────────────────────── */
+.welcome-art {
+  --orbit-r: 7.5rem;
+  background:
+    radial-gradient(
+      36rem 26rem at 50% 45%,
+      color-mix(in oklab, var(--primary) 16%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--primary) 7%, var(--background)),
+      var(--background)
+    );
+}
+@media (min-width: 640px) {
+  .welcome-art {
+    --orbit-r: 9.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .welcome-art {
+    --orbit-r: 12rem;
+    background:
+      radial-gradient(
+        40rem 30rem at 50% 50%,
+        color-mix(in oklab, var(--primary) 18%, transparent),
+        transparent 70%
+      ),
+      color-mix(in oklab, var(--primary) 6%, var(--background));
+  }
+}
+.welcome-ring {
+  border: 1px dashed color-mix(in oklab, var(--primary) 28%, transparent);
+}
+.welcome-core {
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--primary) 82%, white),
+    var(--primary)
+  );
+  box-shadow:
+    0 20px 50px -18px color-mix(in oklab, var(--primary) 70%, transparent),
+    inset 0 1px 0 color-mix(in oklab, white 35%, transparent);
+}
+.welcome-orbit {
+  animation: welcome-pop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.welcome-art-enter {
+  animation: welcome-fade 0.45s ease-out both;
+}
+.welcome-copy-enter {
+  animation: welcome-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes welcome-fade {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes welcome-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes welcome-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-orbit,
+  .welcome-art-enter,
+  .welcome-copy-enter {
+    animation: none;
+  }
+}

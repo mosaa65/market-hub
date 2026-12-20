@@ -140,7 +140,11 @@ function persistPreferencesLocally(userId: string | null, prefs: UserThemePrefer
   if (typeof window === "undefined") return;
   try {
     const key = userId ? getUserThemeStorageKey(userId) : GUEST_PREFERENCES_KEY;
-    localStorage.setItem(key, serializeUserThemePreferences(prefs));
+    const serialized = serializeUserThemePreferences(prefs);
+    localStorage.setItem(key, serialized);
+    // شاشة الدخول (قبل الجلسة) تأخذ مظهر آخر مستخدم على هذا الجهاز، لا مظهراً
+    // افتراضياً مختلفاً عن النظام.
+    if (userId) localStorage.setItem(GUEST_PREFERENCES_KEY, serialized);
 
     // مفاتيح الإقلاع السريع (Zero-Flash pre-render boot script)
     localStorage.setItem(STORAGE_KEY, prefs.theme);
