@@ -472,6 +472,7 @@ export function OpeningItemFinder({
         >
           <Search className="size-4 shrink-0 text-muted-foreground" />
           <input
+            data-document-finder=""
             ref={inputRef}
             data-opening-finder
             data-form-nav-skip

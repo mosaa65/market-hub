@@ -2737,6 +2737,7 @@ function POSPage() {
                 }
                 searchLoading={!catalogComplete}
                 searchRef={searchRef}
+                documentFinder
                 onSearchKeyDown={handleScan}
                 activeFilterCount={activeFiltersCount}
                 onFilterOpen={() => setFilterOpen(true)}
