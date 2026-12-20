@@ -11,6 +11,9 @@
 
 ## خطط نشطة وذات تاريخ
 - [`2026-12-20_plan_multi-currency-erp-design-ar.md`](2026-12-20_plan_multi-currency-erp-design-ar.md) — تصميم نظام العملات المتعددة (Multi-Currency) وتأثيره على النظام وخطة تنفيذه (تصميم فقط، لم يُنفَّذ).
+- [`2026-12-20_multi-currency-phase1-implementation-report.md`](2026-12-20_multi-currency-phase1-implementation-report.md) — تقرير تنفيذ المرحلة 1 (الأساس: كتالوج العملات + أسعار الصرف + حسابات فروقات العملة) — مكتملة.
+- [`2026-12-20_multi-currency-phase2-implementation-report.md`](2026-12-20_multi-currency-phase2-implementation-report.md) — تقرير تنفيذ المرحلة 2 (إضافة حقول العملة الأربعة للجداول الأساسية + Backfill) — مكتملة.
+- [`2026-12-20_multi-currency-phase3-implementation-report.md`](2026-12-20_multi-currency-phase3-implementation-report.md) — تقرير تنفيذ المرحلة 3 (Backend: وحدة currency + دعم القيود + FxService) — مكتملة، بانتظار الموافقة للمرحلة 4.
 - [`2026-12-16_plan_project-reorganization.md`](2026-12-16_plan_project-reorganization.md) — خطة إعادة تنظيم المستودع (هذا العمل).
 - [`2026-12-14_plan_purchase-costs-remediation.md`](2026-12-14_plan_purchase-costs-remediation.md)
 - [`2026-12-13_records-and-statements-unification-study-ar.md`](2026-12-13_records-and-statements-unification-study-ar.md)

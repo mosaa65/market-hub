@@ -67,55 +67,37 @@ function Invoke-VortexCustomerProcess {
         [ValidateRange(-1, 100)][int]$ProgressPercent = -1
     )
 
-    $stdoutPath = Join-Path ([System.IO.Path]::GetTempPath()) "vortex-customer-$([guid]::NewGuid().ToString('N')).stdout.log"
-    $stderrPath = Join-Path ([System.IO.Path]::GetTempPath()) "vortex-customer-$([guid]::NewGuid().ToString('N')).stderr.log"
     $process = $null
+    $stdoutTask = $null
+    $stderrTask = $null
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     $lastHeartbeat = 0L
-    $lastObservedBytes = 0L
-    $lastOutputChangeSeconds = 0L
     $allOutput = [System.Collections.Generic.List[string]]::new()
 
     Write-VortexCustomerProgress -Stage "RUNNING" -Message "$Description — starting." -LogPath $LogPath -PercentComplete $ProgressPercent
     try {
         $quotedArguments = @($Arguments | ForEach-Object { ConvertTo-VortexWindowsArgument -Value $_ })
         $argumentLine = $quotedArguments -join ' '
-        $process = Start-Process -FilePath $FilePath -ArgumentList $argumentLine `
-            -NoNewWindow -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = $FilePath
+        $startInfo.Arguments = $argumentLine
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.CreateNoWindow = $true
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw "Could not start process: $FilePath" }
+        # Drain both redirected streams asynchronously to avoid deadlocks while
+        # retaining the real process ExitCode (Start-Process can leave it null
+        # on Windows PowerShell when it is polled without -Wait).
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
 
-        while ($true) {
-            $process.Refresh()
-            if ($process.HasExited) { break }
-            Start-Sleep -Seconds 2
-
+        while (-not $process.WaitForExit(2000)) {
             $elapsedSeconds = [long]$timer.Elapsed.TotalSeconds
             if ($elapsedSeconds -ge ($lastHeartbeat + $HeartbeatSeconds)) {
-                $currentBytes = 0L
-                foreach ($outputPath in @($stdoutPath, $stderrPath)) {
-                    if (Test-Path -LiteralPath $outputPath) {
-                        $currentBytes += (Get-Item -LiteralPath $outputPath).Length
-                    }
-                }
-                if ($currentBytes -gt $lastObservedBytes) {
-                    $lastObservedBytes = $currentBytes
-                    $lastOutputChangeSeconds = $elapsedSeconds
-                    $latestOutputLine = $null
-                    foreach ($outputPath in @($stdoutPath, $stderrPath)) {
-                        if (-not (Test-Path -LiteralPath $outputPath)) { continue }
-                        $tail = @(Get-Content -LiteralPath $outputPath -Tail 1 -ErrorAction SilentlyContinue)
-                        if ($tail.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$tail[-1])) {
-                            $latestOutputLine = [string]$tail[-1]
-                        }
-                    }
-                    if ($latestOutputLine -and $latestOutputLine.Length -gt 240) {
-                        $latestOutputLine = $latestOutputLine.Substring(0, 237) + "..."
-                    }
-                    $lastLineStatus = if ($latestOutputLine) { " Latest output: $latestOutputLine" } else { "" }
-                    $status = "Process is active; output is arriving.$lastLineStatus Elapsed: $([TimeSpan]::FromSeconds($elapsedSeconds).ToString('hh\:mm\:ss'))."
-                } else {
-                    $quietSeconds = $elapsedSeconds - $lastOutputChangeSeconds
-                    $status = "Process is still active; no new output for ${quietSeconds}s, likely waiting on Docker or a health check. Elapsed: $([TimeSpan]::FromSeconds($elapsedSeconds).ToString('hh\:mm\:ss'))."
-                }
+                $status = "Process is active. Elapsed: $([TimeSpan]::FromSeconds($elapsedSeconds).ToString('hh\:mm\:ss'))."
                 $progressParameters = @{
                     Activity = "Vortex ERP installation or update"
                     Status = "$Description — $status"
@@ -127,17 +109,14 @@ function Invoke-VortexCustomerProcess {
             }
         }
 
+        # Wait for the process and redirected output streams before reading its exit code.
         $process.WaitForExit()
-        # Refresh is required by Windows PowerShell 5.1 before ExitCode is read.
-        $process.Refresh()
         $processExitCode = [int]$process.ExitCode
-        foreach ($outputPath in @($stdoutPath, $stderrPath)) {
-            if (-not (Test-Path -LiteralPath $outputPath)) { continue }
-            foreach ($line in (Get-Content -LiteralPath $outputPath -ErrorAction SilentlyContinue)) {
-                $text = [string]$line
-                $allOutput.Add($text)
-                Write-Host "    $text"
-                Add-Content -LiteralPath $LogPath -Value $text -Encoding UTF8
+        foreach ($streamText in @([string]$stdoutTask.GetAwaiter().GetResult(), [string]$stderrTask.GetAwaiter().GetResult())) {
+            foreach ($line in ($streamText -split "`r?`n")) {
+                if ($line.Length -eq 0) { continue }
+                $allOutput.Add($line)
+                Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
             }
         }
 
@@ -160,7 +139,6 @@ function Invoke-VortexCustomerProcess {
     }
     finally {
         if ($null -ne $process) { $process.Dispose() }
-        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
         $timer.Stop()
     }
 }

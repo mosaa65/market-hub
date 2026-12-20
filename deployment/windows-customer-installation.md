@@ -37,13 +37,40 @@ Ubuntu/WSL غير مطلوبين. يجب أن يكون Docker Compose `2.24.4` �
 2. انقل الحزمة كاملة إلى العميل ثم شغّل:
 
    ```powershell
-   .\deploy\install-new-customer.ps1 -ReleaseTag 2026.12.19.1
+   $releaseTag = (Get-Content -LiteralPath '.\release.json' -Raw | ConvertFrom-Json).release_tag
+   .\deploy\install-new-customer.ps1 -ReleaseTag $releaseTag
    ```
 
 3. راجع مطالبة تهيئة قاعدة جديدة، ثم مطالبة بيانات المراجع العامة. السكربت يتوقف إذا وجد مسار تثبيت أو بيانات غير فارغة.
 4. احتفظ بملف كلمات مرور مدراء المنصة بسرية، ثم سجّل الدخول بإحدى الحسابات وغيّر كلمة المرور.
 5. أنشئ حساب مالك المنشأة من شاشة إدارة المستخدمين، ثم أكمل بيانات المنشأة والعملة والإعدادات.
 6. افتح `http://localhost:3000` وتحقق من دخول مدير المنصة والمالك الجديد.
+
+### تجربة تثبيت معزولة على جهاز التطوير
+
+للتجربة على جهاز عليه مشروع Docker قائم، أعطِ الاختبار مسارات جديدة ومشروعًا
+ومنافذ مستقلة حتى لا يلمس الحاويات أو بيانات الإنتاج المحلي. استخدم منافذ غير
+مشغولة، واحتفظ بالقيم نفسها في بقية خطوات الاختبار:
+
+```powershell
+$releaseTag = (Get-Content -LiteralPath '.\release.json' -Raw | ConvertFrom-Json).release_tag
+$testSuffix = 'qa-20261221'
+$testInstall = Join-Path $env:LOCALAPPDATA "VortexERP-Test-$releaseTag"
+$testData = Join-Path $env:LOCALAPPDATA "VortexERP-TestData-$releaseTag"
+
+.\deploy\install-new-customer.ps1 `
+  -ReleaseTag $releaseTag `
+  -InstallDirectory $testInstall `
+  -DataDirectory $testData `
+  -DockerProjectSuffix $testSuffix `
+  -AppPort 13102 `
+  -ApiPort 18102 `
+  -DatabasePort 15436
+```
+
+التثبيت المعزول ينشئ قاعدة وبيانات جديدة. اتركه يعمل للتحقق، أو أوقف مشروعه
+المعزول بعد الفحص باستخدام Compose `down` من ملفاته نفسها **من دون `-v`**؛ لا
+تحذف فاليوماته إذا أردت الاحتفاظ بنتيجة التجربة أو الاستعادة منها.
 
 ## النسخ والتحديثات
 
