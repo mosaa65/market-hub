@@ -61,6 +61,7 @@ import {
 } from "@/components/ui/table-toolbar";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { RecordsView } from "@/components/ui/records-view";
+import { defaultDateFilterValues } from "@/lib/records/filter-settings";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
@@ -267,7 +268,10 @@ function PurchasesPage() {
   });
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
-  const [filters, setFilters] = useState<FilterValues>({});
+  // الفترة الافتراضية المحفوظة في «إعدادات الفلترة» تُطبَّق عند فتح الشاشة.
+  const [filters, setFilters] = useState<FilterValues>(() =>
+    defaultDateFilterValues("purchases", "created_at"),
+  );
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [viewMode, setViewMode] = usePersistedViewMode("purchases", "table");
   const [selected, setSelected] = useState<Invoice | null>(null);
@@ -1181,6 +1185,7 @@ function PurchasesPage() {
                 definitions: purchaseFilterDefinitions,
                 values: filters,
                 onValueChange: handleToolbarFiltersChange,
+                settingsScope: "purchases",
               }}
               sort={{
                 options: purchaseSortOptions,
@@ -3251,7 +3256,10 @@ function CreateDialog({
                 min={0}
                 value={toNumberOrNull(paid)}
                 onValueChange={(v) => setPaid(v == null ? "" : String(v))}
-                placeholder={t("purchases.paid_default", formatAmountNumber(total, { grouping: false }))}
+                placeholder={t(
+                  "purchases.paid_default",
+                  formatAmountNumber(total, { grouping: false }),
+                )}
                 aria-label={t("common.paid")}
               />
             ) : null}
