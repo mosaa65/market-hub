@@ -190,6 +190,7 @@ export function PurchaseProductFinder({
       >
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
+          data-document-finder=""
           ref={inputRef}
           value={query}
           disabled={disabled}

@@ -16,6 +16,8 @@
  * الـ DOM، فعمود يُضاف لاحقًا يدخل التسلسل تلقائيًا بلا كود إضافي.
  */
 
+import { formFields, navigationScope } from "./form-navigation";
+
 export const LINE_GRID_ATTRIBUTE = "data-line-grid";
 export const LINE_CELL_ATTRIBUTE = "data-line-cell";
 export const LINE_ROW_ATTRIBUTE = "data-line-row";
@@ -89,6 +91,48 @@ export function focusLineRowStart(grid: HTMLElement | null, row: number): boolea
   return true;
 }
 
+/**
+ * الخروج من الجدول رجوعًا: من أول خلية إلى آخر حقل قبل الجدول في نفس النطاق
+ * (عادةً حقل البحث عن الأصناف، أو المستودع/الجهة إن كانت فوق الجدول).
+ *
+ * يُقرأ الترتيب من الـ DOM مثل بقية التنقل، فلا تحتاج الشاشة كودًا خاصًا.
+ */
+export function exitLineGridBackward(from: HTMLElement): boolean {
+  const grid = gridOf(from);
+  if (!grid) return false;
+  const scope = navigationScope(grid);
+  if (!scope) return false;
+  const before = formFields(scope).filter(
+    (field) =>
+      !grid.contains(field) &&
+      Boolean(grid.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_PRECEDING),
+  );
+  const target = before[before.length - 1];
+  if (!target) return false;
+  target.focus();
+  if (target instanceof HTMLInputElement && target.type !== "number") {
+    try {
+      target.select();
+    } catch {
+      /* ignore */
+    }
+  }
+  return true;
+}
+
+/** هل الخلية في أول سطر من الجدول (لـ ↑ من السطر الأول)؟ */
+export function isFirstLineRow(cell: HTMLElement): boolean {
+  const grid = gridOf(cell);
+  if (!grid) return false;
+  const own = cell.closest<HTMLElement>(`[${LINE_ROW_ATTRIBUTE}]`) ?? cell;
+  const row = Number(own.getAttribute(LINE_ROW_ATTRIBUTE));
+  if (!Number.isFinite(row)) return false;
+  const rows = lineCells(grid)
+    .map((c) => Number(c.getAttribute(LINE_ROW_ATTRIBUTE)))
+    .filter((r) => Number.isFinite(r));
+  return rows.length > 0 && row <= Math.min(...rows);
+}
+
 /** هل المؤشر على طرف القيمة في الاتجاه المطلوب (أو القيمة كلها محددة)؟ */
 function caretAtEdge(el: HTMLElement, towardEnd: boolean): boolean {
   if (!(el instanceof HTMLInputElement)) return true;
@@ -138,7 +182,9 @@ export function handleLineCellNavigation(event: {
       if (direction === -1) {
         event.preventDefault();
         event.stopPropagation();
-        return true; // أول خلية: لا مكان للرجوع، ولا نترك Enter يخرج من الجدول.
+        // أول خلية: رجوعًا إلى ما قبل الجدول (حقل البحث عادةً).
+        exitLineGridBackward(el);
+        return true;
       }
       return false; // آخر خلية: الشاشة تكمل (الانتقال إلى العميل أو إضافة بند)
     }

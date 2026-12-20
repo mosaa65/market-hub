@@ -213,6 +213,7 @@ export function InvoiceProductFinder({
       >
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
+          data-document-finder=""
           ref={setInputRef}
           value={query}
           disabled={disabled}

@@ -30,7 +30,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { FieldInput, type FieldInputProps } from "./input";
 import { parseNumber, sanitizeNumericString } from "@/design/number";
-import { moveFieldFocus, FORM_NAVIGATION_SKIP_ATTRIBUTE } from "@/lib/keyboard/form-navigation";
+import { moveFieldFocus, isNavigationSkipped } from "@/lib/keyboard/form-navigation";
 
 export interface QuantityInputProps extends Omit<
   FieldInputProps,
@@ -252,7 +252,7 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
           props.onKeyDown?.(e);
           if (e.key === "Enter" && !e.defaultPrevented) {
             const input = e.target as HTMLInputElement;
-            if (input.closest(`[${FORM_NAVIGATION_SKIP_ATTRIBUTE}]`)) {
+            if (isNavigationSkipped(input)) {
               return;
             }
             if (!input.hasAttribute("data-form-nav")) {

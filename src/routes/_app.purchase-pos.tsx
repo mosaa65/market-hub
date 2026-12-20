@@ -2022,6 +2022,7 @@ function PurchasePOSPage() {
                 }
                 searchLoading={!catalogComplete}
                 searchRef={searchRef}
+                documentFinder
                 onSearchKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
