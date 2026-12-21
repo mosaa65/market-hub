@@ -49,6 +49,7 @@ import { PaymentMethodSelect } from "@/components/ui/payment-method";
 import { AmountInput } from "@/components/commerce/amount-input";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { FiscalLockHint } from "@/components/fiscal/fiscal-lock-hint";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
@@ -1842,6 +1843,7 @@ function PurchasePOSPage() {
                 className="pos-date-responsive w-9 min-[780px]:w-[180px]"
                 controlClassName="!min-w-0"
               />
+              <FiscalLockHint date={purchaseDate} isArabic={lang === "ar"} className="ms-0" />
 
               {catalogConfig.enableBarcode &&
                 (isDesktop && !isTouchDevice ? (

@@ -27,7 +27,6 @@ import { Route as AppDebtsRouteImport } from './routes/_app.debts'
 import { Route as AppExpensesRouteImport } from './routes/_app.expenses'
 import { Route as AppFinanceRouteImport } from './routes/_app.finance'
 import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-periods'
-import { Route as AppFiscalYearCloseRouteImport } from './routes/_app.fiscal-year-close'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
 import { Route as AppHelpRouteImport } from './routes/_app.help'
@@ -215,11 +214,6 @@ const AppFinanceRoute = AppFinanceRouteImport.update({
 const AppFiscalPeriodsRoute = AppFiscalPeriodsRouteImport.update({
   id: '/fiscal-periods',
   path: '/fiscal-periods',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppFiscalYearCloseRoute = AppFiscalYearCloseRouteImport.update({
-  id: '/fiscal-year-close',
-  path: '/fiscal-year-close',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
@@ -745,7 +739,6 @@ export interface FileRoutesByFullPath {
   '/expenses': typeof AppExpensesRouteWithChildren
   '/finance': typeof AppFinanceRoute
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
-  '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
@@ -864,7 +857,6 @@ export interface FileRoutesByTo {
   '/expenses': typeof AppExpensesRouteWithChildren
   '/finance': typeof AppFinanceRoute
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
-  '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
@@ -985,7 +977,6 @@ export interface FileRoutesById {
   '/_app/expenses': typeof AppExpensesRouteWithChildren
   '/_app/finance': typeof AppFinanceRoute
   '/_app/fiscal-periods': typeof AppFiscalPeriodsRoute
-  '/_app/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
   '/_app/help': typeof AppHelpRouteWithChildren
@@ -1106,7 +1097,6 @@ export interface FileRouteTypes {
     | '/expenses'
     | '/finance'
     | '/fiscal-periods'
-    | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
     | '/help'
@@ -1225,7 +1215,6 @@ export interface FileRouteTypes {
     | '/expenses'
     | '/finance'
     | '/fiscal-periods'
-    | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
     | '/help'
@@ -1345,7 +1334,6 @@ export interface FileRouteTypes {
     | '/_app/expenses'
     | '/_app/finance'
     | '/_app/fiscal-periods'
-    | '/_app/fiscal-year-close'
     | '/_app/fixed-assets'
     | '/_app/general-ledger'
     | '/_app/help'
@@ -1580,13 +1568,6 @@ declare module '@tanstack/react-router' {
       path: '/fiscal-periods'
       fullPath: '/fiscal-periods'
       preLoaderRoute: typeof AppFiscalPeriodsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/fiscal-year-close': {
-      id: '/_app/fiscal-year-close'
-      path: '/fiscal-year-close'
-      fullPath: '/fiscal-year-close'
-      preLoaderRoute: typeof AppFiscalYearCloseRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/fixed-assets': {
@@ -2564,7 +2545,6 @@ interface AppRouteChildren {
   AppExpensesRoute: typeof AppExpensesRouteWithChildren
   AppFinanceRoute: typeof AppFinanceRoute
   AppFiscalPeriodsRoute: typeof AppFiscalPeriodsRoute
-  AppFiscalYearCloseRoute: typeof AppFiscalYearCloseRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
   AppHelpRoute: typeof AppHelpRouteWithChildren
@@ -2626,7 +2606,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppExpensesRoute: AppExpensesRouteWithChildren,
   AppFinanceRoute: AppFinanceRoute,
   AppFiscalPeriodsRoute: AppFiscalPeriodsRoute,
-  AppFiscalYearCloseRoute: AppFiscalYearCloseRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
   AppHelpRoute: AppHelpRouteWithChildren,

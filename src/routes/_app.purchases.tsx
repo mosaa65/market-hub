@@ -3267,6 +3267,7 @@ function CreateDialog({
               onChange={setInvoiceDate}
               lang={lang}
               label={t("common.date")}
+              fiscalGuard
             />
           </div>
           <div className="space-y-1.5">

@@ -4,11 +4,7 @@ import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { AccountingService } from "../services/accounting.service";
-import {
-  CreateJournalEntryDto,
-  ReverseJournalEntryDto,
-  SetPeriodStatusDto,
-} from "../dto/journal-entry.dto";
+import { CreateJournalEntryDto, ReverseJournalEntryDto } from "../dto/journal-entry.dto";
 
 @ApiTags("Accounting")
 @ApiBearerAuth()
@@ -51,13 +47,5 @@ export class AccountingController {
     await this.accountingService.activatePrepaidContract(session, dto.contractId);
     return { ok: true };
   }
-
-  @Post("fiscal-periods/status")
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "فتح أو إقفال فترة مالية" })
-  @ApiResponse({ status: 200, description: "تم تغيير حالة الفترة بنجاح" })
-  async setPeriodStatus(@CurrentUser() session: ServerSession, @Body() dto: SetPeriodStatusDto) {
-    await this.accountingService.setPeriodStatus(session, dto);
-    return { ok: true, message: "تم تغيير حالة الفترة المالية بنجاح" };
-  }
+  // فتح/إقفال الفترات انتقل إلى FiscalYearsController (يحترم حالة السنة المقفلة).
 }

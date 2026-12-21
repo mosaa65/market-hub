@@ -245,7 +245,6 @@ const ROUTE_TO_HELP_SLUG: Record<string, string> = {
   "/prepayments": "fixed-assets-and-prepayments",
   "/tax-declarations": "tax-declarations",
   "/fiscal-periods": "fiscal-periods-and-year-close",
-  "/fiscal-year-close": "fiscal-periods-and-year-close",
   "/reports": "reports-engine-guide",
   "/audit": "audit-log",
   "/users": "users-roles-and-plans",

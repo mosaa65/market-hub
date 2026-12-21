@@ -118,7 +118,6 @@ const ICONS: Record<string, LucideIcon> = {
   "income-statement": PieChart,
   "balance-sheet": Landmark,
   "fiscal-periods": CalendarRange,
-  "fiscal-year-close": CalendarClock,
   "fixed-assets": Building2,
   prepayments: CalendarRange,
   "tax-declarations": ReceiptText,
