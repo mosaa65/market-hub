@@ -1,4 +1,5 @@
 import { ModuleGuard, useModules } from "@/lib/modules";
+import { PhoneText } from "@/components/phone-text";
 import {
   createFileRoute,
   Link,
@@ -639,7 +640,7 @@ function PurchaseReturnsPage() {
               </span>
               {r.suppliers?.phone && (
                 <span className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
-                  {r.suppliers.phone}
+                  <PhoneText phone={r.suppliers.phone} />
                 </span>
               )}
             </div>

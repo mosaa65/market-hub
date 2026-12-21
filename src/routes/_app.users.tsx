@@ -1,4 +1,5 @@
 import { useModules } from "@/lib/modules";
+import { PhoneText } from "@/components/phone-text";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
@@ -879,7 +880,7 @@ function UsersPage() {
                               {r.phone && (
                                 <span className="flex items-center gap-1 font-mono text-[11px] dir-ltr text-foreground/80">
                                   <Phone className="size-3 text-muted-foreground" />
-                                  {toSystemDigits(r.phone)}
+                                  <PhoneText phone={r.phone} />
                                 </span>
                               )}
                               <span className="flex items-center gap-1 text-[11px]">
@@ -1124,7 +1125,7 @@ function UsersPage() {
                     <div className="flex items-center justify-between text-xs pt-2 border-t border-border/40">
                       <span className="font-bold text-muted-foreground">رقم الهاتف</span>
                       <span className="font-mono font-bold text-foreground dir-ltr">
-                        {toSystemDigits(selectedUser.phone)}
+                        <PhoneText phone={selectedUser.phone} />
                       </span>
                     </div>
                   )}

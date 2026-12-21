@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { PhoneText } from "@/components/phone-text";
 import { useMemo, useState } from "react";
 import {
   Banknote,
@@ -265,7 +266,7 @@ function EmployeesPage() {
       cell: (row) =>
         row.phone ? (
           <span className="font-mono text-xs text-muted-foreground" dir="ltr">
-            {row.phone}
+            <PhoneText phone={row.phone} />
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
@@ -590,7 +591,9 @@ function EmployeesPage() {
                     dir="ltr"
                   >
                     <Phone className="size-2.5 shrink-0" />
-                    <span className="truncate">{row.phone}</span>
+                    <span className="truncate">
+                      <PhoneText phone={row.phone} />
+                    </span>
                   </span>
                 )}
               </div>
@@ -668,7 +671,7 @@ function EmployeesPage() {
                     {row.phone && (
                       <span className="flex items-center gap-1 font-mono text-[11px]" dir="ltr">
                         <Phone className="size-3 shrink-0 text-muted-foreground" />
-                        {row.phone}
+                        <PhoneText phone={row.phone} />
                       </span>
                     )}
                   </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneText } from "@/components/phone-text";
 import React, { useState } from "react";
 import {
   Wheat,
@@ -404,7 +405,9 @@ export function MillingRecordDetailsSheet({
                     dir="ltr"
                   >
                     <Phone className="size-3 text-muted-foreground/70" />
-                    <span>{toSystemDigits(record.customer_phone)}</span>
+                    <span>
+                      <PhoneText phone={record.customer_phone} />
+                    </span>
                   </div>
                 )}
                 {record.customer_balance != null && (

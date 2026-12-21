@@ -1,4 +1,5 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
+import { PhoneText } from "@/components/phone-text";
 import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
@@ -849,7 +850,7 @@ function PurchasesPage() {
                 </span>
                 {inv.suppliers?.phone && (
                   <span className="dir-ltr block truncate font-mono text-[10px] text-muted-foreground">
-                    {toSystemDigits(inv.suppliers.phone)}
+                    <PhoneText phone={inv.suppliers.phone} />
                   </span>
                 )}
               </div>
@@ -1400,7 +1401,7 @@ function PurchasesPage() {
                                   </div>
                                   {inv.suppliers?.phone && (
                                     <div className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
-                                      {toSystemDigits(inv.suppliers.phone)}
+                                      <PhoneText phone={inv.suppliers.phone} />
                                     </div>
                                   )}
                                 </div>
@@ -1646,7 +1647,7 @@ function PurchasesPage() {
                                 </span>
                                 {inv.suppliers?.phone && (
                                   <span className="dir-ltr truncate font-mono text-muted-foreground/80">
-                                    {toSystemDigits(inv.suppliers.phone)}
+                                    <PhoneText phone={inv.suppliers.phone} />
                                   </span>
                                 )}
                                 <VortexDateBadge
@@ -2079,7 +2080,7 @@ function ViewDialog({
               <p className="mt-0.5 text-sm font-semibold text-foreground">{supplierName}</p>
               {invoice.suppliers?.phone && (
                 <p className="text-[11px] text-muted-foreground dir-ltr font-mono">
-                  {toSystemDigits(invoice.suppliers.phone)}
+                  <PhoneText phone={invoice.suppliers.phone} />
                 </p>
               )}
             </div>

@@ -7,6 +7,7 @@
  * تبقى ثابتة بجانب السجل أثناء التمرير، وعلى الجوال تتحول إلى رأس أفقي مضغوط
  * حتى لا تأكل نصف الشاشة كما كان التصميم السابق.
  */
+import { PhoneText } from "@/components/phone-text";
 import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
   ArrowDownToLine,
@@ -236,7 +237,7 @@ export function CustomerProfileCard({
               {customer.phone && (
                 <InfoRow icon={<Phone className="size-3.5" />}>
                   <a href={`tel:${customer.phone}`} className="font-mono hover:text-primary">
-                    <Ltr>{customer.phone}</Ltr>
+                    <PhoneText phone={customer.phone} />
                   </a>
                   <button
                     type="button"

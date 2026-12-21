@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneText } from "@/components/phone-text";
 import { useState } from "react";
 import {
   Award,
@@ -304,7 +305,9 @@ export function VortexPayrollDetailsSheet({
                     dir="ltr"
                   >
                     <Phone className="size-3.5" />
-                    <span>{toSystemDigits(phone)}</span>
+                    <span>
+                      <PhoneText phone={phone} />
+                    </span>
                   </a>
                   <button
                     type="button"

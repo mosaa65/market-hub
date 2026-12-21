@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneText } from "@/components/phone-text";
 import { useState, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -835,7 +836,9 @@ export function VortexInvoiceDetailsSheet({
                     className="flex items-center gap-1 font-mono text-muted-foreground hover:text-foreground font-medium dir-ltr"
                   >
                     <Phone className="size-3.5" />
-                    <span>{toSystemDigits(partyPhone)}</span>
+                    <span>
+                      <PhoneText phone={partyPhone} />
+                    </span>
                   </a>
                   <div className="flex items-center gap-1">
                     <button

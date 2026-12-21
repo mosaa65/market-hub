@@ -1,4 +1,5 @@
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
+import { PhoneText } from "@/components/phone-text";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Outlet, useRouterState } from "@tanstack/react-router";
@@ -562,7 +563,7 @@ function SuppliersPage() {
             <div className="flex items-center gap-1.5">
               {/* الرقم نفسه LTR، لكن الخلية تبقى بمحاذاة اليمين كبقية الأعمدة. */}
               <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
-                {toSystemDigits(r.phone)}
+                <PhoneText phone={r.phone} />
               </span>
               <button
                 type="button"
@@ -1163,7 +1164,9 @@ function SupplierCard({
             dir="ltr"
           >
             <Phone className="size-2 shrink-0" />
-            <span className="truncate">{toSystemDigits(r.phone)}</span>
+            <span className="truncate">
+              <PhoneText phone={r.phone} />
+            </span>
           </span>
         )}
       </div>
@@ -1260,7 +1263,9 @@ function SupplierListRow({
             {r.phone && (
               <span className="flex items-center gap-1 truncate font-mono text-[11px]" dir="ltr">
                 <Phone className="size-3 shrink-0 text-muted-foreground" />
-                <span className="truncate">{toSystemDigits(r.phone)}</span>
+                <span className="truncate">
+                  <PhoneText phone={r.phone} />
+                </span>
               </span>
             )}
             {r.email && (

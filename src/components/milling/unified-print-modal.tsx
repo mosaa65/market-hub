@@ -1,4 +1,5 @@
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { PhoneText } from "@/components/phone-text";
 import React, { useState, useMemo } from "react";
 import { paymentMethodLabel as arabicPaymentMethodLabel } from "@/lib/payments/payment-methods";
 import {
@@ -569,7 +570,7 @@ function UnifiedPrintModal({
                 )}
                 {data.companyPhone && (
                   <div className="text-[11px] font-mono text-slate-700 font-semibold">
-                    هاتف: {data.companyPhone}
+                    هاتف: <PhoneText phone={data.companyPhone} />
                   </div>
                 )}
                 <div className="mt-2 inline-block rounded-full bg-slate-950 text-white px-3.5 py-1 text-[10.5px] font-black tracking-wide shadow-xs">
@@ -604,7 +605,10 @@ function UnifiedPrintModal({
                 {data.customerPhone && (
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500 font-medium">الهاتف:</span>
-                    <span className="font-mono font-bold text-slate-800">{data.customerPhone}</span>
+                    <PhoneText
+                      phone={data.customerPhone}
+                      className="font-mono font-bold text-slate-800"
+                    />
                   </div>
                 )}
               </div>
@@ -823,7 +827,7 @@ function UnifiedPrintModal({
                   </p>
                   {data.companyPhone && (
                     <p className="text-xs text-slate-600 font-mono mt-0.5">
-                      هاتف: {data.companyPhone}
+                      هاتف: <PhoneText phone={data.companyPhone} />
                     </p>
                   )}
                 </div>
@@ -926,7 +930,7 @@ function UnifiedPrintModal({
                           {(data.totalWeightKg || 0).toLocaleString()} كجم
                         </td>
                         <td className="p-3 text-left font-mono font-black text-slate-950">
-                          {formatAmountNumber((data.millingFeeTotal || 0))} ر.ي
+                          {formatAmountNumber(data.millingFeeTotal || 0)} ر.ي
                         </td>
                       </tr>
                       {data.packagingTotal !== undefined && data.packagingTotal > 0 && (
@@ -1153,7 +1157,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   <div class="center">
     <div style="font-size: 16px; font-weight: 900;">${d.companyName}</div>
     ${d.companyAddress ? `<div style="font-size: 11px; color: #444;">${d.companyAddress}</div>` : ""}
-    ${d.companyPhone ? `<div style="font-size: 11px; font-weight: bold;">هاتف: ${d.companyPhone}</div>` : ""}
+    ${d.companyPhone ? `<div style="font-size: 11px; font-weight: bold;">هاتف: <bdi dir="ltr">${d.companyPhone}</bdi></div>` : ""}
     <div class="badge">${badgeTitle}</div>
   </div>
 
@@ -1162,7 +1166,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   ${d.invoiceNumber && isIntake ? `<div class="flex"><span>فاتورة الأجور:</span><span style="font-family: monospace;">${d.invoiceNumber}</span></div>` : ""}
   <div class="flex"><span>التاريخ:</span><span style="font-family: monospace;">${formatPrintedDateTime(d.createdAt)}</span></div>
   <div class="flex"><span>العميل:</span><span class="bold">${d.customerName}</span></div>
-  ${d.customerPhone ? `<div class="flex"><span>الهاتف:</span><span style="font-family: monospace;">${d.customerPhone}</span></div>` : ""}
+  ${d.customerPhone ? `<div class="flex"><span>الهاتف:</span><span dir="ltr" style="font-family: monospace; unicode-bidi: isolate;">${d.customerPhone}</span></div>` : ""}
   <div class="dashed"></div>
 
   ${
@@ -1285,7 +1289,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
     <div>
       <h1 style="margin: 0; font-size: 22px;">${d.companyName}</h1>
       <p style="margin: 4px 0 0 0; color: #64748b;">${d.companyAddress || ""}</p>
-      ${d.companyPhone ? `<p style="margin: 2px 0 0 0; color: #64748b;">هاتف: ${d.companyPhone}</p>` : ""}
+      ${d.companyPhone ? `<p style="margin: 2px 0 0 0; color: #64748b;">هاتف: <bdi dir="ltr">${d.companyPhone}</bdi></p>` : ""}
     </div>
     <div style="text-align: left;">
       <h3 style="margin: 0; color: #b45309;">${isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام"}</h3>
@@ -1365,7 +1369,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
         <td><strong>${g.name}</strong></td>
         <td style="text-align: center;">${g.bags}</td>
         <td style="text-align: center;"><strong>${(g.kg || 0).toLocaleString()} كجم</strong></td>
-        <td style="text-align: left; font-weight: bold;">${formatAmountNumber((d.millingFeeTotal || 0))} ر.ي</td>
+        <td style="text-align: left; font-weight: bold;">${formatAmountNumber(d.millingFeeTotal || 0)} ر.ي</td>
       </tr>`,
         )
         .join("")}
@@ -1387,7 +1391,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
       ? `
   <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
     <div style="width: 280px;">
-      <div class="flex"><span>المجموع:</span><span>${formatAmountNumber(((d.millingFeeTotal || 0) + (d.packagingTotal || 0)))} ر.ي</span></div>
+      <div class="flex"><span>المجموع:</span><span>${formatAmountNumber((d.millingFeeTotal || 0) + (d.packagingTotal || 0))} ر.ي</span></div>
       ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>-${d.discount?.toLocaleString()} ر.ي</span></div>` : ""}
       <div class="flex" style="font-size: 16px; font-weight: bold; border-top: 1px solid #000; padding-top: 6px; margin-top: 6px;">
         <span>الصافي المطلوب:</span><span>${formatAmountNumber(d.grandTotal)} ر.ي</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneInline } from "@/lib/phone-utils";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -620,7 +621,7 @@ function CustomerBalanceDetailBody({
                 )}
               </div>
               <SheetDescription className="mt-0.5 text-xs">
-                {customer.customerPhone ? `${customer.customerPhone} · ` : ""}
+                {customer.customerPhone ? `${phoneInline(customer.customerPhone)} · ` : ""}
                 {customer.itemCount} صنف في {customer.warehouseCount} مستودع
               </SheetDescription>
             </div>

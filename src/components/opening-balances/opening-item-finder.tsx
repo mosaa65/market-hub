@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { phoneInline } from "@/lib/phone-utils";
 import {
   ArrowDown,
   ArrowUp,
@@ -668,7 +669,7 @@ export function OpeningItemFinder({
                           </div>
                           <div className="mt-0.5 text-[11px] text-muted-foreground">
                             {c.phone
-                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${c.phone}`
+                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${phoneInline(c.phone)}`
                               : isRtl
                                 ? "ذمم عملاء — مدين افتراضياً"
                                 : "Customer receivable"}
@@ -728,7 +729,7 @@ export function OpeningItemFinder({
                           </div>
                           <div className="mt-0.5 text-[11px] text-muted-foreground">
                             {s.phone
-                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${s.phone}`
+                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${phoneInline(s.phone)}`
                               : isRtl
                                 ? "ذمم موردين — دائن افتراضياً"
                                 : "Supplier payable"}

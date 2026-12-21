@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { PhoneText } from "@/components/phone-text";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
@@ -1946,7 +1947,7 @@ export function SalesPage() {
                         </div>
                         {inv.customers?.phone && (
                           <div className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
-                            {toSystemDigits(inv.customers.phone)}
+                            <PhoneText phone={inv.customers.phone} />
                           </div>
                         )}
                       </div>
@@ -2194,7 +2195,7 @@ export function SalesPage() {
                       </span>
                       {inv.customers?.phone && (
                         <span className="dir-ltr truncate font-mono text-muted-foreground/80">
-                          {toSystemDigits(inv.customers.phone)}
+                          <PhoneText phone={inv.customers.phone} />
                         </span>
                       )}
                       <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />

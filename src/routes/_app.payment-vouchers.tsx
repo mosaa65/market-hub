@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { PhoneText } from "@/components/phone-text";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -989,7 +990,7 @@ function SupplierPaymentVouchersPage() {
               businessDate={v.payment_date}
               createdAt={v.created_at}
               partyName={name}
-              partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
+              partyHint={phone ? <PhoneText phone={phone} /> : undefined}
               tone="out"
               amount={`−${toSystemDigits(money(Number(v.amount) || 0))}`}
               amountLabel={isAr ? "المبلغ المصروف" : "Amount"}

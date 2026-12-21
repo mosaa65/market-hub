@@ -3,6 +3,7 @@
  * لا تنشئ هذه الواجهة فاتورة أو مخزوناً مستقلاً: كل حركة تمر برقم المستند
  * الذي أُنشئ في الاستلام مع فاتورة أجور الطحن الرسمية.
  */
+import { phoneInline } from "@/lib/phone-utils";
 import { useState, type Dispatch, type SetStateAction, useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -218,8 +219,8 @@ export function MillingDocumentWorkflow({
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               العميل: <strong className="text-foreground">{details?.customers?.name || "—"}</strong>
-              {details?.customers?.phone ? ` (${details.customers.phone})` : ""} | المخزن:{" "}
-              {details?.warehouses?.name_ar || details?.warehouses?.name || "—"}
+              {details?.customers?.phone ? ` (${phoneInline(details.customers.phone)})` : ""} |
+              المخزن: {details?.warehouses?.name_ar || details?.warehouses?.name || "—"}
             </p>
           </div>
         </div>

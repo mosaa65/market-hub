@@ -6,6 +6,7 @@
  * على سطح المكتب، ورأس أفقي مضغوط على الجوال بدل البطل الضخم السابق الذي كان
  * يأخذ نصف الشاشة.
  */
+import { PhoneText } from "@/components/phone-text";
 import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
   Banknote,
@@ -188,7 +189,7 @@ export function SupplierProfileCard({
               {supplier.phone && (
                 <InfoRow icon={<Phone className="size-3.5" />}>
                   <a href={`tel:${supplier.phone}`} className="font-mono hover:text-primary">
-                    <Ltr>{supplier.phone}</Ltr>
+                    <PhoneText phone={supplier.phone} />
                   </a>
                   <button
                     type="button"

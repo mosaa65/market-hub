@@ -1,4 +1,5 @@
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "./country-data";
+import { toSystemDigits } from "./format-preferences";
 
 /**
  * تحويل رقم الهاتف ورمز الدولة إلى صيغة قياسية E.164 (مثال: +967771234567)
@@ -41,4 +42,23 @@ function formatPhoneDisplay(phone: string): string {
   if (!phone) return "";
   const cleaned = phone.trim();
   return cleaned;
+}
+
+/**
+ * رقم الهاتف كما يُعرض: بنمط الأرقام المختار في الإعدادات، دون تغيير محتواه.
+ * يُستخدم داخل `PhoneText` الذي يتكفّل بعزل الاتجاه.
+ */
+export function formatPhoneForDisplay(phone: string | null | undefined): string {
+  if (!phone) return "";
+  return toSystemDigits(phone.trim());
+}
+
+/**
+ * رقم هاتف معزول الاتجاه داخل نص عادي (عناوين فرعية، رسائل، نصوص مدمجة).
+ * يحيط الرقم بمحارف العزل LRI/PDI فلا ينقلب رمز «+» ولا ترتيب المجموعات
+ * حين يظهر وسط نص عربي.
+ */
+export function phoneInline(phone: string | null | undefined): string {
+  const display = formatPhoneForDisplay(phone);
+  return display ? `\u2066${display}\u2069` : "";
 }

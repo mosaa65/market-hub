@@ -4,6 +4,7 @@
   VortexDrawerDialog,
   VortexDateBadge,
 } from "@/components/vortex-ui";
+import { PhoneText } from "@/components/phone-text";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { Button } from "@/components/ui/button";
@@ -480,7 +481,7 @@ function DebtsPage() {
         {r.phone && (
           <span className="inline-flex items-center gap-1 rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.2 font-mono">
             <Phone className="size-2.5" />
-            <Ltr>{r.phone}</Ltr>
+            <PhoneText phone={r.phone} />
           </span>
         )}
         <span className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.2 font-semibold text-primary">

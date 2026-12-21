@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { PhoneText } from "@/components/phone-text";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -1267,7 +1268,7 @@ function CustomerReceiptsPage() {
               businessDate={p.payment_date}
               createdAt={p.created_at}
               partyName={name}
-              partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
+              partyHint={phone ? <PhoneText phone={phone} /> : undefined}
               tone={isRefund ? "out" : "in"}
               amount={`${isRefund ? "−" : "+"}${toSystemDigits(money(Number(p.amount) || 0))}`}
               amountLabel={isAr ? "المبلغ المقبوض" : "Amount"}

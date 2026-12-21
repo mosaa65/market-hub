@@ -4,6 +4,7 @@
  * بدون تمرير للصفحة (Zero-Scroll)، سلة تسليم موحدة في اليسار، شريط بحث ذكي للأصناف
  * المتاحة برصيد العميل، دعم كامل للكيبورد واختصارات سريعة، واحتساب آلي للمتبقي.
  */
+import { PhoneText } from "@/components/phone-text";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1014,7 +1015,7 @@ function MillingDeliveryPage() {
                         {selectedCustomer.phone && (
                           <span className="flex items-center gap-1 text-muted-foreground">
                             <Phone className="h-3 w-3 text-muted-foreground" />
-                            <span dir="ltr">{selectedCustomer.phone}</span>
+                            <PhoneText phone={selectedCustomer.phone} />
                           </span>
                         )}
                       </div>

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { PhoneText } from "@/components/phone-text";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import type { RecordsViewMode } from "@/components/ui/records-view";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -1021,7 +1022,7 @@ export function MillingRecordsPage() {
             <div className="font-bold text-xs text-foreground truncate">{r.customer_name}</div>
             {r.customer_phone && (
               <div className="font-mono text-[10px] text-muted-foreground" dir="ltr">
-                {toSystemDigits(r.customer_phone)}
+                <PhoneText phone={r.customer_phone} />
               </div>
             )}
           </div>
@@ -1506,7 +1507,7 @@ export function MillingRecordsPage() {
                   <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                     {r.customer_phone && (
                       <span className="font-mono text-[11px]" dir="ltr">
-                        {toSystemDigits(r.customer_phone)}
+                        <PhoneText phone={r.customer_phone} />
                       </span>
                     )}
                     <span className="text-[11px] text-muted-foreground/80">

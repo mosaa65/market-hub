@@ -1,4 +1,5 @@
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
+import { PhoneText } from "@/components/phone-text";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { useModules } from "@/lib/modules";
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -421,7 +422,7 @@ function CustomersPage() {
             <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
               {/* الرقم نفسه LTR، لكن الخلية تبقى بمحاذاة اليمين كبقية الأعمدة. */}
               <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
-                {r.phone}
+                <PhoneText phone={r.phone} />
               </span>
               <CustomerCommunicationMenu
                 customer={{
@@ -1287,7 +1288,9 @@ function CustomersPage() {
                     dir="ltr"
                   >
                     <Phone className="size-2 shrink-0" />
-                    <span className="truncate">{toSystemDigits(r.phone)}</span>
+                    <span className="truncate">
+                      <PhoneText phone={r.phone} />
+                    </span>
                   </span>
                 )}
                 {limit > 0 && (
@@ -1405,7 +1408,9 @@ function CustomersPage() {
                         dir="ltr"
                       >
                         <Phone className="size-3 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{r.phone}</span>
+                        <span className="truncate">
+                          <PhoneText phone={r.phone} />
+                        </span>
                       </span>
                     )}
                     {r.email && (

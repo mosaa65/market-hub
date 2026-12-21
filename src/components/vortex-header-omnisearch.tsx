@@ -1,4 +1,5 @@
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { phoneInline } from "@/lib/phone-utils";
 import { memo } from "react";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -419,7 +420,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `cust-${c.id}`,
               title: c.name,
-              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${formatAmountNumber(Number(c.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${c.phone ? `${phoneInline(c.phone)} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${formatAmountNumber(Number(c.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
               category: "customer",
               to: `/customers/${c.id}`,
               actions: showSales
@@ -439,7 +440,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `supp-${s.id}`,
               title: s.name,
-              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${formatAmountNumber(Number(s.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${s.phone ? `${phoneInline(s.phone)} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${formatAmountNumber(Number(s.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
               category: "supplier",
               to: `/suppliers/${s.id}`,
               badge: isAr ? "مورد" : "Supplier",

@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneText } from "@/components/phone-text";
 import { useMemo, useState } from "react";
 import {
   ArrowUpRight,
@@ -313,7 +314,9 @@ export function VortexEmployeeDetailsSheet({
                     className="flex items-center gap-1.5 font-mono font-medium text-foreground hover:text-primary"
                   >
                     <Phone className="size-3.5 text-muted-foreground" />
-                    <span>{toSystemDigits(phone)}</span>
+                    <span>
+                      <PhoneText phone={phone} />
+                    </span>
                   </a>
                   <button
                     type="button"

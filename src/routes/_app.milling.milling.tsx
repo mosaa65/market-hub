@@ -5,6 +5,7 @@
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
+import { PhoneText } from "@/components/phone-text";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -222,10 +223,18 @@ function MillingMillPage() {
     setCustomerId(ctx.customerId ?? "");
     setWarehouseId(ctx.warehouseId);
     setGrains(
-      ctx.grains.map((g) => ({ itemId: g.itemId, bags: String(g.bags || ""), kg: String(g.kg || "") })),
+      ctx.grains.map((g) => ({
+        itemId: g.itemId,
+        bags: String(g.bags || ""),
+        kg: String(g.kg || ""),
+      })),
     );
     setOutputs(
-      ctx.outputs.map((o) => ({ itemId: o.itemId, bags: String(o.bags || ""), kg: String(o.kg || "") })),
+      ctx.outputs.map((o) => ({
+        itemId: o.itemId,
+        bags: String(o.bags || ""),
+        kg: String(o.kg || ""),
+      })),
     );
     setOperationCosts({
       dieselProductId: ctx.dieselProductId ?? "",
@@ -608,9 +617,7 @@ function MillingMillPage() {
 
       const docNumber = (res as any).data ?? "";
       if ((res as any).edited) {
-        toast.success(
-          `تم تعديل سند الطحن ${docNumber} — النسخة v${(res as any).revision ?? ""}`,
-        );
+        toast.success(`تم تعديل سند الطحن ${docNumber} — النسخة v${(res as any).revision ?? ""}`);
         setHydratedEditId("");
         setEditReason("");
         void qc.invalidateQueries({ queryKey: ["milling"] });
@@ -844,7 +851,7 @@ function MillingMillPage() {
                     {selectedCustomer.phone && (
                       <span className="flex items-center gap-1 text-muted-foreground">
                         <Phone className="h-3 w-3 text-muted-foreground" />
-                        <span dir="ltr">{selectedCustomer.phone}</span>
+                        <PhoneText phone={selectedCustomer.phone} />
                       </span>
                     )}
                   </div>
@@ -1788,7 +1795,11 @@ function MillingMillPage() {
                   {submit.isPending ? (
                     <>
                       <RefreshCw className="h-4 w-4 animate-spin" />
-                      <span>{isEditMode ? "جارٍ حفظ التعديل وإعادة الترحيل…" : "جارٍ حفظ عملية الطحن وترحيل الأرصدة…"}</span>
+                      <span>
+                        {isEditMode
+                          ? "جارٍ حفظ التعديل وإعادة الترحيل…"
+                          : "جارٍ حفظ عملية الطحن وترحيل الأرصدة…"}
+                      </span>
                     </>
                   ) : (
                     <>

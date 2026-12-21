@@ -5,6 +5,7 @@
  * الاسم وتاريخ التعيين + الشارات + أزرار إجراءات دائرية سريعة + زران رئيسيان +
  * قسم التواصل + بيانات العمل المبسطة فقط (بدون عقود أو بنك أو إجازات أو عُهد).
  */
+import { PhoneText } from "@/components/phone-text";
 import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
   Award,
@@ -184,7 +185,7 @@ export function EmployeeProfileCard({
               {employee.phone && (
                 <InfoRow icon={<Phone className="size-3.5" />}>
                   <a href={`tel:${employee.phone}`} className="font-mono hover:text-primary">
-                    <Ltr>{employee.phone}</Ltr>
+                    <PhoneText phone={employee.phone} />
                   </a>
                   <button
                     type="button"

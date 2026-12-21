@@ -5,6 +5,7 @@
  * + أجرة الطحن حسب وحدة الخدمة (كيس أو كجم) + الخصم + طريقة الدفع + المدفوع/الآجل
  * = سند استلام واحد + فاتورة مبيعات رسمية في نفس المعاملة الفورية.
  */
+import { PhoneText } from "@/components/phone-text";
 import { createFileRoute, useSearch, useNavigate, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -1354,7 +1355,7 @@ function MillingIntakePage() {
                         {selectedCustomer.phone && (
                           <span className="flex items-center gap-1 text-muted-foreground">
                             <Phone className="h-3 w-3 text-muted-foreground" />
-                            <span dir="ltr">{selectedCustomer.phone}</span>
+                            <PhoneText phone={selectedCustomer.phone} />
                           </span>
                         )}
                       </div>

@@ -6,6 +6,7 @@
  * رقم السند ملوّن مع شارة النسخة وزر النسخ والتاريخ والوقت في نفس العمود،
  * لوحة تفاصيل، تعديل في شاشة الطحن، عكس الطحنة، وطباعة.
  */
+import { PhoneText } from "@/components/phone-text";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -306,7 +307,10 @@ function MillingOperationsPage() {
 
   const handleOpenServiceDoc = (r: MillingOperationRecord) => {
     if (!r.milling_document_id) return;
-    void navigate({ to: "/milling/records", search: { customerId: r.customer_id ?? undefined } as any });
+    void navigate({
+      to: "/milling/records",
+      search: { customerId: r.customer_id ?? undefined } as any,
+    });
   };
 
   const handlePrint = (r: MillingOperationRecord) => {
@@ -316,9 +320,7 @@ function MillingOperationsPage() {
       title: "سند طحن وتشغيل",
       number: r.operation_number,
       revision: r.revision_count,
-      relatedRef: r.milling_document_number
-        ? `مستند خدمة ${r.milling_document_number}`
-        : undefined,
+      relatedRef: r.milling_document_number ? `مستند خدمة ${r.milling_document_number}` : undefined,
       date: r.created_at,
       partyLabel: "العميل:",
       partyName: r.customer_name,
@@ -478,7 +480,7 @@ function MillingOperationsPage() {
             <div className="truncate text-xs font-bold text-foreground">{r.customer_name}</div>
             {r.customer_phone ? (
               <div className="font-mono text-[10px] text-muted-foreground" dir="ltr">
-                {toSystemDigits(r.customer_phone)}
+                <PhoneText phone={r.customer_phone} />
               </div>
             ) : (
               <div className="truncate text-[10px] text-muted-foreground">{r.warehouse_name}</div>
@@ -614,9 +616,7 @@ function MillingOperationsPage() {
         <VortexMetricCard
           currency={false}
           title="متوسط الاستخلاص"
-          value={
-            metrics.yieldPct == null ? "—" : `${toSystemDigits(metrics.yieldPct.toFixed(1))}%`
-          }
+          value={metrics.yieldPct == null ? "—" : `${toSystemDigits(metrics.yieldPct.toFixed(1))}%`}
           subtitle={`${toSystemDigits(metrics.lowYield)} عملية استخلاص منخفض`}
           icon={<Percent className="size-4 text-sky-500" />}
           tone={metrics.lowYield > 0 ? "danger" : "info"}
@@ -806,7 +806,9 @@ function MillingOperationsPage() {
                   <div className="font-mono text-sm font-bold text-foreground">
                     {toSystemDigits(money(r.total_cost))}
                   </div>
-                  <div className={cn("font-mono text-[10px] font-semibold", yieldTone(r.yield_pct))}>
+                  <div
+                    className={cn("font-mono text-[10px] font-semibold", yieldTone(r.yield_pct))}
+                  >
                     {r.yield_pct == null ? "—" : `${toSystemDigits(r.yield_pct.toFixed(1))}%`}
                   </div>
                 </div>
