@@ -49,3 +49,31 @@ test("keeps purchase invoice credits and opening adjustments from the ledger", (
   assert.equal(opening.kind, "adjustment");
   assert.equal(opening.credit, 300);
 });
+
+test("carries the original currency fields from the supplier ledger (item 14.6)", () => {
+  const entry = supplierLedgerRowToEntry(
+    row({
+      entry_type: "PURCHASE_INVOICE",
+      credit: "265000",
+      debit: "0",
+      reference_type: "purchase_invoice",
+      currency_code: "usd",
+      exchange_rate: "2650",
+      original_amount: "100",
+    }),
+    "PINV-0002",
+  );
+
+  assert.equal(entry.currencyCode, "USD");
+  assert.equal(entry.exchangeRate, 2650);
+  assert.equal(entry.originalAmount, 100);
+  // المبلغ الأساسي يبقى بلا تغيير.
+  assert.equal(entry.credit, 265000);
+});
+
+test("leaves original currency fields null for legacy base-currency rows", () => {
+  const entry = supplierLedgerRowToEntry(row());
+  assert.equal(entry.currencyCode, null);
+  assert.equal(entry.exchangeRate, null);
+  assert.equal(entry.originalAmount, null);
+});

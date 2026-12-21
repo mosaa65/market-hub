@@ -488,11 +488,11 @@ export function diffBackupSettings(
   if (left.schedule_enabled !== right.schedule_enabled)
     result.schedule_enabled = right.schedule_enabled;
   if (left.frequency !== right.frequency) result.frequency = right.frequency;
-  if (left.execution_time !== right.execution_time)
-    result.execution_time = right.execution_time;
+  if (left.execution_time !== right.execution_time) result.execution_time = right.execution_time;
   if (left.timezone !== right.timezone) result.timezone = right.timezone;
   if (left.weekly_day !== right.weekly_day) result.weekly_day = right.weekly_day;
-  if (left.retention_count !== right.retention_count) result.retention_count = right.retention_count;
+  if (left.retention_count !== right.retention_count)
+    result.retention_count = right.retention_count;
   if (left.destination !== right.destination) result.destination = right.destination;
   if (left.alerts_enabled !== right.alerts_enabled) result.alerts_enabled = right.alerts_enabled;
   if (left.stale_after_hours !== right.stale_after_hours)
@@ -508,11 +508,11 @@ export function diffWorkerEffectiveConfig(
   if (left.schedule_enabled !== right.schedule_enabled)
     result.schedule_enabled = right.schedule_enabled;
   if (left.frequency !== right.frequency) result.frequency = right.frequency;
-  if (left.execution_time !== right.execution_time)
-    result.execution_time = right.execution_time;
+  if (left.execution_time !== right.execution_time) result.execution_time = right.execution_time;
   if (left.timezone !== right.timezone) result.timezone = right.timezone;
   if (left.weekly_day !== right.weekly_day) result.weekly_day = right.weekly_day;
-  if (left.retention_count !== right.retention_count) result.retention_count = right.retention_count;
+  if (left.retention_count !== right.retention_count)
+    result.retention_count = right.retention_count;
   if (left.destination !== right.destination) result.destination = right.destination;
   if (left.local_backup_paths && right.local_backup_paths) {
     const leftSet = new Set(left.local_backup_paths);
@@ -549,7 +549,9 @@ export function isBackupLogRow(row: BackupLogRow): row is BackupLogRow {
 }
 
 export function isBackupJobRow(row: BackupJobRow): row is BackupJobRow {
-  return typeof row.id === "string" && typeof row.kind === "string" && typeof row.status === "string";
+  return (
+    typeof row.id === "string" && typeof row.kind === "string" && typeof row.status === "string"
+  );
 }
 
 export function settingsEqual(left: BackupSettingsRow, right: BackupSettingsRow): boolean {
@@ -561,13 +563,17 @@ export function settingsEqual(left: BackupSettingsRow, right: BackupSettingsRow)
     left.weekly_day === right.weekly_day &&
     (left.retention_count ?? null) === (right.retention_count ?? null) &&
     left.destination === right.destination &&
-    JSON.stringify(left.local_backup_paths ?? []) === JSON.stringify(right.local_backup_paths ?? []) &&
+    JSON.stringify(left.local_backup_paths ?? []) ===
+      JSON.stringify(right.local_backup_paths ?? []) &&
     left.alerts_enabled === right.alerts_enabled &&
     left.stale_after_hours === right.stale_after_hours
   );
 }
 
-export function workerApplied(settings: BackupSettingsRow | null, status: BackupWorkerStatus | null): boolean {
+export function workerApplied(
+  settings: BackupSettingsRow | null,
+  status: BackupWorkerStatus | null,
+): boolean {
   if (!settings || !status) return false;
   const effective = status.effective_config ?? {};
   return (
@@ -579,7 +585,8 @@ export function workerApplied(settings: BackupSettingsRow | null, status: Backup
     effective.weekly_day === settings.weekly_day &&
     (effective.retention_count ?? null) === (settings.retention_count ?? null) &&
     effective.destination === settings.destination &&
-    JSON.stringify(effective.local_backup_paths ?? []) === JSON.stringify(settings.local_backup_paths ?? [])
+    JSON.stringify(effective.local_backup_paths ?? []) ===
+      JSON.stringify(settings.local_backup_paths ?? [])
   );
 }
 
@@ -601,7 +608,9 @@ export function settingsFromWorker(status: BackupWorkerStatus | null): BackupSet
 }
 
 export function packageDateFromName(fileName: string): Date | null {
-  const match = fileName.match(/ - ([0-9]{4}-[0-9]{2}-[0-9]{2}) - ([0-9]{2})-([0-9]{2})-([0-9]{2})-(AM|PM)-UTC - /);
+  const match = fileName.match(
+    / - ([0-9]{4}-[0-9]{2}-[0-9]{2}) - ([0-9]{2})-([0-9]{2})-([0-9]{2})-(AM|PM)-UTC - /,
+  );
   if (!match) return null;
   const [year, month, day] = match[1].split("-").map(Number);
   let hour = Number(match[2]);

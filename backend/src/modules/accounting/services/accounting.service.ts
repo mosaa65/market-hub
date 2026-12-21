@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -178,6 +178,8 @@ export class AccountingService {
       currencyCode: entryCurrency,
       exchangeRate: entryRate,
       baseCurrencyCode: baseCurrency,
+      // سياق الشركة (المرحلة 10): يُشتق من الجلسة إن لم يُحدد صراحة (NULL = مشترك).
+      companyId: input.companyId ?? resolveCompanyContext(session).companyId,
     });
 
     const insertedCount = await this.accountingRepo.insertJournalLines(tx, entryId, cleanLines);

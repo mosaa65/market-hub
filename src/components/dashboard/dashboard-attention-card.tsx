@@ -6,6 +6,7 @@
  * 2) قائمة تنبيهات مرتّبة حسب الخطورة (نفاد مخزون، آجل، مستحقات موردين…)،
  *    تُعرض أعلى 3 افتراضيًا مع زر «إظهار الكل».
  */
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -202,24 +203,23 @@ export function DashboardAttentionCard({
       {/* ميزان النقد */}
       <div className="rounded-2xl border border-border/60 bg-gradient-to-b from-zinc-50/80 to-white p-2.5 dark:from-zinc-900/60 dark:to-card">
         <div className="flex items-end justify-between gap-2">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <span className="block text-[10.5px] font-semibold text-muted-foreground">
               {isAr ? "صافي حركة النقد" : "Net cash flow"}
             </span>
             {loading ? (
               <span className="mt-1 block h-6 w-24 animate-pulse rounded-md bg-surface-3/70" />
             ) : (
-              <span
+              <AutoFitText
                 className={cn(
-                  "block truncate font-mono text-lg font-black tracking-tight sm:text-xl",
+                  "font-mono text-lg font-black tracking-tight sm:text-xl",
                   net >= 0
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-rose-600 dark:text-rose-400",
                 )}
               >
-                {net >= 0 ? "+" : "−"}
-                {money(Math.abs(net))}
-              </span>
+                {`${net >= 0 ? "+" : "−"}${money(Math.abs(net))}`}
+              </AutoFitText>
             )}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-0.5 text-[10.5px] font-semibold">

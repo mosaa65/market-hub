@@ -1,3 +1,4 @@
+-- 20261231000002_stock_adjustment_integrity.sql
 -- سلامة مستند التسوية المخزنية (stock_adjustments / stock_adjustment_items).
 --
 -- ترحيل أمامي متوافق مع البيانات الحالية: يضيف أعمدة قابلة للفراغ فقط ولا يعدّل

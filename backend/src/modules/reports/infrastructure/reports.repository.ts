@@ -312,4 +312,83 @@ export class ReportsRepository {
       })),
     };
   }
+
+  /**
+   * تقرير فروقات العملة: سطور القيود على حسابي أرباح (4913) وخسائر (5711)
+   * فروق العملة ضمن مدى تاريخي اختياري، مع الإجماليات.
+   */
+  async getFxGainLoss(from?: string | null, to?: string | null) {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query<{
+      entry_id: string;
+      entry_number: string;
+      entry_date: string;
+      account_code: string;
+      account_name_ar: string;
+      debit: string;
+      credit: string;
+      memo: string | null;
+      source_type: string | null;
+      partner_type: string | null;
+      partner_id: string | null;
+    }>(
+      `SELECT je.id::text AS entry_id,
+              je.entry_number,
+              je.entry_date::text AS entry_date,
+              a.code AS account_code,
+              a.name_ar AS account_name_ar,
+              jl.debit::text AS debit,
+              jl.credit::text AS credit,
+              jl.memo,
+              je.source_type,
+              jl.partner_type::text AS partner_type,
+              jl.partner_id::text AS partner_id
+         FROM public.journal_lines jl
+         JOIN public.journal_entries je ON je.id = jl.entry_id
+         JOIN public.accounts a ON a.id = jl.account_id
+        WHERE je.status IN ('POSTED', 'REVERSED')
+          AND a.code IN ('4913', '5711')
+          AND ($1::date IS NULL OR je.entry_date >= $1::date)
+          AND ($2::date IS NULL OR je.entry_date <= $2::date)
+        ORDER BY je.entry_date DESC, je.entry_number DESC, jl.created_at ASC`,
+      [from ?? null, to ?? null],
+    );
+
+    const lines = rows.map((r) => ({
+      entryId: r.entry_id,
+      entryNumber: r.entry_number,
+      entryDate: r.entry_date,
+      accountCode: r.account_code,
+      accountNameAr: r.account_name_ar,
+      debit: Number(r.debit || 0),
+      credit: Number(r.credit || 0),
+      memo: r.memo,
+      sourceType: r.source_type,
+      partnerType: r.partner_type,
+      partnerId: r.partner_id,
+    }));
+
+    const totalGain = round2Sum(
+      lines.filter((l) => l.accountCode === "4913").map((l) => l.credit - l.debit),
+    );
+    const totalLoss = round2Sum(
+      lines.filter((l) => l.accountCode === "5711").map((l) => l.debit - l.credit),
+    );
+
+    return {
+      lines,
+      totals: {
+        totalGain: round2Num(totalGain),
+        totalLoss: round2Num(totalLoss),
+        net: round2Num(totalGain - totalLoss),
+      },
+    };
+  }
+}
+
+function round2Num(v: number): number {
+  return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+function round2Sum(arr: number[]): number {
+  return arr.reduce((s, n) => s + n, 0);
 }

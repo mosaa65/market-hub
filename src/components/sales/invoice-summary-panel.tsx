@@ -103,6 +103,10 @@ export interface InvoiceSummaryPanelProps {
   onDateChange: (value: string) => void;
   /** اسم المستودع المكتوب في ترويسة المستند. */
   warehouseLabel: string;
+  /** فتحة اختيار العملة (العملة الأجنبية للفاتورة) — تُعرض في الترويسة. */
+  currencySlot?: React.ReactNode;
+  /** تلميح الإجمالي بالأساسي عندما تكون عملة الفاتورة أجنبية. */
+  baseEquivalentHint?: string | null;
   isEditMode?: boolean;
   submitLabel?: string;
   className?: string;
@@ -153,6 +157,8 @@ export function InvoiceSummaryPanel({
   date,
   onDateChange,
   warehouseLabel,
+  currencySlot,
+  baseEquivalentHint,
   isEditMode = false,
   submitLabel,
 }: InvoiceSummaryPanelProps) {
@@ -234,6 +240,12 @@ export function InvoiceSummaryPanel({
             {toSystemDigits(lineCount)}
           </span>
         </div>
+
+        {currencySlot && (
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
+            {currencySlot}
+          </div>
+        )}
 
         {/* ═══ ① الجهة (العميل) ═══ */}
         <div className="space-y-1.5 px-3 py-2.5">
@@ -513,6 +525,11 @@ export function InvoiceSummaryPanel({
                   ? `${toSystemDigits(lineCount)} بند · المجموع ${toSystemDigits(money(subtotal))}`
                   : `${lineCount} lines · ${money(subtotal)}`}
               </span>
+              {baseEquivalentHint && (
+                <span className="block text-[10px] font-medium text-primary/80">
+                  {baseEquivalentHint}
+                </span>
+              )}
             </div>
             <span
               className={cn(

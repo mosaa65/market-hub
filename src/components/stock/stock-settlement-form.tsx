@@ -7,6 +7,7 @@
  *   - سلة جانبية ثابتة (360px): التاريخ + السبب + ملخص الفروقات + القيد المتوقع + الاعتماد.
  * الاعتماد يعبر postStockAdjustment (معاملة واحدة: حركة مخزون + قيد أستاذ موزون).
  */
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -551,10 +552,9 @@ export function StockSettlementForm({
             <span className="block text-[10px] text-muted-foreground">
               {isRtl ? "صافي أثر التسوية" : "Net impact"}
             </span>
-            <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
-              {net > 0 ? "+" : net < 0 ? "−" : ""}
-              {toSystemDigits(money(Math.abs(net)))}
-            </span>
+            <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
+              {`${net > 0 ? "+" : net < 0 ? "−" : ""}${toSystemDigits(money(Math.abs(net)))}`}
+            </AutoFitText>
           </div>
           <button
             type="button"

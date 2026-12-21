@@ -37,6 +37,7 @@ function buildService() {
   const identityRepo = { hasRole: async () => true };
   const stockEngine = { postStockDelta: async () => ({ layerDelta: 265000 }) };
   const accountingService = {
+    assertPeriodOpen: async () => undefined,
     createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
       captured.journal = input;
       return { entryId: "je-1", entryNumber: "JE-1" };

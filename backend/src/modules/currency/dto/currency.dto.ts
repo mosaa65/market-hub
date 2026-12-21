@@ -37,3 +37,20 @@ export const effectiveRateQuerySchema = z.object({
   date: dateOnly.optional(),
 });
 export class EffectiveRateQueryDto extends createZodDto(effectiveRateQuerySchema) {}
+
+export const fxRevaluationItemSchema = z.object({
+  account_code: z.string().min(1),
+  partner_type: z.string().nullable().optional(),
+  partner_id: z.string().uuid().nullable().optional(),
+  currency_code: isoCode,
+  foreign_balance: z.number(),
+  old_rate: z.number().positive(),
+  new_rate: z.number().positive(),
+});
+
+export const postRevaluationSchema = z.object({
+  revaluationDate: dateOnly.nullable().optional(),
+  notes: z.string().max(500).nullable().optional(),
+  items: z.array(fxRevaluationItemSchema).min(1, { message: "يجب توفير بند واحد على الأقل" }),
+});
+export class PostRevaluationDto extends createZodDto(postRevaluationSchema) {}

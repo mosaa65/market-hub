@@ -222,10 +222,18 @@ function MillingMillPage() {
     setCustomerId(ctx.customerId ?? "");
     setWarehouseId(ctx.warehouseId);
     setGrains(
-      ctx.grains.map((g) => ({ itemId: g.itemId, bags: String(g.bags || ""), kg: String(g.kg || "") })),
+      ctx.grains.map((g) => ({
+        itemId: g.itemId,
+        bags: String(g.bags || ""),
+        kg: String(g.kg || ""),
+      })),
     );
     setOutputs(
-      ctx.outputs.map((o) => ({ itemId: o.itemId, bags: String(o.bags || ""), kg: String(o.kg || "") })),
+      ctx.outputs.map((o) => ({
+        itemId: o.itemId,
+        bags: String(o.bags || ""),
+        kg: String(o.kg || ""),
+      })),
     );
     setOperationCosts({
       dieselProductId: ctx.dieselProductId ?? "",
@@ -608,9 +616,7 @@ function MillingMillPage() {
 
       const docNumber = (res as any).data ?? "";
       if ((res as any).edited) {
-        toast.success(
-          `تم تعديل سند الطحن ${docNumber} — النسخة v${(res as any).revision ?? ""}`,
-        );
+        toast.success(`تم تعديل سند الطحن ${docNumber} — النسخة v${(res as any).revision ?? ""}`);
         setHydratedEditId("");
         setEditReason("");
         void qc.invalidateQueries({ queryKey: ["milling"] });
@@ -1788,7 +1794,11 @@ function MillingMillPage() {
                   {submit.isPending ? (
                     <>
                       <RefreshCw className="h-4 w-4 animate-spin" />
-                      <span>{isEditMode ? "جارٍ حفظ التعديل وإعادة الترحيل…" : "جارٍ حفظ عملية الطحن وترحيل الأرصدة…"}</span>
+                      <span>
+                        {isEditMode
+                          ? "جارٍ حفظ التعديل وإعادة الترحيل…"
+                          : "جارٍ حفظ عملية الطحن وترحيل الأرصدة…"}
+                      </span>
                     </>
                   ) : (
                     <>

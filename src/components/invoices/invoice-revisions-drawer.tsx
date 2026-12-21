@@ -154,9 +154,9 @@ export function InvoiceRevisionsDrawer({
                           ? isRtl
                             ? "سجل تعديلات سند الطحن"
                             : "Milling Run Revision History"
-                        : isRtl
-                          ? "سجل تعديلات الفاتورة"
-                          : "Invoice Revision History"}
+                          : isRtl
+                            ? "سجل تعديلات الفاتورة"
+                            : "Invoice Revision History"}
                 </span>
                 {invoiceNumber && (
                   <span className="font-mono text-sm font-bold text-primary bg-primary/10 border border-primary/25 px-2 py-0.5 rounded-lg">
@@ -173,13 +173,13 @@ export function InvoiceRevisionsDrawer({
                     ? isRtl
                       ? "توثيق كامل لكل تعديل على عملية الطحن: الحبوب والنواتج والوقود والعمالة قبل وبعد"
                       : "Complete audit timeline of grains, outputs, fuel and labor before/after each edit"
-                  : type === "milling_delivery"
-                    ? isRtl
-                      ? "توثيق كامل لكل تعديل على سند التسليم ولقطة الأرصدة والكميات قبل وبعد"
-                      : "Complete audit timeline showing before/after snapshots for custody delivery"
-                    : isRtl
-                      ? "توثيق كامل لكل نسخة تعديل مع القيد المحاسبي العكسي والجديد ولقطة قبل وبعد"
-                      : "Complete audit timeline showing reversals, reposted entries, and before/after snapshots"}
+                    : type === "milling_delivery"
+                      ? isRtl
+                        ? "توثيق كامل لكل تعديل على سند التسليم ولقطة الأرصدة والكميات قبل وبعد"
+                        : "Complete audit timeline showing before/after snapshots for custody delivery"
+                      : isRtl
+                        ? "توثيق كامل لكل نسخة تعديل مع القيد المحاسبي العكسي والجديد ولقطة قبل وبعد"
+                        : "Complete audit timeline showing reversals, reposted entries, and before/after snapshots"}
               </SheetDescription>
             </div>
           </div>
@@ -395,7 +395,9 @@ export function InvoiceRevisionsDrawer({
                             key={m.label}
                             className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5"
                           >
-                            <span className="text-[10px] text-muted-foreground block">{m.label}</span>
+                            <span className="text-[10px] text-muted-foreground block">
+                              {m.label}
+                            </span>
                             <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
                               <span className="text-muted-foreground line-through">
                                 {toSystemDigits(m.isMoney ? money(m.prev) : m.prev)}

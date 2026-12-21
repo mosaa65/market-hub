@@ -295,6 +295,10 @@ interface SupplierLedgerRow {
   reference_id: string | null;
   reference_type: string | null;
   source_key: string | null;
+  /** بند 14.6: العملة الأصلية للحركة وسعرها وقيمتها بالأصلية. */
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
 }
 
 function supplierLedgerEntryKind(row: SupplierLedgerRow): LedgerEntry["kind"] {
@@ -329,6 +333,9 @@ export function supplierLedgerRowToEntry(
     description: row.note,
     referenceId: row.reference_id,
     referenceType: row.reference_type,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       ...meta,
       sourceKey: row.source_key,
@@ -357,7 +364,7 @@ export async function loadSupplierStatement(
     (supabase as any)
       .from("supplier_ledger")
       .select(
-        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key, currency_code, exchange_rate, original_amount",
       )
       .eq("supplier_id", supplierId)
       .order("occurred_at", { ascending: true })

@@ -23,6 +23,7 @@ import {
   type CreateCashboxInput,
 } from "@/hooks/use-cashboxes";
 import { usePostableAssetAccounts } from "@/hooks/use-chart-accounts";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import { toast } from "@/components/ui/sonner";
 
 export function CashboxesManagement() {
@@ -42,6 +43,7 @@ export function CashboxesManagement() {
   const [nameEn, setNameEn] = useState("");
   const [code, setCode] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [currencyCode, setCurrencyCode] = useState("");
   const [isDefault, setIsDefault] = useState(false);
   const [notes, setNotes] = useState("");
 
@@ -62,6 +64,7 @@ export function CashboxesManagement() {
     // Auto-select cash account 1101 if exists
     const defaultAcc = accounts.find((a) => a.code === "1101") || accounts[0];
     setAccountId(defaultAcc ? defaultAcc.id : "");
+    setCurrencyCode("");
     setIsDefault(cashboxes.length === 0);
     setNotes("");
     setAddModalOpen(true);
@@ -88,6 +91,7 @@ export function CashboxesManagement() {
         name_en: nameEn.trim() || null,
         code: code.trim().toUpperCase(),
         account_id: accountId,
+        currency_code: currencyCode.trim().toUpperCase() || null,
         is_default: isDefault,
         notes: notes.trim() || null,
       });
@@ -358,6 +362,23 @@ export function CashboxesManagement() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="font-semibold block mb-1 text-foreground">
+                {isAr ? "عملة الصندوق الثابتة" : "Cashbox Currency"}
+              </label>
+              <CurrencySelect
+                value={currencyCode}
+                onChange={setCurrencyCode}
+                aria-label={isAr ? "عملة الصندوق" : "Cashbox currency"}
+                className="h-10 w-full rounded-xl border border-input/80 bg-background px-3 outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+              />
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {isAr
+                  ? "كل صندوق بعملة واحدة ثابتة — لا يُخلط بين عملتين في الصندوق نفسه."
+                  : "Each cashbox holds one fixed currency — no mixing currencies."}
+              </p>
             </div>
           </div>
 

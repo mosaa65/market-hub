@@ -18,6 +18,7 @@ import { CountrySelector } from "@/components/country-selector";
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";
 import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
+import { CurrencySelect } from "@/components/currency/currency-select";
 
 /**
  * SupplierFormDialog — the supplier form for the whole application.
@@ -44,6 +45,8 @@ export interface SupplierRecord {
   address: string | null;
   balance?: number;
   is_active?: boolean;
+  /** العملة الافتراضية لمشتريات المورد (ISO 4217) — فارغة تعني العملة الأساسية. */
+  default_currency_code?: string | null;
   created_at?: string;
   /** حقول اختيارية تُقرأ من قاعدة البيانات عند توفرها (عرض فقط). */
   notes?: string | null;
@@ -155,11 +158,15 @@ export function SupplierFormDialog({
       email: edit.email?.trim() || null,
       address: edit.address?.trim() || null,
       is_active: isLockedCashSupplier ? true : (edit.is_active ?? true),
+      default_currency_code: edit.default_currency_code?.trim() || null,
     };
 
+    // default_currency_code عمود جديد (ترحيل العملات المتعددة) — يُمرّر عبر any حتى
+    // تُحدَّث الأنواع المولّدة بعد تطبيق الترحيل (npm run db:types).
+    const dbPayload = payload as any;
     const { data, error } = edit.id
-      ? await supabase.from("suppliers").update(payload).eq("id", edit.id).select("*").single()
-      : await supabase.from("suppliers").insert(payload).select("*").single();
+      ? await supabase.from("suppliers").update(dbPayload).eq("id", edit.id).select("*").single()
+      : await supabase.from("suppliers").insert(dbPayload).select("*").single();
 
     setSaving(false);
     if (error) return toast.error(error.message);
@@ -352,7 +359,24 @@ export function SupplierFormDialog({
             <div className="space-y-3 pt-1">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 <Building2 className="size-3.5 text-primary" />
-                <span>{isAr ? "حالة التفعيل" : "Active Status"}</span>
+                <span>{isAr ? "حالة التفعيل والعملة" : "Active Status & Currency"}</span>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-foreground">
+                  {isAr ? "العملة الافتراضية للمشتريات" : "Default purchase currency"}
+                </label>
+                <CurrencySelect
+                  value={edit.default_currency_code ?? ""}
+                  onChange={(code) => setEdit({ ...edit, default_currency_code: code || null })}
+                  disabled={isLockedCashSupplier}
+                  aria-label={isAr ? "العملة الافتراضية للمورد" : "Supplier default currency"}
+                  className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-3 text-sm font-medium"
+                />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {isAr
+                    ? "تُعبّأ تلقائيًا كعملة افتراضية عند إنشاء فاتورة شراء من هذا المورد."
+                    : "Pre-filled as the purchase invoice currency for this supplier."}
+                </p>
               </div>
               <div className="flex items-center justify-between rounded-2xl border border-border/70 bg-surface/60 p-3.5">
                 <div>

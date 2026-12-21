@@ -29,6 +29,8 @@ interface VesselOption {
   id: string;
   name: string;
   code?: string | null;
+  /** عملة الوعاء الثابتة (ISO 4217) — تختلف بين الوعاءين فيكون التحويل صرافة. */
+  currency?: string | null;
 }
 
 export interface TreasuryTransferDialogProps {
@@ -116,6 +118,7 @@ export function TreasuryTransferDialog({
   const [from, setFrom] = React.useState<string>("");
   const [to, setTo] = React.useState<string>("");
   const [amount, setAmount] = React.useState<number | null>(null);
+  const [toAmount, setToAmount] = React.useState<number | null>(null);
   const [date, setDate] = React.useState<string>(todayKey);
   const [reference, setReference] = React.useState("");
   const [notes, setNotes] = React.useState("");
@@ -129,6 +132,7 @@ export function TreasuryTransferDialog({
         id: c.id,
         name: c.name_ar,
         code: c.code,
+        currency: c.currency_code ?? null,
       })),
       ...banks
         .filter((b) => b.is_active !== false)
@@ -138,6 +142,7 @@ export function TreasuryTransferDialog({
           id: b.id,
           name: b.name_ar,
           code: b.account?.code ?? null,
+          currency: b.currency_code ?? b.currency ?? null,
         })),
       ...wallets
         .filter((w) => w.is_active !== false)
@@ -147,6 +152,7 @@ export function TreasuryTransferDialog({
           id: w.id,
           name: w.name_ar,
           code: w.account?.code ?? null,
+          currency: w.currency_code ?? w.currency ?? null,
         })),
     ],
     [activeCashboxes, banks, wallets],
@@ -157,6 +163,7 @@ export function TreasuryTransferDialog({
     setFrom(initialFrom ?? "");
     setTo("");
     setAmount(null);
+    setToAmount(null);
     setDate(todayKey());
     setReference("");
     setNotes("");
@@ -164,7 +171,18 @@ export function TreasuryTransferDialog({
 
   const fromOpt = options.find((o) => o.key === from);
   const toOpt = options.find((o) => o.key === to);
-  const valid = Boolean(fromOpt && toOpt && from !== to && (amount ?? 0) > 0 && date);
+  const fromCurrency = (fromOpt?.currency ?? "").trim().toUpperCase();
+  const toCurrency = (toOpt?.currency ?? "").trim().toUpperCase();
+  // تحويل صرافة: عملة المصدر تختلف عن عملة الوجهة (وكلتاهما معروفتان).
+  const isExchange = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
+  const valid = Boolean(
+    fromOpt &&
+    toOpt &&
+    from !== to &&
+    (amount ?? 0) > 0 &&
+    date &&
+    (!isExchange || (toAmount ?? 0) > 0),
+  );
 
   const swap = () => {
     setFrom(to);
@@ -178,6 +196,16 @@ export function TreasuryTransferDialog({
     try {
       const res = await executeTreasuryTransfer({
         amount: Math.round((amount ?? 0) * 100) / 100,
+        ...(isExchange
+          ? {
+              fromAmount: Math.round((amount ?? 0) * 100) / 100,
+              toAmount: Math.round((toAmount ?? 0) * 100) / 100,
+              exchangeRate:
+                (amount ?? 0) > 0 && (toAmount ?? 0) > 0
+                  ? Math.round(((toAmount ?? 0) / (amount ?? 0)) * 1e10) / 1e10
+                  : null,
+            }
+          : {}),
         fromCashboxId: fromOpt.kind === "cashbox" ? fromOpt.id : null,
         fromBankAccountId: fromOpt.kind === "cashbox" ? null : fromOpt.id,
         toCashboxId: toOpt.kind === "cashbox" ? toOpt.id : null,
@@ -247,7 +275,10 @@ export function TreasuryTransferDialog({
 
         {/* ── المبلغ ───────────────────────────────────────────────── */}
         <section className="space-y-1.5 rounded-2xl border border-border/70 bg-card p-2.5">
-          <label className="block text-xs font-bold text-foreground">مبلغ التحويل</label>
+          <label className="block text-xs font-bold text-foreground">
+            {isExchange ? "مبلغ المصدر" : "مبلغ التحويل"}
+            {fromCurrency ? ` (${fromCurrency})` : ""}
+          </label>
           <AmountInput
             data-form-nav
             min={0.01}
@@ -259,6 +290,29 @@ export function TreasuryTransferDialog({
             wordsClassName="text-[10px]"
             containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
           />
+          {isExchange && (
+            <div className="space-y-1.5 pt-1">
+              <label className="block text-xs font-bold text-foreground">
+                {`مبلغ الوجهة (${toCurrency})`}
+              </label>
+              <AmountInput
+                data-form-nav
+                min={0.01}
+                value={toAmount}
+                onValueChange={(v) => setToAmount(v == null ? null : Number(v))}
+                placeholder="0"
+                disabled={saving}
+                aria-label="مبلغ الوجهة"
+                wordsClassName="text-[10px]"
+                containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
+              />
+              {(amount ?? 0) > 0 && (toAmount ?? 0) > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  {`تحويل صرافة: 1 ${fromCurrency} = ${(Number(toAmount) / Number(amount)).toFixed(4)} ${toCurrency}`}
+                </p>
+              )}
+            </div>
+          )}
         </section>
 
         {/* ── التاريخ والمرجع والملاحظات ────────────────────────────── */}
@@ -313,7 +367,9 @@ export function TreasuryTransferDialog({
               "rounded-lg bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground",
             )}
           >
-            القيد: مدين «{toOpt.name}» / دائن «{fromOpt.name}»
+            {isExchange
+              ? `تحويل صرافة: ${(amount ?? 0).toLocaleString("en-US")} ${fromCurrency} → ${(toAmount ?? 0).toLocaleString("en-US")} ${toCurrency} — القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`
+              : `القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`}
           </p>
         )}
 

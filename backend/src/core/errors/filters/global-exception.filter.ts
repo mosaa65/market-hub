@@ -22,13 +22,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     // 1. Zod Validation Exceptions
     if (exception instanceof ZodValidationException) {
-      const zodError = exception.getZodError();
+      const zodError = exception.getZodError() as { issues?: unknown[] } | unknown[] | undefined;
+      const issues = Array.isArray(zodError)
+        ? zodError
+        : ((zodError as { issues?: unknown[] } | undefined)?.issues ?? zodError);
       return reply.status(HttpStatus.BAD_REQUEST).send({
         ok: false,
         error: {
           code: "VALIDATION_ERROR",
           message: "خطأ في التحقق من صحة البيانات المدخلة",
-          details: zodError?.issues || zodError,
+          details: issues,
         },
       });
     }

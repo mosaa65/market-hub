@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from "@nestjs/common";
 import { FastifyRequest } from "fastify";
-import { ServerSession } from "../session-context";
+import { ServerSession, extractCompanyId } from "../session-context";
 
 interface JwtPayload {
   sub: string;
@@ -46,12 +46,14 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       const role = payload.app_metadata?.role || payload.role;
-      const companyId = payload.app_metadata?.company_id as string | undefined;
+      // سياق الشركة (المرحلة 10): نقرأ company_id من الجذر أو app_metadata بصيغة UUID صالحة فقط.
+      const companyId = extractCompanyId(payload as Record<string, unknown>);
 
       const session: ServerSession = {
         userId: payload.sub,
         role,
         companyId,
+        companyScoped: Boolean(companyId),
         claims: payload,
       };
 

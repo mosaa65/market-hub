@@ -2,7 +2,7 @@
 
 | المستند | الوصف |
 | :-- | :-- |
-| [`operations-runbook.md`](operations-runbook.md) | دليل التشغيل الموحد الشامل (Docker، الترحيلات، النسخ الاحتياطي، Troubleshooting). |
+| [`operations-runbook.md`](operations-runbook.md) | مدخل إلى مرجع أوامر Docker والنشر الوحيد. |
 | [`backup/`](backup/) | التوثيق التفصيلي لمحرك النسخ الاحتياطي (v3 / v3.1). |
 
 ## ذات صلة

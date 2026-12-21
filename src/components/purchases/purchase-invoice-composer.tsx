@@ -77,6 +77,9 @@ import {
   splitSharedCostsByShares,
 } from "@/lib/purchases/landed-cost-allocation";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
+import { CurrencySelect } from "@/components/currency/currency-select";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -140,6 +143,23 @@ export function PurchaseInvoiceComposer({
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(todayKey);
+  /**
+   * عملة الفاتورة (بند المرحلة 7): فارغة = العملة الأساسية للمنشأة.
+   * باختيار عملة أجنبية تُدخل التكاليف بعملتها، ويحوّلها الخادم للأساسي بسعر
+   * الصرف الفعّال؛ المبالغ النقدية (المدفوع/الخصم/التكاليف الإضافية) تُحوّل هنا.
+   */
+  const [currencyCode, setCurrencyCode] = useState<string>("");
+  // العملة الأجنبية وسعر الصرف الفعّال في تاريخ الفاتورة.
+  const { currencyCode: baseCurrency } = useCompanyCurrency();
+  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
+  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const fx = useEffectiveRate(
+    effectiveCurrency,
+    baseCurrency || "YER",
+    invoiceDate,
+    isForeignCurrency,
+  );
+  const fxRate = isForeignCurrency ? fx.rate : 1;
 
   // Inline Landed Costs
   const [landedCosts, setLandedCosts] = useState<LandedCostDraftItem[]>([]);
@@ -553,8 +573,17 @@ export function PurchaseInvoiceComposer({
     const rawDate = inv.invoice_date || inv.created_at || todayKey();
     setInvoiceDate(String(rawDate).slice(0, 10));
 
+    // عملة الفاتورة الأصلية (إن كانت أجنبية نُعيدّها في المحرر ونحوّل المبالغ
+    // المخزنة بالأساسي إلى عملتها عند الملء ليطابق العرض ما أدخله المستخدم).
+    const invCurrency = ((inv as any).currency_code || "").trim().toUpperCase();
+    const invRate = Number((inv as any).exchange_rate) > 0 ? Number((inv as any).exchange_rate) : 1;
+    const invIsForeign = Boolean(invCurrency) && invCurrency !== baseCurrency.toUpperCase();
+    setCurrencyCode(invIsForeign ? invCurrency : "");
+    const toInv = (baseAmount: number) =>
+      invIsForeign ? Math.round((baseAmount / invRate) * 100) / 100 : baseAmount;
+
     const invDiscount = Number(inv.discount || 0);
-    setDiscount(invDiscount > 0 ? String(invDiscount) : "");
+    setDiscount(invDiscount > 0 ? String(toInv(invDiscount)) : "");
 
     const cleanedNote = (inv.note || "").replace(/\s*—?\s*\[تسوية تلقائية[^\]]+\]/g, "").trim();
     setNote(cleanedNote);
@@ -573,7 +602,7 @@ export function PurchaseInvoiceComposer({
     if (uiMethod === "credit" && cashPaidOnInv <= 0) {
       setPaid("0");
     } else {
-      setPaid(String(cashPaidOnInv));
+      setPaid(String(toInv(cashPaidOnInv)));
     }
 
     const hydratedCart: PurchaseCartLine[] = editContext.items.map((item, idx) => {
@@ -583,7 +612,7 @@ export function PurchaseInvoiceComposer({
       const enteredCost =
         item.entered_unit_cost != null
           ? Number(item.entered_unit_cost)
-          : Number(item.unit_cost || 0);
+          : toInv(Number(item.unit_cost || 0));
 
       if (matched) {
         const uom =
@@ -743,7 +772,7 @@ export function PurchaseInvoiceComposer({
     }
 
     setEditHydrated(true);
-  }, [editInvoiceId, editContext, editHydrated, loading, products, costTypes, isRtl]);
+  }, [editInvoiceId, editContext, editHydrated, loading, products, costTypes, isRtl, baseCurrency]);
 
   // Focus finder
   const focusFinder = useCallback(() => {
@@ -1296,6 +1325,15 @@ export function PurchaseInvoiceComposer({
 
     setSubmitting(true);
     try {
+      if (isForeignCurrency && !fx.rateReady) {
+        toast.error(
+          isRtl
+            ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ أضف سعراً من شاشة أسعار الصرف`
+            : `No effective rate for ${effectiveCurrency}; add one in exchange rates`,
+        );
+        return;
+      }
+      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const costBuild = buildInlineCostItems();
       if (!costBuild.ok) {
@@ -1316,8 +1354,10 @@ export function PurchaseInvoiceComposer({
             bankAccountId: settlement.bankAccountId || null,
             paymentReference: settlement.reference || settlement.paymentReference || null,
             paymentMethodId: settlement.paymentMethodId || paymentMethod,
-            paid: paidNum,
-            discount: discountNum,
+            paid: isForeignCurrency ? toBase(paidNum) : paidNum,
+            discount: isForeignCurrency ? toBase(discountNum) : discountNum,
+            currencyCode: effectiveCurrency,
+            exchangeRate: isForeignCurrency ? fxRate : 1,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1925,6 +1965,41 @@ export function PurchaseInvoiceComposer({
                 date={invoiceDate}
                 onDateChange={setInvoiceDate}
                 warehouseLabel={warehouseLabel}
+                currencySlot={
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-muted-foreground">
+                      {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <CurrencySelect
+                        value={currencyCode}
+                        onChange={setCurrencyCode}
+                        baseCurrency={baseCurrency}
+                        disabled={submitting}
+                        aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
+                      />
+                      {isForeignCurrency && (
+                        <span className="whitespace-nowrap text-[10px] text-muted-foreground">
+                          {fx.rateReady
+                            ? `1 ${effectiveCurrency} = ${toSystemDigits(
+                                fxRate.toLocaleString("en-US", { maximumFractionDigits: 4 }),
+                              )} ${baseCurrency}`
+                            : isRtl
+                              ? "جارٍ جلب السعر…"
+                              : "Loading rate…"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                }
+                baseEquivalentHint={
+                  isForeignCurrency && fx.rateReady
+                    ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
+                        money(Math.round(total * fxRate * 100) / 100),
+                      )} ${baseCurrency}`
+                    : null
+                }
                 landedCostsTotal={totalLandedCosts}
                 landedCostsCount={landedCostsCount}
                 onOpenLandedCosts={openCostPicker}

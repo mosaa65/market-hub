@@ -49,8 +49,7 @@ export function hasAtMostThreeDecimals(value: number): boolean {
 const stockQuantity = (label: string) =>
   z
     .number({
-      required_error: `${label} مطلوبة`,
-      invalid_type_error: `${label} يجب أن تكون رقماً`,
+      message: `${label} مطلوبة ويجب أن تكون رقماً`,
     })
     .finite({ message: `${label} يجب أن تكون رقماً صحيحاً محدوداً` })
     .min(-STOCK_QTY_MAX, { message: `${label} خارج الحد المسموح` })
@@ -71,7 +70,7 @@ export const adjustmentItemSchema = z.object({
   }),
   expectedQty: stockQuantity("رصيد النظام وقت الجرد"),
   manualUnitCost: z
-    .number({ invalid_type_error: "التكلفة اليدوية يجب أن تكون رقماً" })
+    .number({ message: "التكلفة اليدوية يجب أن تكون رقماً" })
     .finite()
     .positive({ message: "التكلفة اليدوية يجب أن تكون أكبر من صفر" })
     .nullable()
@@ -121,7 +120,7 @@ export class StockAdjustmentDto extends createZodDto(stockAdjustmentSchema) {}
 
 export const costingMethodSchema = z.object({
   method: z.literal("MOVING_AVERAGE", {
-    errorMap: () => ({ message: "طريقة التكلفة المدعومة حالياً هي MOVING_AVERAGE فقط" }),
+    message: "طريقة التكلفة المدعومة حالياً هي MOVING_AVERAGE فقط",
   }),
 });
 

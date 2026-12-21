@@ -31,9 +31,7 @@ export function HrMoney({
 
   const resolvedNegative = negative || amount < 0;
   const absValue = Math.abs(Number(amount) || 0);
-  const formatted = toSystemDigits(
-    formatAmountNumber(absValue),
-  );
+  const formatted = toSystemDigits(formatAmountNumber(absValue));
   const resolvedSymbol = currency
     ? getCurrencySymbol(currency, isRtl ? "ar-YE" : "en")
     : currencySymbol || getCurrencySymbol(companyCode || "YER", isRtl ? "ar-YE" : "en");

@@ -1,5 +1,6 @@
 "use client";
 
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import * as React from "react";
 import { useMemo, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -439,48 +440,56 @@ export function ProductionCostDetailDrawer({
               <span className="text-[11px] font-bold text-primary block truncate">
                 {isRtl ? "إجمالي التكلفة (WIP)" : "Total WIP Cost"}
               </span>
-              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-primary tabular-nums truncate">
-                {toSystemDigits(formatSystemNumber(totals.wip))}
-                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+              <div className="flex min-w-0 items-baseline gap-1">
+                <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-primary tabular-nums">
+                  {toSystemDigits(formatSystemNumber(totals.wip))}
+                </AutoFitText>
+                <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
                   {currencySymbol}
                 </span>
-              </p>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكلفة المواد الخام" : "Material Cost"}
               </span>
-              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-foreground tabular-nums truncate">
-                {toSystemDigits(formatSystemNumber(totals.materials))}
-                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+              <div className="flex min-w-0 items-baseline gap-1">
+                <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-foreground tabular-nums">
+                  {toSystemDigits(formatSystemNumber(totals.materials))}
+                </AutoFitText>
+                <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
                   {currencySymbol}
                 </span>
-              </p>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكاليف التحويل والتشغيل" : "Conversion Costs"}
               </span>
-              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-foreground tabular-nums truncate">
-                {toSystemDigits(formatSystemNumber(totals.conversion))}
-                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+              <div className="flex min-w-0 items-baseline gap-1">
+                <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-foreground tabular-nums">
+                  {toSystemDigits(formatSystemNumber(totals.conversion))}
+                </AutoFitText>
+                <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
                   {currencySymbol}
                 </span>
-              </p>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "قيمة النواتج المضافة" : "Finished Outputs"}
               </span>
-              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
-                {toSystemDigits(formatSystemNumber(totals.outputs))}
-                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+              <div className="flex min-w-0 items-baseline gap-1">
+                <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {toSystemDigits(formatSystemNumber(totals.outputs))}
+                </AutoFitText>
+                <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
                   {currencySymbol}
                 </span>
-              </p>
+              </div>
             </div>
           </div>
 

@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { nestApi } from "@/lib/api/nest-client";
 import { useAuth } from "@/lib/auth";
+import { useDisplayCurrency } from "@/hooks/use-display-currency";
+import { DisplayCurrencyToggle } from "@/components/currency/display-currency-toggle";
 
 /**
  * T-13: ميزان المراجعة من دفتر الأستاذ — لا من جداول تشغيلية.
@@ -58,6 +60,7 @@ function TrialBalancePage() {
   const { t, lang } = useI18n();
   const { hasRole } = useAuth();
   const canViewReconciliation = hasRole("accountant");
+  const displayCurrency = useDisplayCurrency();
   const [rows, setRows] = useState<TrialBalanceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -244,6 +247,15 @@ function TrialBalancePage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            <DisplayCurrencyToggle
+              displayCurrency={displayCurrency.displayCurrency}
+              baseCurrency={displayCurrency.baseCurrency}
+              onChange={displayCurrency.setDisplayCurrency}
+              isSameCurrency={displayCurrency.isSameCurrency}
+              rate={displayCurrency.rate}
+              rateReady={displayCurrency.rateReady}
+              isAr={lang === "ar"}
+            />
             <Button
               onClick={handleExportExcel}
               variant="outline"
@@ -291,7 +303,9 @@ function TrialBalancePage() {
               <div className="text-xs text-muted-foreground">
                 {lang === "ar" ? "الفارق:" : "Difference:"}
               </div>
-              <div className="font-mono font-bold text-sm">{money(totals.difference)}</div>
+              <div className="font-mono font-bold text-sm">
+                {money(displayCurrency.convert(totals.difference))}
+              </div>
             </div>
           </div>
         </div>
@@ -346,13 +360,17 @@ function TrialBalancePage() {
                         {typeLabel(r.account_type)}
                       </TableCell>
                       <TableCell className="text-end font-mono text-rose-400">
-                        {Number(r.total_debit) !== 0 ? money(Number(r.total_debit)) : "—"}
+                        {Number(r.total_debit) !== 0
+                          ? money(displayCurrency.convert(Number(r.total_debit)))
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-end font-mono text-emerald-400">
-                        {Number(r.total_credit) !== 0 ? money(Number(r.total_credit)) : "—"}
+                        {Number(r.total_credit) !== 0
+                          ? money(displayCurrency.convert(Number(r.total_credit)))
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-end font-mono">
-                        {money(Number(r.natural_balance))}
+                        {money(displayCurrency.convert(Number(r.natural_balance)))}
                       </TableCell>
                     </TableRow>
                   ))
@@ -362,10 +380,10 @@ function TrialBalancePage() {
                     {lang === "ar" ? "الإجمالي الكلي لميزان المراجعة:" : "Grand Total:"}
                   </TableCell>
                   <TableCell className="text-end font-mono text-rose-500 text-base">
-                    {money(totals.totalDebit)}
+                    {money(displayCurrency.convert(totals.totalDebit))}
                   </TableCell>
                   <TableCell className="text-end font-mono text-emerald-500 text-base">
-                    {money(totals.totalCredit)}
+                    {money(displayCurrency.convert(totals.totalCredit))}
                   </TableCell>
                   <TableCell />
                 </TableRow>

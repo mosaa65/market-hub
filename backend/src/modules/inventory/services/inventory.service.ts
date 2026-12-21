@@ -395,11 +395,10 @@ export class InventoryService {
       );
       const baseUnit = baseResult.rows[0];
       if (!baseUnit) throw new BusinessRuleError("Base unit does not exist");
-      if (
-        !baseUnit.is_base_eligible &&
-        (product.base_uom_id ?? product.unit_id) !== base.unitId
-      ) {
-        throw new BusinessRuleError("Packaging and custom units cannot be new inventory base units");
+      if (!baseUnit.is_base_eligible && (product.base_uom_id ?? product.unit_id) !== base.unitId) {
+        throw new BusinessRuleError(
+          "Packaging and custom units cannot be new inventory base units",
+        );
       }
 
       // وحدات القياس غير المفعّلة لا تُضاف إلى صنف؛ الوحدات المرتبطة به مسبقًا تبقى مقبولة.

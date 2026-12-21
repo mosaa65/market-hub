@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Landmark,
-  Plus,
-  Trash2,
-  WalletCards,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, Landmark, Plus, Trash2, WalletCards } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import {
   PaymentMethodPicker,
@@ -266,7 +259,9 @@ export function SplitPaymentEditor({
         const tile =
           "group flex min-h-[3.25rem] min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-start transition disabled:cursor-default disabled:opacity-60";
         return (
-          <div className={cn("grid gap-2", showCredit && showDeferred ? "grid-cols-2" : "grid-cols-1")}>
+          <div
+            className={cn("grid gap-2", showCredit && showDeferred ? "grid-cols-2" : "grid-cols-1")}
+          >
             {showCredit && (
               <button
                 type="button"

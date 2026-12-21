@@ -29,6 +29,7 @@ import {
 import { useRecordsFilterSettings } from "@/lib/records/filter-settings";
 import { toast } from "@/components/ui/sonner";
 import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
+import { dateFilterPinScope } from "@/components/ui/records-date-range";
 
 /**
  * Filter and sort panels shared by every records screen.
@@ -489,6 +490,7 @@ function FilterControl({
         onChange={(next) => onChange(next && (next.from || next.to) ? next : undefined)}
         lang={lang}
         label={def.label}
+        pinScope={dateFilterPinScope(def.key)}
       />
     );
   }

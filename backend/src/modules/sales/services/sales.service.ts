@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -134,8 +134,15 @@ export class SalesService {
             partyDefaultCurrency: customerDefaultCurrency,
             baseCurrency,
             date: input.saleDate ?? businessTodayKey(),
+            // سياق الشركة (المرحلة 10): يُمرَّر لاختيار سعر الصرف الصحيح (خاص بالشركة/مشترك).
             rateResolver: (from, to, date) =>
-              this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+              this.currencyService!.resolveRateInner(
+                tx,
+                from,
+                to,
+                date,
+                resolveCompanyContext(session).companyId,
+              ).then((r) => r.rate),
           })
         : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
       const fxRate = effective.exchangeRate;
@@ -264,6 +271,8 @@ export class SalesService {
         currencyCode: effective.currencyCode,
         exchangeRate: effective.exchangeRate,
         baseCurrencyCode: effective.baseCurrencyCode,
+        // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
+        companyId: resolveCompanyContext(session).companyId,
       });
 
       if (advanceApplied > 0) {
@@ -560,10 +569,13 @@ export class SalesService {
         total: string;
         paid: string;
         invoice_date: string;
+        currency_code: string | null;
+        exchange_rate: string | null;
       }>(
         `SELECT customer_id::text, warehouse_id::text, status::text,
                 subtotal::text, discount::text, total::text, paid::text,
-                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date
+                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
+                currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
            FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
       );
@@ -702,6 +714,13 @@ export class SalesService {
             })
           : null;
 
+      // مرتجع المبيعات يرث عملة الفاتورة الأصلية وسعرها (حتى يطابِق إطفاء الذمم).
+      const returnCurrencyCode = (invoice.currency_code ?? "").trim().toUpperCase() || null;
+      const returnExchangeRate =
+        invoice.exchange_rate != null && Number(invoice.exchange_rate) > 0
+          ? Number(invoice.exchange_rate)
+          : 1;
+
       const returnNumber = await this.salesRepo.nextSalesReturnNumber(tx);
       const returnId = await this.salesRepo.insertSalesReturn(tx, {
         returnNumber,
@@ -721,6 +740,10 @@ export class SalesService {
         cashboxId: settlement.cashRefund > 0 ? (input.cashboxId ?? null) : null,
         bankAccountId: settlement.cashRefund > 0 ? (input.bankAccountId ?? null) : null,
         paymentReference: input.paymentReference ?? null,
+        currencyCode: returnCurrencyCode,
+        exchangeRate: returnExchangeRate,
+        // سياق الشركة (المرحلة 10): توسم المرتجع بشركة الجلسة إن وُجدت (NULL = مشترك).
+        companyId: resolveCompanyContext(session).companyId,
       });
 
       const revenueByAccount = new Map<string, number>();
@@ -741,6 +764,8 @@ export class SalesService {
           tax: line.lineTax,
           total: round2(line.lineSubtotal + line.lineTax),
           uomId: item.uomId ?? null,
+          currencyCode: returnCurrencyCode,
+          exchangeRate: returnExchangeRate,
         });
 
         if (
@@ -840,6 +865,8 @@ export class SalesService {
         sourceType: "sales_return",
         sourceId: returnId,
         isSystem: true,
+        currencyCode: returnCurrencyCode,
+        exchangeRate: returnExchangeRate,
         lines: journalLines,
       });
 

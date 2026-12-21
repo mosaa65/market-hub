@@ -2,7 +2,7 @@
 
 مرحباً بك في الفهرس الموحد لتوثيق نظام **Vortex ERP (Market Hub)**. كل فئة توثيقية لها مجلد مستقل وفهرس داخلي (`README.md`) يسهّل الوصول إلى أي مستند بأقل عدد من الخطوات.
 
-> **للتشغيل اليومي:** [دليل التشغيل الموحد (Operations Runbook)](operations/operations-runbook.md)
+> **لأوامر التشغيل اليومية:** [مرجع قواعد البيانات وDocker والنشر](../deployment/database-and-docker-commands.md)
 > **لأوامر قاعدة البيانات وDocker:** [مرجع أوامر قواعد البيانات وDocker](../deployment/database-and-docker-commands.md)
 > **للتطوير والشروحات:** مجلد [`development/`](../development/README.md) — **مستقل تماماً عن هذا المجلد** (تعليمات التطوير، البيئة، والـ Agent، وكل الشروحات `*_guide_*`).
 >

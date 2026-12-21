@@ -1,11 +1,11 @@
-import { Controller, Get, Post, Body, Param, Res, UseGuards } from "@nestjs/common";
+import { Controller, Get, Post, Body, Param, Query, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { ReportsService } from "../services/reports.service";
-import { SupplierStatementDto } from "../dto/reports.dto";
+import { FxGainLossQueryDto, SupplierStatementDto } from "../dto/reports.dto";
 
 @ApiTags("Reports")
 @ApiBearerAuth()
@@ -53,6 +53,14 @@ export class ReportsController {
       .header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`)
       .header("Content-Length", String(bytes.length))
       .send(bytes);
+  }
+
+  @Get("fx-gain-loss")
+  @ApiOperation({ summary: "تقرير فروقات العملة (أرباح 4913 / خسائر 5711) ضمن فترة اختيارية" })
+  @ApiResponse({ status: 200, description: "تم جلب تقرير فروقات العملة بنجاح" })
+  async getFxGainLoss(@CurrentUser() session: ServerSession, @Query() query: FxGainLossQueryDto) {
+    const report = await this.reportsService.getFxGainLoss(session, query);
+    return { ok: true, ...report };
   }
 
   @Get("financial-reconciliation")

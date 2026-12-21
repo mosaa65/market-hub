@@ -22,6 +22,7 @@ export type ColumnDataType =
   | "text"
   | "code"
   | "money"
+  | "money_pair"
   | "quantity"
   | "percentage"
   | "date"
@@ -51,6 +52,14 @@ export interface ReportColumnDefinition {
   align?: "right" | "left" | "center";
   aggregate?: "sum" | "avg" | "count" | "none";
   unit?: string;
+  /**
+   * عرض «أصلي ≈ أساسي» (بند 14.6): القيمة في `key` هي المبلغ الأصلي بالعملة
+   * `currencyKey` (المستند)، ويُعرض المبلغ الأساسي المشتق منها (`key` × سعر
+   * الصرف `rateKey`) بجانبه عندما تختلف العملة عن العملة الأساسية.
+   */
+  originalKey?: string;
+  currencyKey?: string;
+  rateKey?: string;
   exportable?: boolean;
   groupAr?: string;
   groupEn?: string;

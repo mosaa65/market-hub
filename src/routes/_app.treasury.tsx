@@ -971,9 +971,7 @@ export function TreasuryRegistersPage() {
                     {isRtl ? "وارد (مدين)" : "Inflow"}
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                    {selectedMovement.debit > 0
-                      ? formatSystemNumber(selectedMovement.debit)
-                      : "-"}
+                    {selectedMovement.debit > 0 ? formatSystemNumber(selectedMovement.debit) : "-"}
                   </span>
                 </div>
                 <div className="text-center">

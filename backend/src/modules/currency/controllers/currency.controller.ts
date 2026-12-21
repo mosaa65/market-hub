@@ -14,9 +14,11 @@ import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { CurrencyService } from "../services/currency.service";
+import { FxService } from "../services/fx.service";
 import {
   CreateExchangeRateDto,
   EffectiveRateQueryDto,
+  PostRevaluationDto,
   UpdateCurrencyDto,
 } from "../dto/currency.dto";
 
@@ -25,7 +27,10 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("currency")
 export class CurrencyController {
-  constructor(private readonly currencyService: CurrencyService) {}
+  constructor(
+    private readonly currencyService: CurrencyService,
+    private readonly fxService: FxService,
+  ) {}
 
   @Get("currencies")
   @HttpCode(HttpStatus.OK)
@@ -79,6 +84,17 @@ export class CurrencyController {
     @Query() query: EffectiveRateQueryDto,
   ) {
     const result = await this.currencyService.getEffectiveRate(session, query);
+    return { ok: true, ...result };
+  }
+
+  @Post("revaluation")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: "إعادة تقييم أرصدة بعملة أجنبية (Unrealized FX) بترحيل قيد متوازن",
+  })
+  @ApiResponse({ status: 201, description: "تمت إعادة التقييم وترحيل القيد" })
+  async postRevaluation(@CurrentUser() session: ServerSession, @Body() dto: PostRevaluationDto) {
+    const result = await this.fxService.postRevaluation(session, dto as any);
     return { ok: true, ...result };
   }
 }

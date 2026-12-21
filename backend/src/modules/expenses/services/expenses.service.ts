@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -103,6 +103,8 @@ export class ExpensesService {
         totalAmount,
         taxAmount: computed.totalTax,
         createdBy: session.userId,
+        // سياق الشركة (المرحلة 10): توسم رأس المصروف بشركة الجلسة إن وُجدت (NULL = مشترك).
+        companyId: resolveCompanyContext(session).companyId,
       });
 
       // supplier_invoice_number كان يُقبل في DTO ثم يُهمل — يُحفظ الآن.

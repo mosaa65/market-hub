@@ -34,7 +34,13 @@ import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filt
 import { PageHeader } from "@/components/page-header";
 import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
-import { ExpenseFilterSheet } from "./expense-filter-sheet";
+import { EXPENSE_DATE_PIN_KEY, ExpenseFilterSheet } from "./expense-filter-sheet";
+import {
+  dateFilterPinScope,
+  readDatePin,
+  resolvePin,
+  sameDateRange,
+} from "@/components/ui/records-date-range";
 import { ExpenseStatusBadge } from "./expense-status-badge";
 import {
   activeExpenseFilterCount,
@@ -221,6 +227,22 @@ export function ExpenseRegister({
   filtersRef.current = filters;
   const onFiltersChangeRef = useRef(onFiltersChange);
   onFiltersChangeRef.current = onFiltersChange;
+
+  /* -------------------------------------------------- pinned date period */
+  // يفتح السجل على الفترة التي ثبّتها المستخدم لهذه الواجهة (زر التثبيت في فلتر التاريخ).
+  useEffect(() => {
+    const pin = readDatePin(dateFilterPinScope(EXPENSE_DATE_PIN_KEY));
+    if (!pin) return;
+    const target = resolvePin(pin);
+    const current = filtersRef.current;
+    const currentRange = { from: current.dateFrom ?? undefined, to: current.dateTo ?? undefined };
+    if (sameDateRange(target, currentRange)) return;
+    onFiltersChangeRef.current({
+      ...current,
+      dateFrom: target?.from ?? null,
+      dateTo: target?.to ?? null,
+    });
+  }, []);
 
   useEffect(() => {
     if (searchText === filtersRef.current.search) return;

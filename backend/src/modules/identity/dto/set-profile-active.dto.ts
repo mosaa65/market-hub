@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const setProfileActiveSchema = z.object({
   userId: z.string().uuid({ message: "معرف المستخدم يجب أن يكون UUID صالح" }),
-  isActive: z.boolean({ required_error: "حالة التنشيط مطلوبة" }),
+  isActive: z.boolean({ message: "حالة التنشيط مطلوبة" }),
 });
 
 export class SetProfileActiveDto extends createZodDto(setProfileActiveSchema) {}

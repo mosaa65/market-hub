@@ -92,6 +92,9 @@ export interface CreateSalesInvoiceInput {
   paid: number;
   discount?: number;
   note?: string;
+  /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية (اختياريان). */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   lines: InvoiceLine[];
   cashboxId?: string | null;
   bankAccountId?: string | null;
@@ -415,6 +418,8 @@ export async function createSalesInvoice(
       discount: Number(input.discount ?? 0),
       note: input.note ?? null,
       saleDate: input.saleDate ?? todayKey(),
+      currencyCode: input.currencyCode ?? null,
+      exchangeRate: input.exchangeRate ?? null,
       paymentSplits: paymentSplits.map((line) => ({
         method: line.method,
         amount: Number(line.amount),
@@ -483,5 +488,4 @@ function invoiceTotals(lines: InvoiceLine[], discount = 0) {
   return { subtotal, tax, total };
 }
 
-const yer = (v: number | null | undefined) =>
-  `${formatAmountNumber(v ?? 0)} ر.ي`;
+const yer = (v: number | null | undefined) => `${formatAmountNumber(v ?? 0)} ر.ي`;

@@ -105,7 +105,14 @@ export class CurrencyRepository {
 
   async listRates(
     tx: PoolClient,
-    filter: { from?: string; to?: string; limit?: number } = {},
+    filter: {
+      from?: string;
+      to?: string;
+      limit?: number;
+      /** عزل الشركة (المرحلة 10): إن مُرّر معرّف شركة تُعرض أسعارها + المشتركة (أو الخاصة فقط عند العزل). */
+      companyId?: string | null;
+      isolated?: boolean;
+    } = {},
   ): Promise<ExchangeRateRow[]> {
     const limit = Math.min(Math.max(filter.limit ?? 200, 1), 1000);
     const { rows } = await tx.query<ExchangeRateRow>(
@@ -115,19 +122,36 @@ export class CurrencyRepository {
          FROM public.exchange_rates
         WHERE ($1::char(3) IS NULL OR from_currency = $1::char(3))
           AND ($2::char(3) IS NULL OR to_currency = $2::char(3))
+          AND ($4::uuid IS NULL OR company_id = $4::uuid OR ($5::boolean = false AND company_id IS NULL))
         ORDER BY effective_date DESC, created_at DESC
         LIMIT $3`,
-      [filter.from ?? null, filter.to ?? null, limit],
+      [
+        filter.from ?? null,
+        filter.to ?? null,
+        limit,
+        filter.companyId ?? null,
+        filter.isolated ?? false,
+      ],
     );
     return rows;
   }
 
-  /** أحدث سعر مباشر للزوج بتاريخ <= date. يُرجع null إن لم يوجد. */
+  /**
+   * أحدث سعر مباشر للزوج بتاريخ <= date. يُرجع null إن لم يوجد.
+   *
+   * تعدد الشركات (المرحلة 10):
+   *   - إن مُرّر companyId فتُفضّل الأسعار الخاصة بالشركة (company_id = معرف الشركة)
+   *     ثم تُستعمل الأسعار المشتركة (company_id IS NULL) كاحتياط.
+   *   - `isolated = true` (سياسة ISOLATED): تُستخدم أسعار الشركة فقط (لا مشتركة).
+   *   - بلا companyId (الوضع الأحادي الحالي) تُستخدم كل الأسعار متساوًة كما قبل.
+   */
   async findDirectRate(
     tx: PoolClient,
     from: string,
     to: string,
     date: string,
+    companyId?: string | null,
+    isolated = false,
   ): Promise<number | null> {
     const { rows } = await tx.query<{ rate: string }>(
       `SELECT rate::text AS rate
@@ -135,9 +159,13 @@ export class CurrencyRepository {
         WHERE from_currency = $1::char(3)
           AND to_currency = $2::char(3)
           AND effective_date <= $3::date
-        ORDER BY effective_date DESC, created_at DESC
+          AND ($4::uuid IS NULL OR company_id = $4::uuid OR ($5::boolean = false AND company_id IS NULL))
+        ORDER BY
+          CASE WHEN $4::uuid IS NOT NULL AND company_id = $4::uuid THEN 0 ELSE 1 END,
+          effective_date DESC,
+          created_at DESC
         LIMIT 1`,
-      [from, to, date],
+      [from, to, date, companyId ?? null, isolated],
     );
     return rows[0] ? Number(rows[0].rate) : null;
   }
@@ -155,16 +183,26 @@ export class CurrencyRepository {
       effectiveDate: string;
       source: string | null;
       createdBy: string;
+      /** معرف الشركة (اختياري) — NULL يعني سعراً مشتركاً بين الشركات. */
+      companyId?: string | null;
     },
   ): Promise<ExchangeRateRow> {
     const { rows } = await tx.query<ExchangeRateRow>(
       `INSERT INTO public.exchange_rates
-         (from_currency, to_currency, rate, effective_date, source, created_by)
-       VALUES ($1::char(3), $2::char(3), $3::numeric, $4::date, $5, $6::uuid)
+         (from_currency, to_currency, rate, effective_date, source, created_by, company_id)
+       VALUES ($1::char(3), $2::char(3), $3::numeric, $4::date, $5, $6::uuid, $7::uuid)
        RETURNING id::text AS id, from_currency::text AS from_currency,
                  to_currency::text AS to_currency, rate::float8 AS rate,
                  effective_date::text AS effective_date, source, created_at::text AS created_at`,
-      [args.from, args.to, args.rate, args.effectiveDate, args.source, args.createdBy],
+      [
+        args.from,
+        args.to,
+        args.rate,
+        args.effectiveDate,
+        args.source,
+        args.createdBy,
+        args.companyId ?? null,
+      ],
     );
     return rows[0];
   }

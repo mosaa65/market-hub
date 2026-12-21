@@ -48,16 +48,18 @@ export class ExpensesRepository {
       totalAmount: number;
       taxAmount: number;
       createdBy: string;
+      /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+      companyId?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.expense_entries
          (reference, expense_date, due_date, status, supplier_id, employee_id,
           warehouse_id, cost_center_id, project_id, description, note,
-          total_amount, created_by)
+          total_amount, created_by, company_id)
        VALUES ($1, $2::date, $3::date, $4, $5::uuid, $6::uuid,
                $7::uuid, $8::uuid, $9::uuid, $10, $11,
-               $12::numeric, $13::uuid)
+               $12::numeric, $13::uuid, $14::uuid)
        RETURNING id::text AS id`,
       [
         e.entryNumber,
@@ -73,6 +75,7 @@ export class ExpensesRepository {
         e.note,
         String(e.totalAmount),
         e.createdBy,
+        e.companyId ?? null,
       ],
     );
     return rows[0].id;

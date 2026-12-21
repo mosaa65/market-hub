@@ -1909,7 +1909,6 @@ async function smartManufacture(input: {
 /* V5 (rebuild-plan-v2 §6): مسار «مستهلكات تعبئة» من المخزون ملغى رسمياً.
    الأكياس/الخيط/الزيت = سندات مصروفات عادية في وحدة المصروفات — لا صرف مخزني. */
 
-
 /* ------------------------------------------------ milling runs register */
 
 export interface MillingOperationLine {

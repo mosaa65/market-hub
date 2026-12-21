@@ -49,6 +49,8 @@ export interface CreateCashboxInput {
   name_en?: string | null;
   code: string;
   account_id: string;
+  /** عملة الصندوق الثابتة (ISO 4217). فارغة تعني العملة الأساسية. */
+  currency_code?: string | null;
   warehouse_id?: string | null;
   is_default?: boolean;
   notes?: string | null;
@@ -75,6 +77,7 @@ export function useCreateCashbox() {
             name_en: input.name_en?.trim() || null,
             code: input.code.trim().toUpperCase(),
             account_id: input.account_id,
+            currency_code: input.currency_code?.trim().toUpperCase() || "YER",
             warehouse_id: input.warehouse_id || null,
             is_default: input.is_default ?? false,
             notes: input.notes?.trim() || null,

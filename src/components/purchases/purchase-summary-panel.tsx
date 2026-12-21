@@ -63,6 +63,10 @@ export interface PurchaseSummaryPanelProps {
   date: string;
   onDateChange: (value: string) => void;
   warehouseLabel: string;
+  /** فتحة اختيار العملة (العملة الأجنبية للفاتورة) — تُعرض في الترويسة. */
+  currencySlot?: React.ReactNode;
+  /** تلميح الإجمالي بالأساسي عندما تكون عملة الفاتورة أجنبية. */
+  baseEquivalentHint?: string | null;
   className?: string;
   remainingError?: string | null;
   landedCostsTotal?: number;
@@ -109,6 +113,8 @@ export function PurchaseSummaryPanel({
   date,
   onDateChange,
   warehouseLabel,
+  currencySlot,
+  baseEquivalentHint,
   remainingError,
   landedCostsTotal = 0,
   landedCostsCount = 0,
@@ -179,6 +185,12 @@ export function PurchaseSummaryPanel({
             {toSystemDigits(lineCount)}
           </span>
         </div>
+
+        {currencySlot && (
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
+            {currencySlot}
+          </div>
+        )}
 
         {/* ═══ ① الجهة (المورد) ═══ */}
         <div className="space-y-1.5 px-3 py-2.5">
@@ -411,6 +423,11 @@ export function PurchaseSummaryPanel({
               <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
                 {toSystemDigits(money(total))}
               </span>
+              {baseEquivalentHint && (
+                <span className="mt-0.5 block text-[10px] font-medium text-primary/80">
+                  {baseEquivalentHint}
+                </span>
+              )}
               {landedCostsTotal > 0 && (
                 <span className="mt-0.5 block text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                   {isRtl ? "شامل التكاليف الإضافية:" : "Incl. landed costs:"}{" "}

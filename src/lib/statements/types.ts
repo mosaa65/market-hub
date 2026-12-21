@@ -61,6 +61,14 @@ export interface LedgerEntry {
   referenceId: string | null;
   /** نوع المستند الأصلي (sales_invoice / customer_payment / ...) */
   referenceType: string | null;
+  /**
+   * العملة الأصلية للحركة (بند 14.6): `currencyCode` عملة المستند، `exchangeRate`
+   * سعرها المجمّد، و`originalAmount` قيمة الحركة بالعملة الأصلية. `debit`/`credit`
+   * تبقى بالأساسي؛ نعرض الأصلية بجانبها («أصلي ≈ أساسي») فقط إن اختلفت العملة.
+   */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  originalAmount?: number | null;
   /** بيانات إضافية اختيارية (طريقة الدفع، المستودع...) */
   meta?: Record<string, unknown>;
 }

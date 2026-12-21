@@ -1202,7 +1202,9 @@ function StoragePolicyPanel({
           </div>
           <div className="flex items-center gap-2">
             <Cloud className="size-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">{t("التخزين الداخلي", "Internal storage")}</span>
+            <span className="text-muted-foreground">
+              {t("التخزين الداخلي", "Internal storage")}
+            </span>
             <span dir="ltr" className="ms-auto truncate font-mono text-foreground">
               {effective.storage_bucket
                 ? `${effective.storage_bucket}/${effective.storage_prefix ?? ""}`
@@ -1232,11 +1234,15 @@ function StoragePolicyPanel({
 
         <div className="grid gap-1.5 rounded-xl border border-border/60 p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold">{t("مسارات نسخ إضافية", "Additional local copies")}</span>
+            <span className="text-xs font-semibold">
+              {t("مسارات نسخ إضافية", "Additional local copies")}
+            </span>
             <button
               type="button"
               disabled={disabled || (draft.local_backup_paths?.length ?? 0) >= 3}
-              onClick={() => update({ local_backup_paths: [...(draft.local_backup_paths ?? []), ""] })}
+              onClick={() =>
+                update({ local_backup_paths: [...(draft.local_backup_paths ?? []), ""] })
+              }
               className="rounded-md border border-border/60 px-2 py-1 text-[10.5px] disabled:opacity-50"
             >
               {t("إضافة مسار", "Add path")}
@@ -1258,7 +1264,13 @@ function StoragePolicyPanel({
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => update({ local_backup_paths: (draft.local_backup_paths ?? []).filter((_, i) => i !== index) })}
+                onClick={() =>
+                  update({
+                    local_backup_paths: (draft.local_backup_paths ?? []).filter(
+                      (_, i) => i !== index,
+                    ),
+                  })
+                }
                 className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60 text-muted-foreground"
                 aria-label={t("حذف المسار", "Remove path")}
               >
@@ -1267,7 +1279,10 @@ function StoragePolicyPanel({
             </div>
           ))}
           <p className="text-[10px] text-muted-foreground">
-            {t("حتى ثلاثة مسارات إضافية؛ يتم ربطها بحاوية Docker.", "Up to three additional paths; mount each in Docker.")}
+            {t(
+              "حتى ثلاثة مسارات إضافية؛ يتم ربطها بحاوية Docker.",
+              "Up to three additional paths; mount each in Docker.",
+            )}
           </p>
         </div>
 

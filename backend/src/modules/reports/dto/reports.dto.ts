@@ -16,3 +16,18 @@ export const supplierStatementSchema = z.object({
 });
 
 export class SupplierStatementDto extends createZodDto(supplierStatementSchema) {}
+
+export const fxGainLossQuerySchema = z.object({
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+});
+
+export class FxGainLossQueryDto extends createZodDto(fxGainLossQuerySchema) {}

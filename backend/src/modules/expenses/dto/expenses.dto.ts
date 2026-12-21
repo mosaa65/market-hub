@@ -51,7 +51,7 @@ export class SubmitExpenseDto extends createZodDto(submitExpenseSchema) {}
 
 export const decideExpenseSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
-  approve: z.boolean({ required_error: "قرار الاعتماد أو الرفض مطلوب" }),
+  approve: z.boolean({ message: "قرار الاعتماد أو الرفض مطلوب" }),
   reason: z.string().nullable().optional(),
 });
 

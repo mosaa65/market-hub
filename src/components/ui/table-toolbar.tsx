@@ -2,7 +2,13 @@ import * as React from "react";
 import { ArrowDownUp, Filter as FilterIcon, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { describeDateRange } from "@/components/ui/records-date-range";
+import {
+  dateFilterPinScope,
+  describeDateRange,
+  readDatePin,
+  resolvePin,
+  sameDateRange,
+} from "@/components/ui/records-date-range";
 import { SearchInput } from "@/components/ui/search-input";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 
@@ -237,6 +243,8 @@ export function TableToolbar({
 
   const copy = React.useMemo(() => resolveToolbarLabels(lang, labels), [lang, labels]);
 
+  usePinnedDateFilters(filters);
+
   const activeFilterCount = React.useMemo(() => {
     if (!filters) return 0;
     return Object.values(filters.values).filter((v) => {
@@ -428,6 +436,35 @@ export function ToolbarAction({
 /* ------------------------------------------------------------------ */
 /*  Active filter chips                                               */
 /* ------------------------------------------------------------------ */
+
+/**
+ * يطبّق تواريخ الفلاتر المثبّتة لهذه الواجهة مرة واحدة عند فتحها، فتفتح المبيعات
+ * مثلًا دائمًا على «اليوم» إن ثبّتها المستخدم. التثبيت يُدار من زر التثبيت داخل
+ * فلتر التاريخ الموحّد (RecordsDateRangeFilter).
+ */
+function usePinnedDateFilters(filters: TableToolbarProps["filters"]) {
+  const applied = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    if (!filters) return;
+    let next: FilterValues | null = null;
+    for (const def of filters.definitions) {
+      if (def.type !== "date-range") continue;
+      const scope = dateFilterPinScope(def.key);
+      if (applied.current.has(scope)) continue;
+      applied.current.add(scope);
+      const pin = readDatePin(scope);
+      if (!pin) continue;
+      const target = resolvePin(pin);
+      const current = filters.values[def.key];
+      const currentRange = typeof current === "object" && current != null ? current : undefined;
+      if (sameDateRange(target, currentRange)) continue;
+      next = next ?? { ...filters.values };
+      if (target) next[def.key] = target;
+      else delete next[def.key];
+    }
+    if (next) filters.onValueChange(next);
+  }, [filters]);
+}
 
 function localDayBound(value: string | undefined, endOfDay: boolean): number | null {
   if (!value) return null;

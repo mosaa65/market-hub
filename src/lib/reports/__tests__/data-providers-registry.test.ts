@@ -115,6 +115,23 @@ console.log("\n▶ [REP-015] اختبارات السجل المركزي للتق
   assert(allReports.length >= 2, "السجل المركزي يحتوي على التقريرين التجريبيين");
 }
 
+// 5. اختبار أعمدة العملة الأصلية في تقارير المستندات (بند 14.6)
+console.log("\n▶ [14.6] اختبارات أعمدة «العملة الأصلية» في تقارير المستندات:");
+{
+  const checkOriginalColumn = (reportId: string, emptyLabel: string) => {
+    const report = ReportRegistry.get(reportId);
+    assert(report !== undefined, `${emptyLabel}: التقرير ${reportId} مسجل`);
+    const col = report?.columns.find((c) => c.key === "original_total");
+    assert(col !== undefined, `${emptyLabel}: عمود original_total موجود`);
+    assert(col?.dataType === "money_pair", `${emptyLabel}: نوع العمود money_pair`);
+    assert(col?.currencyKey === "currency_code", `${emptyLabel}: يشير لعملة المستند`);
+    assert(col?.rateKey === "exchange_rate", `${emptyLabel}: يشير لسعر الصرف المجمّد`);
+  };
+  checkOriginalColumn("rep-purchases-register", "سجل المشتريات");
+  checkOriginalColumn("rep-suppliers-payables", "مستحقات الموردين");
+  checkOriginalColumn("rep-sales-daily-summary", "الملخص اليومي للمبيعات");
+  checkOriginalColumn("rep-operations-daily-audit", "التدقيق اليومي للعمليات");
+}
 console.log("\n════════════════════════════════════════════════════════");
 console.log("  🎉 نجاح جميع اختبارات مزودات البيانات والسجل المركزي 100%!");
 console.log("════════════════════════════════════════════════════════\n");

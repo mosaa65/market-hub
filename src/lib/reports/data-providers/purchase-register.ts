@@ -31,6 +31,11 @@ export interface PurchaseRegisterRow {
   line_type: string;
   stock_effect: string;
   increases_inventory: boolean;
+  /** بند 14.6: العملة الأصلية للفاتورة وسعرها المجمّد والأصل (من purchase_register). */
+  currency_code: string | null;
+  exchange_rate: number | null;
+  original_unit_cost: number | null;
+  original_total: number | null;
 }
 
 export class PurchaseRegisterDataProvider implements IDataProvider<

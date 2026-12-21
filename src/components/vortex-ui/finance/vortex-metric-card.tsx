@@ -6,6 +6,7 @@ import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { splitAmountAndCurrency, formatCount } from "@/lib/format";
 import { formatSystemNumber } from "@/lib/format-preferences";
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 
 export interface VortexMetricCardProps {
   title?: string;
@@ -190,9 +191,8 @@ export function VortexMetricCard({
     } else {
       // Do not use an Arabic browser locale here: digit style is controlled by
       // Settings and `formatSystemNumber` is the single formatter that honours it.
-      displayValue = formatSystemNumber(value, {
-        decimals: Number.isInteger(value) ? 0 : 2,
-      });
+      // بلا `decimals`: تُعرض الكسور الحقيقية كاملة (حتى 9 منازل) ولا تُقص إلى منزلتين.
+      displayValue = formatSystemNumber(value);
       finalCurrencySymbol = typeof currency === "string" ? currency : currencySymbol;
     }
   } else {
@@ -252,13 +252,14 @@ export function VortexMetricCard({
               </span>
             )}
           </div>
-          <div className="flex items-baseline gap-1 pt-0.5">
+          <div className="flex min-w-0 items-baseline gap-1 pt-0.5">
             {loading ? (
               <span className="shimmer h-6 w-16 rounded-md bg-surface-3/70 sm:h-8 sm:w-24" />
             ) : (
-              <span className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono truncate">
+              // المبلغ يظهر كاملًا دائمًا: يتصغّر الخط تلقائيًا بدل قصّ الأرقام والكسور.
+              <AutoFitText className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono">
                 {displayValue}
-              </span>
+              </AutoFitText>
             )}
             {finalCurrencySymbol && !loading && (
               <span className="text-[10px] sm:text-xs font-bold text-muted-foreground shrink-0">

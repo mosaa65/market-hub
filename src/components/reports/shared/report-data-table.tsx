@@ -2,6 +2,7 @@ import { ArrowUpDown, ArrowUp, ArrowDown, Table2, Building2 } from "lucide-react
 import type { ReportColumnDefinition } from "@/lib/reports/types";
 import { Ltr } from "@/components/ltr-value";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
 
 interface ReportDataTableProps {
@@ -24,10 +25,13 @@ export function ReportDataTable({
   currencySymbol = "ر.ي",
 }: ReportDataTableProps) {
   const { companyName } = useReportCompanyInfo();
+  // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
+  // للتحقق من كون عملة المستند أجنبية (لعرض «أصلي ≈ أساسي»).
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
   const visibleColumns = columns;
   const hasAggregates = visibleColumns.some((col) => col.aggregate);
 
-  function formatCellValue(val: any, col: ReportColumnDefinition) {
+  function formatCellValue(val: any, col: ReportColumnDefinition, row?: Record<string, any>) {
     if (val === undefined || val === null || val === "") {
       return <span className="text-muted-foreground/50">—</span>;
     }
@@ -40,10 +44,33 @@ export function ReportDataTable({
         if (isNaN(num)) return String(val);
         return (
           <Ltr>
-            <span className="font-mono font-medium">
-              {formatAmountNumber(num)}
-            </span>{" "}
+            <span className="font-mono font-medium">{formatAmountNumber(num)}</span>{" "}
             <span className="text-[10px] text-muted-foreground">{unit}</span>
+          </Ltr>
+        );
+      }
+      case "money_pair": {
+        // بند 14.6 — عرض «أصلي ≈ أساسي»: القيمة الأصلية بعملة المستند، ويُشتق
+        // الأساسي منها (أصلي × سعر الصرف) ويُعرض بجانبها عند اختلاف العملة.
+        const original = Number(val);
+        if (isNaN(original)) return String(val);
+        const currency = String((col.currencyKey ? row?.[col.currencyKey] : null) ?? "")
+          .trim()
+          .toUpperCase();
+        const rate = Number(col.rateKey ? row?.[col.rateKey] : 1) || 1;
+        const isForeign = Boolean(currency) && currency !== baseCurrencyCode;
+        const baseValue = Math.round(original * rate * 100) / 100;
+        return (
+          <Ltr>
+            <span className="font-mono font-medium">{formatAmountNumber(original)}</span>{" "}
+            <span className="text-[10px] text-muted-foreground">{isForeign ? currency : unit}</span>
+            {isForeign && (
+              <>
+                <span className="mx-1 text-[10px] text-muted-foreground">≈</span>
+                <span className="font-mono">{formatAmountNumber(baseValue)}</span>{" "}
+                <span className="text-[10px] text-muted-foreground">{unit}</span>
+              </>
+            )}
           </Ltr>
         );
       }
@@ -200,7 +227,7 @@ export function ReportDataTable({
                       key={col.key}
                       className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
                     >
-                      {formatCellValue(row[col.key], col)}
+                      {formatCellValue(row[col.key], col, row)}
                     </td>
                   );
                 })}
