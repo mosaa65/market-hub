@@ -11,6 +11,7 @@ export interface RecalcCustomerBalanceInput {
 export const recalcCustomerBalanceFn = async (args: { data: RecalcCustomerBalanceInput }) => {
   const res = await nestApi.treasury.recalcCustomerBalance({
     customerId: args.data.customerId,
+    reason: args.data.reason ?? undefined,
   });
   return { ok: true as const, result: res as unknown };
 };

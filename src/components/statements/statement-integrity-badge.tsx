@@ -1,24 +1,20 @@
 /**
- * StatementIntegrityBadge — شارة فرق التسوية
+ * StatementIntegrityBadge — شارة فرق التسوية والمطابقة التشخيصية
  *
- * قرار المستخدم #1: شارة تحذير واضحة.
- * تُظهر الفرق بين رصيد الدفتر (مصدر الحقيقة) والرصيد المخزَّن في الجدول،
- * مع تفسير السبب المرجّح (مرتجعات/تسويات لم تُقيَّد في الدفتر).
+ * تعرض الفرق الموقّع والمطلق بين رصيد الدفتر (مصدر الحقيقة) والرصيد المخزَّن،
+ * مع تصنيف محايد وديناميكي للحالة (دون افتراض أسباب غير مثبتة مثل المرتجعات).
  *
- * ⚠️ عرض فقط — لا حساب. تقرأ StatementIntegrity من StatementResult.
- *
- * لا يختفي التحذير عند تشغيل المطابقة: زر «إعادة احتساب» يستدعي دالة قاعدة
- * البيانات (مصدر الحقيقة) ثم يُعيد قراءة الكشف. إن بقى الفرق ظاهرًا بعدها،
- * فسببه مستند مالي مفقود لا رقم مخزَّن، ولا يُصلح بزر.
+ * إجراءات إعادة الاحتساب تمر بمعاينة مسبقة (dry-run) وتوثيق للسبب، ولا تُنفَّذ
+ * تلقائيًا عند الاشتباه بتعاكس الإشارة أو وجود مستندات مفقودة/يتيمة.
  */
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/sonner";
 import { recalcCustomerBalanceFn } from "@/functions/treasury/recalc-customer-balance";
-import { fmtAmount } from "@/lib/statements/format";
-import type { StatementIntegrity } from "@/lib/statements/types";
+import { fmtAmount, fmtSignedAmount } from "@/lib/statements/format";
+import type { StatementIntegrity, StatementIntegrityStatus } from "@/lib/statements/types";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -27,10 +23,69 @@ interface StatementIntegrityBadgeProps {
   /** مدمج: شارة صغيرة للسطور · موسّع: بطاقة تحذير كاملة */
   variant?: "inline" | "panel";
   className?: string;
-  /** عميل الكشف — عند تمريره يظهر زر إعادة الاحتساب في البطاقة */
+  /** عميل الكشف — عند تمريره يتاح زر معاينة إعادة الاحتساب في البطاقة */
   customerId?: string;
   /** يُستدعى بعد نجاح المطابقة لإعادة قراءة الكشف */
   onReconciled?: () => void;
+}
+
+/** وصف محايد ودقيق لكل حالة مطابقة — لا يدّعي سببًا لم يُثبت بالبيانات */
+export function describeIntegrityStatus(
+  status: StatementIntegrityStatus | undefined,
+  ar: boolean,
+): { label: string; detail: string; requiresAcknowledgement: boolean } {
+  switch (status) {
+    case "sign_inversion_suspected":
+      return {
+        label: ar ? "اشتباه تعاكس إشارة" : "Possible sign inversion",
+        detail: ar
+          ? "رصيد الدفتر والرصيد المخزَّن متعاكسان إشارةً. هذا ليس فرق تقريب؛ يُرجى فحص القيود والافتتاحيات والمستندات وتقارير الأستاذ العام قبل اعتماد أي إعادة احتساب."
+          : "Ledger and cached balances have opposite signs. This is not a rounding issue; inspect entries, opening balances, documents, and GL before recalculating.",
+        requiresAcknowledgement: true,
+      };
+    case "ledger_empty":
+      return {
+        label: ar ? "دفتر فارغ مقابل رصيد مخزَّن" : "Empty ledger vs cached balance",
+        detail: ar
+          ? "لا توجد قيود في دفتر العميل بينما الرصيد المخزَّن غير صفري. قد يكون السبب ترحيلًا ناقصًا أو رصيدًا افتتاحيًا غير مسجل في الدفتر."
+          : "No ledger entries exist while the cached balance is non-zero. Check missing postings or opening balances.",
+        requiresAcknowledgement: true,
+      };
+    case "orphan_reference":
+      return {
+        label: ar ? "مراجع دفترية يتيمة" : "Orphan ledger references",
+        detail: ar
+          ? "توجد قيود دفترية تشير إلى مستندات غير موجودة أو غير مكتملة. إعادة الاحتساب لا تُصلح المرجع المفقود."
+          : "Some ledger entries point to missing documents. Recalculation will not fix orphan references.",
+        requiresAcknowledgement: true,
+      };
+    case "missing_document_movement":
+      return {
+        label: ar ? "مستندات بلا حركة دفترية" : "Documents missing ledger entries",
+        detail: ar
+          ? "توجد مستندات مالية مرتبطة بالطرف دون قيد مقابل في دفتر الذمم. راجع تقرير الاستثناءات قبل أي تعديل."
+          : "Financial documents exist without matching ledger postings. Review the exception report first.",
+        requiresAcknowledgement: true,
+      };
+    case "gl_mismatch":
+      return {
+        label: ar ? "فرق مع دفتر الأستاذ العام" : "GL reconciliation mismatch",
+        detail: ar
+          ? "صافي دفتر الطرف لا يطابق رصيد الحساب المقابل في دفتر الأستاذ العام — يلزم تدقيق محاسبي."
+          : "Sub-ledger balance does not match the control account in the general ledger — accountant audit required.",
+        requiresAcknowledgement: true,
+      };
+    case "cache_mismatch":
+    case "unclassified":
+    default:
+      return {
+        label: ar ? "فرق غير مصنف" : "Unclassified discrepancy",
+        detail: ar
+          ? "فرق غير مصنف — راجع تقرير المطابقة وتفاصيل القيود والمستندات قبل الاعتماد على الرصيد المخزَّن."
+          : "Unclassified difference — review the reconciliation report and source entries before trusting the cached balance.",
+        requiresAcknowledgement: true,
+      };
+  }
 }
 
 export function StatementIntegrityBadge({
@@ -43,20 +98,37 @@ export function StatementIntegrityBadge({
   const { lang } = useI18n();
   const ar = lang === "ar";
   const [reconciling, setReconciling] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [reasonInput, setReasonInput] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
 
-  async function reconcile() {
-    if (!customerId || reconciling) return;
+  const effectiveStatus: StatementIntegrityStatus =
+    integrity.status ??
+    (integrity.ledgerBalance * (integrity.cachedBalance ?? 0) < 0
+      ? "sign_inversion_suspected"
+      : "unclassified");
+
+  const statusMeta = describeIntegrityStatus(effectiveStatus, ar);
+  const requiresAck = statusMeta.requiresAcknowledgement;
+  const trimmedReason = reasonInput.trim();
+  const canSubmit =
+    Boolean(customerId) &&
+    !reconciling &&
+    trimmedReason.length >= 4 &&
+    (!requiresAck || acknowledged);
+
+  async function executeReconcile() {
+    if (!canSubmit || !customerId) return;
     setReconciling(true);
     try {
-      // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC.
       const res = await recalcCustomerBalanceFn({
         data: {
           customerId,
-          reason: ar ? "مطابقة من كشف الحساب" : "Reconciliation from account statement",
+          reason: trimmedReason,
           type: "recalculation",
         },
       });
-      const result = ((res as any)?.result ?? {}) as {
+      const result = ((res as { result?: Record<string, unknown> })?.result ?? {}) as {
         difference?: number;
         changed?: boolean;
         status?: string;
@@ -64,18 +136,21 @@ export function StatementIntegrityBadge({
       if (result.status === "broken_documents") {
         toast.warning(
           ar
-            ? "تمّت المطابقة، لكن هناك مستند مالي مفقود وراء الفرق — يحتاج مراجعة محاسبية"
-            : "Reconciled, but a missing financial document explains the gap — needs accountant review",
+            ? "تم تحديث الرصيد المخزَّن، لكن ما تزال هناك مستندات مالية مفقودة أو يتيمة — راجع المحاسب"
+            : "Cached balance updated, but missing or orphan financial documents remain — review with accountant",
         );
       } else if (result.changed) {
         toast.success(
           ar
-            ? "تمت مطابقة الرصيد المخزَّن مع دفتر العميل"
-            : "Cached balance reconciled with the customer ledger",
+            ? "تم تحديث الرصيد المخزَّن ليطابق دفتر العميل وسُجّل السبب في التدقيق"
+            : "Cached balance updated to match the customer ledger and logged for audit",
         );
       } else {
         toast.info(ar ? "الرصيد مطابق أصلًا" : "Balance already reconciled");
       }
+      setPreviewOpen(false);
+      setReasonInput("");
+      setAcknowledged(false);
       onReconciled?.();
     } catch (error) {
       toast.error((error as Error)?.message ?? (ar ? "تعذّرت المطابقة" : "Reconciliation failed"));
@@ -105,17 +180,16 @@ export function StatementIntegrityBadge({
   }
 
   const difference = integrity.difference ?? 0;
+  const signedDiff = fmtSignedAmount(difference);
   const absDiff = fmtAmount(Math.abs(difference));
   const ledger = fmtAmount(integrity.ledgerBalance);
   const cached = fmtAmount(integrity.cachedBalance ?? 0);
+  const isSignInversion =
+    effectiveStatus === "sign_inversion_suspected" || integrity.signInversionSuspected === true;
 
   const tooltipText = ar
-    ? `رصيد الدفتر: ${ledger} · الرصيد المخزَّن: ${cached} · الفرق: ${absDiff}`
-    : `Ledger: ${ledger} · Cached: ${cached} · Difference: ${absDiff}`;
-
-  const reason = ar
-    ? "السبب المرجّح: مرتجعات أو تسويات لم تُقيَّد في دفتر العميل. يُنصح بمراجعة تقرير المطابقة قبل الاعتماد على الرصيد المخزَّن."
-    : "Likely cause: returns or adjustments not posted to the customer ledger. Review the reconciliation report before trusting the cached balance.";
+    ? `${statusMeta.label} · الدفتر: ${ledger} · المخزَّن: ${cached} · الفرق الموقَّع: ${signedDiff} (المقدار: ${absDiff})`
+    : `${statusMeta.label} · Ledger: ${ledger} · Cached: ${cached} · Signed diff: ${signedDiff} (abs: ${absDiff})`;
 
   if (variant === "inline") {
     return (
@@ -124,12 +198,19 @@ export function StatementIntegrityBadge({
           <TooltipTrigger asChild>
             <span
               className={cn(
-                "inline-flex cursor-help items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600",
+                "inline-flex cursor-help items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                isSignInversion
+                  ? "border-rose-500/45 bg-rose-500/10 text-rose-600"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-600",
                 className,
               )}
             >
-              <AlertTriangle className="h-3 w-3 shrink-0" />
-              {ar ? `فرق ${absDiff}` : `Gap ${absDiff}`}
+              {isSignInversion ? (
+                <ShieldAlert className="h-3 w-3 shrink-0" />
+              ) : (
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+              )}
+              <span dir="ltr">{signedDiff}</span>
             </span>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
@@ -140,52 +221,190 @@ export function StatementIntegrityBadge({
     );
   }
 
+  const toneBorder = isSignInversion ? "border-rose-500/45 bg-rose-500/5" : "border-amber-500/40 bg-amber-500/5";
+  const toneText = isSignInversion ? "text-rose-700" : "text-amber-700";
+
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-amber-500/40 bg-amber-500/5 p-3.5 text-xs",
-        className,
-      )}
-    >
+    <div className={cn("rounded-xl border p-3.5 text-xs", toneBorder, className)}>
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-        <div className="min-w-0 space-y-1">
-          <div className="font-semibold text-amber-700">
-            {ar
-              ? "تنبيه تسوية: يوجد فرق بين رصيد الدفتر والرصيد المخزَّن"
-              : "Reconciliation warning: ledger and cached balance differ"}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-amber-700/90">
+        {isSignInversion ? (
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+        ) : (
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        )}
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className={cn("flex flex-wrap items-center gap-2 font-semibold", toneText)}>
             <span>
-              {ar ? "رصيد الدفتر" : "Ledger"}: <b>{ledger}</b>
+              {ar
+                ? "تنبيه تسوية: يوجد فرق بين رصيد الدفتر والرصيد المخزَّن"
+                : "Reconciliation warning: ledger and cached balance differ"}
+            </span>
+            <span
+              className={cn(
+                "rounded-md border px-1.5 py-0.5 text-[10px] font-bold",
+                isSignInversion
+                  ? "border-rose-500/35 bg-rose-500/10 text-rose-700"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-700",
+              )}
+            >
+              {statusMeta.label}
+            </span>
+          </div>
+
+          <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]", toneText)}>
+            <span>
+              {ar ? "رصيد الدفتر" : "Ledger"}: <b dir="ltr">{ledger}</b>
             </span>
             <span className="opacity-40">|</span>
             <span>
-              {ar ? "المخزَّن" : "Cached"}: <b>{cached}</b>
+              {ar ? "المخزَّن" : "Cached"}: <b dir="ltr">{cached}</b>
             </span>
             <span className="opacity-40">|</span>
             <span>
-              {ar ? "الفرق" : "Difference"}: <b>{absDiff}</b>
+              {ar ? "الفرق (دفتر − مخزَّن)" : "Diff (ledger − cached)"}:{" "}
+              <b dir="ltr">{signedDiff}</b>{" "}
+              <span className="opacity-75">
+                ({ar ? "المقدار" : "abs"}: <span dir="ltr">{absDiff}</span>)
+              </span>
             </span>
           </div>
-          <div className="flex items-start gap-1.5 pt-0.5 text-[11px] text-amber-700/80">
+
+          {(integrity.entryCount !== undefined ||
+            integrity.totalLedgerDebit !== undefined ||
+            integrity.totalLedgerCredit !== undefined) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-muted-foreground">
+              {integrity.entryCount !== undefined && (
+                <span>
+                  {ar ? "عدد القيود الدفترية" : "Ledger rows"}: <b>{integrity.entryCount}</b>
+                </span>
+              )}
+              {integrity.totalLedgerDebit !== undefined && (
+                <span>
+                  {ar ? "مجموع المدين" : "Total debit"}:{" "}
+                  <b dir="ltr">{fmtAmount(integrity.totalLedgerDebit)}</b>
+                </span>
+              )}
+              {integrity.totalLedgerCredit !== undefined && (
+                <span>
+                  {ar ? "مجموع الدائن" : "Total credit"}:{" "}
+                  <b dir="ltr">{fmtAmount(integrity.totalLedgerCredit)}</b>
+                </span>
+              )}
+              {integrity.orphanCount ? (
+                <span className="text-rose-600">
+                  {ar ? "مراجع يتيمة" : "Orphans"}: <b>{integrity.orphanCount}</b>
+                </span>
+              ) : null}
+              {integrity.missingDocumentCount ? (
+                <span className="text-rose-600">
+                  {ar ? "مستندات بلا قيد" : "Unposted docs"}:{" "}
+                  <b>{integrity.missingDocumentCount}</b>
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          <div className={cn("flex items-start gap-1.5 pt-0.5 text-[11px] opacity-90", toneText)}>
             <Info className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>{reason}</span>
+            <span>{statusMeta.detail}</span>
           </div>
-          {customerId && (
+
+          {customerId && !previewOpen && (
             <button
               type="button"
-              onClick={reconcile}
-              disabled={reconciling}
-              className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/20 disabled:opacity-60"
-            >
-              {reconciling ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3 w-3" />
+              onClick={() => setPreviewOpen(true)}
+              className={cn(
+                "mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition",
+                isSignInversion
+                  ? "border-rose-500/40 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20",
               )}
-              {ar ? "إعادة احتساب من دفتر العميل" : "Recalculate from ledger"}
+            >
+              <RefreshCw className="h-3 w-3" />
+              {ar
+                ? "معاينة إعادة احتساب الرصيد المخزَّن (لا تكتب فورًا)"
+                : "Preview balance recalculation (dry-run)"}
             </button>
+          )}
+
+          {customerId && previewOpen && (
+            <div className="mt-2 space-y-2 rounded-lg border border-border/70 bg-background/80 p-3 text-[11px] text-foreground">
+              <div className="font-semibold">
+                {ar
+                  ? "معاينة قبل التعديل — تحديث الرصيد المخزَّن لا يُصلح القيود الناقصة أو المعكوسة"
+                  : "Pre-write preview — updating cached balance does not fix missing or inverted entries"}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono">
+                <span>
+                  {ar ? "قبل (المخزَّن)" : "Before (cached)"}: <b dir="ltr">{cached}</b>
+                </span>
+                <span>
+                  {ar ? "بعد (صافي الدفتر)" : "After (ledger)"}: <b dir="ltr">{ledger}</b>
+                </span>
+                <span>
+                  {ar ? "التغيير" : "Change"}: <b dir="ltr">{signedDiff}</b>
+                </span>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-muted-foreground">
+                  {ar
+                    ? "سبب المطابقة (مطلوب لسجل التدقيق):"
+                    : "Reconciliation reason (required for audit log):"}
+                </span>
+                <input
+                  type="text"
+                  value={reasonInput}
+                  onChange={(e) => setReasonInput(e.target.value)}
+                  placeholder={
+                    ar
+                      ? "مثال: بعد مراجعة القيود والمستندات تم تأكيد صافي الدفتر"
+                      : "e.g. Verified ledger entries and source documents"
+                  }
+                  className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:border-primary"
+                />
+              </label>
+              {requiresAck && (
+                <label className="flex items-start gap-2 text-[11px] text-rose-700">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    {ar
+                      ? "أُقرّ أنني راجعت تفاصيل الدفتر والمستندات وأتحمل مسؤولية تحديث الرصيد المخزَّن فقط."
+                      : "I acknowledge I reviewed ledger entries and documents and authorize updating the cached balance only."}
+                  </span>
+                </label>
+              )}
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void executeReconcile()}
+                  disabled={!canSubmit}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                >
+                  {reconciling ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  {ar ? "تأكيد تحديث الرصيد المخزَّن" : "Confirm cached balance update"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewOpen(false);
+                    setAcknowledged(false);
+                  }}
+                  disabled={reconciling}
+                  className="rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-muted"
+                >
+                  {ar ? "إلغاء" : "Cancel"}
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -194,8 +413,8 @@ export function StatementIntegrityBadge({
 }
 
 /**
- * شارة اشتقاق البيانات — تظهر لكشف المورد (قرار المستخدم #2: وسم واضح).
- * تُوضّح أن حركات السداد مُشتقّة من purchase_invoices.paid بلا تاريخ سداد مستقل.
+ * شارة اشتقاق البيانات — تُوضّح عندما تُجمَع الحركات من مصادر مستندية
+ * (مثل سجل الخزينة المشتق) بدل دفتر أستاذ فرعي مستقل.
  */
 function DerivedDataBadge({ className }: { className?: string }) {
   const { lang } = useI18n();
@@ -211,13 +430,13 @@ function DerivedDataBadge({ className }: { className?: string }) {
             )}
           >
             <Info className="h-3 w-3 shrink-0" />
-            {ar ? "بيانات مُشتقّة" : "Derived data"}
+            {ar ? "بيانات مُشتقّة من المستندات" : "Derived from documents"}
           </span>
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
           {ar
-            ? "لا يوجد دفتر موردين في النظام، لذلك تُشتقّ الحركات من فواتير التوريد ومرتجعات المشتريات. حركات السداد مُعلَّمة بـ «سداد مرافق للفاتورة» لأن قيمة السداد مخزَّنة داخل الفاتورة بلا تاريخ سداد مستقل."
-            : "No supplier ledger exists; entries are derived from purchase invoices and returns. Payments are tagged as bundled with the invoice."}
+            ? "هذه الحركات مجمَّعة من جداول المستندات والمدفوعات المصدرية. تحقّق من مصدر كل صف ومرجعه قبل المطابقة النهائية."
+            : "These movements are compiled from source document and payment tables. Check each row's source and reference during reconciliation."}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

@@ -1221,7 +1221,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    recalcCustomerBalance: (dto: { customerId: string }) =>
+    recalcCustomerBalance: (dto: { customerId: string; reason?: string }) =>
       request<{ ok: boolean; customerId: string; balance: number }>(
         "treasury/recalculate-customer-balance",
         {

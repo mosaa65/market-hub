@@ -1108,7 +1108,11 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
-      const balance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      const balance = await this.treasuryRepo.recalculateCustomerBalance(
+        tx,
+        input.customerId,
+        input.reason ?? null,
+      );
       this.cacheService.delete("catalog:customers");
       return { customerId: input.customerId, balance };
     });
