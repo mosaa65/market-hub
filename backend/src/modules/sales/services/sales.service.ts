@@ -85,7 +85,7 @@ export class SalesService {
   /**
    * إنشاء فاتورة بيع ذرية متكاملة
    */
-  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. */
+  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. الخدمات مستثناة. */
   private async assertProductCostsPositive(
     tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
     items: ReadonlyArray<{ productId?: string | null }>,
