@@ -59,7 +59,7 @@ test("SalesService.createSale rejects a line sold at zero price", async () => {
     { getLineUomSnapshot: async () => null, findZeroCostProducts: async () => [] } as never,
     {} as never,
     { hasRole: async () => true } as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
     {} as never,
   );
 
@@ -88,7 +88,7 @@ test("SalesService.createSale rejects a product whose recorded cost is zero", as
     { getLineUomSnapshot: async () => null, findZeroCostProducts: async () => ["أرز"] } as never,
     {} as never,
     { hasRole: async () => true } as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
     {} as never,
   );
 
