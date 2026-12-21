@@ -330,6 +330,62 @@ export class StockRepository {
     return rows[0].n;
   }
 
+  /**
+   * قفل استشاري على مفتاح منع التكرار طوال المعاملة: طلبان متزامنان بالمفتاح نفسه
+   * يُنفذان بالتتابع، فيرى الثاني مستند الأول بدل ترحيل تسوية ثانية.
+   */
+  async lockAdjustmentIdempotencyKey(tx: PoolClient, key: string): Promise<void> {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `stock_adjustment:${key}`,
+    ]);
+  }
+
+  async findStockAdjustmentByIdempotencyKey(
+    tx: PoolClient,
+    key: string,
+  ): Promise<{ id: string; documentNumber: string; requestHash: string | null } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      document_number: string;
+      request_hash: string | null;
+    }>(
+      `SELECT id::text AS id, document_number, request_hash
+         FROM public.stock_adjustments
+        WHERE idempotency_key = $1`,
+      [key],
+    );
+    return rows[0]
+      ? { id: rows[0].id, documentNumber: rows[0].document_number, requestHash: rows[0].request_hash }
+      : null;
+  }
+
+  /** أسماء الأصناف للعرض في رسائل الخطأ (الاسم العربي ثم الإنجليزي ثم الرمز). */
+  async productDisplayNames(tx: PoolClient, productIds: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (productIds.length === 0) return out;
+    const { rows } = await tx.query<{ id: string; label: string | null }>(
+      `SELECT id::text AS id, coalesce(nullif(name_ar, ''), nullif(name, ''), sku) AS label
+         FROM public.products WHERE id = ANY($1::uuid[])`,
+      [productIds],
+    );
+    for (const r of rows) if (r.label) out.set(r.id, r.label);
+    return out;
+  }
+
+  /** آخر تكلفة وحدة مسجلة في طبقة الصنف لهذا المستودع (تبقى بعد نفاد الرصيد). */
+  async costLayerLastUnitCost(tx: PoolClient, k: StockKeys): Promise<number | null> {
+    const { rows } = await tx.query<{ last_unit_cost: string | null }>(
+      `SELECT last_unit_cost FROM public.item_cost_layers
+        WHERE product_id = $1::uuid AND warehouse_id = $2::uuid
+          AND owner_type = $3::public.owner_type
+          AND owner_id IS NOT DISTINCT FROM $4::uuid`,
+      [k.productId, k.warehouseId, k.ownerType, k.ownerId],
+    );
+    return rows[0]?.last_unit_cost !== null && rows[0]?.last_unit_cost !== undefined
+      ? Number(rows[0].last_unit_cost)
+      : null;
+  }
+
   async insertStockAdjustment(
     tx: PoolClient,
     args: {
@@ -339,12 +395,15 @@ export class StockRepository {
       reason: string;
       note: string | null;
       createdBy: string;
+      idempotencyKey?: string | null;
+      requestHash?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.stock_adjustments
-         (document_number, warehouse_id, effective_date, reason, note, total_value, created_by)
-       VALUES ($1, $2::uuid, $3::date, $4, $5, 0, $6::uuid)
+         (document_number, warehouse_id, effective_date, reason, note, total_value, created_by,
+          idempotency_key, request_hash)
+       VALUES ($1, $2::uuid, $3::date, $4, $5, 0, $6::uuid, $7, $8)
        RETURNING id::text AS id`,
       [
         args.documentNumber,
@@ -353,6 +412,8 @@ export class StockRepository {
         args.reason,
         args.note,
         args.createdBy,
+        args.idempotencyKey ?? null,
+        args.requestHash ?? null,
       ],
     );
     return rows[0].id;
@@ -367,12 +428,17 @@ export class StockRepository {
       unitCost: number;
       totalCost: number;
       note: string | null;
+      countedQty?: number | null;
+      systemQty?: number | null;
+      valuationSource?: string | null;
     },
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.stock_adjustment_items
-         (adjustment_id, product_id, quantity, unit_cost, total_cost, note)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6)`,
+         (adjustment_id, product_id, quantity, unit_cost, total_cost, note,
+          counted_qty, system_qty, valuation_source)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6,
+               $7::numeric, $8::numeric, $9)`,
       [
         args.adjustmentId,
         args.productId,
@@ -380,6 +446,9 @@ export class StockRepository {
         String(args.unitCost),
         String(args.totalCost),
         args.note,
+        args.countedQty !== null && args.countedQty !== undefined ? String(args.countedQty) : null,
+        args.systemQty !== null && args.systemQty !== undefined ? String(args.systemQty) : null,
+        args.valuationSource ?? null,
       ],
     );
   }
