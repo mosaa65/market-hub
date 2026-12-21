@@ -2732,6 +2732,7 @@ function PurchasePOSPage() {
                 <PosLabeledField
                   label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   icon={<DollarSign className="size-3" />}
+                  className="order-3 col-span-2"
                 >
                   <CurrencySelect
                     value={effectiveCurrency}
@@ -2754,6 +2755,7 @@ function PurchasePOSPage() {
                 <PosLabeledField
                   label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                   icon={<CreditCard className="size-3" />}
+                  className="order-2"
                 >
                   <PaymentMethodSelect
                     context="purchases"

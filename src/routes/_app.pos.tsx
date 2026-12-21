@@ -3591,6 +3591,7 @@ function POSPage() {
                 <PosLabeledField
                   label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   icon={<DollarSign className="size-3" />}
+                  className="order-3 col-span-2"
                 >
                   <CurrencySelect
                     value={effectiveCurrency}
@@ -3610,7 +3611,7 @@ function POSPage() {
                     </span>
                   )}
                 </PosLabeledField>
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="order-2 flex min-w-0 flex-col gap-1">
                   <span className="truncate text-[10px] font-semibold leading-none text-muted-foreground">
                     {lang === "ar" ? "طريقة الدفع" : "Payment method"}
                   </span>
