@@ -154,11 +154,13 @@ export class SalesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoices
          (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at)
+          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+          payment_status)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid,
-               coalesce($17::timestamptz, now()))
+               coalesce($17::timestamptz, now()),
+               public.derive_payment_status($13::numeric, $12::numeric))
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,

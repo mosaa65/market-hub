@@ -10,6 +10,7 @@ import { FastifyReply } from "fastify";
 import { ZodValidationException } from "nestjs-zod";
 import { DomainError } from "../domain-error";
 import { mapPgError } from "../pg-error-mapper";
+import { toArabicMessage } from "../arabic-message";
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -37,11 +38,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       const status = this.mapDomainCodeToStatus(exception.code);
       return reply.status(status).send({
         ok: false,
-        error: {
-          code: exception.code,
-          message: exception.message,
-          details: exception.details || null,
-        },
+        error: this.arabic(exception.code, exception.message, exception.details),
       });
     }
 
@@ -56,11 +53,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
       return reply.status(status).send({
         ok: false,
-        error: {
-          code: `HTTP_${status}`,
-          message: Array.isArray(message) ? message.join(", ") : String(message),
-          details: typeof res === "object" ? res : null,
-        },
+        error: this.arabic(
+          `HTTP_${status}`,
+          Array.isArray(message) ? message.join(", ") : String(message),
+          typeof res === "object" ? (res as Record<string, unknown>) : null,
+        ),
       });
     }
 
@@ -68,13 +65,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (exception && typeof (exception as { code?: unknown }).code === "string") {
       const mapped = mapPgError(exception);
       const status = this.mapDomainCodeToStatus(mapped.code);
+      if (status >= 500) {
+        const err = exception as Error;
+        this.logger.error(`Database error: ${err?.message}`, err?.stack);
+      }
       return reply.status(status).send({
         ok: false,
-        error: {
-          code: mapped.code,
-          message: mapped.message,
-          details: mapped.details || null,
-        },
+        error: this.arabic(mapped.code, mapped.message, mapped.details),
       });
     }
 
@@ -89,6 +86,20 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         message: "حدث خطأ غير متوقع في الخادم",
       },
     });
+  }
+
+  /** Arabic user-facing message; the original text stays in details for support. */
+  private arabic(
+    code: string,
+    message: unknown,
+    details: Record<string, unknown> | null | undefined,
+  ): { code: string; message: string; details: Record<string, unknown> | null } {
+    const translated = toArabicMessage(message, code);
+    const merged =
+      translated.originalMessage != null
+        ? { ...(details ?? {}), originalMessage: translated.originalMessage }
+        : details || null;
+    return { code, message: translated.message, details: merged };
   }
 
   private mapDomainCodeToStatus(code: string): number {

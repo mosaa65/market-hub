@@ -115,11 +115,14 @@ export function SettlementSummaryPanel({
         {/* ═══ الترويسة: التاريخ • المستودع • العدد ═══ */}
         <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
           <div className="shrink-0">
+            {/* التسوية تُرحَّل بتاريخ اليوم فقط (المستند والحركة والقيد بتاريخ واحد)؛
+                الحقل للعرض، وتاريخ الجرد الفعلي يُذكر في الملاحظات. */}
             <PosDatePicker
               value={effectiveDate}
               onChange={onEffectiveDateChange}
+              disabled
               lang={isRtl ? "ar" : "en"}
-              label={isRtl ? "تاريخ التسوية" : "Settlement date"}
+              label={isRtl ? "تاريخ التسوية (اليوم)" : "Settlement date (today)"}
             />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">

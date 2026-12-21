@@ -34,6 +34,7 @@ import { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { todayKey } from "@/lib/time/business-date";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 
 const db = supabase as any;
 
@@ -393,8 +394,11 @@ export async function createSalesInvoice(
     // actually received and leaves the remainder as a receivable. Deriving
     // this here rather than trusting the form keeps the ledger and the invoice
     // from disagreeing.
+    // In a split, only real tender channels are cash received. "From customer
+    // credit" and "deferred" lines are allocation instructions the server
+    // settles against the customer account, so they never count as paid.
     const paid = paymentSplits.length
-      ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
+      ? splitCashTenderTotal(paymentSplits)
       : input.paymentMethod === "credit"
         ? 0
         : Math.max(0, Math.min(Number(input.paid) || 0, Number.MAX_SAFE_INTEGER));
