@@ -153,6 +153,10 @@ export function PurchaseInvoiceComposer({
   const { currencyCode: baseCurrency } = useCompanyCurrency();
   const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const displayMoney = useCallback(
+    (amount: number) => money(amount, effectiveCurrency),
+    [effectiveCurrency],
+  );
   const fx = useEffectiveRate(
     effectiveCurrency,
     baseCurrency || "YER",
@@ -1153,16 +1157,16 @@ export function PurchaseInvoiceComposer({
       return {
         ok: false,
         message: isRtl
-          ? `مجموع الحصص اليدوية (${toSystemDigits(money(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `Manual shares (${money(manualTotal)}) exceed total costs (${money(sharedTotal)})`,
+          ? `مجموع الحصص اليدوية (${toSystemDigits(displayMoney(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `Manual shares (${displayMoney(manualTotal)}) exceed total costs (${displayMoney(sharedTotal)})`,
       };
     }
     if (activeManualShares.size >= cart.length && Math.abs(manualTotal - sharedTotal) > 0.005) {
       return {
         ok: false,
         message: isRtl
-          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(money(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `All items have manual shares totalling ${money(manualTotal)}, not ${money(sharedTotal)}`,
+          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(displayMoney(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `All items have manual shares totalling ${displayMoney(manualTotal)}, not ${displayMoney(sharedTotal)}`,
       };
     }
     const sharedOnly = previewLandedCostAllocation(
@@ -1889,7 +1893,7 @@ export function PurchaseInvoiceComposer({
                     <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
                     {totalLandedCosts > 0 && (
                       <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
-                        {toSystemDigits(money(totalLandedCosts))}
+                        {toSystemDigits(displayMoney(totalLandedCosts))}
                       </span>
                     )}
                   </button>
@@ -1996,7 +2000,7 @@ export function PurchaseInvoiceComposer({
                 baseEquivalentHint={
                   isForeignCurrency && fx.rateReady
                     ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                        money(Math.round(total * fxRate * 100) / 100),
+                        displayMoney(total),
                       )} ${baseCurrency}`
                     : null
                 }

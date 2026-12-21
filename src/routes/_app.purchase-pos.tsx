@@ -423,6 +423,7 @@ function PurchasePOSPage() {
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
   const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
+  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
 
   useEffect(() => {
     if (!fx.rateReady) return;
@@ -2307,7 +2308,9 @@ function PurchasePOSPage() {
                           {/* Price & stock */}
                           <div className="mt-2 flex w-full items-center justify-between border-t border-border/40 pt-1.5">
                             <span className="font-mono text-xs font-black text-primary [unicode-bidi:isolate] sm:text-sm">
-                              {money(purchaseUom.purchase_price)}
+                              {displayMoney(
+                                Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
+                              )}
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
@@ -2375,7 +2378,9 @@ function PurchasePOSPage() {
                           </div>
 
                           <div className="min-w-[4.5rem] shrink-0 text-end font-mono text-xs font-extrabold text-primary [unicode-bidi:isolate] sm:text-sm">
-                            {money(purchaseUom.purchase_price)}
+                            {displayMoney(
+                              Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
+                            )}
                           </div>
 
                           <button
@@ -2521,7 +2526,9 @@ function PurchasePOSPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                                {money(purchaseUom.purchase_price)}
+                                {displayMoney(
+                                  Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
+                                )}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 <button
@@ -2815,7 +2822,7 @@ function PurchasePOSPage() {
                     emphasis
                   >
                     <div className="flex h-9 min-w-0 items-center truncate rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 text-xs font-semibold tabular-nums text-primary">
-                      {money(splitPaidN)}
+                      {displayMoney(splitPaidN)}
                     </div>
                   </PosLabeledField>
                 ) : (
@@ -2915,16 +2922,21 @@ function PurchasePOSPage() {
                 rows={[
                   {
                     label: lang === "ar" ? "الإجمالي بدون ضريبة" : "Subtotal",
-                    value: money(subtotal),
+                    value: displayMoney(subtotal),
                   },
                   ...(taxTotal > 0
-                    ? [{ label: lang === "ar" ? "قيمة الضريبة" : "Tax", value: money(taxTotal) }]
+                    ? [
+                        {
+                          label: lang === "ar" ? "قيمة الضريبة" : "Tax",
+                          value: displayMoney(taxTotal),
+                        },
+                      ]
                     : []),
                   ...(discountN > 0
                     ? [
                         {
                           label: lang === "ar" ? "الخصم" : "Discount",
-                          value: `−${money(discountN)}`,
+                          value: `−${displayMoney(discountN)}`,
                         },
                       ]
                     : []),
@@ -2932,19 +2944,19 @@ function PurchasePOSPage() {
                 highlightRows={[
                   {
                     label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
-                    value: money(paidN),
+                    value: displayMoney(paidN),
                   },
                   ...(total - paidN > 0
                     ? [
                         {
                           label: lang === "ar" ? "المتبقي للمورد" : "Supplier balance",
-                          value: money(total - paidN),
+                          value: displayMoney(total - paidN),
                         },
                       ]
                     : []),
                 ]}
                 totalLabel={lang === "ar" ? "الإجمالي" : "Total"}
-                total={money(total)}
+                total={displayMoney(total)}
               />
 
               {isOverpaid && (
@@ -3107,7 +3119,9 @@ function PurchasePOSPage() {
             id: p.id,
             name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
             meta: p.sku || p.barcode || null,
-            value: money(getDefaultPurchaseUom(p).purchase_price),
+            value: displayMoney(
+              Math.round((getDefaultPurchaseUom(p).purchase_price / fxRate) * 100) / 100,
+            ),
             sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
           }))}
           onSelect={(id) => {
@@ -3220,7 +3234,9 @@ function PurchasePOSPage() {
           id: p.id,
           name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
           meta: p.sku || p.barcode || null,
-          value: money(getDefaultPurchaseUom(p).purchase_price),
+          value: displayMoney(
+            Math.round((getDefaultPurchaseUom(p).purchase_price / fxRate) * 100) / 100,
+          ),
           sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
         }))}
         onSelect={(id) => {

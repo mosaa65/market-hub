@@ -494,6 +494,7 @@ function POSPage() {
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
   const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
+  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
 
   useEffect(() => {
     if (!fx.rateReady) return;
@@ -2141,10 +2142,12 @@ function POSPage() {
       // ليُسجّل كمدفوعات فعلية موثقة بدل النص الحر في الملاحظات.
       let splitNote = "";
       if (isSplitPayment) {
-        const parts = splitRows.map((line) => `${line.method!.nameAr}: ${money(line.amount)}`);
+        const parts = splitRows.map(
+          (line) => `${line.method!.nameAr}: ${displayMoney(line.amount)}`,
+        );
         if (remainingDebt > 0 && !splitRows.some((line) => line.method?.legacyValue === "credit"))
           parts.push(
-            `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${money(remainingDebt)}`,
+            `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${displayMoney(remainingDebt)}`,
           );
         splitNote = `[${lang === "ar" ? "الدفع بأكثر من طريقة" : "Split"}: ${parts.join(" | ")}]`;
       }
@@ -3084,7 +3087,7 @@ function POSPage() {
                             <span
                               className={`text-xs sm:text-sm font-black font-mono [unicode-bidi:isolate] ${low ? "text-muted-foreground" : "text-primary"}`}
                             >
-                              {money(saleUom.sale_price)}
+                              {displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100)}
                             </span>
                             <span
                               title={unitLabel ? `${stock} ${unitLabel}` : undefined}
@@ -3204,7 +3207,7 @@ function POSPage() {
 
                           {/* Price */}
                           <div className="shrink-0 text-end font-mono text-xs sm:text-sm font-extrabold text-primary min-w-[4.5rem] [unicode-bidi:isolate]">
-                            {money(saleUom.sale_price)}
+                            {displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100)}
                           </div>
 
                           {/* Quick Add Button */}
@@ -3392,7 +3395,9 @@ function POSPage() {
                                 </span>
                               </td>
                               <td className="py-2 px-3 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                                {money(saleUom.sale_price)}
+                                {displayMoney(
+                                  Math.round((saleUom.sale_price / fxRate) * 100) / 100,
+                                )}
                               </td>
                               <td className="py-2 px-3 text-center">
                                 <button
@@ -3674,7 +3679,7 @@ function POSPage() {
                     emphasis
                   >
                     <div className="flex h-9 min-w-0 items-center truncate rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 text-xs font-semibold text-primary tabular-nums">
-                      {money(splitPaidTotal)}
+                      {displayMoney(splitPaidTotal)}
                     </div>
                   </PosLabeledField>
                 ) : (
@@ -3786,25 +3791,30 @@ function POSPage() {
                 countLabel={lang === "ar" ? "عدد الأصناف" : "Items"}
                 count={cart.length}
                 rows={[
-                  { label: t("pos.subtotal"), value: money(subtotal) },
+                  { label: t("pos.subtotal"), value: displayMoney(subtotal) },
                   ...(taxTotal > 0
-                    ? [{ label: lang === "ar" ? "قيمة الضريبة" : "Tax", value: money(taxTotal) }]
+                    ? [
+                        {
+                          label: lang === "ar" ? "قيمة الضريبة" : "Tax",
+                          value: displayMoney(taxTotal),
+                        },
+                      ]
                     : []),
                   ...(discountN > 0
-                    ? [{ label: t("pos.discount"), value: `−${money(discountN)}` }]
+                    ? [{ label: t("pos.discount"), value: `−${displayMoney(discountN)}` }]
                     : []),
                 ]}
                 highlightRows={[
                   {
                     label: lang === "ar" ? "إجمالي المسدد" : "Total settled",
-                    value: money(effectivePaid),
+                    value: displayMoney(effectivePaid),
                   },
                   ...(advanceApplied > 0
                     ? [
                         {
                           label:
                             lang === "ar" ? "المخصوم من رصيد العميل" : "Applied customer credit",
-                          value: money(advanceApplied),
+                          value: displayMoney(advanceApplied),
                         },
                       ]
                     : []),
@@ -3812,13 +3822,13 @@ function POSPage() {
                     ? [
                         {
                           label: lang === "ar" ? "المتبقي على العميل" : "Customer balance",
-                          value: money(remainingDebt),
+                          value: displayMoney(remainingDebt),
                         },
                       ]
                     : []),
                 ]}
                 totalLabel={t("pos.total")}
-                total={money(total)}
+                total={displayMoney(total)}
               />
               {isOverpaid && (
                 <p
@@ -4111,7 +4121,7 @@ function POSPage() {
             id: p.id,
             name: lang === "ar" && p.name_ar ? p.name_ar : p.name,
             meta: p.barcode || p.sku || null,
-            value: money(saleUom.sale_price),
+            value: displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100),
             sub:
               (!warehouseId || stockLoadedWarehouseId !== warehouseId) && !isService
                 ? lang === "ar"

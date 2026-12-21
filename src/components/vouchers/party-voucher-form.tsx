@@ -319,6 +319,8 @@ export function PartyVoucherForm({
   const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
   const { baseCurrency } = useCurrencies();
   const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
+  const displayMoney = (value: number) =>
+    money(value, settlement.currencyCode || baseCurrency || "YER");
 
   React.useEffect(() => {
     const nextRate = settlement.currencyCode
@@ -371,7 +373,7 @@ export function PartyVoucherForm({
             >
               {quickFill.label}
               <span className="font-mono tabular-nums [unicode-bidi:isolate]">
-                {money(quickFill.amount)}
+                {displayMoney(quickFill.amount)}
               </span>
             </button>
           )}
@@ -426,7 +428,7 @@ export function PartyVoucherForm({
           >
             <span>{balancePreview.label}</span>
             <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {money(Math.abs(balancePreview.value))}
+              {displayMoney(Math.abs(balancePreview.value))}
             </span>
           </div>
         )}

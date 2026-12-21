@@ -370,6 +370,7 @@ export function SalesInvoiceComposer({
     isForeignCurrency,
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
+  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
   /** آخر نسخة من `submit`، حتى يصل إليها اختصار Ctrl+Enter دون إعادة تسجيل. */
   const submitRef = useRef<(() => Promise<void> | Promise<unknown>) | null>(null);
 
@@ -1359,7 +1360,7 @@ export function SalesInvoiceComposer({
               ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${paymentSplits
                   .map(
                     (line) =>
-                      `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${money(line.amount)}`,
+                      `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${displayMoney(line.amount)}`,
                   )
                   .join(" | ")}]`
               : "",
@@ -1531,7 +1532,7 @@ export function SalesInvoiceComposer({
             ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${effectiveSplits
                 .map(
                   (line) =>
-                    `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${money(line.amount)}`,
+                    `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${displayMoney(line.amount)}`,
                 )
                 .join(" | ")}]`
             : "",
@@ -2071,7 +2072,7 @@ export function SalesInvoiceComposer({
                   baseEquivalentHint={
                     isForeignCurrency && fx.rateReady
                       ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                          money(Math.round(total * fxRate * 100) / 100),
+                          displayMoney(total),
                         )} ${baseCurrency}`
                       : null
                   }
@@ -2189,7 +2190,7 @@ export function SalesInvoiceComposer({
               {isRtl ? "إجمالي الفاتورة" : "Invoice total"}
             </span>
             <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
-              {toSystemDigits(money(total))}
+              {toSystemDigits(displayMoney(total))}
             </AutoFitText>
           </div>
           <button
