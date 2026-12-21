@@ -62,7 +62,9 @@ export class CurrencyService {
   ): Promise<{ baseCurrency: string; currencies: CurrencyRow[] }> {
     return this.txRunner.withTransaction(async (tx) => {
       const base = await this.currencyRepo.getBaseCurrency(tx);
-      const currencies = await this.currencyRepo.listCurrencies(tx, base);
+      const company = resolveCompanyContext(session);
+      const isolated = await isFxRateIsolated(tx);
+      const currencies = await this.currencyRepo.listCurrencies(tx, base, company.companyId, isolated);
       return { baseCurrency: base, currencies };
     });
   }
@@ -116,6 +118,18 @@ export class CurrencyService {
       if (!currency) throw new NotFoundError("currency", code);
       if (!currency.is_active) throw new BusinessRuleError("لا يمكن تحديد عملة غير نشطة كعملة أساسية");
       const previous = await this.currencyRepo.getBaseCurrency(tx);
+      if (previous !== code) {
+        const { rows } = await tx.query<{ count: string }>(
+          `SELECT count(*)::text AS count
+             FROM public.journal_entries
+            WHERE status IN ('POSTED', 'REVERSED')`,
+        );
+        if (Number(rows[0]?.count ?? 0) > 0) {
+          throw new BusinessRuleError(
+            "لا يمكن تغيير العملة الأساسية بعد ترحيل قيود مالية؛ يلزم تحويل محاسبي معتمد ومتكامل",
+          );
+        }
+      }
       await this.currencyRepo.setBaseCurrency(tx, code);
       await this.currencyRepo.insertAudit(tx, "currency.base_changed", "company_settings", null, session.userId, {
         previous,

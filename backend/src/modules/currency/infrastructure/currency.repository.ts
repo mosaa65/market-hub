@@ -41,7 +41,12 @@ export class CurrencyRepository {
     return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
   }
 
-  async listCurrencies(tx: PoolClient, baseCurrency: string): Promise<CurrencyRow[]> {
+  async listCurrencies(
+    tx: PoolClient,
+    baseCurrency: string,
+    companyId?: string | null,
+    isolated = false,
+  ): Promise<CurrencyRow[]> {
     const { rows } = await tx.query<CurrencyRow>(
       `SELECT c.code::text AS code, c.name_ar, c.name_en, c.symbol,
               c.decimal_places, c.is_active, c.is_system, c.sort_order,
@@ -52,12 +57,14 @@ export class CurrencyRepository {
              FROM public.exchange_rates er
             WHERE er.from_currency = c.code
               AND er.to_currency = $1
-              AND er.effective_date <= CURRENT_DATE
-            ORDER BY er.effective_date DESC, er.created_at DESC
+               AND er.effective_date <= CURRENT_DATE
+               AND ($2::uuid IS NULL OR er.company_id = $2::uuid OR ($3::boolean = false AND er.company_id IS NULL))
+             ORDER BY CASE WHEN $2::uuid IS NOT NULL AND er.company_id = $2::uuid THEN 0 ELSE 1 END,
+                      er.effective_date DESC, er.created_at DESC
             LIMIT 1
          ) lr ON true
         ORDER BY c.sort_order ASC, c.code ASC`,
-      [baseCurrency],
+      [baseCurrency, companyId ?? null, isolated],
     );
     return rows;
   }

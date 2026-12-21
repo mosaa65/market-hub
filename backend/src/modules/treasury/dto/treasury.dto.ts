@@ -110,6 +110,8 @@ export const recordCustomerAdvancePaymentSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   amount: z.number().positive({ message: "مبلغ الدفعة المقدمة يجب أن يكون أكبر من صفر" }),
   method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
