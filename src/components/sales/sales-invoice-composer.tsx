@@ -1220,8 +1220,12 @@ export function SalesInvoiceComposer({
       );
     }
     // التكلفة تُحمَّل فقط لمن يملك صلاحية رؤيتها؛ الخادم يفرض القاعدة للجميع.
+    // الخدمة بلا تكلفة مخزنية، فلا يُمنع بيعها عندما تكون تكلفتها صفرًا.
     const zeroCost = cart.find(
-      (line) => line.product.cost_price !== undefined && !(Number(line.product.cost_price) > 0),
+      (line) =>
+        !isServiceProduct(line.product) &&
+        line.product.cost_price !== undefined &&
+        !(Number(line.product.cost_price) > 0),
     );
     if (zeroCost) {
       return toast.error(

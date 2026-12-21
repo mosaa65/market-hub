@@ -55,18 +55,26 @@ export interface SupplierMovement {
     returnNumber: string | null;
     invoiceId: string | null;
     total: number;
+    partySettledAmount?: number;
+    cashRefundAmount?: number;
     note: string | null;
   } | null;
+  sourceKind?: "ledger" | "derived" | "informational" | "unclassified";
 }
 
 export interface SupplierMovementsResult {
   movements: SupplierMovement[];
+  /** الرصيد المحسوب من دفتر الموردين supplier_ledger (دائن − مدين) */
   ledgerBalance: number;
+  /** الرصيد المخزَّن في جدول suppliers للمقارنة فقط */
+  cachedBalance?: number;
   totalPurchases: number;
   totalPaid: number;
   totalRemaining: number;
   totalReturns: number;
   hasLedgerData: boolean;
+  partialData?: boolean;
+  warnings?: string[];
 }
 
 const round2 = (val: number) => Math.round((val + Number.EPSILON) * 100) / 100;
@@ -114,7 +122,7 @@ function paymentCurrencyNote(row: any): string | null {
  * يقرأ حركات المورد ويوحّدها بدقة وحسابات موثوقة.
  */
 export async function loadSupplierMovements(supplierId: string): Promise<SupplierMovementsResult> {
-  const [supplierRes, invoicesRes, paymentsRes, returnsRes, ledgerRes] = await Promise.all([
+  const [supplierRes, invoicesRes, paymentsRes, returnsInitialRes, ledgerRes] = await Promise.all([
     supabase.from("suppliers").select("id, name, balance").eq("id", supplierId).maybeSingle(),
     supabase
       .from("purchase_invoices")
@@ -130,9 +138,11 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       )
       .eq("supplier_id", supplierId)
       .order("payment_date", { ascending: false }),
-    supabase
+    (supabase as any)
       .from("purchase_returns")
-      .select("id, return_number, invoice_id, total, note, created_at")
+      .select(
+        "id, return_number, invoice_id, total, note, created_at, party_settled_amount, cash_refund_amount",
+      )
       .eq("supplier_id", supplierId)
       .order("created_at", { ascending: false }),
     (supabase as any)
@@ -144,11 +154,35 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       .order("occurred_at", { ascending: false }),
   ]);
 
+  let returnsRes = returnsInitialRes;
+  if (
+    returnsRes.error &&
+    /party_settled_amount|cash_refund_amount|column .* does not exist/i.test(
+      String(returnsRes.error.message ?? ""),
+    )
+  ) {
+    returnsRes = await (supabase as any)
+      .from("purchase_returns")
+      .select("id, return_number, invoice_id, total, note, created_at")
+      .eq("supplier_id", supplierId)
+      .order("created_at", { ascending: false });
+  }
+
+  if (supplierRes.error) throw supplierRes.error;
   if (invoicesRes.error) throw invoicesRes.error;
+  if (ledgerRes.error) throw ledgerRes.error;
+
+  const warnings: string[] = [];
+  if (paymentsRes.error) {
+    warnings.push(`تعذّر جلب سندات الصرف: ${paymentsRes.error.message}`);
+  }
+  if (returnsRes.error) {
+    warnings.push(`تعذّر جلب مرتجعات المشتريات: ${returnsRes.error.message}`);
+  }
 
   const invoiceRows = (invoicesRes.data ?? []) as any[];
-  const paymentRows = (paymentsRes.data ?? []) as any[];
-  const returnRows = (returnsRes.data ?? []) as any[];
+  const paymentRows = paymentsRes.error ? [] : ((paymentsRes.data ?? []) as any[]);
+  const returnRows = returnsRes.error ? [] : ((returnsRes.data ?? []) as any[]);
   const ledgerRows = (ledgerRes.data ?? []) as any[];
 
   const movements: SupplierMovement[] = [];
@@ -212,15 +246,19 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     });
   }
 
-  // 3. مرتجعات المشتريات
+  // 3. مرتجعات المشتريات (أثر الذمة = party_settled_amount عند توفره، وإلا total)
   for (const ret of returnRows) {
     const total = round2(Number(ret.total ?? 0));
+    const partySettledAmount = round2(
+      ret.party_settled_amount != null ? Number(ret.party_settled_amount) : total,
+    );
+    const cashRefundAmount = round2(Number(ret.cash_refund_amount ?? 0));
     movements.push({
       id: `return:${ret.id}`,
       occurredAt: ret.created_at,
       kind: "return",
-      amount: total,
-      debit: total,
+      amount: partySettledAmount > 0 ? partySettledAmount : total,
+      debit: partySettledAmount,
       credit: 0,
       reference: ret.return_number ?? "—",
       description: ret.note ?? null,
@@ -233,20 +271,23 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
         returnNumber: ret.return_number,
         invoiceId: ret.invoice_id,
         total,
+        partySettledAmount,
+        cashRefundAmount,
         note: ret.note,
       },
+      sourceKind: "derived",
     });
   }
 
-  // 4. حركات الدفتر الخاصة بالأرصدة الافتتاحية أو التسويات (التي ليست مشتريات ولا سندات مسجلة)
+  // 4. حركات الدفتر الخاصة بالأرصدة الافتتاحية أو التسويات (بمطابقة reference_type:reference_id لمنع التصادم)
   const existingDocRefs = new Set([
-    ...invoiceRows.map((r) => r.id),
-    ...paymentRows.map((r) => r.id),
-    ...returnRows.map((r) => r.id),
+    ...invoiceRows.map((r) => `purchase_invoice:${r.id}`),
+    ...paymentRows.map((r) => `supplier_payment:${r.id}`),
+    ...returnRows.map((r) => `purchase_return:${r.id}`),
   ]);
 
   for (const l of ledgerRows) {
-    if (l.reference_id && existingDocRefs.has(l.reference_id)) {
+    if (l.reference_type && l.reference_id && existingDocRefs.has(`${l.reference_type}:${l.reference_id}`)) {
       continue;
     }
     const debit = round2(Number(l.debit ?? 0));
@@ -268,6 +309,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       invoice: null,
       payment: null,
       returnItem: null,
+      sourceKind: "ledger",
     });
   }
 
@@ -317,17 +359,29 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     }, 0),
   );
 
-  const totalReturns = round2(returnRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0));
+  const totalReturns = round2(
+    returnRows.reduce(
+      (sum, r) => sum + Number(r.party_settled_amount != null ? r.party_settled_amount : (r.total ?? 0)),
+      0,
+    ),
+  );
 
   const cachedBalance = round2(Number(supplierRes.data?.balance ?? 0));
+  const computedLedgerBalance = round2(
+    ledgerRows.reduce((sum, row) => sum + Number(row.credit ?? 0) - Number(row.debit ?? 0), 0),
+  );
+  const hasLedgerRows = ledgerRows.length > 0;
 
   return {
     movements,
-    ledgerBalance: cachedBalance,
+    ledgerBalance: hasLedgerRows ? computedLedgerBalance : cachedBalance,
+    cachedBalance,
     totalPurchases,
     totalPaid,
     totalRemaining,
     totalReturns,
-    hasLedgerData: movements.length > 0,
+    hasLedgerData: hasLedgerRows,
+    partialData: warnings.length > 0,
+    warnings,
   };
 }

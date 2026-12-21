@@ -73,6 +73,25 @@ function buildRows(
     rows.push(out);
   }
 
+  if (result.informationalRows && result.informationalRows.length > 0) {
+    const infoLabel =
+      lang === "ar"
+        ? "معلوماتي — خارج إجمالي الكشف والرصيد"
+        : "Informational — excluded from totals";
+    for (const row of result.informationalRows) {
+      const out: Record<string, string | number> = {};
+      for (const c of layout.columns) {
+        if (c.key === "kind") out[c.key] = infoLabel;
+        else if (c.key === "debit") out[c.key] = row.debit;
+        else if (c.key === "credit") out[c.key] = row.credit;
+        else if (c.key === "balance") out[c.key] = "";
+        else if (c.key === "index") out[c.key] = "";
+        else out[c.key] = cellValue(row, c, result.entityType, lang);
+      }
+      rows.push(out);
+    }
+  }
+
   return rows;
 }
 
@@ -93,9 +112,20 @@ function buildTotalsRow(
 }
 
 function buildTitle(result: StatementResult, layout: StatementLayout, lang: "ar" | "en"): string {
+  const ar = lang === "ar";
   const entityName = result.entity?.name ?? "";
-  const parts = [layout.title, entityName, result.period.label].filter(Boolean);
-  return parts.join(" — ");
+  const parts = [
+    layout.title,
+    entityName,
+    result.period.label,
+    `${ar ? "الافتتاحي" : "Opening"}: ${fmtAmount(result.openingBalance)}`,
+    `${ar ? "الختامي" : "Closing"}: ${fmtAmount(result.closingBalance)}`,
+    `${ar ? "الصفوف" : "Rows"}: ${result.countedRows}`,
+  ];
+  if (result.filterDescription) {
+    parts.push(`${ar ? "التصفية" : "Filter"}: ${result.filterDescription}`);
+  }
+  return parts.filter(Boolean).join(" — ");
 }
 
 /** تصدير الكشف إلى CSV (UTF-8 BOM — يفتح في Excel بالعربية سليمًا) */
@@ -147,10 +177,14 @@ function statementTextSummary(
   const lines = [
     `${layout.title}${result.entity ? ` — ${result.entity.name}` : ""}`,
     `${ar ? "الفترة" : "Period"}: ${result.period.label}`,
+    ...(result.filterDescription
+      ? [`${ar ? "التصفية" : "Filter"}: ${result.filterDescription}`]
+      : []),
     `${ar ? "الرصيد الافتتاحي" : "Opening"}: ${fmtAmount(result.openingBalance)}`,
     `${ar ? "إجمالي المدين" : "Total debit"}: ${fmtAmount(result.totalDebit)}`,
     `${ar ? "إجمالي الدائن" : "Total credit"}: ${fmtAmount(result.totalCredit)}`,
     `${ar ? "الرصيد الختامي" : "Closing"}: ${fmtAmount(result.closingBalance)}`,
+    `${ar ? "عدد الحركات" : "Rows"}: ${result.countedRows}`,
   ];
   return lines.join("\n");
 }

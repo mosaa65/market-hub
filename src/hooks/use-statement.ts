@@ -13,6 +13,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { buildStatement } from "@/lib/statements/engine";
 import { loadStatementSource } from "@/lib/statements/adapters";
+import { isValidTreasuryEntityId } from "@/lib/statements/adapters/cash";
 import { loadStatementCompany, STATEMENT_COMPANY } from "@/lib/statements/company";
 import { resolveStatementLayout, defaultTemplateFor } from "@/lib/statements/templates";
 import { getStatementSettings, useStatementSettings } from "@/lib/statements/settings";
@@ -60,11 +61,30 @@ export interface UseStatementReturn {
   company: StatementCompanyInfo | null;
   hasSourceData: boolean;
   derived: boolean;
-  breakdown?: { collections: number; supplierPayments: number; expenses: number };
+  partialData: boolean;
+  warnings: string[];
+  informationalCount: number;
+  breakdown?: {
+    collections: number;
+    supplierPayments: number;
+    expenses: number;
+    salesRefunds?: number;
+    purchaseRefunds?: number;
+    transfersIn?: number;
+    transfersOut?: number;
+  };
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
   refetch: () => void;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isEntityIdValid(entityType: StatementEntityType, entityId: string): boolean {
+  if (!entityId) return false;
+  if (entityType === "cash") return isValidTreasuryEntityId(entityId);
+  return UUID_PATTERN.test(entityId);
 }
 
 // ---------------------------------------------------------------------------
@@ -86,13 +106,15 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
   } = options;
 
   const effectiveIncludeZeroRows = includeZeroRows ?? settings.includeZeroRowsDefault;
+  const isValidId = isEntityIdValid(entityType, entityId);
 
-  // 1) قراءة المصدر (adapters) — مخزّنة بمفتاح الجهة فقط
+  // 1) قراءة المصدر (adapters) — مخزّنة بمفتاح الجهة فقط ومقيّدة بصحة المعرّف
   const sourceQuery = useQuery({
     queryKey: statementKeys.source(entityType, entityId),
     queryFn: () => loadStatementSource(entityType, entityId, lang),
-    enabled: enabled && Boolean(entityId),
+    enabled: enabled && isValidId,
     staleTime: 30_000,
+    placeholderData: undefined,
   });
 
   // 2) بيانات المنشأة للطباعة — مخزّنة بمفتاح عام
@@ -116,15 +138,18 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
 
   const result = useMemo<StatementResult | null>(() => {
     const source = sourceQuery.data;
-    if (!source) return null;
+    if (!source || !isValidId) return null;
+    if (source.entity && source.entity.id !== entityId) return null;
     return buildStatement({
       request,
       entity: source.entity,
       entries: source.entries,
       cachedBalance: source.cachedBalance,
       lang,
+      partialData: source.partialData ?? false,
+      warnings: source.warnings ?? [],
     });
-  }, [sourceQuery.data, request, lang]);
+  }, [sourceQuery.data, isValidId, entityId, request, lang]);
 
   // 4) الوصف البصري (Layout) — يستهلك نتيجة الحساب + إعدادات المستخدم
   const resolvedTemplate = templateId ?? settings.defaultTemplate ?? defaultTemplateFor(entityType);
@@ -134,23 +159,26 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     return resolveStatementLayout({ result, settings, templateId: resolvedTemplate, lang });
   }, [result, settings, resolvedTemplate, lang]);
 
+  const alignedSource =
+    sourceQuery.data && isValidId && sourceQuery.data.entity?.id === entityId
+      ? sourceQuery.data
+      : null;
+
   return {
     result,
     layout,
     company: companyQuery.data ?? STATEMENT_COMPANY,
-    hasSourceData: sourceQuery.data?.hasSourceData ?? false,
-    derived: sourceQuery.data?.derived ?? false,
-    breakdown: sourceQuery.data?.breakdown,
-    // Company details are only needed for printing. Do not keep the ledger
-    // table in a loading state while the optional company-settings request is
-    // slow or unavailable.
-    isLoading: sourceQuery.isLoading,
-    // Company settings only affect print metadata; a failed optional request
-    // must not turn a successfully loaded statement into an error screen.
-    isError: sourceQuery.isError,
-    error: (sourceQuery.error as Error | null) ?? null,
+    hasSourceData: alignedSource?.hasSourceData ?? false,
+    derived: alignedSource?.derived ?? false,
+    partialData: result?.partialData ?? false,
+    warnings: result?.warnings ?? [],
+    informationalCount: result?.informationalCount ?? 0,
+    breakdown: alignedSource?.breakdown,
+    isLoading: isValidId && enabled ? sourceQuery.isLoading : false,
+    isError: isValidId && enabled ? sourceQuery.isError : false,
+    error: isValidId && enabled ? ((sourceQuery.error as Error | null) ?? null) : null,
     refetch: () => {
-      void sourceQuery.refetch();
+      if (isValidId && enabled) void sourceQuery.refetch();
     },
   };
 }

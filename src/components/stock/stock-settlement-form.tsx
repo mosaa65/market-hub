@@ -61,6 +61,9 @@ export function StockSettlementForm({
   const [reasonTouched, setReasonTouched] = useState(false);
   const [note, setNote] = useState("");
   const [effectiveDate, setEffectiveDate] = useState(todayIso);
+  /* مفتاح منع التكرار لهذا المستند: يبقى ثابتاً عند إعادة المحاولة (انقطاع الشبكة أو
+     ضغطتين)، ويتجدد بعد نجاح الترحيل فقط. */
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const [focusProductId, setFocusProductId] = useState<string | null>(null);
@@ -219,7 +222,9 @@ export function StockSettlementForm({
       surplusValue: 0,
       shortfallValue: 0,
     };
-    const postable: { productId: string; quantity: number; unitCost: number }[] = [];
+    /* يُرسل للخادم المعدود ورصيد النظام الذي رآه المستخدم؛ الفرق والتكلفة يحسبهما
+       الخادم تحت قفل الرصيد. الفرق والقيمة هنا للعرض فقط. */
+    const postable: { productId: string; countedQty: number; expectedQty: number }[] = [];
     for (const l of lines) {
       const ledger = ledgerOf(l.productId);
       if (l.actualQty === null || ledger === null) continue;
@@ -227,7 +232,7 @@ export function StockSettlementForm({
       const d = l.actualQty - ledger;
       if (Math.abs(d) < EPS) continue;
       const cost = unitCostOf(l.productId);
-      postable.push({ productId: l.productId, quantity: d, unitCost: cost });
+      postable.push({ productId: l.productId, countedQty: l.actualQty, expectedQty: ledger });
       if (d > 0) {
         s.surplusQty += d;
         s.surplusValue += d * cost;
@@ -297,13 +302,18 @@ export function StockSettlementForm({
         warehouseId,
         reason,
         note: trimmed,
-        effectiveDate,
+        idempotencyKey: idempotencyKeyRef.current,
         lines: postableLines.map((l) => ({ ...l, note: trimmed })),
       });
-      if (!result.ok)
+      if (!result.ok) {
+        /* قد يكون الرصيد تغيّر منذ الجرد: نحدّث أرصدة النظام ليراجعها المستخدم. */
+        queryClient.invalidateQueries({ queryKey: ["settlement_balances"] });
+        queryClient.invalidateQueries({ queryKey: ["settlement_cost_layers"] });
         throw new Error(
           result.message || (isRtl ? "فشل تنفيذ التسوية" : "Failed to apply adjustment"),
         );
+      }
+      idempotencyKeyRef.current = crypto.randomUUID();
       playSuccessChime({ volume: 0.2 });
       toast.success(
         isRtl
@@ -325,17 +335,7 @@ export function StockSettlementForm({
     } finally {
       setSaving(false);
     }
-  }, [
-    canSubmit,
-    lines.length,
-    postableLines,
-    reason,
-    note,
-    warehouseId,
-    effectiveDate,
-    isRtl,
-    queryClient,
-  ]);
+  }, [canSubmit, lines.length, postableLines, reason, note, warehouseId, isRtl, queryClient]);
 
   /* اختصارات لوحة المفاتيح المطابقة لشاشات الفاتورة */
   useEffect(() => {

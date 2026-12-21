@@ -1,5 +1,7 @@
 import * as React from "react";
 import {
+  ArrowRight,
+  CalendarClock,
   CalendarDays,
   Check,
   ChevronDown,
@@ -7,6 +9,7 @@ import {
   ListFilter,
   RotateCcw,
   Search,
+  Settings2,
   ToggleLeft,
 } from "lucide-react";
 
@@ -15,6 +18,16 @@ import { useI18n } from "@/lib/i18n";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui/table-toolbar";
+import {
+  DATE_PRESETS,
+  datePresetLabel,
+  isDatePreset,
+  matchDatePreset,
+  resolveDatePreset,
+  type DatePreset,
+} from "@/lib/records/date-presets";
+import { useRecordsFilterSettings } from "@/lib/records/filter-settings";
+import { toast } from "@/components/ui/sonner";
 import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
 import { dateFilterPinScope } from "@/components/ui/records-date-range";
 
@@ -71,6 +84,16 @@ export interface RecordsFilterPanelProps {
   values: FilterValues;
   onSubmit: (values: FilterValues) => void;
   title?: string;
+  /** Custom date controls for screens with a dedicated range/period navigator. */
+  dateRangeControl?: (
+    value: FilterValues[string],
+    onChange: (value: FilterValues[string]) => void,
+  ) => React.ReactNode;
+  /**
+   * مفتاح حفظ إعدادات الفلترة لهذه الشاشة (مثل "sales"). عند تمريره يظهر زر
+   * الإعدادات في رأس الشيت، ويُحفظ فيه مثلًا «الفترة الافتراضية عند الفتح».
+   */
+  settingsScope?: string;
 }
 
 export function RecordsFilterPanel({
@@ -80,24 +103,180 @@ export function RecordsFilterPanel({
   values,
   onSubmit,
   title,
+  dateRangeControl,
+  settingsScope,
 }: RecordsFilterPanelProps) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
+  const isAr = dir === "rtl";
   const [draft, setDraft] = React.useState<FilterValues>(values);
+  /* الشيت نفسه يتبدّل بين عرضين بدل فتح نافذة فوق نافذة: «الفلاتر» و«الإعدادات».
+   * فلا يحدث تداخل بين طبقتين، والرجوع من الإعدادات يعيد الفلاتر كما تركها. */
+  const [view, setView] = React.useState<"filters" | "settings">("filters");
+  const { settings, save } = useRecordsFilterSettings(settingsScope);
+  const [settingsDraft, setSettingsDraft] = React.useState<DatePreset | null>(
+    settings.defaultDatePreset,
+  );
+
+  const dateDefinition = definitions.find((definition) => definition.type === "date-range");
+  const showSettings = Boolean(settingsScope && dateDefinition);
 
   // Re-seed on every open so the sheet always reflects what is applied.
   React.useEffect(() => {
-    if (open) setDraft(values);
+    if (open) {
+      setDraft(values);
+      setView("filters");
+    }
   }, [open, values]);
 
+  const openSettings = () => {
+    setSettingsDraft(settings.defaultDatePreset);
+    setView("settings");
+  };
+
+  const saveSettings = () => {
+    save({ ...settings, defaultDatePreset: settingsDraft });
+    // نعكس الإعداد على المسودة فوراً ليرى المستخدم أثره قبل التطبيق.
+    if (dateDefinition) {
+      setDraft((prev) => ({
+        ...prev,
+        [dateDefinition.key]: settingsDraft ? resolveDatePreset(settingsDraft) : undefined,
+      }));
+    }
+    toast.success(isAr ? "تم حفظ إعدادات الفلترة" : "Filter settings saved");
+    setView("filters");
+  };
+
   const activeCount = countActive(draft);
+  const inSettings = showSettings && view === "settings";
+
+  const settingsButton = showSettings ? (
+    <button
+      type="button"
+      onClick={() => (inSettings ? setView("filters") : openSettings())}
+      aria-pressed={inSettings}
+      title={isAr ? "إعدادات الفلترة" : "Filter settings"}
+      aria-label={isAr ? "إعدادات الفلترة" : "Filter settings"}
+      className={cn(
+        "relative grid size-8 shrink-0 place-items-center rounded-full border shadow-sm transition-all duration-200 active:scale-90 sm:size-9",
+        inSettings
+          ? "border-primary/40 bg-primary/10 text-primary"
+          : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:text-foreground",
+      )}
+    >
+      <Settings2 className="size-4" aria-hidden />
+      {settings.defaultDatePreset && !inSettings ? (
+        <span className="absolute -top-0.5 -end-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
+      ) : null}
+    </button>
+  ) : null;
+
+  if (inSettings) {
+    const options: Array<{ value: DatePreset | null; label: string; hint: string }> = [
+      {
+        value: null,
+        label: isAr ? "كل السجلات" : "All records",
+        hint: isAr ? "بدون فلترة تاريخ" : "No date filter",
+      },
+      ...DATE_PRESETS.map((preset) => {
+        const range = resolveDatePreset(preset);
+        return {
+          value: preset,
+          label: datePresetLabel(preset, isAr),
+          hint: range.from === range.to ? range.from : `${range.from} → ${range.to}`,
+        };
+      }),
+    ];
+    return (
+      <VortexFilterSheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        title={isAr ? "إعدادات الفلترة" : "Filter settings"}
+        subtitle={isAr ? "تُحفظ على هذا الجهاز وتُطبَّق عند كل فتح للشاشة" : "Saved on this device"}
+        icon={<Settings2 className="size-4.5" />}
+        headerAction={settingsButton}
+        footer={
+          <div className="flex w-full items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={saveSettings}
+              className="flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-foreground text-xs font-bold text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] sm:text-sm"
+            >
+              <Check className="size-4 text-primary" />
+              <span>{isAr ? "حفظ الإعداد" : "Save settings"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("filters")}
+              className="flex h-12 cursor-pointer items-center gap-1.5 rounded-2xl border border-border/80 bg-background px-4 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted active:scale-[0.98] sm:text-sm"
+            >
+              <ArrowRight className="size-3.5 ltr:rotate-180" />
+              <span>{isAr ? "رجوع للفلاتر" : "Back to filters"}</span>
+            </button>
+          </div>
+        }
+      >
+        <VortexFilterSection
+          title={isAr ? "الفترة الافتراضية عند فتح الشاشة" : "Default period on open"}
+          icon={<CalendarClock className="size-3.5" aria-hidden />}
+        >
+          <div
+            className="grid grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label={isAr ? "الفترة الافتراضية" : "Default period"}
+          >
+            {options.map((option) => {
+              const selected = option.value === settingsDraft;
+              return (
+                <button
+                  key={option.value ?? "all"}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setSettingsDraft(option.value)}
+                  className={cn(
+                    "flex min-w-0 flex-col items-start gap-0.5 rounded-2xl border px-3 py-2.5 text-start transition-all active:scale-[0.98]",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                    selected
+                      ? "border-amber-500/50 bg-amber-500/10 shadow-sm"
+                      : "border-border/70 bg-surface/60 hover:border-primary/30 hover:bg-surface",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex w-full items-center justify-between gap-1 text-xs font-bold",
+                      selected ? "text-amber-700 dark:text-amber-300" : "text-foreground",
+                    )}
+                  >
+                    <span className="truncate">{option.label}</span>
+                    {selected ? <Check className="size-3.5 shrink-0" aria-hidden /> : null}
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="w-full truncate text-start font-mono text-[10px] text-muted-foreground"
+                  >
+                    {option.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            {isAr
+              ? "مثال: عند اختيار «اليوم» ستظهر سجلات اليوم فقط كلما دخلت إلى الشاشة، ويمكنك دائمًا تغيير الفترة من الفلاتر."
+              : "Example: choose “Today” and only today’s records show every time you open this screen. You can still change the period from the filters."}
+          </p>
+        </VortexFilterSection>
+      </VortexFilterSheet>
+    );
+  }
+
   // التاريخ أهم فلتر في السجلات: يأتي أولًا وبعرض الشيت كاملًا.
-  const orderedDefinitions = React.useMemo(
-    () => [
-      ...definitions.filter((definition) => definition.type === "date-range"),
-      ...definitions.filter((definition) => definition.type !== "date-range"),
-    ],
-    [definitions],
-  );
+  const orderedDefinitions = [
+    ...definitions.filter((definition) => definition.type === "date-range"),
+    ...definitions.filter((definition) => definition.type !== "date-range"),
+  ];
 
   return (
     <VortexFilterSheet
@@ -107,6 +286,7 @@ export function RecordsFilterPanel({
       }}
       title={title ?? t("common.filter")}
       activeFiltersCount={activeCount}
+      headerAction={settingsButton}
       onApply={() => onSubmit(draft)}
       onReset={() => {
         setDraft({});
@@ -125,11 +305,17 @@ export function RecordsFilterPanel({
             icon={filterIcon(definition.type)}
             className={definition.type === "date-range" ? "sm:col-span-2" : undefined}
           >
-            <FilterControl
-              def={definition}
-              value={draft[definition.key]}
-              onChange={(value) => setDraft((prev) => ({ ...prev, [definition.key]: value }))}
-            />
+            {definition.type === "date-range" && dateRangeControl ? (
+              dateRangeControl(draft[definition.key], (value) =>
+                setDraft((prev) => ({ ...prev, [definition.key]: value })),
+              )
+            ) : (
+              <FilterControl
+                def={definition}
+                value={draft[definition.key]}
+                onChange={(value) => setDraft((prev) => ({ ...prev, [definition.key]: value }))}
+              />
+            )}
           </VortexFilterSection>
         ))}
       </>
@@ -321,6 +507,92 @@ function FilterControl({
       onChange={(event) => onChange(event.target.value || undefined)}
       className={controlClass}
     />
+  );
+}
+
+/**
+ * فلترة التاريخ: اختصارات سريعة بنفس أسلوب لوحة التحكم
+ * (اليوم · أمس · هذا الأسبوع · هذا الشهر · هذه السنة) ثم حقلا «من / إلى»
+ * للإدخال اليدوي. اختيار اختصار يملأ الحقلين، وتعديل أي حقل يدويًا يلغي
+ * الاختصار فتصبح الفترة مخصّصة.
+ */
+function DateRangeControl({
+  def,
+  value,
+  onChange,
+}: {
+  def: FilterDefinition;
+  value: FilterValues[string];
+  onChange: (value: FilterValues[string]) => void;
+}) {
+  const { t, dir } = useI18n();
+  const isAr = dir === "rtl";
+  const range = typeof value === "object" && value != null ? value : {};
+  const activePreset = isDatePreset(range.preset)
+    ? range.preset
+    : matchDatePreset(range.from, range.to);
+
+  const setManual = (patch: { from?: string; to?: string }) => {
+    const next = { from: range.from, to: range.to, ...patch };
+    onChange(next.from || next.to ? { from: next.from, to: next.to } : undefined);
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div
+        className="flex flex-wrap gap-1.5"
+        role="radiogroup"
+        aria-label={isAr ? "اختصارات الفترة" : "Period shortcuts"}
+      >
+        {DATE_PRESETS.map((preset) => {
+          const selected = activePreset === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(selected ? undefined : resolveDatePreset(preset))}
+              className={cn(
+                "h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[11px] font-bold transition-all active:scale-95",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                selected
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-border/60 bg-zinc-50 text-muted-foreground hover:text-foreground dark:bg-zinc-900/60",
+              )}
+            >
+              {datePresetLabel(preset, isAr)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1">
+          <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+            {t("common.from")}
+          </span>
+          <input
+            type="date"
+            aria-label={`${def.label} — ${t("common.from")}`}
+            value={range.from ?? ""}
+            onChange={(event) => setManual({ from: event.target.value || undefined })}
+            className={controlClass}
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+            {t("common.to")}
+          </span>
+          <input
+            type="date"
+            aria-label={`${def.label} — ${t("common.to")}`}
+            value={range.to ?? ""}
+            onChange={(event) => setManual({ to: event.target.value || undefined })}
+            className={controlClass}
+          />
+        </label>
+      </div>
+    </div>
   );
 }
 

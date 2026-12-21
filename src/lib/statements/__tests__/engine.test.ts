@@ -16,6 +16,7 @@ import {
   buildAging,
   buildPeriodLabel,
   buildStatement,
+  classifyIntegrityStatus,
   compareEntries,
   dayKey,
   round2,
@@ -519,6 +520,116 @@ suite("20 · استخراج اليوم");
   eq("ISO كامل", dayKey("2026-01-05T13:45:00.000Z"), "2026-01-05");
   eq("تاريخ مجرّد", dayKey("2026-01-05"), "2026-01-05");
   eq("قيمة فارغة", dayKey(""), "");
+}
+
+// ---------------------------------------------------------------------------
+// 21 · تصنيف حالات المطابقة واشتباه انعكاس الإشارة
+// ---------------------------------------------------------------------------
+suite("21 · تصنيف حالات المطابقة");
+{
+  const inv = buildStatement({
+    request: { entityType: "customer", entityId: CUSTOMER_ID },
+    entity: customerEntity(22500),
+    entries: [entry("p1", "2026-01-05T00:00:00Z", "payment", 0, 22500)],
+    cachedBalance: 22500,
+    generatedAt: "2026-04-01T00:00:00.000Z",
+  });
+  eq("رصيد الدفتر -22500", inv.integrity.ledgerBalance, -22500);
+  eq("الفرق الموقّع -45000", inv.integrity.difference, -45000);
+  eq("حالة انعكاس الإشارة", inv.integrity.status, "sign_inversion_suspected");
+  check("علامة signInversionSuspected مرفوعة", inv.integrity.signInversionSuspected === true);
+
+  const empty = classifyIntegrityStatus({ ledgerBalance: 0, cachedBalance: 500, entryCount: 0 });
+  eq("دفتر فارغ مع رصيد مخزّن", empty.status, "ledger_empty");
+
+  const orphan = classifyIntegrityStatus({
+    ledgerBalance: 100,
+    cachedBalance: 200,
+    entryCount: 2,
+    orphanCount: 1,
+  });
+  eq("مرجع يتيم", orphan.status, "orphan_reference");
+
+  const missingDoc = classifyIntegrityStatus({
+    ledgerBalance: 100,
+    cachedBalance: 200,
+    entryCount: 2,
+    missingDocumentCount: 1,
+  });
+  eq("مستند بلا قيد دفتري", missingDoc.status, "missing_document_movement");
+
+  const gl = classifyIntegrityStatus({
+    ledgerBalance: 100,
+    cachedBalance: 200,
+    entryCount: 2,
+    glMismatch: true,
+  });
+  eq("عدم تطابق الأستاذ العام", gl.status, "gl_mismatch");
+
+  const matched = classifyIntegrityStatus({ ledgerBalance: 300, cachedBalance: 300, entryCount: 1 });
+  eq("تطابق تام", matched.status, "matched");
+}
+
+// ---------------------------------------------------------------------------
+// 22 · عزل الصفوف المعلوماتية عن كل الحسابات الدفترية
+// ---------------------------------------------------------------------------
+suite("22 · عزل الصفوف المعلوماتية");
+{
+  const infoBefore: LedgerEntry = {
+    ...entry("info-before", "2025-12-15T00:00:00Z", "sale", 9000, 0),
+    sourceKind: "informational",
+  };
+  const infoInside: LedgerEntry = {
+    ...entry("info-inside", "2026-01-12T00:00:00Z", "sale", 5000, 5000),
+    sourceKind: "informational",
+  };
+  const realSale = entry("s1", "2026-01-10T00:00:00Z", "sale", 1000, 0);
+  const realPay = entry("p1", "2026-01-15T00:00:00Z", "payment", 0, 400);
+
+  const res = buildStatement({
+    request: {
+      entityType: "customer",
+      entityId: CUSTOMER_ID,
+      from: "2026-01-01",
+      to: "2026-01-31",
+      includeZeroRows: true,
+    },
+    entity: customerEntity(600),
+    entries: [infoBefore, infoInside, realSale, realPay],
+    cachedBalance: 600,
+    generatedAt: "2026-04-01T00:00:00.000Z",
+  });
+
+  eq("الافتتاحي لا يتأثر بالمعلوماتي", res.openingBalance, 0);
+  eq("إجمالي المدين دفتري فقط", res.totalDebit, 1000);
+  eq("إجمالي الدائن دفتري فقط", res.totalCredit, 400);
+  eq("الختامي دفتري فقط", res.closingBalance, 600);
+  eq("countedRows للدفترية فقط", res.countedRows, 2);
+  eq("informationalCount = 1 داخل الفترة", res.informationalCount, 1);
+  eq("المطابقة متطابقة لأن المعلوماتي مستبعد", res.integrity.hasGap, false);
+  eq("balanceAsOf يستبعد المعلوماتي", balanceAsOf([infoBefore, realSale, realPay], null), 600);
+
+  const aging = buildAging([infoBefore, realSale, realPay], { asOf: "2026-02-01" });
+  eq("أعمار الديون تستبعد المعلوماتي", aging.buckets.total, 600);
+}
+
+// ---------------------------------------------------------------------------
+// 23 · تمرير partialData وwarnings
+// ---------------------------------------------------------------------------
+suite("23 · تمرير التحذيرات والبيانات الجزئية");
+{
+  const res = buildStatement({
+    request: { entityType: "customer", entityId: CUSTOMER_ID },
+    entity: customerEntity(100),
+    entries: [entry("s", "2026-01-01T00:00:00Z", "sale", 100, 0)],
+    cachedBalance: 100,
+    partialData: true,
+    warnings: ["تعذّر جلب إثراء المرتجعات"],
+    generatedAt: "2026-04-01T00:00:00.000Z",
+  });
+  check("partialData ممرّر", res.partialData === true);
+  eq("عدد التحذيرات", res.warnings?.length ?? 0, 1);
+  eq("نص التحذير", res.warnings?.[0], "تعذّر جلب إثراء المرتجعات");
 }
 
 // ---------------------------------------------------------------------------

@@ -113,6 +113,9 @@ export async function loadDebtsOverview(
     loadAllCustomerLedgerEntries(),
   ]);
 
+  if (customersRes.error) {
+    throw new Error(`تعذّر تحميل بيانات العملاء: ${customersRes.error.message}`);
+  }
   const customers = (customersRes.data ?? []) as RawCustomer[];
   const rows: DebtRow[] = [];
   const agingByCustomer = new Map<string, AgingResult>();
@@ -157,6 +160,9 @@ async function loadSupplierOverview(asOfKey: string, lang: "ar" | "en"): Promise
     loadAllSupplierEntries(lang),
   ]);
 
+  if (suppliersRes.error) {
+    throw new Error(`تعذّر تحميل بيانات الموردين: ${suppliersRes.error.message}`);
+  }
   const suppliers = (suppliersRes.data ?? []) as RawSupplier[];
   const rows: DebtRow[] = [];
   const agingByCustomer = new Map<string, AgingResult>();

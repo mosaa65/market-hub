@@ -1,20 +1,28 @@
 /**
  * Statement Adapter — المورد
  *
- * ⚠️ لا يوجد دفتر موردين في قاعدة البيانات (لا supplier_ledger ولا supplier_payments).
- * لذلك تُشتقّ الحركات من المستندات الموجودة فعليًا:
- *   purchase_invoices  → حركة توريد (credit) + سداد مرافق (debit = paid)
- *   purchase_returns   → حركة مرتجع (debit)
+ * المصدر الأساسي المعتمد للحركات والأرصدة: public.supplier_ledger
+ * المستندات (purchase_invoices, purchase_returns, supplier_payments) تُقرأ
+ * لإثراء أرقام المراجع وتفصيل البنود وطرق الدفع فقط.
  *
- * القيد المعماري المعتمد (قرار المستخدم #2): نقبل هذا الاشتقاق مع وسم واضح
- * «سداد مرافق للفاتورة» لأن `purchase_invoices.paid` قيمة تراكمية بلا تاريخ سداد مستقل.
- *
- * قراءة فقط — صفر تغيير في قاعدة البيانات.
+ * قواعد الدقة:
+ *   - كل استعلام مقيّد بمعرّف المورد المحدد فقط (مع التحقق من صيغة UUID).
+ *   - خطأ suppliers أو supplier_ledger لا يتحول إلى كشف فارغ.
+ *   - مرتجع المشتريات يؤثر على الذمة بالجزء المسوّى (`party_settled_amount`) فقط،
+ *     وليس بكامل الإجمالي عند وجود رد نقدي (`cash_refund_amount`).
  */
 
 import { supabase } from "@/integrations/supabase/client";
 import { rawRest } from "../untyped";
 import type { LedgerEntry, StatementEntity } from "../types";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertSupplierUuid(supplierId: string): void {
+  if (!UUID_PATTERN.test(supplierId)) {
+    throw new Error(`Invalid supplier_id for supplier statement: ${supplierId}`);
+  }
+}
 
 /** اتجاه المورد: credit = المستحق للمورد (علينا)، debit = ما سُدِّد/أُرجع */
 const SUPPLIER_PAID_TAG_AR = "سداد مرافق للفاتورة";
@@ -53,14 +61,14 @@ interface PurchaseReturnRow {
   supplier_id: string | null;
   invoice_id: string | null;
   total: number | null;
+  party_settled_amount?: number | null;
+  cash_refund_amount?: number | null;
   note: string | null;
   created_at: string;
 }
 
 /**
- * تحويل فاتورة توريد إلى حركة واحدة.
- * الرصيد المستحق للمورد = total - paid (لأن جزءًا قد يكون مدفوعًا مقدَّمًا).
- * ونُولّد سطر سداد منفصل بقيمة paid مع وسم صريح حتى لا يُفهم كتاريخ سداد حقيقي.
+ * تحويل فاتورة توريد إلى حركات مشتقة (مستخدمة كـ fallback تاريخي فقط).
  */
 function purchaseInvoiceToEntries(
   row: PurchaseInvoiceRow,
@@ -83,19 +91,22 @@ function purchaseInvoiceToEntries(
       description: row.note || (lang === "ar" ? "توريد بضاعة" : "Goods received"),
       referenceId: row.id,
       referenceType: "purchase_invoice",
+      sourceKind: "derived",
+      derivedFrom: "purchase_invoices",
+      documentTotal: total,
+      paidAmount: paid,
+      remainingAmount: Math.max(0, total - paid),
       meta: {
         entitySource: "purchase_invoices",
         status: row.status,
         paymentMethod: row.payment_method,
         note: row.note,
         itemCount: itemLines.length,
-        // تفاصيل الفاتورة: ماذا اشترى وكم الكمية وسعر الوحدة
         items: itemLines,
       },
     });
   }
 
-  // سداد مُدمج داخل الفاتورة — بلا تاريخ سداد مستقل في قاعدة البيانات
   if (paid > 0 && paid <= total) {
     entries.push({
       id: `pinv-paid:${row.id}`,
@@ -107,6 +118,8 @@ function purchaseInvoiceToEntries(
       description: lang === "ar" ? SUPPLIER_PAID_TAG_AR : SUPPLIER_PAID_TAG_EN,
       referenceId: row.id,
       referenceType: "purchase_invoice",
+      sourceKind: "derived",
+      derivedFrom: "purchase_invoices.paid",
       meta: {
         entitySource: "purchase_invoices.paid",
         derived: true,
@@ -118,7 +131,6 @@ function purchaseInvoiceToEntries(
     });
   }
 
-  // حالة نادرة: paid > total (دفعة مقدمة/إفراط) → نُظهر زيادة السداد كحركة مستقلة
   if (paid > total && total >= 0) {
     const extra = Number((paid - total).toFixed(2));
     entries.push({
@@ -132,6 +144,8 @@ function purchaseInvoiceToEntries(
         lang === "ar" ? "دفعة زائدة عن قيمة الفاتورة" : "Payment exceeding invoice value",
       referenceId: row.id,
       referenceType: "purchase_invoice",
+      sourceKind: "derived",
+      derivedFrom: "purchase_invoices.paid",
       meta: { entitySource: "purchase_invoices.paid", derived: true, overpayment: true },
     });
   }
@@ -139,30 +153,45 @@ function purchaseInvoiceToEntries(
   return entries;
 }
 
-/** تحويل مرتجع مشتريات إلى حركة واحدة (تخفيض المستحق للمورد) */
-function purchaseReturnToEntries(row: PurchaseReturnRow, lang: "ar" | "en" = "ar"): LedgerEntry {
+/**
+ * تحويل مرتجع مشتريات إلى حركة واحدة — يؤثر بالجزء المسوّى على حساب المورد فقط.
+ * الرد النقدي (`cash_refund_amount`) يظهر في كشف الوعاء المالي لا في ذمة المورد.
+ */
+export function purchaseReturnToEntries(
+  row: PurchaseReturnRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry {
+  const total = Number(row.total ?? 0);
+  const settled =
+    row.party_settled_amount != null ? Number(row.party_settled_amount) : total;
+  const cashRefund =
+    row.cash_refund_amount != null ? Number(row.cash_refund_amount) : 0;
+  const isCashOnly = settled <= 0.004 && cashRefund > 0;
+
   return {
     id: `pret:${row.id}`,
     occurredAt: row.created_at,
     kind: "return",
-    debit: Number(row.total ?? 0),
+    debit: isCashOnly ? 0 : Math.max(0, settled),
     credit: 0,
     reference: row.return_number,
     description: row.note || (lang === "ar" ? "مرتجع مشتريات" : "Purchase return"),
     referenceId: row.id,
     referenceType: "purchase_return",
+    sourceKind: isCashOnly ? "informational" : "derived",
+    derivedFrom: "purchase_returns",
+    documentTotal: total,
     meta: {
       entitySource: "purchase_returns",
       note: row.note,
       invoiceId: row.invoice_id,
+      partySettledAmount: settled,
+      cashRefundAmount: cashRefund,
     },
   };
 }
 
-/**
- * تنظيف بنود الفاتورة — يتخطى الصفوف بلا كمية/بلا منتج ويوحّد الشكل.
- * الغرض: عرض «ماذا اشترى وكم الكمية» داخل تفصيل القيد.
- */
+/** تنظيف بنود الفاتورة */
 function normalizeInvoiceItems(items: InvoiceItemRow[] | null | undefined) {
   return (items ?? [])
     .filter((item) => item && Number(item.quantity ?? 0) > 0)
@@ -189,18 +218,13 @@ function groupItemsByInvoice(rows: Record<string, unknown>[]): InvoiceItemsMap {
   return map;
 }
 
-/** أعمدة فاتورة الشراء كما يقرأها هذا المحوّل */
 const PURCHASE_INVOICE_COLUMNS =
   "id,invoice_number,supplier_id,total,paid,status,payment_method,note,created_at";
-const PURCHASE_RETURN_COLUMNS = "id,return_number,supplier_id,invoice_id,total,note,created_at";
+const PURCHASE_RETURN_COLUMNS =
+  "id,return_number,supplier_id,invoice_id,total,party_settled_amount,cash_refund_amount,note,created_at";
+const PURCHASE_RETURN_COLUMNS_LEGACY =
+  "id,return_number,supplier_id,invoice_id,total,note,created_at";
 
-/**
- * قراءة جدول مستندات للمورد بنفس طريقة كشف العملاء (عميل Supabase المباشر)،
- * مع الرجوع إلى الوسيط `raw-rest` فقط إن فشل الطلب المباشر.
- *
- * سابقًا كان الكشف يعتمد على `raw-rest` وحده؛ وأي بيئة لا تنشر هذه الدالة
- * (Docker/استضافة ذاتية) أو أي خطأ فيها كان يُسقط كشف المورد بالكامل.
- */
 async function readSupplierTable<T>(
   table: "purchase_invoices" | "purchase_returns" | "purchase_invoice_items",
   columns: string,
@@ -228,7 +252,6 @@ async function readSupplierTable<T>(
   }
 }
 
-/** تقسيم قائمة المعرّفات حتى لا يتجاوز عنوان الطلب حدود الخادم. */
 function chunk<T>(list: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -251,10 +274,16 @@ async function fetchSupplierDocuments(
       PURCHASE_RETURN_COLUMNS,
       filter,
       "created_at",
+    ).catch(() =>
+      readSupplierTable<PurchaseReturnRow>(
+        "purchase_returns",
+        PURCHASE_RETURN_COLUMNS_LEGACY,
+        filter,
+        "created_at",
+      ),
     ),
   ]);
 
-  // بنود الفواتير — للتفصيل فقط، وفشلها لا يُسقط الكشف
   let items: InvoiceItemsMap = new Map();
   try {
     const invoiceIds = invoices.map((row) => row.id).filter(Boolean);
@@ -281,8 +310,12 @@ export interface SupplierStatementData {
   entity: StatementEntity | null;
   entries: LedgerEntry[];
   cachedBalance: number | null;
-  /** هل البيانات مُشتقّة (لا يوجد دفتر موردين)؟ */
+  /** هل البيانات مُشتقّة بدل دفتر الموردين؟ */
   derived: boolean;
+  /** هل تعذّر مصدر إثراء اختياري مع سلامة الدفتر؟ */
+  partialData?: boolean;
+  /** تنبيهات الإثراء أو القيود غير المصنفة */
+  warnings?: string[];
 }
 
 interface SupplierLedgerRow {
@@ -301,21 +334,37 @@ interface SupplierLedgerRow {
   original_amount?: number | string | null;
 }
 
-function supplierLedgerEntryKind(row: SupplierLedgerRow): LedgerEntry["kind"] {
-  if (row.reference_type === "purchase_invoice" || row.entry_type === "PURCHASE_INVOICE") {
-    return "sale";
+function supplierLedgerEntryKind(row: SupplierLedgerRow): {
+  kind: LedgerEntry["kind"];
+  sourceKind: LedgerEntry["sourceKind"];
+} {
+  const entryType = String(row.entry_type ?? "").trim().toUpperCase();
+  const refType = String(row.reference_type ?? "").trim().toLowerCase();
+
+  if (refType === "purchase_invoice" || entryType === "PURCHASE_INVOICE") {
+    return { kind: "sale", sourceKind: "ledger" };
   }
   if (
-    row.reference_type === "supplier_payment" ||
-    row.reference_type === "purchase_invoice_payment" ||
-    row.entry_type === "PAYMENT"
+    refType === "supplier_payment" ||
+    refType === "purchase_invoice_payment" ||
+    entryType === "PAYMENT" ||
+    entryType === "ADVANCE"
   ) {
-    return "payment";
+    return { kind: "payment", sourceKind: "ledger" };
   }
-  if (row.reference_type === "purchase_return" || row.entry_type === "RETURN") {
-    return "return";
+  if (refType === "purchase_return" || entryType === "RETURN" || entryType === "PURCHASE_RETURN") {
+    return { kind: "return", sourceKind: "ledger" };
   }
-  return "adjustment";
+  if (
+    refType === "opening_balance" ||
+    entryType === "OPENING_BALANCE" ||
+    entryType === "ADJUSTMENT" ||
+    entryType === "REVERSAL" ||
+    entryType === "ADVANCE_SETTLEMENT"
+  ) {
+    return { kind: "adjustment", sourceKind: "ledger" };
+  }
+  return { kind: "adjustment", sourceKind: "unclassified" };
 }
 
 export function supplierLedgerRowToEntry(
@@ -323,10 +372,11 @@ export function supplierLedgerRowToEntry(
   reference: string | null = null,
   meta: Record<string, unknown> = {},
 ): LedgerEntry {
+  const { kind, sourceKind } = supplierLedgerEntryKind(row);
   return {
     id: `ledger:${row.id}`,
     occurredAt: row.occurred_at,
-    kind: supplierLedgerEntryKind(row),
+    kind,
     debit: Number(row.debit ?? 0),
     credit: Number(row.credit ?? 0),
     reference,
@@ -336,11 +386,14 @@ export function supplierLedgerRowToEntry(
     currencyCode: row.currency_code?.trim().toUpperCase() || null,
     exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
     originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
+    sourceKind,
+    sourceKey: row.source_key,
     meta: {
       ...meta,
       sourceKey: row.source_key,
       ledgerId: row.id,
       entitySource: "supplier_ledger",
+      rawEntryType: row.entry_type,
     },
   };
 }
@@ -349,18 +402,20 @@ export async function loadSupplierStatement(
   supplierId: string,
   lang: "ar" | "en" = "ar",
 ): Promise<SupplierStatementData> {
-  const supplierRes = await supabase
-    .from("suppliers")
-    .select("id, name, phone, email, address, balance")
-    .eq("id", supplierId)
-    .maybeSingle();
+  assertSupplierUuid(supplierId);
 
-  const [invoiceRows, returnRows, itemsByInvoice, ledgerRes, paymentsRes] = await Promise.all([
-    // المستندات تُستخدم لأرقام المراجع وتفصيل البنود فقط؛ دفتر المورد هو
-    // مصدر الحقيقة، فلا نُسقط الكشف كله إن تعذّرت قراءتها.
-    fetchSupplierDocuments(supplierId).catch(
-      () => [[], [], new Map()] as [PurchaseInvoiceRow[], PurchaseReturnRow[], InvoiceItemsMap],
-    ),
+  const warnings: string[] = [];
+  let partialData = false;
+
+  const [supplierRes, documentsResult, ledgerRes, paymentsRes] = await Promise.all([
+    supabase
+      .from("suppliers")
+      .select("id, name, phone, email, address, balance")
+      .eq("id", supplierId)
+      .maybeSingle(),
+    fetchSupplierDocuments(supplierId)
+      .then((docs) => ({ ok: true as const, docs }))
+      .catch((err) => ({ ok: false as const, err })),
     (supabase as any)
       .from("supplier_ledger")
       .select(
@@ -371,12 +426,17 @@ export async function loadSupplierStatement(
       .order("id", { ascending: true }),
     (supabase as any)
       .from("supplier_payments")
-      .select("id, voucher_number, payment_method")
+      .select("id, voucher_number, payment_method, cashbox_id, bank_account_id")
       .eq("supplier_id", supplierId),
-  ]).then(
-    async ([documents, ledger, payments]) =>
-      [documents[0], documents[1], documents[2], ledger, payments] as const,
-  );
+  ]);
+
+  if (supplierRes.error) {
+    throw new Error(
+      lang === "ar"
+        ? `تعذّر تحميل بيانات المورد: ${supplierRes.error.message}`
+        : `Failed to load supplier: ${supplierRes.error.message}`,
+    );
+  }
 
   if (ledgerRes.error) {
     const code = (ledgerRes.error as { code?: string }).code;
@@ -387,9 +447,35 @@ export async function loadSupplierStatement(
           : "No read permission on supplier_ledger. Apply migration 20261226000001.",
       );
     }
-    throw ledgerRes.error;
+    throw new Error(
+      lang === "ar"
+        ? `تعذّر تحميل دفتر المورد: ${ledgerRes.error.message}`
+        : `Failed to load supplier ledger: ${ledgerRes.error.message}`,
+    );
   }
-  // سندات الصرف تُستخدم لرقم السند وطريقة الدفع فقط — فشلها لا يُسقط الكشف.
+
+  let invoiceRows: PurchaseInvoiceRow[] = [];
+  let returnRows: PurchaseReturnRow[] = [];
+  let itemsByInvoice: InvoiceItemsMap = new Map();
+  if (documentsResult.ok) {
+    [invoiceRows, returnRows, itemsByInvoice] = documentsResult.docs;
+  } else {
+    partialData = true;
+    warnings.push(
+      lang === "ar"
+        ? "تعذّر إثراء أرقام فواتير ومرتجعات المورد؛ الأرقام الدفترية سليمة."
+        : "Could not enrich supplier invoice/return references; ledger amounts remain intact.",
+    );
+  }
+
+  if (paymentsRes.error) {
+    partialData = true;
+    warnings.push(
+      lang === "ar"
+        ? `تعذّر إثراء أرقام سندات صرف المورد (${paymentsRes.error.message}).`
+        : `Could not enrich supplier payment vouchers (${paymentsRes.error.message}).`,
+    );
+  }
 
   const supplier = supplierRes.data;
   const entity: StatementEntity | null = supplier
@@ -413,37 +499,79 @@ export async function loadSupplierStatement(
         id: string;
         voucher_number: string | null;
         payment_method: string | null;
+        cashbox_id?: string | null;
+        bank_account_id?: string | null;
       }>
     ).map((row) => [row.id, row]),
   );
-  const entries = ((ledgerRes.data ?? []) as SupplierLedgerRow[]).map((row) => {
+
+  const ledgerRows = (ledgerRes.data ?? []) as SupplierLedgerRow[];
+  const entries = ledgerRows.map((row) => {
     let reference: string | null = null;
     const meta: Record<string, unknown> = {};
+    let documentTotal: number | null = null;
+    let paidAmount: number | null = null;
+    let remainingAmount: number | null = null;
+    let cashboxId: string | null = null;
+    let bankAccountId: string | null = null;
 
     if (row.reference_type === "purchase_invoice" && row.reference_id) {
       const invoice = invoiceById.get(row.reference_id);
       reference = invoice?.invoice_number ?? null;
       meta.paymentMethod = invoice?.payment_method ?? undefined;
       meta.items = itemsByInvoice.get(row.reference_id) ?? [];
+      if (invoice) {
+        const tot = Number(invoice.total ?? 0);
+        const pd = Number(invoice.paid ?? 0);
+        documentTotal = Math.round(tot * 100) / 100;
+        paidAmount = Math.round(pd * 100) / 100;
+        remainingAmount = Math.round(Math.max(0, tot - pd) * 100) / 100;
+      }
     } else if (row.reference_type === "purchase_return" && row.reference_id) {
-      reference = returnById.get(row.reference_id)?.return_number ?? null;
-    } else if (
-      (row.reference_type === "supplier_payment" ||
-        row.reference_type === "purchase_invoice_payment") &&
-      row.reference_id
-    ) {
+      const ret = returnById.get(row.reference_id);
+      reference = ret?.return_number ?? null;
+      if (ret) {
+        documentTotal = ret.total != null ? Number(ret.total) : null;
+        meta.partySettledAmount =
+          ret.party_settled_amount != null
+            ? Number(ret.party_settled_amount)
+            : Number(ret.total ?? 0);
+        meta.cashRefundAmount =
+          ret.cash_refund_amount != null ? Number(ret.cash_refund_amount) : 0;
+      }
+    } else if (row.reference_type === "supplier_payment" && row.reference_id) {
       const payment = paymentById.get(row.reference_id);
       if (payment) {
         reference = payment.voucher_number;
         meta.paymentMethod = payment.payment_method ?? undefined;
-      } else {
-        const invoice = invoiceById.get(row.reference_id);
-        reference = invoice?.invoice_number ?? null;
-        meta.paymentMethod = invoice?.payment_method ?? undefined;
+        cashboxId = payment.cashbox_id ?? null;
+        bankAccountId = payment.bank_account_id ?? null;
       }
+    } else if (row.reference_type === "purchase_invoice_payment" && row.reference_id) {
+      const invoice = invoiceById.get(row.reference_id);
+      reference = invoice?.invoice_number ?? null;
+      meta.paymentMethod = invoice?.payment_method ?? undefined;
+      meta.bundledWithInvoice = true;
+    } else if (row.reference_type === "opening_balance") {
+      reference = row.note ?? (lang === "ar" ? "رصيد افتتاحي" : "Opening balance");
     }
 
-    return supplierLedgerRowToEntry(row, reference, meta);
+    const mapped = supplierLedgerRowToEntry(row, reference, meta);
+    if (mapped.sourceKind === "unclassified") {
+      warnings.push(
+        lang === "ar"
+          ? `قيد غير مصنف النوع (${row.entry_type}) في دفتر المورد.`
+          : `Unclassified entry type (${row.entry_type}) in supplier ledger.`,
+      );
+    }
+    return {
+      ...mapped,
+      documentTotal,
+      paidAmount,
+      remainingAmount,
+      cashboxId,
+      bankAccountId,
+    };
   });
 
   return {
@@ -451,33 +579,41 @@ export async function loadSupplierStatement(
     entries,
     cachedBalance: supplier ? Number(supplier.balance ?? 0) : null,
     derived: false,
+    partialData,
+    warnings,
   };
 }
 
-/** قراءة حركات كل الموردين — لكشف الديون الدائنة */
+/**
+ * قراءة حركات كل الموردين من `supplier_ledger` (مصدر الحقيقة الموحّد) — لكشف الديون الدائنة.
+ */
 export async function loadAllSupplierEntries(
-  lang: "ar" | "en" = "ar",
+  _lang: "ar" | "en" = "ar",
 ): Promise<Map<string, LedgerEntry[]>> {
-  const [invoiceRows, returnRows, itemsByInvoice] = await fetchSupplierDocuments();
+  const { data, error } = await (supabase as any)
+    .from("supplier_ledger")
+    .select(
+      "id, supplier_id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+    )
+    .order("occurred_at", { ascending: true })
+    .order("id", { ascending: true });
 
-  const map = new Map<string, LedgerEntry[]>();
-  const push = (supplierId: string, entry: LedgerEntry) => {
-    entry.meta = { ...(entry.meta ?? {}), entityId: supplierId };
-    const list = map.get(supplierId);
-    if (list) list.push(entry);
-    else map.set(supplierId, [entry]);
-  };
-
-  for (const row of invoiceRows) {
-    if (!row.supplier_id) continue;
-    for (const entry of purchaseInvoiceToEntries(row, lang, itemsByInvoice.get(row.id) ?? [])) {
-      push(row.supplier_id, entry);
+  if (!error && Array.isArray(data)) {
+    const map = new Map<string, LedgerEntry[]>();
+    for (const row of data as (SupplierLedgerRow & { supplier_id: string })[]) {
+      const key = row.supplier_id;
+      if (!key) continue;
+      const entry = supplierLedgerRowToEntry(row, null, { entityId: key });
+      const list = map.get(key);
+      if (list) list.push(entry);
+      else map.set(key, [entry]);
     }
-  }
-  for (const row of returnRows) {
-    if (!row.supplier_id) continue;
-    push(row.supplier_id, purchaseReturnToEntries(row, lang));
+    return map;
   }
 
-  return map;
+  // لا نُخفي أخطاء الصلاحيات أو قاعدة البيانات كقائمة فارغة
+  if (error) {
+    throw new Error(error.message);
+  }
+  return new Map();
 }

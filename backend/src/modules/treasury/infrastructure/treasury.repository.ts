@@ -408,10 +408,15 @@ export class TreasuryRepository {
     return Number(rows[0]?.b ?? 0);
   }
 
-  async recalculateCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {
+  async recalculateCustomerBalance(
+    tx: PoolClient,
+    customerId: string,
+    reason?: string | null,
+  ): Promise<number> {
+    const normalizedReason = reason?.trim() || null;
     const { rows } = await tx.query<{ recalc: string }>(
-      "SELECT public.recalculate_customer_balance($1::uuid, NULL, 'recalculation')::text AS recalc",
-      [customerId],
+      "SELECT public.recalculate_customer_balance($1::uuid, $2::text, 'recalculation')::text AS recalc",
+      [customerId, normalizedReason],
     );
     const parsed = JSON.parse(rows[0]?.recalc ?? "{}") as { corrected_balance?: number };
     return Number(parsed.corrected_balance ?? 0);

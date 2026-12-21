@@ -692,17 +692,22 @@ export const nestApi = {
       reason: string;
       note?: string | null;
       effectiveDate?: string | null;
+      idempotencyKey?: string | null;
       items: Array<{
         productId: string;
-        quantity: number;
-        unitCost?: number;
+        countedQty: number;
+        expectedQty: number;
+        manualUnitCost?: number | null;
         note?: string | null;
       }>;
     }) =>
-      request<{ ok: true; adjustmentId: string }>("stock/adjustments", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; adjustmentId: string; documentNumber: string; replayed: boolean }>(
+        "stock/adjustments",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     setCompanyCostingMethod: (dto: {
       method: string;
@@ -1248,7 +1253,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    recalcCustomerBalance: (dto: { customerId: string }) =>
+    recalcCustomerBalance: (dto: { customerId: string; reason?: string }) =>
       request<{ ok: boolean; customerId: string; balance: number }>(
         "treasury/recalculate-customer-balance",
         {

@@ -58,6 +58,7 @@ import {
 } from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsView } from "@/components/ui/records-view";
+import { defaultDateFilterValues } from "@/lib/records/filter-settings";
 import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useSalesRealtime } from "@/domains/sales/realtime/sales-realtime";
@@ -243,7 +244,10 @@ export function SalesPage() {
 
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
-  const [filters, setFilters] = useState<FilterValues>({});
+  // الفترة الافتراضية المحفوظة في «إعدادات الفلترة» تُطبَّق عند فتح الشاشة.
+  const [filters, setFilters] = useState<FilterValues>(() =>
+    defaultDateFilterValues("sales", "created_at"),
+  );
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [viewMode, setViewMode] = usePersistedViewMode("sales", "table");
 
@@ -1753,6 +1757,7 @@ export function SalesPage() {
                 definitions: salesFilterDefinitions,
                 values: filters,
                 onValueChange: handleToolbarFiltersChange,
+                settingsScope: "sales",
               }}
               sort={{
                 options: salesSortOptions,

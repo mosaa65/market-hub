@@ -239,8 +239,8 @@ export class StockEngine {
   async postStockDelta(
     tx: PoolClient,
     a: StockDeltaArgs,
-  ): Promise<{ unitCost: number; totalCost: number; layerDelta: number }> {
-    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0, layerDelta: 0 };
+  ): Promise<{ unitCost: number; totalCost: number; layerDelta: number; exactValue: number }> {
+    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0, layerDelta: 0, exactValue: 0 };
     /** يعيد قيمة الحركة الفعلية (total_cost) كما حسبها محرك المتوسط المتحرك. */
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
@@ -303,6 +303,7 @@ export class StockEngine {
     let actualTotalCost = 0;
     let layerDelta = 0;
     let totalCost = 0;
+    let exactValue = 0;
     try {
       movementId = await this.stockRepo.insertStockMovement(tx, {
         productId: a.productId,
@@ -367,6 +368,7 @@ export class StockEngine {
       }
       actualTotalCost = totalCost;
       actualUnitCost = valuation.unitCost;
+      exactValue = exactMovementValue;
     } finally {
       try {
         await this.stockRepo.setStockEngine(tx, false);
@@ -374,6 +376,8 @@ export class StockEngine {
         // Ignored
       }
     }
-    return { unitCost: actualUnitCost, totalCost: actualTotalCost, layerDelta };
+    // exactValue: قيمة الحركة المطلقة بدقة 9 منازل كما تغيّرت بها طبقة التكلفة —
+    // هي القيمة التي يجب أن يحملها أي مستند مصدر حتى يطابق الحركة والأستاذ.
+    return { unitCost: actualUnitCost, totalCost: actualTotalCost, layerDelta, exactValue };
   }
 }

@@ -21,6 +21,7 @@ import type {
   StatementEntityType,
   StatementEntryKind,
   StatementIntegrity,
+  StatementIntegrityStatus,
   StatementRequest,
   StatementResult,
   StatementTransaction,
@@ -150,6 +151,84 @@ export interface BuildStatementOptions {
   lang?: "ar" | "en";
   /** طابع وقت التوليد — قابل للتمرير للاختبارات الحتمية */
   generatedAt?: string;
+  /** هل تعذّر إثراء بعض المصادر الاختيارية؟ */
+  partialData?: boolean;
+  /** تنبيهات المصادر غير المكتملة أو القيود غير المصنفة */
+  warnings?: string[];
+  /** إحصاءات مطابقة إضافية من طبقة القراءة إن توفرت */
+  diagnostics?: {
+    orphanCount?: number;
+    missingDocumentCount?: number;
+    glMismatch?: boolean;
+  };
+}
+
+/** هل الصف معلوماتي فقط ولا يدخل في حساب الذمة أو المجاميع الدفترية؟ */
+export function isInformationalEntry(entry: LedgerEntry): boolean {
+  return entry.sourceKind === "informational";
+}
+
+/**
+ * تصنيف حالة المطابقة بدقة — يمنع نسب كل فرق إلى سبب واحد مضلل.
+ * عند تساوي المقدار واختلاف الإشارة (مثل -22,500 مقابل +22,500) تُرفع
+ * حالة `sign_inversion_suspected` لمنع إعادة الاحتساب التلقائي.
+ */
+export function classifyIntegrityStatus(params: {
+  ledgerBalance: number;
+  cachedBalance: number | null;
+  entryCount: number;
+  orphanCount?: number;
+  missingDocumentCount?: number;
+  glMismatch?: boolean;
+}): { status: StatementIntegrityStatus; signInversionSuspected: boolean } {
+  const {
+    ledgerBalance,
+    cachedBalance,
+    entryCount,
+    orphanCount = 0,
+    missingDocumentCount = 0,
+    glMismatch = false,
+  } = params;
+
+  if (cachedBalance === null) {
+    if (orphanCount > 0) return { status: "orphan_reference", signInversionSuspected: false };
+    if (missingDocumentCount > 0)
+      return { status: "missing_document_movement", signInversionSuspected: false };
+    if (glMismatch) return { status: "gl_mismatch", signInversionSuspected: false };
+    return { status: entryCount > 0 ? "ledger_only" : "matched", signInversionSuspected: false };
+  }
+
+  const diff = round2(ledgerBalance - cachedBalance);
+  const hasGap = Math.abs(diff) > EPSILON;
+  if (!hasGap) {
+    if (orphanCount > 0) return { status: "orphan_reference", signInversionSuspected: false };
+    if (missingDocumentCount > 0)
+      return { status: "missing_document_movement", signInversionSuspected: false };
+    if (glMismatch) return { status: "gl_mismatch", signInversionSuspected: false };
+    return { status: "matched", signInversionSuspected: false };
+  }
+
+  const signInversionSuspected =
+    Math.abs(ledgerBalance) > EPSILON &&
+    Math.abs(cachedBalance) > EPSILON &&
+    ledgerBalance * cachedBalance < 0;
+
+  if (entryCount === 0 && Math.abs(cachedBalance) > EPSILON) {
+    return { status: "ledger_empty", signInversionSuspected: false };
+  }
+  if (signInversionSuspected) {
+    return { status: "sign_inversion_suspected", signInversionSuspected: true };
+  }
+  if (orphanCount > 0) {
+    return { status: "orphan_reference", signInversionSuspected: false };
+  }
+  if (missingDocumentCount > 0) {
+    return { status: "missing_document_movement", signInversionSuspected: false };
+  }
+  if (glMismatch) {
+    return { status: "gl_mismatch", signInversionSuspected: false };
+  }
+  return { status: "unclassified", signInversionSuspected: false };
 }
 
 /**
@@ -163,10 +242,12 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
   const cachedBalance =
     options.cachedBalance === undefined ? (entity?.cachedBalance ?? null) : options.cachedBalance;
 
-  // 1) ترتيب حتمي للنسخة الكاملة
-  const ordered = [...entries].filter((e) => e && e.occurredAt).sort(compareEntries);
+  // 1) ترتيب حتمي للنسخة الكاملة مع فصل الصفوف المعلوماتية عن الدفترية
+  const orderedAll = [...entries].filter((e) => e && e.occurredAt).sort(compareEntries);
+  const ordered = orderedAll.filter((e) => !isInformationalEntry(e));
+  const orderedInformational = orderedAll.filter((e) => isInformationalEntry(e));
 
-  // 2) الرصيد الافتتاحي = صافي كل ما قبل بداية الفترة
+  // 2) الرصيد الافتتاحي = صافي كل ما قبل بداية الفترة (دفترية فقط)
   let openingBalance = 0;
   for (const entry of ordered) {
     if (isBefore(dayKey(entry.occurredAt), from)) {
@@ -175,7 +256,7 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
   }
   openingBalance = round2(openingBalance);
 
-  // 3) حركات الفترة + الرصيد التراكمي
+  // 3) حركات الفترة + الرصيد التراكمي (لا تدخل الصفوف المعلوماتية في المجاميع)
   let running = openingBalance;
   let totalDebit = 0;
   let totalCredit = 0;
@@ -207,18 +288,37 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
     });
   }
 
+  // الصفوف المعلوماتية داخل الفترة (تُعرض بعلامة صريحة ولا تغيّر الرصيد)
+  const informationalRows: StatementTransaction[] = [];
+  for (const entry of orderedInformational) {
+    const key = dayKey(entry.occurredAt);
+    if (!isWithin(key, from, to)) continue;
+    informationalRows.push({
+      ...entry,
+      debit: toAmount(entry.debit),
+      credit: toAmount(entry.credit),
+      runningBalance: openingBalance,
+      index: informationalRows.length + 1,
+    });
+  }
+
   const closingBalance = round2(openingBalance + totalDebit - totalCredit);
 
   // 4) اتجاه الرصيد — يُترجم في طبقة العرض حسب نوع الجهة،
   //    لكن الإشارة المحاسبية محسوبة هنا مرة واحدة.
   const direction = directionOf(closingBalance);
 
-  // 5) التحقق من الفرق مع الرصيد المخزَّن
-  const ledgerBalance = round2(
-    ordered.reduce((acc, e) => acc + toAmount(e.debit) - toAmount(e.credit), 0),
-  );
+  // 5) التحقق من الفرق مع الرصيد المخزَّن (عناصر الإثبات الكاملة)
+  const totalLedgerDebit = round2(ordered.reduce((acc, e) => acc + toAmount(e.debit), 0));
+  const totalLedgerCredit = round2(ordered.reduce((acc, e) => acc + toAmount(e.credit), 0));
+  const ledgerBalance = round2(totalLedgerDebit - totalLedgerCredit);
 
-  const integrity = buildIntegrity(ledgerBalance, cachedBalance);
+  const integrity = buildIntegrity(ledgerBalance, cachedBalance, {
+    entryCount: ordered.length,
+    totalLedgerDebit,
+    totalLedgerCredit,
+    ...options.diagnostics,
+  });
 
   return {
     entityType: request.entityType,
@@ -226,6 +326,8 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
     period: { from, to, label: buildPeriodLabel(from, to, lang) },
     openingBalance,
     transactions,
+    informationalRows,
+    informationalCount: informationalRows.length,
     includeZeroRows,
     totalDebit,
     totalCredit,
@@ -233,6 +335,8 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
     direction,
     countedRows,
     integrity,
+    partialData: options.partialData ?? false,
+    warnings: options.warnings ?? [],
     generatedAt: options.generatedAt ?? new Date().toISOString(),
   };
 }
@@ -251,17 +355,56 @@ function directionOf(balance: number): StatementDirection {
 function buildIntegrity(
   ledgerBalance: number,
   cachedBalance: number | null | undefined,
+  meta: {
+    entryCount: number;
+    totalLedgerDebit: number;
+    totalLedgerCredit: number;
+    orphanCount?: number;
+    missingDocumentCount?: number;
+    glMismatch?: boolean;
+  },
 ): StatementIntegrity {
-  if (cachedBalance === null || cachedBalance === undefined) {
-    return { ledgerBalance, cachedBalance: null, difference: null, hasGap: false };
+  const normalizedCached =
+    cachedBalance === null || cachedBalance === undefined ? null : round2(Number(cachedBalance));
+  const { status, signInversionSuspected } = classifyIntegrityStatus({
+    ledgerBalance,
+    cachedBalance: normalizedCached,
+    entryCount: meta.entryCount,
+    orphanCount: meta.orphanCount,
+    missingDocumentCount: meta.missingDocumentCount,
+    glMismatch: meta.glMismatch,
+  });
+
+  if (normalizedCached === null) {
+    return {
+      ledgerBalance,
+      cachedBalance: null,
+      difference: null,
+      hasGap: false,
+      status,
+      signInversionSuspected: false,
+      entryCount: meta.entryCount,
+      totalLedgerDebit: meta.totalLedgerDebit,
+      totalLedgerCredit: meta.totalLedgerCredit,
+      orphanCount: meta.orphanCount,
+      missingDocumentCount: meta.missingDocumentCount,
+      glMismatch: meta.glMismatch,
+    };
   }
-  const cached = round2(Number(cachedBalance));
-  const difference = round2(ledgerBalance - cached);
+  const difference = round2(ledgerBalance - normalizedCached);
   return {
     ledgerBalance,
-    cachedBalance: cached,
+    cachedBalance: normalizedCached,
     difference,
     hasGap: Math.abs(difference) > EPSILON,
+    status,
+    signInversionSuspected,
+    entryCount: meta.entryCount,
+    totalLedgerDebit: meta.totalLedgerDebit,
+    totalLedgerCredit: meta.totalLedgerCredit,
+    orphanCount: meta.orphanCount,
+    missingDocumentCount: meta.missingDocumentCount,
+    glMismatch: meta.glMismatch,
   };
 }
 
@@ -277,6 +420,7 @@ export function balanceAsOf(entries: LedgerEntry[], asOf: string | null = null):
   const to = normalizeDate(asOf);
   let total = 0;
   for (const entry of entries) {
+    if (isInformationalEntry(entry)) continue;
     const key = dayKey(entry.occurredAt);
     if (to && key > to) continue;
     total += toAmount(entry.debit) - toAmount(entry.credit);
@@ -325,7 +469,7 @@ export function buildAging(
   const asOfKey = normalizeDate(options.asOf) ?? dayKey(new Date().toISOString());
   const asOfTime = new Date(`${asOfKey}T23:59:59`).getTime();
 
-  const ordered = [...entries].sort(compareEntries);
+  const ordered = [...entries].filter((e) => !isInformationalEntry(e)).sort(compareEntries);
   const sales = ordered.filter((e) => e.kind === "sale" && toAmount(e.debit) > 0);
   const reductions = ordered.filter(
     (e) => (e.kind === "payment" || e.kind === "return") && toAmount(e.credit) > 0,

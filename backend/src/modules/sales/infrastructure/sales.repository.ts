@@ -109,6 +109,12 @@ export class SalesRepository {
       `SELECT coalesce(nullif(name_ar, ''), name) AS name
          FROM public.products
         WHERE id = ANY($1::uuid[]) AND coalesce(cost_price, 0) <= 0
+          -- الخدمة لا تملك تكلفة مخزنية ولا تُخرج مخزونًا، فتُباع وتكلفتها صفر.
+          AND NOT (
+            is_service = true
+            OR item_nature::text = 'SERVICE'
+            OR coalesce(item_class::text, '') = 'SERVICE'
+          )
         ORDER BY name`,
       [productIds],
     );
