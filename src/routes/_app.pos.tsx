@@ -67,6 +67,8 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { CartLine as CartLineRow } from "@/components/commerce/cart-line";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { MobileProductPicker } from "@/components/commerce/mobile-product-picker";
 import { RecordsSortPanel, RecordsFilterPanel } from "@/components/ui/records-panels";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
@@ -89,6 +91,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { resolvePaidAmount } from "@/lib/payments/payment-rules";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import {
   paymentMethodLabel,
   paymentUiText,
@@ -413,6 +416,7 @@ function POSPage() {
   const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
   const reminderQueryClient = useQueryClient();
   const [saleDate, setSaleDate] = useState(todayKey);
+  const [currencyCode, setCurrencyCode] = useState("");
 
   // Mobile workspace: catalogue is never mounted behind the cart on phones.
   const isDesktop = useMediaQuery("(min-width: 800px)");
@@ -479,6 +483,30 @@ function POSPage() {
   // Company settings for invoice generation
   const [companySettings, setCompanySettings] = useState<any>(null);
   const { data: allowNegativeSales = false } = useNegativeSalesSetting();
+  const { activeCurrencies, baseCurrency } = useCurrencies();
+  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
+  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const fx = useEffectiveRate(
+    effectiveCurrency,
+    baseCurrency || "YER",
+    saleDate,
+    isForeignCurrency,
+  );
+  const fxRate = isForeignCurrency ? fx.rate : 1;
+  const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
+
+  useEffect(() => {
+    if (!fx.rateReady) return;
+    setCart((current) =>
+      current.map((line) => {
+        const basePrice = Number(line.base_price ?? line.unit_price) || 0;
+        const displayPrice = Math.round((basePrice / fxRate) * 100) / 100;
+        return Math.abs(displayPrice - line.unit_price) < 0.0001
+          ? line
+          : { ...line, unit_price: displayPrice };
+      }),
+    );
+  }, [effectiveCurrency, fx.rateReady, fxRate]);
 
   const productCompatMap = useMemo(() => {
     const modelLookup = new Map(models.map((m) => [m.id, m]));
@@ -1351,6 +1379,14 @@ function POSPage() {
     const defaultUom = getDefaultSaleUom(p);
     const saleUom = requestedUom ?? defaultUom;
     const uomFactor = saleUom.factor_to_base > 0 ? saleUom.factor_to_base : 1;
+    if (isForeignCurrency && !fx.rateReady) {
+      toast.error(
+        lang === "ar"
+          ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}`
+          : `No effective rate for ${effectiveCurrency}`,
+      );
+      return;
+    }
 
     if (!isService) {
       // التحقق من سياسة المخزون وتتبع الدفعات (BATCH):
@@ -1452,7 +1488,7 @@ function POSPage() {
             product_id: p.id,
             line_id: crypto.randomUUID(),
             name: prodName,
-            unit_price: Number(saleUom.sale_price),
+            unit_price: Math.round((Number(saleUom.sale_price) / fxRate) * 100) / 100,
             base_price: Number(saleUom.sale_price),
             tax_rate: Number(p.tax_rate ?? 0),
             quantity: 1,
@@ -1492,7 +1528,7 @@ function POSPage() {
           product_id: p.id,
           line_id: crypto.randomUUID(),
           name: prodName,
-          unit_price: Number(p.sale_price),
+          unit_price: Math.round((Number(p.sale_price) / fxRate) * 100) / 100,
           base_price: Number(p.sale_price),
           tax_rate: Number(p.tax_rate ?? 0),
           quantity: 1,
@@ -1588,7 +1624,13 @@ function POSPage() {
   function setPrice(lineId: string, price: number) {
     setCart((current) =>
       current.map((line) =>
-        line.line_id === lineId ? { ...line, unit_price: Math.max(0, price) } : line,
+        line.line_id === lineId
+          ? {
+              ...line,
+              unit_price: Math.max(0, price),
+              base_price: Math.round(Math.max(0, price) * fxRate * 100) / 100,
+            }
+          : line,
       ),
     );
   }
@@ -1639,7 +1681,7 @@ function POSPage() {
               uom_label: option.label,
               quantity: nextQty,
               quantity_increment: option.quantity_increment,
-              unit_price: option.sale_price,
+              unit_price: Math.round((option.sale_price / fxRate) * 100) / 100,
               base_price: option.sale_price,
             }
           : entry,
@@ -1666,6 +1708,7 @@ function POSPage() {
           ? `${serviceName.trim()} — ${serviceNote.trim()}`
           : serviceName.trim(),
         unit_price: price,
+        base_price: Math.round(price * fxRate * 100) / 100,
         tax_rate: 0,
         quantity: 1,
         quantity_increment: 1,
@@ -1794,6 +1837,7 @@ function POSPage() {
     100;
   const discountN = Math.round(Number(discount || 0) * 100) / 100;
   const total = Math.max(0, Math.round((subtotal + taxTotal - discountN) * 100) / 100);
+  const toBaseAmount = (amount: number) => Math.round(amount * fxRate * 100) / 100;
 
   const supportedSplitMethods = useMemo(() => {
     const options: typeof posPaymentMethods = posPaymentMethods.filter(
@@ -1880,7 +1924,7 @@ function POSPage() {
     }
     return {
       method: paymentMethod.legacyValue,
-      amount: Math.round(line.amount * 100) / 100,
+      amount: toBaseAmount(line.amount),
       paymentMethodId: paymentMethod.id,
       cashboxId: paymentMethod.ledgerKind === "CASH" ? (selectedAccount?.id ?? null) : null,
       bankAccountId:
@@ -2155,6 +2199,13 @@ function POSPage() {
       }
 
       try {
+        if (isForeignCurrency && !fx.rateReady) {
+          throw new Error(
+            lang === "ar"
+              ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}`
+              : `No effective rate for ${effectiveCurrency}`,
+          );
+        }
         const res = await executeSale({
           warehouseId: warehouseId,
           customerId: (customerId || null) as any,
@@ -2171,8 +2222,10 @@ function POSPage() {
                 ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
                 : null,
           paymentMethodId: selectedSingleMethod?.id ?? null,
-          paid: Math.min(Math.max(cashTender, 0), total),
-          discount: discountN,
+          currencyCode: effectiveCurrency,
+          exchangeRate: isForeignCurrency ? fxRate : 1,
+          paid: toBaseAmount(Math.min(Math.max(cashTender, 0), total)),
+          discount: toBaseAmount(discountN),
           note: finalNote as any,
           saleDate: saleDate,
           paymentSplits: (isSplitPayment
@@ -2202,7 +2255,10 @@ function POSPage() {
           })),
         });
         invoiceId = res.invoiceId;
-        recordedPaid = Math.min(Math.max(Number(res.paid ?? effectivePaid), 0), total);
+        const paidInDisplayCurrency = isForeignCurrency
+          ? Number(res.paid ?? toBaseAmount(effectivePaid)) / fxRate
+          : Number(res.paid ?? effectivePaid);
+        recordedPaid = Math.min(Math.max(paidInDisplayCurrency, 0), total);
         recordedRemainingDebt = Math.max(0, Math.round((total - recordedPaid) * 100) / 100);
         const { data: inv } = await supabase
           .from("sales_invoices")
@@ -2232,7 +2288,7 @@ function POSPage() {
       // Build invoice doc for printing
       const customer = customers.find((c) => c.id === customerId);
       const warehouse = warehouses.find((w) => w.id === warehouseId);
-      const cur = companySettings?.currency_symbol ?? companySettings?.currency ?? "";
+      const cur = selectedCurrency?.symbol ?? effectiveCurrency;
       const invoiceDoc: InvoiceDoc = {
         title: lang === "ar" ? "فاتورة بيع" : "Sales Invoice",
         number: invoiceNumber,
@@ -2448,7 +2504,7 @@ function POSPage() {
       return toast.error(lang === "ar" ? "السلة فارغة" : t("pos.cart_empty"));
     }
     const customer = customers.find((c) => c.id === customerId);
-    const cur = companySettings?.currency_symbol ?? companySettings?.currency ?? "";
+    const cur = selectedCurrency?.symbol ?? effectiveCurrency;
     const request: PrintRequest = {
       doc: {
         docType: "quotation",
@@ -3539,6 +3595,28 @@ function POSPage() {
             >
               {/* ─── Payment & Summary Section ─── */}
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
+                <PosLabeledField
+                  label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                  icon={<DollarSign className="size-3" />}
+                >
+                  <CurrencySelect
+                    value={effectiveCurrency}
+                    onChange={setCurrencyCode}
+                    baseCurrency={baseCurrency}
+                    disabled={loading}
+                    aria-label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                    className="h-9 w-full rounded-xl text-[11px]"
+                  />
+                  {isForeignCurrency && (
+                    <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">
+                      {fx.rateReady
+                        ? `1 ${effectiveCurrency} = ${fxRate} ${baseCurrency}`
+                        : lang === "ar"
+                          ? "جارٍ تحميل السعر…"
+                          : "Loading rate…"}
+                    </span>
+                  )}
+                </PosLabeledField>
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-[10px] font-semibold leading-none text-muted-foreground">
                     {lang === "ar" ? "طريقة الدفع" : "Payment method"}
