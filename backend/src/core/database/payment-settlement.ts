@@ -104,6 +104,8 @@ export interface AdvanceSettlementInput {
   customerCreditRequested?: number;
   deferredAllocated?: number;
   hasExplicitAllocation?: boolean;
+  /** Wording of user-facing messages; the arithmetic is identical. */
+  party?: "customer" | "supplier";
 }
 
 export interface AdvanceSettlement {
@@ -127,13 +129,14 @@ export function settleAdvanceAndDeferred(
     return { ok: false, error: "قنوات الدفع تتجاوز إجمالي المستند" };
   }
 
+  const partyName = input.party === "supplier" ? "المورد" : "العميل";
   const explicit = input.hasExplicitAllocation === true;
   const requested = round2(input.customerCreditRequested ?? 0);
   const available = Math.max(0, round2(-currentBalance));
   if (explicit && requested > available + 0.005) {
     return {
       ok: false,
-      error: `المبلغ من حساب العميل (${requested.toFixed(2)}) يتجاوز الرصيد الدائن المتاح (${available.toFixed(2)})`,
+      error: `المبلغ من حساب ${partyName} (${requested.toFixed(2)}) يتجاوز الرصيد الدائن المتاح (${available.toFixed(2)})`,
     };
   }
 
@@ -151,7 +154,7 @@ export function settleAdvanceAndDeferred(
     if (!equalsMoney(deferred, finalRemaining)) {
       return {
         ok: false,
-        error: `آجل على الحساب (${deferred.toFixed(2)}) يجب أن يساوي المتبقي بعد تسوية رصيد العميل (${finalRemaining.toFixed(2)})`,
+        error: `آجل على الحساب (${deferred.toFixed(2)}) يجب أن يساوي المتبقي بعد تسوية رصيد ${partyName} (${finalRemaining.toFixed(2)})`,
       };
     }
     const allocated = round2(cashPaid + advanceApplied + deferred);

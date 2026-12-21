@@ -157,12 +157,13 @@ export class SalesRepository {
       `INSERT INTO public.sales_invoices
          (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
           payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
-          currency_code, exchange_rate, base_currency_code)
+          currency_code, exchange_rate, base_currency_code, payment_status)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid,
                coalesce($17::timestamptz, now()),
-               coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'))
+               coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'),
+               public.derive_payment_status($13::numeric, $12::numeric))
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,

@@ -1,10 +1,10 @@
 /**
  * Vortex ERP â€” Standalone NestJS Fastify API Client
  *
- * ط¹ظ…ظٹظ„ ظ…ظˆط­ط¯ ظ„ظ„ط§طھطµط§ظ„ ط¨ط®ط§ط¯ظ… NestJS ط§ظ„ظ…ط³طھظ‚ظ„طŒ ظٹطھظˆظ„ظ‰:
- *  1. ط­ظ‚ظ† ط±ظ…ط² ط§ظ„ظ…طµط§ط¯ظ‚ط© (Supabase JWT Bearer token) طھظ„ظ‚ط§ط¦ظٹط§ظ‹ ظپظٹ ظƒظ„ ط·ظ„ط¨.
- *  2. طھظˆظپظٹط± ظˆط§ط¬ظ‡ط§طھ ط¨ط±ظ…ط¬ظٹط© ظ…ط·ط§ط¨ظ‚ط© ظ„ظ„ط£ظ†ظˆط§ط¹ (Strongly-typed) ظ„ظƒط§ظپط© ط§ظ„ظ†ط·ط§ظ‚ط§طھ.
- *  3. ط§ظ„طھط¹ط§ظ…ظ„ ط§ظ„ظ…ظˆط­ط¯ ظ…ط¹ ط§ظ„ط£ط®ط·ط§ط، ظˆط§ظ„ط±ط³ط§ط¦ظ„ ط§ظ„ظ…طھط±ط¬ظ…ط© ط§ظ„طµط§ط¯ط±ط© ظ…ظ† GlobalExceptionFilter.
+ * عميل موحد للاتصال بخادم NestJS المستقل، يتولى:
+ *  1. حقن رمز المصادقة (Supabase JWT Bearer token) تلقائياً في ظƒل طلب.
+ *  2. توفير واجهات برمجية مطابقة للأنواع (Strongly-typed) ظ„ظƒافة النطاقات.
+ *  3. التعامل الموحد مع الأخطاء والرسائل المترجمة الصادرة من GlobalExceptionFilter.
  */
 import { supabase } from "@/integrations/supabase/client";
 import type {
@@ -56,17 +56,17 @@ import type {
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i;
 
 /**
- * ط¹ظ†ظˆط§ظ† ط®ط§ط¯ظ… NestJS ظƒظ…ط§ ظٹط±ط§ظ‡ ط§ظ„ظ…طھطµظپط­.
+ * عنوان خادم NestJS ظƒما يراه المتصفح.
  *
- * ط§ظ„ط§ظپطھط±ط§ط¶ظٹ ظ‡ظˆ `/api` ط¹ظ„ظ‰ ظ†ظپط³ ط§ظ„ظ†ط·ط§ظ‚: ط¹ظ„ظ‰ Vercel طھظڈظˆط¬ظژظ‘ظ‡ `/api/*` ظ„ط®ط¯ظ…ط© ط§ظ„ط¨ط§ظƒ
- * ط¥ظ†ط¯ ط¹ط¨ط± rewritesطŒ ظˆظپظٹ Docker/ط§ظ„طھط·ظˆظٹط± ظٹظ…ط±ط±ظ‡ط§ ط®ط§ط¯ظ… ط§ظ„ظˆط§ط¬ظ‡ط© (`src/server.ts`)
- * ط¥ظ„ظ‰ ط§ظ„ط¨ط§ظƒ ط¥ظ†ط¯ ط§ظ„ط¯ط§ط®ظ„ظٹ. ظ‡ظƒط°ط§ ظٹط¹ظ…ظ„ ط¥ظ†ط´ط§ط، ط§ظ„ط­ط³ط§ط¨ط§طھ ظˆط¨ظ‚ظٹط© ط§ظ„ط®ط¯ظ…ط§طھ ظ…ظ† ط£ظٹ ط¬ظ‡ط§ط²
- * (ط³ط·ط­ ط§ظ„ظ…ظƒطھط¨طŒ ط§ظ„ط¬ظˆط§ظ„ ط¹ظ„ظ‰ ط§ظ„ط´ط¨ظƒط©طŒ ط£ظˆ ط§ظ„ظ†ط·ط§ظ‚ ط§ظ„ظ…ظ†ط´ظˆط±) ط¯ظˆظ† ط§ظ„ط§ط¹طھظ…ط§ط¯ ط¹ظ„ظ‰ ظ…ظ†ظپط°
- * ظ…ظƒط´ظˆظپ ط£ظˆ ط¹ظ„ظ‰ `localhost` ط§ظ„ط°ظٹ ظٹط´ظٹط± ط¹ظ„ظ‰ ط§ظ„ط¬ظˆط§ظ„ ط¥ظ„ظ‰ ط§ظ„ط¬ظˆط§ظ„ ظ†ظپط³ظ‡.
+ * الافتراضي هو `/api` على نفس النطاق: على Vercel تُوجَّه `/api/*` لخدمة الباك
+ * إند عبر rewrites، وفي Docker/التطوير يمررها خادم الواجهة (`src/server.ts`)
+ * إلى الباك إند الداخلي. ظ‡ظƒذا يعمل إنشاء الحسابات وبقية الخدمات من أي جهاز
+ * (سطح المكتب، الجوال على الشبكɡ أو النطاق المنشور) دون الاعتماد على منفذ
+ * مكشوف أو على `localhost` الذي يشير على الجوال إلى الجوال نفسه.
  *
- * `VITE_BACKEND_API_URL` ظٹط¨ظ‚ظ‰ ظ…طھط§ط­ط§ظ‹ ظ„طھط¬ط§ظˆط² ط°ظ„ظƒطŒ ظ„ظƒظ† ط¥ظ† ظƒط§ظ† ظٹط´ظٹط± ط¥ظ„ظ‰
- * localhost ظˆط§ظ„طµظپط­ط© ظ…ظپطھظˆط­ط© ظ…ظ† ظ…ط¶ظٹظپ ط¢ط®ط± (ط¬ظˆط§ظ„ ط£ظˆ ظ†ط·ط§ظ‚ ط¹ط§ظ…) ظ†طھط¬ط§ظ‡ظ„ظ‡ ظˆظ†ط¹ظˆط¯ ط¥ظ„ظ‰
- * ظ†ظپط³ ط§ظ„ظ†ط·ط§ظ‚طŒ ظ„ط£ظ† ط°ظ„ظƒ ط§ظ„ط¹ظ†ظˆط§ظ† ظ„ط§ ظٹظ…ظƒظ† ط£ظ† ظٹطµظ„ ظ…ظ† ط°ظ„ظƒ ط§ظ„ط¬ظ‡ط§ط².
+ * `VITE_BACKEND_API_URL` يبقى متاحاً لتجاوز ذلك، لكن إن ظƒان يشير إلى
+ * localhost والصفحة مفتوحة من مضيف آخر (جوال أو نطاق عام) نتجاهله ونعود إلى
+ * نفس النطاق، لأن ذلك العنوان لا يمكن أن يصل من ذلك الجهاز.
  */
 function resolveApiBaseUrl(): string {
   const configured = (
@@ -78,7 +78,7 @@ function resolveApiBaseUrl(): string {
     .trim();
 
   if (typeof window === "undefined") {
-    // ط§ظ„ط§ط³طھط¯ط¹ط§ط،ط§طھ ظ…ظ† ط§ظ„ط®ط§ط¯ظ… ظ†ظپط³ظ‡ (ظ†ط§ط¯ط±ط©) طھط­طھط§ط¬ ط¹ظ†ظˆط§ظ†ط§ظ‹ ظ…ط·ظ„ظ‚ط§ظ‹.
+    // الاستدعاءات من الخادم نفسه (نادرة) تحتاج عنواناً مطلقاً.
     if (/^https?:\/\//i.test(configured)) return configured;
     const internal =
       (typeof process !== "undefined" && process.env?.BACKEND_INTERNAL_URL) ||
@@ -103,7 +103,7 @@ function resolveApiBaseUrl(): string {
 export const API_BASE_URL = resolveApiBaseUrl();
 
 const SERVICE_UNAVAILABLE_MESSAGE =
-  "ط®ط¯ظ…ط© ط§ظ„ط®ط§ط¯ظ… ط؛ظٹط± ظ…طھط§ط­ط© ط­ط§ظ„ظٹط§ظ‹. طھط£ظƒط¯ ظ…ظ† طھط´ط؛ظٹظ„ ط®ط¯ظ…ط© ط§ظ„ط¨ط§ظƒ ط¥ظ†ط¯ (NestJS) ط«ظ… ط£ط¹ط¯ ط§ظ„ظ…ط­ط§ظˆظ„ط©.";
+  "خدمة الخادم غير متاحة حالياً. تأكد من تشغيل خدمة الباك إند (NestJS) ثم أعد المحاولة.";
 
 export interface ApiResponse<T> {
   ok: boolean;
@@ -150,7 +150,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       headers,
     });
   } catch (cause) {
-    // ط§ظ†ظ‚ط·ط§ط¹ ط§ظ„ط´ط¨ظƒط© ط£ظˆ ط®ط§ط¯ظ… ظ„ط§ ظٹط³طھط¬ظٹط¨: ط±ط³ط§ظ„ط© ظˆط§ط¶ط­ط© ط¨ط¯ظ„ "Failed to fetch".
+    // انقطاع الشبكة أو خادم لا يستجيب: رسالة واضحة بدل "Failed to fetch".
     throw new ApiError("SERVICE_UNREACHABLE", SERVICE_UNAVAILABLE_MESSAGE, 0, {
       url,
       cause: cause instanceof Error ? cause.message : String(cause),
@@ -163,8 +163,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     const errorInfo = body?.error || {};
-    // ط±ط¯ظ‘ ط؛ظٹط± JSON ظٹط¹ظ†ظٹ ط£ظ† ط§ظ„ط·ظ„ط¨ ظ„ظ… ظٹطµظ„ ظ„ظ„ط¨ط§ظƒ ط¥ظ†ط¯ (طµظپط­ط© ط§ظ„ظˆط§ط¬ظ‡ط©طŒ ط¨ظˆط§ط¨ط©طŒ ط£ظˆ
-    // ظˆظƒظٹظ„ ظ„ط§ ظٹط¬ط¯ ط§ظ„ط®ط¯ظ…ط©) â€” ظ„ط§ طھط¹ط±ط¶ ظ„ظ„ظ…ط³طھط®ط¯ظ… "Not Found" ظ…ط¨ظ‡ظ…ط©.
+    // ردّ غير JSON يعني أن الطلب لم يصل للباك إند (صفحة الواجهة، بوابة، أو
+    // وكيل لا يجد الخدمة) — لا تعرض للمستخدم "Not Found" مبهمة.
     if (!isJson || response.status === 502 || response.status === 503 || response.status === 504) {
       throw new ApiError(
         errorInfo.code || "SERVICE_UNAVAILABLE",
@@ -175,15 +175,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     }
     throw new ApiError(
       errorInfo.code || `HTTP_${response.status}`,
-      errorInfo.message || response.statusText || "ظپط´ظ„ ط§ظ„ط§طھطµط§ظ„ ط¨ط§ظ„ط®ط§ط¯ظ…",
+      errorInfo.message || response.statusText || "فشل الاتصال بالخادم",
       response.status,
       errorInfo.details,
     );
   }
 
   if (!isJson) {
-    // ط±ط¯ظ‘ ظ†ط§ط¬ط­ ط¨ظ„ط§ JSON: ط¬ط³ظ… ظپط§ط±ط؛ (204 / void) ظ…ظ‚ط¨ظˆظ„طŒ ط£ظ…ط§ طµظپط­ط© HTML ظپطھط¹ظ†ظٹ ط£ظ†
-    // ط§ظ„ط·ظ„ط¨ ط°ظ‡ط¨ ظ„ظ„ظˆط§ط¬ظ‡ط© ط¨ط¯ظ„ ط§ظ„ط¨ط§ظƒ ط¥ظ†ط¯.
+    // ردّ ناجح بلا JSON: جسم فارغ (204 / void) مقبول، أما صفحة HTML فتعني أن
+    // الطلب ذهب للواجهة بدل الباك إند.
     const text = await response.text().catch(() => "");
     if (/^\s*</.test(text)) {
       throw new ApiError("SERVICE_UNAVAILABLE", SERVICE_UNAVAILABLE_MESSAGE, response.status);
@@ -218,7 +218,7 @@ export const nestApi = {
         full_name: string;
         role: string;
         password?: string;
-        /** ط±ط³ط§ظ„ط© ط®ط·ط£ ظ…ظ† ط§ظ„ط®ط§ط¯ظ… ط¹ظ†ط¯ ظپط´ظ„ ط§ظ„ط¹ظ…ظ„ظٹط© (ظ…ط¹ ok: false). */
+        /** رسالة خطأ من الخادم عند فشل العملية (مع ok: false). */
         message?: string;
       }>("identity/users", {
         method: "POST",
@@ -511,7 +511,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* B2: طھط­ظˆظٹظ„ ظ…ط®ط²ظ†ظٹ ط¨ط¹ط¯ظ‘ ط§ظ„ظ…ظ†طھط¬ط§طھ â€” ظٹط³طھط¨ط¯ظ„ RPC ط§ظ„ظ…ط­ط°ظˆظپ convert_stock */
+    /* B2: تحويل مخزني بعدّ المنتجات — يستبدل RPC المحذوف convert_stock */
     convertStock: (dto: {
       warehouseId: string;
       sourceItemId: string;
@@ -711,7 +711,7 @@ export const nestApi = {
       warehouseId: string;
       supplierId: string;
       paymentMethod: string;
-      /** B5: طھط§ط±ظٹط® ط§ظ„ظپط§طھظˆط±ط© â€” ظٹظڈظƒطھط¨ ظپظٹ created_at. */
+      /** B5: تاريخ الفاتورة — ظٹظڈظƒتب في created_at. */
       invoiceDate?: string | null;
       paid?: number | null;
       discount?: number | null;
@@ -720,7 +720,7 @@ export const nestApi = {
       bankAccountId?: string | null;
       paymentReference?: string | null;
       paymentMethodId?: string | null;
-      /** ظ‡ظ„ ط¶ط±ظٹط¨ط© ط§ظ„ظ…ط¯ط®ظ„ط§طھ ظ‚ط§ط¨ظ„ط© ظ„ظ„ط§ط³طھط±ط¯ط§ط¯طں ط§ظپطھط±ط§ط¶ظٹ true. ط¹ظ†ط¯ false طھظڈط±ط³ظ…ظ„ ظپظٹ ط§ظ„طھظƒظ„ظپط©. */
+      /** هل ضريبة المدخلات قابلة للاسترداد؟ افتراضي true. عند false تُرسمل في التكلفة. */
       taxRecoverable?: boolean;
       inlineLandedCosts?: {
         splitMethod: "BY_VALUE" | "BY_QUANTITY" | "MANUAL";
@@ -1133,7 +1133,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* â”€â”€â”€â”€â”€ طھط¹ط¯ظٹظ„ ط§ظ„ط³ظ†ط¯ط§طھ ط§ظ„ظ…ط¹طھظ…ط¯ط© (ط¹ظƒط³ ط§ظ„ظ‚ظٹط¯ ظˆط¥ط¹ط§ط¯ط© ط§ظ„طھط±ط­ظٹظ„) â”€â”€â”€â”€â”€ */
+    /* â”€â”€â”€â”€â”€ تعديل السندات المعتمدة (ط¹ظƒس القيد وإعادة الترحيل) â”€â”€â”€â”€â”€ */
     getVoucherEditContext: (dto: { documentType: VoucherDocumentType; documentId: string }) =>
       request<{ ok: true; context: VoucherEditContext }>("treasury/voucher-edits/context", {
         method: "POST",
@@ -1649,7 +1649,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* B2: ط§ظ„طھطµظ†ظٹط¹ ط§ظ„ط°ظƒظٹ â€” ظٹط³طھط¨ط¯ظ„ RPC ط§ظ„ظ…ط­ط°ظˆظپ smart_manufacture */
+    /* B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture */
     smartManufacture: (dto: {
       warehouseId: string;
       grainItemId: string;
@@ -1726,7 +1726,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* â”€â”€ B1: ظ†ظ‚ط§ط· ط§ظ„ظ†ظ‡ط§ظٹط© ط§ظ„ط¬ط¯ظٹط¯ط© ظ„ظ„ط¹ظ…ظ„ظٹط§طھ ظ…طھط¹ط¯ط¯ط© ط§ظ„ط£طµظ†ط§ظپ ظˆط§ظ„ظ…ط³طھظ†ط¯ط§طھ â”€â”€ */
+    /* â”€â”€ B1: نقاط النهاية الجديدة للعمليات متعددة الأصناف والمستندات ── */
 
     custodyIntakeMulti: (dto: {
       customerId: string;
@@ -2153,7 +2153,7 @@ export const nestApi = {
       }>("reports/financial-reconciliation"),
   },
 
-  // HR Domain â€” ط§ظ„ظ…ظˆط§ط±ط¯ ط§ظ„ط¨ط´ط±ظٹط©
+  // HR Domain — الموارد البشرية
   hr: {
     listDepartments: () => request<{ ok: true; departments: HrDepartment[] }>("hr/departments"),
     saveDepartment: (dto: Partial<HrDepartment> & { name_ar: string }) =>
@@ -2192,7 +2192,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* ---------------------------- ط§ظ„ظ…ظˆط¸ظپظˆظ† ---------------------------- */
+    /* ---------------------------- الموظفون ---------------------------- */
     listEmployees: (filters: HrEmployeeListFilters = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
@@ -2256,7 +2256,7 @@ export const nestApi = {
     removeEmployeeComponent: (id: string) =>
       request<{ ok: true }>(`hr/employee-components/${id}`, { method: "DELETE" }),
 
-    /* ------------------------ ط§ظ„ظˆط±ط¯ظٹط§طھ ظˆط§ظ„ط¹ط·ظ„ط§طھ ------------------------ */
+    /* ------------------------ الورديات والعطلات ------------------------ */
     listShifts: () => request<{ ok: true; shifts: HrShift[] }>("hr/shifts"),
     saveShift: (dto: Partial<HrShift> & { code: string; name_ar: string }) =>
       request<{ ok: true; id: string }>("hr/shifts", {
@@ -2330,7 +2330,7 @@ export const nestApi = {
         body: JSON.stringify({ rows }),
       }),
 
-    /* --------------------------- ط§ظ„ظˆظ‚طھ ط§ظ„ط¥ط¶ط§ظپظٹ --------------------------- */
+    /* --------------------------- الوقت الإضافي --------------------------- */
     listOvertime: (filters: { from?: string; to?: string; status?: string } = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
@@ -2360,7 +2360,7 @@ export const nestApi = {
     deleteOvertime: (id: string) =>
       request<{ ok: true }>(`hr/overtime/${id}`, { method: "DELETE" }),
 
-    /* ------------------------------ ط§ظ„ط¥ط¬ط§ط²ط§طھ ------------------------------ */
+    /* ------------------------------ الإجازات ------------------------------ */
     listLeaveTypes: () => request<{ ok: true; types: HrLeaveType[] }>("hr/leave-types"),
     saveLeaveType: (dto: Partial<HrLeaveType> & { code: string; name_ar: string }) =>
       request<{ ok: true; id: string }>("hr/leave-types", {
@@ -2432,7 +2432,7 @@ export const nestApi = {
       }),
     deleteLeave: (id: string) => request<{ ok: true }>(`hr/leaves/${id}`, { method: "DELETE" }),
 
-    /* ------------------------------ ط§ظ„ط±ظˆط§طھط¨ ------------------------------ */
+    /* ------------------------------ الرواتب ------------------------------ */
     listPayrollPeriods: () =>
       request<{ ok: true; periods: HrPayrollPeriod[] }>("hr/payroll/periods"),
     savePayrollPeriod: (dto: {
@@ -2519,7 +2519,7 @@ export const nestApi = {
     deletePayrollAdjustment: (id: string) =>
       request<{ ok: true }>(`hr/payroll/adjustments/${id}`, { method: "DELETE" }),
 
-    /* ------------------------ ظ…ط­ط§ط³ط¨ط© ط§ظ„ط±ظˆط§طھط¨ (ط§ظ„ظ…ط±ط­ظ„ط© 6) ------------------------ */
+    /* ------------------------ محاسبة الرواتب (المرحلة 6) ------------------------ */
 
     getPayrollJournal: (runId: string) =>
       request<{ ok: true } & HrPayrollJournalResponse>(`hr/payroll/runs/${runId}/journal`),
@@ -2544,7 +2544,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„ظ‚ط±ظˆط¶ ------------------------ */
+    /* ------------------------ المرحلة 7: القروض ------------------------ */
     listLoans: (filters: { status?: string; employee_id?: string } = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
@@ -2589,7 +2589,7 @@ export const nestApi = {
         body: JSON.stringify({ id, reason }),
       }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„ط¯ظپط¹ (P-02) ------------------------ */
+    /* ------------------------ المرحلة 7: الدفع (P-02) ------------------------ */
     getPaymentsSummary: (runId: string) =>
       request<{ ok: true } & HrPaymentsSummary>(`hr/payroll/runs/${runId}/payments`),
     payRun: (dto: {
@@ -2617,7 +2617,7 @@ export const nestApi = {
         fullyPaid?: boolean;
       }>("hr/payroll/pay", { method: "POST", body: JSON.stringify(dto) }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„ط¥ظ†ظ‡ط§ط، ------------------------ */
+    /* ------------------------ المرحلة 7: الإنهاء ------------------------ */
     listTerminations: (filters: { status?: string; employee_id?: string } = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
@@ -2665,7 +2665,7 @@ export const nestApi = {
         body: JSON.stringify({ id, reason }),
       }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„ظ…ط³طھظ†ط¯ط§طھ ------------------------ */
+    /* ------------------------ المرحلة 7: المستندات ------------------------ */
     listDocumentTypes: () => request<{ ok: true; types: HrDocumentType[] }>("hr/document-types"),
     saveDocumentType: (dto: {
       id?: string;
@@ -2711,7 +2711,7 @@ export const nestApi = {
     deleteDocument: (id: string) =>
       request<{ ok: true }>(`hr/documents/${id}`, { method: "DELETE" }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„ط¹ظ‡ط¯ ------------------------ */
+    /* ------------------------ المرحلة 7: العهد ------------------------ */
     listAssets: (filters: { employee_id?: string; status?: string } = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
@@ -2745,12 +2745,12 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    /* ------------------------ ط§ظ„ظ…ط±ط­ظ„ط© 7: ط§ظ„طھظ‚ط§ط±ظٹط± ------------------------ */
+    /* ------------------------ المرحلة 7: التقارير ------------------------ */
     getHrDashboard: () => request<{ ok: true; dashboard: HrDashboard }>("hr/dashboard"),
   },
 };
 
-/* â”€â”€â”€â”€â”€ ط£ظ†ظˆط§ط¹ طھط¹ط¯ظٹظ„ ط§ظ„ط³ظ†ط¯ط§طھ â”€â”€â”€â”€â”€ */
+/* ───── أنواع تعديل السندات ───── */
 export type VoucherDocumentType = "customer_payment" | "supplier_payment" | "treasury_voucher";
 
 export interface VoucherEditContext {
