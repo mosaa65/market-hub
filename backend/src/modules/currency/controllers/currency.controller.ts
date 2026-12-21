@@ -17,8 +17,10 @@ import { CurrencyService } from "../services/currency.service";
 import { FxService } from "../services/fx.service";
 import {
   CreateExchangeRateDto,
+  CreateCurrencyDto,
   EffectiveRateQueryDto,
   PostRevaluationDto,
+  SetBaseCurrencyDto,
   UpdateCurrencyDto,
 } from "../dto/currency.dto";
 
@@ -47,6 +49,28 @@ export class CurrencyController {
   async updateCurrency(@CurrentUser() session: ServerSession, @Body() dto: UpdateCurrencyDto) {
     const currency = await this.currencyService.updateCurrency(session, dto);
     return { ok: true, currency };
+  }
+
+  @Post("currencies")
+  @HttpCode(HttpStatus.CREATED)
+  async createCurrency(@CurrentUser() session: ServerSession, @Body() dto: CreateCurrencyDto) {
+    const currency = await this.currencyService.createCurrency(session, dto);
+    return { ok: true, currency };
+  }
+
+  @Patch("base-currency")
+  @HttpCode(HttpStatus.OK)
+  async setBaseCurrency(@CurrentUser() session: ServerSession, @Body() dto: SetBaseCurrencyDto) {
+    const result = await this.currencyService.setBaseCurrency(session, dto.code);
+    return { ok: true, ...result };
+  }
+
+  @Get("audit")
+  @HttpCode(HttpStatus.OK)
+  async listAudit(@CurrentUser() session: ServerSession, @Query("limit") limit?: string) {
+    const parsedLimit = limit ? Number(limit) : undefined;
+    const rows = await this.currencyService.listAudit(session, Number.isFinite(parsedLimit) ? parsedLimit : undefined);
+    return { ok: true, audit: rows };
   }
 
   @Get("rates")

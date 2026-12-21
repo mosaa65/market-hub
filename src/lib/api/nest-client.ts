@@ -240,6 +240,27 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    createCurrency: (dto: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    }) =>
+      request<{ ok: true; currency: any }>("currency/currencies", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    setBaseCurrency: (code: string) =>
+      request<{ ok: true; baseCurrency: string }>("currency/base-currency", {
+        method: "PATCH",
+        body: JSON.stringify({ code }),
+      }),
+
+    listCurrencyAudit: (limit = 100) =>
+      request<{ ok: true; audit: Array<any> }>(`currency/audit?limit=${limit}`),
+
     listRates: (filter?: { from?: string; to?: string; limit?: number }) => {
       const qs = new URLSearchParams();
       if (filter?.from) qs.set("from", filter.from);
@@ -256,6 +277,8 @@ export const nestApi = {
           effective_date: string;
           source: string | null;
           created_at: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
         }>;
       }>(`currency/rates${q ? `?${q}` : ""}`);
     },

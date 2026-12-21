@@ -22,6 +22,8 @@ export interface ExchangeRateRow {
   effective_date: string;
   source: string | null;
   created_at: string;
+  created_by?: string | null;
+  created_by_name?: string | null;
 }
 
 const CURRENCIES_KEY = ["currency", "list"] as const;
@@ -70,6 +72,47 @@ export function useUpdateCurrency() {
       void qc.invalidateQueries({ queryKey: CURRENCIES_KEY });
     },
   });
+}
+
+export function useCreateCurrency() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (dto: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    }) => nestApi.currency.createCurrency(dto),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: CURRENCIES_KEY });
+    },
+  });
+}
+
+export function useSetBaseCurrency() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => nestApi.currency.setBaseCurrency(code),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: CURRENCIES_KEY });
+    },
+  });
+}
+
+export function useCurrencyAudit(enabled = true) {
+  const query = useQuery({
+    queryKey: ["currency", "audit"],
+    queryFn: async () => (await nestApi.currency.listCurrencyAudit(200)).audit ?? [],
+    enabled,
+    staleTime: 30 * 1000,
+  });
+  return {
+    audit: query.data ?? [],
+    isLoading: query.isLoading,
+    error: query.error as Error | null,
+    refetch: query.refetch,
+  };
 }
 
 /** سجل أسعار الصرف التاريخي. */
