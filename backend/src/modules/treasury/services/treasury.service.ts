@@ -151,6 +151,18 @@ export class TreasuryService {
     return null;
   }
 
+  private async assertVesselCurrency(
+    tx: any,
+    args: { currencyCode: string; cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<void> {
+    const vesselCurrency = await this.getVesselCurrency(tx, args);
+    if (vesselCurrency && vesselCurrency.trim().toUpperCase() !== args.currencyCode) {
+      throw new BusinessRuleError(
+        `عملة الوعاء ${vesselCurrency} لا تطابق عملة الدفعة ${args.currencyCode}`,
+      );
+    }
+  }
+
   private async assertTreasuryRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "accountant", "cashier"]) {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
@@ -353,6 +365,12 @@ export class TreasuryService {
         companyId: resolveCompanyContext(session).companyId,
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
+
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
 
       // فرق العملة المحقق عند سداد فاتورة بعملة أجنبية بسعر مختلف عن سعر الفاتورة.
       const realizedFx = await this.computeInvoiceSettlementFx(tx, {
@@ -719,24 +737,47 @@ export class TreasuryService {
         throw new BusinessRuleError("التحصيل المجزأ يتطلب وسيطين على الأقل");
       }
 
-      const total = input.splits.reduce((s, x) => s + x.amount, 0);
+      const todayStr = businessTodayKey();
+      const paymentDate = input.paymentDate ?? todayStr;
+      const normalizedSplits = await Promise.all(
+        input.splits.map(async (s) => {
+          const fx = await this.resolveTreasuryCurrency(tx, {
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? null,
+            date: paymentDate,
+            companyId: resolveCompanyContext(session).companyId,
+          });
+          await this.assertVesselCurrency(tx, {
+            currencyCode: fx.currencyCode,
+            cashboxId: s.cashboxId,
+            bankAccountId: s.bankAccountId,
+          });
+          return {
+            source: s,
+            fx,
+            originalAmount: s.amount,
+            baseAmount: round2(s.amount * fx.exchangeRate),
+          };
+        }),
+      );
+      const baseTotal = round2(normalizedSplits.reduce((sum, s) => sum + s.baseAmount, 0));
+      const total = baseTotal;
       if (Math.abs(total - input.amount) > 0.001) {
         throw new BusinessRuleError(
           `مبلغ التحصيل (${input.amount.toFixed(2)}) لا يتطابق مع مجموع الأقساط (${total.toFixed(2)})`,
         );
       }
 
-      const todayStr = businessTodayKey();
-      const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
       let lastId = "";
-      for (const s of input.splits) {
+      for (const normalized of normalizedSplits) {
+        const s = normalized.source;
         const method = s.methodId ?? s.method ?? "cash";
         const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
           customerId: input.customerId,
           invoiceId: input.invoiceId ?? null,
-          amount: s.amount,
+          amount: normalized.baseAmount,
           paymentMethod: method,
           paymentDate,
           notes: [input.note?.trim(), s.reference?.trim()].filter(Boolean).join(" — ") || null,
@@ -747,12 +788,15 @@ export class TreasuryService {
           paymentReference: s.reference ?? null,
           status: "COMPLETED",
           createdBy: session.userId,
+          currencyCode: normalized.fx.currencyCode,
+          exchangeRate: normalized.fx.exchangeRate,
+          originalAmount: normalized.originalAmount,
         });
         lastId = paymentId;
 
         await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
           customerId: input.customerId,
-          amount: s.amount,
+          amount: normalized.baseAmount,
           referenceId: paymentId,
           notes: input.note?.trim() || "دفعة عميل (دفع مجزأ)",
           paymentMethodId: s.paymentMethodId ?? method,
@@ -764,7 +808,7 @@ export class TreasuryService {
         await this.allocateCustomerPayment(tx, session, {
           customerId: input.customerId,
           paymentId,
-          amount: s.amount,
+          amount: normalized.baseAmount,
           invoiceId: input.invoiceId ?? null,
           strictInvoice: false,
         });
@@ -775,7 +819,7 @@ export class TreasuryService {
 
       // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
       const lines = await Promise.all(
-        input.splits.map(async (s) => {
+        normalizedSplits.map(async ({ source: s, fx, baseAmount, originalAmount }) => {
           const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
           const accountCode = await this.resolveVesselAccount(tx, {
             cashboxId: s.cashboxId,
@@ -785,7 +829,10 @@ export class TreasuryService {
           });
           return {
             account_code: accountCode,
-            debit: s.amount,
+            debit: baseAmount,
+            currency_code: fx.currencyCode,
+            exchange_rate: fx.exchangeRate,
+            original_debit: originalAmount,
             memo: `تحصيل مجزأ ${receiptNumber}`,
           };
         }),
@@ -793,6 +840,9 @@ export class TreasuryService {
       lines.push({
         account_code: "1211",
         credit: total,
+        currency_code: await this.getBaseCurrency(tx),
+        exchange_rate: 1,
+        original_credit: total,
         memo: `تحصيل مجزأ سند ${receiptNumber}`,
       } as any);
       await this.accountingService.createJournalEntryInner(tx, session, {
@@ -850,6 +900,12 @@ export class TreasuryService {
         companyId: resolveCompanyContext(session).companyId,
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
+
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
 
       // فرق العملة المحقق عند سداد فاتورة مشتريات بعملة أجنبية بسعر مختلف.
       const realizedFx = await this.computeInvoiceSettlementFx(tx, {

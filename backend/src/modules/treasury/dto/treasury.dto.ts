@@ -142,6 +142,8 @@ export const recordCustomerPaymentSplitsSchema = z.object({
         methodId: z.string().nullable().optional(),
         method: z.string().nullable().optional(),
         amount: z.number().positive(),
+        currencyCode: z.string().trim().length(3).nullable().optional(),
+        exchangeRate: z.number().positive().nullable().optional(),
         reference: z.string().nullable().optional(),
         cashboxId: z.string().uuid().nullable().optional(),
         bankAccountId: z.string().uuid().nullable().optional(),
