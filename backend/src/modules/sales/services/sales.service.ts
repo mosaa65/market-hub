@@ -271,6 +271,7 @@ export class SalesService {
             note: `فاتورة بيع رقم: ${invoiceNumber}`,
             actorId: session.userId,
             movementTypeLegacy: "sale",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
         }
       }
@@ -501,6 +502,8 @@ export class SalesService {
       type PricedLine = {
         item: (typeof input.items)[number];
         baseQuantity: number;
+        /** معامل وحدة سطر الفاتورة الأصلي — لتسجيل وحدة حركة المرتجع. */
+        factor: number;
         baseUnitPrice: number;
         lineSubtotal: number;
         lineTax: number;
@@ -575,6 +578,7 @@ export class SalesService {
         priced.push({
           item,
           baseQuantity,
+          factor: Number(origin.factor) || 1,
           baseUnitPrice: Number(origin.unit_price),
           lineSubtotal,
           lineTax,
@@ -667,6 +671,7 @@ export class SalesService {
             note: `مرتجع مبيعات رقم: ${returnNumber}`,
             actorId: session.userId,
             movementTypeLegacy: null,
+            uom: { uomId: item.uomId ?? null, enteredQuantity: item.quantity, factor: line.factor },
           });
           returnInventoryDeltaByAccount.set(
             line.inventoryCode,
@@ -1171,6 +1176,7 @@ export class SalesService {
             note: `تعديل فاتورة بيع رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
             actorId: session.userId,
             movementTypeLegacy: "sale",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
         }
       }

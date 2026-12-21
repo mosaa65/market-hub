@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -90,6 +91,24 @@ export interface PurchaseInvoiceComposerProps {
   editInvoiceId?: string;
   /** مورد يُحدَّد مسبقاً عند القدوم من بطاقة المورد أو ملفه. */
   initialSupplierId?: string;
+}
+
+/**
+ * تكلفة شراء وحدة: سعر الشراء المسجّل للوحدة إن وُجد، وإلا تكلفة الوحدة الأساسية × المعامل.
+ * `product.cost_price` هو تكلفة الوحدة الافتراضية للشراء (قد تكون كرتونًا)، فضربه بالمعامل
+ * كان يضاعف التكلفة (كرتون × 12 مرة أخرى). الأساس الصحيح هو `base_cost_price`.
+ */
+function unitPurchaseCost(
+  product: Pick<PurchasableProduct, "base_cost_price" | "cost_price" | "default_purchase_factor">,
+  uom: { cost_price?: number | null; factor_to_base?: number | null } | undefined,
+): number {
+  if (uom?.cost_price && uom.cost_price > 0) return Number(uom.cost_price);
+  const factor = safeFactor(uom?.factor_to_base);
+  const baseCost =
+    Number(product.base_cost_price) > 0
+      ? Number(product.base_cost_price)
+      : Number(product.cost_price || 0) / safeFactor(product.default_purchase_factor);
+  return baseCost > 0 ? Math.round(baseCost * factor * 10000) / 10000 : 0;
 }
 
 export function PurchaseInvoiceComposer({
@@ -803,15 +822,13 @@ export function PurchaseInvoiceComposer({
           product.purchase_uoms.find((u) => u.unit_id === product.default_purchase_uom_id) ??
           product.purchase_uoms.find((u) => u.unit_id === product.unit_id) ??
           product.purchase_uoms[0]);
-      const factor = uom?.factor_to_base ?? product.default_purchase_factor ?? 1;
+      const factor = uom
+        ? safeFactor(uom.factor_to_base)
+        : safeFactor(product.default_purchase_factor);
       const uomLabel = uom?.label ?? product.default_unit_label ?? product.base_unit_label ?? "";
-      const baseCost = Number(product.cost_price || product.base_cost_price || 0);
-      const price =
-        uom?.cost_price && uom.cost_price > 0
-          ? uom.cost_price
-          : baseCost > 0
-            ? Math.round(baseCost * factor * 100) / 100
-            : 0;
+      const price = uom
+        ? unitPurchaseCost(product, uom)
+        : unitPurchaseCost(product, { factor_to_base: factor });
       const targetUomId = uom?.unit_id ?? product.default_purchase_uom_id ?? product.unit_id;
       const existingLine = cart.find(
         (line) => line.product.id === product.id && line.uomId === targetUomId,
@@ -877,30 +894,33 @@ export function PurchaseInvoiceComposer({
     });
   }, []);
 
-  // Unit change
+  // Unit change — الكمية تعود إلى 1 من الوحدة الجديدة، والتكلفة تصبح تكلفة الوحدة المختارة.
   const handleUnitChange = useCallback((index: number, uomId: string | null) => {
     setCart((prev) => {
       const line = prev[index];
       if (!line) return prev;
-      const uom = line.product.purchase_uoms.find((u) => u.unit_id === uomId);
-      const factor = uom?.factor_to_base ?? 1;
-      const baseCost = Number(line.product.cost_price || line.product.base_cost_price || 0);
-      const price =
-        uom?.cost_price && uom.cost_price > 0
-          ? uom.cost_price
-          : baseCost > 0
-            ? Math.round(baseCost * factor * 100) / 100
-            : 0;
-      const uomLabel =
-        uom?.label ?? line.product.default_unit_label ?? line.product.base_unit_label ?? "";
+      if ((line.uomId || "") === (uomId || "")) return prev;
+      const isBase = !uomId || uomId === line.product.unit_id;
+      const uom =
+        line.product.purchase_uoms.find((u) => u.unit_id === uomId) ??
+        (isBase
+          ? line.product.purchase_uoms.find((u) => safeFactor(u.factor_to_base) === 1)
+          : undefined);
+      if (!uom && !isBase) return prev;
+      const factor = isBase ? 1 : safeFactor(uom?.factor_to_base);
+      const price = unitPurchaseCost(line.product, uom ?? { factor_to_base: 1 });
+      const uomLabel = isBase
+        ? (uom?.label ?? line.product.base_unit_label ?? "")
+        : (uom?.label ?? line.product.default_unit_label ?? "");
 
       const next = [...prev];
       next[index] = {
         ...line,
-        uomId,
+        uomId: isBase ? line.product.unit_id : uomId,
         uomFactor: factor,
         uomLabel,
         unitPrice: price,
+        quantity: defaultQuantityForUnit(uom?.quantity_increment),
         quantityIncrement: uom?.quantity_increment ?? 1,
       };
       return next;
@@ -916,7 +936,12 @@ export function PurchaseInvoiceComposer({
           id: line.product.unit_id,
           label: baseLabel,
           factor: 1,
-          price: line.product.cost_price,
+          price: unitPurchaseCost(
+            line.product,
+            line.product.purchase_uoms.find((u) => u.unit_id === line.product.unit_id) ?? {
+              factor_to_base: 1,
+            },
+          ),
           quantityIncrement: 1,
         },
       ];

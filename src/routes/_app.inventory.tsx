@@ -1,4 +1,10 @@
 import { useModules } from "@/lib/modules";
+import {
+  formatMovementUnit,
+  isMissingMovementUnitSchema,
+  MOVEMENT_UNIT_SELECT,
+  movementUnitInfo,
+} from "@/lib/units/movement-unit";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1305,6 +1311,10 @@ type MovementLite = {
   note: string | null;
   created_at: string;
   warehouses: { name: string; name_ar: string | null } | null;
+  /** لقطة وحدة الإدخال (قد تغيب قبل تطبيق ترحيل 20261231000002). */
+  entered_quantity?: number | null;
+  uom_conversion_factor?: number | null;
+  uom?: { name: string | null; name_ar: string | null; short_name: string | null } | null;
 };
 
 function InventoryItemDetailsSheet({
@@ -1408,15 +1418,20 @@ function InventoryItemDetailsSheet({
   const movements = useQuery<MovementLite[]>({
     queryKey: ["inventory", "item-movements", row.id, warehouseId],
     queryFn: async () => {
-      let q = (supabase.from("stock_movements") as any)
-        .select(
-          "id, movement_type, quantity, unit_cost, total_cost, note, created_at, warehouses(name, name_ar)",
-        )
-        .eq("product_id", row.id)
-        .order("created_at", { ascending: false })
-        .limit(12);
-      if (warehouseId) q = q.eq("warehouse_id", warehouseId);
-      const { data, error } = await q;
+      const baseSelect =
+        "id, movement_type, quantity, unit_cost, total_cost, note, created_at, warehouses(name, name_ar)";
+      const load = (select: string) => {
+        let q = (supabase.from("stock_movements") as any)
+          .select(select)
+          .eq("product_id", row.id)
+          .order("created_at", { ascending: false })
+          .limit(12);
+        if (warehouseId) q = q.eq("warehouse_id", warehouseId);
+        return q;
+      };
+      let { data, error } = await load(`${baseSelect}, ${MOVEMENT_UNIT_SELECT}`);
+      // قاعدة لم يُطبَّق عليها ترحيل وحدة الحركة بعد: نعرض الحركات بوحدة الأساس.
+      if (error && isMissingMovementUnitSchema(error)) ({ data, error } = await load(baseSelect));
       if (error) throw error;
       return (data ?? []) as MovementLite[];
     },
@@ -1644,6 +1659,7 @@ function InventoryItemDetailsSheet({
                       : movement.unit_cost != null
                         ? Math.abs(Number(movement.quantity) * Number(movement.unit_cost))
                         : null;
+                  const movementUnitText = formatMovementUnit(movementUnitInfo(movement, isRtl));
                   const movementWarehouse = isRtl
                     ? movement.warehouses?.name_ar || movement.warehouses?.name
                     : movement.warehouses?.name || movement.warehouses?.name_ar;
@@ -1685,6 +1701,16 @@ function InventoryItemDetailsSheet({
                           {positive ? "+" : ""}
                           {qtyCell(Number(movement.quantity))}
                         </p>
+                        {movementUnitText ? (
+                          <p
+                            className="mt-0.5 text-[10px] font-semibold text-muted-foreground"
+                            title={
+                              isRtl ? "الوحدة التي تمت بها الحركة" : "Unit used on the document"
+                            }
+                          >
+                            {movementUnitText}
+                          </p>
+                        ) : null}
                         {canSeeCost && total != null ? (
                           <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
                             {formatMoney(total)}

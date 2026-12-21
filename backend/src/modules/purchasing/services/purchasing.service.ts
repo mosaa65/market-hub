@@ -193,7 +193,15 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * (lineUomSnapshots.get(i)?.factor ?? 1),
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -263,6 +271,7 @@ export class PurchasingService {
             note: `فاتورة شراء رقم: ${invoiceNumber}`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
@@ -631,6 +640,8 @@ export class PurchasingService {
       type PricedLine = {
         item: (typeof input.items)[number];
         baseQuantity: number;
+        /** معامل وحدة سطر الفاتورة الأصلي — لتسجيل وحدة حركة المرتجع. */
+        factor: number;
         lineSubtotal: number;
         lineTax: number;
         /** نصيب الكمية المرتجعة من التكاليف الإضافية المرسملة في السطر الأصلي. */
@@ -690,6 +701,7 @@ export class PurchasingService {
         priced.push({
           item,
           baseQuantity,
+          factor: Number(origin.factor) || 1,
           lineSubtotal: round2(grossLine * discountFactor),
           lineTax: originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0,
           landedCost:
@@ -810,6 +822,7 @@ export class PurchasingService {
             note: `مرتجع مشتريات رقم: ${returnNumber}`,
             actorId: session.userId,
             movementTypeLegacy: null,
+            uom: { uomId: item.uomId ?? null, enteredQuantity: item.quantity, factor: line.factor },
           });
           // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
           // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
@@ -1186,7 +1199,20 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        const updateLineFactors: number[] = [];
+        for (const line of processedLines) {
+          const snap = await this.purchasingRepo.getLineUomSnapshot(tx, line.productId, line.uomId);
+          updateLineFactors.push(snap?.factor ?? 1);
+        }
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * updateLineFactors[i],
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -1296,6 +1322,7 @@ export class PurchasingService {
             note: `تعديل فاتورة شراء رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));

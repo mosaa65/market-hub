@@ -15,6 +15,19 @@ export interface StockDeltaArgs extends StockKeys {
   movementTypeLegacy: string | null;
   /** الطبقة التقييمية المعروضة عند العكس — يُطلب مطابقتها كما هي بدون متوسط جديد. */
   exactUnitCost?: number | null;
+  /**
+   * الوحدة التي أُدخلت بها الحركة في المستند (كرتون، علبة…). وصفية فقط: الكمية والتكلفة
+   * في الحركة تبقى بوحدة الأساس دائمًا.
+   */
+  uom?: MovementUomSnapshot | null;
+}
+
+export interface MovementUomSnapshot {
+  uomId: string | null;
+  /** الكمية كما أُدخلت بوحدة المستند (موجبة). */
+  enteredQuantity: number;
+  /** معامل التحويل لوحدة الأساس وقت الحركة. */
+  factor: number;
 }
 
 function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
@@ -337,6 +350,21 @@ export class StockEngine {
         exactMovementValue,
         valuation.unitCost,
       );
+      const uom = a.uom;
+      if (
+        uom &&
+        uom.uomId &&
+        Number.isFinite(uom.factor) &&
+        uom.factor > 0 &&
+        Number.isFinite(uom.enteredQuantity) &&
+        uom.enteredQuantity > 0
+      ) {
+        await this.stockRepo.tagMovementUom(tx, movementId, {
+          uomId: uom.uomId,
+          enteredQuantity: roundN(uom.enteredQuantity, 6),
+          factor: uom.factor,
+        });
+      }
       actualTotalCost = totalCost;
       actualUnitCost = valuation.unitCost;
     } finally {
