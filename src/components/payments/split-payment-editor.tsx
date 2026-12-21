@@ -43,6 +43,7 @@ export interface SplitPaymentEditorLine {
   bankAccountId?: string | null;
   currencyCode?: string | null;
   exchangeRate?: number | null;
+  baseAmount?: number | null;
 }
 
 export interface SplitPaymentAccountOptions {
@@ -85,6 +86,8 @@ export function resolveSplitEditorPayment({
         (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
       currencyCode: line.currencyCode,
       exchangeRate: line.exchangeRate ?? 1,
+      baseAmount:
+        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
     })),
   });
 }

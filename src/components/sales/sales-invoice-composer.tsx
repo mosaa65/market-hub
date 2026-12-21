@@ -287,6 +287,7 @@ export function SalesInvoiceComposer({
       bankAccountId?: string | null;
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      baseAmount?: number | null;
     }[]
   >([]);
   const splitNavScopeRef = useRef<HTMLDivElement | null>(null);
@@ -335,6 +336,7 @@ export function SalesInvoiceComposer({
     bankAccountId: split.bankAccountId,
     currencyCode: split.currencyCode,
     exchangeRate: split.exchangeRate,
+    baseAmount: split.baseAmount,
   }));
 
   const [discount, setDiscount] = useState("");
@@ -1997,6 +1999,7 @@ export function SalesInvoiceComposer({
                       bankAccountId: line.bankAccountId ?? null,
                       currencyCode: line.currencyCode ?? null,
                       exchangeRate: line.exchangeRate ?? 1,
+                      baseAmount: line.baseAmount ?? null,
                     }));
                     setPaymentSplits(normalized);
                     setPaid(String(splitCashTenderTotal(normalized)));
@@ -2165,6 +2168,7 @@ export function SalesInvoiceComposer({
               bankAccountId: split.bankAccountId,
               currencyCode: split.currencyCode,
               exchangeRate: split.exchangeRate,
+              baseAmount: split.baseAmount,
             }));
             setPaymentSplits(normalized);
             setPaymentMethod("split");
