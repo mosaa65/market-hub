@@ -4,8 +4,8 @@
  * «تسمية ← قيمة» مفصولة بخطوط رفيعة. أنيقة ومقروءة وتحمل معلومة أكثر من
  * خانة رقم مجردة.
  */
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import type { ReactNode } from "react";
-import { Ltr } from "@/components/ltr-value";
 import { cn } from "@/lib/utils";
 
 export type StatTone = "default" | "primary" | "emerald" | "amber" | "sky" | "rose";
@@ -91,14 +91,14 @@ export function ProfileStatCard({
         <span className="truncate text-xs font-bold text-foreground">{title}</span>
       </div>
 
-      <p
+      <AutoFitText
         className={cn(
-          "mt-2.5 truncate font-mono text-lg font-black tabular-nums sm:text-xl",
+          "mt-2.5 font-mono text-lg font-black tabular-nums sm:text-xl",
           VALUE_TONE[tone],
         )}
       >
-        {typeof value === "string" ? <Ltr>{value}</Ltr> : value}
-      </p>
+        {value}
+      </AutoFitText>
 
       {meter !== undefined && (
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">

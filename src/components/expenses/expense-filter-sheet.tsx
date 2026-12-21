@@ -11,7 +11,11 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
+import { dateFilterPinScope } from "@/components/ui/records-date-range";
+
+/** مفتاح تثبيت فترة المصروفات (يُطبَّق عند فتح السجل). */
+export const EXPENSE_DATE_PIN_KEY = "date";
 import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
 import {
   EMPTY_EXPENSE_FILTERS,
@@ -65,34 +69,6 @@ export function ExpenseFilterSheet({
     () => (mode === "approvals" ? ["SUBMITTED"] : undefined),
     [mode],
   );
-
-  const applyPreset = (preset: "today" | "month" | "quarter" | "year" | "all") => {
-    const end = today();
-    if (preset === "all") return setDraft((prev) => ({ ...prev, dateFrom: null, dateTo: null }));
-    setDraft((prev) => ({
-      ...prev,
-      dateTo: end,
-      dateFrom:
-        preset === "today"
-          ? end
-          : preset === "month"
-            ? startOfMonth()
-            : preset === "quarter"
-              ? addDays(end, -90)
-              : `${new Date().getFullYear()}-01-01`,
-    }));
-  };
-
-  const activePreset = useMemo(() => {
-    const end = today();
-    if (!draft.dateFrom && !draft.dateTo) return "all_time";
-    if (draft.dateFrom === end && draft.dateTo === end) return "today";
-    if (draft.dateFrom === startOfMonth() && draft.dateTo === end) return "month";
-    if (draft.dateFrom === addDays(end, -90) && draft.dateTo === end) return "quarter";
-    if (draft.dateFrom === `${new Date().getFullYear()}-01-01` && draft.dateTo === end)
-      return "year";
-    return null;
-  }, [draft.dateFrom, draft.dateTo]);
 
   const statusOptions = useMemo(
     () =>
@@ -313,61 +289,24 @@ export function ExpenseFilterSheet({
         </VortexFilterSection>
       ) : null}
 
-      {/* 4. الفترة والمدى الزمني بالتاريخ الموحد */}
+      {/* 4. الفترة — مكوّن التاريخ الموحّد لفلترة السجلات */}
       <VortexFilterSection
         title={ar ? "فترة المصروف" : "Date Period"}
         icon={<CalendarRange className="size-3.5" />}
+        className="sm:col-span-2"
       >
-        <div className="mb-2.5 flex flex-wrap gap-1.5">
-          {(["today", "month", "quarter", "year", "all_time"] as const).map((preset) => {
-            const isActive = activePreset === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => applyPreset(preset === "all_time" ? "all" : preset)}
-                className={cn(
-                  "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition",
-                  isActive
-                    ? "border-primary/45 bg-primary/12 text-primary"
-                    : "border-border/70 bg-surface text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                {t(`expenses.filter.${preset}`)}
-              </button>
-            );
-          })}
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-              {ar ? "من تاريخ" : "From"}
-            </label>
-            <PosDatePicker
-              value={draft.dateFrom ?? ""}
-              onChange={(value) => set("dateFrom", value || null)}
-              lang={lang}
-              label={ar ? "من تاريخ" : "From"}
-              compactMobile={false}
-              allowEmpty
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-              {ar ? "إلى تاريخ" : "To"}
-            </label>
-            <PosDatePicker
-              value={draft.dateTo ?? ""}
-              onChange={(value) => set("dateTo", value || null)}
-              lang={lang}
-              label={ar ? "إلى تاريخ" : "To"}
-              compactMobile={false}
-              allowEmpty
-              className="w-full"
-            />
-          </div>
-        </div>
+        <RecordsDateRangeFilter
+          value={{ from: draft.dateFrom ?? undefined, to: draft.dateTo ?? undefined }}
+          onChange={(next) =>
+            setDraft((prev) => ({
+              ...prev,
+              dateFrom: next?.from ?? null,
+              dateTo: next?.to ?? null,
+            }))
+          }
+          lang={lang}
+          pinScope={dateFilterPinScope(EXPENSE_DATE_PIN_KEY)}
+        />
       </VortexFilterSection>
     </VortexFilterSheet>
   );
