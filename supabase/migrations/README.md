@@ -46,6 +46,7 @@
 | `20261231000008` | العملات المتعددة — المستندات: حقول العملة الأربعة (`currency_code`, `exchange_rate`, `base_currency_code`, `original_*`) على القيود والفواتير والمرتجعات والدفاتر والمدفوعات والخزينة والشيكات والمصروفات + Backfill (القيم القائمة = العملة الأساسية بسعر 1) |
 | `20261231000009` | الاستعداد لتعدد الشركات: سياسة تشارك أسعار الصرف `company_settings.fx_rate_sharing` (`SHARED`/`ISOLATED`)، فهارس `company_id` على جداول العملة والرؤوس المالية، وتوثيق معنى `company_id` (NULL = مشترك/المنشأة الحالية) |
 | `20261231000010` | بند المتابعة 14.6: أعمدة العملة الأصلية في عرضي التسجيل `sales_register`/`purchase_register` (`currency_code`, `exchange_rate`, `original_unit_price`/`original_unit_cost`, `original_total`) دون تغيير المبالغ الأساسية |
+| `20261231000011` | استكمال عملة أقساط الدفع: حفظ `currency_code` و`exchange_rate` و`original_amount` في `payment_splits` |
 
 تُزرع الحسابات والتصنيفات النظامية من `supabase/seeds/01_system/` بعد الترحيلات.
 كل تصنيف مصروف يتطلب حساب مصروف نشطًا قابلًا للترحيل. حسابات الإنتاج `5251–5253`

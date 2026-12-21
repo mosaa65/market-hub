@@ -25,6 +25,8 @@ export interface PostFinancialPaymentParams {
   partyType?: "customer" | "supplier";
   amount: number;
   method: PaymentMethodType;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   invoiceId?: string | null;
   paymentDate?: string;
   reference?: string | null;
@@ -113,6 +115,8 @@ export function useFinancialPosting() {
               data: {
                 customerId: partyId,
                 amount: amount,
+                currencyCode: params.currencyCode || null,
+                exchangeRate: params.exchangeRate ?? null,
                 method: params.paymentMethodId || method,
                 paymentMethodId: params.paymentMethodId || method,
                 cashboxId: params.cashboxId || null,
@@ -132,6 +136,8 @@ export function useFinancialPosting() {
                 customerId: partyId,
                 invoiceId: invoiceId || null,
                 amount: amount,
+                currencyCode: params.currencyCode || null,
+                exchangeRate: params.exchangeRate ?? null,
                 method: params.paymentMethodId || method,
                 paymentDate: paymentDate,
                 note: fullNote || null,
@@ -179,6 +185,8 @@ export function useFinancialPosting() {
             data: {
               supplierId: partyId,
               amount: amount,
+              currencyCode: params.currencyCode || null,
+              exchangeRate: params.exchangeRate ?? null,
               paymentMethod: toLegacyPaymentValue(method).toUpperCase(),
               accountCode: params.accountId || null,
               paymentDate: paymentDate,

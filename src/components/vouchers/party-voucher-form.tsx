@@ -13,6 +13,7 @@
 import * as React from "react";
 import { HandCoins, Receipt } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { VoucherFormActions } from "@/components/vouchers/voucher-display";
@@ -22,6 +23,8 @@ import { requiresPaymentReference } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
 
 export type PartyVoucherKind = "customer_receipt" | "customer_payment" | "supplier_payment";
 
@@ -314,6 +317,15 @@ export function PartyVoucherForm({
   }, [autoFocusAmount, lockFinancial]);
 
   const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
+  const { baseCurrency } = useCurrencies();
+  const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
+
+  React.useEffect(() => {
+    const nextRate = settlement.currencyCode ? effectiveRate.rate : 1;
+    if (settlement.exchangeRate !== nextRate) {
+      setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
+    }
+  }, [effectiveRate.rate, settlement.currencyCode, settlement.exchangeRate, setSettlement]);
 
   return (
     <form
@@ -368,6 +380,30 @@ export function PartyVoucherForm({
           containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
         />
         {amountHint}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="space-y-1">
+            <label className="block text-[11px] font-bold text-muted-foreground">عملة الدفع</label>
+            <CurrencySelect
+              value={settlement.currencyCode}
+              baseCurrency={baseCurrency}
+              onChange={(code) =>
+                setSettlement((current) => ({
+                  ...current,
+                  currencyCode: code || null,
+                  exchangeRate: code ? null : 1,
+                }))
+              }
+              disabled={lockFinancial || isSubmitting}
+              aria-label="عملة الدفع"
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-medium"
+            />
+          </div>
+          <div className="flex items-end rounded-xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+            {settlement.currencyCode
+              ? `سعر الصرف: ${effectiveRate.isLoading ? "جارٍ التحميل" : effectiveRate.rate}`
+              : `العملة الأساسية: ${baseCurrency} (سعر 1)`}
+          </div>
+        </div>
         {balancePreview && (amountValue ?? 0) > 0 && (
           <div
             className={cn(

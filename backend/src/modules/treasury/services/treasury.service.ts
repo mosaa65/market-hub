@@ -1626,6 +1626,18 @@ export class TreasuryService {
 
       const amt = Number(input.amount.toFixed(2));
       const vDate = input.voucherDate || businessTodayKey();
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: vDate,
+        companyId: resolveCompanyContext(session).companyId,
+      });
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
+      const baseAmount = round2(amt * fx.exchangeRate);
       const vType = input.vesselType ?? (input.bankAccountId ? "bank" : "cashbox");
       const pMethod = input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash");
 
@@ -1662,7 +1674,11 @@ export class TreasuryService {
                   amount = $11,
                   description = $12,
                   attachment_url = $13,
-                  notes = $14
+                  notes = $14,
+                  currency_code = $15,
+                  exchange_rate = $16,
+                  original_amount = $17,
+                  base_currency_code = $18
             WHERE id = $1::uuid`,
           [
             input.id,
@@ -1675,10 +1691,14 @@ export class TreasuryService {
             input.counterAccountId,
             input.counterAccountCode || null,
             input.partyName.trim(),
-            amt,
+            baseAmount,
             input.description.trim(),
             input.attachmentUrl || null,
             input.notes || null,
+            fx.currencyCode,
+            fx.exchangeRate,
+            amt,
+            fx.baseCurrencyCode,
           ],
         );
         return { voucherId: input.id, voucherNumber: voucherNumber as string };
@@ -1691,13 +1711,15 @@ export class TreasuryService {
            vessel_type, cashbox_id, bank_account_id, payment_method,
            payment_reference, counter_account_id, counter_account_code,
            party_name, amount, description, attachment_url, notes,
+           currency_code, exchange_rate, original_amount, base_currency_code,
            created_by, company_id
          ) VALUES (
            $1, $2, $3, 'DRAFT',
            $4, $5::uuid, $6::uuid, $7,
            $8, $9::uuid, $10,
            $11, $12::numeric, $13, $14, $15,
-           $16::uuid, $17::uuid
+           $16::char(3), $17::numeric, $18::numeric, $19::char(3),
+           $20::uuid, $21::uuid
          ) RETURNING id`,
         [
           voucherNumber,
@@ -1711,10 +1733,14 @@ export class TreasuryService {
           input.counterAccountId,
           input.counterAccountCode || null,
           input.partyName.trim(),
-          amt,
+          baseAmount,
           input.description.trim(),
           input.attachmentUrl || null,
           input.notes || null,
+          fx.currencyCode,
+          fx.exchangeRate,
+          amt,
+          fx.baseCurrencyCode,
           session.userId,
           // سياق الشركة (المرحلة 10): توسم السند بشركة الجلسة إن وُجدت (NULL = مشترك).
           resolveCompanyContext(session).companyId,
@@ -1741,6 +1767,10 @@ export class TreasuryService {
       party_name: string;
       description: string;
       amount: number;
+      currency_code?: string | null;
+      exchange_rate?: number | null;
+      original_amount?: number | null;
+      base_currency_code?: string | null;
     },
     memoSuffix = "",
   ): Promise<{
@@ -1748,6 +1778,11 @@ export class TreasuryService {
     lines: Array<{ account_code: string; debit?: number; credit?: number; memo: string }>;
   }> {
     const amt = Number(Number(voucher.amount).toFixed(2));
+    const currencyCode = (voucher.currency_code ?? "").trim().toUpperCase() || null;
+    const exchangeRate = Number(voucher.exchange_rate ?? 1);
+    const originalAmount = Number(voucher.original_amount ?? amt);
+    const baseCurrencyCode = (voucher.base_currency_code ?? "").trim().toUpperCase() || null;
+    const foreignLine = currencyCode && baseCurrencyCode && currencyCode !== baseCurrencyCode;
     // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
     let settlementAccountCode: string | null = null;
     if (voucher.cashbox_id) {
@@ -1783,17 +1818,32 @@ export class TreasuryService {
         : `سند صرف عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`) +
       memoSuffix;
 
+    const settlementLine = {
+      currency_code: currencyCode,
+      exchange_rate: exchangeRate,
+      original_debit: isReceipt ? originalAmount : 0,
+      original_credit: isReceipt ? 0 : originalAmount,
+    };
+    const counterLine = {
+      currency_code: foreignLine ? baseCurrencyCode : currencyCode,
+      exchange_rate: foreignLine ? 1 : exchangeRate,
+      original_debit: isReceipt ? 0 : foreignLine ? amt : originalAmount,
+      original_credit: isReceipt ? (foreignLine ? amt : originalAmount) : 0,
+    };
+
     const lines = isReceipt
       ? [
           {
             account_code: settlementAccountCode,
             debit: amt,
             memo: `قبض إلى ${settlementAccountCode}`,
+            ...settlementLine,
           },
           {
             account_code: counterCode,
             credit: amt,
             memo: `إيداع لحساب ${counterCode} (${voucher.party_name})`,
+            ...counterLine,
           },
         ]
       : [
@@ -1801,11 +1851,13 @@ export class TreasuryService {
             account_code: counterCode,
             debit: amt,
             memo: `صرف على حساب ${counterCode} (${voucher.party_name})`,
+            ...counterLine,
           },
           {
             account_code: settlementAccountCode,
             credit: amt,
             memo: `صرف من ${settlementAccountCode}`,
+            ...settlementLine,
           },
         ];
     return { memo, lines };
@@ -1825,7 +1877,8 @@ export class TreasuryService {
       const { rows } = await tx.query(
         `SELECT id, voucher_number, voucher_type, voucher_date, status,
               vessel_type, payment_method, cashbox_id, bank_account_id,
-              counter_account_id, counter_account_code, party_name, amount, description
+              counter_account_id, counter_account_code, party_name, amount, description,
+              currency_code, exchange_rate, original_amount, base_currency_code
          FROM public.treasury_vouchers
         WHERE id = $1::uuid FOR UPDATE`,
         [voucherId],
