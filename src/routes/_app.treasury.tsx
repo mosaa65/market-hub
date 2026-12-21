@@ -510,6 +510,18 @@ export function TreasuryRegistersPage() {
     return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
   }, [filteredMovements]);
 
+  const currencyBalances = useMemo(() => {
+    const balances = new Map<string, number>();
+    for (const movement of filteredMovements) {
+      const code = movement.currencyCode?.trim().toUpperCase() || "YER";
+      const amount = movement.originalAmount ?? movement.debit - movement.credit;
+      balances.set(code, (balances.get(code) ?? 0) + amount);
+    }
+    return [...balances.entries()]
+      .filter(([, balance]) => Math.abs(balance) > 0.005)
+      .sort(([a], [b]) => a.localeCompare(b));
+  }, [filteredMovements]);
+
   /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
   const vessels = useMemo(
     () => [
@@ -753,6 +765,34 @@ export function TreasuryRegistersPage() {
       </div>
 
       {/* ─── الأوعية المالية: صندوق / حساب بنكي / محفظة ─── */}
+      {currencyBalances.length > 0 && (
+        <div className="rounded-2xl border border-border/60 bg-card/70 p-3 shadow-sm">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-foreground">
+              {isRtl ? "الرصيد حسب العملة" : "Balance by currency"}
+            </h2>
+            <span className="text-[11px] text-muted-foreground">
+              {isRtl ? "حسب الحركات المعروضة" : "Based on displayed movements"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {currencyBalances.map(([code, balance]) => (
+              <div
+                key={code}
+                className="rounded-xl border border-border/60 bg-background px-3 py-2 text-center"
+              >
+                <div className="text-[11px] font-semibold text-muted-foreground">{code}</div>
+                <div
+                  className={cn("mt-0.5 text-base font-black", balance < 0 && "text-destructive")}
+                >
+                  {money(balance, code)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
