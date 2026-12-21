@@ -16,6 +16,9 @@
 -- ملاحظة القرارات:
 --   * حساب أرباح فروق العملة: كود جديد '4913' تحت 4900 (4900 حقولها قائمة 4911
 --     و4912). حساب خسائر فروق العملة يوجد أصلاً: '5711' تحت 5900 (لا نغيّره).
+--   * الترحيلات تُطبَّق قبل البذور في إعادة البناء (db reset): دليل الحسابات
+--     يُزرع لاحقاً من seeds/01_system/03_chart_of_accounts.sql، ولذلك أُضيف
+--     الحساب 4913 إلى البذرة أيضاً (مع بقائه هنا لقواعد سبق زرع دليلها).
 --   * العملة الأساسية تبقى في company_settings.currency (موجودة) — نضيف فقط
 --     إشارة اختيارية للعملة الأساسية في الكتالوج (is_base_seed لا؛ الأساسية لكل
 --     شركة). لا نعدّل company_settings في هذه المرحلة (سيربطها الخادم بالكتالوج).
@@ -212,6 +215,13 @@ ON CONFLICT (code) DO NOTHING;
 
 DO $verify_fx_accounts$
 BEGIN
+  -- في db reset تُطبَّق الترحيلات قبل البذور فيكون جدول accounts فارغاً هنا؛
+  -- يُزرع 4913/5711 من 03_chart_of_accounts.sql بعد الترحيلات. نتحقق فقط من
+  -- قاعدة دليلها مزروع فعلاً (ترقية قاعدة قائمة).
+  IF NOT EXISTS (SELECT 1 FROM public.accounts) THEN
+    RETURN;
+  END IF;
+
   IF (SELECT count(*) FROM public.accounts WHERE code IN ('4913') AND is_postable AND is_active AND account_type::text = 'REVENUE') <> 1 THEN
     RAISE EXCEPTION 'Multi-currency foundation: FX gain account 4913 is missing or misconfigured';
   END IF;
