@@ -6,6 +6,7 @@
  *   - عمود مستند رئيسي: بحث موحد (مخزون · عملاء · موردين · صناديق وبنوك) + جدول بنود تفاعلي.
  *   - سلة جانبية ثابتة (360px): تاريخ السريان + ملخص الترحيلات + توازن حـ/ 3111 + الحفظ والترحيل.
  */
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -638,9 +639,9 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
             <span className="block text-[10px] text-muted-foreground">
               {isRtl ? "إجمالي القيد المتوازن" : "Balanced total"}
             </span>
-            <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
+            <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
               {toSystemDigits(money(grandBalanced))}
-            </span>
+            </AutoFitText>
           </div>
           <button
             type="button"
