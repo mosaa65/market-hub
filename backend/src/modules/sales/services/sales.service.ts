@@ -30,6 +30,22 @@ import {
   AdjustLoyaltyDto,
 } from "../dto/sales.dto";
 
+/**
+ * لا يُسمح ببيع بند بسعر صفر أو أقل — يحمي الإيراد وهامش الربح من الإدخال الخاطئ.
+ * مخطط Zod يمنعه عند الطلب، وهذا الحارس يمنعه لأي مستدعٍ داخلي.
+ */
+export function assertSalePricesPositive(
+  items: ReadonlyArray<{ unitPrice?: number | null; name?: string | null }>,
+): void {
+  items.forEach((item, index) => {
+    const price = Number(item.unitPrice);
+    if (!Number.isFinite(price) || price <= 0) {
+      const label = item.name?.trim() ? `«${item.name.trim()}»` : `رقم ${index + 1}`;
+      throw new ValidationError(`لا يمكن البيع بسعر صفر — أدخل سعر بيع أكبر من صفر للبند ${label}`);
+    }
+  });
+}
+
 @Injectable()
 export class SalesService {
   constructor(
@@ -62,6 +78,20 @@ export class SalesService {
   /**
    * إنشاء فاتورة بيع ذرية متكاملة
    */
+  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. */
+  private async assertProductCostsPositive(
+    tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
+    items: ReadonlyArray<{ productId?: string | null }>,
+  ): Promise<void> {
+    const ids = [...new Set(items.map((i) => i.productId).filter((id): id is string => !!id))];
+    const zeroCost = await this.salesRepo.findZeroCostProducts(tx, ids);
+    if (zeroCost.length > 0) {
+      throw new ValidationError(
+        `لا يمكن البيع وسعر التكلفة صفر — سجّل سعر تكلفة للصنف: ${zeroCost.join("، ")}`,
+      );
+    }
+  }
+
   async createSale(
     session: ServerSession,
     input: CreateSaleDto,
@@ -84,6 +114,8 @@ export class SalesService {
       // حساب الإجماليات
       let subtotal = 0;
       let totalTax = 0;
+      assertSalePricesPositive(input.items);
+      await this.assertProductCostsPositive(tx, input.items);
       const processedLines = input.items.map((item) => {
         const lineSubtotal = round2(item.quantity * item.unitPrice);
         const taxRate = item.taxRate ?? 0;
@@ -917,6 +949,8 @@ export class SalesService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع
       let subtotal = 0;
       let totalTax = 0;
+      assertSalePricesPositive(input.items);
+      await this.assertProductCostsPositive(tx, input.items);
       const processedLines = input.items.map((item) => {
         const lineSubtotal = round2(item.quantity * item.unitPrice);
         const taxRate = item.taxRate ?? 0;

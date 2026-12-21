@@ -94,6 +94,19 @@ export class SalesRepository {
    * لقطة تحويل وحدة السطر من القاعدة — المصدر الموثوق للمعامل (لا الواجهة).
    * يعيد null إذا لم يُرسل uomId أو كانت الوحدة غير مسجلة للصنف (تعامل كوحدة أساس).
    */
+  /** أسماء الأصناف (من القائمة) التي سعر تكلفتها المسجل صفر أو فارغ — لا يُباع صنف بلا تكلفة. */
+  async findZeroCostProducts(tx: PoolClient, productIds: string[]): Promise<string[]> {
+    if (productIds.length === 0) return [];
+    const { rows } = await tx.query<{ name: string }>(
+      `SELECT coalesce(nullif(name_ar, ''), name) AS name
+         FROM public.products
+        WHERE id = ANY($1::uuid[]) AND coalesce(cost_price, 0) <= 0
+        ORDER BY name`,
+      [productIds],
+    );
+    return rows.map((r) => r.name);
+  }
+
   async getLineUomSnapshot(
     tx: PoolClient,
     productId: string | null | undefined,
