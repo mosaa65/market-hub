@@ -15,6 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui/table-toolbar";
+import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
 
 /**
  * Filter and sort panels shared by every records screen.
@@ -88,6 +89,14 @@ export function RecordsFilterPanel({
   }, [open, values]);
 
   const activeCount = countActive(draft);
+  // التاريخ أهم فلتر في السجلات: يأتي أولًا وبعرض الشيت كاملًا.
+  const orderedDefinitions = React.useMemo(
+    () => [
+      ...definitions.filter((definition) => definition.type === "date-range"),
+      ...definitions.filter((definition) => definition.type !== "date-range"),
+    ],
+    [definitions],
+  );
 
   return (
     <VortexFilterSheet
@@ -108,11 +117,12 @@ export function RecordsFilterPanel({
       {/* بدون غلاف وسيط — الأقسام تصل مباشرة إلى شبكة الشيت فتُوزَّع
           عمودين في الصف على الشاشات العريضة (الغلاف كان يخفيها عن العدّ). */}
       <>
-        {definitions.map((definition) => (
+        {orderedDefinitions.map((definition) => (
           <VortexFilterSection
             key={definition.key}
             title={definition.label}
             icon={filterIcon(definition.type)}
+            className={definition.type === "date-range" ? "sm:col-span-2" : undefined}
           >
             <FilterControl
               def={definition}
@@ -221,7 +231,7 @@ function FilterControl({
   value: FilterValues[string];
   onChange: (value: FilterValues[string]) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   /** Segment chips — the elegant boolean-check pattern, for few options. */
   const optionChips = (
@@ -288,22 +298,12 @@ function FilterControl({
   if (def.type === "date-range") {
     const range = typeof value === "object" && value != null ? value : {};
     return (
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          type="date"
-          aria-label={`${def.label} — ${t("common.from")}`}
-          value={range.from ?? ""}
-          onChange={(event) => onChange({ ...range, from: event.target.value || undefined })}
-          className={controlClass}
-        />
-        <input
-          type="date"
-          aria-label={`${def.label} — ${t("common.to")}`}
-          value={range.to ?? ""}
-          onChange={(event) => onChange({ ...range, to: event.target.value || undefined })}
-          className={controlClass}
-        />
-      </div>
+      <RecordsDateRangeFilter
+        value={{ from: range.from, to: range.to }}
+        onChange={(next) => onChange(next && (next.from || next.to) ? next : undefined)}
+        lang={lang}
+        label={def.label}
+      />
     );
   }
 
