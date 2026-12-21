@@ -22,6 +22,18 @@ export const updateCurrencySchema = z.object({
 });
 export class UpdateCurrencyDto extends createZodDto(updateCurrencySchema) {}
 
+export const createCurrencySchema = z.object({
+  code: isoCode,
+  name_ar: z.string().trim().min(1).max(100),
+  name_en: z.string().trim().min(1).max(100),
+  symbol: z.string().trim().min(1).max(16),
+  decimal_places: z.number().int().min(0).max(6).default(2),
+});
+export class CreateCurrencyDto extends createZodDto(createCurrencySchema) {}
+
+export const setBaseCurrencySchema = z.object({ code: isoCode });
+export class SetBaseCurrencyDto extends createZodDto(setBaseCurrencySchema) {}
+
 export const createExchangeRateSchema = z.object({
   from_currency: isoCode,
   to_currency: isoCode,

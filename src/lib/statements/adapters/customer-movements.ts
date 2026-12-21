@@ -51,6 +51,9 @@ export interface CustomerMovement {
   description: string | null;
   /** نص تفصيل الوسائل إن وُجد: «نقدي 5,000 | بطاقة 3,000» */
   tenderBreakdown: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  originalAmount?: number | null;
   /** حالة الفاتورة — للفواتير فقط */
   paymentStatus: "paid" | "partial" | "unpaid" | "zero" | null;
   /** إجمالي الفاتورة وحالتها السدادية — للفواتير فقط */
@@ -100,6 +103,9 @@ interface InvoiceRow {
   customer_payment_splits?: Array<{
     method?: string | null;
     amount?: number | string | null;
+    currency_code?: string | null;
+    exchange_rate?: number | string | null;
+    original_amount?: number | string | null;
   }> | null;
 }
 
@@ -111,6 +117,9 @@ interface PaymentRow {
   created_at: string;
   note: string | null;
   payment_method: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   sales_invoices?: { invoice_number: string | null } | null;
 }
 
@@ -139,7 +148,14 @@ function formatSplits(splits: InvoiceRow["customer_payment_splits"]): string | n
       const method = String(part.method ?? "").trim();
       const amount = Number(part.amount ?? 0);
       if (!method || amount <= 0) return null;
-      return `${METHOD_LABELS[method] ?? method} ${formatAmountNumber(amount)}`;
+      const code = part.currency_code?.trim().toUpperCase();
+      const original = Number(part.original_amount ?? amount);
+      const rate = Number(part.exchange_rate ?? 1);
+      const detail =
+        code && (original !== amount || rate !== 1)
+          ? ` — ${formatAmountNumber(original)} ${code} × ${formatAmountNumber(rate)} = ${formatAmountNumber(amount)} YER`
+          : "";
+      return `${METHOD_LABELS[method] ?? method} ${formatAmountNumber(amount)}${detail}`;
     })
     .filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" | ") : null;
@@ -186,14 +202,14 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     supabase
       .from("sales_invoices")
       .select(
-        "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount)",
+        "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
       )
       .eq("customer_id", customerId)
       .order("created_at", { ascending: true }),
     supabase
       .from("customer_payments")
       .select(
-        "id, invoice_id, amount, payment_date, created_at, note, payment_method, sales_invoices(invoice_number)",
+        "id, invoice_id, amount, payment_date, created_at, note, payment_method, currency_code, exchange_rate, original_amount, sales_invoices(invoice_number)",
       )
       .eq("customer_id", customerId)
       .order("payment_date", { ascending: true }),
@@ -347,7 +363,15 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       debit: 0,
       credit: round2(Number(pay.amount ?? 0)),
       reference: pay.sales_invoices?.invoice_number ?? null,
-      description: pay.note ?? "سند قبض",
+      description:
+        [
+          pay.note,
+          pay.currency_code && Number(pay.original_amount ?? pay.amount) !== Number(pay.amount ?? 0)
+            ? `دفع ${formatAmountNumber(Number(pay.original_amount))} ${pay.currency_code} بسعر ${formatAmountNumber(Number(pay.exchange_rate ?? 1))} = ${formatAmountNumber(Number(pay.amount))} YER`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || "سند قبض",
       tenderBreakdown: null,
       paymentStatus: null,
       invoice: null,

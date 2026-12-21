@@ -153,6 +153,7 @@ export function PurchaseInvoiceComposer({
   const { currencyCode: baseCurrency } = useCompanyCurrency();
   const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const displayMoney = useCallback((amount: number) => money(amount, baseCurrency), [baseCurrency]);
   const fx = useEffectiveRate(
     effectiveCurrency,
     baseCurrency || "YER",
@@ -1153,16 +1154,16 @@ export function PurchaseInvoiceComposer({
       return {
         ok: false,
         message: isRtl
-          ? `مجموع الحصص اليدوية (${toSystemDigits(money(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `Manual shares (${money(manualTotal)}) exceed total costs (${money(sharedTotal)})`,
+          ? `مجموع الحصص اليدوية (${toSystemDigits(displayMoney(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `Manual shares (${displayMoney(manualTotal)}) exceed total costs (${displayMoney(sharedTotal)})`,
       };
     }
     if (activeManualShares.size >= cart.length && Math.abs(manualTotal - sharedTotal) > 0.005) {
       return {
         ok: false,
         message: isRtl
-          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(money(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `All items have manual shares totalling ${money(manualTotal)}, not ${money(sharedTotal)}`,
+          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(displayMoney(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `All items have manual shares totalling ${displayMoney(manualTotal)}, not ${displayMoney(sharedTotal)}`,
       };
     }
     const sharedOnly = previewLandedCostAllocation(
@@ -1333,7 +1334,7 @@ export function PurchaseInvoiceComposer({
         );
         return;
       }
-      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
+      const toBase = (value: number) => Math.round(value * 100) / 100;
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const costBuild = buildInlineCostItems();
       if (!costBuild.ok) {
@@ -1356,8 +1357,11 @@ export function PurchaseInvoiceComposer({
             paymentMethodId: settlement.paymentMethodId || paymentMethod,
             paid: isForeignCurrency ? toBase(paidNum) : paidNum,
             discount: isForeignCurrency ? toBase(discountNum) : discountNum,
-            currencyCode: effectiveCurrency,
-            exchangeRate: isForeignCurrency ? fxRate : 1,
+            currencyCode: baseCurrency,
+            exchangeRate: 1,
+            paymentCurrencyCode: paidNum > 0 ? effectiveCurrency : null,
+            paymentExchangeRate: paidNum > 0 ? fxRate : null,
+            paymentOriginalAmount: paidNum > 0 ? Math.round((paidNum / fxRate) * 100) / 100 : null,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1889,7 +1893,7 @@ export function PurchaseInvoiceComposer({
                     <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
                     {totalLandedCosts > 0 && (
                       <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
-                        {toSystemDigits(money(totalLandedCosts))}
+                        {toSystemDigits(displayMoney(totalLandedCosts))}
                       </span>
                     )}
                   </button>
@@ -1968,7 +1972,7 @@ export function PurchaseInvoiceComposer({
                 currencySlot={
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-[10px] font-bold text-muted-foreground">
-                      {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                      {isRtl ? "عملة الدفع" : "Payment currency"}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <CurrencySelect
@@ -1976,7 +1980,7 @@ export function PurchaseInvoiceComposer({
                         onChange={setCurrencyCode}
                         baseCurrency={baseCurrency}
                         disabled={submitting}
-                        aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
                         className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
                       />
                       {isForeignCurrency && (
@@ -1996,7 +2000,7 @@ export function PurchaseInvoiceComposer({
                 baseEquivalentHint={
                   isForeignCurrency && fx.rateReady
                     ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                        money(Math.round(total * fxRate * 100) / 100),
+                        displayMoney(total),
                       )} ${baseCurrency}`
                     : null
                 }

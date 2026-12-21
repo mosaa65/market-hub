@@ -50,6 +50,7 @@ export class TreasuryRepository {
       currencyCode?: string | null;
       exchangeRate?: number | null;
       originalAmount?: number | null;
+      paymentGroupId?: string | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل customer_payments يرفض عدم التطابق
@@ -65,13 +66,13 @@ export class TreasuryRepository {
         (customer_id, invoice_id, amount, payment_method, payment_date, note,
          cashbox_id, bank_account_id, payment_method_id, payment_reference,
          transaction_type, allocation_tracking, created_by, receipt_number,
-         currency_code, exchange_rate, original_amount)
+         currency_code, exchange_rate, original_amount, payment_group_id)
       VALUES ($1::uuid, $2::uuid, $3::numeric, $4, $5::date, $6,
               $7::uuid, $8::uuid, $9, $10,
               coalesce($13::text, CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END),
               -- كل سند قبض جديد تُحفظ تخصيصاته ذرياً؛ الاسترداد لا يُخصَّص
               coalesce($13::text, '') <> 'refund', $11::uuid, $12,
-              coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric)
+               coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric, $17::uuid)
       RETURNING id::text AS id`,
       [
         p.customerId,
@@ -90,6 +91,7 @@ export class TreasuryRepository {
         p.currencyCode ?? null,
         p.exchangeRate ?? 1,
         p.originalAmount != null ? String(p.originalAmount) : null,
+        p.paymentGroupId ?? null,
       ],
     );
     return rows[0].id;
@@ -107,25 +109,32 @@ export class TreasuryRepository {
       paymentMethodId?: string | null;
       financialTxId?: string | null;
       createdAt?: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_ledger
          (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
-          debit, credit)
+           debit, credit, currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid,
                CASE WHEN $5::numeric >= 0 THEN 'payment' ELSE 'adjustment' END,
                'customer_payment', $2::uuid, $3,
                coalesce($4::timestamptz, now()),
                CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
-               CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END)
+                CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END,
+                coalesce($6::char(3), 'YER'), coalesce($7::numeric, 1), $8::numeric)
        RETURNING id::text AS id`,
       [
         args.customerId,
         args.referenceId,
         args.notes,
         resolveBusinessTimestamp(args.createdAt),
-        String(args.amount),
+         String(args.amount),
+         args.currencyCode ?? null,
+         args.exchangeRate ?? 1,
+         args.originalAmount != null ? String(args.originalAmount) : null,
       ],
     );
     return rows[0].id;

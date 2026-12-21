@@ -95,6 +95,9 @@ export interface CreateSalesInvoiceInput {
   /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية (اختياريان). */
   currencyCode?: string | null;
   exchangeRate?: number | null;
+  paymentCurrencyCode?: string | null;
+  paymentExchangeRate?: number | null;
+  paymentOriginalAmount?: number | null;
   lines: InvoiceLine[];
   cashboxId?: string | null;
   bankAccountId?: string | null;
@@ -420,6 +423,9 @@ export async function createSalesInvoice(
       saleDate: input.saleDate ?? todayKey(),
       currencyCode: input.currencyCode ?? null,
       exchangeRate: input.exchangeRate ?? null,
+      paymentCurrencyCode: input.paymentCurrencyCode ?? null,
+      paymentExchangeRate: input.paymentExchangeRate ?? null,
+      paymentOriginalAmount: input.paymentOriginalAmount ?? null,
       paymentSplits: paymentSplits.map((line) => ({
         method: line.method,
         amount: Number(line.amount),

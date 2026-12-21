@@ -20,6 +20,9 @@ export const purchaseSplitSchema = z.object({
   method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   amount: z.number().positive({ message: "المبلغ المدفوع يجب أن يكون أكبر من صفر" }),
   paymentMethodId: z.string().nullable().optional(),
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
+  originalAmount: z.number().positive().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   reference: z.string().nullable().optional(),
@@ -62,6 +65,9 @@ export const createPurchaseSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable()
     .optional(),
+  paymentCurrencyCode: z.string().trim().length(3).nullable().optional(),
+  paymentExchangeRate: z.number().positive().nullable().optional(),
+  paymentOriginalAmount: z.number().positive().nullable().optional(),
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),

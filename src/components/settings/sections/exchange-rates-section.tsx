@@ -1,7 +1,12 @@
 import { useMemo, useState } from "react";
 import { ArrowRightLeft, Loader2, Plus, RefreshCw } from "lucide-react";
 import { SettingsPanel } from "@/components/settings/settings-blocks";
-import { useCreateExchangeRate, useCurrencies, useExchangeRates } from "@/hooks/use-currencies";
+import {
+  useCreateExchangeRate,
+  useCurrencies,
+  useExchangeRates,
+  useCurrencyAudit,
+} from "@/hooks/use-currencies";
 import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +28,7 @@ export function ExchangeRatesSection({ canEdit, lang }: ExchangeRatesSectionProp
     from: filterFrom || undefined,
     to: filterTo || undefined,
   });
+  const { audit } = useCurrencyAudit(canEdit);
 
   const [from, setFrom] = useState("USD");
   const [to, setTo] = useState("");
@@ -207,6 +213,7 @@ export function ExchangeRatesSection({ canEdit, lang }: ExchangeRatesSectionProp
                   <th className="px-3 py-2 text-start">{isAr ? "إلى" : "To"}</th>
                   <th className="px-3 py-2 text-end">{isAr ? "السعر" : "Rate"}</th>
                   <th className="px-3 py-2 text-start">{isAr ? "المصدر" : "Source"}</th>
+                  <th className="px-3 py-2 text-start">{isAr ? "المستخدم" : "Created by"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,6 +226,9 @@ export function ExchangeRatesSection({ canEdit, lang }: ExchangeRatesSectionProp
                       {Number(r.rate).toLocaleString("en-US", { maximumFractionDigits: 10 })}
                     </td>
                     <td className="px-3 py-2 text-xs text-muted-foreground">{r.source ?? "—"}</td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">
+                      {r.created_by_name ?? r.created_by ?? "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -226,6 +236,43 @@ export function ExchangeRatesSection({ canEdit, lang }: ExchangeRatesSectionProp
           </div>
         )}
       </SettingsPanel>
+
+      {canEdit && (
+        <SettingsPanel
+          icon={<ArrowRightLeft />}
+          title={isAr ? "سجل تدقيق تغييرات العملات" : "Currency change audit"}
+          description={
+            isAr
+              ? "سجل غير قابل للتعديل يوضح من غيّر العملة أو أضاف سعرًا."
+              : "Immutable audit trail for currency and rate changes."
+          }
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] border-collapse text-[12.5px]">
+              <thead>
+                <tr className="border-b border-border/60 text-muted-foreground">
+                  <th className="px-3 py-2 text-start">{isAr ? "التاريخ" : "Date"}</th>
+                  <th className="px-3 py-2 text-start">{isAr ? "الإجراء" : "Action"}</th>
+                  <th className="px-3 py-2 text-start">{isAr ? "المستخدم" : "User"}</th>
+                  <th className="px-3 py-2 text-start">{isAr ? "التفاصيل" : "Details"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {audit.map((row) => (
+                  <tr key={row.id} className="border-b border-border/40">
+                    <td className="px-3 py-2 font-mono">{row.created_at}</td>
+                    <td className="px-3 py-2">{row.action}</td>
+                    <td className="px-3 py-2">{row.actor_name ?? "—"}</td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {JSON.stringify(row.payload)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SettingsPanel>
+      )}
     </>
   );
 }

@@ -88,6 +88,9 @@ interface SupplierPaymentRecord {
   voucher_number: string;
   supplier_id: string;
   amount: number;
+  currency_code?: string | null;
+  exchange_rate?: number | null;
+  original_amount?: number | null;
   payment_method: string;
   account_code: string | null;
   payment_date: string;
@@ -119,7 +122,7 @@ function SupplierPaymentVouchersPage() {
   const isAr = lang === "ar";
   const navigate = useNavigate();
   const searchParams = Route.useSearch();
-  const { currencySymbol } = useCompanyCurrency();
+  const { currencySymbol, currencyCode: baseCurrencyCode } = useCompanyCurrency();
   const { settings: commSettings } = useCommunicationSettings();
 
   // View mode (table or cards)
@@ -193,6 +196,7 @@ function SupplierPaymentVouchersPage() {
           .select(
             `
             id, voucher_number, supplier_id, amount, payment_method, account_code,
+            currency_code, exchange_rate, original_amount,
             payment_date, notes, cashbox_id, bank_account_id, created_at,
             revision_count, last_edited_at, last_edit_reason,
             suppliers ( id, name, phone, balance )
@@ -634,9 +638,22 @@ function SupplierPaymentVouchersPage() {
         sortValue: (v) => Number(v.amount) || 0,
         cell: (v) => (
           <div className="flex flex-col items-start py-0.5">
+            {v.currency_code &&
+              v.original_amount != null &&
+              v.currency_code !== baseCurrencyCode && (
+                <span className="text-[10px] font-semibold text-primary">
+                  {toSystemDigits(money(Number(v.original_amount), v.currency_code))} ×{" "}
+                  {v.currency_code}
+                </span>
+              )}
             <SignedAmount direction="out" className="text-xs">
               {toSystemDigits(money(Number(v.amount) || 0))}
             </SignedAmount>
+            {v.exchange_rate && v.currency_code && v.currency_code !== baseCurrencyCode && (
+              <span className="text-[10px] text-muted-foreground">
+                1 {v.currency_code} = {toSystemDigits(String(v.exchange_rate))}
+              </span>
+            )}
           </div>
         ),
       },
@@ -699,7 +716,7 @@ function SupplierPaymentVouchersPage() {
     copyVoucherNumber,
     copiedId,
     resolveVoucherVessel,
-    currencySymbol,
+    baseCurrencyCode,
     handleViewDetails,
     handlePrintVoucher,
     handleWhatsAppShare,

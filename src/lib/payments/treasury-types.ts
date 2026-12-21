@@ -79,6 +79,9 @@ export interface ChequeRecord {
 export interface PaymentSettlementSelection {
   /** القناة الأساسية: cash, card, mobile_money, bank_transfer, cheque, credit, split */
   method: string;
+  /** العملة الأصلية للمبلغ المدفوع وسعرها المجمّد عند الاعتماد. */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   /** المعرف الكتالوجي الدقيق لطريقة الدفع (مثل jaib, one_cash, kuraimi_bank, cash) */
   paymentMethodId?: string | null;
   /** الصندوق المحدد عند الدفع نقداً */
