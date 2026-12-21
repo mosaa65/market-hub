@@ -9,6 +9,7 @@
  *
  * مستوى العرض: بطاقات KPI + جدول شهري + تفصيل بالعملاء.
  */
+import { FitNumber } from "@/components/fit-number";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -531,7 +532,9 @@ function KpiCard({
         {icon}
         <span>{label}</span>
       </div>
-      <div className="mt-1 text-lg font-black tabular-nums">{value}</div>
+      <div className="mt-1 min-w-0 text-lg font-black tabular-nums">
+        <FitNumber value={value} />
+      </div>
       {sub && <div className="text-[11px] opacity-70 tabular-nums">{sub}</div>}
     </div>
   );

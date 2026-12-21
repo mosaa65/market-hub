@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { FitNumber } from "@/components/fit-number";
 import { useMemo, useState } from "react";
 import { Printer, ReceiptText, Search } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
@@ -240,7 +241,13 @@ function SummaryTile({ label, value }: { label: string; value: React.ReactNode }
     <Card>
       <CardContent className="p-4">
         <p className="text-caption text-muted-foreground">{label}</p>
-        <div className="mt-1 text-lg font-semibold">{value}</div>
+        <div className="mt-1 min-w-0 text-lg font-semibold">
+          {typeof value === "string" || typeof value === "number" ? (
+            <FitNumber value={String(value)} />
+          ) : (
+            value
+          )}
+        </div>
       </CardContent>
     </Card>
   );

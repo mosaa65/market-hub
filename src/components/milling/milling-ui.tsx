@@ -8,6 +8,7 @@
  * الحالة والنواتج القديمة (status enums / output types) أُزيلت مع النظام
  * القديم: لا حالات مستندات — السطر الواحد هو الحقيقة (docs/milling/00).
  */
+import { FitNumber } from "@/components/fit-number";
 import * as React from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -330,10 +331,13 @@ function StatTile({
           </div>
         )}
       </div>
-      <p className="mt-2 text-xl font-black tabular-nums text-foreground">
-        {value}
-        {unit && <span className="ms-1 text-xs font-bold text-muted-foreground">{unit}</span>}
-      </p>
+      <div className="mt-2 min-w-0 text-xl font-black tabular-nums text-foreground">
+        <FitNumber
+          value={String(value)}
+          suffix={unit}
+          suffixClassName="text-xs font-bold text-muted-foreground"
+        />
+      </div>
     </div>
   );
 }

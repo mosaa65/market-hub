@@ -7,6 +7,7 @@
  * التذكير لا يحرك أموالاً؛ التحصيل الفعلي يبقى عبر سند القبض.
  */
 
+import { FitNumber } from "@/components/fit-number";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -362,7 +363,9 @@ function SummaryTile({
       </span>
       <div className="min-w-0">
         <p className="truncate text-[10px] font-semibold text-muted-foreground">{label}</p>
-        <p className="truncate text-sm font-extrabold tabular-nums">{value}</p>
+        <div className="min-w-0 text-sm font-extrabold tabular-nums">
+          <FitNumber value={value} />
+        </div>
         {hint ? (
           <p className="truncate text-[10px] font-semibold text-rose-600 tabular-nums">{hint}</p>
         ) : null}
