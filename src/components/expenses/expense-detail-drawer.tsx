@@ -18,6 +18,7 @@
  * all three worse.
  */
 
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
@@ -302,43 +303,58 @@ export function ExpenseDetailDrawer({
                     <span className="text-[11px] font-bold text-muted-foreground block truncate">
                       {ar ? "إجمالي المصروف" : "Total Expense"}
                     </span>
-                    <p className="font-mono text-lg sm:text-xl font-black text-foreground tabular-nums truncate">
-                      {moneyCell(entry.total_amount)}
-                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                    <div className="flex min-w-0 items-baseline gap-1">
+                      <AutoFitText
+                        className={
+                          "min-w-0 font-mono text-lg sm:text-xl font-black text-foreground tabular-nums"
+                        }
+                      >
+                        {moneyCell(entry.total_amount)}
+                      </AutoFitText>
+                      <span className="text-[10px] sm:text-xs shrink-0 font-normal text-muted-foreground">
                         {entry.currency_symbol || currencySymbol}
                       </span>
-                    </p>
+                    </div>
                   </div>
 
                   <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5 min-w-0">
                     <span className="text-[11px] font-bold text-muted-foreground block truncate">
                       {ar ? "المدفوع نقداً" : "Amount Paid"}
                     </span>
-                    <p className="font-mono text-lg sm:text-xl font-black text-emerald-500 tabular-nums truncate">
-                      {moneyCell(entry.paid_amount)}
-                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                    <div className="flex min-w-0 items-baseline gap-1">
+                      <AutoFitText
+                        className={
+                          "min-w-0 font-mono text-lg sm:text-xl font-black text-emerald-500 tabular-nums"
+                        }
+                      >
+                        {moneyCell(entry.paid_amount)}
+                      </AutoFitText>
+                      <span className="text-[10px] sm:text-xs shrink-0 font-normal text-muted-foreground">
                         {entry.currency_symbol || currencySymbol}
                       </span>
-                    </p>
+                    </div>
                   </div>
 
                   <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5 min-w-0">
                     <span className="text-[11px] font-bold text-muted-foreground block truncate">
                       {ar ? "المتبقي المستحق" : "Remaining Due"}
                     </span>
-                    <p
-                      className={cn(
-                        "font-mono text-lg sm:text-xl font-black tabular-nums truncate",
-                        Number(entry.remaining_amount) > 0
-                          ? "text-amber-500"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {moneyCell(entry.remaining_amount)}
-                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                    <div className="flex min-w-0 items-baseline gap-1">
+                      <AutoFitText
+                        className={cn(
+                          "min-w-0",
+                          "font-mono text-lg sm:text-xl font-black tabular-nums",
+                          Number(entry.remaining_amount) > 0
+                            ? "text-amber-500"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {moneyCell(entry.remaining_amount)}
+                      </AutoFitText>
+                      <span className="text-[10px] sm:text-xs shrink-0 font-normal text-muted-foreground">
                         {entry.currency_symbol || currencySymbol}
                       </span>
-                    </p>
+                    </div>
                   </div>
                 </div>
 
