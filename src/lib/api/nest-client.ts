@@ -1301,6 +1301,8 @@ export const nestApi = {
         methodId?: string | null;
         method?: string | null;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
         reference?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;

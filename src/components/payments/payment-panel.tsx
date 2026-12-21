@@ -529,6 +529,8 @@ export function PaymentPanel(props: PaymentPanelProps) {
                 reference: line.reference,
                 cashboxId: line.cashboxId,
                 bankAccountId: line.bankAccountId,
+                currencyCode: line.currencyCode,
+                exchangeRate: line.exchangeRate,
               })),
             );
             setSplitResolutionLines(
