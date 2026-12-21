@@ -89,6 +89,27 @@ export class OwnerDrawingsService {
     return null;
   }
 
+  /**
+   * سحب نقدي بلا صندوق أو بنك محدد: يُصرف من الصندوق الافتراضي النشط، كبقية
+   * الشاشات، فلا يُلزم المستخدم باختيار الصندوق. إن لم يوجد صندوق افتراضي
+   * يبقى الصرف على حساب الصندوق الرئيسي (1101) كما في resolveVesselAccount.
+   */
+  private async withDefaultCashbox(
+    tx: PoolClient,
+    input: CreateOwnerDrawingInput,
+  ): Promise<CreateOwnerDrawingInput> {
+    if (input.cashboxId || input.bankAccountId) return input;
+    const method = input.paymentMethod ?? input.paymentMethodId ?? "cash";
+    if (method !== "cash") return input;
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id FROM public.cashboxes
+        WHERE is_active = true
+        ORDER BY is_default DESC, created_at ASC
+        LIMIT 1`,
+    );
+    return rows[0] ? { ...input, cashboxId: rows[0].id } : input;
+  }
+
   private async nextNumber(tx: PoolClient, date: string): Promise<string> {
     const { rows } = await tx.query<{ n: string | null }>(
       `SELECT public.fn_next_document_number(
@@ -102,8 +123,9 @@ export class OwnerDrawingsService {
     return n;
   }
 
-  async create(session: ServerSession, input: CreateOwnerDrawingInput) {
+  async create(session: ServerSession, rawInput: CreateOwnerDrawingInput) {
     return this.txRunner.withTransaction(async (tx) => {
+      let input = rawInput;
       await this.assertFinanceRole(tx, session);
 
       if (input.requestKey) {
@@ -127,6 +149,7 @@ export class OwnerDrawingsService {
       const drawingDate = input.drawingDate || businessTodayKey();
 
       const account = await this.resolveDrawingsAccount(tx, input.ownerAccountId);
+      input = await this.withDefaultCashbox(tx, input);
       const creditCode = await this.treasuryService.resolveVesselAccount(tx, {
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,

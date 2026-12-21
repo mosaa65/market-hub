@@ -4,7 +4,7 @@ import { z } from "zod";
 export const saleLineSchema = z.object({
   productId: z.string().uuid().nullable().optional(),
   quantity: z.number().positive({ message: "كمية الصنف يجب أن تكون موجبة" }),
-  unitPrice: z.number().min(0, { message: "سعر الوحدة لا يمكن أن يكون سالباً" }),
+  unitPrice: z.number().positive({ message: "لا يمكن البيع بسعر صفر — أدخل سعر بيع أكبر من صفر" }),
   taxRate: z.number().min(0).max(100).nullable().optional(),
   isService: z.boolean().optional(),
   name: z.string().nullable().optional(),

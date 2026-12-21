@@ -1613,6 +1613,9 @@ export type Database = {
           source_type: string | null;
           total_cost: number | null;
           unit_cost: number | null;
+          entered_quantity: number | null;
+          uom_conversion_factor: number | null;
+          uom_id: string | null;
           warehouse_id: string;
         };
         Insert: {
@@ -1632,6 +1635,9 @@ export type Database = {
           source_type?: string | null;
           total_cost?: number | null;
           unit_cost?: number | null;
+          entered_quantity?: number | null;
+          uom_conversion_factor?: number | null;
+          uom_id?: string | null;
           warehouse_id: string;
         };
         Update: {
@@ -1651,6 +1657,9 @@ export type Database = {
           source_type?: string | null;
           total_cost?: number | null;
           unit_cost?: number | null;
+          entered_quantity?: number | null;
+          uom_conversion_factor?: number | null;
+          uom_id?: string | null;
           warehouse_id?: string;
         };
         Relationships: [
@@ -1659,6 +1668,13 @@ export type Database = {
             columns: ["product_id"];
             isOneToOne: false;
             referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_movements_uom_id_fkey";
+            columns: ["uom_id"];
+            isOneToOne: false;
+            referencedRelation: "units";
             referencedColumns: ["id"];
           },
           {

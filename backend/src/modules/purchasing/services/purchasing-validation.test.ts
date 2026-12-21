@@ -28,7 +28,7 @@ test("(M3) PurchasingService.createPurchase rejects discount greater than subtot
     purchasingRepo as never,
     {} as never,
     identityRepo as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
   );
 
   await assert.rejects(
@@ -49,5 +49,33 @@ test("(M3) PurchasingService.createPurchase rejects discount greater than subtot
         ],
       } as never),
     ValidationError,
+  );
+});
+
+test("PurchasingService.createPurchase rejects a line bought at zero cost", async () => {
+  const service = new PurchasingService(
+    { withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}) } as never,
+    { getLineUomSnapshot: async () => null } as never,
+    {} as never,
+    { hasRole: async () => true } as never,
+    { assertPeriodOpen: async () => undefined } as never,
+  );
+
+  await assert.rejects(
+    () =>
+      service.createPurchase(makeSession(), {
+        warehouseId: "11111111-1111-4111-8111-111111111111",
+        supplierId: "33333333-3333-4333-8333-333333333333",
+        paymentMethod: "cash",
+        paid: 0,
+        items: [
+          {
+            productId: "22222222-2222-4222-8222-222222222222",
+            quantity: 2,
+            unitCost: 0,
+          },
+        ],
+      } as never),
+    (err: unknown) => err instanceof ValidationError && /سعر صفر/.test(err.message),
   );
 });

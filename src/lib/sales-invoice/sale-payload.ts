@@ -21,7 +21,7 @@ export function toCreateSaleItems(lines: InvoiceLine[]) {
           name: line.name,
           batchId: line.batch_id ?? null,
           batchNumber: line.batch_number ?? null,
-          uomId: line.uom_id ?? null,
+          uomId: line.uom_id || null,
         },
   );
 }

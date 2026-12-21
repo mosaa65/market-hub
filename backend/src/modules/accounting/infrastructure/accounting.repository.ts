@@ -50,7 +50,7 @@ export class AccountingRepository {
     const status = rows[0]?.status ?? null;
     if (status === "CLOSED") {
       throw new BusinessRuleError(
-        `الفترة المالية المحتوية على ${date} مقفلة. لا يمكن الترحيل بتاريخ مقفول.`,
+        `الفترة المالية المحتوية على ${effectiveDate} مقفلة. لا يمكن الترحيل بتاريخ مقفول.`,
       );
     }
   }
@@ -166,6 +166,7 @@ export class AccountingRepository {
     status: string;
     memo: string;
     is_system: boolean;
+    source_type: string | null;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -174,8 +175,9 @@ export class AccountingRepository {
       status: string;
       memo: string;
       is_system: boolean;
+      source_type: string | null;
     }>(
-      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system
+      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system, source_type
          FROM public.journal_entries WHERE id = $1::uuid FOR UPDATE`,
       [entryId],
     );
@@ -235,7 +237,7 @@ export class AccountingRepository {
 
   async lockFiscalPeriod(tx: PoolClient, periodId: string) {
     const { rows } = await tx.query<{ id: string; name: string; status: string }>(
-      "SELECT id::text, name, status::text FROM public.fiscal_periods WHERE id = $1::uuid FOR UPDATE",
+      "SELECT id::text, code AS name, status::text FROM public.fiscal_periods WHERE id = $1::uuid FOR UPDATE",
       [periodId],
     );
     return rows[0] ?? null;
@@ -249,7 +251,7 @@ export class AccountingRepository {
   ): Promise<void> {
     await tx.query(
       `UPDATE public.fiscal_periods
-          SET status = $2::public.fiscal_period_status,
+          SET status = $2::text,
               closed_at = CASE WHEN $2 = 'CLOSED' THEN now() ELSE NULL END,
               closed_by = CASE WHEN $2 = 'CLOSED' THEN $3::uuid ELSE NULL END
         WHERE id = $1::uuid`,

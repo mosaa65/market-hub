@@ -36,6 +36,19 @@ import {
   resolveDocumentCurrency,
 } from "../../currency/services/currency-wiring";
 
+/**
+ * لا يُسمح بشراء بند بسعر صفر أو أقل — سعر الشراء يصنع تكلفة المخزون ومتوسطها.
+ * مخطط Zod يمنعه عند الطلب، وهذا الحارس يمنعه لأي مستدعٍ داخلي.
+ */
+export function assertPurchaseCostPositive(unitCost: number, index: number): void {
+  const cost = Number(unitCost);
+  if (!Number.isFinite(cost) || cost <= 0) {
+    throw new ValidationError(
+      `لا يمكن الشراء بسعر صفر — أدخل سعر شراء أكبر من صفر للبند رقم ${index + 1}`,
+    );
+  }
+}
+
 @Injectable()
 export class PurchasingService {
   constructor(
@@ -69,6 +82,8 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.invoiceDate ?? null);
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
@@ -101,7 +116,7 @@ export class PurchasingService {
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item) => {
+      const processedLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -109,6 +124,7 @@ export class PurchasingService {
         }
         const quantity = item.quantity;
         const originalUnitCost = item.unitCost;
+        assertPurchaseCostPositive(originalUnitCost, index);
         const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
         const originalLineSubtotal = round2(quantity * originalUnitCost);
         const lineSubtotal = round2(quantity * unitCost);
@@ -229,7 +245,15 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * (lineUomSnapshots.get(i)?.factor ?? 1),
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -303,6 +327,7 @@ export class PurchasingService {
             note: `فاتورة شراء رقم: ${invoiceNumber}`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
@@ -626,6 +651,8 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.returnDate ?? null);
 
       if (!input.invoiceId)
         throw new ValidationError("A purchase return must reference its original invoice");
@@ -671,6 +698,8 @@ export class PurchasingService {
       type PricedLine = {
         item: (typeof input.items)[number];
         baseQuantity: number;
+        /** معامل وحدة سطر الفاتورة الأصلي — لتسجيل وحدة حركة المرتجع. */
+        factor: number;
         lineSubtotal: number;
         lineTax: number;
         /** نصيب الكمية المرتجعة من التكاليف الإضافية المرسملة في السطر الأصلي. */
@@ -730,6 +759,7 @@ export class PurchasingService {
         priced.push({
           item,
           baseQuantity,
+          factor: Number(origin.factor) || 1,
           lineSubtotal: round2(grossLine * discountFactor),
           lineTax: originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0,
           landedCost:
@@ -850,6 +880,7 @@ export class PurchasingService {
             note: `مرتجع مشتريات رقم: ${returnNumber}`,
             actorId: session.userId,
             movementTypeLegacy: null,
+            uom: { uomId: item.uomId ?? null, enteredQuantity: item.quantity, factor: line.factor },
           });
           // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
           // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
@@ -1062,7 +1093,7 @@ export class PurchasingService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item) => {
+      const processedLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -1070,6 +1101,7 @@ export class PurchasingService {
         }
         const quantity = item.quantity;
         const unitCost = item.unitCost;
+        assertPurchaseCostPositive(unitCost, index);
         const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
@@ -1226,7 +1258,20 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        const updateLineFactors: number[] = [];
+        for (const line of processedLines) {
+          const snap = await this.purchasingRepo.getLineUomSnapshot(tx, line.productId, line.uomId);
+          updateLineFactors.push(snap?.factor ?? 1);
+        }
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * updateLineFactors[i],
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -1336,6 +1381,7 @@ export class PurchasingService {
             note: `تعديل فاتورة شراء رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));

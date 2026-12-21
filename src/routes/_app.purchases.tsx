@@ -1,4 +1,5 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
+import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
@@ -2490,7 +2491,10 @@ function CreateDialog({
               options.push({
                 unit_id: row.unit_id,
                 factor_to_base: factor,
-                purchase_price: priceByUom.get(row.id) ?? baseCost * factor,
+                purchase_price:
+                  (priceByUom.get(row.id) ?? 0) > 0
+                    ? Number(priceByUom.get(row.id))
+                    : Math.round(baseCost * safeFactor(factor) * 10000) / 10000,
                 label: unit
                   ? `${lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar}${unit.short_name ? ` (${unit.short_name})` : ""}`
                   : lang === "ar"
@@ -2680,10 +2684,13 @@ function CreateDialog({
     const line = cart.find((entry) => entry.line_id === lineId);
     const unit = line?.purchase_uoms.find((option) => option.unit_id === unitId);
     if (!line || !unit) return;
+    if ((line.uom_id || "") === (unit.unit_id || "")) return;
+    // الكمية تعود إلى 1 من الوحدة الجديدة والتكلفة تصبح تكلفة الوحدة المختارة.
     update(lineId, {
-      uom_id: unit.unit_id,
-      uom_factor: unit.factor_to_base,
+      uom_id: unit.unit_id || null,
+      uom_factor: safeFactor(unit.factor_to_base),
       uom_label: unit.label,
+      quantity: defaultQuantityForUnit(unit.quantity_increment),
       quantity_increment: unit.quantity_increment,
       unit_cost: unit.purchase_price,
     });
@@ -2804,7 +2811,7 @@ function CreateDialog({
             taxRate: Number(l.tax_rate),
             batchNumber: l.batch_number.trim() || null,
             expiryDate: l.expiry_date || null,
-            uomId: l.uom_id ?? null,
+            uomId: l.uom_id || null,
           })),
         },
       });
@@ -3251,7 +3258,10 @@ function CreateDialog({
                 min={0}
                 value={toNumberOrNull(paid)}
                 onValueChange={(v) => setPaid(v == null ? "" : String(v))}
-                placeholder={t("purchases.paid_default", formatAmountNumber(total, { grouping: false }))}
+                placeholder={t(
+                  "purchases.paid_default",
+                  formatAmountNumber(total, { grouping: false }),
+                )}
                 aria-label={t("common.paid")}
               />
             ) : null}
@@ -3267,6 +3277,7 @@ function CreateDialog({
               onChange={setInvoiceDate}
               lang={lang}
               label={t("common.date")}
+              fiscalGuard
             />
           </div>
           <div className="space-y-1.5">

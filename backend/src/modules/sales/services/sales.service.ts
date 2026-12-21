@@ -36,6 +36,22 @@ import {
   resolveDocumentCurrency,
 } from "../../currency/services/currency-wiring";
 
+/**
+ * لا يُسمح ببيع بند بسعر صفر أو أقل — يحمي الإيراد وهامش الربح من الإدخال الخاطئ.
+ * مخطط Zod يمنعه عند الطلب، وهذا الحارس يمنعه لأي مستدعٍ داخلي.
+ */
+export function assertSalePricesPositive(
+  items: ReadonlyArray<{ unitPrice?: number | null; name?: string | null }>,
+): void {
+  items.forEach((item, index) => {
+    const price = Number(item.unitPrice);
+    if (!Number.isFinite(price) || price <= 0) {
+      const label = item.name?.trim() ? `«${item.name.trim()}»` : `رقم ${index + 1}`;
+      throw new ValidationError(`لا يمكن البيع بسعر صفر — أدخل سعر بيع أكبر من صفر للبند ${label}`);
+    }
+  });
+}
+
 @Injectable()
 export class SalesService {
   constructor(
@@ -69,6 +85,20 @@ export class SalesService {
   /**
    * إنشاء فاتورة بيع ذرية متكاملة
    */
+  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. */
+  private async assertProductCostsPositive(
+    tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
+    items: ReadonlyArray<{ productId?: string | null }>,
+  ): Promise<void> {
+    const ids = [...new Set(items.map((i) => i.productId).filter((id): id is string => !!id))];
+    const zeroCost = await this.salesRepo.findZeroCostProducts(tx, ids);
+    if (zeroCost.length > 0) {
+      throw new ValidationError(
+        `لا يمكن البيع وسعر التكلفة صفر — سجّل سعر تكلفة للصنف: ${zeroCost.join("، ")}`,
+      );
+    }
+  }
+
   async createSale(
     session: ServerSession,
     input: CreateSaleDto,
@@ -81,6 +111,8 @@ export class SalesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.saleDate ?? null);
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي الفاتورة على سطر واحد على الأقل");
@@ -111,6 +143,8 @@ export class SalesService {
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
+      assertSalePricesPositive(input.items);
+      await this.assertProductCostsPositive(tx, input.items);
       const processedLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
         const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
@@ -311,6 +345,7 @@ export class SalesService {
             note: `فاتورة بيع رقم: ${invoiceNumber}`,
             actorId: session.userId,
             movementTypeLegacy: "sale",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
         }
       }
@@ -511,6 +546,8 @@ export class SalesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.returnDate ?? null);
 
       if (!input.invoiceId)
         throw new ValidationError("A sales return must reference its original invoice");
@@ -559,6 +596,8 @@ export class SalesService {
       type PricedLine = {
         item: (typeof input.items)[number];
         baseQuantity: number;
+        /** معامل وحدة سطر الفاتورة الأصلي — لتسجيل وحدة حركة المرتجع. */
+        factor: number;
         baseUnitPrice: number;
         lineSubtotal: number;
         lineTax: number;
@@ -633,6 +672,7 @@ export class SalesService {
         priced.push({
           item,
           baseQuantity,
+          factor: Number(origin.factor) || 1,
           baseUnitPrice: Number(origin.unit_price),
           lineSubtotal,
           lineTax,
@@ -725,6 +765,7 @@ export class SalesService {
             note: `مرتجع مبيعات رقم: ${returnNumber}`,
             actorId: session.userId,
             movementTypeLegacy: null,
+            uom: { uomId: item.uomId ?? null, enteredQuantity: item.quantity, factor: line.factor },
           });
           returnInventoryDeltaByAccount.set(
             line.inventoryCode,
@@ -970,6 +1011,8 @@ export class SalesService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع
       let subtotal = 0;
       let totalTax = 0;
+      assertSalePricesPositive(input.items);
+      await this.assertProductCostsPositive(tx, input.items);
       const processedLines = input.items.map((item) => {
         const lineSubtotal = round2(item.quantity * item.unitPrice);
         const taxRate = item.taxRate ?? 0;
@@ -1229,6 +1272,7 @@ export class SalesService {
             note: `تعديل فاتورة بيع رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
             actorId: session.userId,
             movementTypeLegacy: "sale",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
         }
       }

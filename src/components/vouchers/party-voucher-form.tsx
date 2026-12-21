@@ -428,6 +428,7 @@ export function PartyVoucherForm({
             onChange={onDateChange}
             lang="ar"
             label="تاريخ السند"
+            fiscalGuard
             compactMobile={false}
             navField
             disabled={lockFinancial || isSubmitting}

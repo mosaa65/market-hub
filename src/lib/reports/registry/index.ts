@@ -488,6 +488,14 @@ export const REPORT_INVENTORY_ITEM_CARD: ReportDefinition = {
       align: "right",
     },
     {
+      key: "movement_unit_display_ar",
+      labelAr: "وحدة الحركة",
+      labelEn: "Movement Unit",
+      dataType: "text",
+      defaultVisible: true,
+      align: "right",
+    },
+    {
       key: "inbound_quantity",
       labelAr: "وارد (+) بوحدة الأساس",
       labelEn: "Inbound (+)",

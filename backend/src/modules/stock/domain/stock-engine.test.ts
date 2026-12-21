@@ -15,7 +15,14 @@ interface SimState {
   layerQty: number;
   layerVal: number;
   productCost: number;
-  movements: Array<InsertMovementArgs & { id: string; totalCost?: number }>;
+  movements: Array<
+    InsertMovementArgs & {
+      id: string;
+      totalCost?: number;
+      uom?: { uomId: string; enteredQuantity: number; factor: number };
+      uomTaggedWithEngineOn?: boolean;
+    }
+  >;
   costTxs: any[];
   audits: any[];
   stockEngineGucHistory: boolean[];
@@ -90,6 +97,17 @@ function createFixture(initial: Partial<SimState> = {}) {
       if (mov) {
         mov.totalCost = totalCost;
         mov.unitCost = unitCost;
+      }
+    },
+    async tagMovementUom(
+      _tx: PoolClient,
+      movementId: string,
+      uom: { uomId: string; enteredQuantity: number; factor: number },
+    ) {
+      const mov = state.movements.find((m) => m.id === movementId);
+      if (mov) {
+        mov.uom = uom;
+        mov.uomTaggedWithEngineOn = state.stockEngineGucHistory.at(-1) === true;
       }
     },
     async insertCostTransaction(_tx: PoolClient, t: any) {
@@ -461,6 +479,60 @@ async function main() {
     assert.equal(issue.unitCost, 1.234567);
     assert.equal(state.movements.at(-1)?.unitCost, 1.234567);
     assert.equal(state.layerVal, 0.011111103);
+  }
+
+  // وحدة الحركة: كرتون (×12) يُسجَّل كوحدة إدخال بينما تبقى الكمية والتكلفة بوحدة الأساس.
+  {
+    const { engine, state, tx } = createFixture({
+      inventoryQty: 48,
+      layerQty: 48,
+      layerVal: 480,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -24,
+      unitCost: null,
+      movementKind: "ISSUE",
+      sourceType: "sales_invoice",
+      sourceId: "99999999-9999-4999-8999-999999999999",
+      note: "Sell two cartons",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: "sale",
+      uom: { uomId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", enteredQuantity: 2, factor: 12 },
+    });
+    const mov = state.movements.at(-1)!;
+    assert.equal(mov.signedQty, -24);
+    assert.equal(mov.unitCost, 10);
+    assert.equal(state.inventoryQty, 24);
+    assert.deepEqual(mov.uom, {
+      uomId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      enteredQuantity: 2,
+      factor: 12,
+    });
+    assert.equal(mov.uomTaggedWithEngineOn, true);
+  }
+
+  // حركة بلا وحدة (تسوية) لا تُوسَم.
+  {
+    const { engine, state, tx } = createFixture({ inventoryQty: 5, layerQty: 5, layerVal: 50 });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -1,
+      unitCost: null,
+      movementKind: "ADJUSTMENT",
+      sourceType: "stock_adjustment",
+      sourceId: null,
+      note: "Count correction",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.movements.at(-1)?.uom, undefined);
   }
 
   console.log("All StockEngine negative-balance & return tests passed!");

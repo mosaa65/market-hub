@@ -100,6 +100,19 @@ export class SalesRepository {
    * لقطة تحويل وحدة السطر من القاعدة — المصدر الموثوق للمعامل (لا الواجهة).
    * يعيد null إذا لم يُرسل uomId أو كانت الوحدة غير مسجلة للصنف (تعامل كوحدة أساس).
    */
+  /** أسماء الأصناف (من القائمة) التي سعر تكلفتها المسجل صفر أو فارغ — لا يُباع صنف بلا تكلفة. */
+  async findZeroCostProducts(tx: PoolClient, productIds: string[]): Promise<string[]> {
+    if (productIds.length === 0) return [];
+    const { rows } = await tx.query<{ name: string }>(
+      `SELECT coalesce(nullif(name_ar, ''), name) AS name
+         FROM public.products
+        WHERE id = ANY($1::uuid[]) AND coalesce(cost_price, 0) <= 0
+        ORDER BY name`,
+      [productIds],
+    );
+    return rows.map((r) => r.name);
+  }
+
   async getLineUomSnapshot(
     tx: PoolClient,
     productId: string | null | undefined,
@@ -116,8 +129,24 @@ export class SalesRepository {
       [productId, uomId],
     );
     const row = rows[0];
-    if (!row) return null;
-    return { factor: Number(row.factor), increment: Number(row.increment) };
+    if (!row) {
+      // وحدة الأساس قد لا يكون لها سطر في product_uoms — معاملها 1.
+      const { rows: baseRows } = await tx.query<{ ok: boolean }>(
+        `SELECT true AS ok FROM public.products WHERE id = $1::uuid AND unit_id = $2::uuid`,
+        [productId, uomId],
+      );
+      if (baseRows[0]?.ok) return null;
+      // سابقًا كانت الوحدة غير المعروفة/الموقوفة تُعامل بمعامل 1 بصمت فيُخصم من
+      // المخزون كمية خاطئة (كرتون يُخصم كحبة). الرفض أسلم من حركة مخزون خاطئة.
+      throw new BusinessRuleError(
+        "وحدة السطر غير مرتبطة بالصنف أو موقوفة؛ أعد اختيار الوحدة ثم احفظ مجددًا",
+      );
+    }
+    const factor = Number(row.factor);
+    if (!Number.isFinite(factor) || factor <= 0) {
+      throw new BusinessRuleError("معامل تحويل وحدة السطر غير صالح");
+    }
+    return { factor, increment: Number(row.increment) || 1 };
   }
 
   /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */

@@ -4,6 +4,13 @@
  * لا تستدعي الواجهة Supabase مباشرةً: تمر كل الفلاتر عبر Zod هنا، ويُنفذ
  * الاستعلام باستخدام جلسة المستخدم الموثقة حتى تبقى سياسات RLS نافذة.
  */
+import {
+  formatMovementUnit,
+  isMissingMovementUnitSchema,
+  MOVEMENT_UNIT_SELECT,
+  movementUnitInfo,
+  type MovementUnitSource,
+} from "@/lib/units/movement-unit";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -863,23 +870,30 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
       [...openingByWarehouse.values()].reduce((sum, balance) => sum + balance, 0),
     );
 
-    const rawRows = await fetchAllReportRows<Record<string, any>>(() => {
-      let query = supabase
-        .from("stock_movements")
-        .select(
-          "id,product_id,warehouse_id,movement_type,quantity,unit_cost,total_cost,reference,note,created_at,products(name,name_ar,sku),warehouses(name)",
-          { count: "exact" },
-        )
-        .eq("owner_type", "COMPANY")
-        .is("owner_id", null)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true });
-      query = query.eq("product_id", filters.productId);
-      if (filters.warehouseId) query = query.eq("warehouse_id", filters.warehouseId);
-      if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-      if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-      return query;
-    }, "Inventory movements");
+    const movementSelect =
+      "id,product_id,warehouse_id,movement_type,quantity,unit_cost,total_cost,reference,note,created_at,products(name,name_ar,sku),warehouses(name)";
+    const loadMovementRows = (select: string) =>
+      fetchAllReportRows<Record<string, any>>(() => {
+        let query = (supabase.from("stock_movements") as any)
+          .select(select, { count: "exact" })
+          .eq("owner_type", "COMPANY")
+          .is("owner_id", null)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
+        query = query.eq("product_id", filters.productId);
+        if (filters.warehouseId) query = query.eq("warehouse_id", filters.warehouseId);
+        if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
+        if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
+        return query;
+      }, "Inventory movements");
+    let rawRows: Array<Record<string, any>>;
+    try {
+      rawRows = await loadMovementRows(`${movementSelect},${MOVEMENT_UNIT_SELECT}`);
+    } catch (error) {
+      // قاعدة لم يُطبَّق عليها ترحيل وحدة الحركة بعد: الكشف يعمل بوحدة الأساس فقط.
+      if (!isMissingMovementUnitSchema({ message: (error as Error)?.message })) throw error;
+      rawRows = await loadMovementRows(movementSelect);
+    }
     const rowsByWarehouse = new Map<string, any[]>();
     for (const row of rawRows as Array<Record<string, any>>) {
       const warehouseRows = rowsByWarehouse.get(row.warehouse_id) ?? [];
@@ -930,6 +944,16 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         base_uom_id: baseUomId,
         base_uom_name: baseUomName,
         base_uom_name_ar: baseUomNameAr,
+        movement_unit_name: movementUnitInfo(source as MovementUnitSource, false)?.unitName ?? null,
+        movement_unit_name_ar:
+          movementUnitInfo(source as MovementUnitSource, true)?.unitName ?? null,
+        movement_unit_quantity:
+          movementUnitInfo(source as MovementUnitSource, true)?.enteredQuantity ?? null,
+        movement_unit_factor: movementUnitInfo(source as MovementUnitSource, true)?.factor ?? null,
+        movement_unit_display_ar:
+          formatMovementUnit(movementUnitInfo(source as MovementUnitSource, true)) ??
+          baseUomNameAr ??
+          null,
         warehouse_name: source.warehouses?.name,
       };
     });

@@ -1943,6 +1943,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         onChange={setProductionDate}
                         lang="ar"
                         label="تاريخ الإنتاج"
+                        fiscalGuard
                         className="w-full"
                         controlClassName="h-10 rounded-xl border-border/80 bg-background/80 text-xs"
                       />
