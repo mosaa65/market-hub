@@ -73,7 +73,7 @@ export class UpsertLeaveRequestDto extends createZodDto(upsertLeaveRequestSchema
 
 export const decideLeaveRequestSchema = z.object({
   id: z.string().uuid({ message: "المعرّف مطلوب" }),
-  approve: z.boolean({ required_error: "القرار مطلوب" }),
+  approve: z.boolean({ error: "القرار مطلوب" }),
   reason: z.string().trim().max(1000).nullable().optional(),
 });
 export class DecideLeaveRequestDto extends createZodDto(decideLeaveRequestSchema) {}

@@ -143,7 +143,7 @@ export class UpsertOvertimeDto extends createZodDto(upsertOvertimeSchema) {}
 
 export const decideOvertimeSchema = z.object({
   id: z.string().uuid({ message: "المعرّف مطلوب" }),
-  approve: z.boolean({ required_error: "القرار مطلوب" }),
+  approve: z.boolean({ error: "القرار مطلوب" }),
   reason: z.string().trim().max(500).nullable().optional(),
 });
 export class DecideOvertimeDto extends createZodDto(decideOvertimeSchema) {}

@@ -60,7 +60,7 @@ export class StockAdjustmentDto extends createZodDto(stockAdjustmentSchema) {}
 
 export const costingMethodSchema = z.object({
   method: z.literal("MOVING_AVERAGE", {
-    errorMap: () => ({ message: "طريقة التكلفة المدعومة حالياً هي MOVING_AVERAGE فقط" }),
+    error: "طريقة التكلفة المدعومة حالياً هي MOVING_AVERAGE فقط",
   }),
 });
 

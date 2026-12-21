@@ -54,7 +54,12 @@ export interface CreateJournalEntryInnerInput {
   exchangeRate?: number | null;
   /** معرّف الشركة (المرحلة 10) — يُشتق من الجلسة إن غاب (NULL = مشترك). */
   companyId?: string | null;
-  lines: Array<z.infer<typeof journalLineSchema>>;
+  /**
+   * سطور القيد. `z.input` (لا `z.infer`) لأن `debit`/`credit` لهما `.default(0)`:
+   * في Zod 4 يصبح الناتج المطبَّع إلزامياً، بينما مُستدعو `createJournalEntryInner`
+   * (المستندات/الخزينة/المخزون) يمرّرون سطوراً بمبلغ واحد فقط (مدين أو دائن).
+   */
+  lines: Array<z.input<typeof journalLineSchema>>;
 }
 
 export const reverseJournalEntrySchema = z.object({

@@ -94,7 +94,7 @@ export type HrCapability = (typeof HR_CAPABILITIES)[number];
 export const grantCapabilitySchema = z.object({
   user_id: z.string().uuid({ message: "معرّف المستخدم مطلوب" }),
   capability: z.enum(HR_CAPABILITIES, {
-    errorMap: () => ({ message: "قدرة غير معروفة" }),
+    error: "قدرة غير معروفة",
   }),
 });
 export class GrantCapabilityDto extends createZodDto(grantCapabilitySchema) {}
