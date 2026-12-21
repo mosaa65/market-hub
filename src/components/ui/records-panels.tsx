@@ -82,6 +82,11 @@ export interface RecordsFilterPanelProps {
   values: FilterValues;
   onSubmit: (values: FilterValues) => void;
   title?: string;
+  /** Custom date controls for screens with a dedicated range/period navigator. */
+  dateRangeControl?: (
+    value: FilterValues[string],
+    onChange: (value: FilterValues[string]) => void,
+  ) => React.ReactNode;
   /**
    * مفتاح حفظ إعدادات الفلترة لهذه الشاشة (مثل "sales"). عند تمريره يظهر زر
    * الإعدادات في رأس الشيت، ويُحفظ فيه مثلًا «الفترة الافتراضية عند الفتح».
@@ -96,6 +101,7 @@ export function RecordsFilterPanel({
   values,
   onSubmit,
   title,
+  dateRangeControl,
   settingsScope,
 }: RecordsFilterPanelProps) {
   const { t, dir } = useI18n();
@@ -290,11 +296,17 @@ export function RecordsFilterPanel({
             title={definition.label}
             icon={filterIcon(definition.type)}
           >
-            <FilterControl
-              def={definition}
-              value={draft[definition.key]}
-              onChange={(value) => setDraft((prev) => ({ ...prev, [definition.key]: value }))}
-            />
+            {definition.type === "date-range" && dateRangeControl ? (
+              dateRangeControl(draft[definition.key], (value) =>
+                setDraft((prev) => ({ ...prev, [definition.key]: value })),
+              )
+            ) : (
+              <FilterControl
+                def={definition}
+                value={draft[definition.key]}
+                onChange={(value) => setDraft((prev) => ({ ...prev, [definition.key]: value }))}
+              />
+            )}
           </VortexFilterSection>
         ))}
       </>

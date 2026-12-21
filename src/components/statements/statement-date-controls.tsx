@@ -1,15 +1,12 @@
 /**
  * StatementDateControls — مكوّن التاريخ في شاشات الكشوفات.
  *
- * زرّان فقط، بمسافة واضحة بينهما:
- *   1. «إدخال يدوي»: نافذة صغيرة فيها حقلا «من / إلى» يكتب فيهما المستخدم
- *      التاريخ مباشرة، ولا يُطبَّق شيء إلا عند الضغط على «تطبيق».
- *   2. «الفترة»: مكوّن الفترة الخاص بلوحة التحكم (يوم / أسبوع / شهر / سنة
- *      مع اختصارات اليوم وأمس…) داخل نافذة منبثقة.
+ * مكوّنا التاريخ والفترة اللذان يُعرضان داخل نافذة فلترة الكشف.
  *
  * كان هنا سابقًا حقلا تاريخ منفصلان (PosDatePicker) إضافة لزر الفترة، فتزاحمت
  * الأزرار وتعلّقت على الشاشات الضيقة.
  */
+import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarRange, Check, Keyboard, X } from "lucide-react";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
@@ -31,6 +28,8 @@ export interface StatementDateControlsProps {
   lang: string;
   /** يُستدعى بالفترة الجديدة؛ preset = وضع لوحة التحكم أو "custom" أو "all". */
   onChange: (next: { from: string; to: string; preset: string }) => void;
+  showPeriod?: boolean;
+  embedded?: boolean;
   className?: string;
 }
 
@@ -55,6 +54,8 @@ export function StatementDateControls({
   to,
   lang,
   onChange,
+  showPeriod = true,
+  embedded = false,
   className,
 }: StatementDateControlsProps) {
   const isAr = lang.startsWith("ar");
@@ -103,6 +104,66 @@ export function StatementDateControls({
       ? "إدخال يدوي"
       : "Manual dates";
   const draftInvalid = Boolean(draftFrom && draftTo && draftFrom > draftTo);
+
+  if (embedded) {
+    const rangeValue = (nextFrom: string, nextTo: string) => ({
+      from: nextFrom,
+      to: nextTo,
+      preset: matchDatePreset(nextFrom, nextTo) ?? (nextFrom || nextTo ? "custom" : "all"),
+    });
+
+    return (
+      <div className={cn("space-y-3", className)}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+              {isAr ? "من تاريخ" : "From"}
+            </span>
+            <PosDatePicker
+              value={from}
+              onChange={(value) => onChange(rangeValue(value, to))}
+              lang={lang}
+              label={isAr ? "من تاريخ" : "From"}
+              compactMobile={false}
+              allowEmpty
+              className="w-full"
+              controlClassName="min-w-0"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="block px-1 text-[10.5px] font-semibold text-muted-foreground">
+              {isAr ? "إلى تاريخ" : "To"}
+            </span>
+            <PosDatePicker
+              value={to}
+              onChange={(value) => onChange(rangeValue(from, value))}
+              lang={lang}
+              label={isAr ? "إلى تاريخ" : "To"}
+              compactMobile={false}
+              allowEmpty
+              className="w-full"
+              controlClassName="min-w-0"
+            />
+          </label>
+        </div>
+        <DashboardPeriodNavigator
+          mode={mode}
+          anchor={anchor}
+          now={now}
+          isAr={isAr}
+          onChange={(nextMode, nextAnchor) => {
+            setMode(nextMode);
+            setAnchor(nextAnchor);
+            const range = getDashboardPeriod(nextMode, nextAnchor);
+            onChange({ from: range.startDay, to: range.endDay, preset: nextMode });
+          }}
+          className="shadow-none"
+        />
+      </div>
+    );
+  }
+
+  if (!showPeriod) return null;
 
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-2.5", className)}>

@@ -710,21 +710,6 @@ export function StatementPage() {
     return true;
   }).length;
 
-  /** تطبيق فترة من مكوّن التاريخ أو من فترة لوحة التحكم، مع مزامنة شيت الفلترة. */
-  function applyDateRange(next: { from: string; to: string; preset: string }) {
-    setFrom(next.from);
-    setTo(next.to);
-    setActivePreset(next.preset);
-    setRecordFilters((current) => ({
-      ...current,
-      date: {
-        from: next.from || undefined,
-        to: next.to || undefined,
-        preset: matchDatePreset(next.from, next.to) ?? undefined,
-      },
-    }));
-  }
-
   function applyRecordFilters(next: typeof recordFilters) {
     setRecordFilters(next);
     const dateRange = next.date;
@@ -1174,9 +1159,6 @@ export function StatementPage() {
                 )}
               </Button>
             )}
-
-            {/* مكوّن التاريخ بجانب منتقي الطرف + زر فترة لوحة التحكم */}
-            <StatementDateControls from={from} to={to} lang={lang} onChange={applyDateRange} />
           </div>
         </div>
 
@@ -1293,6 +1275,24 @@ export function StatementPage() {
           }}
           title={ar ? "تصفية الكشف" : "Filter statement"}
           settingsScope={STATEMENT_FILTER_SETTINGS_SCOPE}
+          dateRangeControl={(value, setValue) => {
+            const range = typeof value === "object" && value ? value : {};
+            return (
+              <StatementDateControls
+                from={range.from ?? ""}
+                to={range.to ?? ""}
+                lang={lang}
+                embedded
+                onChange={(next) =>
+                  setValue({
+                    from: next.from || undefined,
+                    to: next.to || undefined,
+                    preset: matchDatePreset(next.from, next.to) ?? undefined,
+                  })
+                }
+              />
+            );
+          }}
         />
         <RecordsSortPanel
           open={sortOpen}
