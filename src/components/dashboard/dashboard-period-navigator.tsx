@@ -11,7 +11,7 @@
  *     سنة   → شبكة سنوات (اختيار سنة).
  * - الاختيار يبقى كما هو حتى يغيّره المستخدم (الافتراضي: اليوم).
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendarCheck, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -79,6 +79,14 @@ export interface DashboardPeriodNavigatorProps {
   allShortcut?: { active: boolean; onSelect: () => void };
   /** Allows navigating and picking future periods (record filters may need them). */
   allowFuture?: boolean;
+  /**
+   * `modes` (dashboard): يوم/أسبوع/شهر/سنة في الرأس والاختصارات تحته.
+   * `shortcuts` (فلاتر السجلات): الاختصارات نفسها في الرأس داخل شريط يتمرّر،
+   * وكل اختصار يحدد وضع التنقّل — فلا تكرار.
+   */
+  layout?: "modes" | "shortcuts";
+  /** زر إضافي في صف التنقّل بجانب زر العودة (مثل التثبيت). */
+  headerAction?: ReactNode;
 }
 
 function d(n: number | string) {
@@ -95,6 +103,8 @@ export function DashboardPeriodNavigator({
   showJournalLink = true,
   allShortcut,
   allowFuture = false,
+  layout = "modes",
+  headerAction,
 }: DashboardPeriodNavigatorProps) {
   const today = startOfDay(now);
   const idle = Boolean(allShortcut?.active);
@@ -102,6 +112,18 @@ export function DashboardPeriodNavigator({
   const currentRange = getDashboardPeriod(mode, today);
   const isCurrent = dateKey(range.start) === dateKey(currentRange.start);
   const canGoNext = allowFuture || range.end.getTime() <= currentRange.start.getTime();
+
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!strip || !active) return;
+    const s = strip.getBoundingClientRect();
+    const a = active.getBoundingClientRect();
+    if (a.left < s.left || a.right > s.right) {
+      strip.scrollBy({ left: a.left - s.left - (s.width - a.width) / 2, behavior: "smooth" });
+    }
+  }, [mode, anchor, idle]);
 
   // الشهر المعروض في الشبكة (يمكن تصفّحه دون تغيير الاختيار).
   const [viewMonth, setViewMonth] = useState<Date>(() => startOfMonth(anchor));
@@ -129,9 +151,11 @@ export function DashboardPeriodNavigator({
     label: string;
     active: boolean;
     apply: () => void;
+    mode?: DashboardPeriodMode;
   }> = [
     {
       key: "today",
+      mode: "day",
       label: isAr ? "اليوم" : "Today",
       active: mode === "day" && dateKey(anchor) === dateKey(today),
       apply: () => onChange("day", today),
@@ -144,18 +168,21 @@ export function DashboardPeriodNavigator({
     },
     {
       key: "week",
+      mode: "week",
       label: isAr ? "هذا الأسبوع" : "This week",
       active: mode === "week" && dateKey(startOfWeek(anchor)) === dateKey(startOfWeek(today)),
       apply: () => onChange("week", startOfWeek(today)),
     },
     {
       key: "month",
+      mode: "month",
       label: isAr ? "هذا الشهر" : "This month",
       active: mode === "month" && dateKey(startOfMonth(anchor)) === dateKey(startOfMonth(today)),
       apply: () => onChange("month", startOfMonth(today)),
     },
     {
       key: "year",
+      mode: "year",
       label: isAr ? "هذه السنة" : "This year",
       active: mode === "year" && anchor.getFullYear() === today.getFullYear(),
       apply: () => onChange("year", startOfYear(today)),
@@ -329,7 +356,7 @@ export function DashboardPeriodNavigator({
       )}
     >
       {/* ── رأس التنقّل: يملأ عرض الحاوية بالكامل ── */}
-      <div className="space-y-2 border-b border-border/50 pb-2.5">
+      <div className={cn("border-b border-border/50 pb-2.5", layout === "modes" && "space-y-2")}>
         {/* صف التنقّل: السابق · قائمة الأوضاع المصغّرة · العودة · التالي */}
         <div className="flex items-center gap-1.5">
           <button
@@ -341,26 +368,60 @@ export function DashboardPeriodNavigator({
             <ChevronRight className="size-4 rotate-180 rtl:rotate-0" />
           </button>
 
-          <div className="relative grid min-w-0 flex-1 grid-cols-4 rounded-full border border-border/70 bg-zinc-100/80 p-0.5 dark:bg-zinc-900/70">
-            <span
-              aria-hidden
-              className="absolute inset-y-0.5 w-[calc(25%-1px)] rounded-full bg-gradient-to-r from-amber-500 to-amber-600 shadow-sm transition-[inset-inline-start] duration-300 ease-out"
-              style={{ insetInlineStart: `calc(${modeIndex * 25}% + 2px)` }}
-            />
-            {MODES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => onChange(m, mode === m ? anchor : m === "day" ? today : anchor)}
-                className={cn(
-                  "relative z-10 h-7 rounded-full text-[11px] font-bold transition-colors",
-                  mode === m ? "text-white" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {periodModeLabel(m, isAr)}
-              </button>
-            ))}
-          </div>
+          {layout === "shortcuts" ? (
+            <div
+              ref={stripRef}
+              role="tablist"
+              aria-label={isAr ? "اختصارات الفترة" : "Period shortcuts"}
+              className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto rounded-full border border-border/70 bg-zinc-100/80 p-0.5 [scrollbar-width:none] dark:bg-zinc-900/70 [&::-webkit-scrollbar]:hidden"
+            >
+              {shortcuts.map((s) => {
+                // الاختصار الذي يطابق وضع التنقّل الحالي (مثلًا شهر سابق ← «هذا الشهر»).
+                const modeHint = !s.active && !idle && s.mode === mode && s.key !== "yesterday";
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={s.active}
+                    data-active={s.active || modeHint ? "true" : undefined}
+                    onClick={s.apply}
+                    className={cn(
+                      "h-7 shrink-0 flex-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold transition-all active:scale-95",
+                      s.active
+                        ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-sm"
+                        : modeHint
+                          ? "bg-background text-amber-700 shadow-2xs ring-1 ring-amber-500/40 dark:text-amber-300"
+                          : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="relative grid min-w-0 flex-1 grid-cols-4 rounded-full border border-border/70 bg-zinc-100/80 p-0.5 dark:bg-zinc-900/70">
+              <span
+                aria-hidden
+                className="absolute inset-y-0.5 w-[calc(25%-1px)] rounded-full bg-gradient-to-r from-amber-500 to-amber-600 shadow-sm transition-[inset-inline-start] duration-300 ease-out"
+                style={{ insetInlineStart: `calc(${modeIndex * 25}% + 2px)` }}
+              />
+              {MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onChange(m, mode === m ? anchor : m === "day" ? today : anchor)}
+                  className={cn(
+                    "relative z-10 h-7 rounded-full text-[11px] font-bold transition-colors",
+                    mode === m ? "text-white" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {periodModeLabel(m, isAr)}
+                </button>
+              ))}
+            </div>
+          )}
 
           {!isCurrent && (
             <button
@@ -372,6 +433,7 @@ export function DashboardPeriodNavigator({
               <RotateCcw className="size-3.5" />
             </button>
           )}
+          {headerAction}
           <button
             type="button"
             onClick={() => step(1)}
@@ -384,28 +446,30 @@ export function DashboardPeriodNavigator({
         </div>
 
         {/* اختصارات سريعة — ممتدة على عرض الحاوية كاملًا */}
-        <div
-          className={cn(
-            "grid gap-1",
-            shortcuts.length > 5 ? "grid-cols-3 min-[420px]:grid-cols-6" : "grid-cols-5",
-          )}
-        >
-          {shortcuts.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={s.apply}
-              className={cn(
-                "h-7 min-w-0 truncate rounded-full border px-1 text-[10.5px] font-bold transition-all active:scale-95",
-                s.active
-                  ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  : "border-border/60 bg-zinc-50 text-muted-foreground hover:text-foreground dark:bg-zinc-900/60",
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+        {layout === "modes" && (
+          <div
+            className={cn(
+              "grid gap-1",
+              shortcuts.length > 5 ? "grid-cols-3 min-[420px]:grid-cols-6" : "grid-cols-5",
+            )}
+          >
+            {shortcuts.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={s.apply}
+                className={cn(
+                  "h-7 min-w-0 truncate rounded-full border px-1 text-[10.5px] font-bold transition-all active:scale-95",
+                  s.active
+                    ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    : "border-border/60 bg-zinc-50 text-muted-foreground hover:text-foreground dark:bg-zinc-900/60",
+                )}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ── جسم متكيّف حسب الوضع ── */}

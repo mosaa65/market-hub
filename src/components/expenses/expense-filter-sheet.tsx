@@ -12,6 +12,10 @@ import { cn } from "@/lib/utils";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
+import { dateFilterPinScope } from "@/components/ui/records-date-range";
+
+/** مفتاح تثبيت فترة المصروفات (يُطبَّق عند فتح السجل). */
+export const EXPENSE_DATE_PIN_KEY = "date";
 import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
 import {
   EMPTY_EXPENSE_FILTERS,
@@ -301,6 +305,7 @@ export function ExpenseFilterSheet({
             }))
           }
           lang={lang}
+          pinScope={dateFilterPinScope(EXPENSE_DATE_PIN_KEY)}
         />
       </VortexFilterSection>
     </VortexFilterSheet>
