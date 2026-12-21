@@ -17,7 +17,8 @@
     "test:e2e": "node test-routes.js",
     "backup-run-once": "node dist/backup-worker/main.js",
     "backup-restore-staging": "node dist/backup-worker/restore.js",
-    "test:gdrive-backup": "npm run build && node --test dist/modules/google-drive-backup/__tests__/*.spec.js"
+    "test:gdrive-backup": "npm run build && node --test dist/modules/google-drive-backup/__tests__/*.spec.js",
+    "test:stock-adjustment-it": "node --import tsx --test src/modules/stock/services/stock-adjustment.integration.test.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.0",
