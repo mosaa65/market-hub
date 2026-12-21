@@ -367,6 +367,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }
@@ -376,6 +379,9 @@ export class PurchasingService {
         debit?: number;
         credit?: number;
         memo?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+        original_credit?: number | null;
       }> = [];
       // تبقى قيمة المخزون في الأستاذ العام مطابقة تمامًا لقيمة الطبقات (layerDelta).
       // وأي فرق تسوية مخزون سالب أو تقريب وحدة يُثبت في 5112 (فروق تقييم المخزون).
@@ -448,6 +454,9 @@ export class PurchasingService {
             journalLines.push({
               account_code: splitAccount,
               credit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_credit: s.originalAmount ?? s.amount,
               memo: `سداد مجزأ — فاتورة مشتريات ${invoiceNumber}`,
             });
           }
@@ -1325,6 +1334,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }
