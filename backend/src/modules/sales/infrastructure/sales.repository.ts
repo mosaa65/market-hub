@@ -356,7 +356,7 @@ export class SalesRepository {
   async insertCustomerPaymentSplit(
     tx: PoolClient,
     split: {
-      customerId: string;
+      customerId: string | null;
       invoiceId: string;
       paymentMethod: string;
       paymentMethodId: string | null;

@@ -33,6 +33,9 @@ export const createSaleSchema = z.object({
   currencyCode: z.string().trim().length(3).nullable().optional(),
   /** سعر الصرف المجمّد للفاتورة مقابل العملة الأساسية — اختياري. */
   exchangeRate: z.number().positive().nullable().optional(),
+  paymentCurrencyCode: z.string().trim().length(3).nullable().optional(),
+  paymentExchangeRate: z.number().positive().nullable().optional(),
+  paymentOriginalAmount: z.number().positive().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),

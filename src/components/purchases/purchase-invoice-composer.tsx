@@ -1359,6 +1359,9 @@ export function PurchaseInvoiceComposer({
             discount: isForeignCurrency ? toBase(discountNum) : discountNum,
             currencyCode: baseCurrency,
             exchangeRate: 1,
+            paymentCurrencyCode: paidNum > 0 ? effectiveCurrency : null,
+            paymentExchangeRate: paidNum > 0 ? fxRate : null,
+            paymentOriginalAmount: paidNum > 0 ? Math.round((paidNum / fxRate) * 100) / 100 : null,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0

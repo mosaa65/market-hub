@@ -200,6 +200,27 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      // الدفع المباشر قد يكون بعملة أجنبية حتى مع بقاء الفاتورة بالعملة الأساسية.
+      // نحوله إلى سطر دفع موثق ليستفيد منه سجل العميل والخزينة والتقارير.
+      const directTenderSplits =
+        tenderSplits.length === 0 && cashPaid > 0 && input.paymentCurrencyCode
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: cashPaid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: input.paymentCurrencyCode,
+                exchangeRate: input.paymentExchangeRate ?? 1,
+                originalAmount:
+                  input.paymentOriginalAmount ??
+                  round2(cashPaid / (input.paymentExchangeRate ?? 1)),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
 
       let advanceApplied = 0;
       let effectivePaid = cashPaid;
@@ -378,10 +399,10 @@ export class SalesService {
       }
 
       // تسجيل قنوات الخزينة فقط؛ الرصيد الدائن والآجل تعليمات تسوية وليسا تحصيلًا.
-      if (tenderSplits.length > 0 && input.customerId) {
-        for (const split of tenderSplits) {
+      if (recordedTenderSplits.length > 0) {
+        for (const split of recordedTenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
-            customerId: input.customerId,
+            customerId: input.customerId ?? null,
             invoiceId,
             paymentMethod: split.method,
             paymentMethodId: split.paymentMethodId ?? null,
@@ -411,8 +432,8 @@ export class SalesService {
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
-        if (tenderSplits.length > 0) {
-          for (const s of tenderSplits) {
+        if (recordedTenderSplits.length > 0) {
+          for (const s of recordedTenderSplits) {
             const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,

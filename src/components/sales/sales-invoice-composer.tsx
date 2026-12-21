@@ -1336,6 +1336,9 @@ export function SalesInvoiceComposer({
         // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.
         currencyCode: baseCurrency,
         exchangeRate: 1,
+        paymentCurrencyCode: cashPaid > 0 ? effectiveCurrency : null,
+        paymentExchangeRate: cashPaid > 0 ? fxRate : null,
+        paymentOriginalAmount: cashPaid > 0 ? Math.round((cashPaid / fxRate) * 100) / 100 : null,
         paymentSplits:
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
@@ -2048,7 +2051,7 @@ export function SalesInvoiceComposer({
                           onChange={setCurrencyCode}
                           baseCurrency={baseCurrency}
                           disabled={submitting}
-                        aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
+                          aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
                           className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
                         />
                         {isForeignCurrency && (

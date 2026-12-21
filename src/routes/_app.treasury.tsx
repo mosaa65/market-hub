@@ -69,6 +69,7 @@ import {
 import { kindLabel } from "@/lib/statements/engine";
 import type { StatementEntryKind } from "@/lib/statements/types";
 import { formatSystemNumber } from "@/lib/format-preferences";
+import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 
@@ -102,6 +103,9 @@ export interface TreasuryMovementRow {
   vesselType: "cashbox" | "bank" | "wallet" | "unassigned";
   vesselName: string;
   paymentMethod: string;
+  currencyCode: string | null;
+  exchangeRate: number | null;
+  originalAmount: number | null;
   debit: number;
   credit: number;
 }
@@ -191,6 +195,17 @@ export function TreasuryRegistersPage() {
         const rawMethod = (meta.paymentMethod as string) || "";
         const documentDate = typeof meta.documentDate === "string" ? meta.documentDate : null;
 
+        const currencyCode = entry.currencyCode?.trim().toUpperCase() || null;
+        const exchangeRate = entry.exchangeRate != null ? Number(entry.exchangeRate) : null;
+        const originalAmount = entry.originalAmount != null ? Number(entry.originalAmount) : null;
+        const currencyNote =
+          currencyCode &&
+          originalAmount != null &&
+          exchangeRate != null &&
+          (exchangeRate !== 1 || currencyCode !== "YER")
+            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), "YER")}`
+            : "";
+
         return {
           id: entry.id,
           occurredAt: entry.occurredAt,
@@ -204,7 +219,7 @@ export function TreasuryRegistersPage() {
           // لا يُعرض معرّف UUID أبدًا: رقم المستند الموحد أو لا شيء.
           reference: entry.reference?.trim() || "",
           referenceType: entry.referenceType ?? "",
-          description: entry.description || "-",
+          description: `${entry.description || "-"}${currencyNote}`,
           party,
           vesselId,
           vesselType,
@@ -212,6 +227,9 @@ export function TreasuryRegistersPage() {
           paymentMethod: rawMethod ? paymentMethodLabel(rawMethod, isRtl ? "ar" : "en") : "-",
           debit: Number(entry.debit || 0),
           credit: Number(entry.credit || 0),
+          currencyCode,
+          exchangeRate,
+          originalAmount,
         };
       });
 

@@ -65,6 +65,9 @@ export const createPurchaseSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable()
     .optional(),
+  paymentCurrencyCode: z.string().trim().length(3).nullable().optional(),
+  paymentExchangeRate: z.number().positive().nullable().optional(),
+  paymentOriginalAmount: z.number().positive().nullable().optional(),
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),

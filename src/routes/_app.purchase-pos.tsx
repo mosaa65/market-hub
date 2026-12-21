@@ -1590,6 +1590,9 @@ function PurchasePOSPage() {
           supplierId,
           currencyCode: baseCurrency,
           exchangeRate: 1,
+          paymentCurrencyCode: paidN > 0 ? effectiveCurrency : null,
+          paymentExchangeRate: paidN > 0 ? fxRate : null,
+          paymentOriginalAmount: paidN > 0 ? Math.round((paidN / fxRate) * 100) / 100 : null,
           invoiceDate: purchaseDate,
           paymentMethod:
             paymentMethod === "split"

@@ -14,6 +14,9 @@ export interface CreateSaleUnifiedArgs {
   /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
   currencyCode?: string | null;
   exchangeRate?: number | null;
+  paymentCurrencyCode?: string | null;
+  paymentExchangeRate?: number | null;
+  paymentOriginalAmount?: number | null;
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentMethodId?: string | null;

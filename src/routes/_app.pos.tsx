@@ -2219,6 +2219,10 @@ function POSPage() {
           paymentMethodId: selectedSingleMethod?.id ?? null,
           currencyCode: baseCurrency,
           exchangeRate: 1,
+          paymentCurrencyCode: cashTender > 0 ? effectiveCurrency : null,
+          paymentExchangeRate: cashTender > 0 ? fxRate : null,
+          paymentOriginalAmount:
+            cashTender > 0 ? Math.round((cashTender / fxRate) * 100) / 100 : null,
           paid: toBaseAmount(Math.min(Math.max(cashTender, 0), total)),
           discount: toBaseAmount(discountN),
           note: finalNote as any,

@@ -399,6 +399,9 @@ export const nestApi = {
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
@@ -855,6 +858,9 @@ export const nestApi = {
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       /** B5: تاريخ الفاتورة — ظٹظڈظƒتب في created_at. */
       invoiceDate?: string | null;
       paid?: number | null;
