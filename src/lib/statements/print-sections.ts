@@ -11,7 +11,15 @@
 
 import type { StatementCompanyInfo } from "./company";
 import { STATEMENT_COMPANY } from "./company";
-import { directionLabel, esc, fmtAmount, fmtDate, fmtMoney, fmtOrDash } from "./format";
+import {
+  directionLabel,
+  esc,
+  fmtAmount,
+  fmtDate,
+  fmtMoney,
+  fmtOrDash,
+  fmtSignedAmount,
+} from "./format";
 import { kindLabel } from "./engine";
 import { statementPrintStyles } from "./print-styles";
 import type { StatementLayout, StatementResult } from "./types";
@@ -194,9 +202,36 @@ function renderEntityAndSummary(
 function renderIntegrityWarning(result: StatementResult, lang: "ar" | "en"): string {
   if (!result.integrity.hasGap) return "";
   const ar = lang === "ar";
-  const diff = fmtAmount(Math.abs(result.integrity.difference ?? 0));
+  const rawDiff = result.integrity.difference ?? 0;
+  const signedDiff = fmtSignedAmount(rawDiff);
+  const absDiff = fmtAmount(Math.abs(rawDiff));
   const ledger = fmtAmount(result.integrity.ledgerBalance);
   const cached = fmtAmount(result.integrity.cachedBalance ?? 0);
+  const status = result.integrity.status ?? "unclassified";
+
+  let detailAr =
+    "تم رصد فرق بين رصيد الدفتر والرصيد المخزَّن ولم يُنسب تلقائيًا لسبب محدد. يُنصح بمراجعة تقرير المطابقة قبل أي تعديل.";
+  let detailEn =
+    "A discrepancy was detected between ledger and cached balance with no single automated cause. Review the reconciliation report before any adjustment.";
+
+  if (status === "sign_inversion_suspected" || result.integrity.signInversionSuspected) {
+    detailAr =
+      "تنبيه حرج: اشتباه انعكاس إشارة الرصيد (القيمة متقاربة بإشارة متعاكسة). لا يُنصح بإعادة الاحتساب التلقائي قبل فحص طبيعة القيود.";
+    detailEn =
+      "Critical: suspected balance sign inversion (opposite signs). Do not run automatic recalculation before auditing entries.";
+  } else if (status === "ledger_empty") {
+    detailAr = "الدفتر فارغ مع وجود رصيد مخزَّن غير صفري. تحقّق من الترحيل التاريخي أو الأرصدة الافتتاحية.";
+    detailEn = "Ledger is empty while cached balance is non-zero. Verify historical postings or opening balances.";
+  } else if (status === "orphan_reference") {
+    detailAr = "يوجد مراجع دفترية غير مرتبطة بمستندات قائمة. يُرجى مراجعة المستندات المرجعية.";
+    detailEn = "Ledger references missing source documents. Please audit document references.";
+  } else if (status === "missing_document_movement") {
+    detailAr = "يوجد مستندات قائمة لم يُعثر لها على قيد مقابل في الدفتر.";
+    detailEn = "Existing documents appear to be missing corresponding ledger entries.";
+  } else if (status === "gl_mismatch") {
+    detailAr = "يوجد فرق مقارنة مع حساب الأستاذ العام (GL).";
+    detailEn = "Mismatch detected against the general ledger control account.";
+  }
 
   return `
   <div class="warn">
@@ -209,10 +244,73 @@ function renderIntegrityWarning(result: StatementResult, lang: "ar" | "en"): str
       }</b>
       ${
         ar
-          ? `رصيد الدفتر المُحتسب <span dir="ltr">${ledger}</span> مقابل الرصيد المخزَّن <span dir="ltr">${cached}</span> — الفرق <span dir="ltr">${diff}</span>. السبب المرجّح: مرتجعات أو تسويات لم تُقيَّد في دفتر العميل. يُنصح بمراجعة تقرير المطابقة قبل الاعتماد على الرصيد المخزَّن.`
-          : `Ledger ${ledger} vs cached ${cached} — difference ${diff}. Likely unposted returns or adjustments.`
+          ? `رصيد الدفتر <span dir="ltr">${ledger}</span> مقابل الرصيد المخزَّن <span dir="ltr">${cached}</span> — الفرق الموقّع <span dir="ltr">${signedDiff}</span> (القيمة المطلقة <span dir="ltr">${absDiff}</span>). ${esc(detailAr)}`
+          : `Ledger ${ledger} vs cached ${cached} — signed diff ${signedDiff} (abs ${absDiff}). ${esc(detailEn)}`
       }
     </div>
+  </div>`;
+}
+
+function renderFilterAndWarnings(result: StatementResult, lang: "ar" | "en"): string {
+  const ar = lang === "ar";
+  const blocks: string[] = [];
+  if (result.filterDescription) {
+    blocks.push(
+      `<div class="warn" style="border-color:#0284c7;background:#f0f9ff;color:#0c4a6e;">
+        <span>&#9432;</span>
+        <div><b>${ar ? "نطاق التصفية النشطة:" : "Active filter scope:"}</b> ${esc(result.filterDescription)} (${ar ? `عدد الصفوف: ${result.countedRows}` : `Rows: ${result.countedRows}`})</div>
+      </div>`,
+    );
+  }
+  if (result.partialData && result.warnings && result.warnings.length > 0) {
+    blocks.push(
+      `<div class="warn">
+        <span>&#9888;</span>
+        <div>
+          <b>${ar ? "بيانات جزئية في مصادر مساندة:" : "Partial data warning:"}</b>
+          ${result.warnings.map((w) => esc(w)).join(" · ")}
+        </div>
+      </div>`,
+    );
+  }
+  return blocks.join("");
+}
+
+function renderInformationalSection(result: StatementResult, lang: "ar" | "en"): string {
+  if (!result.informationalRows || result.informationalRows.length === 0) return "";
+  const ar = lang === "ar";
+  const rowsHtml = result.informationalRows
+    .map(
+      (row) => `<tr>
+        <td>${esc(fmtDate(row.occurredAt, lang))}</td>
+        <td dir="ltr">${esc(row.reference ?? "—")}</td>
+        <td>${esc(row.description ?? "—")}</td>
+        <td class="num debit">${fmtOrDash(row.debit)}</td>
+        <td class="num credit">${fmtOrDash(row.credit)}</td>
+      </tr>`,
+    )
+    .join("");
+  return `
+  <div style="margin-top:14px;">
+    <div style="font-size:11px;font-weight:700;margin-bottom:4px;color:#0369a1;">
+      ${
+        ar
+          ? `حركات معلوماتية غير مؤثرة على الرصيد والمجاميع (${result.informationalRows.length})`
+          : `Informational rows excluded from balance & totals (${result.informationalRows.length})`
+      }
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>${ar ? "التاريخ" : "Date"}</th>
+          <th>${ar ? "المرجع" : "Reference"}</th>
+          <th>${ar ? "البيان" : "Description"}</th>
+          <th class="num">${ar ? "مدين" : "Debit"}</th>
+          <th class="num">${ar ? "دائن" : "Credit"}</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
   </div>`;
 }
 
@@ -465,6 +563,8 @@ export {
   renderHeader,
   renderEntityAndSummary,
   renderIntegrityWarning,
+  renderFilterAndWarnings,
+  renderInformationalSection,
   renderLegacyStatementTable,
   renderTransactionsTable,
   alignStyle,

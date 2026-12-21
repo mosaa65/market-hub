@@ -81,13 +81,26 @@ export class ReportsRepository {
   ) {
     const pool = this.pgService.getPool();
     const { rows } = await pool.query(
-      `SELECT id, entry_type, debit::text AS debit, credit::text AS credit,
+      `WITH full_ledger AS (
+         SELECT id, entry_type, debit, credit,
+                reference_type, reference_id, due_date, note, occurred_at,
+                (occurred_at AT TIME ZONE public.business_timezone())::date AS biz_date,
+                sum(credit - debit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
+           FROM public.supplier_ledger
+          WHERE supplier_id = $1::uuid
+       )
+       SELECT id, entry_type, debit::text AS debit, credit::text AS credit,
               reference_type, reference_id, due_date, note, occurred_at,
-              sum(credit - debit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
-         FROM public.supplier_ledger
-        WHERE supplier_id = $1::uuid
-          AND ($2::date IS NULL OR (occurred_at AT TIME ZONE public.business_timezone())::date >= $2::date)
-          AND ($3::date IS NULL OR (occurred_at AT TIME ZONE public.business_timezone())::date <= $3::date)
+              running_balance::text AS running_balance,
+              coalesce(
+                (SELECT round(coalesce(sum(credit - debit), 0), 2)
+                   FROM full_ledger
+                  WHERE $2::date IS NOT NULL AND biz_date < $2::date),
+                0
+              )::text AS opening_balance
+         FROM full_ledger
+        WHERE ($2::date IS NULL OR biz_date >= $2::date)
+          AND ($3::date IS NULL OR biz_date <= $3::date)
         ORDER BY occurred_at ASC, id ASC`,
       [supplierId, startDate ?? null, endDate ?? null],
     );
