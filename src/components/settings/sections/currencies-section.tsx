@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { Coins, Loader2, RefreshCw, Save, Star } from "lucide-react";
 import { SettingsPanel } from "@/components/settings/settings-blocks";
-import { useCurrencies, useUpdateCurrency, type CurrencyRow } from "@/hooks/use-currencies";
+import {
+  useCurrencies,
+  useUpdateCurrency,
+  useCreateCurrency,
+  useSetBaseCurrency,
+  type CurrencyRow,
+} from "@/hooks/use-currencies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -151,6 +157,45 @@ function CurrencyEditor({
 export function CurrenciesSection({ canEdit, lang }: CurrenciesSectionProps) {
   const isAr = lang === "ar";
   const { currencies, baseCurrency, isLoading, error, refetch } = useCurrencies();
+  const createCurrency = useCreateCurrency();
+  const setBaseCurrency = useSetBaseCurrency();
+  const [newCurrency, setNewCurrency] = useState({
+    code: "",
+    name_ar: "",
+    name_en: "",
+    symbol: "",
+    decimal_places: 2,
+  });
+
+  const submitNewCurrency = async () => {
+    const code = newCurrency.code.trim().toUpperCase();
+    if (
+      !/^[A-Z]{3}$/.test(code) ||
+      !newCurrency.name_ar.trim() ||
+      !newCurrency.name_en.trim() ||
+      !newCurrency.symbol.trim()
+    ) {
+      toast.error(
+        isAr ? "أكمل رمز العملة والاسم والرمز" : "Complete the currency code, names, and symbol",
+      );
+      return;
+    }
+    try {
+      await createCurrency.mutateAsync({
+        ...newCurrency,
+        code,
+        name_ar: newCurrency.name_ar.trim(),
+        name_en: newCurrency.name_en.trim(),
+        symbol: newCurrency.symbol.trim(),
+      });
+      setNewCurrency({ code: "", name_ar: "", name_en: "", symbol: "", decimal_places: 2 });
+      toast.success(isAr ? "تمت إضافة العملة" : "Currency added");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : isAr ? "تعذر إضافة العملة" : "Could not add currency",
+      );
+    }
+  };
 
   return (
     <SettingsPanel
@@ -181,6 +226,74 @@ export function CurrenciesSection({ canEdit, lang }: CurrenciesSectionProps) {
           <strong className="font-mono">{baseCurrency}</strong>
         </span>
       </div>
+
+      {canEdit && (
+        <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-border/60 bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Input
+            placeholder="ISO"
+            maxLength={3}
+            value={newCurrency.code}
+            onChange={(e) => setNewCurrency((v) => ({ ...v, code: e.target.value.toUpperCase() }))}
+          />
+          <Input
+            placeholder={isAr ? "الاسم العربي" : "Arabic name"}
+            value={newCurrency.name_ar}
+            onChange={(e) => setNewCurrency((v) => ({ ...v, name_ar: e.target.value }))}
+          />
+          <Input
+            placeholder={isAr ? "الاسم الإنجليزي" : "English name"}
+            value={newCurrency.name_en}
+            onChange={(e) => setNewCurrency((v) => ({ ...v, name_en: e.target.value }))}
+          />
+          <Input
+            placeholder={isAr ? "الرمز" : "Symbol"}
+            value={newCurrency.symbol}
+            onChange={(e) => setNewCurrency((v) => ({ ...v, symbol: e.target.value }))}
+          />
+          <QuantityInput
+            value={newCurrency.decimal_places}
+            onValueChange={(value) => setNewCurrency((v) => ({ ...v, decimal_places: value ?? 2 }))}
+            decimals={0}
+            min={0}
+            max={6}
+          />
+          <Button onClick={() => void submitNewCurrency()} disabled={createCurrency.isPending}>
+            {isAr ? "إضافة عملة" : "Add currency"}
+          </Button>
+        </div>
+      )}
+
+      {canEdit && currencies.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">
+          <span className="font-semibold">
+            {isAr ? "تغيير العملة الأساسية:" : "Change base currency:"}
+          </span>
+          <select
+            value={baseCurrency}
+            onChange={(e) =>
+              void setBaseCurrency
+                .mutateAsync(e.target.value)
+                .then(() =>
+                  toast.success(isAr ? "تم تغيير العملة الأساسية" : "Base currency changed"),
+                )
+                .catch((err) => toast.error(err instanceof Error ? err.message : "Update failed"))
+            }
+            disabled={setBaseCurrency.isPending}
+            className="h-9 rounded-md border border-border bg-background px-2 font-mono"
+          >
+            {currencies
+              .filter((c) => c.is_active)
+              .map((currency) => (
+                <option key={currency.code} value={currency.code}>
+                  {currency.code}
+                </option>
+              ))}
+          </select>
+          <span className="text-xs text-muted-foreground">
+            {isAr ? "يؤثر على العمليات الجديدة فقط" : "Affects new operations only"}
+          </span>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">

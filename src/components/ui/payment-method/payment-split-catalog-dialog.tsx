@@ -31,6 +31,9 @@ export interface PaymentSplitTender {
   reference?: string;
   cashboxId?: string | null;
   bankAccountId?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseAmount?: number | null;
   autoAmount?: boolean;
 }
 
@@ -204,6 +207,9 @@ export function PaymentSplitCatalogDialog({
               : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
                 ? accountOptions?.banks?.[0]?.id
                 : null),
+          currencyCode: line.currencyCode,
+          exchangeRate: line.exchangeRate ?? 1,
+          baseAmount: line.baseAmount ?? Number(line.amount) * Number(line.exchangeRate ?? 1),
           autoAmount: false,
         };
       }),

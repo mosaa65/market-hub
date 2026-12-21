@@ -67,6 +67,7 @@ import { getUnifiedPrintSettings, printUnifiedDocument, type PrintRequest } from
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { useCashboxes } from "@/hooks/use-cashboxes";
@@ -82,6 +83,8 @@ import { formatUnitLabel } from "@/lib/unit-label";
 import { OperationSuccessModal } from "@/components/communication";
 import type { CustomerContext, InvoiceContext } from "@/lib/communication";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -139,6 +142,7 @@ interface CartLine {
   name: string;
   sku: string | null;
   unit_cost: number;
+  base_cost?: number;
   tax_rate: number;
   quantity: number;
   quantity_increment: number;
@@ -313,7 +317,8 @@ const purchasePosGuideConfig: PageGuideConfig = {
 };
 
 function PurchasePOSPage() {
-  const { currencySymbol, companyProfile } = useCompanyCurrency();
+  const { companyProfile } = useCompanyCurrency();
+  const { activeCurrencies, baseCurrency } = useCurrencies();
   const { isModuleEnabled } = useModules();
   const { t, lang } = useI18n();
   const { config: catalogConfig } = useCatalogModules();
@@ -406,7 +411,21 @@ function PurchasePOSPage() {
   const [note, setNote] = useState("");
   const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
   const [purchaseDate, setPurchaseDate] = useState(todayKey);
+  const [currencyCode, setCurrencyCode] = useState("");
   const [transferRef, setTransferRef] = useState("");
+  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
+  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const fx = useEffectiveRate(
+    effectiveCurrency,
+    baseCurrency || "YER",
+    purchaseDate,
+    isForeignCurrency,
+  );
+  const fxRate = isForeignCurrency ? fx.rate : 1;
+  const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
+  // Product costs and supplier balances remain in the company's base currency.
+  // The selected foreign currency is only an additional settlement display.
+  const displayMoney = (amount: number) => money(amount, baseCurrency);
 
   // Mobile workspace: cart-first, catalogue opened on demand.
   // نفس نقطة التحول في نقطة البيع: من 800px يظهر الفهرس بجانب السلة.
@@ -1038,6 +1057,14 @@ function PurchasePOSPage() {
         is_default_purchase: true,
       };
     const purchaseUom = requestedUom ?? defaultUom;
+    if (isForeignCurrency && !fx.rateReady) {
+      toast.error(
+        lang === "ar"
+          ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}`
+          : `No effective rate for ${effectiveCurrency}`,
+      );
+      return;
+    }
     setCart((prev) => {
       const existing =
         p.tracking === "BATCH" || p.tracking === "SERIAL"
@@ -1056,6 +1083,7 @@ function PurchasePOSPage() {
           name: pName,
           sku: p.sku,
           unit_cost: Number(purchaseUom.purchase_price),
+          base_cost: Number(purchaseUom.purchase_price),
           tax_rate: Number(p.tax_rate || 0),
           quantity: 1,
           quantity_increment: purchaseUom.quantity_increment,
@@ -1106,7 +1134,15 @@ function PurchasePOSPage() {
 
   function setCost(lineId: string, cost: number) {
     setCart((prev) =>
-      prev.map((l) => (l.line_id === lineId ? { ...l, unit_cost: Math.max(0, cost) } : l)),
+      prev.map((l) =>
+        l.line_id === lineId
+          ? {
+              ...l,
+              unit_cost: Math.max(0, cost),
+              base_cost: Math.max(0, cost),
+            }
+          : l,
+      ),
     );
   }
 
@@ -1128,6 +1164,7 @@ function PurchasePOSPage() {
               quantity: defaultQuantityForUnit(option.quantity_increment),
               quantity_increment: option.quantity_increment,
               unit_cost: option.purchase_price,
+              base_cost: option.purchase_price,
             }
           : entry,
       ),
@@ -1231,6 +1268,8 @@ function PurchasePOSPage() {
   );
   const discountN = round2(Number(discount || 0));
   const total = round2(Math.max(0, subtotal + taxTotal - discountN));
+  // Payment inputs and supplier balances are entered and stored in base currency.
+  const toBaseAmount = (amount: number) => round2(amount);
   const splitPaidN = splitCashTenderTotal(
     splitPaymentLines.map((line) => ({
       method:
@@ -1476,7 +1515,7 @@ function PurchasePOSPage() {
               paymentMethodId: method.id,
               cashboxId: line.cashboxId ?? null,
               bankAccountId: line.bankAccountId ?? null,
-              amount: Math.round((Number(line.amount) || 0) * 100) / 100,
+              amount: toBaseAmount(Number(line.amount) || 0),
               reference: line.reference?.trim() || null,
             }
           : null;
@@ -1539,9 +1578,21 @@ function PurchasePOSPage() {
       // ترجمة الأخطاء تبقى في الواجهة كما كانت مع RPC.
       let res: { invoiceId: string };
       try {
+        if (isForeignCurrency && !fx.rateReady) {
+          throw new Error(
+            lang === "ar"
+              ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}`
+              : `No effective rate for ${effectiveCurrency}`,
+          );
+        }
         res = await executePurchase({
           warehouseId,
           supplierId,
+          currencyCode: baseCurrency,
+          exchangeRate: 1,
+          paymentCurrencyCode: paidN > 0 ? effectiveCurrency : null,
+          paymentExchangeRate: paidN > 0 ? fxRate : null,
+          paymentOriginalAmount: paidN > 0 ? Math.round((paidN / fxRate) * 100) / 100 : null,
           invoiceDate: purchaseDate,
           paymentMethod:
             paymentMethod === "split"
@@ -1556,8 +1607,8 @@ function PurchasePOSPage() {
             paymentSelection.paymentReference ||
             transferRef.trim() ||
             null,
-          paid: paidN,
-          discount: discountN,
+          paid: toBaseAmount(paidN),
+          discount: toBaseAmount(discountN),
           note: composedNote as any,
           items: cart.map((l) => ({
             productId: l.product_id,
@@ -1625,7 +1676,7 @@ function PurchasePOSPage() {
         total,
         paid: effectivePaid,
         remaining: remainingDebt,
-        currency: currencySymbol || "",
+        currency: selectedCurrency?.symbol ?? effectiveCurrency,
         customer: currentSup
           ? {
               id: currentSup.id,
@@ -1705,7 +1756,7 @@ function PurchasePOSPage() {
               : lang === "ar"
                 ? "مسدد بالكامل"
                 : "Paid",
-          currency: currencySymbol || "",
+          currency: selectedCurrency?.symbol ?? effectiveCurrency,
           subtotal,
           tax: taxTotal,
           discount: discountN,
@@ -1777,7 +1828,7 @@ function PurchasePOSPage() {
         partyName:
           selectedSupplier?.name ?? (lang === "ar" ? "لم يتم اختيار مورد" : "No supplier selected"),
         status: lang === "ar" ? "معاينة فقط" : "Preview only",
-        currency: "",
+        currency: selectedCurrency?.symbol ?? effectiveCurrency,
         subtotal,
         tax: taxTotal,
         discount: discountN,
@@ -2250,7 +2301,7 @@ function PurchasePOSPage() {
                           {/* Price & stock */}
                           <div className="mt-2 flex w-full items-center justify-between border-t border-border/40 pt-1.5">
                             <span className="font-mono text-xs font-black text-primary [unicode-bidi:isolate] sm:text-sm">
-                              {money(purchaseUom.purchase_price)}
+                              {displayMoney(purchaseUom.purchase_price)}
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
@@ -2318,7 +2369,7 @@ function PurchasePOSPage() {
                           </div>
 
                           <div className="min-w-[4.5rem] shrink-0 text-end font-mono text-xs font-extrabold text-primary [unicode-bidi:isolate] sm:text-sm">
-                            {money(purchaseUom.purchase_price)}
+                            {displayMoney(purchaseUom.purchase_price)}
                           </div>
 
                           <button
@@ -2464,7 +2515,7 @@ function PurchasePOSPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                                {money(purchaseUom.purchase_price)}
+                                {displayMoney(purchaseUom.purchase_price)}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 <button
@@ -2682,8 +2733,32 @@ function PurchasePOSPage() {
             >
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
                 <PosLabeledField
+                  label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
+                  icon={<DollarSign className="size-3" />}
+                  className="order-3 col-span-2"
+                >
+                  <CurrencySelect
+                    value={effectiveCurrency}
+                    onChange={setCurrencyCode}
+                    baseCurrency={baseCurrency}
+                    disabled={loading}
+                    aria-label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
+                    className="h-9 w-full rounded-xl text-[11px]"
+                  />
+                  {isForeignCurrency && (
+                    <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">
+                      {fx.rateReady
+                        ? `1 ${effectiveCurrency} = ${fxRate} ${baseCurrency}`
+                        : lang === "ar"
+                          ? "جارٍ تحميل السعر…"
+                          : "Loading rate…"}
+                    </span>
+                  )}
+                </PosLabeledField>
+                <PosLabeledField
                   label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                   icon={<CreditCard className="size-3" />}
+                  className="order-2"
                 >
                   <PaymentMethodSelect
                     context="purchases"
@@ -2736,7 +2811,7 @@ function PurchasePOSPage() {
                     emphasis
                   >
                     <div className="flex h-9 min-w-0 items-center truncate rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 text-xs font-semibold tabular-nums text-primary">
-                      {money(splitPaidN)}
+                      {displayMoney(splitPaidN)}
                     </div>
                   </PosLabeledField>
                 ) : (
@@ -2750,11 +2825,20 @@ function PurchasePOSPage() {
                       paymentMethod === "credit"
                         ? "0"
                         : paidManuallyEdited
-                          ? paid || "0"
-                          : String(total)
+                          ? isForeignCurrency && fx.rateReady
+                            ? String(Math.round((Number(paid || 0) / fxRate) * 100) / 100)
+                            : paid || "0"
+                          : isForeignCurrency && fx.rateReady
+                            ? String(Math.round((total / fxRate) * 100) / 100)
+                            : String(total)
                     }
                     onValueChange={(value) => {
-                      setPaid(value);
+                      const numeric = Number(value);
+                      setPaid(
+                        isForeignCurrency && fx.rateReady && Number.isFinite(numeric)
+                          ? String(Math.round(numeric * fxRate * 100) / 100)
+                          : value,
+                      );
                       setPaidManuallyEdited(true);
                     }}
                     disabled={loading || paymentMethod === "credit"}
@@ -2836,16 +2920,21 @@ function PurchasePOSPage() {
                 rows={[
                   {
                     label: lang === "ar" ? "الإجمالي بدون ضريبة" : "Subtotal",
-                    value: money(subtotal),
+                    value: displayMoney(subtotal),
                   },
                   ...(taxTotal > 0
-                    ? [{ label: lang === "ar" ? "قيمة الضريبة" : "Tax", value: money(taxTotal) }]
+                    ? [
+                        {
+                          label: lang === "ar" ? "قيمة الضريبة" : "Tax",
+                          value: displayMoney(taxTotal),
+                        },
+                      ]
                     : []),
                   ...(discountN > 0
                     ? [
                         {
                           label: lang === "ar" ? "الخصم" : "Discount",
-                          value: `−${money(discountN)}`,
+                          value: `−${displayMoney(discountN)}`,
                         },
                       ]
                     : []),
@@ -2853,19 +2942,19 @@ function PurchasePOSPage() {
                 highlightRows={[
                   {
                     label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
-                    value: money(paidN),
+                    value: displayMoney(paidN),
                   },
                   ...(total - paidN > 0
                     ? [
                         {
                           label: lang === "ar" ? "المتبقي للمورد" : "Supplier balance",
-                          value: money(total - paidN),
+                          value: displayMoney(total - paidN),
                         },
                       ]
                     : []),
                 ]}
                 totalLabel={lang === "ar" ? "الإجمالي" : "Total"}
-                total={money(total)}
+                total={displayMoney(total)}
               />
 
               {isOverpaid && (
@@ -3028,7 +3117,7 @@ function PurchasePOSPage() {
             id: p.id,
             name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
             meta: p.sku || p.barcode || null,
-            value: money(getDefaultPurchaseUom(p).purchase_price),
+            value: displayMoney(getDefaultPurchaseUom(p).purchase_price),
             sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
           }))}
           onSelect={(id) => {
@@ -3141,7 +3230,7 @@ function PurchasePOSPage() {
           id: p.id,
           name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
           meta: p.sku || p.barcode || null,
-          value: money(getDefaultPurchaseUom(p).purchase_price),
+          value: displayMoney(getDefaultPurchaseUom(p).purchase_price),
           sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
         }))}
         onSelect={(id) => {

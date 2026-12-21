@@ -37,7 +37,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 export function isValidTreasuryEntityId(entityId: string): boolean {
   if (entityId === CASH_ENTITY_ID || entityId === `${CASH_ENTITY_ID}:unassigned`) return true;
-  if (entityId === `${CASH_ACCOUNT_PREFIX}group:bank` || entityId === `${CASH_ACCOUNT_PREFIX}group:wallet`) {
+  if (
+    entityId === `${CASH_ACCOUNT_PREFIX}group:bank` ||
+    entityId === `${CASH_ACCOUNT_PREFIX}group:wallet`
+  ) {
     return true;
   }
   const match = /^treasury:(cashbox|account):([^:]+)$/.exec(entityId);
@@ -88,6 +91,9 @@ interface CustomerPaymentRow {
   payment_method_id?: string | null;
   transaction_type?: "receipt" | "advance" | "refund" | null;
   receipt_number?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   customers: { name: string } | null;
   customer_payment_splits?: CustomerPaymentSplitRow[] | null;
 }
@@ -100,6 +106,9 @@ interface CustomerPaymentSplitRow {
   payment_method_id: string | null;
   reference_no?: string | null;
   reference?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
 }
 
 interface PurchasePaidRow {
@@ -113,6 +122,9 @@ interface PurchasePaidRow {
   cashbox_id?: string | null;
   bank_account_id?: string | null;
   payment_method_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
   customers?: { name: string } | null;
 }
@@ -128,6 +140,9 @@ interface SupplierPaymentRow {
   created_at?: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
 }
 
@@ -185,23 +200,29 @@ interface ReturnCashRow {
   suppliers?: { name: string } | null;
 }
 
-const CASH_REFUND_METHODS = new Set(["cash", "bank_transfer", "bank", "card", "mobile_money", "wallet"]);
+const CASH_REFUND_METHODS = new Set([
+  "cash",
+  "bank_transfer",
+  "bank",
+  "card",
+  "mobile_money",
+  "wallet",
+]);
 
 function resolveCashRefundAmount(row: ReturnCashRow): { amount: number; legacyFallback: boolean } {
   if (row.cash_refund_amount !== undefined && row.cash_refund_amount !== null) {
     return { amount: Number(row.cash_refund_amount) || 0, legacyFallback: false };
   }
-  const method = String(row.refund_method ?? "").trim().toLowerCase();
+  const method = String(row.refund_method ?? "")
+    .trim()
+    .toLowerCase();
   if (CASH_REFUND_METHODS.has(method)) {
     return { amount: Number(row.total ?? 0) || 0, legacyFallback: true };
   }
   return { amount: 0, legacyFallback: false };
 }
 
-function salesReturnToCashEntry(
-  row: ReturnCashRow,
-  lang: "ar" | "en" = "ar",
-): LedgerEntry | null {
+function salesReturnToCashEntry(row: ReturnCashRow, lang: "ar" | "en" = "ar"): LedgerEntry | null {
   const { amount, legacyFallback } = resolveCashRefundAmount(row);
   if (!(amount > 0)) return null;
   const who = row.customers?.name ?? (lang === "ar" ? "عميل" : "Customer");
@@ -306,6 +327,9 @@ function customerPaymentToCashEntry(
     sourceKind: "derived",
     cashboxId: row.cashbox_id ?? null,
     bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "customer_payments",
       paymentMethod: row.payment_method,
@@ -339,6 +363,9 @@ function supplierPaymentToCashEntry(
     description: lang === "ar" ? `سداد للمورد ${who}` : `Payment to ${who}`,
     referenceId: row.id,
     referenceType: "purchase_invoice",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "purchase_invoices.paid",
       paymentMethod: row.payment_method,
@@ -407,6 +434,9 @@ function supplierVoucherToCashEntry(
       (lang === "ar" ? `سند صرف للمورد ${who} (${ref})` : `Payment voucher to ${who} (${ref})`),
     referenceId: row.id,
     referenceType: "supplier_payment",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "supplier_payments",
       paymentMethod: row.payment_method,
@@ -435,6 +465,9 @@ export interface TreasuryVoucherRow {
   created_at?: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
 }
 
 function treasuryVoucherToCashEntry(
@@ -465,6 +498,9 @@ function treasuryVoucherToCashEntry(
     description: row.description || defaultDesc,
     referenceId: row.id,
     referenceType: "treasury_voucher",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "treasury_vouchers",
       paymentMethod: row.payment_method,
@@ -662,11 +698,7 @@ export async function loadCashStatement(
 ): Promise<CashStatementData> {
   const target = parseTreasuryEntityId(entityId);
   const singleCol =
-    target.kind === "cashbox"
-      ? "cashbox_id"
-      : target.kind === "account"
-        ? "bank_account_id"
-        : null;
+    target.kind === "cashbox" ? "cashbox_id" : target.kind === "account" ? "bank_account_id" : null;
   const applySingleVessel = (query: any) =>
     singleCol && (target.kind === "cashbox" || target.kind === "account")
       ? query.eq(singleCol, target.id)
@@ -708,27 +740,27 @@ export async function loadCashStatement(
     (supabase as any)
       .from("customer_payments")
       .select(
-        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, customers(name)",
+        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)",
       )
       .order("created_at", { ascending: true }),
     (supabase as any)
       .from("customer_payment_splits")
       .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by",
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
       .not("payment_id", "is", null)
       .order("occurred_at", { ascending: true }),
     (supabase as any)
       .from("sales_invoices")
       .select(
-        "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, customers(name)",
+        "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, customers(name)",
       )
       .gt("paid", 0)
       .order("created_at", { ascending: true }),
     (supabase as any)
       .from("customer_payment_splits")
       .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by",
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
       .not("invoice_id", "is", null)
       .is("payment_id", null)
@@ -736,7 +768,7 @@ export async function loadCashStatement(
     (supabase as any)
       .from("purchase_invoices")
       .select(
-        "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, suppliers(name)",
+        "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, suppliers(name)",
       )
       .gt("paid", 0)
       .order("created_at", { ascending: true }),
@@ -765,14 +797,14 @@ export async function loadCashStatement(
       (supabase as any)
         .from("supplier_payments")
         .select(
-          "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
+          "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount, suppliers(name)",
         ),
     ).order("created_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
         .from("treasury_vouchers")
         .select(
-          "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id",
+          "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount",
         )
         .eq("status", "POSTED"),
     ).order("created_at", { ascending: true }),
@@ -835,7 +867,9 @@ export async function loadCashStatement(
   }
 
   const warnings: string[] = [];
-  const namedResults: Array<[string, { error?: { message?: string } | null } | undefined, boolean]> = [
+  const namedResults: Array<
+    [string, { error?: { message?: string } | null } | undefined, boolean]
+  > = [
     ["cashboxes", cashboxesRes, false],
     ["accounts", accountsRes, false],
     ["company_bank_accounts", bankAccountsRes, false],
@@ -879,9 +913,7 @@ export async function loadCashStatement(
    * استبعاد المصروفات القديمة المُرحّلة إلى expense_entries حتى لا تُحتسب مرتين.
    */
   let bridgedLegacyIds = new Set<string>();
-  const legacyRows = expensesRes.error
-    ? []
-    : ((expensesRes.data ?? []) as unknown as ExpenseRow[]);
+  const legacyRows = expensesRes.error ? [] : ((expensesRes.data ?? []) as unknown as ExpenseRow[]);
 
   if (legacyRows.length) {
     const bridgedRes = (await (supabase as any)
@@ -907,33 +939,39 @@ export async function loadCashStatement(
   }
 
   const entries: LedgerEntry[] = [];
-  const salesInvoices = salesRes.error ? [] : ((salesRes.data ?? []) as unknown as PurchasePaidRow[]);
+  const salesInvoices = salesRes.error
+    ? []
+    : ((salesRes.data ?? []) as unknown as PurchasePaidRow[]);
   const collectionPayments = paymentsRes.error
     ? []
     : ((paymentsRes.data ?? []) as unknown as CustomerPaymentRow[]);
 
   const customerPaymentSplits = customerSplitsRes.error
     ? []
-    : ((customerSplitsRes.data ?? []) as unknown as Array<
-        CustomerPaymentSplitRow & {
-          id: string;
-          payment_id: string | null;
-          invoice_id: string | null;
-          occurred_at: string;
-        }
-      >).filter((split) => split.payment_id !== null);
+    : (
+        (customerSplitsRes.data ?? []) as unknown as Array<
+          CustomerPaymentSplitRow & {
+            id: string;
+            payment_id: string | null;
+            invoice_id: string | null;
+            occurred_at: string;
+          }
+        >
+      ).filter((split) => split.payment_id !== null);
 
   // الإصلاح الحرج: قراءة تقسيمات فواتير البيع من salesSplitsRes.data مباشرة بدل customerSplitsRes!
   const salesPaymentSplits = salesSplitsRes.error
     ? []
-    : ((salesSplitsRes.data ?? []) as unknown as Array<
-        CustomerPaymentSplitRow & {
-          id: string;
-          payment_id: string | null;
-          invoice_id: string | null;
-          occurred_at: string;
-        }
-      >).filter((split) => split.payment_id === null && split.invoice_id !== null);
+    : (
+        (salesSplitsRes.data ?? []) as unknown as Array<
+          CustomerPaymentSplitRow & {
+            id: string;
+            payment_id: string | null;
+            invoice_id: string | null;
+            occurred_at: string;
+          }
+        >
+      ).filter((split) => split.payment_id === null && split.invoice_id !== null);
 
   const purchasePaymentSplits = purchaseSplitsRes.error
     ? []
@@ -988,6 +1026,9 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? row.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? row.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = customerPaymentToCashEntry(splitRow, lang);
         entry.id = `cp-split:${split.id}`;
@@ -1015,6 +1056,9 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? invoice.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = customerInvoicePaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
@@ -1062,6 +1106,9 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? invoice.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = supplierPaymentToCashEntry(splitRow, lang);
         if (!entry) continue;

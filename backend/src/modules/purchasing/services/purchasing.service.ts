@@ -177,6 +177,24 @@ export class PurchasingService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const directTenderSplits =
+        tenderSplits.length === 0 && paid > 0 && input.paymentCurrencyCode
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: paid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: input.paymentCurrencyCode,
+                exchangeRate: input.paymentExchangeRate ?? 1,
+                originalAmount:
+                  input.paymentOriginalAmount ?? round2(paid / (input.paymentExchangeRate ?? 1)),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
 
       // رصيد المورد يبقى تلقائيًا في المسار العادي؛ التوزيع الصريح يثبت الآجل.
       let advanceApplied = 0;
@@ -357,8 +375,8 @@ export class PurchasingService {
 
       // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
       // قنوات الخزينة فقط؛ آجل على الحساب يبقى في ذمة المورد ولا يُخزن كدفعة.
-      if (input.paymentMethod === "split") {
-        for (const s of tenderSplits) {
+      if (recordedTenderSplits.length > 0) {
+        for (const s of recordedTenderSplits) {
           await this.purchasingRepo.insertPaymentSplit(tx, {
             documentId: invoiceId,
             method: s.method,
@@ -367,6 +385,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }
@@ -376,6 +397,9 @@ export class PurchasingService {
         debit?: number;
         credit?: number;
         memo?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+        original_credit?: number | null;
       }> = [];
       // تبقى قيمة المخزون في الأستاذ العام مطابقة تمامًا لقيمة الطبقات (layerDelta).
       // وأي فرق تسوية مخزون سالب أو تقريب وحدة يُثبت في 5112 (فروق تقييم المخزون).
@@ -438,8 +462,8 @@ export class PurchasingService {
         }
       }
       if (paid > 0) {
-        if (tenderSplits.length > 0) {
-          for (const s of tenderSplits) {
+        if (recordedTenderSplits.length > 0) {
+          for (const s of recordedTenderSplits) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -448,6 +472,9 @@ export class PurchasingService {
             journalLines.push({
               account_code: splitAccount,
               credit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_credit: s.originalAmount ?? s.amount,
               memo: `سداد مجزأ — فاتورة مشتريات ${invoiceNumber}`,
             });
           }
@@ -1325,6 +1352,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }

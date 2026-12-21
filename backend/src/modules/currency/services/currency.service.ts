@@ -20,6 +20,7 @@ import {
 import { crossRate, normalizeRate } from "./fx-calculator";
 import {
   CreateExchangeRateDto,
+  CreateCurrencyDto,
   EffectiveRateQueryDto,
   UpdateCurrencyDto,
 } from "../dto/currency.dto";
@@ -61,7 +62,9 @@ export class CurrencyService {
   ): Promise<{ baseCurrency: string; currencies: CurrencyRow[] }> {
     return this.txRunner.withTransaction(async (tx) => {
       const base = await this.currencyRepo.getBaseCurrency(tx);
-      const currencies = await this.currencyRepo.listCurrencies(tx, base);
+      const company = resolveCompanyContext(session);
+      const isolated = await isFxRateIsolated(tx);
+      const currencies = await this.currencyRepo.listCurrencies(tx, base, company.companyId, isolated);
       return { baseCurrency: base, currencies };
     });
   }
@@ -82,11 +85,75 @@ export class CurrencyService {
         tx,
         "currency.updated",
         "currency",
-        input.code,
+        null,
         session.userId,
-        { ...input },
+        { code: input.code, ...input },
       );
       return updated!;
+    });
+  }
+
+  async createCurrency(session: ServerSession, input: CreateCurrencyDto): Promise<CurrencyRow> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAdmin(tx, session);
+      if (await this.currencyRepo.findCurrency(tx, input.code)) {
+        throw new ConflictError(`العملة ${input.code} موجودة مسبقًا`);
+      }
+      const currency = await this.currencyRepo.createCurrency(tx, {
+        code: input.code,
+        name_ar: input.name_ar,
+        name_en: input.name_en,
+        symbol: input.symbol,
+        decimal_places: input.decimal_places ?? 2,
+      });
+      await this.currencyRepo.insertAudit(tx, "currency.created", "currency", null, session.userId, { ...input });
+      return currency;
+    });
+  }
+
+  async setBaseCurrency(session: ServerSession, code: string): Promise<{ baseCurrency: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAdmin(tx, session);
+      const currency = await this.currencyRepo.findCurrency(tx, code);
+      if (!currency) throw new NotFoundError("currency", code);
+      if (!currency.is_active) throw new BusinessRuleError("لا يمكن تحديد عملة غير نشطة كعملة أساسية");
+      const previous = await this.currencyRepo.getBaseCurrency(tx);
+      if (previous !== code) {
+        const { rows } = await tx.query<{ count: string }>(
+          `SELECT count(*)::text AS count
+             FROM public.journal_entries
+            WHERE status IN ('POSTED', 'REVERSED')`,
+        );
+        if (Number(rows[0]?.count ?? 0) > 0) {
+          throw new BusinessRuleError(
+            "لا يمكن تغيير العملة الأساسية بعد ترحيل قيود مالية؛ يلزم تحويل محاسبي معتمد ومتكامل",
+          );
+        }
+      }
+      await this.currencyRepo.setBaseCurrency(tx, code);
+      await this.currencyRepo.insertAudit(tx, "currency.base_changed", "company_settings", null, session.userId, {
+        previous,
+        next: code,
+      });
+      return { baseCurrency: code };
+    });
+  }
+
+  async listAudit(session: ServerSession, limit?: number) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const safeLimit = Math.min(Math.max(limit ?? 100, 1), 500);
+      const { rows } = await tx.query(
+        `SELECT a.id::text AS id, a.action, a.entity_type, a.entity_id::text AS entity_id,
+                a.payload, a.created_at::text AS created_at,
+                coalesce(nullif(trim(p.full_name), ''), a.actor_id::text) AS actor_name
+           FROM public.audit_logs a
+           LEFT JOIN public.profiles p ON p.id = a.actor_id
+          WHERE a.action LIKE 'currency.%'
+          ORDER BY a.created_at DESC
+          LIMIT $1`,
+        [safeLimit],
+      );
+      return rows;
     });
   }
 
@@ -115,7 +182,7 @@ export class CurrencyService {
    */
   async createRate(session: ServerSession, input: CreateExchangeRateDto): Promise<ExchangeRateRow> {
     return this.txRunner.withTransaction(async (tx) => {
-      await this.assertAccountantOrAdmin(tx, session);
+      await this.assertAdmin(tx, session);
 
       if (input.from_currency === input.to_currency) {
         throw new ValidationError("لا يمكن تعريف سعر صرف لعملة مقابل نفسها");

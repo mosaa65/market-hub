@@ -285,6 +285,9 @@ export function SalesInvoiceComposer({
       reference?: string;
       cashboxId?: string | null;
       bankAccountId?: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      baseAmount?: number | null;
     }[]
   >([]);
   const splitNavScopeRef = useRef<HTMLDivElement | null>(null);
@@ -331,6 +334,9 @@ export function SalesInvoiceComposer({
     reference: split.reference,
     cashboxId: split.cashboxId,
     bankAccountId: split.bankAccountId,
+    currencyCode: split.currencyCode,
+    exchangeRate: split.exchangeRate,
+    baseAmount: split.baseAmount,
   }));
 
   const [discount, setDiscount] = useState("");
@@ -364,6 +370,7 @@ export function SalesInvoiceComposer({
     isForeignCurrency,
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
+  const displayMoney = (amount: number) => money(amount, baseCurrency);
   /** آخر نسخة من `submit`، حتى يصل إليها اختصار Ctrl+Enter دون إعادة تسجيل. */
   const submitRef = useRef<(() => Promise<void> | Promise<unknown>) | null>(null);
 
@@ -1317,7 +1324,7 @@ export function SalesInvoiceComposer({
         );
         return;
       }
-      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
+      const toBase = (value: number) => Math.round(value * 100) / 100;
       const result = await createSalesInvoice({
         warehouseId,
         customerId: partyId || null,
@@ -1331,13 +1338,20 @@ export function SalesInvoiceComposer({
         // عملة الفاتورة وسعر الصرف المجمّد (بند المرحلة 7 — اختصار محرر الفاتورة).
         // تُرسل العملة الفعلية دائماً (ولو كانت الأساسية) حتى لا يحلّ الخادم عملة
         // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.
-        currencyCode: effectiveCurrency,
-        exchangeRate: isForeignCurrency ? fxRate : 1,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
+        paymentCurrencyCode: cashPaid > 0 ? effectiveCurrency : null,
+        paymentExchangeRate: cashPaid > 0 ? fxRate : null,
+        paymentOriginalAmount: cashPaid > 0 ? Math.round((cashPaid / fxRate) * 100) / 100 : null,
         paymentSplits:
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
                 method: split.method,
-                amount: isForeignCurrency ? toBase(split.amount) : split.amount,
+                amount:
+                  split.baseAmount ?? (isForeignCurrency ? toBase(split.amount) : split.amount),
+                currencyCode: split.currencyCode ?? null,
+                exchangeRate: split.exchangeRate ?? 1,
+                originalAmount: split.amount,
                 payment_method_id: split.payment_method_id,
                 cashboxId: split.cashboxId ?? null,
                 bankAccountId: split.bankAccountId ?? null,
@@ -1353,7 +1367,7 @@ export function SalesInvoiceComposer({
               ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${paymentSplits
                   .map(
                     (line) =>
-                      `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${money(line.amount)}`,
+                      `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${displayMoney(line.amount)}`,
                   )
                   .join(" | ")}]`
               : "",
@@ -1385,12 +1399,8 @@ export function SalesInvoiceComposer({
       const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
       const warehouse = warehouses.find((w) => w.id === warehouseId);
       // الخادم يعيد الإجمالي بالأساسي؛ نعيده لعملة الفاتورة لعرض مستند النجاح.
-      const actualTotal =
-        result.total != null && isForeignCurrency ? result.total / fxRate : (result.total ?? total);
-      const actualPaid =
-        result.paid != null && isForeignCurrency
-          ? result.paid / fxRate
-          : (result.paid ?? effectivePaid);
+      const actualTotal = result.total ?? total;
+      const actualPaid = result.paid ?? effectivePaid;
       const actualRemaining = Math.max(0, actualTotal - actualPaid);
 
       const resolvedPaymentLabel =
@@ -1525,7 +1535,7 @@ export function SalesInvoiceComposer({
             ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${effectiveSplits
                 .map(
                   (line) =>
-                    `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${money(line.amount)}`,
+                    `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${displayMoney(line.amount)}`,
                 )
                 .join(" | ")}]`
             : "",
@@ -1552,7 +1562,10 @@ export function SalesInvoiceComposer({
         paymentSplits: effectiveSplits
           ? effectiveSplits.map((s) => ({
               method: s.method,
-              amount: s.amount,
+              amount: s.baseAmount ?? s.amount,
+              currencyCode: s.currencyCode ?? null,
+              exchangeRate: s.exchangeRate ?? 1,
+              originalAmount: s.amount,
               paymentMethodId: s.payment_method_id,
               cashboxId: s.cashboxId ?? null,
               bankAccountId: s.bankAccountId ?? null,
@@ -1995,6 +2008,9 @@ export function SalesInvoiceComposer({
                       reference: line.reference,
                       cashboxId: line.cashboxId ?? null,
                       bankAccountId: line.bankAccountId ?? null,
+                      currencyCode: line.currencyCode ?? null,
+                      exchangeRate: line.exchangeRate ?? 1,
+                      baseAmount: line.baseAmount ?? null,
                     }));
                     setPaymentSplits(normalized);
                     setPaid(String(splitCashTenderTotal(normalized)));
@@ -2031,7 +2047,7 @@ export function SalesInvoiceComposer({
                   currencySlot={
                     <div className="flex w-full items-center justify-between gap-2">
                       <span className="text-[10px] font-bold text-muted-foreground">
-                        {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        {isRtl ? "عملة الدفع" : "Payment currency"}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <CurrencySelect
@@ -2039,7 +2055,7 @@ export function SalesInvoiceComposer({
                           onChange={setCurrencyCode}
                           baseCurrency={baseCurrency}
                           disabled={submitting}
-                          aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
                           className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
                         />
                         {isForeignCurrency && (
@@ -2059,7 +2075,7 @@ export function SalesInvoiceComposer({
                   baseEquivalentHint={
                     isForeignCurrency && fx.rateReady
                       ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                          money(Math.round(total * fxRate * 100) / 100),
+                          displayMoney(total),
                         )} ${baseCurrency}`
                       : null
                   }
@@ -2161,6 +2177,9 @@ export function SalesInvoiceComposer({
               reference: split.reference,
               cashboxId: split.cashboxId,
               bankAccountId: split.bankAccountId,
+              currencyCode: split.currencyCode,
+              exchangeRate: split.exchangeRate,
+              baseAmount: split.baseAmount,
             }));
             setPaymentSplits(normalized);
             setPaymentMethod("split");
@@ -2174,7 +2193,7 @@ export function SalesInvoiceComposer({
               {isRtl ? "إجمالي الفاتورة" : "Invoice total"}
             </span>
             <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
-              {toSystemDigits(money(total))}
+              {toSystemDigits(displayMoney(total))}
             </AutoFitText>
           </div>
           <button

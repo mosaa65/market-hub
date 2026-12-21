@@ -240,6 +240,27 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    createCurrency: (dto: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    }) =>
+      request<{ ok: true; currency: any }>("currency/currencies", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    setBaseCurrency: (code: string) =>
+      request<{ ok: true; baseCurrency: string }>("currency/base-currency", {
+        method: "PATCH",
+        body: JSON.stringify({ code }),
+      }),
+
+    listCurrencyAudit: (limit = 100) =>
+      request<{ ok: true; audit: Array<any> }>(`currency/audit?limit=${limit}`),
+
     listRates: (filter?: { from?: string; to?: string; limit?: number }) => {
       const qs = new URLSearchParams();
       if (filter?.from) qs.set("from", filter.from);
@@ -256,6 +277,8 @@ export const nestApi = {
           effective_date: string;
           source: string | null;
           created_at: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
         }>;
       }>(`currency/rates${q ? `?${q}` : ""}`);
     },
@@ -376,6 +399,9 @@ export const nestApi = {
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
@@ -387,6 +413,9 @@ export const nestApi = {
       paymentSplits?: Array<{
         method: string;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
+        originalAmount?: number | null;
         paymentMethodId?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;
@@ -834,6 +863,9 @@ export const nestApi = {
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       /** B5: تاريخ الفاتورة — ظٹظڈظƒتب في created_at. */
       invoiceDate?: string | null;
       paid?: number | null;
@@ -1306,6 +1338,8 @@ export const nestApi = {
         methodId?: string | null;
         method?: string | null;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
         reference?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;

@@ -288,6 +288,9 @@ export class PurchasingRepository {
       cashboxId: string | null;
       bankAccountId: string | null;
       paymentMethodId: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
       reference: string | null;
       createdBy: string;
     },
@@ -301,9 +304,10 @@ export class PurchasingRepository {
     await tx.query(
       `INSERT INTO public.payment_splits
          (document_type, document_id, method, amount, cashbox_id, bank_account_id,
-          payment_method_id, reference, created_by)
+           payment_method_id, reference, created_by, currency_code, exchange_rate, original_amount)
        VALUES ('purchase_invoice', $1::uuid, $2, $3::numeric, $4::uuid, $5::uuid,
-               $6, $7, $8::uuid)`,
+                $6, $7, $8::uuid, coalesce($9::char(3), 'YER'),
+                coalesce($10::numeric, 1), $11::numeric)`,
       [
         s.documentId,
         method,
@@ -313,6 +317,9 @@ export class PurchasingRepository {
         s.paymentMethodId,
         s.reference,
         s.createdBy,
+        s.currencyCode ?? null,
+        s.exchangeRate ?? 1,
+        s.originalAmount != null ? String(s.originalAmount) : null,
       ],
     );
   }

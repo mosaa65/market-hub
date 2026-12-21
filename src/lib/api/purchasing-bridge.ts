@@ -18,6 +18,9 @@ export interface CreatePurchaseUnifiedArgs {
   /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
   currencyCode?: string | null;
   exchangeRate?: number | null;
+  paymentCurrencyCode?: string | null;
+  paymentExchangeRate?: number | null;
+  paymentOriginalAmount?: number | null;
   /** B5: تاريخ الفاتورة — يُمرر إلى created_at في الباكند. */
   invoiceDate?: string | null;
   paid?: number | null;

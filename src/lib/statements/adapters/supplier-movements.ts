@@ -106,6 +106,18 @@ function formatSupplierPaymentMethod(rawMethod?: string | null): string {
   return METHOD_LABELS_AR[trimmed] ?? trimmed;
 }
 
+function paymentCurrencyNote(row: any): string | null {
+  const code = String(row.currency_code ?? "")
+    .trim()
+    .toUpperCase();
+  const original = Number(row.original_amount ?? row.amount ?? 0);
+  const base = Number(row.amount ?? 0);
+  const rate = Number(row.exchange_rate ?? 1);
+  return code && (original !== base || rate !== 1)
+    ? `دفع ${original} ${code} بسعر ${rate} = ${base} YER`
+    : null;
+}
+
 /**
  * يقرأ حركات المورد ويوحّدها بدقة وحسابات موثوقة.
  */
@@ -115,14 +127,14 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     supabase
       .from("purchase_invoices")
       .select(
-        "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied",
+        "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
       )
       .eq("supplier_id", supplierId)
       .order("created_at", { ascending: false }),
     (supabase as any)
       .from("supplier_payments")
       .select(
-        "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code",
+        "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code, currency_code, exchange_rate, original_amount",
       )
       .eq("supplier_id", supplierId)
       .order("payment_date", { ascending: false }),
@@ -219,7 +231,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       debit: amount,
       credit: 0,
       reference: p.voucher_number ?? "—",
-      description: p.notes ?? null,
+      description: [p.notes, paymentCurrencyNote(p)].filter(Boolean).join(" — ") || null,
       paymentMethod: formatSupplierPaymentMethod(p.payment_method),
       paymentStatus: null,
       invoice: null,

@@ -38,17 +38,28 @@ test("resolveDocumentCurrency uses the party default currency when none requeste
   assert.equal(calledFrom, "USD->YER");
 });
 
-test("resolveDocumentCurrency uses the explicitly requested rate without resolving", async () => {
+test("resolveDocumentCurrency only accepts a submitted rate when it matches the server rate", async () => {
   const r = await resolveDocumentCurrency({
     ...baseDeps,
     requestedCurrency: "USD",
     requestedRate: 2700,
     partyDefaultCurrency: "YER",
-    rateResolver: async () => {
-      throw new Error("should not resolve when a rate is provided");
-    },
+    rateResolver: async () => 2700,
   });
   assert.equal(r.exchangeRate, 2700);
+});
+
+test("resolveDocumentCurrency rejects a client rate that differs from the server", async () => {
+  await assert.rejects(
+    () =>
+      resolveDocumentCurrency({
+        ...baseDeps,
+        requestedCurrency: "USD",
+        requestedRate: 2700,
+        rateResolver: async () => 2650,
+      }),
+    BusinessRuleError,
+  );
 });
 
 test("resolveDocumentCurrency rejects a malformed currency code", async () => {

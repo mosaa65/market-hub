@@ -48,11 +48,16 @@ export function isSplitAllocationOnly(method: string | null | undefined): boolea
 }
 
 /** Cash/bank/wallet total for dynamic catalogue methods as well as legacy tenders. */
-export function splitCashTenderTotal(lines: readonly { method: string; amount: number }[]): number {
+export function splitCashTenderTotal(
+  lines: readonly { method: string; amount: number; baseAmount?: number | null }[],
+): number {
   return round2(
     lines.reduce(
       (sum, line) =>
-        sum + (isSplitAllocationOnly(line.method) ? 0 : Math.max(0, Number(line.amount) || 0)),
+        sum +
+        (isSplitAllocationOnly(line.method)
+          ? 0
+          : Math.max(0, Number(line.baseAmount ?? line.amount) || 0)),
       0,
     ),
   );
