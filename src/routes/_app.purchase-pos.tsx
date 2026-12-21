@@ -423,20 +423,9 @@ function PurchasePOSPage() {
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
   const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
-  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
-
-  useEffect(() => {
-    if (!fx.rateReady) return;
-    setCart((current) =>
-      current.map((line) => {
-        const baseCost = Number(line.base_cost ?? line.unit_cost) || 0;
-        const displayCost = Math.round((baseCost / fxRate) * 100) / 100;
-        return Math.abs(displayCost - line.unit_cost) < 0.0001
-          ? line
-          : { ...line, unit_cost: displayCost };
-      }),
-    );
-  }, [effectiveCurrency, fx.rateReady, fxRate]);
+  // Product costs and supplier balances remain in the company's base currency.
+  // The selected foreign currency is only an additional settlement display.
+  const displayMoney = (amount: number) => money(amount, baseCurrency);
 
   // Mobile workspace: cart-first, catalogue opened on demand.
   // نفس نقطة التحول في نقطة البيع: من 800px يظهر الفهرس بجانب السلة.
@@ -1093,7 +1082,7 @@ function PurchasePOSPage() {
           product_id: p.id,
           name: pName,
           sku: p.sku,
-          unit_cost: Math.round((Number(purchaseUom.purchase_price) / fxRate) * 100) / 100,
+          unit_cost: Number(purchaseUom.purchase_price),
           base_cost: Number(purchaseUom.purchase_price),
           tax_rate: Number(p.tax_rate || 0),
           quantity: 1,
@@ -1150,7 +1139,7 @@ function PurchasePOSPage() {
           ? {
               ...l,
               unit_cost: Math.max(0, cost),
-              base_cost: Math.round(Math.max(0, cost) * fxRate * 100) / 100,
+              base_cost: Math.max(0, cost),
             }
           : l,
       ),
@@ -1174,7 +1163,7 @@ function PurchasePOSPage() {
               uom_label: option.label,
               quantity: defaultQuantityForUnit(option.quantity_increment),
               quantity_increment: option.quantity_increment,
-              unit_cost: Math.round((option.purchase_price / fxRate) * 100) / 100,
+              unit_cost: option.purchase_price,
               base_cost: option.purchase_price,
             }
           : entry,
@@ -1279,7 +1268,8 @@ function PurchasePOSPage() {
   );
   const discountN = round2(Number(discount || 0));
   const total = round2(Math.max(0, subtotal + taxTotal - discountN));
-  const toBaseAmount = (amount: number) => round2(amount * fxRate);
+  // Payment inputs and supplier balances are entered and stored in base currency.
+  const toBaseAmount = (amount: number) => round2(amount);
   const splitPaidN = splitCashTenderTotal(
     splitPaymentLines.map((line) => ({
       method:
@@ -1598,8 +1588,8 @@ function PurchasePOSPage() {
         res = await executePurchase({
           warehouseId,
           supplierId,
-          currencyCode: effectiveCurrency,
-          exchangeRate: isForeignCurrency ? fxRate : 1,
+          currencyCode: baseCurrency,
+          exchangeRate: 1,
           invoiceDate: purchaseDate,
           paymentMethod:
             paymentMethod === "split"
@@ -2308,9 +2298,7 @@ function PurchasePOSPage() {
                           {/* Price & stock */}
                           <div className="mt-2 flex w-full items-center justify-between border-t border-border/40 pt-1.5">
                             <span className="font-mono text-xs font-black text-primary [unicode-bidi:isolate] sm:text-sm">
-                              {displayMoney(
-                                Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
-                              )}
+                              {displayMoney(purchaseUom.purchase_price)}
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
@@ -2378,9 +2366,7 @@ function PurchasePOSPage() {
                           </div>
 
                           <div className="min-w-[4.5rem] shrink-0 text-end font-mono text-xs font-extrabold text-primary [unicode-bidi:isolate] sm:text-sm">
-                            {displayMoney(
-                              Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
-                            )}
+                            {displayMoney(purchaseUom.purchase_price)}
                           </div>
 
                           <button
@@ -2526,9 +2512,7 @@ function PurchasePOSPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                                {displayMoney(
-                                  Math.round((purchaseUom.purchase_price / fxRate) * 100) / 100,
-                                )}
+                                {displayMoney(purchaseUom.purchase_price)}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 <button
@@ -2746,7 +2730,7 @@ function PurchasePOSPage() {
             >
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
                 <PosLabeledField
-                  label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                  label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   icon={<DollarSign className="size-3" />}
                 >
                   <CurrencySelect
@@ -2754,7 +2738,7 @@ function PurchasePOSPage() {
                     onChange={setCurrencyCode}
                     baseCurrency={baseCurrency}
                     disabled={loading}
-                    aria-label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                    aria-label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                     className="h-9 w-full rounded-xl text-[11px]"
                   />
                   {isForeignCurrency && (
@@ -2836,11 +2820,20 @@ function PurchasePOSPage() {
                       paymentMethod === "credit"
                         ? "0"
                         : paidManuallyEdited
-                          ? paid || "0"
-                          : String(total)
+                          ? isForeignCurrency && fx.rateReady
+                            ? String(Math.round((Number(paid || 0) / fxRate) * 100) / 100)
+                            : paid || "0"
+                          : isForeignCurrency && fx.rateReady
+                            ? String(Math.round((total / fxRate) * 100) / 100)
+                            : String(total)
                     }
                     onValueChange={(value) => {
-                      setPaid(value);
+                      const numeric = Number(value);
+                      setPaid(
+                        isForeignCurrency && fx.rateReady && Number.isFinite(numeric)
+                          ? String(Math.round(numeric * fxRate * 100) / 100)
+                          : value,
+                      );
                       setPaidManuallyEdited(true);
                     }}
                     disabled={loading || paymentMethod === "credit"}
@@ -3119,9 +3112,7 @@ function PurchasePOSPage() {
             id: p.id,
             name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
             meta: p.sku || p.barcode || null,
-            value: displayMoney(
-              Math.round((getDefaultPurchaseUom(p).purchase_price / fxRate) * 100) / 100,
-            ),
+            value: displayMoney(getDefaultPurchaseUom(p).purchase_price),
             sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
           }))}
           onSelect={(id) => {
@@ -3234,9 +3225,7 @@ function PurchasePOSPage() {
           id: p.id,
           name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
           meta: p.sku || p.barcode || null,
-          value: displayMoney(
-            Math.round((getDefaultPurchaseUom(p).purchase_price / fxRate) * 100) / 100,
-          ),
+          value: displayMoney(getDefaultPurchaseUom(p).purchase_price),
           sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
         }))}
         onSelect={(id) => {

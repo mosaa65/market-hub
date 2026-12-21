@@ -494,20 +494,7 @@ function POSPage() {
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
   const selectedCurrency = activeCurrencies.find((currency) => currency.code === effectiveCurrency);
-  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
-
-  useEffect(() => {
-    if (!fx.rateReady) return;
-    setCart((current) =>
-      current.map((line) => {
-        const basePrice = Number(line.base_price ?? line.unit_price) || 0;
-        const displayPrice = Math.round((basePrice / fxRate) * 100) / 100;
-        return Math.abs(displayPrice - line.unit_price) < 0.0001
-          ? line
-          : { ...line, unit_price: displayPrice };
-      }),
-    );
-  }, [effectiveCurrency, fx.rateReady, fxRate]);
+  const displayMoney = (amount: number) => money(amount, baseCurrency);
 
   const productCompatMap = useMemo(() => {
     const modelLookup = new Map(models.map((m) => [m.id, m]));
@@ -1489,7 +1476,7 @@ function POSPage() {
             product_id: p.id,
             line_id: crypto.randomUUID(),
             name: prodName,
-            unit_price: Math.round((Number(saleUom.sale_price) / fxRate) * 100) / 100,
+            unit_price: Number(saleUom.sale_price),
             base_price: Number(saleUom.sale_price),
             tax_rate: Number(p.tax_rate ?? 0),
             quantity: 1,
@@ -1529,7 +1516,7 @@ function POSPage() {
           product_id: p.id,
           line_id: crypto.randomUUID(),
           name: prodName,
-          unit_price: Math.round((Number(p.sale_price) / fxRate) * 100) / 100,
+          unit_price: Number(p.sale_price),
           base_price: Number(p.sale_price),
           tax_rate: Number(p.tax_rate ?? 0),
           quantity: 1,
@@ -1629,7 +1616,7 @@ function POSPage() {
           ? {
               ...line,
               unit_price: Math.max(0, price),
-              base_price: Math.round(Math.max(0, price) * fxRate * 100) / 100,
+              base_price: Math.max(0, price),
             }
           : line,
       ),
@@ -1682,7 +1669,7 @@ function POSPage() {
               uom_label: option.label,
               quantity: nextQty,
               quantity_increment: option.quantity_increment,
-              unit_price: Math.round((option.sale_price / fxRate) * 100) / 100,
+              unit_price: option.sale_price,
               base_price: option.sale_price,
             }
           : entry,
@@ -1709,7 +1696,7 @@ function POSPage() {
           ? `${serviceName.trim()} — ${serviceNote.trim()}`
           : serviceName.trim(),
         unit_price: price,
-        base_price: Math.round(price * fxRate * 100) / 100,
+        base_price: price,
         tax_rate: 0,
         quantity: 1,
         quantity_increment: 1,
@@ -1838,7 +1825,7 @@ function POSPage() {
     100;
   const discountN = Math.round(Number(discount || 0) * 100) / 100;
   const total = Math.max(0, Math.round((subtotal + taxTotal - discountN) * 100) / 100);
-  const toBaseAmount = (amount: number) => Math.round(amount * fxRate * 100) / 100;
+  const toBaseAmount = (amount: number) => Math.round(amount * 100) / 100;
 
   const supportedSplitMethods = useMemo(() => {
     const options: typeof posPaymentMethods = posPaymentMethods.filter(
@@ -1985,7 +1972,12 @@ function POSPage() {
   const splitDebtBlockReason = isSplitPayment ? splitPayment.blockingReason : null;
 
   function handlePaidChange(val: string) {
-    setPaid(val);
+    const numeric = Number(val);
+    setPaid(
+      isForeignCurrency && fx.rateReady && Number.isFinite(numeric)
+        ? String(Math.round(numeric * fxRate * 100) / 100)
+        : val,
+    );
     setPaidManuallyEdited(true);
   }
 
@@ -2225,8 +2217,8 @@ function POSPage() {
                 ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
                 : null,
           paymentMethodId: selectedSingleMethod?.id ?? null,
-          currencyCode: effectiveCurrency,
-          exchangeRate: isForeignCurrency ? fxRate : 1,
+          currencyCode: baseCurrency,
+          exchangeRate: 1,
           paid: toBaseAmount(Math.min(Math.max(cashTender, 0), total)),
           discount: toBaseAmount(discountN),
           note: finalNote as any,
@@ -2258,10 +2250,8 @@ function POSPage() {
           })),
         });
         invoiceId = res.invoiceId;
-        const paidInDisplayCurrency = isForeignCurrency
-          ? Number(res.paid ?? toBaseAmount(effectivePaid)) / fxRate
-          : Number(res.paid ?? effectivePaid);
-        recordedPaid = Math.min(Math.max(paidInDisplayCurrency, 0), total);
+        // The API stores settlement and customer-ledger amounts in base currency.
+        recordedPaid = Math.min(Math.max(Number(res.paid ?? effectivePaid), 0), total);
         recordedRemainingDebt = Math.max(0, Math.round((total - recordedPaid) * 100) / 100);
         const { data: inv } = await supabase
           .from("sales_invoices")
@@ -3087,7 +3077,7 @@ function POSPage() {
                             <span
                               className={`text-xs sm:text-sm font-black font-mono [unicode-bidi:isolate] ${low ? "text-muted-foreground" : "text-primary"}`}
                             >
-                              {displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100)}
+                              {displayMoney(saleUom.sale_price)}
                             </span>
                             <span
                               title={unitLabel ? `${stock} ${unitLabel}` : undefined}
@@ -3207,7 +3197,7 @@ function POSPage() {
 
                           {/* Price */}
                           <div className="shrink-0 text-end font-mono text-xs sm:text-sm font-extrabold text-primary min-w-[4.5rem] [unicode-bidi:isolate]">
-                            {displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100)}
+                            {displayMoney(saleUom.sale_price)}
                           </div>
 
                           {/* Quick Add Button */}
@@ -3395,9 +3385,7 @@ function POSPage() {
                                 </span>
                               </td>
                               <td className="py-2 px-3 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                                {displayMoney(
-                                  Math.round((saleUom.sale_price / fxRate) * 100) / 100,
-                                )}
+                                {displayMoney(saleUom.sale_price)}
                               </td>
                               <td className="py-2 px-3 text-center">
                                 <button
@@ -3601,7 +3589,7 @@ function POSPage() {
               {/* ─── Payment & Summary Section ─── */}
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
                 <PosLabeledField
-                  label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                  label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   icon={<DollarSign className="size-3" />}
                 >
                   <CurrencySelect
@@ -3609,7 +3597,7 @@ function POSPage() {
                     onChange={setCurrencyCode}
                     baseCurrency={baseCurrency}
                     disabled={loading}
-                    aria-label={lang === "ar" ? "عملة الفاتورة" : "Invoice currency"}
+                    aria-label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                     className="h-9 w-full rounded-xl text-[11px]"
                   />
                   {isForeignCurrency && (
@@ -3691,10 +3679,14 @@ function POSPage() {
                     dir={lang === "ar" ? "rtl" : "ltr"}
                     value={
                       paidManuallyEdited
-                        ? paid || "0"
+                        ? isForeignCurrency && fx.rateReady
+                          ? String(Math.round((Number(paid || 0) / fxRate) * 100) / 100)
+                          : paid || "0"
                         : paymentMethod === "credit"
                           ? "0"
-                          : String(total)
+                          : isForeignCurrency && fx.rateReady
+                            ? String(Math.round((total / fxRate) * 100) / 100)
+                            : String(total)
                     }
                     onValueChange={handlePaidChange}
                     disabled={
@@ -4121,7 +4113,7 @@ function POSPage() {
             id: p.id,
             name: lang === "ar" && p.name_ar ? p.name_ar : p.name,
             meta: p.barcode || p.sku || null,
-            value: displayMoney(Math.round((saleUom.sale_price / fxRate) * 100) / 100),
+            value: displayMoney(saleUom.sale_price),
             sub:
               (!warehouseId || stockLoadedWarehouseId !== warehouseId) && !isService
                 ? lang === "ar"

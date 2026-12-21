@@ -7,6 +7,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { FlagIcon, currencyToCountryCode } from "@/components/ui/flag-icon";
 
 /** قائمة عملات موحّدة صغيرة لكل شاشات البيع والشراء والتحصيل والسندات. */
 export function CurrencySelect({
@@ -69,6 +70,26 @@ export function CurrencySelect({
 
   const selected = options.get(current);
   const selectedLabel = selected ? `${selected.code} — ${selected.name_ar}` : current || undefined;
+  const flagCode = currencyToCountryCode(current || base);
+
+  const currencyOption = (currency: CurrencyRow) => (
+    <span className="flex min-w-0 items-center gap-2">
+      {currencyToCountryCode(currency.code) ? (
+        <FlagIcon
+          code={currencyToCountryCode(currency.code)!}
+          size="size-4"
+          className="shrink-0 rounded-sm shadow-sm"
+        />
+      ) : null}
+      <span className="inline-flex min-w-8 items-center justify-center rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary">
+        {currency.code}
+      </span>
+      <span className="truncate">{currency.name_ar}</span>
+      {currency.code === base && (
+        <span className="mr-auto text-[9px] text-muted-foreground">أساسية</span>
+      )}
+    </span>
+  );
 
   return (
     <Select value={current || undefined} onValueChange={onChange} disabled={disabled}>
@@ -81,7 +102,12 @@ export function CurrencySelect({
         )}
       >
         <SelectValue placeholder={includeBaseOption ? `العملة الأساسية (${base})` : "اختر العملة"}>
-          {selectedLabel}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {flagCode ? (
+              <FlagIcon code={flagCode} size="size-4" className="shrink-0 rounded-sm" />
+            ) : null}
+            <span className="truncate">{selectedLabel}</span>
+          </span>
         </SelectValue>
       </SelectTrigger>
       <SelectContent
@@ -94,15 +120,7 @@ export function CurrencySelect({
             value={currency.code}
             className="rounded-lg py-1.5 pl-2 pr-8 text-[11px]"
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex min-w-8 items-center justify-center rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary">
-                {currency.code}
-              </span>
-              <span className="truncate">{currency.name_ar}</span>
-              {currency.code === base && (
-                <span className="mr-auto text-[9px] text-muted-foreground">أساسية</span>
-              )}
-            </span>
+            {currencyOption(currency)}
           </SelectItem>
         ))}
       </SelectContent>

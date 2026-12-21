@@ -428,7 +428,7 @@ export function PartyVoucherForm({
           >
             <span>{balancePreview.label}</span>
             <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {displayMoney(Math.abs(balancePreview.value))}
+              {money(Math.abs(balancePreview.value), baseCurrency || "YER")}
             </span>
           </div>
         )}

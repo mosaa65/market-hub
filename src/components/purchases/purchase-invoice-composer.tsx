@@ -153,10 +153,7 @@ export function PurchaseInvoiceComposer({
   const { currencyCode: baseCurrency } = useCompanyCurrency();
   const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
-  const displayMoney = useCallback(
-    (amount: number) => money(amount, effectiveCurrency),
-    [effectiveCurrency],
-  );
+  const displayMoney = useCallback((amount: number) => money(amount, baseCurrency), [baseCurrency]);
   const fx = useEffectiveRate(
     effectiveCurrency,
     baseCurrency || "YER",
@@ -1337,7 +1334,7 @@ export function PurchaseInvoiceComposer({
         );
         return;
       }
-      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
+      const toBase = (value: number) => Math.round(value * 100) / 100;
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const costBuild = buildInlineCostItems();
       if (!costBuild.ok) {
@@ -1360,8 +1357,8 @@ export function PurchaseInvoiceComposer({
             paymentMethodId: settlement.paymentMethodId || paymentMethod,
             paid: isForeignCurrency ? toBase(paidNum) : paidNum,
             discount: isForeignCurrency ? toBase(discountNum) : discountNum,
-            currencyCode: effectiveCurrency,
-            exchangeRate: isForeignCurrency ? fxRate : 1,
+            currencyCode: baseCurrency,
+            exchangeRate: 1,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1972,7 +1969,7 @@ export function PurchaseInvoiceComposer({
                 currencySlot={
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="text-[10px] font-bold text-muted-foreground">
-                      {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                      {isRtl ? "عملة الدفع" : "Payment currency"}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <CurrencySelect
@@ -1980,7 +1977,7 @@ export function PurchaseInvoiceComposer({
                         onChange={setCurrencyCode}
                         baseCurrency={baseCurrency}
                         disabled={submitting}
-                        aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
                         className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
                       />
                       {isForeignCurrency && (

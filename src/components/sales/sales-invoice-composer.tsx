@@ -370,7 +370,7 @@ export function SalesInvoiceComposer({
     isForeignCurrency,
   );
   const fxRate = isForeignCurrency ? fx.rate : 1;
-  const displayMoney = (amount: number) => money(amount, effectiveCurrency);
+  const displayMoney = (amount: number) => money(amount, baseCurrency);
   /** آخر نسخة من `submit`، حتى يصل إليها اختصار Ctrl+Enter دون إعادة تسجيل. */
   const submitRef = useRef<(() => Promise<void> | Promise<unknown>) | null>(null);
 
@@ -1320,7 +1320,7 @@ export function SalesInvoiceComposer({
         );
         return;
       }
-      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
+      const toBase = (value: number) => Math.round(value * 100) / 100;
       const result = await createSalesInvoice({
         warehouseId,
         customerId: partyId || null,
@@ -1334,8 +1334,8 @@ export function SalesInvoiceComposer({
         // عملة الفاتورة وسعر الصرف المجمّد (بند المرحلة 7 — اختصار محرر الفاتورة).
         // تُرسل العملة الفعلية دائماً (ولو كانت الأساسية) حتى لا يحلّ الخادم عملة
         // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.
-        currencyCode: effectiveCurrency,
-        exchangeRate: isForeignCurrency ? fxRate : 1,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         paymentSplits:
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
@@ -1392,12 +1392,8 @@ export function SalesInvoiceComposer({
       const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
       const warehouse = warehouses.find((w) => w.id === warehouseId);
       // الخادم يعيد الإجمالي بالأساسي؛ نعيده لعملة الفاتورة لعرض مستند النجاح.
-      const actualTotal =
-        result.total != null && isForeignCurrency ? result.total / fxRate : (result.total ?? total);
-      const actualPaid =
-        result.paid != null && isForeignCurrency
-          ? result.paid / fxRate
-          : (result.paid ?? effectivePaid);
+      const actualTotal = result.total ?? total;
+      const actualPaid = result.paid ?? effectivePaid;
       const actualRemaining = Math.max(0, actualTotal - actualPaid);
 
       const resolvedPaymentLabel =
@@ -2044,7 +2040,7 @@ export function SalesInvoiceComposer({
                   currencySlot={
                     <div className="flex w-full items-center justify-between gap-2">
                       <span className="text-[10px] font-bold text-muted-foreground">
-                        {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        {isRtl ? "عملة الدفع" : "Payment currency"}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <CurrencySelect
@@ -2052,7 +2048,7 @@ export function SalesInvoiceComposer({
                           onChange={setCurrencyCode}
                           baseCurrency={baseCurrency}
                           disabled={submitting}
-                          aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                        aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
                           className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
                         />
                         {isForeignCurrency && (
