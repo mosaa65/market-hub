@@ -1339,7 +1339,11 @@ export function SalesInvoiceComposer({
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
                 method: split.method,
-                amount: isForeignCurrency ? toBase(split.amount) : split.amount,
+                amount:
+                  split.baseAmount ?? (isForeignCurrency ? toBase(split.amount) : split.amount),
+                currencyCode: split.currencyCode ?? null,
+                exchangeRate: split.exchangeRate ?? 1,
+                originalAmount: split.amount,
                 payment_method_id: split.payment_method_id,
                 cashboxId: split.cashboxId ?? null,
                 bankAccountId: split.bankAccountId ?? null,
@@ -1554,7 +1558,10 @@ export function SalesInvoiceComposer({
         paymentSplits: effectiveSplits
           ? effectiveSplits.map((s) => ({
               method: s.method,
-              amount: s.amount,
+              amount: s.baseAmount ?? s.amount,
+              currencyCode: s.currencyCode ?? null,
+              exchangeRate: s.exchangeRate ?? 1,
+              originalAmount: s.amount,
               paymentMethodId: s.payment_method_id,
               cashboxId: s.cashboxId ?? null,
               bankAccountId: s.bankAccountId ?? null,

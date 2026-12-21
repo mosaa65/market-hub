@@ -388,6 +388,9 @@ export class SalesService {
             cashboxId: split.cashboxId ?? null,
             bankAccountId: split.bankAccountId ?? null,
             amount: split.amount,
+            currencyCode: split.currencyCode ?? null,
+            exchangeRate: split.exchangeRate ?? 1,
+            originalAmount: split.originalAmount ?? split.amount,
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -404,6 +407,7 @@ export class SalesService {
         partner_id?: string | null;
         currency_code?: string | null;
         exchange_rate?: number | null;
+        original_debit?: number | null;
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
@@ -417,6 +421,9 @@ export class SalesService {
             journalLines.push({
               account_code: splitAccount,
               debit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_debit: s.originalAmount ?? s.amount,
               memo: `تحصيل مجزأ — فاتورة مبيعات ${invoiceNumber}`,
             });
           }
@@ -1331,6 +1338,9 @@ export class SalesService {
             cashboxId: split.cashboxId ?? null,
             bankAccountId: split.bankAccountId ?? null,
             amount: split.amount,
+            currencyCode: split.currencyCode ?? null,
+            exchangeRate: split.exchangeRate ?? 1,
+            originalAmount: split.originalAmount ?? split.amount,
             reference: split.reference ?? null,
             createdBy: session.userId,
           });

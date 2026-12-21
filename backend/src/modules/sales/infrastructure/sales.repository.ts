@@ -363,6 +363,9 @@ export class SalesRepository {
       cashboxId: string | null;
       bankAccountId: string | null;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
       reference: string | null;
       createdBy: string;
     },
@@ -377,9 +380,10 @@ export class SalesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_payment_splits
          (customer_id, invoice_id, method, payment_method_id, cashbox_id, bank_account_id,
-          amount, reference_no, created_by)
+          amount, reference_no, created_by, currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid,
-               $7::numeric, $8, $9::uuid)
+               $7::numeric, $8, $9::uuid, coalesce($10::char(3), 'YER'),
+               coalesce($11::numeric, 1), $12::numeric)
        RETURNING id::text AS id`,
       [
         split.customerId,
@@ -391,6 +395,9 @@ export class SalesRepository {
         String(split.amount),
         split.reference,
         split.createdBy,
+        split.currencyCode ?? null,
+        split.exchangeRate ?? 1,
+        split.originalAmount != null ? String(split.originalAmount) : null,
       ],
     );
     return rows[0].id;

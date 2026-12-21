@@ -387,6 +387,9 @@ export const nestApi = {
       paymentSplits?: Array<{
         method: string;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
+        originalAmount?: number | null;
         paymentMethodId?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;
