@@ -33,7 +33,7 @@ npm run build
 
 ## 3. تجهيز Supabase المحلي على جهاز التطوير لأول مرة
 
-هذا التسلسل يجهّز مكدس Supabase المحلي على جهاز التطوير، ويحتاج أدوات التطوير المذكورة أدناه. **ليس تثبيت العميل دون إنترنت**؛ التثبيت الجديد على جهاز العميل يستخدم حزمة الإصدار في القسم 7 مكرر، ولا يحتاج Git أو Node.js أو npm.
+هذا التسلسل يجهّز مكدس Supabase المحلي على جهاز التطوير، ويحتاج أدوات التطوير المذكورة أدناه. **ليس تثبيت العميل دون إنترنت**؛ التثبيت الجديد على جهاز العميل يستخدم حزمة الإصدار في القسم 8 ب، ولا يحتاج Git أو Node.js أو npm.
 
 هذا التسلسل لجهاز تطوير جديد فقط. لا تعِد bootstrap فوق إعداد أو بيانات موجودة.
 
@@ -221,7 +221,7 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 
 ### ج. بناء وتشغيل الصور يدويًا على جهازك
 
-استخدم هذا فقط عندما تريد بناء المصدر الحالي محليًا ولا تريد تصدير حزمة. لا يطبق هذا التسلسل ترحيلات قاعدة البيانات:
+استخدم هذا فقط عندما تريد بناء المصدر الحالي محليًا ولا تريد تصدير حزمة. لا يطبق هذا التسلسل ترحيلات قاعدة البيانات. راجع قيمة `VORTEX_RELEASE` قبل التشغيل لأن Compose يستخدمها لوسم الصور؛ إذا كانت قديمة فستُبنى الصور بالوسم القديم. المسار الأسهل للتحديث المحلي الكامل هو `npm run update:customer:local`.
 
     $composeArgs = @(
       '--project-name', 'vortex-erp',
@@ -237,6 +237,10 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
     docker compose @composeArgs --profile backup up -d --no-deps --pull never --wait backup-worker
 
 إذا أضيفت ترحيلات، خذ نسخة احتياطية، ثم عاينها وطبقها حسب القسم 6 قبل تشغيل إصدار التطبيق الذي يعتمد عليها. الخيار --pull=false يمنع طلب تحديث صور الأساس من Docker Hub، لكنه لا يمنع تنزيل حزمة npm عند فقدان طبقة الكاش أو تغير ملفات القفل. لا يستخدم هذا المسار صور Supabase ولا يصدر TAR.
+
+في هذا المسار اليدوي يأخذ Compose وسم الصور من `VORTEX_RELEASE` في `deploy/.env.local-production`. أما تحديث التطوير `npm run update:customer:local` فينشئ وسمًا محليًا من commit Git ويحدّث هذا المتغير بعد نجاح التشغيل. لتصدير إصدار عميل، لا تعدّل هذا المتغير يدويًا: استخدم `-ReleaseTag` في أمر التصدير؛ يضبط المصدّر الوسم مؤقتًا ويعيده بعد البناء. سكربت تحديث العميل يكتب الوسم الجديد في ملفه الخاص بعد نجاح التحديث.
+
+صورة `vortex-erp-backup-worker` موجودة في كل حزمة تطبيق. على جهاز العميل لا يبدأ العامل في التثبيت الجديد تلقائيًا لأنه ضمن Compose profile اسمه `backup`. أثناء تحديث عميل قائم، يحدّث السكربت العامل فقط إذا كان يعمل قبل التحديث؛ لا يفعّله من تلقاء نفسه.
 
 ## 8. إصدار حزمة عميل وتثبيتها أو تحديثها
 
@@ -269,7 +273,7 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
     $releaseTag = '2026.12.21.1'
     .\deploy\update-customer-images.ps1 -ReleaseTag $releaseTag -InstallDirectory 'C:\ProgramData\VortexERP' -ApplyMigrations
 
-إذا لم توجد ترحيلات، شغّل الأمر الأول فقط. لا يحتاج جهاز العميل إلى Git أو Node.js أو npm أو اتصال إنترنت؛ السكربت يحمّل TAR ويطبق الترحيلات المحلية المرفقة.
+إذا لم توجد ترحيلات، شغّل الأمر الأول فقط. لا يحتاج جهاز العميل إلى Git أو Node.js أو npm أو اتصال إنترنت؛ السكربت يحمّل TAR ويطبق الترحيلات المحلية المرفقة. لا تغيّر `VORTEX_RELEASE` يدويًا على جهاز العميل؛ يأخذ السكربت الوسم من الحزمة ويحدّث ملف البيئة بعد نجاح التشغيل.
 
 ### ب. حزمة تثبيت كاملة على جهاز جديد
 
@@ -278,11 +282,44 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
     $releaseTag = '2026.12.21.2'
     .\scripts\release\export-customer-release.ps1 -ReleaseTag $releaseTag -OutputDirectory 'D:\VortexERP-Releases' -IncludeSupabaseImages
 
-شغّل install.bat من مجلد الحزمة، أو نفّذ يدويًا:
+شغّل `install.bat` من مجلد الحزمة، أو نفّذ يدويًا:
 
     .\deploy\install-new-customer.ps1 -ReleaseTag $releaseTag
 
 التثبيت ينشئ بيانات جديدة على القرص، ويطبق الترحيلات وبذور النظام وحسابات مدراء المنصة. لا يحتوي على قاعدة مطور أو بيانات Storage قائمة. لا تستخدمه فوق تثبيت سابق؛ للتحديث استخدم update-customer-images.ps1.
+
+افتراضات التثبيت الجديد:
+
+- ملفات التطبيق والسكربتات تحت `%ProgramData%\VortexERP`.
+- بيانات PostgreSQL وSupabase Storage والنسخ تحت `%ProgramData%\VortexERP\data\supabase-postgres` و`supabase-storage` و`backups`. هذه البيانات على المضيف وليست ضمن أرشيف الصور.
+- المنافذ الافتراضية: التطبيق `3000`، وSupabase API `8000`، وPostgreSQL `5433`، وكلها على `localhost` فقط. يمكن تغييرها بوسائط المثبّت؛ عند تغييرها يجب تمرير قيم جديدة صريحة.
+- لا يحتاج جهاز العميل إلى Git أو Node.js أو npm. يحتاج Docker Desktop بحاويات Linux وDocker Compose 2.24.4 أو أحدث.
+- ملف `data/platform-admin-credentials.txt` يحوي بيانات الدخول الأولية التي يولدها المثبّت لكل تثبيت. رغم وجود قيمة احتياطية داخل SQL seed، يشغّل المثبّت seed بكلمات عشوائية خاصة بالعميل؛ لا تعدّل SQL إلى كلمة مرور مشتركة بين العملاء. غيّر كلمة المرور بعد أول دخول.
+- ينشأ حساب مدير المنصة فقط؛ لا ينشأ مالك متجر ولا شركة أو بيانات تجريبية. ينشئ مدير المنصة حساب المالك من داخل التطبيق.
+
+بعد التثبيت، احتفظ بملف بيانات المدير بسرية، افتح `http://localhost:3000`، غيّر كلمة المرور، ثم أنشئ المالك من شاشة إدارة المستخدمين. يعرض المثبّت مراحل العمل ونسبة تقريبية، ويسجل التفاصيل تحت `%ProgramData%\VortexERP\logs`.
+
+### تجربة الحزمة معزولة على جهاز التطوير
+
+استخدم مجلد بيانات ومنافذ ومشروعي Compose منفصلة عن إنتاجك المحلي. تحقق أولًا أن المنافذ غير مشغولة، ثم شغّل الأمر من جذر مجلد الحزمة:
+
+```powershell
+$releaseTag = (Get-Content -LiteralPath '.\release.json' -Raw | ConvertFrom-Json).release_tag
+$testSuffix = 'qa-' + (Get-Date -Format 'yyyyMMddHHmm')
+$testInstall = Join-Path $env:LOCALAPPDATA "VortexERP-Test-$releaseTag"
+$testData = Join-Path $env:LOCALAPPDATA "VortexERP-TestData-$releaseTag"
+
+.\deploy\install-new-customer.ps1 `
+  -ReleaseTag $releaseTag `
+  -InstallDirectory $testInstall `
+  -DataDirectory $testData `
+  -DockerProjectSuffix $testSuffix `
+  -AppPort 13102 `
+  -ApiPort 18102 `
+  -DatabasePort 15436
+```
+
+إذا تعارض منفذ، اختر منفذًا آخر واحتفظ به في التحقق. لا توجه هذا الاختبار إلى `%ProgramData%\VortexERP` أو بيانات الإنتاج. لا تستخدم `down -v`.
 
 ### ج. قواعد الوسم والاستئناف
 
@@ -290,6 +327,7 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 - مجلد إصدار موجود أو وسم صورة موجود يرفضه المصدر؛ لا يستبدل TAR أو صور الإصدار المكتمل. ResumePartial مخصص لحزمة توقفت قبل كتابة release.json، ويعيد استخدام صورة Docker وأرشيف جزئي متطابقين فقط. لا يستخدم لتحديث محتوى مكتمل أو لتجاوز اختلاف معرّف الصورة.
 - تصدير التحديث العادي يبني ويصدر صور Vortex الثلاث فقط. لا يحتاج إلى صور Supabase ولا يبنيها. الحزمة الكاملة مع IncludeSupabaseImages أبطأ وأكبر لأنها تحتوي 14 صورة في الإصدار الحالي.
 - عند استخدام `-IncludeSupabaseImages`، يعيد المصدّر استخدام صور Supabase المحلية المطابقة لـ`linux/amd64`. إذا كانت صورة مثبتة مفقودة أو بمعمارية مختلفة، يحاول جلب الصورة المثبتة من السجل؛ لذلك تحقّق من الصور مسبقًا ولا تفترض أن كل تصدير كامل يعمل دون إنترنت.
+- الوسم يحدده وسيط `-ReleaseTag` في أمر التصدير، وليس قيمة `VORTEX_RELEASE` المحفوظة في `.env.local-production`. المصدّر يضبط `VORTEX_RELEASE` مؤقتًا أثناء بناء الصور ثم يعيد قيمة العملية السابقة؛ لذلك لا تغيّر ملف البيئة لإنشاء حزمة.
 - إذا تغير كود Supabase أو نسخته، خطط لترقية مكدس Supabase كعمل مستقل؛ إضافة صور Supabase إلى حزمة تحديث Vortex لا تقوم وحدها بترقية مكدس العميل.
 - إذا كان الإصدار المكتمل يحتاج إصلاحًا، اترك مجلده ووسومه كما هي وأنشئ إصدارًا جديدًا. لأجهزة العملاء الموجودة صدّر تحديث التطبيق فقط. ولجهاز جديد يجب أن يبدأ من حزمة كاملة تحتوي صور Supabase، ثم يمكن تطبيق تحديث التطبيق الأحدث إذا لم تكن تلك الحزمة الكاملة نفسها قد احتوته.
 - لا يوجد تحديث موثوق لمحتوى إصدار مكتمل على الوسم نفسه. `ResumePartial` يستكمل تصديرًا مقطوعًا لم يصل إلى `release.json`؛ لا يعيد بناء إصدار ناجح ولا يبدل SQL أو صورة داخله.
@@ -312,10 +350,34 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 
 ## 10. الكاش والبناء دون إنترنت
 
+- تستخدم صور التطبيق `npm ci` مع ملفات القفل وBuildKit npm cache؛ ما دام ملف القفل وأمر تثبيت الاعتماديات لم يتغيرا، يمكن إعادة استخدام طبقات الاعتماديات.
 - ابْنِ بالصور والكاش المتاح محليًا، ولا تستخدم --no-cache أو docker builder prune أو docker system prune أو docker volume prune في التحديث المعتاد.
 - --pull=false يمنع تحديث صور الأساس تلقائيًا؛ إذا غابت صورة أساس أو فاتت طبقة اعتماديات npm، قد يحتاج البناء إلى الإنترنت.
 - صور الحزمة التي نُقلت إلى العميل تُحمّل من TAR دون npm أو Git. قاعدة PostgreSQL وStorage ليست داخل TAR وتبقيان في مساري بيانات المضيف.
 - تفاصيل الكاش والصيانة موجودة في docker-cache-policy.md. لا تحذف أي صورة أو حاوية أو Volume قبل التحقق من ارتباطها بخدمة وبيانات قائمة.
+
+للتثبيت الأول، احزم صور Supabase المثبتة مرة واحدة داخل الحزمة الكاملة. تحديثات Vortex العادية لا تحتاج إلى هذه الصور: التصدير دون `-IncludeSupabaseImages` يحمل صور التطبيق الثلاث والترحيلات وبذور النظام فقط، ويطبق جهاز العميل الترحيلات بعد المعاينة والنسخة الاحتياطية. حزم الصور لا تحتوي مجلد قاعدة البيانات أو Storage.
+## 11. عامل النسخ الاحتياطي الاختياري
+
+صورة `backup-worker` تُبنى وتُضمّن في حزم التطبيق، لكن الخدمة خلف Compose profile اسمه `backup`. التثبيت الجديد لا يبدأها تلقائيًا. يولّد المثبّت ملف البيئة الخاص بالعميل ويضبط مفتاح تشفير مستقلًا ومسار النسخ `%ProgramData%\VortexERP\data\backups` والوجهة `filesystem` والجدولة اليومية الساعة `00:00` بتوقيت `Asia/Aden`. تبقى قيمة `BACKUP_DATABASE_URL` فارغة افتراضيًا ليستخدم العامل اتصال قاعدة الخادم `SERVER_DATABASE_URL`.
+
+بعد التأكد من إعداد اتصال قاعدة البيانات والصلاحيات المناسبة، ابدأ العامل للعميل:
+
+```powershell
+$installDirectory = Join-Path $env:ProgramData 'VortexERP'
+$customerComposeArgs = @(
+  '--project-name', 'vortex-erp',
+  '--env-file', (Join-Path $installDirectory 'deploy/.env.local-production'),
+  '-f', (Join-Path $installDirectory 'deploy/compose.customer.yaml')
+)
+
+docker compose @customerComposeArgs --profile backup up -d --no-build --pull never --wait backup-worker
+docker compose @customerComposeArgs --profile backup ps backup-worker
+docker logs --tail 100 vortex-erp-backup-worker
+```
+
+تحقق من نسخة فعلية ومن إمكانية استعادتها إلى قاعدة staging قبل الاعتماد على النسخ المجدول. لا تفقد `BACKUP_ENCRYPTION_KEY_BASE64`؛ لا يمكن فك الأرشيفات المشفرة بدونه. إعداد العامل في جهاز التطوير محفوظ في `deploy/.env.local-production`، والاختبار البرمجي من الجذر هو `npm --prefix backend run test:backup-worker`.
+
 ## أوامر قديمة أو خطرة
 
 - `npm run db:local:start/status/migrate/rebuild` غير معرفة في `package.json`.

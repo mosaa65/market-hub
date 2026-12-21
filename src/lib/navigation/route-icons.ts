@@ -147,6 +147,8 @@ const ICONS: Record<string, LucideIcon> = {
   "communication-settings": MessageSquare,
   "company-settings": Building2,
   "invoicing-settings": CircleDollarSign,
+  "currencies-settings": CircleDollarSign,
+  "exchange-rates-settings": ArrowRightLeft,
   "number-format-settings": Hash,
   "printing-settings": Printer,
   "payment-methods-settings": CreditCard,

@@ -38,4 +38,4 @@
 #  المساعد يقرأ SUPABASE_MIGRATION_DB_URL، ويتحقق من المشروع المرتبط ومضيف/مستخدم
 #  الاتصال وسجل الترحيلات قبل المتابعة. لا تستبدله بـ db reset --linked
 #  ولا تنفذ npx supabase db push مباشرة على قاعدة قائمة.
-#  انظر docs/deployment/database-and-docker-commands.md للتفاصيل.
+#  انظر deployment/database-and-docker-commands.md للتفاصيل.

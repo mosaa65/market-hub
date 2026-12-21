@@ -207,6 +207,85 @@ export const nestApi = {
       request<{ status: string; database: { connected: boolean; latencyMs: number } }>("health"),
   },
 
+  // Currency Domain (multi-currency)
+  currency: {
+    listCurrencies: () =>
+      request<{
+        ok: true;
+        baseCurrency: string;
+        currencies: Array<{
+          code: string;
+          name_ar: string;
+          name_en: string;
+          symbol: string;
+          decimal_places: number;
+          is_active: boolean;
+          is_system: boolean;
+          sort_order: number;
+          last_rate: number | null;
+          last_rate_date: string | null;
+        }>;
+      }>("currency/currencies"),
+
+    updateCurrency: (dto: {
+      code: string;
+      name_ar?: string;
+      name_en?: string;
+      symbol?: string;
+      decimal_places?: number;
+      is_active?: boolean;
+    }) =>
+      request<{ ok: true; currency: any }>("currency/currencies", {
+        method: "PATCH",
+        body: JSON.stringify(dto),
+      }),
+
+    listRates: (filter?: { from?: string; to?: string; limit?: number }) => {
+      const qs = new URLSearchParams();
+      if (filter?.from) qs.set("from", filter.from);
+      if (filter?.to) qs.set("to", filter.to);
+      if (filter?.limit) qs.set("limit", String(filter.limit));
+      const q = qs.toString();
+      return request<{
+        ok: true;
+        rates: Array<{
+          id: string;
+          from_currency: string;
+          to_currency: string;
+          rate: number;
+          effective_date: string;
+          source: string | null;
+          created_at: string;
+        }>;
+      }>(`currency/rates${q ? `?${q}` : ""}`);
+    },
+
+    createRate: (dto: {
+      from_currency: string;
+      to_currency: string;
+      rate: number;
+      effective_date: string;
+      source?: string | null;
+    }) =>
+      request<{ ok: true; rate: any }>("currency/rates", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    getEffectiveRate: (from: string, to: string, date?: string) => {
+      const qs = new URLSearchParams({ from, to });
+      if (date) qs.set("date", date);
+      return request<{
+        ok: true;
+        from: string;
+        to: string;
+        date: string;
+        rate: number;
+        via: string;
+      }>(`currency/rates/effective?${qs.toString()}`);
+    },
+  },
+
   // Identity Domain
   identity: {
     createUser: (dto: {
@@ -270,6 +349,9 @@ export const nestApi = {
       warehouseId: string;
       customerId?: string | null;
       paymentMethod: string;
+      /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
@@ -717,6 +799,9 @@ export const nestApi = {
       warehouseId: string;
       supplierId: string;
       paymentMethod: string;
+      /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       /** B5: تاريخ الفاتورة — ظٹظڈظƒتب في created_at. */
       invoiceDate?: string | null;
       paid?: number | null;
@@ -1027,6 +1112,9 @@ export const nestApi = {
   treasury: {
     recordCustomerPayment: (dto: {
       customerId: string;
+      /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       invoiceId?: string | null;
       amount: number;
       method: string;
@@ -1057,6 +1145,9 @@ export const nestApi = {
 
     recordSupplierPayment: (dto: {
       supplierId: string;
+      /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       invoiceId?: string | null;
       amount: number;
       paymentMethod?: string | null;
@@ -2885,6 +2976,10 @@ export interface EditPostedTreasuryVoucherInput {
 /** تحويل مالي بين وعاءين (صندوق / حساب بنكي / محفظة). */
 export interface TreasuryTransferInput {
   amount: number;
+  /** حقول تحويل الصرافة (عند اختلاف عملة الوعاءين): المبلغ بعملة المصدر/الوجهة وسعر التحويل. */
+  fromAmount?: number | null;
+  toAmount?: number | null;
+  exchangeRate?: number | null;
   fromCashboxId?: string | null;
   fromBankAccountId?: string | null;
   toCashboxId?: string | null;

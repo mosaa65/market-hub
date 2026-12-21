@@ -16,7 +16,7 @@
 
 ## إعدادات وأوامر
 
-- أوامر التطبيق المحلي والسحابي والنسخ الاحتياطي: [مرجع أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md).
+- أوامر التطبيق المحلي والسحابي والنسخ الاحتياطي: [مرجع أوامر قواعد البيانات وDocker](../deployment/database-and-docker-commands.md).
 - ملفات Compose والبيئة المحلية: [دليل النشر](../deploy/README.md).
 
 ## اختيار مسار الترحيل
