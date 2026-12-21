@@ -321,7 +321,11 @@ export function PartyVoucherForm({
   const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
 
   React.useEffect(() => {
-    const nextRate = settlement.currencyCode ? effectiveRate.rate : 1;
+    const nextRate = settlement.currencyCode
+      ? effectiveRate.rateReady
+        ? effectiveRate.rate
+        : null
+      : 1;
     if (settlement.exchangeRate !== nextRate) {
       setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
     }
