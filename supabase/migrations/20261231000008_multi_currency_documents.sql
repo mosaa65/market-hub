@@ -229,11 +229,19 @@ BEGIN
   -- journal_entries
   UPDATE public.journal_entries
      SET currency_code = v_base, base_currency_code = v_base
-   WHERE currency_code = 'YER' AND base_currency_code = 'YER';
-  -- journal_lines: الأصل = الأساسي
-  UPDATE public.journal_lines
-     SET currency_code = v_base, original_debit = debit, original_credit = credit
-   WHERE original_debit = 0 AND original_credit = 0;
+   WHERE status <> 'POSTED'
+     AND currency_code = 'YER'
+     AND base_currency_code = 'YER';
+  -- journal_lines: الأصل = الأساسي؛ لا نُعدّل سطور القيود المرحّلة
+  UPDATE public.journal_lines jl
+     SET currency_code = v_base,
+         original_debit = CASE WHEN jl.debit <> 0 THEN jl.debit ELSE jl.original_debit END,
+         original_credit = CASE WHEN jl.credit <> 0 THEN jl.credit ELSE jl.original_credit END
+   FROM public.journal_entries je
+   WHERE je.id = jl.entry_id
+     AND je.status <> 'POSTED'
+     AND jl.original_debit = 0
+     AND jl.original_credit = 0;
 
   -- sales_invoices + items
   UPDATE public.sales_invoices
@@ -337,6 +345,9 @@ BEGIN
   UPDATE public.suppliers SET default_currency_code = v_base WHERE default_currency_code IS NULL;
 END;
 $fx_backfill$;
+
+COMMIT;
+BEGIN;
 
 -- ── 16) فهارس مفيدة على العملة (اختيارية خفيفة) ─────────────────────────────
 CREATE INDEX IF NOT EXISTS ix_sales_invoices_currency ON public.sales_invoices (currency_code);
