@@ -15,27 +15,39 @@
  * يفتح على الطريقة التي تطابق القيمة الحالية: قيمة تساوي يومًا/أسبوعًا/شهرًا/سنة
  * كاملة تفتح «فترة» على ذلك الوضع، وأي مدى آخر يفتح «من — إلى».
  */
-import { useMemo, useState } from "react";
-import { CalendarClock, CalendarRange, History, X } from "lucide-react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  CalendarClock,
+  CalendarRange,
+  History,
+  Infinity as InfinityIcon,
+  Pin,
+  X,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
 import {
   type DateRangeValue,
   describeDateRange,
+  describePin,
+  describePinLabel,
   inclusiveDays,
   matchPeriod,
   parseDay,
+  rangePresets,
+  readDatePin,
+  resolvePin,
+  sameDateRange,
+  subscribeDatePins,
+  writeDatePin,
 } from "@/components/ui/records-date-range";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { DashboardPeriodNavigator } from "@/components/dashboard/dashboard-period-navigator";
 import {
   type DashboardPeriodMode,
-  addDays,
-  dateKey,
   getDashboardPeriod,
   startOfDay,
-  startOfYear,
 } from "@/components/dashboard/dashboard-period";
 
 export interface RecordsDateRangeFilterProps {
@@ -44,6 +56,24 @@ export interface RecordsDateRangeFilterProps {
   lang: string;
   label?: string;
   className?: string;
+  /**
+   * مفتاح تثبيت الفلتر لهذه الواجهة (انظر `dateFilterPinScope`). عند تمريره يظهر
+   * زر «تثبيت» فيفتح الواجهة دائمًا على الفترة المثبّتة (نسبيًا: اليوم يبقى اليوم).
+   */
+  pinScope?: string;
+}
+
+const NO_PIN = () => null;
+
+function useDatePin(scope?: string) {
+  const getSnapshot = useCallback(() => (scope ? localStorageRaw(scope) : null), [scope]);
+  const raw = useSyncExternalStore(subscribeDatePins, getSnapshot, NO_PIN);
+  return useMemo(() => (scope && raw ? readDatePin(scope) : null), [scope, raw]);
+}
+
+function localStorageRaw(scope: string): string | null {
+  const pin = readDatePin(scope);
+  return pin ? JSON.stringify(pin) : null;
 }
 
 export function RecordsDateRangeFilter({
@@ -51,6 +81,7 @@ export function RecordsDateRangeFilter({
   onChange,
   lang,
   className,
+  pinScope,
 }: RecordsDateRangeFilterProps) {
   const isAr = lang.startsWith("ar");
   const now = useMemo(() => new Date(), []);
@@ -79,38 +110,48 @@ export function RecordsDateRangeFilter({
     onChange({ from: nextFrom || undefined, to: nextTo || undefined });
   };
 
-  const presets: Array<{ key: string; label: string; from: string; to: string }> = [
-    {
-      key: "7",
-      label: isAr ? "آخر 7 أيام" : "Last 7 days",
-      from: dateKey(addDays(today, -6)),
-      to: dateKey(today),
-    },
-    {
-      key: "30",
-      label: isAr ? "آخر 30 يومًا" : "Last 30 days",
-      from: dateKey(addDays(today, -29)),
-      to: dateKey(today),
-    },
-    {
-      key: "90",
-      label: isAr ? "آخر 90 يومًا" : "Last 90 days",
-      from: dateKey(addDays(today, -89)),
-      to: dateKey(today),
-    },
-    {
-      key: "ytd",
-      label: isAr ? "من بداية السنة" : "Year to date",
-      from: dateKey(startOfYear(today)),
-      to: dateKey(today),
-    },
-    {
-      key: "last-year",
-      label: isAr ? "السنة الماضية" : "Last year",
-      from: `${today.getFullYear() - 1}-01-01`,
-      to: `${today.getFullYear() - 1}-12-31`,
-    },
-  ];
+  const presets = rangePresets(today, isAr);
+
+  // ─── التثبيت ───
+  const pin = useDatePin(pinScope);
+  const pinnedValue = pin ? resolvePin(pin, today) : undefined;
+  const pinMatches = Boolean(pin) && sameDateRange(pinnedValue, value);
+  const pinLabel = pin ? describePinLabel(pin, lang) : "";
+  const togglePin = () => {
+    if (!pinScope) return;
+    writeDatePin(pinScope, pinMatches ? null : describePin(value, today));
+  };
+  const pinTitle = pinMatches
+    ? isAr
+      ? "مثبّت لهذه الواجهة — اضغط لإلغاء التثبيت"
+      : "Pinned for this screen — click to unpin"
+    : pin
+      ? isAr
+        ? `المثبّت حاليًا: ${pinLabel} — اضغط لتثبيت الاختيار الحالي بدلًا منه`
+        : `Pinned: ${pinLabel} — click to pin the current choice instead`
+      : isAr
+        ? "تثبيت هذا التاريخ: تفتح الواجهة عليه دائمًا"
+        : "Pin this date: the screen always opens on it";
+  const pinButton = pinScope ? (
+    <button
+      type="button"
+      onClick={togglePin}
+      aria-pressed={pinMatches}
+      title={pinTitle}
+      aria-label={pinTitle}
+      className={cn(
+        "relative grid size-8 shrink-0 place-items-center rounded-full border transition-all active:scale-90",
+        pinMatches
+          ? "border-transparent bg-gradient-to-tr from-amber-500 to-amber-600 text-white shadow-sm"
+          : "border-border/70 bg-white text-muted-foreground hover:border-amber-500/40 hover:text-amber-600 dark:bg-zinc-900",
+      )}
+    >
+      {pinMatches ? <Pin className="size-3.5 fill-current" /> : <Pin className="size-3.5" />}
+      {pin && !pinMatches && (
+        <span className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-amber-500 ring-2 ring-background" />
+      )}
+    </button>
+  ) : null;
 
   const tabs = [
     { key: "period" as const, label: isAr ? "فترة" : "Period", icon: CalendarRange },
@@ -124,18 +165,20 @@ export function RecordsDateRangeFilter({
         <div
           className={cn(
             "flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full border px-1.5 pe-3 transition-colors",
-            hasValue ? "border-amber-500/35 bg-amber-500/[0.07]" : "border-border/70 bg-surface/60",
+            "border-amber-500/35 bg-gradient-to-l from-amber-500/[0.10] via-amber-500/[0.05] to-transparent",
           )}
         >
           <span
             className={cn(
               "grid size-7 shrink-0 place-items-center rounded-full",
-              hasValue
-                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                : "bg-muted text-muted-foreground",
+              "bg-gradient-to-tr from-amber-500 to-amber-600 text-white shadow-sm",
             )}
           >
-            <History className="size-3.5" aria-hidden />
+            {hasValue ? (
+              <History className="size-3.5" aria-hidden />
+            ) : (
+              <InfinityIcon className="size-4" aria-hidden />
+            )}
           </span>
           <span
             className="min-w-0 flex-1 truncate text-xs font-bold text-foreground"
@@ -148,6 +191,12 @@ export function RecordsDateRangeFilter({
               {toSystemDigits(String(dayCount))} {isAr ? "يومًا" : "days"}
             </span>
           ) : null}
+          {pinMatches && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <Pin className="size-2.5 fill-current" aria-hidden />
+              {isAr ? "مثبّت" : "Pinned"}
+            </span>
+          )}
           {hasValue && (
             <button
               type="button"
@@ -197,6 +246,8 @@ export function RecordsDateRangeFilter({
           now={now}
           isAr={isAr}
           showJournalLink={false}
+          layout="shortcuts"
+          headerAction={pinButton}
           allShortcut={{ active: !hasValue, onSelect: () => onChange(undefined) }}
           className="shadow-none sm:rounded-2xl"
           onChange={(nextMode, nextAnchor) => {
@@ -208,6 +259,14 @@ export function RecordsDateRangeFilter({
         />
       ) : (
         <div className="space-y-2.5 rounded-2xl border border-border/70 bg-white p-3 dark:bg-card">
+          {pinButton && (
+            <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2.5">
+              <span className="text-[11px] font-bold text-foreground">
+                {isAr ? "مدى مخصّص" : "Custom range"}
+              </span>
+              {pinButton}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <div className="min-w-0 space-y-1">
               <span className="block text-[10.5px] font-bold text-muted-foreground">

@@ -16,6 +16,7 @@ import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui/table-toolbar";
 import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
+import { dateFilterPinScope } from "@/components/ui/records-date-range";
 
 /**
  * Filter and sort panels shared by every records screen.
@@ -303,6 +304,7 @@ function FilterControl({
         onChange={(next) => onChange(next && (next.from || next.to) ? next : undefined)}
         lang={lang}
         label={def.label}
+        pinScope={dateFilterPinScope(def.key)}
       />
     );
   }
