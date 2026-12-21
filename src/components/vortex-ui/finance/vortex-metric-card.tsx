@@ -6,6 +6,7 @@ import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { splitAmountAndCurrency, formatCount } from "@/lib/format";
 import { formatSystemNumber } from "@/lib/format-preferences";
+import { FitNumber } from "@/components/fit-number";
 
 export interface VortexMetricCardProps {
   title?: string;
@@ -252,18 +253,17 @@ export function VortexMetricCard({
               </span>
             )}
           </div>
-          <div className="flex items-baseline gap-1 pt-0.5">
+          <div className="flex min-w-0 items-baseline gap-1 pt-0.5">
             {loading ? (
               <span className="shimmer h-6 w-16 rounded-md bg-surface-3/70 sm:h-8 sm:w-24" />
             ) : (
-              <span className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono truncate">
-                {displayValue}
-              </span>
-            )}
-            {finalCurrencySymbol && !loading && (
-              <span className="text-[10px] sm:text-xs font-bold text-muted-foreground shrink-0">
-                {finalCurrencySymbol}
-              </span>
+              <FitNumber
+                value={displayValue}
+                suffix={finalCurrencySymbol}
+                className="flex-1"
+                valueClassName="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono"
+                suffixClassName="text-[10px] sm:text-xs font-bold text-muted-foreground"
+              />
             )}
           </div>
         </div>

@@ -211,3 +211,48 @@ export function formatFormalDate(
 ): string {
   return formatFormalDateTime(dateInput, { ...options, showTime: false }).date;
 }
+
+const ARABIC_INDIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+/**
+ * يختصر الكسر العشري داخل نص رقمي منسّق إلى منزلة واحدة (افتراضيًا) للعرض في
+ * المساحات الضيقة مثل بطاقات الملخصات. يقبل الأرقام اللاتينية والعربية والفواصل
+ * (`,` `٬` للآلاف و`.` `٫` للعشري) ويحافظ على نمط الأرقام وأي نص حول الرقم
+ * (رمز العملة، النسبة…).
+ *
+ * لا يغيّر النص إن لم يكن فيه كسر أطول من المنازل المطلوبة.
+ * أمثلة: "2,000.34568" → "2,000.3" · "104,525.0416" → "104,525.0" · "١٢٬٥٠٠٫٧٥" → "١٢٬٥٠٠٫٨" · "1,250" → "1,250"
+ *
+ * للعرض فقط — القيمة الكاملة تبقى في التلميح وفي البيانات.
+ */
+export function compactAmountText(text: string, decimals = 1): string {
+  if (!text) return text;
+  const usesArabicDigits = /[٠-٩]/.test(text);
+  const latin = text
+    .replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC_DIGITS.indexOf(d)))
+    .replace(/٫/g, ".")
+    .replace(/٬/g, ",");
+  const match = latin.match(/(-?)(\d{1,3}(?:,\d{3})+|\d+)\.(\d+)/);
+  if (!match || match[3].length <= decimals) return text;
+
+  const [whole, sign, intPart, fraction] = match;
+  const numeric = Number(`${intPart.replace(/,/g, "")}.${fraction}`);
+  if (!Number.isFinite(numeric)) return text;
+  const grouped = intPart.includes(",");
+  let rounded = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    useGrouping: grouped,
+  }).format(numeric);
+  if (sign && Number(rounded.replace(/,/g, "")) !== 0) rounded = `-${rounded}`;
+
+  const start = match.index ?? 0;
+  let result = latin.slice(0, start) + rounded + latin.slice(start + whole.length);
+  if (usesArabicDigits) {
+    result = result
+      .replace(/[0-9]/g, (d) => ARABIC_INDIC_DIGITS[Number(d)])
+      .replace(/(?<=[٠-٩])\.(?=[٠-٩])/g, "٫")
+      .replace(/(?<=[٠-٩]),(?=[٠-٩])/g, "٬");
+  }
+  return result;
+}
