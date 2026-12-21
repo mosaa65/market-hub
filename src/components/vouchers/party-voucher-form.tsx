@@ -329,7 +329,13 @@ export function PartyVoucherForm({
     if (settlement.exchangeRate !== nextRate) {
       setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
     }
-  }, [effectiveRate.rate, settlement.currencyCode, settlement.exchangeRate, setSettlement]);
+  }, [
+    effectiveRate.rate,
+    effectiveRate.rateReady,
+    settlement.currencyCode,
+    settlement.exchangeRate,
+    setSettlement,
+  ]);
 
   return (
     <form
