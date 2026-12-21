@@ -14,7 +14,8 @@
 - [`2026-12-20_multi-currency-phase1-implementation-report.md`](2026-12-20_multi-currency-phase1-implementation-report.md) — تقرير تنفيذ المرحلة 1 (الأساس: كتالوج العملات + أسعار الصرف + حسابات فروقات العملة) — مكتملة.
 - [`2026-12-20_multi-currency-phase2-implementation-report.md`](2026-12-20_multi-currency-phase2-implementation-report.md) — تقرير تنفيذ المرحلة 2 (إضافة حقول العملة الأربعة للجداول الأساسية + Backfill) — مكتملة.
 - [`2026-12-20_multi-currency-phase3-implementation-report.md`](2026-12-20_multi-currency-phase3-implementation-report.md) — تقرير تنفيذ المرحلة 3 (Backend: وحدة currency + دعم القيود + FxService) — مكتملة.
-- [`2026-12-20_multi-currency-phase4-implementation-report.md`](2026-12-20_multi-currency-phase4-implementation-report.md) — تقرير تنفيذ المرحلة 4 (Backend: المبيعات والمشتريات — عملة الفاتورة، الأصل، تحويل الأساسي) — مكتملة، بانتظار الموافقة للمرحلة 5.
+- [`2026-12-20_multi-currency-phase4-implementation-report.md`](2026-12-20_multi-currency-phase4-implementation-report.md) — تقرير تنفيذ المرحلة 4 (Backend: المبيعات والمشتريات — عملة الفاتورة، الأصل، تحويل الأساسي) — مكتملة.
+- [`2026-12-20_multi-currency-phase5-implementation-report.md`](2026-12-20_multi-currency-phase5-implementation-report.md) — تقرير تنفيذ المرحلة 5 (Backend: الخزينة والتحويل — سندات بعملة أجنبية + تحويل صرافة + فرق العملة المحقق) — مكتملة، بانتظار الموافقة للمرحلة 6.
 - [`2026-12-16_plan_project-reorganization.md`](2026-12-16_plan_project-reorganization.md) — خطة إعادة تنظيم المستودع (هذا العمل).
 - [`2026-12-14_plan_purchase-costs-remediation.md`](2026-12-14_plan_purchase-costs-remediation.md)
 - [`2026-12-13_records-and-statements-unification-study-ar.md`](2026-12-13_records-and-statements-unification-study-ar.md)

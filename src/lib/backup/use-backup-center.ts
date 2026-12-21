@@ -128,7 +128,7 @@ export function useBackupCenterActions() {
       };
       const { error } = await supabase
         .from("backup_settings")
-        .upsert(payload, { onConflict: "id" });
+        .upsert(payload as never, { onConflict: "id" });
       if (error) throw new Error(error.message);
     },
     onSettled: refresh,

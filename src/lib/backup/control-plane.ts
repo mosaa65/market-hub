@@ -551,3 +551,72 @@ export function isBackupLogRow(row: BackupLogRow): row is BackupLogRow {
 export function isBackupJobRow(row: BackupJobRow): row is BackupJobRow {
   return typeof row.id === "string" && typeof row.kind === "string" && typeof row.status === "string";
 }
+
+export function settingsEqual(left: BackupSettingsRow, right: BackupSettingsRow): boolean {
+  return (
+    left.schedule_enabled === right.schedule_enabled &&
+    left.frequency === right.frequency &&
+    left.execution_time === right.execution_time &&
+    left.timezone === right.timezone &&
+    left.weekly_day === right.weekly_day &&
+    (left.retention_count ?? null) === (right.retention_count ?? null) &&
+    left.destination === right.destination &&
+    JSON.stringify(left.local_backup_paths ?? []) === JSON.stringify(right.local_backup_paths ?? []) &&
+    left.alerts_enabled === right.alerts_enabled &&
+    left.stale_after_hours === right.stale_after_hours
+  );
+}
+
+export function workerApplied(settings: BackupSettingsRow | null, status: BackupWorkerStatus | null): boolean {
+  if (!settings || !status) return false;
+  const effective = status.effective_config ?? {};
+  return (
+    status.settings_source === "database" &&
+    effective.schedule_enabled === settings.schedule_enabled &&
+    effective.frequency === settings.frequency &&
+    effective.execution_time === settings.execution_time &&
+    effective.timezone === settings.timezone &&
+    effective.weekly_day === settings.weekly_day &&
+    (effective.retention_count ?? null) === (settings.retention_count ?? null) &&
+    effective.destination === settings.destination &&
+    JSON.stringify(effective.local_backup_paths ?? []) === JSON.stringify(settings.local_backup_paths ?? [])
+  );
+}
+
+export function settingsFromWorker(status: BackupWorkerStatus | null): BackupSettingsRow {
+  const effective = status?.effective_config ?? {};
+  return {
+    ...DEFAULT_BACKUP_SETTINGS,
+    schedule_enabled: effective.schedule_enabled ?? DEFAULT_BACKUP_SETTINGS.schedule_enabled,
+    frequency: effective.frequency ?? DEFAULT_BACKUP_SETTINGS.frequency,
+    execution_time: effective.execution_time ?? DEFAULT_BACKUP_SETTINGS.execution_time,
+    timezone: effective.timezone ?? DEFAULT_BACKUP_SETTINGS.timezone,
+    weekly_day: effective.weekly_day ?? DEFAULT_BACKUP_SETTINGS.weekly_day,
+    retention_count: effective.retention_count ?? DEFAULT_BACKUP_SETTINGS.retention_count,
+    destination: effective.destination ?? DEFAULT_BACKUP_SETTINGS.destination,
+    local_backup_paths: Array.isArray(effective.local_backup_paths)
+      ? effective.local_backup_paths
+      : DEFAULT_BACKUP_SETTINGS.local_backup_paths,
+  };
+}
+
+export function packageDateFromName(fileName: string): Date | null {
+  const match = fileName.match(/ - ([0-9]{4}-[0-9]{2}-[0-9]{2}) - ([0-9]{2})-([0-9]{2})-([0-9]{2})-(AM|PM)-UTC - /);
+  if (!match) return null;
+  const [year, month, day] = match[1].split("-").map(Number);
+  let hour = Number(match[2]);
+  if (match[5] === "PM" && hour < 12) hour += 12;
+  if (match[5] === "AM" && hour === 12) hour = 0;
+  const date = new Date(Date.UTC(year, month - 1, day, hour, Number(match[3]), Number(match[4])));
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+export function packageSequence(fileName: string): string | null {
+  return fileName.match(/ - ([0-9]{6})\.vortexbak$/)?.[1] ?? null;
+}
+
+export const START_WORKER_COMMAND = "docker compose --profile backup up -d backup-worker";
+
+export function stagingRestoreCommand(fileName: string): string {
+  return `npm --prefix backend run backup-restore-staging -- --package "/backups/${fileName}"`;
+}

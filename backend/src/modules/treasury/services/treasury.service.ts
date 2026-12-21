@@ -25,6 +25,10 @@ import {
 } from "../dto/treasury.dto";
 import type { TreasuryVoucherInput } from "../dto/vouchers.dto";
 import { CreatePaymentMethodDto, UpdatePaymentMethodIdentityDto } from "../dto/payment-methods.dto";
+import { CurrencyService } from "../../currency/services/currency.service";
+import { resolveDocumentCurrency } from "../../currency/services/currency-wiring";
+import { computeRealizedFx } from "../../currency/services/fx-calculator";
+import { FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "../../currency/services/fx.service";
 
 function round2(num: number): number {
   return Math.round(num * 100) / 100;
@@ -39,7 +43,105 @@ export class TreasuryService {
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
     private readonly cacheService: CacheService,
+    private readonly currencyService?: CurrencyService,
   ) {}
+
+  /**
+   * يحل عملة السند وسعر الصرف إلى العملة الأساسية.
+   * - إن لم تُرسل عملة: الأساسية بسعر 1 (لا تغيير في السلوك القديم).
+   * - إن كانت العملة = الأساسية: سعر 1.
+   * - وإلا: السعر المُرسل أو يُحلّ من exchange_rates.
+   */
+  private async resolveTreasuryCurrency(
+    tx: any,
+    input: { currencyCode?: string | null; exchangeRate?: number | null; date: string },
+  ): Promise<{ currencyCode: string; exchangeRate: number; baseCurrencyCode: string }> {
+    const baseCurrency = await this.getBaseCurrency(tx);
+    const requested = input.currencyCode?.trim() || null;
+    if (!requested || requested.toUpperCase() === baseCurrency) {
+      return { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
+    }
+    if (!this.currencyService) {
+      throw new BusinessRuleError("خدمة العملات غير متوفرة لهذه العملية");
+    }
+    return resolveDocumentCurrency({
+      requestedCurrency: requested,
+      requestedRate: input.exchangeRate ?? null,
+      partyDefaultCurrency: null,
+      baseCurrency,
+      date: input.date,
+      rateResolver: (from, to, date) =>
+        this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+    });
+  }
+
+  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  private async getBaseCurrency(tx: any): Promise<string> {
+    const { rows } = await tx.query("SELECT currency FROM public.company_settings WHERE id = 1");
+    const raw = (rows?.[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+  }
+
+  /**
+   * يحسب فرق العملة المحقق عند سداد فاتورة بعملة أجنبية.
+   * يُعمل فقط إن كانت عملة الدفع = عملة الفاتورة ≠ العملة الأساسية،
+   * وكان سعر الدفع مختلفاً عن سعر الفاتورة.
+   *   الفرق = المبلغ الأجنبي المسدد × (سعر الدفع − سعر الفاتورة)
+   * يُعيد null إن تعذر أو لا فرق.
+   */
+  private async computeInvoiceSettlementFx(
+    tx: any,
+    args: {
+      kind: "sales" | "purchase";
+      invoiceId: string | null;
+      paymentCurrency: string;
+      paymentRate: number;
+      baseCurrency: string;
+      settledForeign: number;
+    },
+  ): Promise<{ gainLoss: number; invoiceRate: number; invoicedBase: number } | null> {
+    if (!args.invoiceId) return null;
+    if (args.paymentCurrency === args.baseCurrency) return null;
+    const table = args.kind === "sales" ? "public.sales_invoices" : "public.purchase_invoices";
+    const { rows } = await tx.query(
+      `SELECT currency_code::text AS currency_code, exchange_rate\n         FROM ${table} WHERE id = $1::uuid`,
+      [args.invoiceId],
+    );
+    const inv = rows?.[0];
+    if (!inv) return null;
+    const invCurrency = (inv.currency_code ?? "").trim().toUpperCase();
+    const invRate = Number(inv.exchange_rate ?? 1);
+    if (!invCurrency || invCurrency !== args.paymentCurrency) return null;
+    if (!(invRate > 0) || invRate === args.paymentRate) return null;
+    const { gainLoss, invoicedBase } = computeRealizedFx({
+      settledForeign: args.settledForeign,
+      invoiceRate: invRate,
+      settlementRate: args.paymentRate,
+    });
+    return { gainLoss, invoiceRate: invRate, invoicedBase };
+  }
+
+  /** عملة الوعاء (صندوق/حساب بنكي) الثابتة — أو null إن لم تكن محددة. */
+  private async getVesselCurrency(
+    tx: any,
+    o: { cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<string | null> {
+    if (o.cashboxId) {
+      const { rows } = await tx.query(
+        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
+        [o.cashboxId],
+      );
+      return rows?.[0]?.c ?? null;
+    }
+    if (o.bankAccountId) {
+      const { rows } = await tx.query(
+        "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
+        [o.bankAccountId],
+      );
+      return rows?.[0]?.c ?? null;
+    }
+    return null;
+  }
 
   private async assertTreasuryRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "accountant", "cashier"]) {
@@ -235,10 +337,32 @@ export class TreasuryService {
       const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
+      // العملة: input.amount بعملة السند (افتراضي الأساسية). نحوّل للأساسي للقياس.
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: paymentDate,
+      });
+      const baseAmount = round2(input.amount * fx.exchangeRate);
+
+      // فرق العملة المحقق عند سداد فاتورة بعملة أجنبية بسعر مختلف عن سعر الفاتورة.
+      const realizedFx = await this.computeInvoiceSettlementFx(tx, {
+        kind: "sales",
+        invoiceId: input.invoiceId ?? null,
+        paymentCurrency: fx.currencyCode,
+        paymentRate: fx.exchangeRate,
+        baseCurrency: fx.baseCurrencyCode,
+        settledForeign: input.amount,
+      });
+      // عند وجود فرق: تُطفأ الذمم بسعر الفاتورة (invoicedBase)، والنقد يُقيّد بسعر الدفع
+      // (baseAmount)، والفارق لسطر ربح/خسارة — فيبقى القيد ودفتر العميل متوافقين.
+      const hasFx = Boolean(realizedFx && realizedFx.gainLoss !== 0);
+      const arCreditBase = hasFx ? realizedFx!.invoicedBase : baseAmount;
+
       const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
         customerId: input.customerId,
         invoiceId: input.invoiceId ?? null,
-        amount: input.amount,
+        amount: baseAmount,
         paymentMethod: input.method,
         paymentDate,
         notes: input.note ?? null,
@@ -249,6 +373,9 @@ export class TreasuryService {
         paymentReference: input.paymentReference ?? null,
         status: "COMPLETED",
         createdBy: session.userId,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       // تسجيل الشيك في سجل الشيكات إذا كانت طريقة الدفع شيك
@@ -263,7 +390,7 @@ export class TreasuryService {
           bankName: input.chequeBank ?? null,
           dueDate: input.chequeDueDate ?? paymentDate,
           drawer: input.chequeDrawer ?? null,
-          amount: input.amount,
+          amount: baseAmount,
           createdBy: session.userId,
         });
       }
@@ -274,7 +401,7 @@ export class TreasuryService {
         await this.allocateCustomerPayment(tx, session, {
           customerId: input.customerId,
           paymentId,
-          amount: input.amount,
+          amount: arCreditBase,
           invoiceId: input.invoiceId ?? null,
           strictInvoice: true,
         });
@@ -292,10 +419,10 @@ export class TreasuryService {
         .filter(Boolean)
         .join(" — ");
 
-      // إضافة حركة إلى دفتر العميل وتحديث الرصيد
+      // إضافة حركة إلى دفتر العميل وتحديث الرصيد (بسعر الفاتورة عند وجود فرق عملة)
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
-        amount: input.amount,
+        amount: arCreditBase,
         referenceId: paymentId,
         notes: ledgerNotes,
         paymentMethodId: input.paymentMethodId ?? null,
@@ -312,22 +439,62 @@ export class TreasuryService {
         paymentMethodId: input.paymentMethodId,
         method: input.method,
       });
+      const customerJournalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+        partner_type?: string | null;
+        partner_id?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+      }> = [
+        {
+          account_code: debitAccount,
+          debit: baseAmount,
+          memo: `قبض سند ${receiptNumber}`,
+          currency_code: fx.currencyCode,
+          exchange_rate: fx.exchangeRate,
+        },
+        {
+          account_code: "1211",
+          credit: arCreditBase,
+          partner_type: "customer",
+          partner_id: input.customerId,
+          memo: `سداد عميل سند ${receiptNumber}`,
+          currency_code: fx.currencyCode,
+          exchange_rate: hasFx ? realizedFx!.invoiceRate : fx.exchangeRate,
+        },
+      ];
+      if (hasFx) {
+        const amt = Math.abs(realizedFx.gainLoss);
+        if (realizedFx.gainLoss > 0) {
+          customerJournalLines.push({
+            account_code: FX_GAIN_ACCOUNT_CODE,
+            credit: amt,
+            memo: `ربح فرق عملة محقق — سند قبض ${receiptNumber}`,
+            currency_code: fx.baseCurrencyCode,
+            exchange_rate: 1,
+          });
+        } else {
+          customerJournalLines.push({
+            account_code: FX_LOSS_ACCOUNT_CODE,
+            debit: amt,
+            memo: `خسارة فرق عملة محققة — سند قبض ${receiptNumber}`,
+            currency_code: fx.baseCurrencyCode,
+            exchange_rate: 1,
+          });
+        }
+      }
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض ${receiptNumber} من عميل`,
         entryDate: paymentDate,
         sourceType: "customer_payment",
         sourceId: paymentId,
         isSystem: true,
-        lines: [
-          { account_code: debitAccount, debit: input.amount, memo: `قبض سند ${receiptNumber}` },
-          {
-            account_code: "1211",
-            credit: input.amount,
-            partner_type: "customer",
-            partner_id: input.customerId,
-            memo: `سداد عميل سند ${receiptNumber}`,
-          },
-        ],
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        lines: customerJournalLines,
       });
 
       return { paymentId, receiptNumber, newBalance };
@@ -666,9 +833,30 @@ export class TreasuryService {
       const paymentDate = input.paymentDate ?? todayStr;
       const voucherNumber = await this.treasuryRepo.nextSupplierVoucherNumber(tx);
 
+      // العملة: input.amount بعملة السند (افتراضي الأساسية). نحوّل للأساسي للقياس.
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: paymentDate,
+      });
+      const baseAmount = round2(input.amount * fx.exchangeRate);
+
+      // فرق العملة المحقق عند سداد فاتورة مشتريات بعملة أجنبية بسعر مختلف.
+      const realizedFx = await this.computeInvoiceSettlementFx(tx, {
+        kind: "purchase",
+        invoiceId: input.invoiceId ?? null,
+        paymentCurrency: fx.currencyCode,
+        paymentRate: fx.exchangeRate,
+        baseCurrency: fx.baseCurrencyCode,
+        settledForeign: input.amount,
+      });
+      const hasFx = Boolean(realizedFx && realizedFx.gainLoss !== 0);
+      // عند وجود فرق: تُطفأ الذمم بسعر الفاتورة، والنقد يُقيّد بسعر الدفع.
+      const apDebitBase = hasFx ? realizedFx!.invoicedBase : baseAmount;
+
       const paymentId = await this.treasuryRepo.insertSupplierPayment(tx, {
         supplierId: input.supplierId,
-        amount: input.amount,
+        amount: baseAmount,
         paymentDate,
         paymentMethod: input.paymentMethod ?? "cash",
         notes: input.notes ?? null,
@@ -677,6 +865,9 @@ export class TreasuryService {
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
         createdBy: session.userId,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       // ─── تسديد وتخصيص فواتير المشتريات (الفاتورة المحددة ثم FIFO) مع حفظ التخصيصات ───
@@ -684,7 +875,7 @@ export class TreasuryService {
         await this.allocateSupplierPayment(tx, session, {
           supplierId: input.supplierId,
           paymentId,
-          amount: input.amount,
+          amount: apDebitBase,
           invoiceId: input.invoiceId ?? null,
         });
 
@@ -703,7 +894,7 @@ export class TreasuryService {
 
       await this.treasuryRepo.insertSupplierLedgerPayment(tx, {
         supplierId: input.supplierId,
-        amount: input.amount,
+        amount: apDebitBase,
         referenceId: paymentId,
         notes: ledgerNotes,
         createdBy: session.userId,
@@ -713,7 +904,7 @@ export class TreasuryService {
       const newBalance = await this.treasuryRepo.debitSupplierBalance(
         tx,
         input.supplierId,
-        input.amount,
+        apDebitBase,
       );
       this.cacheService.delete("catalog:suppliers");
 
@@ -723,26 +914,63 @@ export class TreasuryService {
         bankAccountId: input.bankAccountId,
         method: input.paymentMethod,
       });
+      const supplierJournalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+        partner_type?: string | null;
+        partner_id?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+      }> = [
+        {
+          account_code: "2111",
+          debit: apDebitBase,
+          partner_type: "supplier",
+          partner_id: input.supplierId,
+          memo: `سداد مورد سند ${voucherNumber}`,
+          currency_code: fx.currencyCode,
+          exchange_rate: hasFx ? realizedFx!.invoiceRate : fx.exchangeRate,
+        },
+        {
+          account_code: creditAccount,
+          credit: baseAmount,
+          memo: `صرف من الخزينة سند ${voucherNumber}`,
+          currency_code: fx.currencyCode,
+          exchange_rate: fx.exchangeRate,
+        },
+      ];
+      if (hasFx) {
+        const amt = Math.abs(realizedFx!.gainLoss);
+        if (realizedFx!.gainLoss > 0) {
+          // خسارة فرق عملة على السداد (دفعنا أكثر بالأساسي مما سُجّل على المورد).
+          supplierJournalLines.push({
+            account_code: FX_LOSS_ACCOUNT_CODE,
+            debit: amt,
+            memo: `خسارة فرق عملة محققة — سند صرف مورد ${voucherNumber}`,
+            currency_code: fx.baseCurrencyCode,
+            exchange_rate: 1,
+          });
+        } else {
+          supplierJournalLines.push({
+            account_code: FX_GAIN_ACCOUNT_CODE,
+            credit: amt,
+            memo: `ربح فرق عملة محقق — سند صرف مورد ${voucherNumber}`,
+            currency_code: fx.baseCurrencyCode,
+            exchange_rate: 1,
+          });
+        }
+      }
       const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند صرف مورد ${voucherNumber}`,
         entryDate: paymentDate,
         sourceType: "supplier_payment",
         sourceId: paymentId,
         isSystem: true,
-        lines: [
-          {
-            account_code: "2111",
-            debit: input.amount,
-            partner_type: "supplier",
-            partner_id: input.supplierId,
-            memo: `سداد مورد سند ${voucherNumber}`,
-          },
-          {
-            account_code: creditAccount,
-            credit: input.amount,
-            memo: `صرف من الخزينة سند ${voucherNumber}`,
-          },
-        ],
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        lines: supplierJournalLines,
       });
       await tx.query(
         "UPDATE public.supplier_payments SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
@@ -923,21 +1151,88 @@ export class TreasuryService {
       }
 
       const transferDate = input.transferDate ?? businessTodayKey();
+      const baseCurrency = await this.getBaseCurrency(tx);
+      const fromVesselCurrency = await this.getVesselCurrency(tx, {
+        cashboxId: input.fromCashboxId,
+        bankAccountId: input.fromBankAccountId,
+      });
+      const toVesselCurrency = await this.getVesselCurrency(tx, {
+        cashboxId: input.toCashboxId,
+        bankAccountId: input.toBankAccountId,
+      });
+      const fromCurrency = (fromVesselCurrency ?? baseCurrency).trim().toUpperCase();
+      const toCurrency = (toVesselCurrency ?? baseCurrency).trim().toUpperCase();
+      const isExchange = fromCurrency !== toCurrency;
+
+      // سعر تحويل كل عملة إلى العملة الأساسية (1 إن كانت هي الأساسية).
+      const rateToBase = async (currency: string): Promise<number> => {
+        if (currency === baseCurrency) return 1;
+        if (!this.currencyService) {
+          throw new BusinessRuleError("خدمة العملات غير متوفرة لهذه العملية");
+        }
+        return (
+          await this.currencyService.resolveRateInner(tx, currency, baseCurrency, transferDate)
+        ).rate;
+      };
+
+      let fromAmount = amount;
+      let toAmount = amount;
+      let exchangeRate = 1;
+      let fxGainLossAmount = 0;
+      let fromBaseValue = amount;
+      let toBaseValue = amount;
+
+      if (isExchange) {
+        // تحويل صرافة: fromAmount بعملة المصدر، toAmount بعملة الوجهة.
+        fromAmount = round2(Number(input.fromAmount ?? input.amount));
+        if (!(fromAmount > 0)) {
+          throw new BusinessRuleError("مبلغ المصدر في تحويل الصرافة يجب أن يكون أكبر من صفر");
+        }
+        if (input.toAmount != null) {
+          toAmount = round2(Number(input.toAmount));
+        } else if (input.exchangeRate != null) {
+          toAmount = round2(fromAmount * Number(input.exchangeRate));
+        } else {
+          throw new BusinessRuleError(
+            "تحويل الصرافة يتطلب مبلغ الوجهة (toAmount) أو سعر التحويل (exchangeRate)",
+          );
+        }
+        if (!(toAmount > 0)) {
+          throw new BusinessRuleError("مبلغ الوجهة في تحويل الصرافة يجب أن يكون أكبر من صفر");
+        }
+        const fromRate = await rateToBase(fromCurrency);
+        const toRate = await rateToBase(toCurrency);
+        fromBaseValue = round2(fromAmount * fromRate);
+        toBaseValue = round2(toAmount * toRate);
+        // سعر الصرف المُدخل بين العملتين (للعرض): 1 من المصدر = exchangeRate من الوجهة.
+        exchangeRate =
+          input.exchangeRate != null
+            ? Number(input.exchangeRate)
+            : Math.round((toAmount / fromAmount) * 1e10) / 1e10;
+        // فرق العملة: قيمة المصدر بالأساسي − قيمة الوجهة بالأساسي (موجب=خسارة، سالب=ربح).
+        fxGainLossAmount = round2(fromBaseValue - toBaseValue);
+      }
+
       const { rows: numRows } = await tx.query(
         "SELECT public.fn_next_treasury_transfer_number() AS n",
       );
       const transferNumber: string = numRows[0].n;
 
+      // amount (بالأساسي) = قيمة الوجهة بالأساسي في الصرافة، أو المبلغ المباشر في التحويل العادي.
+      const recordedAmount = isExchange ? toBaseValue : amount;
       const { rows } = await tx.query(
         `INSERT INTO public.treasury_transfers
            (transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id,
-            to_cashbox_id, to_bank_account_id, reference, notes, created_by)
-         VALUES ($1, $2::date, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8, $9, $10::uuid)
+            to_cashbox_id, to_bank_account_id, reference, notes, created_by,
+            from_currency_code, to_currency_code, from_amount, to_amount, exchange_rate,
+            fx_gain_loss_amount)
+         VALUES ($1, $2::date, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8, $9, $10::uuid,
+                 $11::char(3), $12::char(3), $13::numeric, $14::numeric, $15::numeric, $16::numeric)
          RETURNING id`,
         [
           transferNumber,
           transferDate,
-          amount,
+          recordedAmount,
           input.fromCashboxId ?? null,
           input.fromBankAccountId ?? null,
           input.toCashboxId ?? null,
@@ -945,21 +1240,80 @@ export class TreasuryService {
           this.clean(input.reference),
           this.clean(input.notes),
           session.userId,
+          fromCurrency,
+          toCurrency,
+          fromAmount,
+          toAmount,
+          exchangeRate,
+          fxGainLossAmount,
         ],
       );
       const transferId: string = rows[0].id;
 
-      const memo = `سند تحويل مالي ${transferNumber}`;
+      const transferLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+      }> = [];
+      if (!isExchange) {
+        transferLines.push(
+          { account_code: toCode, debit: toBaseValue, memo: `وارد تحويل ${transferNumber}` },
+          { account_code: fromCode, credit: fromBaseValue, memo: `صادر تحويل ${transferNumber}` },
+        );
+      } else {
+        // مدين الوجهة بقيمتها بالأساسي، دائن المصدر بقيمته بالأساسي، والفرق سطر ربح/خسارة.
+        transferLines.push(
+          {
+            account_code: toCode,
+            debit: toBaseValue,
+            memo: `وارد تحويل صرافة ${transferNumber} (${toAmount} ${toCurrency})`,
+            currency_code: toCurrency,
+            exchange_rate: 1,
+          },
+          {
+            account_code: fromCode,
+            credit: fromBaseValue,
+            memo: `صادر تحويل صرافة ${transferNumber} (${fromAmount} ${fromCurrency})`,
+            currency_code: fromCurrency,
+            exchange_rate: 1,
+          },
+        );
+        if (fxGainLossAmount > 0) {
+          // خسارة: قيمة المصدر أعلى من قيمة الوجهة.
+          transferLines.push({
+            account_code: FX_LOSS_ACCOUNT_CODE,
+            debit: fxGainLossAmount,
+            memo: `خسارة فرق عملة — تحويل صرافة ${transferNumber}`,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+          });
+        } else if (fxGainLossAmount < 0) {
+          // ربح: قيمة الوجهة أعلى من قيمة المصدر.
+          transferLines.push({
+            account_code: FX_GAIN_ACCOUNT_CODE,
+            credit: Math.abs(fxGainLossAmount),
+            memo: `ربح فرق عملة — تحويل صرافة ${transferNumber}`,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+          });
+        }
+      }
+
+      const memo = isExchange
+        ? `سند تحويل صرافة ${transferNumber}`
+        : `سند تحويل مالي ${transferNumber}`;
       const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: input.notes?.trim() ? `${memo} — ${input.notes.trim()}` : memo,
         entryDate: transferDate,
         sourceType: "treasury_transfer",
         sourceId: transferId,
         isSystem: true,
-        lines: [
-          { account_code: toCode, debit: amount, memo: `وارد تحويل ${transferNumber}` },
-          { account_code: fromCode, credit: amount, memo: `صادر تحويل ${transferNumber}` },
-        ],
+        currencyCode: isExchange ? baseCurrency : fromCurrency,
+        exchangeRate: 1,
+        lines: transferLines,
       });
       await tx.query(
         "UPDATE public.treasury_transfers SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
@@ -968,14 +1322,20 @@ export class TreasuryService {
       await this.insertAudit(
         tx,
         session.userId,
-        "treasury_transfer.create",
+        isExchange ? "treasury_transfer.exchange" : "treasury_transfer.create",
         "treasury_transfer",
         transferId,
         {
           transferNumber,
-          amount,
+          amount: recordedAmount,
           fromCode,
           toCode,
+          fromCurrency,
+          toCurrency,
+          fromAmount,
+          toAmount,
+          exchangeRate,
+          fxGainLossAmount,
         },
       );
 

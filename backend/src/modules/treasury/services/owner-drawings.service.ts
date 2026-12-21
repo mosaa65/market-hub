@@ -12,10 +12,7 @@ import { businessTodayKey } from "../../../core/database/business-time";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { TreasuryService } from "./treasury.service";
-import type {
-  CreateOwnerDrawingInput,
-  ReverseOwnerDrawingInput,
-} from "../dto/owner-drawings.dto";
+import type { CreateOwnerDrawingInput, ReverseOwnerDrawingInput } from "../dto/owner-drawings.dto";
 
 const PURPOSE_LABEL_AR: Record<string, string> = {
   HOUSEHOLD: "مصروف البيت",
@@ -137,7 +134,9 @@ export class OwnerDrawingsService {
         method: input.paymentMethod ?? null,
       });
       if (creditCode === "1221") {
-        throw new BusinessRuleError("لا تُسجّل مسحوبات المالك بشيك تحت التحصيل — اختر صندوقًا أو بنكًا");
+        throw new BusinessRuleError(
+          "لا تُسجّل مسحوبات المالك بشيك تحت التحصيل — اختر صندوقًا أو بنكًا",
+        );
       }
       const vesselName = await this.vesselName(tx, input);
       const drawingNumber = await this.nextNumber(tx, drawingDate);

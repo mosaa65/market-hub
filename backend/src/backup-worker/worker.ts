@@ -742,6 +742,7 @@ export class BackupWorker {
       storage_prefix: this.config.storagePrefix,
       work_dir: this.config.workDir,
       host_path: process.env.BACKUP_HOST_PATH?.trim() || null,
+      local_backup_paths: this.config.localBackupPaths.map((item) => item.hostPath),
     };
     await this.controlQuery(
       `INSERT INTO public.backup_worker_status AS s (
@@ -1289,6 +1290,24 @@ export class BackupWorker {
         await rename(sidecarPath, finalManifestPath);
         committedLocal = true;
         destinations.filesystem = { ok: true, location: finalPath };
+
+        for (const [index, local] of this.config.localBackupPaths.entries()) {
+          await mkdir(local.mountPath, { recursive: true, mode: 0o700 });
+          await new Promise<void>((resolve, reject) => {
+            copyFile(finalPath, path.join(local.mountPath, fileName), (error) =>
+              error ? reject(error) : resolve(),
+            );
+          });
+          await new Promise<void>((resolve, reject) => {
+            copyFile(finalManifestPath, path.join(local.mountPath, manifestName), (error) =>
+              error ? reject(error) : resolve(),
+            );
+          });
+          destinations[`filesystem_${index + 1}`] = {
+            ok: true,
+            location: path.join(local.hostPath, fileName),
+          };
+        }
       }
 
       record.status = "success";

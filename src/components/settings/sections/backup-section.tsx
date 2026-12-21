@@ -924,10 +924,10 @@ const DESTINATIONS: {
   {
     value: "both",
     icon: <ShieldCheck />,
-    ar: "الجهاز + السحابة",
-    en: "Disk + cloud",
-    hintAr: "الأكثر أماناً: نسختان في مكانين مختلفين",
-    hintEn: "Safest: two copies in two places",
+    ar: "مجلد الخادم + التخزين الداخلي",
+    en: "Server folder + internal storage",
+    hintAr: "نسخة في مجلد الخادم وأخرى في تخزين Supabase الداخلي",
+    hintEn: "One copy on the server and one in internal Supabase storage",
   },
   {
     value: "filesystem",
@@ -940,10 +940,10 @@ const DESTINATIONS: {
   {
     value: "storage",
     icon: <Cloud />,
-    ar: "التخزين السحابي",
-    en: "Cloud storage",
-    hintAr: "خارج الخادم ويُتحقق منه بعد الرفع",
-    hintEn: "Off-server, verified after upload",
+    ar: "التخزين الداخلي",
+    en: "Internal storage",
+    hintAr: "تخزين Supabase الداخلي؛ Google Drive منفصل تماماً",
+    hintEn: "Internal Supabase storage; Google Drive is separate",
   },
 ];
 
@@ -1202,7 +1202,7 @@ function StoragePolicyPanel({
           </div>
           <div className="flex items-center gap-2">
             <Cloud className="size-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">{t("الحاوية السحابية", "Cloud bucket")}</span>
+            <span className="text-muted-foreground">{t("التخزين الداخلي", "Internal storage")}</span>
             <span dir="ltr" className="ms-auto truncate font-mono text-foreground">
               {effective.storage_bucket
                 ? `${effective.storage_bucket}/${effective.storage_prefix ?? ""}`
@@ -1228,6 +1228,47 @@ function StoragePolicyPanel({
               </div>
             </div>
           ) : null}
+        </div>
+
+        <div className="grid gap-1.5 rounded-xl border border-border/60 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold">{t("مسارات نسخ إضافية", "Additional local copies")}</span>
+            <button
+              type="button"
+              disabled={disabled || (draft.local_backup_paths?.length ?? 0) >= 3}
+              onClick={() => update({ local_backup_paths: [...(draft.local_backup_paths ?? []), ""] })}
+              className="rounded-md border border-border/60 px-2 py-1 text-[10.5px] disabled:opacity-50"
+            >
+              {t("إضافة مسار", "Add path")}
+            </button>
+          </div>
+          {(draft.local_backup_paths ?? []).map((value, index) => (
+            <div key={index} className="flex items-center gap-1.5">
+              <Input
+                dir="ltr"
+                value={value}
+                disabled={disabled}
+                placeholder="C:/Backups/VortexERP-2"
+                onChange={(event) => {
+                  const next = [...(draft.local_backup_paths ?? [])];
+                  next[index] = event.target.value;
+                  update({ local_backup_paths: next.slice(0, 3) });
+                }}
+              />
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => update({ local_backup_paths: (draft.local_backup_paths ?? []).filter((_, i) => i !== index) })}
+                className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60 text-muted-foreground"
+                aria-label={t("حذف المسار", "Remove path")}
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          <p className="text-[10px] text-muted-foreground">
+            {t("حتى ثلاثة مسارات إضافية؛ يتم ربطها بحاوية Docker.", "Up to three additional paths; mount each in Docker.")}
+          </p>
         </div>
 
         <div>
@@ -1853,7 +1894,8 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
         <SettingsStat
           icon={<Clock3 />}
           tone="primary"
-          label={t("النسخة القادمة", "Next backup
+          label={t("النسخة القادمة", "Next scheduled backup")}
+          value={
             baseline.schedule_enabled && status.next_run_at
               ? formatRelative(status.next_run_at, isAr, now)
               : t("متوقفة", "Paused")
