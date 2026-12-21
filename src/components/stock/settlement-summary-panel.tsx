@@ -123,6 +123,7 @@ export function SettlementSummaryPanel({
               disabled
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "تاريخ التسوية (اليوم)" : "Settlement date (today)"}
+              fiscalGuard
             />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">

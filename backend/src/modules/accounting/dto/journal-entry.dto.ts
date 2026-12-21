@@ -12,6 +12,13 @@ export const journalLineSchema = z.object({
   cost_center_id: z.string().uuid().nullable().optional(),
   /** بُعد المشروع — اختياري */
   project_id: z.string().uuid().nullable().optional(),
+  /** عملة السطر (ISO 4217) — اختياري (افتراضي عملة القيد ثم العملة الأساسية). */
+  currency_code: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد للسطر — اختياري (افتراضي سعر القيد). */
+  exchange_rate: z.number().positive().nullable().optional(),
+  /** المبلغ الأصلي (بالعملة الأجنبية) — اختياري. */
+  original_debit: z.number().min(0).nullable().optional(),
+  original_credit: z.number().min(0).nullable().optional(),
 });
 
 export const createJournalEntrySchema = z.object({
@@ -23,6 +30,10 @@ export const createJournalEntrySchema = z.object({
     .optional(),
   sourceType: z.string().nullable().optional(),
   sourceId: z.string().uuid().nullable().optional(),
+  /** عملة القيد (ISO 4217) — اختياري (افتراضي العملة الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد للقيد — اختياري (افتراضي 1). */
+  exchangeRate: z.number().positive().nullable().optional(),
   lines: z
     .array(journalLineSchema)
     .min(2, { message: "القيد المحاسبي يتطلب على الأقل سطرين متوازنين" }),
@@ -37,6 +48,10 @@ export interface CreateJournalEntryInnerInput {
   sourceId?: string | null;
   isSystem?: boolean;
   isReversal?: boolean;
+  /** عملة القيد (ISO 4217). إن غابت: العملة الأساسية. */
+  currencyCode?: string | null;
+  /** سعر الصرف المجمّد للقيد. إن غاب: 1. */
+  exchangeRate?: number | null;
   lines: Array<z.infer<typeof journalLineSchema>>;
 }
 

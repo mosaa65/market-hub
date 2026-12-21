@@ -108,7 +108,7 @@ assert.equal(
   getHelpSlugForAppRoute("/settings", "?section=payment-methods"),
   "payment-methods-setup",
 );
-assert.equal(getHelpSlugForAppRoute("/fiscal-year-close"), "fiscal-periods-and-year-close");
+assert.equal(getHelpSlugForAppRoute("/fiscal-periods"), "fiscal-periods-and-year-close");
 assert.equal(getHelpSlugForAppRoute("/help"), null);
 assert.equal(getHelpSlugForAppRoute("/help/pos-cashier-journey"), null);
 

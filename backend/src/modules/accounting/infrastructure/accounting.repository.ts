@@ -18,6 +18,14 @@ export interface JournalLineInput {
   cost_center_id?: string | null;
   /** بُعد المشروع — اختياري، نفس المنطق. */
   project_id?: string | null;
+  /** عملة السطر (ISO 4217). إن غابت يُستخدم عملة القيد ثم العملة الأساسية. */
+  currency_code?: string | null;
+  /** سعر الصرف المجمّد للسطر: 1 وحدة من currency_code = exchange_rate من الأساسي. */
+  exchange_rate?: number | null;
+  /** المبلغ المدين بالعملة الأصلية (اختياري — يُشتق من debit/rate إن غاب). */
+  original_debit?: number | null;
+  /** المبلغ الدائن بالعملة الأصلية (اختياري — يُشتق من credit/rate إن غاب). */
+  original_credit?: number | null;
 }
 
 export function roundN(value: number, digits: number): number {
@@ -42,7 +50,7 @@ export class AccountingRepository {
     const status = rows[0]?.status ?? null;
     if (status === "CLOSED") {
       throw new BusinessRuleError(
-        `الفترة المالية المحتوية على ${date} مقفلة. لا يمكن الترحيل بتاريخ مقفول.`,
+        `الفترة المالية المحتوية على ${effectiveDate} مقفلة. لا يمكن الترحيل بتاريخ مقفول.`,
       );
     }
   }
@@ -65,12 +73,20 @@ export class AccountingRepository {
       sourceId: string | null;
       isSystem: boolean;
       createdBy: string;
+      /** عملة القيد (ISO 4217). افتراضي العملة الأساسية. */
+      currencyCode?: string | null;
+      /** سعر الصرف المجمّد للقيد. افتراضي 1. */
+      exchangeRate?: number | null;
+      /** عملة الأساس وقت إنشاء القيد (Snapshot). افتراضي العملة الأساسية. */
+      baseCurrencyCode?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.journal_entries
-         (entry_number, entry_date, memo, source_type, source_id, is_system, created_by)
-       VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7::uuid)
+         (entry_number, entry_date, memo, source_type, source_id, is_system, created_by,
+          currency_code, exchange_rate, base_currency_code)
+       VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7::uuid,
+               $8::char(3), $9::numeric, $10::char(3))
        RETURNING id::text AS id`,
       [
         args.entryNumber,
@@ -80,9 +96,21 @@ export class AccountingRepository {
         args.sourceId,
         args.isSystem,
         args.createdBy,
+        args.currencyCode ?? null,
+        args.exchangeRate ?? 1,
+        args.baseCurrencyCode ?? null,
       ],
     );
     return rows[0].id;
+  }
+
+  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  async getBaseCurrency(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ currency: string | null }>(
+      "SELECT currency FROM public.company_settings WHERE id = 1",
+    );
+    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
   }
 
   async insertJournalLines(
@@ -91,7 +119,9 @@ export class AccountingRepository {
     lines: JournalLineInput[],
   ): Promise<number> {
     const { rowCount } = await tx.query(
-      `INSERT INTO public.journal_lines (entry_id, account_id, debit, credit, memo, partner_type, partner_id, cost_center_id, project_id)
+      `INSERT INTO public.journal_lines
+         (entry_id, account_id, debit, credit, memo, partner_type, partner_id,
+          cost_center_id, project_id, currency_code, exchange_rate, original_debit, original_credit)
        SELECT $1::uuid, a.id,
               coalesce(l.debit, 0)::numeric,
               coalesce(l.credit, 0)::numeric,
@@ -99,8 +129,12 @@ export class AccountingRepository {
               nullif(btrim(coalesce(l.partner_type, '')), ''),
               l.partner_id::uuid,
               l.cost_center_id::uuid,
-              l.project_id::uuid
-         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid)
+              l.project_id::uuid,
+              coalesce(l.currency_code, 'YER')::char(3),
+              coalesce(l.exchange_rate, 1)::numeric,
+              coalesce(l.original_debit, l.debit, 0)::numeric,
+              coalesce(l.original_credit, l.credit, 0)::numeric
+         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid, currency_code text, exchange_rate numeric, original_debit numeric, original_credit numeric)
          JOIN public.accounts a ON a.code = l.account_code AND a.is_active AND a.is_postable
         WHERE l.debit IS DISTINCT FROM 0 OR l.credit IS DISTINCT FROM 0`,
       [entryId, JSON.stringify(lines)],
@@ -132,6 +166,7 @@ export class AccountingRepository {
     status: string;
     memo: string;
     is_system: boolean;
+    source_type: string | null;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -140,8 +175,9 @@ export class AccountingRepository {
       status: string;
       memo: string;
       is_system: boolean;
+      source_type: string | null;
     }>(
-      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system
+      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system, source_type
          FROM public.journal_entries WHERE id = $1::uuid FOR UPDATE`,
       [entryId],
     );
@@ -167,10 +203,16 @@ export class AccountingRepository {
       partner_id: string | null;
       cost_center_id: string | null;
       project_id: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_debit: string | null;
+      original_credit: string | null;
     }>(
       `SELECT a.code AS account_code, jl.debit::text, jl.credit::text,
               jl.memo, jl.partner_type::text, jl.partner_id::text,
-              jl.cost_center_id::text, jl.project_id::text
+              jl.cost_center_id::text, jl.project_id::text,
+              jl.currency_code::text AS currency_code, jl.exchange_rate::text AS exchange_rate,
+              jl.original_debit::text AS original_debit, jl.original_credit::text AS original_credit
          FROM public.journal_lines jl
          JOIN public.accounts a ON a.id = jl.account_id
         WHERE jl.entry_id = $1::uuid
@@ -186,12 +228,16 @@ export class AccountingRepository {
       partner_id: r.partner_id,
       cost_center_id: r.cost_center_id,
       project_id: r.project_id,
+      currency_code: r.currency_code ?? null,
+      exchange_rate: r.exchange_rate != null ? Number(r.exchange_rate) : null,
+      original_debit: r.original_debit != null ? Number(r.original_debit) : null,
+      original_credit: r.original_credit != null ? Number(r.original_credit) : null,
     }));
   }
 
   async lockFiscalPeriod(tx: PoolClient, periodId: string) {
     const { rows } = await tx.query<{ id: string; name: string; status: string }>(
-      "SELECT id::text, name, status::text FROM public.fiscal_periods WHERE id = $1::uuid FOR UPDATE",
+      "SELECT id::text, code AS name, status::text FROM public.fiscal_periods WHERE id = $1::uuid FOR UPDATE",
       [periodId],
     );
     return rows[0] ?? null;
@@ -205,7 +251,7 @@ export class AccountingRepository {
   ): Promise<void> {
     await tx.query(
       `UPDATE public.fiscal_periods
-          SET status = $2::public.fiscal_period_status,
+          SET status = $2::text,
               closed_at = CASE WHEN $2 = 'CLOSED' THEN now() ELSE NULL END,
               closed_by = CASE WHEN $2 = 'CLOSED' THEN $3::uuid ELSE NULL END
         WHERE id = $1::uuid`,

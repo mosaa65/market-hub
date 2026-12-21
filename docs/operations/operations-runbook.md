@@ -89,7 +89,7 @@ npm run backend:dev
 Copy-Item deploy/app.local-production.env.example deploy/.env.local-production
 ```
 
-لا تنقل ملفات البيئة إلى Git. أدخل القيم الفعلية في `deploy/.env.local-production` فقط؛ لا تنشئ ملف `.env.backup.local` منفصلًا، ولا تضع أسرارًا في ملف المثال.
+لا تنقل ملفات البيئة إلى Git. احتفظ بإعدادات التطبيق والباك اند وعامل النسخ في `deploy/.env.local-production`، وإعدادات Supabase في `deploy/supabase-stack/.env`. لا تضع أسرارًا في ملفات الأمثلة.
 
 الإعدادات الأساسية:
 

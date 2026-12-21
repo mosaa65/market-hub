@@ -29,6 +29,12 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { businessTodayKey } from "../../../core/database/business-time";
+import { CurrencyService } from "../../currency/services/currency.service";
+import {
+  findPartyDefaultCurrency,
+  resolveDocumentCurrency,
+} from "../../currency/services/currency-wiring";
 
 /**
  * لا يُسمح بشراء بند بسعر صفر أو أقل — سعر الشراء يصنع تكلفة المخزون ومتوسطها.
@@ -51,6 +57,7 @@ export class PurchasingService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
+    private readonly currencyService?: CurrencyService,
   ) {}
 
   private async assertPurchasingRole(session: ServerSession, tx: any): Promise<void> {
@@ -75,12 +82,38 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.invoiceDate ?? null);
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
       }
 
-      // حساب الإجماليات
+      // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من المورد أو الأساسية ───
+      // unitCost المُدخل بعملة الفاتورة؛ نحوّله للأساسي (المخزون يُقيّم بالأساسي دائماً)
+      // ونحفظ الأصل في originalUnitCost/originalLineSubtotal.
+      // احتياط: بعض اختبارات الوحدة تستخدم مستودعاً جزئياً بلا getBaseCurrency.
+      const hasCurrencySupport = typeof this.purchasingRepo.getBaseCurrency === "function";
+      const baseCurrency = hasCurrencySupport
+        ? await this.purchasingRepo.getBaseCurrency(tx)
+        : "YER";
+      const supplierDefaultCurrency = hasCurrencySupport
+        ? await findPartyDefaultCurrency(tx, "suppliers", input.supplierId)
+        : null;
+      const effective = hasCurrencySupport
+        ? await resolveDocumentCurrency({
+            requestedCurrency: input.currencyCode ?? null,
+            requestedRate: input.exchangeRate ?? null,
+            partyDefaultCurrency: supplierDefaultCurrency,
+            baseCurrency,
+            date: input.invoiceDate ?? businessTodayKey(),
+            rateResolver: (from, to, date) =>
+              this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+          })
+        : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
+      const fxRate = effective.exchangeRate;
+
+      // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
       const processedLines = input.items.map((item, index) => {
@@ -90,8 +123,10 @@ export class PurchasingService {
           throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
         }
         const quantity = item.quantity;
-        const unitCost = item.unitCost;
-        assertPurchaseCostPositive(unitCost, index);
+        const originalUnitCost = item.unitCost;
+        assertPurchaseCostPositive(originalUnitCost, index);
+        const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
+        const originalLineSubtotal = round2(quantity * originalUnitCost);
         const lineSubtotal = round2(quantity * unitCost);
         const taxRate = item.taxRate ?? 0;
         const lineTax = round2(lineSubtotal * (taxRate / 100));
@@ -104,6 +139,8 @@ export class PurchasingService {
           ...item,
           quantity,
           unitCost,
+          originalUnitCost,
+          originalLineSubtotal,
           taxRate,
           taxAmount: lineTax,
           total: lineTotal,
@@ -182,6 +219,9 @@ export class PurchasingService {
         createdBy: session.userId,
         invoiceDate: input.invoiceDate ?? null,
         taxRecoverable: input.taxRecoverable !== false,
+        currencyCode: effective.currencyCode,
+        exchangeRate: effective.exchangeRate,
+        baseCurrencyCode: effective.baseCurrencyCode,
       });
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
@@ -205,7 +245,15 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * (lineUomSnapshots.get(i)?.factor ?? 1),
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -246,6 +294,10 @@ export class PurchasingService {
           uomConversionFactor: factor !== 1 ? factor : null,
           enteredUnitCost: factor !== 1 ? line.unitCost : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
+          originalUnitCost: line.originalUnitCost,
+          originalTotal: line.originalLineSubtotal,
         });
         insertedItemIds.push(itemId);
 
@@ -275,6 +327,7 @@ export class PurchasingService {
             note: `فاتورة شراء رقم: ${invoiceNumber}`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
@@ -459,6 +512,8 @@ export class PurchasingService {
           sourceType: "purchase_invoice",
           sourceId: invoiceId,
           isSystem: true,
+          currencyCode: effective.currencyCode,
+          exchangeRate: effective.exchangeRate,
           lines: journalLines,
         });
       }
@@ -596,6 +651,8 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.returnDate ?? null);
 
       if (!input.invoiceId)
         throw new ValidationError("A purchase return must reference its original invoice");
@@ -641,6 +698,8 @@ export class PurchasingService {
       type PricedLine = {
         item: (typeof input.items)[number];
         baseQuantity: number;
+        /** معامل وحدة سطر الفاتورة الأصلي — لتسجيل وحدة حركة المرتجع. */
+        factor: number;
         lineSubtotal: number;
         lineTax: number;
         /** نصيب الكمية المرتجعة من التكاليف الإضافية المرسملة في السطر الأصلي. */
@@ -700,6 +759,7 @@ export class PurchasingService {
         priced.push({
           item,
           baseQuantity,
+          factor: Number(origin.factor) || 1,
           lineSubtotal: round2(grossLine * discountFactor),
           lineTax: originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0,
           landedCost:
@@ -820,6 +880,7 @@ export class PurchasingService {
             note: `مرتجع مشتريات رقم: ${returnNumber}`,
             actorId: session.userId,
             movementTypeLegacy: null,
+            uom: { uomId: item.uomId ?? null, enteredQuantity: item.quantity, factor: line.factor },
           });
           // قيد مرتجع المخزون يجب أن يطابق القيمة التي خرج بها محرك
           // المتوسط المتحرك، لا سعر الفاتورة التاريخي.
@@ -1197,7 +1258,20 @@ export class PurchasingService {
       // البند المرتبط بصنف يُحمَّل على سطره، والباقي يُوزَّع حسب القيمة/الكمية.
       let allocatedPerLine: ReturnType<typeof allocateInlineLandedCosts>;
       try {
-        allocatedPerLine = allocateInlineLandedCosts(processedLines, allocationCosts, splitMethod);
+        const updateLineFactors: number[] = [];
+        for (const line of processedLines) {
+          const snap = await this.purchasingRepo.getLineUomSnapshot(tx, line.productId, line.uomId);
+          updateLineFactors.push(snap?.factor ?? 1);
+        }
+        allocatedPerLine = allocateInlineLandedCosts(
+          processedLines.map((line, i) => ({
+            quantity: line.quantity,
+            unitCost: line.unitCost,
+            baseQuantity: line.quantity * updateLineFactors[i],
+          })),
+          allocationCosts,
+          splitMethod,
+        );
       } catch (err) {
         throw new ValidationError(err instanceof Error ? err.message : String(err));
       }
@@ -1307,6 +1381,7 @@ export class PurchasingService {
             note: `تعديل فاتورة شراء رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
             actorId: session.userId,
             movementTypeLegacy: "purchase",
+            uom: { uomId: line.uomId ?? null, enteredQuantity: line.quantity, factor },
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));

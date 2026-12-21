@@ -49,6 +49,13 @@ import {
   Wallet,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
+import {
+  availableInUnit,
+  defaultQuantityForUnit,
+  fitsAvailableStock,
+  lineBaseQuantity,
+  safeFactor,
+} from "@/lib/units/unit-switch";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
@@ -105,6 +112,7 @@ import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { FiscalLockHint } from "@/components/fiscal/fiscal-lock-hint";
 import { useQueryClient } from "@tanstack/react-query";
 import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
@@ -1371,12 +1379,25 @@ function POSPage() {
       const stock = stockMap[p.id] ?? 0;
       const reservedBase = cart
         .filter((line) => line.product_id === p.id)
-        .reduce((sum, line) => sum + line.quantity * (line.uom_factor ?? 1), 0);
-      if (!allowNegativeSales && stock - reservedBase < uomFactor) {
+        .reduce((sum, line) => sum + lineBaseQuantity(line.quantity, line.uom_factor), 0);
+      if (
+        !allowNegativeSales &&
+        !fitsAvailableStock({
+          available: stock,
+          reservedByOtherLines: reservedBase,
+          quantity: 1,
+          factor: uomFactor,
+        })
+      ) {
+        const left = availableInUnit({
+          available: stock,
+          reservedByOtherLines: reservedBase,
+          factor: uomFactor,
+        });
         return toast.error(
           lang === "ar"
-            ? `الكمية المتاحة لا تكفي لوحدة ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`
-            : `Not enough stock for ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`,
+            ? `الكمية المتاحة لا تكفي لوحدة ${saleUom.label || baseUomLabel}: ${left}`
+            : `Not enough stock for ${saleUom.label || baseUomLabel}: ${left}`,
         );
       }
 
@@ -1394,15 +1415,25 @@ function POSPage() {
         if (existing) {
           const otherReservedBase = c
             .filter((l) => l.product_id === p.id && l.line_id !== existing.line_id)
-            .reduce((sum, line) => sum + line.quantity * (line.uom_factor ?? 1), 0);
+            .reduce((sum, line) => sum + lineBaseQuantity(line.quantity, line.uom_factor), 0);
           if (
             !allowNegativeSales &&
-            stock - otherReservedBase < (existing.quantity + 1) * uomFactor
+            !fitsAvailableStock({
+              available: stock,
+              reservedByOtherLines: otherReservedBase,
+              quantity: existing.quantity + 1,
+              factor: uomFactor,
+            })
           ) {
+            const left = availableInUnit({
+              available: stock,
+              reservedByOtherLines: otherReservedBase,
+              factor: uomFactor,
+            });
             toast.error(
               lang === "ar"
-                ? `الحد الأقصى المتاح في المخزون: ${Math.max(0, (stock - otherReservedBase) / uomFactor)}`
-                : `${t("pos.max_stock")}: ${Math.max(0, (stock - otherReservedBase) / uomFactor)}`,
+                ? `الحد الأقصى المتاح في المخزون: ${left}`
+                : `${t("pos.max_stock")}: ${left}`,
             );
             return c;
           }
@@ -1536,13 +1567,15 @@ function POSPage() {
       const stock = stockMap[line.product_id] ?? 0;
       const reservedByOtherLines = cart
         .filter((l) => l.product_id === line.product_id && l.line_id !== lineId)
-        .reduce((sum, item) => sum + item.quantity * (item.uom_factor ?? 1), 0);
-      const factor = line.uom_factor ?? 1;
-      if (!allowNegativeSales && qty * factor + reservedByOtherLines > stock + 1e-9) {
+        .reduce((sum, item) => sum + lineBaseQuantity(item.quantity, item.uom_factor), 0);
+      const factor = safeFactor(line.uom_factor);
+      if (
+        !allowNegativeSales &&
+        !fitsAvailableStock({ available: stock, reservedByOtherLines, quantity: qty, factor })
+      ) {
+        const left = availableInUnit({ available: stock, reservedByOtherLines, factor });
         toast.error(
-          lang === "ar"
-            ? `الحد الأقصى المتاح: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`
-            : `${t("pos.max_stock")}: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`,
+          lang === "ar" ? `الحد الأقصى المتاح: ${left}` : `${t("pos.max_stock")}: ${left}`,
         );
         return;
       }
@@ -1560,43 +1593,39 @@ function POSPage() {
     );
   }
 
+  /**
+   * تبديل وحدة السطر: الكمية تعود إلى 1 من الوحدة الجديدة (لا تحويل نسبي) ويتغيّر
+   * السعر إلى سعر الوحدة. يُتحقق من المخزون بالكمية × معامل الوحدة الجديدة.
+   */
   function changeLineUom(lineId: string, unitId: string) {
     const line = cart.find((entry) => entry.line_id === lineId);
-    const option = line?.sale_uoms?.find((uom) => uom.unit_id === unitId);
+    const option = line?.sale_uoms?.find((uom) => (uom.unit_id || "") === (unitId || ""));
     if (!line || !option) return;
+    if ((line.uom_id || "") === (option.unit_id || "")) return;
 
-    const oldFactor = line.uom_factor && line.uom_factor > 0 ? line.uom_factor : 1;
-    const newFactor =
-      option.factor_to_base && option.factor_to_base > 0 ? option.factor_to_base : 1;
-    const increment = Math.max(1, Math.round(option.quantity_increment ?? 1));
-
-    // تحويل نسبي وذكي للكمية بين الوحدات (مثلاً: 12 حبة تصبح 1 كرتون، 1 كرتون يصبح 12 حبة، 1 حبة تصبح 1 كرتون)
-    const rawConvertedQty = (line.quantity * oldFactor) / newFactor;
-    let nextQty = Math.max(increment, Math.round(rawConvertedQty));
+    const newFactor = safeFactor(option.factor_to_base);
+    const nextQty = defaultQuantityForUnit(option.quantity_increment);
 
     if (!line.is_service && !allowNegativeSales) {
-      const stock = stockMap[line.product_id] ?? 0;
+      const available = stockMap[line.product_id] ?? 0;
       const reservedByOtherLines = cart
         .filter((entry) => entry.product_id === line.product_id && entry.line_id !== lineId)
-        .reduce((sum, entry) => sum + entry.quantity * (entry.uom_factor ?? 1), 0);
-      const availableInNewUom = Math.max(0, (stock - reservedByOtherLines) / newFactor);
-
-      if (nextQty > availableInNewUom) {
-        if (availableInNewUom >= increment) {
-          nextQty = Math.max(increment, Math.floor(availableInNewUom));
-          toast.info(
-            lang === "ar"
-              ? `تم ضبط الكمية إلى الحد الأقصى المتاح (${nextQty} ${option.label})`
-              : `Quantity adjusted to available stock (${nextQty} ${option.label})`,
-          );
-        } else {
-          toast.error(
-            lang === "ar"
-              ? `الكمية المتاحة في المخزون لا تكفي لوحدة ${option.label}`
-              : `Insufficient stock for ${option.label}`,
-          );
-          return;
-        }
+        .reduce((sum, entry) => sum + lineBaseQuantity(entry.quantity, entry.uom_factor), 0);
+      if (
+        !fitsAvailableStock({
+          available,
+          reservedByOtherLines,
+          quantity: nextQty,
+          factor: newFactor,
+        })
+      ) {
+        const left = availableInUnit({ available, reservedByOtherLines, factor: newFactor });
+        toast.error(
+          lang === "ar"
+            ? `الكمية المتاحة في المخزون لا تكفي لوحدة ${option.label} (المتاح ${left})`
+            : `Insufficient stock for ${option.label} (available ${left})`,
+        );
+        return;
       }
     }
 
@@ -1605,7 +1634,7 @@ function POSPage() {
         entry.line_id === lineId
           ? {
               ...entry,
-              uom_id: option.unit_id,
+              uom_id: option.unit_id || null,
               uom_factor: newFactor,
               uom_label: option.label,
               quantity: nextQty,
@@ -2538,6 +2567,7 @@ function POSPage() {
                 className="pos-date-responsive w-9 min-[780px]:w-[180px]"
                 controlClassName="!min-w-0"
               />
+              <FiscalLockHint date={saleDate} isArabic={lang === "ar"} className="ms-0" />
 
               {catalogConfig.enableBarcode &&
                 (isDesktop && !isTouchDevice ? (

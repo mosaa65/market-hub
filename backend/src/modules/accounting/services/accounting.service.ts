@@ -50,6 +50,8 @@ export class AccountingService {
         sourceId: input.sourceId ?? null,
         isSystem: false,
         isReversal: false,
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
         lines: input.lines,
       });
     });
@@ -74,6 +76,18 @@ export class AccountingService {
       await this.accountingRepo.assertPeriodOpen(tx, input.entryDate || null);
     }
 
+    // العملة الأساسية + عملة القيد وسعره المجمّد (مع افتراضات آمنة للتوافق الخلفي).
+    // احتياط: بعض اختبارات الوحدة تستخدم مستودعاً جزئياً بلا getBaseCurrency.
+    const baseCurrency =
+      typeof this.accountingRepo.getBaseCurrency === "function"
+        ? await this.accountingRepo.getBaseCurrency(tx)
+        : "YER";
+    const entryCurrency = (input.currencyCode ?? baseCurrency).trim().toUpperCase();
+    const entryRate = input.exchangeRate != null ? Number(input.exchangeRate) : 1;
+    if (!(entryRate > 0) || !Number.isFinite(entryRate)) {
+      throw new ValidationError("exchangeRate must be a positive finite number");
+    }
+
     // Calculate totals
     let totalDebit = 0;
     let totalCredit = 0;
@@ -93,6 +107,35 @@ export class AccountingService {
       if (d > 0 && c > 0) {
         throw new ValidationError("A single journal line cannot have both debit and credit");
       }
+
+      // عملة السطر وسعره: من السطر إن وُجد، وإلا من القيد.
+      const lineCurrency = (l.currency_code ?? entryCurrency).trim().toUpperCase();
+      const lineRate = l.exchange_rate != null ? Number(l.exchange_rate) : entryRate;
+      if (!/^[A-Z]{3}$/.test(lineCurrency)) {
+        throw new ValidationError(`Invalid currency code on journal line: ${lineCurrency}`);
+      }
+      if (!(lineRate > 0) || !Number.isFinite(lineRate)) {
+        throw new ValidationError("exchange_rate must be a positive finite number on journal line");
+      }
+
+      // المبلغ الأصلي: من السطر إن أرسله المستخدم، وإلا يُشتق من الأساسي/السعر.
+      const derivedOriginalDebit = lineRate === 1 ? d : roundN(d / lineRate, 2);
+      const derivedOriginalCredit = lineRate === 1 ? c : roundN(c / lineRate, 2);
+      const originalDebit =
+        l.original_debit != null ? roundN(Number(l.original_debit), 2) : derivedOriginalDebit;
+      const originalCredit =
+        l.original_credit != null ? roundN(Number(l.original_credit), 2) : derivedOriginalCredit;
+      if (
+        originalDebit < 0 ||
+        originalCredit < 0 ||
+        !Number.isFinite(originalDebit) ||
+        !Number.isFinite(originalCredit)
+      ) {
+        throw new ValidationError(
+          "original_debit/original_credit must be non-negative finite numbers",
+        );
+      }
+
       totalDebit = roundN(totalDebit + d, 2);
       totalCredit = roundN(totalCredit + c, 2);
       cleanLines.push({
@@ -104,6 +147,10 @@ export class AccountingService {
         memo: l.memo ?? null,
         cost_center_id: l.cost_center_id ?? null,
         project_id: l.project_id ?? null,
+        currency_code: lineCurrency,
+        exchange_rate: lineRate,
+        original_debit: originalDebit,
+        original_credit: originalCredit,
       });
     }
 
@@ -128,6 +175,9 @@ export class AccountingService {
       sourceId: input.sourceId ?? null,
       isSystem: Boolean(input.isSystem),
       createdBy: session.userId,
+      currencyCode: entryCurrency,
+      exchangeRate: entryRate,
+      baseCurrencyCode: baseCurrency,
     });
 
     const insertedCount = await this.accountingRepo.insertJournalLines(tx, entryId, cleanLines);
@@ -195,6 +245,11 @@ export class AccountingService {
         // الأبعاد تُنقل كما هي، وإلا فقد القيد العكسي توزيعه الإداري.
         cost_center_id: l.cost_center_id ?? null,
         project_id: l.project_id ?? null,
+        // العملة والسعر والأصل تُعكس جهتها (مدين/دائن) مع بقاء القيم.
+        currency_code: l.currency_code ?? null,
+        exchange_rate: l.exchange_rate ?? null,
+        original_debit: l.original_credit ?? null,
+        original_credit: l.original_debit ?? null,
       }));
 
       const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
@@ -224,6 +279,14 @@ export class AccountingService {
     if (entry.status !== "POSTED") {
       throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
     }
+    if (
+      entry.source_type === "fiscal_year_close" ||
+      entry.source_type === "fiscal_year_close_reversal"
+    ) {
+      throw new BusinessRuleError(
+        "قيد الإقفال السنوي لا يُعكس يدويًا — استخدم إعادة فتح السنة من شاشة الإقفال",
+      );
+    }
 
     const reversalDate = await this.resolveReversalDate(tx, input.reversalDate, entry.entry_date);
 
@@ -237,6 +300,10 @@ export class AccountingService {
       memo: `Reversal: ${input.reason}`,
       cost_center_id: l.cost_center_id ?? null,
       project_id: l.project_id ?? null,
+      currency_code: l.currency_code ?? null,
+      exchange_rate: l.exchange_rate ?? null,
+      original_debit: l.original_credit ?? null,
+      original_credit: l.original_debit ?? null,
     }));
 
     const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;

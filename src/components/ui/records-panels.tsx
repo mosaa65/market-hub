@@ -28,6 +28,7 @@ import {
 } from "@/lib/records/date-presets";
 import { useRecordsFilterSettings } from "@/lib/records/filter-settings";
 import { toast } from "@/components/ui/sonner";
+import { RecordsDateRangeFilter } from "@/components/ui/records-date-range-filter";
 
 /**
  * Filter and sort panels shared by every records screen.
@@ -270,6 +271,12 @@ export function RecordsFilterPanel({
     );
   }
 
+  // التاريخ أهم فلتر في السجلات: يأتي أولًا وبعرض الشيت كاملًا.
+  const orderedDefinitions = [
+    ...definitions.filter((definition) => definition.type === "date-range"),
+    ...definitions.filter((definition) => definition.type !== "date-range"),
+  ];
+
   return (
     <VortexFilterSheet
       open={open}
@@ -290,11 +297,12 @@ export function RecordsFilterPanel({
       {/* بدون غلاف وسيط — الأقسام تصل مباشرة إلى شبكة الشيت فتُوزَّع
           عمودين في الصف على الشاشات العريضة (الغلاف كان يخفيها عن العدّ). */}
       <>
-        {definitions.map((definition) => (
+        {orderedDefinitions.map((definition) => (
           <VortexFilterSection
             key={definition.key}
             title={definition.label}
             icon={filterIcon(definition.type)}
+            className={definition.type === "date-range" ? "sm:col-span-2" : undefined}
           >
             {definition.type === "date-range" && dateRangeControl ? (
               dateRangeControl(draft[definition.key], (value) =>
@@ -409,7 +417,7 @@ function FilterControl({
   value: FilterValues[string];
   onChange: (value: FilterValues[string]) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   /** Segment chips — the elegant boolean-check pattern, for few options. */
   const optionChips = (
@@ -474,7 +482,15 @@ function FilterControl({
   }
 
   if (def.type === "date-range") {
-    return <DateRangeControl def={def} value={value} onChange={onChange} />;
+    const range = typeof value === "object" && value != null ? value : {};
+    return (
+      <RecordsDateRangeFilter
+        value={{ from: range.from, to: range.to }}
+        onChange={(next) => onChange(next && (next.from || next.to) ? next : undefined)}
+        lang={lang}
+        label={def.label}
+      />
+    );
   }
 
   if (def.type === "number-range") {

@@ -78,7 +78,7 @@ function IncomeStatementPage() {
     const { data, error: qErr } = await supabase
       .from("journal_lines" as never)
       .select(
-        "debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date)",
+        "debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date,source_type)",
       )
       // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
       // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
@@ -98,7 +98,12 @@ function IncomeStatementPage() {
       debit: number | null;
       credit: number | null;
       accounts: { code: string; name_ar: string; account_type: string };
+      journal_entries: { source_type: string | null } | null;
     }>) {
+      // قيد الإقفال السنوي (وعكسه) ينقل النتيجة إلى 3911 ولا يمثل نشاطًا؛
+      // إدخاله يصفّر قائمة دخل السنة المقفلة.
+      const source = line.journal_entries?.source_type;
+      if (source === "fiscal_year_close" || source === "fiscal_year_close_reversal") continue;
       const code = line.accounts.code;
       const prev = byAccount.get(code) ?? {
         code,

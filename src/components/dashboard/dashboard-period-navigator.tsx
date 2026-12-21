@@ -70,6 +70,15 @@ export interface DashboardPeriodNavigatorProps {
   isAr: boolean;
   onChange: (mode: DashboardPeriodMode, anchor: Date) => void;
   className?: string;
+  /** Footer link to the daily journal (dashboard only). Default: shown. */
+  showJournalLink?: boolean;
+  /**
+   * Adds a «الكل» shortcut (record filters). While `active`, the navigator shows
+   * no period as selected: the filter currently spans every date.
+   */
+  allShortcut?: { active: boolean; onSelect: () => void };
+  /** Allows navigating and picking future periods (record filters may need them). */
+  allowFuture?: boolean;
 }
 
 function d(n: number | string) {
@@ -83,12 +92,16 @@ export function DashboardPeriodNavigator({
   isAr,
   onChange,
   className,
+  showJournalLink = true,
+  allShortcut,
+  allowFuture = false,
 }: DashboardPeriodNavigatorProps) {
   const today = startOfDay(now);
+  const idle = Boolean(allShortcut?.active);
   const range: DashboardPeriodRange = getDashboardPeriod(mode, anchor);
   const currentRange = getDashboardPeriod(mode, today);
   const isCurrent = dateKey(range.start) === dateKey(currentRange.start);
-  const canGoNext = range.end.getTime() <= currentRange.start.getTime();
+  const canGoNext = allowFuture || range.end.getTime() <= currentRange.start.getTime();
 
   // الشهر المعروض في الشبكة (يمكن تصفّحه دون تغيير الاختيار).
   const [viewMonth, setViewMonth] = useState<Date>(() => startOfMonth(anchor));
@@ -148,6 +161,15 @@ export function DashboardPeriodNavigator({
       apply: () => onChange("year", startOfYear(today)),
     },
   ];
+  if (idle) for (const shortcut of shortcuts) shortcut.active = false;
+  if (allShortcut) {
+    shortcuts.push({
+      key: "all",
+      label: isAr ? "الكل" : "All",
+      active: allShortcut.active,
+      apply: allShortcut.onSelect,
+    });
+  }
 
   const periodDays = Math.round((range.end.getTime() - range.start.getTime()) / 86_400_000);
   const modeIndex = MODES.indexOf(mode);
@@ -175,8 +197,9 @@ export function DashboardPeriodNavigator({
         </div>
         {rows.map((row) => {
           const rowStart = row[0];
-          const weekSelected = mode === "week" && dateKey(rowStart) === dateKey(range.start);
-          const rowFuture = rowStart.getTime() > today.getTime();
+          const weekSelected =
+            !idle && mode === "week" && dateKey(rowStart) === dateKey(range.start);
+          const rowFuture = !allowFuture && rowStart.getTime() > today.getTime();
           return (
             <div
               key={dateKey(rowStart)}
@@ -192,8 +215,8 @@ export function DashboardPeriodNavigator({
                 const k = dateKey(cell);
                 const inMonth = cell.getMonth() === m;
                 const isToday = k === dateKey(today);
-                const isFuture = cell.getTime() > today.getTime();
-                const daySelected = mode === "day" && k === dateKey(anchor);
+                const isFuture = !allowFuture && cell.getTime() > today.getTime();
+                const daySelected = !idle && mode === "day" && k === dateKey(anchor);
                 return (
                   <button
                     key={k}
@@ -238,9 +261,9 @@ export function DashboardPeriodNavigator({
     <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
       {Array.from({ length: 12 }, (_, i) => {
         const first = new Date(viewYear, i, 1);
-        const selected = mode === "month" && dateKey(first) === dateKey(range.start);
+        const selected = !idle && mode === "month" && dateKey(first) === dateKey(range.start);
         const isNow = dateKey(first) === dateKey(startOfMonth(today));
-        const future = first.getTime() > today.getTime();
+        const future = !allowFuture && first.getTime() > today.getTime();
         return (
           <button
             key={i}
@@ -269,9 +292,9 @@ export function DashboardPeriodNavigator({
     <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
       {Array.from({ length: 12 }, (_, i) => {
         const y = yearPage + i;
-        const selected = mode === "year" && y === range.start.getFullYear();
+        const selected = !idle && mode === "year" && y === range.start.getFullYear();
         const isNow = y === today.getFullYear();
-        const future = y > today.getFullYear();
+        const future = !allowFuture && y > today.getFullYear();
         return (
           <button
             key={y}
@@ -361,7 +384,12 @@ export function DashboardPeriodNavigator({
         </div>
 
         {/* اختصارات سريعة — ممتدة على عرض الحاوية كاملًا */}
-        <div className="grid grid-cols-5 gap-1">
+        <div
+          className={cn(
+            "grid gap-1",
+            shortcuts.length > 5 ? "grid-cols-3 min-[420px]:grid-cols-6" : "grid-cols-5",
+          )}
+        >
           {shortcuts.map((s) => (
             <button
               key={s.key}
@@ -392,27 +420,29 @@ export function DashboardPeriodNavigator({
       {/* ── تذييل ── */}
       <div className="mt-2 flex items-center justify-between text-[10.5px] text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5 font-semibold">
-          {isCurrent ? (
+          {isCurrent && !idle ? (
             <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
           ) : (
             <CalendarCheck className="size-3 shrink-0 text-amber-500" />
           )}
           <span className="truncate font-bold text-foreground">
-            {formatPeriodLabel(range, isAr, now)}
+            {idle ? (isAr ? "كل التواريخ" : "All dates") : formatPeriodLabel(range, isAr, now)}
           </span>
-          {periodDays > 1 && (
+          {!idle && periodDays > 1 && (
             <span className="shrink-0 text-muted-foreground">
               · {d(periodDays)} {isAr ? "يومًا" : "days"}
             </span>
           )}
         </span>
-        <Link
-          to="/daily-journal"
-          className="flex shrink-0 items-center gap-0.5 font-bold text-amber-600 hover:underline dark:text-amber-400"
-        >
-          {isAr ? "دفتر اليومية" : "Journal"}
-          <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-        </Link>
+        {showJournalLink && (
+          <Link
+            to="/daily-journal"
+            className="flex shrink-0 items-center gap-0.5 font-bold text-amber-600 hover:underline dark:text-amber-400"
+          >
+            {isAr ? "دفتر اليومية" : "Journal"}
+            <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
+          </Link>
+        )}
       </div>
     </div>
   );

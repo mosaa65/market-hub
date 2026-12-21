@@ -46,6 +46,10 @@ export class TreasuryRepository {
       createdBy: string;
       /** receipt | advance | refund — الافتراضي يُستنتج من وجود الفاتورة. */
       transactionType?: "receipt" | "advance" | "refund";
+      /** عملة السند وسعره المجمّد والمبلغ الأصلي بالعملة الأجنبية (اختيارية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل customer_payments يرفض عدم التطابق
@@ -60,12 +64,14 @@ export class TreasuryRepository {
       `INSERT INTO public.customer_payments
         (customer_id, invoice_id, amount, payment_method, payment_date, note,
          cashbox_id, bank_account_id, payment_method_id, payment_reference,
-         transaction_type, allocation_tracking, created_by, receipt_number)
+         transaction_type, allocation_tracking, created_by, receipt_number,
+         currency_code, exchange_rate, original_amount)
       VALUES ($1::uuid, $2::uuid, $3::numeric, $4, $5::date, $6,
               $7::uuid, $8::uuid, $9, $10,
               coalesce($13::text, CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END),
               -- كل سند قبض جديد تُحفظ تخصيصاته ذرياً؛ الاسترداد لا يُخصَّص
-              coalesce($13::text, '') <> 'refund', $11::uuid, $12)
+              coalesce($13::text, '') <> 'refund', $11::uuid, $12,
+              coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric)
       RETURNING id::text AS id`,
       [
         p.customerId,
@@ -81,6 +87,9 @@ export class TreasuryRepository {
         p.createdBy,
         p.receiptNumber,
         p.transactionType ?? null,
+        p.currencyCode ?? null,
+        p.exchangeRate ?? 1,
+        p.originalAmount != null ? String(p.originalAmount) : null,
       ],
     );
     return rows[0].id;
@@ -191,6 +200,9 @@ export class TreasuryRepository {
       cashboxId: string | null;
       bankAccountId: string | null;
       createdBy: string;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل supplier_payments سياقه 'purchases'
@@ -200,9 +212,11 @@ export class TreasuryRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.supplier_payments
          (supplier_id, amount, payment_date, payment_method, notes,
-          voucher_number, cashbox_id, bank_account_id, created_by, allocation_tracking)
+          voucher_number, cashbox_id, bank_account_id, created_by, allocation_tracking,
+          currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, $2::numeric, $3::date, $4, $5,
-               $6, $7::uuid, $8::uuid, $9::uuid, true)
+               $6, $7::uuid, $8::uuid, $9::uuid, true,
+               coalesce($10::char(3), 'YER'), coalesce($11::numeric, 1), $12::numeric)
        RETURNING id::text AS id`,
       [
         p.supplierId,
@@ -214,6 +228,9 @@ export class TreasuryRepository {
         p.cashboxId,
         p.bankAccountId,
         p.createdBy,
+        p.currencyCode ?? null,
+        p.exchangeRate ?? 1,
+        p.originalAmount != null ? String(p.originalAmount) : null,
       ],
     );
     return rows[0].id;
@@ -256,6 +273,8 @@ export class TreasuryRepository {
     paid: string;
     status: string;
     invoice_number: string;
+    currency_code?: string | null;
+    exchange_rate?: string | null;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -264,8 +283,11 @@ export class TreasuryRepository {
       paid: string;
       status: string;
       invoice_number: string;
+      currency_code: string | null;
+      exchange_rate: string | null;
     }>(
-      `SELECT id::text, supplier_id::text, total::text, paid::text, status::text, invoice_number
+      `SELECT id::text, supplier_id::text, total::text, paid::text, status::text, invoice_number,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
          FROM public.purchase_invoices
         WHERE id = $1::uuid
           FOR UPDATE`,
@@ -396,6 +418,8 @@ export class TreasuryRepository {
     paid: string;
     status: string;
     invoice_number: string;
+    currency_code?: string | null;
+    exchange_rate?: string | null;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -404,8 +428,11 @@ export class TreasuryRepository {
       paid: string;
       status: string;
       invoice_number: string;
+      currency_code: string | null;
+      exchange_rate: string | null;
     }>(
-      `SELECT id::text, customer_id::text, total::text, paid::text, status::text, invoice_number
+      `SELECT id::text, customer_id::text, total::text, paid::text, status::text, invoice_number,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
          FROM public.sales_invoices
         WHERE id = $1::uuid
           FOR UPDATE`,

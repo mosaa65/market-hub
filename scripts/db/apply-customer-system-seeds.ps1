@@ -6,14 +6,39 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+trap {
+    [Console]::Error.WriteLine($_.ToString())
+    exit 1
+}
 
-$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ScriptFolderName = Split-Path -Leaf $PSScriptRoot
+$RepoRoot = if ($ScriptFolderName -in @("db", "backup")) {
+    Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+} else {
+    Split-Path -Parent $PSScriptRoot
+}
 $StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
 $StackEnv = Join-Path $StackDir ".env"
 $AppEnv = Join-Path $RepoRoot "deploy/.env.local-production"
 $ComposeFile = Join-Path $StackDir "docker-compose.yml"
 $OverrideFile = Join-Path $StackDir "docker-compose.local-production.override.yaml"
 $SeedDirectory = Join-Path $RepoRoot "supabase/seeds/01_system"
+$StackProjectName = if ([string]::IsNullOrWhiteSpace($env:VORTEX_SUPABASE_PROJECT_NAME)) { "supabase" } else { $env:VORTEX_SUPABASE_PROJECT_NAME }
+$ApiPort = 8000
+$DatabasePort = 5433
+if (-not [string]::IsNullOrWhiteSpace($env:VORTEX_INSTALL_API_PORT)) {
+    if ($env:VORTEX_INSTALL_API_PORT -notmatch '^\d{1,5}$' -or [int]$env:VORTEX_INSTALL_API_PORT -lt 1 -or [int]$env:VORTEX_INSTALL_API_PORT -gt 65535) {
+        throw "VORTEX_INSTALL_API_PORT must be a valid TCP port."
+    }
+    $ApiPort = [int]$env:VORTEX_INSTALL_API_PORT
+}
+if (-not [string]::IsNullOrWhiteSpace($env:VORTEX_INSTALL_DATABASE_PORT)) {
+    if ($env:VORTEX_INSTALL_DATABASE_PORT -notmatch '^\d{1,5}$' -or [int]$env:VORTEX_INSTALL_DATABASE_PORT -lt 1 -or [int]$env:VORTEX_INSTALL_DATABASE_PORT -gt 65535) {
+        throw "VORTEX_INSTALL_DATABASE_PORT must be a valid TCP port."
+    }
+    $DatabasePort = [int]$env:VORTEX_INSTALL_DATABASE_PORT
+}
+if ($StackProjectName -notmatch '^[a-z0-9][a-z0-9_-]{0,62}$') { throw "VORTEX_SUPABASE_PROJECT_NAME is not a valid Docker Compose project name." }
 $SystemSeeds = @(
     "01_modules.sql",
     "02_plans.sql",
@@ -37,7 +62,7 @@ if ($IncludePlatformAdmins) {
     $PlatformAdminCredentialsPath = [System.IO.Path]::GetFullPath($PlatformAdminCredentialsPath)
 }
 $ComposeArgs = @(
-    "compose", "--project-name", "supabase",
+    "compose", "--project-name", $StackProjectName,
     "--env-file", $StackEnv,
     "-f", $ComposeFile,
     "-f", $OverrideFile
@@ -69,7 +94,7 @@ foreach ($path in @($StackEnv, $AppEnv, $ComposeFile, $OverrideFile)) {
 }
 if ((Read-EnvValue $AppEnv "SUPABASE_TARGET") -ne "docker" -or
     (Read-EnvValue $AppEnv "VITE_SUPABASE_TARGET") -ne "docker" -or
-    (Read-EnvValue $AppEnv "VITE_SUPABASE_URL") -ne "http://localhost:8000" -or
+    (Read-EnvValue $AppEnv "VITE_SUPABASE_URL") -ne "http://localhost:$ApiPort" -or
     (Read-EnvValue $AppEnv "SUPABASE_URL") -ne "http://api-gw:8000") {
     throw "Refusing customer seed: the app environment is not the isolated local Docker target."
 }
@@ -84,8 +109,8 @@ foreach ($name in $SeedsToApply) {
 }
 
 $publishedPort = @(Invoke-Docker ($ComposeArgs + @("port", "db", "5432")))
-if ($publishedPort.Count -ne 1 -or $publishedPort[0].Trim() -ne "127.0.0.1:5433") {
-    throw "Refusing customer seed: PostgreSQL is not published only at 127.0.0.1:5433."
+if ($publishedPort.Count -ne 1 -or $publishedPort[0].Trim() -ne "127.0.0.1:$DatabasePort") {
+    throw "Refusing customer seed: PostgreSQL is not published only at 127.0.0.1:$DatabasePort."
 }
 $ready = Invoke-Docker ($ComposeArgs + @("exec", "-T", "db", "pg_isready", "-U", "postgres", "-d", "postgres"))
 $ledger = @(Invoke-Docker ($ComposeArgs + @(

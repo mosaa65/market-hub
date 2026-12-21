@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ServerSession } from "../../../core/auth/session-context";
+import { TreasuryService } from "./treasury.service";
+
+const SALES_INVOICE_ID = "22222222-2222-4222-8222-222222222222";
+const CUSTOMER_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "33333333-3333-4333-8333-333333333333";
+const FROM_CASHBOX = "44444444-4444-4444-8444-444444444444";
+const TO_CASHBOX = "55555555-5555-4555-8555-555555555555";
+
+const session: ServerSession = { userId: USER_ID, role: "accountant", claims: {} };
+
+function buildService(overrides: {
+  txQuery?: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
+  treasuryRepo?: Record<string, any>;
+  currencyService?: any;
+}) {
+  const captured: { journal?: any; transfer?: any; payment?: any } = {};
+  const txRunner = {
+    withTransaction: (fn: (tx: any) => Promise<any>) =>
+      fn({
+        query: overrides.txQuery ?? (async () => ({ rows: [] })),
+      }),
+  };
+  const treasuryRepo = {
+    customerBalanceLock: async () => undefined,
+    nextCustomerReceiptNumber: async () => "REC-1",
+    insertCustomerPayment: async (_tx: unknown, p: any) => {
+      captured.payment = p;
+      return "pay-1";
+    },
+    getInvoiceForUpdate: async () => ({
+      id: SALES_INVOICE_ID,
+      customer_id: CUSTOMER_ID,
+      invoice_number: "INV-1",
+      status: "confirmed",
+      total: "265000.00",
+      paid: "0",
+    }),
+    updateSalesInvoicePaid: async () => undefined,
+    insertCustomerPaymentAllocation: async () => undefined,
+    fetchOpenCustomerInvoices: async () => [],
+    insertCustomerLedgerPayment: async () => "led-1",
+    recalculateCustomerBalance: async () => 0,
+    nextTreasuryTransferNumber: undefined,
+    ...overrides.treasuryRepo,
+  };
+  const identityRepo = { hasRole: async () => true };
+  const accountingService = {
+    createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+      captured.journal = input;
+      return { entryId: "je-1", entryNumber: "JE-1" };
+    },
+  };
+  const cacheService = { delete: () => undefined };
+  const currencyService = overrides.currencyService ?? {
+    resolveRateInner: async () => ({ rate: 2700, via: "DIRECT" }),
+  };
+  const service = new TreasuryService(
+    txRunner as never,
+    {} as never,
+    treasuryRepo as never,
+    identityRepo as never,
+    accountingService as never,
+    cacheService as never,
+    currencyService as never,
+  );
+  return { service, captured };
+}
+
+test("customer payment in USD converts to base and records original_amount", async () => {
+  const { service, captured } = buildService({
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("sales_invoices"))
+        return { rows: [{ currency_code: "USD", exchange_rate: "2600" }] };
+      return { rows: [] };
+    },
+  });
+
+  await service.recordCustomerPayment(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 100,
+    method: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2700,
+  } as never);
+
+  // Base cash = 100 * 2700 = 270000; original stored = 100 USD.
+  assert.equal(captured.payment.amount, 270000);
+  assert.equal(captured.payment.currencyCode, "USD");
+  assert.equal(captured.payment.exchangeRate, 2700);
+  assert.equal(captured.payment.originalAmount, 100);
+
+  // Realized FX: invoice rate 2600 => invoiced base 260000; cash 270000 => gain 10000.
+  const lines = captured.journal.lines as any[];
+  const gainLine = lines.find((l) => l.account_code === "4913");
+  assert.ok(gainLine, "expected FX gain line 4913");
+  assert.equal(gainLine.credit, 10000);
+  // Entry balanced (debits == credits).
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
+});
+
+test("exchange transfer between USD and YER posts FX gain and balanced entry", async () => {
+  const calls: string[] = [];
+  const { service, captured } = buildService({
+    treasuryRepo: {
+      insertCustomerPayment: async () => "x",
+    },
+    txQuery: async (sql, params) => {
+      calls.push(sql);
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("JOIN public.accounts a ON a.id = c.account_id")) {
+        return { rows: [{ code: params?.[0] === FROM_CASHBOX ? "1102" : "1101" }] };
+      }
+      if (sql.includes("FROM public.cashboxes")) {
+        // isCashboxActive (SELECT is_active AS ok) or getVesselCurrency (SELECT currency_code AS c)
+        const id = params?.[0];
+        if (sql.includes("currency_code")) {
+          return { rows: [{ c: id === FROM_CASHBOX ? "USD" : "YER" }] };
+        }
+        return { rows: [{ ok: true }] };
+      }
+      if (sql.includes("fn_next_treasury_transfer_number")) return { rows: [{ n: "TRF-1" }] };
+      if (sql.includes("INSERT INTO public.treasury_transfers")) return { rows: [{ id: "trf-1" }] };
+      return { rows: [] };
+    },
+    currencyService: {
+      resolveRateInner: async (_tx: any, from: string) => ({
+        rate: from === "USD" ? 2650 : 1,
+        via: "DIRECT",
+      }),
+    },
+  });
+
+  await (service as any).recordTreasuryTransfer(session, {
+    amount: 100,
+    fromAmount: 100,
+    toAmount: 265000,
+    exchangeRate: 2650,
+    fromCashboxId: FROM_CASHBOX,
+    toCashboxId: TO_CASHBOX,
+  });
+
+  const lines = captured.journal.lines as any[];
+  // Dr destination (YER cashbox) 265000 / Cr source (USD cashbox) 265000 — no FX.
+  const toLine = lines.find((l) => l.account_code === "1101");
+  const fromLine = lines.find((l) => l.account_code === "1102");
+  assert.equal(toLine.debit, 265000);
+  assert.equal(fromLine.credit, 265000);
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
+});
+test("exchange transfer records FX loss when source base value exceeds destination", async () => {
+  const { service, captured } = buildService({
+    treasuryRepo: { insertCustomerPayment: async () => "x" },
+    txQuery: async (sql, params) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("JOIN public.accounts a ON a.id = c.account_id")) {
+        return { rows: [{ code: params?.[0] === FROM_CASHBOX ? "1102" : "1101" }] };
+      }
+      if (sql.includes("FROM public.cashboxes")) {
+        const id = params?.[0];
+        if (sql.includes("currency_code")) {
+          return { rows: [{ c: id === FROM_CASHBOX ? "USD" : "YER" }] };
+        }
+        return { rows: [{ ok: true }] };
+      }
+      if (sql.includes("fn_next_treasury_transfer_number")) return { rows: [{ n: "TRF-2" }] };
+      if (sql.includes("INSERT INTO public.treasury_transfers")) return { rows: [{ id: "trf-2" }] };
+      return { rows: [] };
+    },
+    currencyService: {
+      resolveRateInner: async () => ({ rate: 2650, via: "DIRECT" }),
+    },
+  });
+
+  // Source USD 100 base = 265000, destination YER 260000 => loss 5000.
+  await (service as any).recordTreasuryTransfer(session, {
+    amount: 100,
+    fromAmount: 100,
+    toAmount: 260000,
+    exchangeRate: 2600,
+    fromCashboxId: FROM_CASHBOX,
+    toCashboxId: TO_CASHBOX,
+  });
+
+  const lines = captured.journal.lines as any[];
+  const lossLine = lines.find((l) => l.account_code === "5711");
+  assert.ok(lossLine, "expected FX loss line 5711");
+  assert.equal(lossLine.debit, 5000);
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
+});

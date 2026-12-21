@@ -13,6 +13,11 @@ const round9 = (n: number) => Math.round((n + Number.EPSILON) * 1e9) / 1e9;
 export interface AllocationLine {
   quantity: number;
   unitCost: number;
+  /**
+   * الكمية بوحدة الأساس (الكمية × معامل الوحدة). التوزيع «حسب الكمية» يجب أن يزن
+   * بالكمية الأساسية: كرتون واحد (12 حبة) ليس مساويًا لحبة واحدة. عند غيابها تُستخدم `quantity`.
+   */
+  baseQuantity?: number | null;
 }
 
 export interface AllocationCost {
@@ -52,7 +57,11 @@ export function allocateInlineLandedCosts(
     const weights = lines.map((line) => {
       const q = Math.max(0, Number(line.quantity) || 0);
       const u = Math.max(0, Number(line.unitCost) || 0);
-      const w = splitMethod === "BY_QUANTITY" ? q : q * u;
+      const baseQ =
+        line.baseQuantity != null && Number.isFinite(Number(line.baseQuantity))
+          ? Math.max(0, Number(line.baseQuantity))
+          : q;
+      const w = splitMethod === "BY_QUANTITY" ? baseQ : q * u;
       totalWeight += w;
       return w;
     });

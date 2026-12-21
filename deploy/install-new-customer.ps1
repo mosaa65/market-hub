@@ -3,7 +3,15 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')]
     [string]$ReleaseTag,
     [string]$InstallDirectory = (Join-Path $env:ProgramData "VortexERP"),
-    [string]$DataDirectory = (Join-Path $env:ProgramData "VortexERP/data")
+    [string]$DataDirectory = (Join-Path $env:ProgramData "VortexERP/data"),
+    [ValidatePattern('^[a-z0-9][a-z0-9-]{0,23}$')]
+    [string]$DockerProjectSuffix,
+    [ValidateRange(1, 65535)]
+    [int]$AppPort = 3000,
+    [ValidateRange(1, 65535)]
+    [int]$ApiPort = 8000,
+    [ValidateRange(1, 65535)]
+    [int]$DatabasePort = 5433
 )
 
 Set-StrictMode -Version Latest
@@ -24,6 +32,50 @@ if ($InstallDirectory -eq [System.IO.Path]::GetPathRoot($InstallDirectory) -or
 if ($InstallDirectory.Contains(',') -or $DataDirectory.Contains(',')) {
     throw "Install and data paths cannot contain commas because Docker uses them in a bind-mount specification."
 }
+
+function Set-EnvFileValue([string]$Path, [string]$Name, [string]$Value) {
+    $lines = @(Get-Content -LiteralPath $Path)
+    $prefix = "$Name="
+    $matches = @($lines | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+    if ($matches.Count -gt 1) { throw "Expected at most one $Name setting in $Path." }
+    if ($matches.Count -eq 1) {
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i].StartsWith($prefix, [StringComparison]::Ordinal)) {
+                $lines[$i] = "$prefix$Value"
+                break
+            }
+        }
+    } else {
+        $lines += "$prefix$Value"
+    }
+    [System.IO.File]::WriteAllLines($Path, $lines, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Set-IsolatedContainerNames([string]$Path, [string]$Prefix) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+        if ($line -match '^(?<indent>\s*container_name:\s*)(?<name>[^#\s]+)(?<tail>\s*(?:#.*)?)$') {
+            $indent = $Matches.indent
+            $containerName = $Matches.name.Trim('"', "'")
+            $tail = $Matches.tail
+            if ($containerName -eq "realtime-dev.supabase-realtime") {
+                $shortName = "realtime"
+            } elseif ($containerName.StartsWith("vortex-erp-premium-", [StringComparison]::Ordinal)) {
+                $shortName = $containerName.Substring("vortex-erp-premium-".Length)
+            } elseif ($containerName.StartsWith("vortex-erp-", [StringComparison]::Ordinal)) {
+                $shortName = $containerName.Substring("vortex-erp-".Length)
+            } elseif ($containerName.StartsWith("supabase-", [StringComparison]::Ordinal)) {
+                $shortName = $containerName.Substring("supabase-".Length)
+            } else {
+                throw "Cannot safely isolate unexpected Compose container name '$containerName' in $Path."
+            }
+            $line = "$indent$Prefix$shortName$tail"
+        }
+        $lines.Add($line)
+    }
+    [System.IO.File]::WriteAllLines($Path, $lines, [System.Text.UTF8Encoding]::new($false))
+}
+
 if (Test-Path -LiteralPath $DataDirectory -PathType Container) {
     $existingData = @(Get-ChildItem -LiteralPath $DataDirectory -Force -ErrorAction SilentlyContinue)
     if ($existingData.Count -gt 0) {
@@ -46,6 +98,18 @@ $StackEnv = Join-Path $StackDirectory ".env"
 $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrations.ps1"
 $SeedRunner = Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.ps1"
 $PlatformAdminCredentials = Join-Path $DataDirectory "platform-admin-credentials.txt"
+$hasDockerProjectSuffix = -not [string]::IsNullOrWhiteSpace($DockerProjectSuffix)
+$StackProjectName = if ($hasDockerProjectSuffix) { "supabase-$DockerProjectSuffix" } else { "supabase" }
+$AppProjectName = if ($hasDockerProjectSuffix) { "vortex-erp-$DockerProjectSuffix" } else { "vortex-erp" }
+$SupabaseNetworkName = "${StackProjectName}_default"
+$DenoCacheVolume = "${StackProjectName}_deno-cache"
+$IsolatedContainerPrefix = if ($hasDockerProjectSuffix) { "vortex-erp-$DockerProjectSuffix-" } else { $null }
+$DataPathForCompose = $DataDirectory.Replace('\', '/').TrimEnd('/')
+$uniqueHostPorts = @($AppPort, $ApiPort, $DatabasePort) | Select-Object -Unique
+if ($uniqueHostPorts.Count -ne 3) { throw "AppPort, ApiPort, and DatabasePort must be different host ports." }
+if ($hasDockerProjectSuffix -and ($AppPort -eq 3000 -or $ApiPort -eq 8000 -or $DatabasePort -eq 5433)) {
+    throw "An isolated Docker installation must use non-default AppPort, ApiPort, and DatabasePort values."
+}
 
 foreach ($path in @($ManifestPath, $HashPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release package is incomplete: $path" }
@@ -109,12 +173,46 @@ foreach ($path in @(
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing installation material: $path" }
 }
 Initialize-VortexCustomerOperationLog -Path $OperationLog
-Write-VortexCustomerProgress -Stage "PREFLIGHT" -Message "Package and empty install paths verified." -LogPath $OperationLog
+Write-VortexCustomerProgress -Stage "PREFLIGHT" -Message "Package and empty install paths verified." -LogPath $OperationLog -PercentComplete 3
 New-Item -ItemType Directory -Force -Path $DeployDirectory, $StackDirectory, (Join-Path $InstallDirectory "scripts"), (Join-Path $InstallDirectory "supabase/migrations"), (Join-Path $InstallDirectory "supabase/seeds/01_system") | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $templateDirectory -Force) {
     Copy-Item -LiteralPath $item.FullName -Destination $StackDirectory -Recurse -Force
 }
+$stackComposeContent = [System.IO.File]::ReadAllText($StackCompose)
+$relativeDatabaseMount = "./volumes/db/data:/var/lib/postgresql/data:Z"
+$relativeStorageMount = "./volumes/storage:/var/lib/storage:z"
+if ([regex]::Matches($stackComposeContent, [regex]::Escape($relativeDatabaseMount)).Count -ne 1 -or
+    [regex]::Matches($stackComposeContent, [regex]::Escape($relativeStorageMount)).Count -ne 2) {
+    throw "The bundled Supabase Compose file does not have the expected PostgreSQL and Storage bind mounts. No containers were started."
+}
+$stackComposeContent = $stackComposeContent.Replace(
+    $relativeDatabaseMount,
+    ("{0}/supabase-postgres:/var/lib/postgresql/data:Z" -f $DataPathForCompose)
+).Replace(
+    $relativeStorageMount,
+    ("{0}/supabase-storage:/var/lib/storage:z" -f $DataPathForCompose)
+)
+[System.IO.File]::WriteAllText($StackCompose, $stackComposeContent, [System.Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "deploy/compose.customer.yaml") -Destination $InstalledCompose
+if ($hasDockerProjectSuffix) {
+    Set-IsolatedContainerNames -Path $StackCompose -Prefix $IsolatedContainerPrefix
+    Set-IsolatedContainerNames -Path $StackOverride -Prefix $IsolatedContainerPrefix
+    $stackOverrideContent = [System.IO.File]::ReadAllText($StackOverride)
+    $stackOverrideContent = $stackOverrideContent.Replace(
+        "127.0.0.1:8000:8000/tcp",
+        ("127.0.0.1:{0}:8000/tcp" -f $ApiPort)
+    ).Replace(
+        "127.0.0.1:5433:5432",
+        ("127.0.0.1:{0}:5432" -f $DatabasePort)
+    )
+    [System.IO.File]::WriteAllText($StackOverride, $stackOverrideContent, [System.Text.UTF8Encoding]::new($false))
+    Set-IsolatedContainerNames -Path $InstalledCompose -Prefix $IsolatedContainerPrefix
+    $installedComposeContent = [System.IO.File]::ReadAllText($InstalledCompose).Replace(
+        "name: supabase_default",
+        "name: $SupabaseNetworkName"
+    )
+    [System.IO.File]::WriteAllText($InstalledCompose, $installedComposeContent, [System.Text.UTF8Encoding]::new($false))
+}
 foreach ($scriptName in @(
     "push-local-admin-migrations.ps1",
     "apply-customer-system-seeds.ps1",
@@ -130,32 +228,41 @@ foreach ($migration in Get-ChildItem -LiteralPath (Join-Path $ReleaseDirectory "
 foreach ($seed in Get-ChildItem -LiteralPath (Join-Path $ReleaseDirectory "supabase/seeds/01_system") -Filter "*.sql" -File) {
     Copy-Item -LiteralPath $seed.FullName -Destination (Join-Path $InstallDirectory "supabase/seeds/01_system/$($seed.Name)")
 }
+Write-VortexCustomerProgress -Stage "FILES" -Message "Installer files and database payload copied." -LogPath $OperationLog -PercentComplete 7
 New-Item -ItemType Directory -Force -Path (Join-Path $DataDirectory "supabase-postgres"), (Join-Path $DataDirectory "supabase-storage"), (Join-Path $DataDirectory "backups") | Out-Null
 $dataOwnerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $icaclsPath = Join-Path $env:SystemRoot "System32/icacls.exe"
 & $icaclsPath $DataDirectory /inheritance:r /grant:r "*${dataOwnerSid}:(OI)(CI)(F)" "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" /T /C | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to the new database, Storage, and backup data directory." }
 
-foreach ($imageArchivePath in $imageArchivePaths) {
+$imageArchiveCount = $imageArchivePaths.Count
+for ($imageIndex = 0; $imageIndex -lt $imageArchiveCount; $imageIndex++) {
+    $imageArchivePath = $imageArchivePaths[$imageIndex]
     $imageName = Split-Path -Leaf $imageArchivePath
+    $imageStartPercent = 8 + [int][Math]::Floor(39 * $imageIndex / $imageArchiveCount)
+    $imageDonePercent = 8 + [int][Math]::Floor(39 * ($imageIndex + 1) / $imageArchiveCount)
     Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments @("load", "--input", $imageArchivePath) `
-        -Description "Loading customer image archive $imageName" -LogPath $OperationLog | Out-Null
+        -Description "Loading customer image archive $($imageIndex + 1)/$imageArchiveCount ($imageName)" `
+        -LogPath $OperationLog -ProgressPercent $imageStartPercent | Out-Null
+    Write-VortexCustomerProgress -Stage "IMAGES" -Message "Loaded image archive $($imageIndex + 1) of $imageArchiveCount." `
+        -LogPath $OperationLog -PercentComplete $imageDonePercent
 }
 Assert-ReleaseImagesLoaded $manifest
 
 $edgeRuntimeImages = @($manifest.images | Where-Object { $_ -match '^supabase/edge-runtime:' })
 if ($edgeRuntimeImages.Count -ne 1) { throw "The first-install package must contain exactly one pinned Edge Runtime image." }
-$denoCacheSource = (Join-Path $StackDirectory "deno-cache").Replace('\', '/')
-& docker volume create supabase_deno-cache *> $null
+    $denoCacheSource = (Join-Path $StackDirectory "deno-cache").Replace('\', '/')
+& docker volume create $DenoCacheVolume *> $null
 if ($LASTEXITCODE -ne 0) { throw "Could not prepare the persistent Supabase Deno dependency cache volume." }
 $denoCacheArgs = @(
     "run", "--rm", "--pull=never", "--network", "none",
-    "--mount", "type=volume,source=supabase_deno-cache,target=/root/.cache/deno",
+    "--mount", "type=volume,source=$DenoCacheVolume,target=/root/.cache/deno",
     "--mount", "type=bind,source=$denoCacheSource,target=/seed,readonly",
     "--entrypoint", "sh", $edgeRuntimeImages[0], "-c", "mkdir -p /root/.cache/deno && cp -a /seed/. /root/.cache/deno/"
 )
 Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments $denoCacheArgs `
-    -Description "Preparing the offline Supabase function dependency cache" -LogPath $OperationLog | Out-Null
+    -Description "Preparing the offline Supabase function dependency cache" -LogPath $OperationLog -ProgressPercent 50 | Out-Null
+Write-VortexCustomerProgress -Stage "CACHE" -Message "Offline Supabase function cache is ready." -LogPath $OperationLog -PercentComplete 53
 
 $backendImage = "vortex-erp-backend:$ReleaseTag"
 $stackSource = $StackDirectory.Replace('\', '/')
@@ -174,60 +281,77 @@ $environmentArgs = @(
     "--entrypoint", "node", $backendImage, "/app/scripts/initialize-customer-docker-env.mjs"
 )
 Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments $environmentArgs `
-    -Description "Generating private customer environment files" -LogPath $OperationLog | Out-Null
+    -Description "Generating private customer environment files" -LogPath $OperationLog -ProgressPercent 56 | Out-Null
+Set-EnvFileValue -Path $InstalledAppEnv -Name "APP_PORT" -Value ([string]$AppPort)
+Set-EnvFileValue -Path $InstalledAppEnv -Name "VITE_SUPABASE_URL" -Value "http://localhost:$ApiPort"
+Set-EnvFileValue -Path $StackEnv -Name "API_GW_HTTP_PORT" -Value ([string]$ApiPort)
+Set-EnvFileValue -Path $StackEnv -Name "SUPABASE_PUBLIC_URL" -Value "http://localhost:$ApiPort"
+Set-EnvFileValue -Path $StackEnv -Name "API_EXTERNAL_URL" -Value "http://localhost:$ApiPort/auth/v1"
+Set-EnvFileValue -Path $StackEnv -Name "SITE_URL" -Value "http://localhost:$AppPort"
+Set-EnvFileValue -Path $StackEnv -Name "ADDITIONAL_REDIRECT_URLS" -Value "http://localhost:$AppPort/**"
+Write-VortexCustomerProgress -Stage "ENVIRONMENT" -Message "Private customer environment files generated." -LogPath $OperationLog -PercentComplete 60
 
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory "scripts/protect-local-production-env.ps1")
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDirectory "scripts/protect-local-production-env.ps1") `
+    -AppEnvironmentFile $InstalledAppEnv -StackDirectory $StackDirectory
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -LiteralPath $InstalledAppEnv, $StackEnv -Force -ErrorAction SilentlyContinue
     throw "Could not restrict access to the generated secret files. Removed the new environment files; do not start the database stack."
 }
 
 $supabaseArgs = @(
-    "compose", "--project-name", "supabase", "--env-file", $StackEnv,
+    "compose", "--project-name", $StackProjectName, "--env-file", $StackEnv,
     "-f", $StackCompose, "-f", $StackOverride
 )
 & docker @supabaseArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw "The generated Supabase Compose configuration is invalid. No containers were started." }
-Write-VortexCustomerProgress -Stage "SUPABASE" -Message "Starting pinned services with persistent data under $dataPath." -LogPath $OperationLog
+Write-VortexCustomerProgress -Stage "SUPABASE" -Message "Starting pinned services with persistent data under $dataPath." -LogPath $OperationLog -PercentComplete 63
 Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments ($supabaseArgs + @("up", "-d", "--pull", "never", "--wait")) `
-    -Description "Starting Supabase and waiting for database and API health checks" -LogPath $OperationLog | Out-Null
+    -Description "Starting Supabase and waiting for database and API health checks" -LogPath $OperationLog -ProgressPercent 67 | Out-Null
+Write-VortexCustomerProgress -Stage "SUPABASE" -Message "Supabase services passed their health checks." -LogPath $OperationLog -PercentComplete 73
+$env:VORTEX_SUPABASE_PROJECT_NAME = $StackProjectName
+$env:VORTEX_INSTALL_API_PORT = [string]$ApiPort
+$env:VORTEX_INSTALL_DATABASE_PORT = [string]$DatabasePort
 
 $previousErrorPreference = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
     $migrationPreviewResult = Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
         -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-DryRun") `
-        -Description "Previewing first-install schema migrations" -LogPath $OperationLog
+        -Description "Previewing first-install schema migrations" -LogPath $OperationLog -ProgressPercent 75
     $migrationPreview = @($migrationPreviewResult.Output)
     $migrationExitCode = $migrationPreviewResult.ExitCode
 }
 finally { $ErrorActionPreference = $previousErrorPreference }
 if ($migrationExitCode -ne 0) { throw "Migration preview failed; no app containers were started. Log: $OperationLog" }
 if (($migrationPreview -join "`n") -match "up to date") { throw "A new empty customer database unexpectedly has an existing application migration ledger." }
+$pendingMigrationCount = @($manifest.migration_files).Count
+Write-VortexCustomerProgress -Stage "MIGRATIONS" -Message "Preview passed; $pendingMigrationCount migration file(s) are pending." -LogPath $OperationLog -PercentComplete 77
 $migrationConfirmation = (Read-Host "Type yes to initialize the new empty customer database").Trim()
 if ($migrationConfirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled. Supabase is running with an empty application schema; no application images were started." }
 Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
     -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes") `
-    -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog | Out-Null
+    -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog -ProgressPercent 82 | Out-Null
+Write-VortexCustomerProgress -Stage "MIGRATIONS" -Message "Application schema migrations completed." -LogPath $OperationLog -PercentComplete 88
 
 $seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS to add references and platform accounts (no sample company/products)").Trim()
 if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
 Write-VortexCustomerProgress -Stage "SEEDS" -Message "Applying system references and platform-admin accounts." -LogPath $OperationLog
 Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
     -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $SeedRunner, "-Yes", "-IncludePlatformAdmins", "-PlatformAdminCredentialsPath", $PlatformAdminCredentials) `
-    -Description "Applying system references and creating platform-admin accounts" -LogPath $OperationLog | Out-Null
+    -Description "Applying system references and creating platform-admin accounts" -LogPath $OperationLog -ProgressPercent 92 | Out-Null
 
 $appArgs = @(
-    "compose", "--project-name", "vortex-erp", "--env-file", $InstalledAppEnv,
+    "compose", "--project-name", $AppProjectName, "--env-file", $InstalledAppEnv,
     "-f", $InstalledCompose
 )
 & docker @appArgs config --quiet
 if ($LASTEXITCODE -ne 0) { throw "Customer application Compose configuration is invalid." }
 Write-VortexCustomerProgress -Stage "APPLICATION" -Message "Starting Vortex ERP application services." -LogPath $OperationLog
 Invoke-VortexCustomerProcess -FilePath $dockerCommand.Source -Arguments ($appArgs + @("up", "-d", "--no-build", "--pull", "never", "--wait", "app", "backend")) `
-    -Description "Starting Vortex ERP and waiting for application health checks" -LogPath $OperationLog | Out-Null
+    -Description "Starting Vortex ERP and waiting for application health checks" -LogPath $OperationLog -ProgressPercent 97 | Out-Null
 
-Write-Host "New customer installation is ready at http://localhost:3000." -ForegroundColor Green
+Write-VortexCustomerProgress -Stage "COMPLETE" -Message "Vortex ERP and its application database are ready." -LogPath $OperationLog -PercentComplete 100
+Write-Host "New customer installation is ready at http://localhost:$AppPort." -ForegroundColor Green
 Write-Host "Persistent PostgreSQL data: $dataPath/supabase-postgres"
 Write-Host "Persistent Supabase Storage: $dataPath/supabase-storage"
 Write-Host "Initial platform-admin credentials: $PlatformAdminCredentials (keep private; change after first sign-in)."

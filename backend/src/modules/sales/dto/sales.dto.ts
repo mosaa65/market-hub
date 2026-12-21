@@ -26,6 +26,10 @@ export const createSaleSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   customerId: z.string().uuid().nullable().optional(),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  /** عملة الفاتورة (ISO 4217) — اختيارية (افتراضي: عملة العميل ثم العملة الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد للفاتورة مقابل العملة الأساسية — اختياري. */
+  exchangeRate: z.number().positive().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),

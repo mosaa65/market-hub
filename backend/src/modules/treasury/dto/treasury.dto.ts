@@ -4,8 +4,13 @@ import { z } from "zod";
 export const recordCustomerPaymentSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   invoiceId: z.string().uuid().nullable().optional(),
+  /** المبلغ بعملة السند (افتراضي: العملة الأساسية إن لم تُحدد عملة). */
   amount: z.number().positive({ message: "مبلغ السند يجب أن يكون أكبر من صفر" }),
   method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  /** عملة السند (ISO 4217) — اختيارية (افتراضي الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد مقابل العملة الأساسية — اختياري. */
+  exchangeRate: z.number().positive().nullable().optional(),
   paymentDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -31,7 +36,12 @@ export class RecordCustomerPaymentDto extends createZodDto(recordCustomerPayment
 export const recordSupplierPaymentSchema = z.object({
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
   invoiceId: z.string().uuid().nullable().optional(),
+  /** المبلغ بعملة الصرف (افتراضي: العملة الأساسية إن لم تُحدد عملة). */
   amount: z.number().positive({ message: "مبلغ الصرف يجب أن يكون أكبر من صفر" }),
+  /** عملة السند (ISO 4217) — اختيارية (افتراضي الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف المجمّد مقابل العملة الأساسية — اختياري. */
+  exchangeRate: z.number().positive().nullable().optional(),
   paymentMethod: z.string().nullable().optional(),
   accountCode: z.string().nullable().optional(),
   paymentDate: z
@@ -147,7 +157,11 @@ export class RecordCustomerPaymentSplitsDto extends createZodDto(
 
 export const recordTreasuryTransferSchema = z
   .object({
-    amount: z.number().positive({ message: "مبلغ التحويل يجب أن يكون أكبر من صفر" }),
+    amount: z.number().min(0, { message: "مبلغ التحويل لا يمكن أن يكون سالباً" }),
+    /** حقول تحويل الصرافة (عند اختلاف عملة الوعاءين). */
+    fromAmount: z.number().positive().nullable().optional(),
+    toAmount: z.number().positive().nullable().optional(),
+    exchangeRate: z.number().positive().nullable().optional(),
     fromCashboxId: z.string().uuid().nullable().optional(),
     fromBankAccountId: z.string().uuid().nullable().optional(),
     toCashboxId: z.string().uuid().nullable().optional(),

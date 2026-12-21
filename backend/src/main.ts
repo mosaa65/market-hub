@@ -114,6 +114,7 @@ export async function createNestServer(): Promise<NestFastifyApplication> {
         .addTag("Purchasing", "المشتريات وتكاليف الشحن والتوريد")
         .addTag("Treasury", "الخزينة والمقبوضات والمدفوعات والشيكات")
         .addTag("Accounting", "القيود اليومية والأصول والضرائب والإقفال")
+        .addTag("Currency", "العملات وأسعار الصرف وفروقات العملة")
         .addTag("Expenses", "دورة حياة المصروفات والاعتمادات")
         .addTag("Production", "أوامر الإنتاج والتصنيع وحساب الكلفة")
         .addTag("Milling", "أمانات وعمليات الطحن ونواتج الحبوب")

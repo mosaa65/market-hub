@@ -121,13 +121,14 @@ export function useBackupCenterActions() {
         timezone: settings.timezone,
         weekly_day: settings.weekly_day,
         retention_count: settings.retention_count,
+        local_backup_paths: (settings.local_backup_paths ?? []).slice(0, 3),
         destination: settings.destination,
         alerts_enabled: settings.alerts_enabled,
         stale_after_hours: settings.stale_after_hours,
       };
       const { error } = await supabase
         .from("backup_settings")
-        .upsert(payload, { onConflict: "id" });
+        .upsert(payload as never, { onConflict: "id" });
       if (error) throw new Error(error.message);
     },
     onSettled: refresh,

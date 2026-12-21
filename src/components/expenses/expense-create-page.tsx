@@ -793,6 +793,7 @@ export function ExpenseCreatePage({
                 onChange={(value) => setHeaderField("expense_date", value)}
                 lang={lang}
                 label={ar ? "تاريخ المصروف" : "Expense date"}
+                fiscalGuard
               />
               <span className="ms-auto inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
                 <FileText className="size-3.5" />

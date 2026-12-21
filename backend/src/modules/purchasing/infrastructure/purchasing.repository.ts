@@ -25,10 +25,25 @@ export interface InsertPurchaseArgs {
   invoiceDate?: string | null;
   /** هل ضريبة المدخلات قابلة للاسترداد؟ (افتراضي true). تُحفظ لتقرأها المرتجعات. */
   taxRecoverable?: boolean;
+  /** عملة الفاتورة (ISO 4217). افتراضي العملة الأساسية. */
+  currencyCode?: string | null;
+  /** سعر الصرف المجمّد مقابل العملة الأساسية. افتراضي 1. */
+  exchangeRate?: number | null;
+  /** عملة الأساس وقت الإنشاء (Snapshot). */
+  baseCurrencyCode?: string | null;
 }
 
 @Injectable()
 export class PurchasingRepository {
+  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  async getBaseCurrency(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ currency: string | null }>(
+      "SELECT currency FROM public.company_settings WHERE id = 1",
+    );
+    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+  }
+
   async nextPurchaseNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('purchase_invoice') AS n",
@@ -48,10 +63,11 @@ export class PurchasingRepository {
       `INSERT INTO public.purchase_invoices
          (invoice_number, supplier_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
           payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
-          tax_recoverable, payment_status)
+          tax_recoverable, currency_code, exchange_rate, base_currency_code, payment_status)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid, coalesce($17::timestamptz, now()), $18,
+               coalesce($19::char(3), 'YER'), coalesce($20::numeric, 1), coalesce($21::char(3), 'YER'),
                public.derive_payment_status($13::numeric, $12::numeric))
        RETURNING id::text AS id`,
       [
@@ -73,6 +89,9 @@ export class PurchasingRepository {
         a.createdBy,
         resolveBusinessTimestamp(a.invoiceDate),
         a.taxRecoverable !== false,
+        a.currencyCode ?? null,
+        a.exchangeRate ?? 1,
+        a.baseCurrencyCode ?? null,
       ],
     );
     return rows[0].id;
@@ -98,8 +117,24 @@ export class PurchasingRepository {
       [productId, uomId],
     );
     const row = rows[0];
-    if (!row) return null;
-    return { factor: Number(row.factor), increment: Number(row.increment) };
+    if (!row) {
+      // وحدة الأساس قد لا يكون لها سطر في product_uoms — معاملها 1.
+      const { rows: baseRows } = await tx.query<{ ok: boolean }>(
+        `SELECT true AS ok FROM public.products WHERE id = $1::uuid AND unit_id = $2::uuid`,
+        [productId, uomId],
+      );
+      if (baseRows[0]?.ok) return null;
+      // سابقًا كانت الوحدة غير المعروفة/الموقوفة تُعامل بمعامل 1 بصمت فيُخصم من
+      // المخزون كمية خاطئة (كرتون يُخصم كحبة). الرفض أسلم من حركة مخزون خاطئة.
+      throw new BusinessRuleError(
+        "وحدة السطر غير مرتبطة بالصنف أو موقوفة؛ أعد اختيار الوحدة ثم احفظ مجددًا",
+      );
+    }
+    const factor = Number(row.factor);
+    if (!Number.isFinite(factor) || factor <= 0) {
+      throw new BusinessRuleError("معامل تحويل وحدة السطر غير صالح");
+    }
+    return { factor, increment: Number(row.increment) || 1 };
   }
 
   async getSupplierBalanceForUpdate(tx: PoolClient, supplierId: string): Promise<number> {
@@ -147,14 +182,23 @@ export class PurchasingRepository {
       uomConversionFactor?: number | null;
       enteredUnitCost?: number | null;
       uomQuantityIncrement?: number | null;
+      /** عملة الفاتورة وسعرها المجمّد (لحفظ الأصل). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      /** تكلفة الوحدة الأصلية بالعملة الأجنبية (اختياري). */
+      originalUnitCost?: number | null;
+      /** الإجمالي الأصلي بالعملة الأجنبية (اختياري). */
+      originalTotal?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoice_items
          (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id, allocated_additional_cost, effective_unit_cost,
-          entered_quantity, base_quantity, uom_conversion_factor, entered_unit_cost, uom_quantity_increment)
+          entered_quantity, base_quantity, uom_conversion_factor, entered_unit_cost, uom_quantity_increment,
+          currency_code, exchange_rate, original_unit_cost, original_total)
        VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid, coalesce($10::numeric, 0), coalesce($11::numeric, $4::numeric),
-               $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16::numeric)
+               $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16::numeric,
+               coalesce($17::char(3), 'YER'), coalesce($18::numeric, 1), $19::numeric, $20::numeric)
        RETURNING id::text AS id`,
       [
         item.invoiceId,
@@ -173,6 +217,10 @@ export class PurchasingRepository {
         item.uomConversionFactor != null ? String(item.uomConversionFactor) : null,
         item.enteredUnitCost != null ? String(item.enteredUnitCost) : null,
         item.uomQuantityIncrement != null ? String(item.uomQuantityIncrement) : null,
+        item.currencyCode ?? null,
+        item.exchangeRate ?? 1,
+        item.originalUnitCost != null ? String(item.originalUnitCost) : null,
+        item.originalTotal != null ? String(item.originalTotal) : null,
       ],
     );
     return rows[0].id;

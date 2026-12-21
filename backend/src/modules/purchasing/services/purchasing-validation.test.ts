@@ -28,7 +28,7 @@ test("(M3) PurchasingService.createPurchase rejects discount greater than subtot
     purchasingRepo as never,
     {} as never,
     identityRepo as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
   );
 
   await assert.rejects(
@@ -58,7 +58,7 @@ test("PurchasingService.createPurchase rejects a line bought at zero cost", asyn
     { getLineUomSnapshot: async () => null } as never,
     {} as never,
     { hasRole: async () => true } as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
   );
 
   await assert.rejects(

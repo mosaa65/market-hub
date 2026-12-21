@@ -94,10 +94,16 @@ services:
       GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
       GOOGLE_DRIVE_REDIRECT_URI: ${GOOGLE_DRIVE_REDIRECT_URI:-}
       GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY:-}
+      BACKUP_ADDITIONAL_PATH_1: ${BACKUP_ADDITIONAL_PATH_1:-}
+      BACKUP_ADDITIONAL_PATH_2: ${BACKUP_ADDITIONAL_PATH_2:-}
+      BACKUP_ADDITIONAL_PATH_3: ${BACKUP_ADDITIONAL_PATH_3:-}
     mem_limit: ${BACKEND_MEM_LIMIT:-1024m}
     cpus: ${BACKEND_CPUS:-1.5}
     volumes:
       - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
+      - ${BACKUP_ADDITIONAL_PATH_1:-./backups-2}:/var/lib/vortex-backups-1
+      - ${BACKUP_ADDITIONAL_PATH_2:-./backups-3}:/var/lib/vortex-backups-2
+      - ${BACKUP_ADDITIONAL_PATH_3:-./backups-4}:/var/lib/vortex-backups-3
     expose:
       - "3001"
     ports:

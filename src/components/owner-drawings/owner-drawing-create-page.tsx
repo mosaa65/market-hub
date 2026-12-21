@@ -289,6 +289,7 @@ export function OwnerDrawingCreatePage() {
                 onChange={setDrawingDate}
                 lang={lang}
                 label={ar ? "تاريخ السحب" : "Drawing date"}
+                fiscalGuard
               />
               <span className="ms-auto inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
                 <HandCoins className="size-3.5" />

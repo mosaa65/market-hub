@@ -4,6 +4,8 @@ import { ROUTE_BY_ID } from "@/lib/navigation/route-registry";
 import { routeIcon } from "@/lib/navigation/route-icons";
 import { CompanySection } from "./sections/company-section";
 import { InvoicingSection } from "./sections/invoicing-section";
+import { CurrenciesSection } from "./sections/currencies-section";
+import { ExchangeRatesSection } from "./sections/exchange-rates-section";
 import { DocumentNumberingSection } from "./sections/document-numbering-section";
 import { PrintingSection } from "./sections/printing-section";
 import { CatalogSection } from "./sections/catalog-section";
@@ -82,6 +84,16 @@ registerSettingsSection({
   id: "invoicing",
   routeId: "invoicing-settings",
   component: InvoicingSection,
+});
+registerSettingsSection({
+  id: "currencies",
+  routeId: "currencies-settings",
+  component: CurrenciesSection,
+});
+registerSettingsSection({
+  id: "exchange-rates",
+  routeId: "exchange-rates-settings",
+  component: ExchangeRatesSection,
 });
 registerSettingsSection({
   id: "payment-methods",

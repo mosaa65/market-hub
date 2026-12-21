@@ -6,6 +6,7 @@ import { HealthModule } from "./core/health/health.module";
 import { IdentityModule } from "./modules/identity/identity.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { AccountingModule } from "./modules/accounting/accounting.module";
+import { CurrencyModule } from "./modules/currency/currency.module";
 import { StockModule } from "./modules/stock/stock.module";
 import { InventoryModule } from "./modules/inventory/inventory.module";
 import { SalesModule } from "./modules/sales/sales.module";
@@ -27,6 +28,7 @@ import { GoogleDriveBackupModule } from "./modules/google-drive-backup/google-dr
     IdentityModule,
     CatalogModule,
     AccountingModule,
+    CurrencyModule,
     StockModule,
     InventoryModule,
     SalesModule,

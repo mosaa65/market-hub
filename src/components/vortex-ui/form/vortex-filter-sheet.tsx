@@ -11,11 +11,23 @@ export interface FilterSectionProps {
   icon?: React.ReactNode;
   description?: string;
   children: React.ReactNode;
+  className?: string;
 }
 
-export function VortexFilterSection({ title, icon, description, children }: FilterSectionProps) {
+export function VortexFilterSection({
+  title,
+  icon,
+  description,
+  children,
+  className,
+}: FilterSectionProps) {
   return (
-    <div className="space-y-2.5 pb-4 border-b border-border/60 last:border-b-0 last:pb-0">
+    <div
+      className={cn(
+        "space-y-2.5 pb-4 border-b border-border/60 last:border-b-0 last:pb-0",
+        className,
+      )}
+    >
       <div className="flex items-center justify-between">
         <label className="flex items-center gap-2.5 text-xs font-bold text-foreground">
           {icon && (

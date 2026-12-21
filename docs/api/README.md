@@ -4,4 +4,4 @@
 - **وحدات الباكند (NestJS/Fastify):** `backend/src/modules/*` — `accounting`, `catalog`, `expenses`, `google-drive-backup`, `hr`, `identity`, `inventory`, `milling`, `production`, `purchasing`, `reports`, `sales`, `stock`, `treasury`.
 - **النواة:** `backend/src/core/` — المصادقة، قاعدة البيانات، الأخطاء، الصحة.
 - **المعمارية:** [ADR-001](../decisions/ADR-001-backend-in-tanstack-start.md) · [ADR-005](../decisions/ADR-005-authorization.md).
-- **النشر:** [تشغيل الباكند ضمن Docker](../deployment/database-and-docker-commands.md).
+- **النشر:** [تشغيل الباكند ضمن Docker](../../deployment/database-and-docker-commands.md).

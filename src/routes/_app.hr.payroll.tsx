@@ -25,7 +25,13 @@ import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
 import { RecordsView } from "@/components/ui/records-view";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
-import { TableToolbar, type SortOption } from "@/components/ui/table-toolbar";
+import {
+  TableToolbar,
+  applyFilters,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
@@ -38,6 +44,7 @@ import {
   buildPayrollPrintDoc,
   normalizePayrollRecords,
   PAYROLL_KIND_META,
+  payrollStatusLabel,
   type KindTab,
   type PayrollRecord,
 } from "@/components/hr/payroll-records";
@@ -153,9 +160,46 @@ function PayrollPage() {
     [isRtl],
   );
 
+  const [filters, setFilters] = useState<FilterValues>({});
+  const filterDefinitions = useMemo<FilterDefinition[]>(() => {
+    const employeeOptions = Array.from(
+      new Map(records.map((r) => [r.employeeId, r.employeeName])).entries(),
+    )
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    const statusOptions = Array.from(new Set(records.map((r) => r.status).filter(Boolean))).map(
+      (value) => ({ value, label: payrollStatusLabel(value, isRtl).label }),
+    );
+    return [
+      { key: "date", label: isRtl ? "تاريخ السند" : "Voucher date", type: "date-range" },
+      {
+        key: "employee",
+        label: isRtl ? "الموظف" : "Employee",
+        type: "select",
+        options: employeeOptions,
+      },
+      ...(statusOptions.length > 1
+        ? [
+            {
+              key: "status",
+              label: isRtl ? "الحالة" : "Status",
+              type: "select" as const,
+              options: statusOptions,
+            },
+          ]
+        : []),
+    ];
+  }, [records, isRtl]);
+
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = records.filter((r) => {
+    const scoped = applyFilters(
+      records,
+      filters,
+      { employee: (r) => r.employeeId, status: (r) => r.status },
+      { dateAccessors: { date: (r) => r.createdAt } },
+    );
+    const list = scoped.filter((r) => {
       if (kindTab !== "all" && r.kind !== kindTab) return false;
       if (!q) return true;
       return (
@@ -191,7 +235,7 @@ function PayrollPage() {
     }
 
     return sorted;
-  }, [records, kindTab, search, sort, sortKey]);
+  }, [records, filters, kindTab, search, sort, sortKey]);
 
   const printDoc = useMemo(
     () =>
@@ -482,6 +526,11 @@ function PayrollPage() {
                 ? "ابحث باسم الموظف، رقم السند، البيان أو الشهر..."
                 : "Search employee, voucher #, reason or month...",
               resultCount: filteredRecords.length,
+            }}
+            filters={{
+              definitions: filterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
             }}
             sort={{
               options: sortOptions,
