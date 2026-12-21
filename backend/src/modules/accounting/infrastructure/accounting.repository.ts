@@ -79,14 +79,16 @@ export class AccountingRepository {
       exchangeRate?: number | null;
       /** عملة الأساس وقت إنشاء القيد (Snapshot). افتراضي العملة الأساسية. */
       baseCurrencyCode?: string | null;
+      /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+      companyId?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.journal_entries
          (entry_number, entry_date, memo, source_type, source_id, is_system, created_by,
-          currency_code, exchange_rate, base_currency_code)
+          currency_code, exchange_rate, base_currency_code, company_id)
        VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7::uuid,
-               $8::char(3), $9::numeric, $10::char(3))
+               $8::char(3), $9::numeric, $10::char(3), $11::uuid)
        RETURNING id::text AS id`,
       [
         args.entryNumber,
@@ -99,6 +101,7 @@ export class AccountingRepository {
         args.currencyCode ?? null,
         args.exchangeRate ?? 1,
         args.baseCurrencyCode ?? null,
+        args.companyId ?? null,
       ],
     );
     return rows[0].id;

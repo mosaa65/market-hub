@@ -25,6 +25,10 @@ interface CustomerLedgerRow {
   reference_id: string | null;
   reference_type: string | null;
   source_key: string | null;
+  /** بند 14.6: العملة الأصلية للحركة وسعرها وقيمتها بالأصلية. */
+  currency_code?: string | null;
+  exchange_rate?: number | null;
+  original_amount?: number | null;
 }
 
 /**
@@ -62,6 +66,9 @@ function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
     description: row.note,
     referenceId: row.reference_id,
     referenceType: row.reference_type,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: { sourceKey: row.source_key, ledgerId: row.id, entitySource: "customer_ledger" },
   };
 }
@@ -250,7 +257,7 @@ export async function loadCustomerStatement(
       .maybeSingle(),
     customerLedgerTable<CustomerLedgerRow>()
       .select(
-        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key, currency_code, exchange_rate, original_amount",
       )
       .eq("customer_id", customerId)
       .order("occurred_at", { ascending: true })

@@ -37,6 +37,7 @@ import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
 import { Ltr } from "@/components/ltr-value";
 import { fmtAmount, fmtOrDash } from "@/lib/statements/format";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import {
   paymentMethodLabel as paymentMethodLabelFromCatalog,
   paymentUiText,
@@ -252,6 +253,7 @@ function isPartyIdValidFor(type: "customer" | "supplier" | "cash", id: string): 
 export function StatementPage() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
   const searchParams = Route.useSearch();
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
@@ -799,6 +801,25 @@ export function StatementPage() {
 
   const columns = (layout?.columns ?? []).filter((column) => visibleColumns[column.key]);
 
+  /**
+   * بند 14.6: يعرض المبلغ بالعملة الأصلية بجانب الأساسي («أصلي ≈ أساسي») عندما
+   * تكون عملة الحركة أجنبية (تختلف عن العملة الأساسية ولها أصل محفوظ).
+   * الأساسي يبقى الأساس في الخلية؛ الأصلي سطر صغير تحته.
+   */
+  const renderOriginalHint = (row: StatementTransaction, baseValue: number) => {
+    const currency = (row.currencyCode ?? "").trim().toUpperCase();
+    if (!currency || currency === (baseCurrencyCode ?? "").trim().toUpperCase()) return null;
+    if (row.originalAmount == null || Math.abs(baseValue) < 0.005) return null;
+    const rate = Number(row.exchangeRate) || 1;
+    const originalValue =
+      Math.abs(Number(row.originalAmount)) < 0.005 ? baseValue / rate : Number(row.originalAmount);
+    return (
+      <Ltr className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+        {fmtAmount(originalValue)} {currency} ≈
+      </Ltr>
+    );
+  };
+
   const renderCell = (row: StatementTransaction, key: StatementFieldKey): React.ReactNode => {
     switch (key) {
       case "index":
@@ -827,9 +848,19 @@ export function StatementPage() {
       case "description":
         return <span className="text-xs text-muted-foreground">{row.description ?? "—"}</span>;
       case "debit":
-        return <Ltr className="font-mono text-rose-500 font-bold">{fmtOrDash(row.debit)}</Ltr>;
+        return (
+          <div>
+            <Ltr className="font-mono text-rose-500 font-bold">{fmtOrDash(row.debit)}</Ltr>
+            {renderOriginalHint(row, row.debit)}
+          </div>
+        );
       case "credit":
-        return <Ltr className="font-mono text-emerald-500 font-bold">{fmtOrDash(row.credit)}</Ltr>;
+        return (
+          <div>
+            <Ltr className="font-mono text-emerald-500 font-bold">{fmtOrDash(row.credit)}</Ltr>
+            {renderOriginalHint(row, row.credit)}
+          </div>
+        );
       case "balance":
         return (
           <Ltr className="font-mono font-bold text-foreground">{fmtAmount(row.runningBalance)}</Ltr>

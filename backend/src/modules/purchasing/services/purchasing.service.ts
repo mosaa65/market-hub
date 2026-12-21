@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -107,8 +107,15 @@ export class PurchasingService {
             partyDefaultCurrency: supplierDefaultCurrency,
             baseCurrency,
             date: input.invoiceDate ?? businessTodayKey(),
+            // سياق الشركة (المرحلة 10): يُمرَّر لاختيار سعر الصرف الصحيح (خاص بالشركة/مشترك).
             rateResolver: (from, to, date) =>
-              this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+              this.currencyService!.resolveRateInner(
+                tx,
+                from,
+                to,
+                date,
+                resolveCompanyContext(session).companyId,
+              ).then((r) => r.rate),
           })
         : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
       const fxRate = effective.exchangeRate;
@@ -222,6 +229,8 @@ export class PurchasingService {
         currencyCode: effective.currencyCode,
         exchangeRate: effective.exchangeRate,
         baseCurrencyCode: effective.baseCurrencyCode,
+        // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
+        companyId: resolveCompanyContext(session).companyId,
       });
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
@@ -822,6 +831,8 @@ export class PurchasingService {
         landedCostTreatment,
         landedCostAmount: landedCostTreatment ? landedCostAmount : 0,
         landedCostCharged,
+        // سياق الشركة (المرحلة 10): توسم المرتجع بشركة الجلسة إن وُجدت (NULL = مشترك).
+        companyId: resolveCompanyContext(session).companyId,
       });
 
       const chargesSupplier = landedCostTreatment === "SUPPLIER";

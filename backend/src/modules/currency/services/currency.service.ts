@@ -2,7 +2,8 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
+import { isFxRateIsolated } from "../../../core/company/company-policy";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -96,7 +97,14 @@ export class CurrencyService {
     filter: { from?: string; to?: string; limit?: number },
   ): Promise<ExchangeRateRow[]> {
     return this.txRunner.withTransaction(async (tx) => {
-      return this.currencyRepo.listRates(tx, filter);
+      // عزل الشركات (المرحلة 10): تُعرض أسعار الشركة + المشتركة، أو الخاصة فقط عند ISOLATED.
+      const company = resolveCompanyContext(session);
+      const isolated = await isFxRateIsolated(tx);
+      return this.currencyRepo.listRates(tx, {
+        ...filter,
+        companyId: company.companyId,
+        isolated,
+      });
     });
   }
 
@@ -117,6 +125,15 @@ export class CurrencyService {
         throw new ValidationError("سعر الصرف يجب أن يكون رقماً موجباً");
       }
 
+      // سياسة العزل (المرحلة 10): في وضع ISOLATED يلزم سياق شركة لإضافة سعر خاص بها
+      // حتى لا يُنشأ سعر «مشترك» يخلط الشركات.
+      const company = resolveCompanyContext(session);
+      if ((await isFxRateIsolated(tx)) && !company.companyId) {
+        throw new BusinessRuleError(
+          "سياسة الشركة تعزل أسعار الصرف (ISOLATED)؛ إضافة السعر تتطلب سياق شركة (company_id)",
+        );
+      }
+
       const from = await this.currencyRepo.findCurrency(tx, input.from_currency);
       const to = await this.currencyRepo.findCurrency(tx, input.to_currency);
       if (!from || !to) {
@@ -134,6 +151,8 @@ export class CurrencyService {
           effectiveDate: input.effective_date,
           source: input.source ?? "MANUAL",
           createdBy: session.userId,
+          // استعداد لتعدد الشركات: سعر خاص بالشركة إن وُجد companyId في الجلسة، وإلا مشترك (NULL).
+          companyId: company.companyId,
         });
         await this.currencyRepo.insertAudit(
           tx,
@@ -173,28 +192,50 @@ export class CurrencyService {
     from: string,
     to: string,
     date: string,
+    companyId?: string | null,
   ): Promise<ResolvedRate> {
     if (from === to) return { rate: 1, via: "DIRECT" };
 
-    const direct = await this.currencyRepo.findDirectRate(tx, from, to, date);
+    // سياسة العزل (المرحلة 10): لا تُقرأ إلا عند وجود سياق شركة حتى لا تُضيف
+    // استعلاماً إضافياً في المسار الأحادي الحالي (companyId = null).
+    let isolatedPromise: Promise<boolean> | null = null;
+    const isolated = () => (isolatedPromise ??= isFxRateIsolated(tx));
+
+    const direct = await this.currencyRepo.findDirectRate(
+      tx,
+      from,
+      to,
+      date,
+      companyId,
+      companyId ? await isolated() : false,
+    );
     if (direct != null && direct > 0) {
       return { rate: normalizeRate(direct), via: "DIRECT" };
     }
 
-    const inverse = await this.currencyRepo.findDirectRate(tx, to, from, date);
+    const inverse = await this.currencyRepo.findDirectRate(
+      tx,
+      to,
+      from,
+      date,
+      companyId,
+      companyId ? await isolated() : false,
+    );
     if (inverse != null && inverse > 0) {
       return { rate: normalizeRate(1 / inverse), via: "INVERSE" };
     }
 
-    // cross عبر العملة الأساسية
+    // cross عبر العملة الأساسية — إن لم يوجد سعر في المرحلة الأولى وكانت السياسة ISOLATED
+    // فنسمح بالبحث المشترك مرة أخرى قبل اعتبار السعر غير موجود.
+    const crossIsolated = companyId ? await isolated() : false;
     const base = await this.currencyRepo.getBaseCurrency(tx);
     if (base !== from && base !== to) {
       const fromToBase =
-        (await this.currencyRepo.findDirectRate(tx, from, base, date)) ??
-        (await this.inverseRate(tx, base, from, date));
+        (await this.currencyRepo.findDirectRate(tx, from, base, date, companyId, crossIsolated)) ??
+        (await this.inverseRate(tx, base, from, date, companyId, crossIsolated));
       const toToBase =
-        (await this.currencyRepo.findDirectRate(tx, to, base, date)) ??
-        (await this.inverseRate(tx, base, to, date));
+        (await this.currencyRepo.findDirectRate(tx, to, base, date, companyId, crossIsolated)) ??
+        (await this.inverseRate(tx, base, to, date, companyId, crossIsolated));
       if (fromToBase && toToBase) {
         const cross = crossRate(fromToBase, toToBase);
         if (Number.isFinite(cross) && cross > 0) {
@@ -213,9 +254,33 @@ export class CurrencyService {
     base: string,
     currency: string,
     date: string,
+    companyId?: string | null,
+    isolated = false,
   ): Promise<number | null> {
-    const inv = await this.currencyRepo.findDirectRate(tx, base, currency, date);
+    const inv = await this.currencyRepo.findDirectRate(
+      tx,
+      base,
+      currency,
+      date,
+      companyId,
+      isolated,
+    );
     return inv != null && inv > 0 ? 1 / inv : null;
+  }
+
+  /**
+   * سعر فعّال داخل معاملة مع سياق الجلسة (يربط `resolveRateInner` بـ `company_id`
+   * من الجلسة + سياسة العزل) — يُستخدم من المبيعات والمشتريات والخزينة.
+   * البديل الثابت `resolveRateInner(tx, from, to, date, companyId)` يبقى متاحاً للاختبارات.
+   */
+  async resolveSessionRateInner(
+    tx: PoolClient,
+    session: ServerSession,
+    from: string,
+    to: string,
+    date: string,
+  ): Promise<ResolvedRate> {
+    return this.resolveRateInner(tx, from, to, date, resolveCompanyContext(session).companyId);
   }
 
   async getEffectiveRate(
@@ -224,7 +289,13 @@ export class CurrencyService {
   ): Promise<{ from: string; to: string; date: string; rate: number; via: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       const date = query.date ?? businessTodayKey();
-      const resolved = await this.resolveRateInner(tx, query.from, query.to, date);
+      const resolved = await this.resolveRateInner(
+        tx,
+        query.from,
+        query.to,
+        date,
+        resolveCompanyContext(session).companyId,
+      );
       return { from: query.from, to: query.to, date, rate: resolved.rate, via: resolved.via };
     });
   }

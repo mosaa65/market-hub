@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { PgService } from "../../../core/database/pg.service";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -54,7 +54,13 @@ export class TreasuryService {
    */
   private async resolveTreasuryCurrency(
     tx: any,
-    input: { currencyCode?: string | null; exchangeRate?: number | null; date: string },
+    input: {
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      date: string;
+      /** سياق الشركة (المرحلة 10) لاختيار سعر الصرف الصحيح. */
+      companyId?: string | null;
+    },
   ): Promise<{ currencyCode: string; exchangeRate: number; baseCurrencyCode: string }> {
     const baseCurrency = await this.getBaseCurrency(tx);
     const requested = input.currencyCode?.trim() || null;
@@ -71,7 +77,9 @@ export class TreasuryService {
       baseCurrency,
       date: input.date,
       rateResolver: (from, to, date) =>
-        this.currencyService!.resolveRateInner(tx, from, to, date).then((r) => r.rate),
+        this.currencyService!.resolveRateInner(tx, from, to, date, input.companyId ?? null).then(
+          (r) => r.rate,
+        ),
     });
   }
 
@@ -342,6 +350,7 @@ export class TreasuryService {
         currencyCode: input.currencyCode ?? null,
         exchangeRate: input.exchangeRate ?? null,
         date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
@@ -838,6 +847,7 @@ export class TreasuryService {
         currencyCode: input.currencyCode ?? null,
         exchangeRate: input.exchangeRate ?? null,
         date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
@@ -1171,7 +1181,13 @@ export class TreasuryService {
           throw new BusinessRuleError("خدمة العملات غير متوفرة لهذه العملية");
         }
         return (
-          await this.currencyService.resolveRateInner(tx, currency, baseCurrency, transferDate)
+          await this.currencyService.resolveRateInner(
+            tx,
+            currency,
+            baseCurrency,
+            transferDate,
+            resolveCompanyContext(session).companyId,
+          )
         ).rate;
       };
 
@@ -1619,13 +1635,13 @@ export class TreasuryService {
            vessel_type, cashbox_id, bank_account_id, payment_method,
            payment_reference, counter_account_id, counter_account_code,
            party_name, amount, description, attachment_url, notes,
-           created_by
+           created_by, company_id
          ) VALUES (
            $1, $2, $3, 'DRAFT',
            $4, $5::uuid, $6::uuid, $7,
            $8, $9::uuid, $10,
            $11, $12::numeric, $13, $14, $15,
-           $16::uuid
+           $16::uuid, $17::uuid
          ) RETURNING id`,
         [
           voucherNumber,
@@ -1644,6 +1660,8 @@ export class TreasuryService {
           input.attachmentUrl || null,
           input.notes || null,
           session.userId,
+          // سياق الشركة (المرحلة 10): توسم السند بشركة الجلسة إن وُجدت (NULL = مشترك).
+          resolveCompanyContext(session).companyId,
         ],
       );
 

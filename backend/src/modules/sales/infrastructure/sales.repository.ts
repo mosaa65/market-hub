@@ -38,6 +38,8 @@ export interface InsertInvoiceArgs {
   exchangeRate?: number | null;
   /** عملة الأساس وقت الإنشاء (Snapshot). */
   baseCurrencyCode?: string | null;
+  /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+  companyId?: string | null;
 }
 
 export interface LineUomSnapshot {
@@ -186,13 +188,13 @@ export class SalesRepository {
       `INSERT INTO public.sales_invoices
          (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
           payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
-          currency_code, exchange_rate, base_currency_code, payment_status)
+          currency_code, exchange_rate, base_currency_code, payment_status, company_id)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid,
                coalesce($17::timestamptz, now()),
                coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'),
-               public.derive_payment_status($13::numeric, $12::numeric))
+               public.derive_payment_status($13::numeric, $12::numeric), $21::uuid)
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
@@ -215,6 +217,7 @@ export class SalesRepository {
         a.currencyCode ?? null,
         a.exchangeRate ?? 1,
         a.baseCurrencyCode ?? null,
+        a.companyId ?? null,
       ],
     );
     return rows[0].id;
@@ -514,6 +517,11 @@ export class SalesRepository {
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentReference?: string | null;
+      /** عملة المرتجع وسعره المجمّد (يرثهما من الفاتورة الأصلية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+      companyId?: string | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل sales_returns يقبل الائتمان كحالة "استرداد إلى رصيد"،
@@ -523,11 +531,14 @@ export class SalesRepository {
       `INSERT INTO public.sales_returns
          (return_number, invoice_id, customer_id, warehouse_id, refund_method,
           subtotal, tax, total, note, created_by, created_at,
-          party_settled_amount, cash_refund_amount, cashbox_id, bank_account_id, payment_reference)
+          party_settled_amount, cash_refund_amount, cashbox_id, bank_account_id, payment_reference,
+          currency_code, exchange_rate, base_currency_code, company_id)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
              $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid,
              coalesce($11::timestamptz, now()),
-               $12::numeric, $13::numeric, $14::uuid, $15::uuid, $16)
+               $12::numeric, $13::numeric, $14::uuid, $15::uuid, $16,
+               coalesce($17::char(3), 'YER'), coalesce($18::numeric, 1),
+               coalesce($17::char(3), 'YER'), $19::uuid)
        RETURNING id::text AS id`,
       [
         args.returnNumber,
@@ -546,6 +557,9 @@ export class SalesRepository {
         args.cashboxId ?? null,
         args.bankAccountId ?? null,
         args.paymentReference ?? null,
+        args.currencyCode ?? null,
+        args.exchangeRate ?? 1,
+        args.companyId ?? null,
       ],
     );
     return rows[0].id;
@@ -562,12 +576,20 @@ export class SalesRepository {
       tax: number;
       total: number;
       uomId?: string | null;
+      /** عملة المرتجع وسعره المجمّد (يرثهما من الفاتورة الأصلية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
     },
   ): Promise<void> {
+    const rate = item.exchangeRate != null && item.exchangeRate > 0 ? item.exchangeRate : 1;
+    const originalUnitPrice = rate === 1 ? item.unitPrice : round2(item.unitPrice / rate);
+    const originalTotal = rate === 1 ? item.total : round2(item.total / rate);
     await tx.query(
       `INSERT INTO public.sales_return_items
-         (return_id, invoice_item_id, product_id, quantity, unit_price, tax, total, uom_id)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid)`,
+         (return_id, invoice_item_id, product_id, quantity, unit_price, tax, total, uom_id,
+          currency_code, exchange_rate, original_unit_price, original_total)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid,
+               coalesce($9::char(3), 'YER'), coalesce($10::numeric, 1), $11::numeric, $12::numeric)`,
       [
         item.returnId,
         item.invoiceItemId,
@@ -577,6 +599,10 @@ export class SalesRepository {
         String(item.tax),
         String(item.total),
         item.uomId ?? null,
+        item.currencyCode ?? null,
+        rate,
+        String(originalUnitPrice),
+        String(originalTotal),
       ],
     );
   }
@@ -776,6 +802,9 @@ export class SalesRepository {
       note: string | null;
       created_at: string;
       sale_date: string;
+      /** بند 14.6/المرحلة 7: عملة الفاتورة وسعرها المجمّد (لتحرير فاتورة أجنبية). */
+      currency_code: string | null;
+      exchange_rate: string | null;
       revision_count: number;
       last_edited_at: string | null;
       last_edited_by: string | null;
@@ -788,6 +817,7 @@ export class SalesRepository {
               payment_method::text, cashbox_id::text, bank_account_id::text,
               payment_method_id, payment_reference, note,
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               coalesce(revision_count, 1) AS revision_count,
               last_edited_at::text, last_edited_by::text, last_edit_reason
          FROM public.sales_invoices

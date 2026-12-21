@@ -440,6 +440,9 @@ export const nestApi = {
           note: string | null;
           created_at: string;
           sale_date: string;
+          /** عملة الفاتورة وسعرها المجمّد (بند 14.6/المرحلة 7). */
+          currency_code?: string | null;
+          exchange_rate?: string | null;
           revision_count: number;
           last_edited_at: string | null;
           last_edited_by: string | null;
@@ -912,6 +915,9 @@ export const nestApi = {
           landed_cost_status: string;
           created_at: string;
           invoice_date: string;
+          /** عملة الفاتورة وسعرها المجمّد (بند 14.6/المرحلة 7). */
+          currency_code?: string | null;
+          exchange_rate?: string | null;
           revision_count: number;
           last_edited_at: string | null;
           last_edited_by: string | null;

@@ -902,6 +902,17 @@ const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
       align: "left",
     },
     {
+      // بند 14.6: العملة الأصلية — «أصلي ≈ أساسي» (الأعمدة من عرض sales_register).
+      key: "original_total",
+      labelAr: "إجمالي البند (العملة الأصلية)",
+      labelEn: "Line Total (Original Currency)",
+      dataType: "money_pair",
+      currencyKey: "currency_code",
+      rateKey: "exchange_rate",
+      defaultVisible: true,
+      align: "left",
+    },
+    {
       key: "total",
       labelAr: "صافي البند",
       labelEn: "Net Line Total",
@@ -1236,6 +1247,17 @@ export const REPORT_PURCHASES_REGISTER: ReportDefinition = {
       align: "left",
     },
     {
+      // بند 14.6: العملة الأصلية — «أصلي ≈ أساسي» (الأعمدة من عرض purchase_register).
+      key: "original_total",
+      labelAr: "إجمالي البند (العملة الأصلية)",
+      labelEn: "Line Total (Original Currency)",
+      dataType: "money_pair",
+      currencyKey: "currency_code",
+      rateKey: "exchange_rate",
+      defaultVisible: true,
+      align: "left",
+    },
+    {
       key: "quantity",
       labelAr: "كمية الأساس المخزنية",
       labelEn: "Base Stock Quantity",
@@ -1425,6 +1447,17 @@ export const REPORT_SUPPLIERS_PAYABLES: ReportDefinition = {
       align: "left",
       aggregate: "sum",
     },
+    {
+      // بند 14.6: قيمة المستند بعملته الأصلية («أصلي ≈ أساسي»).
+      key: "original_total",
+      labelAr: "القيمة بالعملة الأصلية",
+      labelEn: "Original Amount",
+      dataType: "money_pair",
+      currencyKey: "currency_code",
+      rateKey: "exchange_rate",
+      defaultVisible: true,
+      align: "left",
+    },
   ],
 
   metrics: [
@@ -1516,6 +1549,17 @@ export const REPORT_OPERATIONS_DAILY_AUDIT: ReportDefinition = {
       defaultVisible: true,
       align: "left",
       aggregate: "sum",
+    },
+    {
+      // بند 14.6: المبلغ بعملة المستند الأصلية («أصلي ≈ أساسي»).
+      key: "original_total",
+      labelAr: "المبلغ بالعملة الأصلية",
+      labelEn: "Original Amount",
+      dataType: "money_pair",
+      currencyKey: "currency_code",
+      rateKey: "exchange_rate",
+      defaultVisible: true,
+      align: "left",
     },
   ],
 

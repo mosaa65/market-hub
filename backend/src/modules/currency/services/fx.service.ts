@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -82,9 +82,16 @@ export class FxService {
   /**
    * سعر فعّال داخل معاملة (يُستخدم من خدمات المبيعات/المشتريات/الخزينة).
    * يُعيد سعر 1 إن كانت العملة = العملة الأساسية.
+   * `companyId` (اختياري — المرحلة 10): يُستخدم لعزل أسعار الشركة عن غيرها.
    */
-  async resolveRateInner(tx: PoolClient, from: string, to: string, date: string): Promise<number> {
-    const resolved = await this.currencyService.resolveRateInner(tx, from, to, date);
+  async resolveRateInner(
+    tx: PoolClient,
+    from: string,
+    to: string,
+    date: string,
+    companyId?: string | null,
+  ): Promise<number> {
+    const resolved = await this.currencyService.resolveRateInner(tx, from, to, date, companyId);
     return resolved.rate;
   }
 
@@ -145,12 +152,14 @@ export class FxService {
         computed.filter((c) => c.gainLoss < 0).reduce((s, c) => s - c.gainLoss, 0),
       );
 
+      // سياق الشركة (المرحلة 10): الرأس يُوسم بمعرّف شركة الجلسة إن وُجد (NULL = المنشأة الحالية).
+      const companyId = resolveCompanyContext(session).companyId;
       const { rows: rvRows } = await tx.query<{ id: string }>(
         `INSERT INTO public.fx_revaluations
-           (revaluation_date, status, total_gain, total_loss, notes, created_by)
-         VALUES ($1::date, 'DRAFT', $2, $3, $4, $5::uuid)
+           (revaluation_date, status, total_gain, total_loss, notes, created_by, company_id)
+         VALUES ($1::date, 'DRAFT', $2, $3, $4, $5::uuid, $6::uuid)
          RETURNING id::text AS id`,
-        [date, totalGain, totalLoss, input.notes ?? null, session.userId],
+        [date, totalGain, totalLoss, input.notes ?? null, session.userId, companyId],
       );
       const revaluationId = rvRows[0].id;
 

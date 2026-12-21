@@ -34,6 +34,11 @@ export interface SalesRegisterRow {
   stock_effect: string;
   uom_id: string | null;
   line_cost: number | null;
+  /** بند 14.6: العملة الأصلية للفاتورة وسعرها المجمّد والأصل (من sales_register). */
+  currency_code: string | null;
+  exchange_rate: number | null;
+  original_unit_price: number | null;
+  original_total: number | null;
 }
 
 export class SalesRegisterDataProvider implements IDataProvider<

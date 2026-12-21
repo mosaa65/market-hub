@@ -52,6 +52,8 @@ export interface CreateJournalEntryInnerInput {
   currencyCode?: string | null;
   /** سعر الصرف المجمّد للقيد. إن غاب: 1. */
   exchangeRate?: number | null;
+  /** معرّف الشركة (المرحلة 10) — يُشتق من الجلسة إن غاب (NULL = مشترك). */
+  companyId?: string | null;
   lines: Array<z.infer<typeof journalLineSchema>>;
 }
 

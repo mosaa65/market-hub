@@ -31,6 +31,8 @@ export interface InsertPurchaseArgs {
   exchangeRate?: number | null;
   /** عملة الأساس وقت الإنشاء (Snapshot). */
   baseCurrencyCode?: string | null;
+  /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+  companyId?: string | null;
 }
 
 @Injectable()
@@ -63,12 +65,12 @@ export class PurchasingRepository {
       `INSERT INTO public.purchase_invoices
          (invoice_number, supplier_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
           payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
-          tax_recoverable, currency_code, exchange_rate, base_currency_code, payment_status)
+          tax_recoverable, currency_code, exchange_rate, base_currency_code, payment_status, company_id)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
                $14, $15, $16::uuid, coalesce($17::timestamptz, now()), $18,
                coalesce($19::char(3), 'YER'), coalesce($20::numeric, 1), coalesce($21::char(3), 'YER'),
-               public.derive_payment_status($13::numeric, $12::numeric))
+               public.derive_payment_status($13::numeric, $12::numeric), $22::uuid)
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
@@ -92,6 +94,7 @@ export class PurchasingRepository {
         a.currencyCode ?? null,
         a.exchangeRate ?? 1,
         a.baseCurrencyCode ?? null,
+        a.companyId ?? null,
       ],
     );
     return rows[0].id;
@@ -343,6 +346,8 @@ export class PurchasingRepository {
       landedCostTreatment?: "COMPANY_LOSS" | "SUPPLIER" | null;
       landedCostAmount?: number;
       landedCostCharged?: number;
+      /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
+      companyId?: string | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل purchase_returns يرفض عدم التطابق؛
@@ -357,11 +362,11 @@ export class PurchasingRepository {
          (return_number, invoice_id, supplier_id, warehouse_id, refund_method,
           subtotal, tax, total, note, created_by, created_at,
           party_settled_amount, cash_refund_amount, cashbox_id, bank_account_id, payment_reference,
-          landed_cost_treatment, landed_cost_amount, landed_cost_charged)
+          landed_cost_treatment, landed_cost_amount, landed_cost_charged, company_id)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
                $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid, coalesce($11::timestamptz, now()),
                $12::numeric, $13::numeric, $14::uuid, $15::uuid, $16,
-               $17, $18::numeric, $19::numeric)
+               $17, $18::numeric, $19::numeric, $20::uuid)
        RETURNING id::text AS id`,
       [
         args.returnNumber,
@@ -383,6 +388,7 @@ export class PurchasingRepository {
         args.landedCostTreatment ?? null,
         String(args.landedCostAmount ?? 0),
         String(args.landedCostCharged ?? 0),
+        args.companyId ?? null,
       ],
     );
     return rows[0].id;
@@ -541,6 +547,9 @@ export class PurchasingRepository {
       landed_cost_status: string;
       created_at: string;
       invoice_date: string;
+      /** بند 14.6/المرحلة 7: عملة الفاتورة وسعرها المجمّد (لتحرير فاتورة أجنبية). */
+      currency_code: string | null;
+      exchange_rate: string | null;
       revision_count: number;
       last_edited_at: string | null;
       last_edited_by: string | null;
@@ -556,6 +565,7 @@ export class PurchasingRepository {
               coalesce(additional_costs_total, 0)::text AS additional_costs_total,
               coalesce(landed_cost_status, 'NONE') AS landed_cost_status,
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               coalesce(revision_count, 1) AS revision_count,
               last_edited_at::text, last_edited_by::text, last_edit_reason
          FROM public.purchase_invoices
