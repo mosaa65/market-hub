@@ -7,6 +7,7 @@ import { CountrySelector } from "@/components/country-selector";
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";
 import { AmountInput } from "@/components/ui/amount-input";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import { VoiceInputButton } from "@/components/voice/voice-input-button";
 import { attachFormNavigation } from "@/lib/keyboard/form-navigation";
 
@@ -31,6 +32,8 @@ export interface CustomerRecord {
   balance?: number;
   loyalty_points?: number;
   is_active?: boolean;
+  /** العملة الافتراضية لفواتير العميل (ISO 4217) — فارغة تعني العملة الأساسية. */
+  default_currency_code?: string | null;
   created_at?: string;
 }
 
@@ -147,11 +150,15 @@ export function CustomerFormDialog({
         address: edit.address?.trim() || null,
         credit_limit: Number(edit.credit_limit ?? 0),
         is_active: isLockedCashCustomer ? true : (edit.is_active ?? true),
+        default_currency_code: edit.default_currency_code?.trim() || null,
       };
 
+      // default_currency_code عمود جديد (ترحيل العملات المتعددة) — يُمرّر عبر any حتى
+      // تُحدَّث الأنواع المولّدة بعد تطبيق الترحيل (npm run db:types).
+      const dbPayload = payload as any;
       const { data, error } = edit.id
-        ? await supabase.from("customers").update(payload).eq("id", edit.id).select("*").single()
-        : await supabase.from("customers").insert(payload).select("*").single();
+        ? await supabase.from("customers").update(dbPayload).eq("id", edit.id).select("*").single()
+        : await supabase.from("customers").insert(dbPayload).select("*").single();
 
       if (error) {
         toast.error(error.message);
@@ -397,6 +404,24 @@ export function CustomerFormDialog({
                   {isAr
                     ? "أقصى مبلغ يمكن للعميل شراؤه بالآجل قبل إيقاف الفواتير."
                     : "Maximum allowable credit before blocking future credit sales."}
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-foreground">
+                  {isAr ? "العملة الافتراضية للفواتير" : "Default invoice currency"}
+                </label>
+                <CurrencySelect
+                  value={edit.default_currency_code ?? ""}
+                  onChange={(code) => setEdit({ ...edit, default_currency_code: code || null })}
+                  disabled={isLockedCashCustomer}
+                  aria-label={isAr ? "العملة الافتراضية للعميل" : "Customer default currency"}
+                  className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-3 text-sm font-medium"
+                />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {isAr
+                    ? "تُعبّأ تلقائيًا كعملة افتراضية عند إنشاء فاتورة بيع لهذا العميل."
+                    : "Pre-filled as the invoice currency when billing this customer."}
                 </p>
               </div>
 

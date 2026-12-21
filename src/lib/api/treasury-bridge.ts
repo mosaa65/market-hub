@@ -19,6 +19,9 @@ export async function executeCustomerPayment(data: {
   invoiceId?: string | null;
   amount: number;
   method: string;
+  /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   paymentDate?: string | null;
   note?: string | null;
   cashboxId?: string | null;
@@ -37,6 +40,9 @@ export async function executeCustomerPayment(data: {
 async function executeSupplierPayment(data: {
   supplierId: string;
   amount: number;
+  /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   paymentMethod?: string | null;
   accountCode?: string | null;
   paymentDate?: string | null;

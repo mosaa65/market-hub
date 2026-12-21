@@ -24,6 +24,7 @@ import {
   useUpdateCompanyBankAccount,
 } from "@/hooks/use-company-bank-accounts";
 import { usePostableAssetAccounts } from "@/hooks/use-chart-accounts";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import type { BankAccountKind } from "@/lib/payments/treasury-types";
 import { toast } from "@/components/ui/sonner";
 
@@ -108,6 +109,7 @@ export function BankAccountsManagement() {
         account_number: accountNumber.trim() || null,
         iban: iban.trim() || null,
         currency: currency.trim() || "YER",
+        currency_code: (currency.trim() || "YER").toUpperCase(),
         account_id: accountId,
         is_default: isDefault,
         notes: notes.trim() || null,
@@ -541,15 +543,18 @@ export function BankAccountsManagement() {
               <label className="font-semibold block mb-1 text-foreground">
                 {isAr ? "العملة *" : "Currency *"}
               </label>
-              <select
+              <CurrencySelect
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
+                onChange={setCurrency}
+                includeBaseOption={false}
+                aria-label={isAr ? "عملة الحساب البنكي" : "Bank account currency"}
                 className="h-10 w-full rounded-xl border border-input/80 bg-background px-3 outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-              >
-                <option value="YER">YER (ريال يمني)</option>
-                <option value="SAR">SAR (ريال سعودي)</option>
-                <option value="USD">USD (دولار أمريكي)</option>
-              </select>
+              />
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {isAr
+                  ? "كل حساب بعملة واحدة ثابتة من كتالوج العملات."
+                  : "Each account holds one fixed currency from the catalogue."}
+              </p>
             </div>
           </div>
 

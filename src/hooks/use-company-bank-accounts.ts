@@ -64,6 +64,8 @@ export interface CreateCompanyBankAccountInput {
   account_number?: string | null;
   iban?: string | null;
   currency?: string;
+  /** عملة الحساب الثابتة (ISO 4217) — مرجعية لكتالوج العملات. */
+  currency_code?: string | null;
   account_id: string;
   is_default?: boolean;
   notes?: string | null;
@@ -89,6 +91,7 @@ export function useCreateCompanyBankAccount() {
             account_number: input.account_number?.trim() || null,
             iban: input.iban?.trim() || null,
             currency: input.currency?.trim() || "YER",
+            currency_code: (input.currency_code || input.currency || "YER").trim().toUpperCase(),
             account_id: input.account_id,
             is_default: input.is_default ?? false,
             notes: input.notes?.trim() || null,

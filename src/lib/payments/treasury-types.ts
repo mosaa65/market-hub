@@ -16,6 +16,8 @@ export interface Cashbox {
   } | null;
   is_default: boolean;
   is_active: boolean;
+  /** عملة الصندوق الثابتة (ISO 4217) — من كتالوج العملات. */
+  currency_code?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
@@ -32,6 +34,8 @@ export interface CompanyBankAccount {
   account_number?: string | null;
   iban?: string | null;
   currency: string;
+  /** عملة الحساب الثابتة (ISO 4217) — مرجعية لكتالوج العملات. */
+  currency_code?: string | null;
   account_id: string;
   account?: {
     id: string;
