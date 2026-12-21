@@ -162,7 +162,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     }, [text]);
 
     const wordsText =
-      showInWords && hasAmount(value) ? numberToArabicWords(value, resolvedCurrency) : "";
+      showInWords && hasAmount(value) ? numberToArabicWords(value, resolvedCurrency, false) : "";
 
     const clamp = React.useCallback(
       (n: number | null): number | null => {
@@ -251,7 +251,9 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
           >
             <span className="h-1.5 w-1.5 rounded-full bg-primary/40 shrink-0" />
             <span className="font-semibold text-primary/75">فقط:</span>
-            <span className="truncate">{wordsText}</span>
+            <span className="truncate">
+              {wordsText.replace(/^فقط\s*/, "").replace(/\s*لا غير$/, "")}
+            </span>
           </p>
         ) : null}
       </div>

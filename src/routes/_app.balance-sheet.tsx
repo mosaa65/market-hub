@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { useDisplayCurrency } from "@/hooks/use-display-currency";
+import { DisplayCurrencyToggle } from "@/components/currency/display-currency-toggle";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
@@ -50,6 +52,8 @@ interface ValuationRow {
 
 function BalanceSheetPage() {
   const { t, lang } = useI18n();
+  const displayCurrency = useDisplayCurrency();
+  const fmt = (v: number) => money(displayCurrency.convert(v));
   const [loading, setLoading] = useState(true);
   // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
   const setError = useToastSetter("error");
@@ -310,6 +314,15 @@ function BalanceSheetPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            <DisplayCurrencyToggle
+              displayCurrency={displayCurrency.displayCurrency}
+              baseCurrency={displayCurrency.baseCurrency}
+              onChange={displayCurrency.setDisplayCurrency}
+              isSameCurrency={displayCurrency.isSameCurrency}
+              rate={displayCurrency.rate}
+              rateReady={displayCurrency.rateReady}
+              isAr={lang === "ar"}
+            />
             <Button
               onClick={handleExportExcel}
               variant="outline"
@@ -346,27 +359,27 @@ function BalanceSheetPage() {
                 <span>
                   {lang === "ar" ? "النقدية بالصندوق والبنوك والمحافظ" : "Cash, Banks & Wallets"}
                 </span>
-                <span className="font-mono font-semibold">{money(bs.cashOnHand)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.cashOnHand)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40">
                 <span>
                   {lang === "ar" ? "ذمم مدينة (العملاء)" : "Accounts Receivable (Customers)"}
                 </span>
-                <span className="font-mono font-semibold">{money(bs.receivables)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.receivables)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40">
                 <span>{lang === "ar" ? "المخزون" : "Inventory"}</span>
-                <span className="font-mono font-semibold">{money(bs.inventoryValue)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.inventoryValue)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40">
                 <span>{lang === "ar" ? "الأصول الثابتة والمؤجلة" : "Fixed & Deferred Assets"}</span>
-                <span className="font-mono font-semibold">{money(bs.fixedAssets)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.fixedAssets)}</span>
               </div>
 
               <div className="pt-4">
                 <div className="flex justify-between py-3 px-4 rounded-xl bg-emerald-500/15 border border-emerald-500/30 font-bold text-base text-emerald-400">
                   <span>{lang === "ar" ? "إجمالي الأصول (Total Assets)" : "Total Assets"}</span>
-                  <span className="font-mono">{money(bs.totalAssets)}</span>
+                  <span className="font-mono">{fmt(bs.totalAssets)}</span>
                 </div>
               </div>
             </div>
@@ -392,17 +405,17 @@ function BalanceSheetPage() {
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-rose-400">
                 <span>{lang === "ar" ? "ذمم الموردين" : "Accounts Payable (Suppliers)"}</span>
-                <span className="font-mono font-semibold">{money(bs.payables)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.payables)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-rose-400">
                 <span>
                   {lang === "ar" ? "قروض ومصروفات مستحقة" : "Loans & Accrued Liabilities"}
                 </span>
-                <span className="font-mono font-semibold">{money(bs.accruedLiabilities)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.accruedLiabilities)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-rose-400">
                 <span>{lang === "ar" ? "ضريبة القيمة المضافة المستحقة" : "VAT Payable"}</span>
-                <span className="font-mono font-semibold">{money(bs.vatPayable)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.vatPayable)}</span>
               </div>
 
               <div className="pt-2 font-semibold text-xs text-muted-foreground uppercase">
@@ -410,13 +423,13 @@ function BalanceSheetPage() {
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-emerald-400">
                 <span>{lang === "ar" ? "رأس المال (ومسحوباته)" : "Capital (net of drawings)"}</span>
-                <span className="font-mono font-semibold">{money(bs.capital)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.capital)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-emerald-400">
                 <span>
                   {lang === "ar" ? "الأرباح المحتجزة ونتيجة النشاط" : "Retained Earnings"}
                 </span>
-                <span className="font-mono font-semibold">{money(bs.retainedEarnings)}</span>
+                <span className="font-mono font-semibold">{fmt(bs.retainedEarnings)}</span>
               </div>
 
               <div className="pt-4">
@@ -424,7 +437,7 @@ function BalanceSheetPage() {
                   <span>
                     {lang === "ar" ? "إجمالي الخصوم وحقوق الملكية" : "Total Liabilities & Equity"}
                   </span>
-                  <span className="font-mono">{money(bs.totalLiabilitiesAndEquity)}</span>
+                  <span className="font-mono">{fmt(bs.totalLiabilitiesAndEquity)}</span>
                 </div>
               </div>
 
@@ -436,7 +449,7 @@ function BalanceSheetPage() {
                         ? "⚠️ فارق غير مطابق — الأصول لا تساوي الخصوم وحقوق الملكية"
                         : "⚠️ Unbalanced — assets ≠ liabilities + equity"}
                     </span>
-                    <span className="font-mono">{money(bs.difference)}</span>
+                    <span className="font-mono">{fmt(bs.difference)}</span>
                   </div>
                 </div>
               )}
@@ -465,7 +478,7 @@ function BalanceSheetPage() {
                 {lang === "ar" ? "قيمة الطبقات الفعلية (ACTUAL)" : "Actual layer value (ACTUAL)"}
               </div>
               <div className="font-mono font-bold text-emerald-400">
-                {money(bs.inventoryActualValue)}
+                {fmt(bs.inventoryActualValue)}
               </div>
             </div>
             <div className="rounded-xl border border-border/60 p-3">
@@ -475,7 +488,7 @@ function BalanceSheetPage() {
               <div
                 className={`font-mono font-bold ${bs.inventoryValuationGap === 0 ? "text-emerald-400" : "text-amber-400"}`}
               >
-                {money(bs.inventoryValuationGap)}
+                {fmt(bs.inventoryValuationGap)}
               </div>
             </div>
             <div className="rounded-xl border border-border/60 p-3">

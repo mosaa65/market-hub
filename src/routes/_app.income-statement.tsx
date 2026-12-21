@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { useDisplayCurrency } from "@/hooks/use-display-currency";
+import { DisplayCurrencyToggle } from "@/components/currency/display-currency-toggle";
 import { toDateKey } from "@/lib/time/business-date";
 import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
@@ -49,6 +51,8 @@ interface LedgerAccountLine {
 
 function IncomeStatementPage() {
   const { t, lang } = useI18n();
+  const displayCurrency = useDisplayCurrency();
+  const fmt = (v: number) => money(displayCurrency.convert(v));
   const [range, setRange] = useState(defaultRange());
   const [loading, setLoading] = useState(true);
   // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
@@ -241,6 +245,15 @@ function IncomeStatementPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            <DisplayCurrencyToggle
+              displayCurrency={displayCurrency.displayCurrency}
+              baseCurrency={displayCurrency.baseCurrency}
+              onChange={displayCurrency.setDisplayCurrency}
+              isSameCurrency={displayCurrency.isSameCurrency}
+              rate={displayCurrency.rate}
+              rateReady={displayCurrency.rateReady}
+              isAr={lang === "ar"}
+            />
             <Button
               onClick={handleExportExcel}
               variant="outline"
@@ -289,7 +302,7 @@ function IncomeStatementPage() {
               <div
                 className={`text-xl font-bold font-mono ${pnl.netProfit >= 0 ? "text-emerald-500" : "text-rose-500"}`}
               >
-                {money(pnl.netProfit)}
+                {fmt(pnl.netProfit)}
               </div>
             </div>
           </div>
@@ -319,7 +332,7 @@ function IncomeStatementPage() {
                   ? "صافي الإيرادات (بعد المرتجعات)"
                   : "Net Revenue (returns deducted)"}
               </span>
-              <span className="font-mono">{money(pnl.revenue)}</span>
+              <span className="font-mono">{fmt(pnl.revenue)}</span>
             </div>
 
             {/* Section 2: COGS */}
@@ -328,11 +341,11 @@ function IncomeStatementPage() {
             </div>
             <div className="flex justify-between py-1.5 border-b border-border/40 text-rose-400">
               <span>{lang === "ar" ? "تكلفة البضاعة المباعة (COGS)" : "Cost of Goods Sold"}</span>
-              <span className="font-mono">({money(pnl.cogs)})</span>
+              <span className="font-mono">({fmt(pnl.cogs)})</span>
             </div>
             <div className="flex justify-between py-2 font-bold bg-emerald-500/10 text-emerald-400 px-2 rounded-md border border-emerald-500/20">
               <span>{lang === "ar" ? "إجمالي الربح (Gross Profit)" : "Gross Profit"}</span>
-              <span className="font-mono text-base">{money(pnl.grossProfit)}</span>
+              <span className="font-mono text-base">{fmt(pnl.grossProfit)}</span>
             </div>
 
             {/* Section 3: Operating Expenses */}
@@ -343,7 +356,7 @@ function IncomeStatementPage() {
               <span>
                 {lang === "ar" ? "إجمالي المصروفات التشغيلية" : "Total Operating Expenses"}
               </span>
-              <span className="font-mono">({money(pnl.operatingExpenses)})</span>
+              <span className="font-mono">({fmt(pnl.operatingExpenses)})</span>
             </div>
 
             {/* Section 4: Net Profit */}
@@ -356,7 +369,7 @@ function IncomeStatementPage() {
                     ? "صافي الربح / الخسارة النهائي (Net Profit)"
                     : "Final Net Profit / Loss"}
                 </span>
-                <span className="font-mono">{money(pnl.netProfit)}</span>
+                <span className="font-mono">{fmt(pnl.netProfit)}</span>
               </div>
             </div>
           </div>

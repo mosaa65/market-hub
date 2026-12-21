@@ -65,7 +65,7 @@ function convertGroup(n: number): string {
   return result;
 }
 
-export function numberToArabicWords(amount: number, currency = ""): string {
+export function numberToArabicWords(amount: number, currency = "", includeCurrency = true): string {
   if (isNaN(amount) || amount === 0) return "فقط صفر لا غير";
 
   const isNegative = amount < 0;
@@ -134,16 +134,16 @@ export function numberToArabicWords(amount: number, currency = ""): string {
     mainCurrencyName = currency;
   }
 
-  if (text) {
+  if (text && includeCurrency) {
     text = `${text} ${mainCurrencyName}`;
   }
 
   if (decimalPart > 0) {
     const decimalText = convertGroup(decimalPart);
     if (text) {
-      text += ` و${decimalText} ${subCurrencyName}`;
+      text += includeCurrency ? ` و${decimalText} ${subCurrencyName}` : ` و${decimalText}`;
     } else {
-      text = `${decimalText} ${subCurrencyName}`;
+      text = includeCurrency ? `${decimalText} ${subCurrencyName}` : decimalText;
     }
   }
 
