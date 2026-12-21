@@ -272,6 +272,30 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    postRevaluation: (dto: {
+      revaluationDate?: string | null;
+      notes?: string | null;
+      items: Array<{
+        account_code: string;
+        partner_type?: string | null;
+        partner_id?: string | null;
+        currency_code: string;
+        foreign_balance: number;
+        old_rate: number;
+        new_rate: number;
+      }>;
+    }) =>
+      request<{
+        ok: true;
+        revaluationId: string;
+        journalEntryId: string;
+        totalGain: number;
+        totalLoss: number;
+      }>("currency/revaluation", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     getEffectiveRate: (from: string, to: string, date?: string) => {
       const qs = new URLSearchParams({ from, to });
       if (date) qs.set("date", date);
@@ -2221,6 +2245,30 @@ export const nestApi = {
       }),
 
     getBackupStatus: () => request<{ ok: true; status: any }>("reports/backup-status"),
+
+    getFxGainLoss: (query?: { from?: string | null; to?: string | null }) => {
+      const qs = new URLSearchParams();
+      if (query?.from) qs.set("from", query.from);
+      if (query?.to) qs.set("to", query.to);
+      const q = qs.toString();
+      return request<{
+        ok: true;
+        lines: Array<{
+          entryId: string;
+          entryNumber: string;
+          entryDate: string;
+          accountCode: string;
+          accountNameAr: string;
+          debit: number;
+          credit: number;
+          memo: string | null;
+          sourceType: string | null;
+          partnerType: string | null;
+          partnerId: string | null;
+        }>;
+        totals: { totalGain: number; totalLoss: number; net: number };
+      }>(`reports/fx-gain-loss${q ? `?${q}` : ""}`);
+    },
 
     getFinancialReconciliation: () =>
       request<{

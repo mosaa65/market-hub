@@ -38,9 +38,11 @@ function buildService() {
     resolveVesselAccountCode: async () => "1101",
     getSalesCogsByInventoryAccount: async () => [],
     recalculateCustomerBalance: async () => 0,
+    findZeroCostProducts: async () => [],
   };
   const identityRepo = { hasRole: async () => true };
   const accountingService = {
+    assertPeriodOpen: async () => undefined,
     createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
       captured.journal = input;
       return { entryId: "je-1", entryNumber: "JE-1" };

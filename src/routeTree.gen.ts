@@ -28,6 +28,7 @@ import { Route as AppExpensesRouteImport } from './routes/_app.expenses'
 import { Route as AppFinanceRouteImport } from './routes/_app.finance'
 import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-periods'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
+import { Route as AppFxGainLossRouteImport } from './routes/_app.fx-gain-loss'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
 import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppHrRouteImport } from './routes/_app.hr'
@@ -219,6 +220,11 @@ const AppFiscalPeriodsRoute = AppFiscalPeriodsRouteImport.update({
 const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
   id: '/fixed-assets',
   path: '/fixed-assets',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFxGainLossRoute = AppFxGainLossRouteImport.update({
+  id: '/fx-gain-loss',
+  path: '/fx-gain-loss',
   getParentRoute: () => AppRoute,
 } as any)
 const AppGeneralLedgerRoute = AppGeneralLedgerRouteImport.update({
@@ -740,6 +746,7 @@ export interface FileRoutesByFullPath {
   '/finance': typeof AppFinanceRoute
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
+  '/fx-gain-loss': typeof AppFxGainLossRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
@@ -858,6 +865,7 @@ export interface FileRoutesByTo {
   '/finance': typeof AppFinanceRoute
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
+  '/fx-gain-loss': typeof AppFxGainLossRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
@@ -978,6 +986,7 @@ export interface FileRoutesById {
   '/_app/finance': typeof AppFinanceRoute
   '/_app/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
+  '/_app/fx-gain-loss': typeof AppFxGainLossRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
   '/_app/help': typeof AppHelpRouteWithChildren
   '/_app/hr': typeof AppHrRouteWithChildren
@@ -1098,6 +1107,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/fiscal-periods'
     | '/fixed-assets'
+    | '/fx-gain-loss'
     | '/general-ledger'
     | '/help'
     | '/hr'
@@ -1216,6 +1226,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/fiscal-periods'
     | '/fixed-assets'
+    | '/fx-gain-loss'
     | '/general-ledger'
     | '/help'
     | '/hr'
@@ -1335,6 +1346,7 @@ export interface FileRouteTypes {
     | '/_app/finance'
     | '/_app/fiscal-periods'
     | '/_app/fixed-assets'
+    | '/_app/fx-gain-loss'
     | '/_app/general-ledger'
     | '/_app/help'
     | '/_app/hr'
@@ -1575,6 +1587,13 @@ declare module '@tanstack/react-router' {
       path: '/fixed-assets'
       fullPath: '/fixed-assets'
       preLoaderRoute: typeof AppFixedAssetsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/fx-gain-loss': {
+      id: '/_app/fx-gain-loss'
+      path: '/fx-gain-loss'
+      fullPath: '/fx-gain-loss'
+      preLoaderRoute: typeof AppFxGainLossRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/general-ledger': {
@@ -2546,6 +2565,7 @@ interface AppRouteChildren {
   AppFinanceRoute: typeof AppFinanceRoute
   AppFiscalPeriodsRoute: typeof AppFiscalPeriodsRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
+  AppFxGainLossRoute: typeof AppFxGainLossRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
   AppHelpRoute: typeof AppHelpRouteWithChildren
   AppHrRoute: typeof AppHrRouteWithChildren
@@ -2607,6 +2627,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFinanceRoute: AppFinanceRoute,
   AppFiscalPeriodsRoute: AppFiscalPeriodsRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
+  AppFxGainLossRoute: AppFxGainLossRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
   AppHelpRoute: AppHelpRouteWithChildren,
   AppHrRoute: AppHrRouteWithChildren,
