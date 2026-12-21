@@ -368,8 +368,12 @@ export class ReportsRepository {
       partnerId: r.partner_id,
     }));
 
-    const totalGain = round2Sum(lines.filter((l) => l.accountCode === '4913').map((l) => l.credit - l.debit));
-    const totalLoss = round2Sum(lines.filter((l) => l.accountCode === '5711').map((l) => l.debit - l.credit));
+    const totalGain = round2Sum(
+      lines.filter((l) => l.accountCode === "4913").map((l) => l.credit - l.debit),
+    );
+    const totalLoss = round2Sum(
+      lines.filter((l) => l.accountCode === "5711").map((l) => l.debit - l.credit),
+    );
 
     return {
       lines,

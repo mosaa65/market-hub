@@ -269,10 +269,7 @@ export class ReportsService {
    * تقرير فروقات العملة: سطور قيود 4913/5711 ضمن فترة اختيارية + الإجماليات.
    * متاح للمالك/المدير/المحاسب.
    */
-  async getFxGainLoss(
-    session: ServerSession,
-    query: { from?: string | null; to?: string | null },
-  ) {
+  async getFxGainLoss(session: ServerSession, query: { from?: string | null; to?: string | null }) {
     if (!session?.userId) throw new AuthorizationError("المصادقة مطلوبة لعرض تقرير فروقات العملة");
     const allowed = await this.reportsRepo.canViewFinancialReconciliation(session.userId);
     if (!allowed) {

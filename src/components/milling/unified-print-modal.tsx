@@ -926,7 +926,7 @@ function UnifiedPrintModal({
                           {(data.totalWeightKg || 0).toLocaleString()} كجم
                         </td>
                         <td className="p-3 text-left font-mono font-black text-slate-950">
-                          {formatAmountNumber((data.millingFeeTotal || 0))} ر.ي
+                          {formatAmountNumber(data.millingFeeTotal || 0)} ر.ي
                         </td>
                       </tr>
                       {data.packagingTotal !== undefined && data.packagingTotal > 0 && (
@@ -1365,7 +1365,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
         <td><strong>${g.name}</strong></td>
         <td style="text-align: center;">${g.bags}</td>
         <td style="text-align: center;"><strong>${(g.kg || 0).toLocaleString()} كجم</strong></td>
-        <td style="text-align: left; font-weight: bold;">${formatAmountNumber((d.millingFeeTotal || 0))} ر.ي</td>
+        <td style="text-align: left; font-weight: bold;">${formatAmountNumber(d.millingFeeTotal || 0)} ر.ي</td>
       </tr>`,
         )
         .join("")}
@@ -1387,7 +1387,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
       ? `
   <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
     <div style="width: 280px;">
-      <div class="flex"><span>المجموع:</span><span>${formatAmountNumber(((d.millingFeeTotal || 0) + (d.packagingTotal || 0)))} ر.ي</span></div>
+      <div class="flex"><span>المجموع:</span><span>${formatAmountNumber((d.millingFeeTotal || 0) + (d.packagingTotal || 0))} ر.ي</span></div>
       ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>-${d.discount?.toLocaleString()} ر.ي</span></div>` : ""}
       <div class="flex" style="font-size: 16px; font-weight: bold; border-top: 1px solid #000; padding-top: 6px; margin-top: 6px;">
         <span>الصافي المطلوب:</span><span>${formatAmountNumber(d.grandTotal)} ر.ي</span>

@@ -250,10 +250,7 @@ export function OperationSuccessModal({
       : null;
   const amountDirection: AmountDirection =
     amountDirectionProp ?? (payment && !invoice ? "in" : "neutral");
-  const formatAmount = (value: number) =>
-    toSystemDigits(
-      formatAmountNumber(value),
-    );
+  const formatAmount = (value: number) => toSystemDigits(formatAmountNumber(value));
 
   return (
     <Modal

@@ -41,7 +41,6 @@ import {
   UpdateMillingOperationInput,
 } from "../dto/milling.dto";
 
-
 /** سعر/أجرة الوحدة يُحفظ بـ 9 منازل حتى لا يضيع كسر القسمة عند إعادة الضرب بالكمية. */
 function roundUnit9(value: number): number {
   return Math.round((Number(value) || 0) * 1e9) / 1e9;
@@ -130,7 +129,12 @@ export class MillingService {
       directLaborCost?: number;
       entryDate?: string | null;
     },
-  ): Promise<{ productId: string | null; quantity: number; dieselCost: number; laborCost: number }> {
+  ): Promise<{
+    productId: string | null;
+    quantity: number;
+    dieselCost: number;
+    laborCost: number;
+  }> {
     const productId = args.dieselProductId ?? null;
     const quantity = Number(args.dieselQuantity ?? 0);
     const laborCost = round2(Number(args.directLaborCost ?? 0));
@@ -400,10 +404,20 @@ export class MillingService {
         ${lock ? "FOR UPDATE OF l" : ""}`,
       [operationNumber],
     );
-    const grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }> =
-      [];
-    const outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }> =
-      [];
+    const grains: Array<{
+      id: string;
+      itemId: string;
+      itemName: string;
+      bags: number;
+      kg: number;
+    }> = [];
+    const outputs: Array<{
+      id: string;
+      itemId: string;
+      itemName: string;
+      bags: number;
+      kg: number;
+    }> = [];
     for (const r of rows) {
       if (r.entry_type === "MILLING") {
         grains.push({
@@ -543,7 +557,9 @@ export class MillingService {
       );
     }
     if (!op.customer_id) {
-      throw new BusinessRuleError(`عملية الطحن ${op.operation_number} بلا عميل — لا يمكن ${action}ها`);
+      throw new BusinessRuleError(
+        `عملية الطحن ${op.operation_number} بلا عميل — لا يمكن ${action}ها`,
+      );
     }
   }
 
@@ -772,7 +788,12 @@ export class MillingService {
         requested.set(g.itemId, r);
       }
       for (const [itemId, r] of requested) {
-        const bal = await this.custodyRepo.lockCustodyBalance(tx, customerId, op.warehouse_id, itemId);
+        const bal = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          customerId,
+          op.warehouse_id,
+          itemId,
+        );
         if (bal.kg < r.kg || (r.bags > 0 && bal.bags < r.bags)) {
           throw new BusinessRuleError(
             `رصيد أمانات الحبوب غير كافٍ للتعديل: المتاح (${round2(bal.kg)} كجم / ${round2(bal.bags)} كيس)، المطلوب (${round2(r.kg)} كجم / ${round2(r.bags)} كيس)`,

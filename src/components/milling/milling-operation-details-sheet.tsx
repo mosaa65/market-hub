@@ -300,7 +300,9 @@ export function MillingOperationDetailsSheet({
                     عُكست هذه الطحنة في {formatFormalDateTime(record.reversed_at!).full}
                   </div>
                   {record.reversal_reason && (
-                    <div className="mt-0.5 text-muted-foreground">السبب: {record.reversal_reason}</div>
+                    <div className="mt-0.5 text-muted-foreground">
+                      السبب: {record.reversal_reason}
+                    </div>
                   )}
                   <div className="mt-0.5 text-muted-foreground">
                     أُعيدت الحبوب لأمانة العميل وسُحبت النواتج وأُعيد الوقود وعُكست القيود.
@@ -400,11 +402,13 @@ export function MillingOperationDetailsSheet({
                   label: "الفاقد التشغيلي",
                   value: `${fmtQty(record.loss_kg)} كجم`,
                   icon: <Scale className="size-4 text-rose-500" />,
-                  tone:
-                    record.loss_kg > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground",
+                  tone: record.loss_kg > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground",
                 },
               ].map((m) => (
-                <div key={m.label} className="rounded-2xl border border-border/80 bg-surface/50 p-3">
+                <div
+                  key={m.label}
+                  className="rounded-2xl border border-border/80 bg-surface/50 p-3"
+                >
                   <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     {m.icon}
                     {m.label}
@@ -442,8 +446,9 @@ export function MillingOperationDetailsSheet({
                 <div className="flex items-center justify-between px-4 py-2.5">
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <Fuel className="size-3.5 text-orange-500" />
-                    الوقود {record.diesel_product_name ? `(${record.diesel_product_name})` : ""} —{" "}
-                    {fmtQty(record.diesel_quantity)}
+                    الوقود {record.diesel_product_name
+                      ? `(${record.diesel_product_name})`
+                      : ""} — {fmtQty(record.diesel_quantity)}
                   </span>
                   <span className="font-mono font-bold tabular-nums">
                     {toSystemDigits(money(record.diesel_total_cost))}
