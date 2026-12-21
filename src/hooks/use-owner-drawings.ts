@@ -13,18 +13,19 @@ const db = supabase as unknown as {
   from: (table: string) => any;
 };
 
-/** سجل مسحوبات المالك ضمن فترة. */
+/** سجل مسحوبات المالك؛ الفترة اختيارية (حد فارغ = بلا قيد). */
 export function useOwnerDrawings(range: { from: string; to: string }) {
   return useQuery({
     queryKey: ownerDrawingKeys.list(range.from, range.to),
     queryFn: async (): Promise<OwnerDrawingRow[]> => {
-      const { data, error } = await db
+      let q = db
         .from("owner_drawings")
         .select(
           "id,drawing_number,drawing_date,amount,purpose,description,beneficiary_name,reference_no,notes,owner_account_id,owner_account_code,owner_name,cashbox_id,bank_account_id,settlement_account_code,vessel_name,status,journal_entry_id,journal_entry_number,reversal_entry_number,reversal_reason,reversed_at,created_at",
-        )
-        .gte("drawing_date", range.from)
-        .lte("drawing_date", range.to)
+        );
+      if (range.from) q = q.gte("drawing_date", range.from);
+      if (range.to) q = q.lte("drawing_date", range.to);
+      const { data, error } = await q
         .order("drawing_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(2000);

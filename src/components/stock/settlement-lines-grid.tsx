@@ -218,6 +218,8 @@ const SettlementTableRow = memo(function SettlementTableRow({
             e.currentTarget.select();
           }}
           onKeyDown={(e) => onCellKeyDown(e, index)}
+          data-line-cell="qty"
+          data-line-row={index}
           placeholder="0"
           className="h-8 rounded-lg border-primary/30 bg-surface px-2 text-center font-bold [text-align:center] [direction:ltr]"
           containerClassName="w-full [&_input]:h-8 [&_input]:text-center"
@@ -335,6 +337,8 @@ function SettlementMobileCard({
             value={line.actualQty}
             onValueChange={(v) => onActualChange(line.productId, v)}
             onKeyDown={(event) => onCellKeyDown(event, index)}
+            data-line-cell="qty"
+            data-line-row={index}
             placeholder={isRtl ? "الفعلي" : "Actual"}
             className="h-8 rounded-lg border-primary/30 bg-surface px-1 text-center text-xs font-bold [direction:ltr]"
             containerClassName="min-w-0 w-full [&_input]:h-8 [&_input]:text-center"
@@ -513,6 +517,7 @@ export function SettlementLinesGrid({
       {/* الجدول — الشاشات المتوسطة فأكبر */}
       <div
         data-form-nav-skip
+        data-line-grid=""
         className="relative hidden overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs md:block"
       >
         <div className="overflow-x-auto">
@@ -573,7 +578,7 @@ export function SettlementLinesGrid({
       </div>
 
       {/* بطاقات مدمجة — الجوال */}
-      <div className="space-y-2 md:hidden">
+      <div data-line-grid="" className="space-y-2 md:hidden">
         {rows.map((row) => (
           <SettlementMobileCard
             key={row.line.productId}

@@ -259,6 +259,8 @@ export function PartyPicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pointerFocusRef = useRef(false);
+  /** التركيز يعود إلى الزر بعد إغلاق القائمة (Escape) — لا نعيد فتحها. */
+  const returnFocusRef = useRef(false);
   const isArabic = lang === "ar";
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
@@ -694,7 +696,9 @@ export function PartyPicker({
           onFocus={() => {
             // Keyboard navigation opens the chooser. Pointer clicks keep the
             // normal click-to-toggle behavior.
-            if (openOnFocus && !pointerFocusRef.current) setPickerOpen(true);
+            if (openOnFocus && !pointerFocusRef.current && !returnFocusRef.current) {
+              setPickerOpen(true);
+            }
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -771,6 +775,17 @@ export function PartyPicker({
             e.preventDefault();
             searchInputRef.current?.focus();
           }}
+          onCloseAutoFocus={(e) => {
+            // Escape يعيد التركيز إلى الزر دون إعادة فتح القائمة (openOnFocus)،
+            // ومغادرة القائمة بـ Tab/Shift+Enter تُبقي التركيز حيث انتقل.
+            e.preventDefault();
+            const active = document.activeElement;
+            if (!active || active === document.body) {
+              returnFocusRef.current = true;
+              triggerRef.current?.focus();
+              returnFocusRef.current = false;
+            }
+          }}
           collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
           sticky="always"
           avoidCollisions
@@ -789,6 +804,17 @@ export function PartyPicker({
               onOpenAutoFocus={(e) => {
                 e.preventDefault();
                 searchInputRef.current?.focus();
+              }}
+              onCloseAutoFocus={(e) => {
+                // Escape يعيد التركيز إلى الزر دون إعادة فتح القائمة (openOnFocus)،
+                // ومغادرة القائمة بـ Tab/Shift+Enter تُبقي التركيز حيث انتقل.
+                e.preventDefault();
+                const active = document.activeElement;
+                if (!active || active === document.body) {
+                  returnFocusRef.current = true;
+                  triggerRef.current?.focus();
+                  returnFocusRef.current = false;
+                }
               }}
               className="fixed inset-x-2 top-2 z-[81] flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-4"
               dir={isArabic ? "rtl" : "ltr"}

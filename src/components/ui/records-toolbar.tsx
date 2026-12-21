@@ -49,6 +49,11 @@ export interface RecordsToolbarProps {
   searchAdornment?: React.ReactNode;
   /** Optional ref to the search input — screens with a keyboard shortcut (F2) need it. */
   searchRef?: React.Ref<HTMLInputElement>;
+  /**
+   * The search box is the product finder of a document screen (POS, purchase
+   * counter): «/» reaches it from any field, and the first cart line returns to it.
+   */
+  documentFinder?: boolean;
   /** Fired on every keydown in the search box (barcode scanners press Enter). */
   onSearchKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
 
@@ -100,6 +105,7 @@ export function RecordsToolbar({
   compactSearch = false,
   searchAdornment,
   searchRef,
+  documentFinder = false,
   onSearchKeyDown,
   activeFilterCount = 0,
   onFilterOpen,
@@ -143,6 +149,7 @@ export function RecordsToolbar({
       <div className="flex items-center gap-1.5 sm:gap-2">
         <SearchInput
           ref={searchRef}
+          {...(documentFinder ? { "data-document-finder": "" } : {})}
           onKeyDown={onSearchKeyDown}
           value={searchValue}
           onValueChange={onSearchChange}

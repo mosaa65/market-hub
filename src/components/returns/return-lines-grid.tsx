@@ -191,6 +191,7 @@ export function ReturnLinesGrid({
 
       <div
         data-form-nav-skip
+        data-line-grid=""
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
       >
         {/* التمرير داخل السلة فقط — الشاشة نفسها ثابتة كشاشة فاتورة المبيعات */}
@@ -299,6 +300,8 @@ export function ReturnLinesGrid({
                           e.currentTarget.select();
                         }}
                         onKeyDown={(e) => handleKeyDown(e, index)}
+                        data-line-cell="qty"
+                        data-line-row={index}
                         className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [direction:ltr] [text-align:center]"
                         containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={

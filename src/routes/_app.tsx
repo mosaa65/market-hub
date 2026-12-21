@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { AppShell } from "@/components/app-shell";
+import { installKeyboardBridge } from "@/lib/keyboard/keyboard-bridge";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -28,6 +29,9 @@ function AppLayout() {
   const { t } = useI18n();
   const { mode: millingMode } = useMillingMode();
   const navigate = useNavigate();
+
+  // طبقة التنقل العامة بلوحة المفاتيح (الرجوع Shift+Enter، الخروج من القوائم، «/»).
+  useEffect(() => installKeyboardBridge(), []);
 
   useEffect(() => {
     if (!loading && !session && !permissionLoadError) navigate({ to: "/auth", replace: true });

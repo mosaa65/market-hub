@@ -1223,11 +1223,11 @@ export function PurchaseInvoiceComposer({
             : `Invalid quantity for: ${l.product.name}`,
         );
       }
-      if (p < 0) {
+      if (!(p > 0)) {
         return toast.error(
           isRtl
-            ? `السعر غير صالح للبند: ${l.product.name}`
-            : `Invalid price for: ${l.product.name}`,
+            ? `لا يمكن الشراء بسعر صفر — أدخل سعر شراء للبند: ${l.product.name}`
+            : `Cannot purchase at zero price — enter a cost for: ${l.product.name}`,
         );
       }
       if (l.product.tracking === "BATCH" && !l.batchNumber?.trim()) {

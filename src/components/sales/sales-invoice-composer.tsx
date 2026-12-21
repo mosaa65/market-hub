@@ -1146,6 +1146,25 @@ export function SalesInvoiceComposer({
     if (lines.length === 0) {
       return toast.error(isRtl ? "أضف بندًا واحدًا على الأقل" : "Add at least one line item");
     }
+    const zeroPriced = cart.find((line) => !((Number(line.unitPrice) || 0) > 0));
+    if (zeroPriced) {
+      return toast.error(
+        isRtl
+          ? `لا يمكن البيع بسعر صفر — أدخل سعر بيع للبند: ${zeroPriced.product.name}`
+          : `Cannot sell at zero price — enter a price for: ${zeroPriced.product.name}`,
+      );
+    }
+    // التكلفة تُحمَّل فقط لمن يملك صلاحية رؤيتها؛ الخادم يفرض القاعدة للجميع.
+    const zeroCost = cart.find(
+      (line) => line.product.cost_price !== undefined && !(Number(line.product.cost_price) > 0),
+    );
+    if (zeroCost) {
+      return toast.error(
+        isRtl
+          ? `لا يمكن البيع وسعر التكلفة صفر — سجّل سعر تكلفة للصنف: ${zeroCost.product.name}`
+          : `Cannot sell an item with zero cost — record a cost for: ${zeroCost.product.name}`,
+      );
+    }
     if (discountN > subtotal) {
       return toast.error(
         isRtl

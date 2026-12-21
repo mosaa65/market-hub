@@ -237,6 +237,7 @@ export function InvoicePicker({
           onKeyDown={onKeyDown}
           data-form-nav-skip
           data-return-invoice-picker
+          data-document-finder=""
           role="combobox"
           aria-expanded={open}
           aria-controls="return-invoice-results"

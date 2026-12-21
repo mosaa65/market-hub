@@ -1963,6 +1963,14 @@ function POSPage() {
         lang === "ar" ? "السلة فارغة، يرجى إضافة منتجات أولاً" : t("pos.cart_empty"),
       );
     }
+    const zeroPriced = cart.find((line) => !((Number(line.unit_price) || 0) > 0));
+    if (zeroPriced) {
+      return toast.error(
+        lang === "ar"
+          ? `لا يمكن البيع بسعر صفر — أدخل سعر بيع للبند: ${zeroPriced.name}`
+          : `Cannot sell at zero price — enter a price for: ${zeroPriced.name}`,
+      );
+    }
     if (isOverpaid) {
       return toast.error(
         lang === "ar"
@@ -2737,6 +2745,7 @@ function POSPage() {
                 }
                 searchLoading={!catalogComplete}
                 searchRef={searchRef}
+                documentFinder
                 onSearchKeyDown={handleScan}
                 activeFilterCount={activeFiltersCount}
                 onFilterOpen={() => setFilterOpen(true)}
