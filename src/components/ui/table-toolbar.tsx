@@ -2,6 +2,7 @@ import * as React from "react";
 import { ArrowDownUp, Filter as FilterIcon, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { describeDateRange } from "@/components/ui/records-date-range";
 import { SearchInput } from "@/components/ui/search-input";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 
@@ -322,6 +323,7 @@ export function TableToolbar({
           definitions={filters!.definitions}
           values={filters!.values}
           copy={copy}
+          lang={lang ?? "ar"}
           onRemove={(key) => {
             const next = { ...filters!.values };
             delete next[key];
@@ -422,15 +424,34 @@ export function ToolbarAction({
 /*  Active filter chips                                               */
 /* ------------------------------------------------------------------ */
 
+function localDayBound(value: string | undefined, endOfDay: boolean): number | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  if (endOfDay) date.setHours(23, 59, 59, 999);
+  return date.getTime();
+}
+
 interface ActiveFiltersProps {
   definitions: FilterDefinition[];
   values: FilterValues;
   copy: Required<TableToolbarLabels>;
+  lang: string;
   onRemove: (key: string) => void;
   onClearAll: () => void;
 }
 
-function ActiveFilters({ definitions, values, copy, onRemove, onClearAll }: ActiveFiltersProps) {
+function ActiveFilters({
+  definitions,
+  values,
+  copy,
+  lang,
+  onRemove,
+  onClearAll,
+}: ActiveFiltersProps) {
   const chips = definitions
     .map((def) => {
       const value = values[def.key];
@@ -438,6 +459,8 @@ function ActiveFilters({ definitions, values, copy, onRemove, onClearAll }: Acti
       let label = "";
       if (typeof value === "string") {
         label = def.options?.find((o) => o.value === value)?.label ?? value;
+      } else if (def.type === "date-range") {
+        label = value.from || value.to ? describeDateRange(value, lang) : "";
       } else {
         label = [value.from, value.to].filter(Boolean).join(" → ");
       }
@@ -570,12 +593,12 @@ export function applyFilters<T>(
         const time = new Date(raw).getTime();
         if (Number.isNaN(time)) return false;
         const range = value ?? {};
-        if (range.from && time < new Date(range.from).getTime()) return false;
-        if (range.to) {
-          const to = new Date(range.to);
-          to.setHours(23, 59, 59, 999);
-          if (time > to.getTime()) return false;
-        }
+        // «YYYY-MM-DD» حدود يوم محلية: new Date("YYYY-MM-DD") تُقرأ UTC فتُسقط
+        // سجلات أول ساعات اليوم في المناطق شرق غرينتش.
+        const from = localDayBound(range.from, false);
+        const to = localDayBound(range.to, true);
+        if (from != null && time < from) return false;
+        if (to != null && time > to) return false;
         return true;
       }
 
