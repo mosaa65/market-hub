@@ -1154,6 +1154,17 @@ export function SalesInvoiceComposer({
           : `Cannot sell at zero price — enter a price for: ${zeroPriced.product.name}`,
       );
     }
+    // التكلفة تُحمَّل فقط لمن يملك صلاحية رؤيتها؛ الخادم يفرض القاعدة للجميع.
+    const zeroCost = cart.find(
+      (line) => line.product.cost_price !== undefined && !(Number(line.product.cost_price) > 0),
+    );
+    if (zeroCost) {
+      return toast.error(
+        isRtl
+          ? `لا يمكن البيع وسعر التكلفة صفر — سجّل سعر تكلفة للصنف: ${zeroCost.product.name}`
+          : `Cannot sell an item with zero cost — record a cost for: ${zeroCost.product.name}`,
+      );
+    }
     if (discountN > subtotal) {
       return toast.error(
         isRtl
