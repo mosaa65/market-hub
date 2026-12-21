@@ -23,6 +23,13 @@ export interface InventoryMovementRow {
   base_uom_id: string | null;
   base_uom_name: string | null;
   base_uom_name_ar: string | null;
+  /** وحدة المستند التي تمت بها الحركة (null لحركات وحدة الأساس أو السابقة للترحيل). */
+  movement_unit_name: string | null;
+  movement_unit_name_ar: string | null;
+  movement_unit_quantity: number | null;
+  movement_unit_factor: number | null;
+  /** «2 كرتون × 12» أو اسم وحدة الأساس. */
+  movement_unit_display_ar: string | null;
   warehouse_name?: string;
 }
 

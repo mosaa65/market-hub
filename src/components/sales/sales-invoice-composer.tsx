@@ -57,6 +57,13 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  availableInUnit,
+  defaultQuantityForUnit,
+  fitsAvailableStock,
+  lineBaseQuantity,
+  safeFactor,
+} from "@/lib/units/unit-switch";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
@@ -709,9 +716,23 @@ export function SalesInvoiceComposer({
     });
   }, [isEditMode, originalBaseQtyByProduct, products]);
 
+  /**
+   * المتاح بالوحدة الأساسية لصنف. يُقرأ الرصيد الخام من قائمة الأصناف المحمّلة
+   * (لا من نسخة السطر) ثم يُضاف ما تحجزه النسخة الأصلية من الفاتورة عند التعديل
+   * مرة واحدة فقط — قائمة البحث `effectiveProducts` تحمل الإضافة مسبقًا، فقراءة
+   * `product.on_hand` من صنف أُضيف منها كانت تضاعف الإضافة.
+   */
+  const rawOnHandById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const product of products) map.set(product.id, Number(product.on_hand) || 0);
+    return map;
+  }, [products]);
+
   const availableOnHand = useCallback(
-    (product: SellableProduct) => product.on_hand + (originalBaseQtyByProduct.get(product.id) ?? 0),
-    [originalBaseQtyByProduct],
+    (product: SellableProduct) =>
+      (rawOnHandById.get(product.id) ?? (Number(product.on_hand) || 0)) +
+      (originalBaseQtyByProduct.get(product.id) ?? 0),
+    [originalBaseQtyByProduct, rawOnHandById],
   );
 
   /* --------------------------------------------------------------- POS */
@@ -752,8 +773,15 @@ export function SalesInvoiceComposer({
       if (hasTrackedStock(product) && !allowNegativeSales) {
         const reservedBase = cart
           .filter((line) => line.product.id === product.id)
-          .reduce((sum, line) => sum + (Number(line.quantity) || 0) * (line.uomFactor ?? 1), 0);
-        if (availableOnHand(product) - reservedBase < selectedFactor) {
+          .reduce((sum, line) => sum + lineBaseQuantity(line.quantity, line.uomFactor), 0);
+        if (
+          !fitsAvailableStock({
+            available: availableOnHand(product),
+            reservedByOtherLines: reservedBase,
+            quantity: 1,
+            factor: selectedFactor,
+          })
+        ) {
           toast.error(
             isRtl
               ? `المخزون المتاح لا يكفي لإضافة ${product.name}`
@@ -784,73 +812,70 @@ export function SalesInvoiceComposer({
     [allowNegativeSales, availableOnHand, batchSettings, cart, isRtl, warehouseId],
   );
 
+  /**
+   * تبديل وحدة السطر: الكمية تعود إلى 1 من الوحدة الجديدة ويتغيّر السعر إلى سعرها.
+   * الأثر المخزني = الكمية × معامل الوحدة، ويُتحقق منه بمعامل الوحدة الجديدة لا القديمة
+   * (التحقق عبر updateLine كان يستخدم المعامل القديم فيُظهر «نفدت الكمية» خطأً).
+   */
   function changeLineUom(index: number, unitId: string | null) {
     const line = cart[index];
     if (!line) return;
-    const oldFactor = line.uomFactor && line.uomFactor > 0 ? line.uomFactor : 1;
-    const unit = (line.product.sale_uoms ?? []).find((option) => option.unit_id === unitId);
+    const options = line.product.sale_uoms ?? [];
+    const baseUnitId = line.product.unit_id || "";
+    const isBase = !unitId || unitId === baseUnitId;
+    const unit = isBase
+      ? (options.find((option) => (option.unit_id || "") === baseUnitId) ??
+        options.find((option) => Number(option.factor_to_base) === 1))
+      : options.find((option) => option.unit_id === unitId);
+    if (!unit && !isBase) return;
+    if ((line.uomId || "") === (isBase ? baseUnitId : unit!.unit_id)) return;
 
-    if (!unit || unitId === line.product.unit_id) {
-      // الوحدة الأساسية: السعر الأساسي وعامل 1.
-      const baseUnit = (line.product.sale_uoms ?? []).find(
-        (option) => option.unit_id === line.product.unit_id,
+    const newFactor = isBase ? 1 : safeFactor(unit!.factor_to_base);
+    const nextQty = defaultQuantityForUnit(unit?.quantity_increment);
+    const label = unit?.label ?? line.product.base_unit_label;
+
+    if (hasTrackedStock(line.product) && !allowNegativeSales) {
+      const reservedByOtherLines = cart.reduce(
+        (sum, other, otherIndex) =>
+          otherIndex === index || other.product.id !== line.product.id
+            ? sum
+            : sum + lineBaseQuantity(other.quantity, other.uomFactor),
+        0,
       );
-      const newFactor = baseUnit?.factor_to_base ?? 1;
-      const rawQty = (Number(line.quantity || 0) * oldFactor) / newFactor;
-      const nextQty = Math.max(1, Math.round(rawQty));
-
-      updateLine(index, {
-        uomId: line.product.unit_id,
-        uomFactor: newFactor,
-        uomLabel: baseUnit?.label ?? line.product.base_unit_label,
-        quantity: String(nextQty),
-        quantityStep: baseUnit?.quantity_increment ?? 1,
-        unitPrice: String(baseUnit?.sale_price ?? line.product.sale_price ?? 0),
-      });
-      return;
-    }
-
-    const newFactor = unit.factor_to_base && unit.factor_to_base > 0 ? unit.factor_to_base : 1;
-    const increment = Math.max(1, Math.round(unit.quantity_increment ?? 1));
-    const rawQty = (Number(line.quantity || 0) * oldFactor) / newFactor;
-    let nextQty = Math.max(increment, Math.round(rawQty));
-
-    const reservedByOtherLines = cart.reduce(
-      (sum, other, otherIndex) =>
-        otherIndex === index || other.product.id !== line.product.id
-          ? sum
-          : sum + (Number(other.quantity) || 0) * (other.uomFactor ?? 1),
-      0,
-    );
-    const availableForLine = Math.max(0, availableOnHand(line.product) - reservedByOtherLines);
-    const availableInNewUom = availableForLine / newFactor;
-
-    if (hasTrackedStock(line.product) && !allowNegativeSales && nextQty > availableInNewUom) {
-      if (availableInNewUom >= increment) {
-        nextQty = Math.max(increment, Math.floor(availableInNewUom));
-        toast.info(
-          isRtl
-            ? `تم ضبط الكمية إلى المتاح في المخزون (${nextQty} ${unit.label})`
-            : `Quantity adjusted to available stock (${nextQty} ${unit.label})`,
-        );
-      } else {
+      const available = availableOnHand(line.product);
+      if (
+        !fitsAvailableStock({
+          available,
+          reservedByOtherLines,
+          quantity: nextQty,
+          factor: newFactor,
+        })
+      ) {
+        const left = availableInUnit({ available, reservedByOtherLines, factor: newFactor });
         toast.error(
           isRtl
-            ? `الكمية المتاحة في المخزون لا تكفي لوحدة ${unit.label}`
-            : `Insufficient stock for ${unit.label}`,
+            ? `المخزون المتاح لا يكفي لوحدة ${label} (المتاح ${left})`
+            : `Not enough stock for ${label} (available ${left})`,
         );
         return;
       }
     }
 
-    updateLine(index, {
-      uomId: unit.unit_id,
-      uomFactor: newFactor,
-      uomLabel: unit.label,
-      quantity: String(nextQty),
-      quantityStep: unit.quantity_increment,
-      unitPrice: String(unit.sale_price),
-    });
+    setCart((current) =>
+      current.map((l, i) =>
+        i === index
+          ? {
+              ...l,
+              uomId: isBase ? line.product.unit_id : unit!.unit_id,
+              uomFactor: newFactor,
+              uomLabel: label,
+              quantity: String(nextQty),
+              quantityStep: unit?.quantity_increment ?? 1,
+              unitPrice: String(unit?.sale_price ?? line.product.sale_price ?? 0),
+            }
+          : l,
+      ),
+    );
   }
 
   /** وحدات السطر: وحدات البيع المسجّلة + الأساسية، مع إبراز الحالية. */
@@ -897,20 +922,25 @@ export function SalesInvoiceComposer({
       !allowNegativeSales
     ) {
       const quantity = Number(patch.quantity);
+      // المعامل المعتمد هو معامل الوحدة بعد التعديل إن كان الـpatch يغيّرها.
+      const factor = safeFactor(patch.uomFactor ?? line.uomFactor);
       const reservedByOtherLines = cart.reduce(
         (sum, other, otherIndex) =>
           otherIndex === index || other.product.id !== line.product.id
             ? sum
-            : sum + (Number(other.quantity) || 0) * (other.uomFactor ?? 1),
+            : sum + lineBaseQuantity(other.quantity, other.uomFactor),
         0,
       );
-      const requestedBase = quantity * (line.uomFactor ?? 1);
-      const availableBase = availableOnHand(line.product) - reservedByOtherLines;
-      if (quantity > 0 && requestedBase > availableBase + 1e-8) {
+      const available = availableOnHand(line.product);
+      if (
+        quantity > 0 &&
+        !fitsAvailableStock({ available, reservedByOtherLines, quantity, factor })
+      ) {
+        const left = availableInUnit({ available, reservedByOtherLines, factor });
         toast.error(
           isRtl
-            ? `الكمية تتجاوز المتاح في المخزون (${Math.max(0, availableBase / (line.uomFactor ?? 1))})`
-            : `Quantity exceeds available stock (${Math.max(0, availableBase / (line.uomFactor ?? 1))})`,
+            ? `الكمية تتجاوز المتاح في المخزون (${left})`
+            : `Quantity exceeds available stock (${left})`,
         );
         return;
       }
@@ -1466,7 +1496,7 @@ export function SalesInvoiceComposer({
           name: l.spec ? `${l.product.name} — ${specLabel(l.spec, isRtl)}` : l.product.name,
           batchId: l.batchId ?? null,
           batchNumber: l.batchNumber ?? null,
-          uomId: l.uomId ?? null,
+          uomId: l.uomId || null,
         })),
         editReason: editReason.trim(),
         expectedRevision: editContext.invoice.revision_count,

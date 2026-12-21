@@ -1,4 +1,5 @@
 import { ModuleGuard, useModules } from "@/lib/modules";
+import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -602,6 +603,9 @@ function PurchasePOSPage() {
       setSuppliers(loadedSuppliers);
       const productRows = ((ps as any) ?? []) as Product[];
       const purchaseUomsByProduct = new Map<string, PurchaseUom[]>();
+      // تكلفة الوحدة الأساسية المعتمدة للشركة؛ تُستخدم للوحدة الأساسية ولاشتقاق باقي الوحدات
+      // حتى لا تختلف تكلفة الحبة عن تكلفة الكرتون ÷ المعامل.
+      const companyBaseCostById = new Map<string, number>();
       const barcodeLookup: Record<string, { product_id: string; uom_id: string }> = {};
       const chunked = <T,>(items: T[], size = 400): T[][] => {
         const chunks: T[][] = [];
@@ -641,7 +645,10 @@ function PurchasePOSPage() {
           if (uomRows.length) {
             const baseCosts = new Map<string, number>();
             for (const row of companyCostRows) {
-              if (row.default_cost != null) baseCosts.set(row.item_id, Number(row.default_cost));
+              if (row.default_cost != null && Number(row.default_cost) > 0) {
+                baseCosts.set(row.item_id, Number(row.default_cost));
+                companyBaseCostById.set(row.item_id, Number(row.default_cost));
+              }
             }
             const uomIds = uomRows.map((row: any) => row.id);
             const priceRows: any[] = [];
@@ -687,7 +694,10 @@ function PurchasePOSPage() {
               list.push({
                 unit_id: row.unit_id,
                 factor_to_base: factor,
-                purchase_price: priceById.get(row.id) ?? baseCost * factor,
+                purchase_price:
+                  (priceById.get(row.id) ?? 0) > 0
+                    ? Number(priceById.get(row.id))
+                    : Math.round(baseCost * safeFactor(factor) * 10000) / 10000,
                 label,
                 quantity_increment: Number(row.quantity_increment ?? 1),
                 is_default_purchase: row.is_default_purchase === true,
@@ -712,7 +722,7 @@ function PurchasePOSPage() {
           const baseUnit = product.unit_id
             ? uns?.find((u) => u.id === product.unit_id) || null
             : null;
-          const baseCost = Number(product.cost_price || 0);
+          const baseCost = companyBaseCostById.get(product.id) ?? Number(product.cost_price || 0);
           const secondaryUoms = purchaseUomsByProduct.get(product.id) ?? [];
           const baseUomLabel = baseUnit
             ? formatUnitLabel(
@@ -1099,27 +1109,22 @@ function PurchasePOSPage() {
     );
   }
 
+  /** تبديل وحدة الشراء: الكمية تعود إلى 1 من الوحدة الجديدة، والتكلفة تصبح تكلفة الوحدة. */
   function changePurchaseUom(lineId: string, unitId: string) {
     const line = cart.find((entry) => entry.line_id === lineId);
-    const option = line?.purchase_uoms.find((uom) => uom.unit_id === unitId);
+    const option = line?.purchase_uoms.find((uom) => (uom.unit_id || "") === (unitId || ""));
     if (!line || !option) return;
-
-    const oldFactor = line.uom_factor && line.uom_factor > 0 ? line.uom_factor : 1;
-    const newFactor =
-      option.factor_to_base && option.factor_to_base > 0 ? option.factor_to_base : 1;
-    const increment = Math.max(1, Math.round(option.quantity_increment ?? 1));
-    const rawConvertedQty = (line.quantity * oldFactor) / newFactor;
-    const nextQty = Math.max(increment, Math.round(rawConvertedQty));
+    if ((line.uom_id || "") === (option.unit_id || "")) return;
 
     setCart((current) =>
       current.map((entry) =>
         entry.line_id === lineId
           ? {
               ...entry,
-              uom_id: option.unit_id,
-              uom_factor: newFactor,
+              uom_id: option.unit_id || null,
+              uom_factor: safeFactor(option.factor_to_base),
               uom_label: option.label,
-              quantity: nextQty,
+              quantity: defaultQuantityForUnit(option.quantity_increment),
               quantity_increment: option.quantity_increment,
               unit_cost: option.purchase_price,
             }
@@ -1552,7 +1557,7 @@ function PurchasePOSPage() {
             taxRate: Number(l.tax_rate),
             batchNumber: l.batch_number.trim() || null,
             expiryDate: l.expiry_date || null,
-            uomId: l.uom_id,
+            uomId: l.uom_id || null,
           })),
           paymentSplits: paymentMethod === "split" ? purchaseSplits : [],
         });

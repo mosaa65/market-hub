@@ -211,6 +211,46 @@ export class StockRepository {
     return rows[0].id;
   }
 
+  /**
+   * وجود أعمدة لقطة الوحدة في stock_movements (ترحيل 20261231000002). يُخزَّن الإيجاب
+   * نهائيًا، ويُعاد فحص السلب كل دقيقة حتى يعمل الخادم قبل تطبيق الترحيل وبعده.
+   */
+  private movementUomColumns: { available: boolean; checkedAt: number } | null = null;
+
+  private async hasMovementUomColumns(tx: PoolClient): Promise<boolean> {
+    const cached = this.movementUomColumns;
+    if (cached && (cached.available || Date.now() - cached.checkedAt < 60_000)) {
+      return cached.available;
+    }
+    const { rows } = await tx.query<{ n: string }>(
+      `SELECT count(*)::text AS n
+         FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'public.stock_movements'::regclass
+          AND attname IN ('uom_id', 'entered_quantity', 'uom_conversion_factor')
+          AND NOT attisdropped`,
+    );
+    const available = Number(rows[0]?.n ?? 0) === 3;
+    this.movementUomColumns = { available, checkedAt: Date.now() };
+    return available;
+  }
+
+  /** يسجّل الوحدة التي أُدخلت بها الحركة (يُستدعى داخل حارس المحرك). */
+  async tagMovementUom(
+    tx: PoolClient,
+    movementId: string,
+    uom: { uomId: string; enteredQuantity: number; factor: number },
+  ): Promise<void> {
+    if (!(await this.hasMovementUomColumns(tx))) return;
+    await tx.query(
+      `UPDATE public.stock_movements
+          SET uom_id = $2::uuid,
+              entered_quantity = $3::numeric,
+              uom_conversion_factor = $4::numeric
+        WHERE id = $1::uuid`,
+      [movementId, uom.uomId, String(uom.enteredQuantity), String(uom.factor)],
+    );
+  }
+
   async updateMovementCosts(
     tx: PoolClient,
     movementId: string,
