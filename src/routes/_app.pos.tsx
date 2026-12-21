@@ -105,6 +105,7 @@ import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { FiscalLockHint } from "@/components/fiscal/fiscal-lock-hint";
 import { useQueryClient } from "@tanstack/react-query";
 import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
@@ -2530,6 +2531,7 @@ function POSPage() {
                 className="pos-date-responsive w-9 min-[780px]:w-[180px]"
                 controlClassName="!min-w-0"
               />
+              <FiscalLockHint date={saleDate} isArabic={lang === "ar"} className="ms-0" />
 
               {catalogConfig.enableBarcode &&
                 (isDesktop && !isTouchDevice ? (

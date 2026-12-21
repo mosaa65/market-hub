@@ -137,7 +137,6 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/opening-balances": { allowedRoles: FINANCE },
   "/supplier-ledger": { allowedRoles: FINANCE },
   "/fiscal-periods": { allowedRoles: FINANCE },
-  "/fiscal-year-close": { allowedRoles: FINANCE },
   "/fixed-assets": { allowedRoles: FINANCE },
   "/prepayments": { allowedRoles: FINANCE },
   "/tax-declarations": { allowedRoles: FINANCE },

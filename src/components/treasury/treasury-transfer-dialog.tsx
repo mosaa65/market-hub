@@ -270,6 +270,7 @@ export function TreasuryTransferDialog({
               onChange={setDate}
               lang="ar"
               label="تاريخ السند"
+              fiscalGuard
               compactMobile={false}
               navField
               disabled={saving}

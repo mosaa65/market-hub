@@ -28,7 +28,7 @@ test("(M3) SalesService.createSale rejects discount greater than subtotal", asyn
     salesRepo as never,
     {} as never,
     identityRepo as never,
-    {} as never,
+    { assertPeriodOpen: async () => undefined } as never,
     {} as never,
   );
 

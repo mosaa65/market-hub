@@ -74,6 +74,8 @@ export class SalesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.saleDate ?? null);
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي الفاتورة على سطر واحد على الأقل");
@@ -449,6 +451,8 @@ export class SalesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.returnDate ?? null);
 
       if (!input.invoiceId)
         throw new ValidationError("A sales return must reference its original invoice");

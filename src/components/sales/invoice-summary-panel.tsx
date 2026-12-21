@@ -221,6 +221,7 @@ export function InvoiceSummaryPanel({
               onChange={onDateChange}
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
+              fiscalGuard
             />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">

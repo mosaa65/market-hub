@@ -52,6 +52,12 @@ import type {
   HrEmployeeAsset,
   HrDashboard,
 } from "@/lib/hr/types";
+import type {
+  DrawingsTarget,
+  FiscalClosePreview,
+  FiscalYearEvent,
+  FiscalYearSummary,
+} from "@/lib/fiscal/fiscal-types";
 
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i;
 
@@ -1269,6 +1275,45 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    // ─── السنوات المالية والإقفال السنوي ───
+    getFiscalYears: () =>
+      request<{ years: FiscalYearSummary[]; today: string }>("accounting/fiscal-years"),
+    getFiscalYearEvents: (year?: number | null) =>
+      request<FiscalYearEvent[]>(
+        `accounting/fiscal-years/events${year ? `?year=${encodeURIComponent(String(year))}` : ""}`,
+      ),
+    previewFiscalYearClose: (year: number, drawingsTarget: DrawingsTarget = "NONE") =>
+      request<FiscalClosePreview>(
+        `accounting/fiscal-years/${encodeURIComponent(String(year))}/preview?drawingsTarget=${drawingsTarget}`,
+      ),
+    openFiscalYear: (dto: { year: number }) =>
+      request<{ ok: true; year: number; periodsCreated: number }>("accounting/fiscal-years/open", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    closeFiscalYear: (dto: {
+      year: number;
+      confirmYear: number;
+      drawingsTarget?: DrawingsTarget;
+      acknowledgeWarnings?: boolean;
+      notes?: string | null;
+    }) =>
+      request<{
+        ok: true;
+        year: number;
+        entryId: string | null;
+        entryNumber: string | null;
+        revenue: number;
+        expense: number;
+        net: number;
+        nextYearOpened: boolean;
+      }>("accounting/fiscal-years/close", { method: "POST", body: JSON.stringify(dto) }),
+    reopenFiscalYear: (dto: { year: number; reason: string }) =>
+      request<{ ok: true; year: number; reversalEntryNumber: string | null }>(
+        "accounting/fiscal-years/reopen",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
 
     activatePrepaidContract: (dto: { contractId: string }) =>
       request<{ ok: boolean }>("accounting/prepaid-contracts/activate", {

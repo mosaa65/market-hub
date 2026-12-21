@@ -224,6 +224,14 @@ export class AccountingService {
     if (entry.status !== "POSTED") {
       throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
     }
+    if (
+      entry.source_type === "fiscal_year_close" ||
+      entry.source_type === "fiscal_year_close_reversal"
+    ) {
+      throw new BusinessRuleError(
+        "قيد الإقفال السنوي لا يُعكس يدويًا — استخدم إعادة فتح السنة من شاشة الإقفال",
+      );
+    }
 
     const reversalDate = await this.resolveReversalDate(tx, input.reversalDate, entry.entry_date);
 

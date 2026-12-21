@@ -62,6 +62,8 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.invoiceDate ?? null);
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
@@ -582,6 +584,8 @@ export class PurchasingService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
+      // يُرفض المستند بتاريخ فترة/سنة مقفلة قبل أي أثر على المخزون أو الذمم.
+      await this.accountingService.assertPeriodOpen(tx, input.returnDate ?? null);
 
       if (!input.invoiceId)
         throw new ValidationError("A purchase return must reference its original invoice");

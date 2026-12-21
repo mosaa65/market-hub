@@ -6,6 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
+import { FiscalLockHint } from "@/components/fiscal/fiscal-lock-hint";
 
 /**
  * PosDatePicker — حقل تاريخ موحد وذكي لكل الشاشات (نقطة البيع، المشتريات، الفواتير).
@@ -39,6 +40,11 @@ export interface PosDatePickerProps {
   navField?: boolean;
   /** Allows empty date values ("") without defaulting to today — used in filter sheets. */
   allowEmpty?: boolean;
+  /**
+   * تاريخ مستند يُرحَّل محاسبيًا (فاتورة، سند، مصروف…): يُظهر تنبيه «فترة مقفلة»
+   * إن وقع التاريخ في فترة/سنة مقفلة. لا تستعمله في فلاتر التقارير.
+   */
+  fiscalGuard?: boolean;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -107,6 +113,7 @@ export function PosDatePicker({
   responsive = false,
   navField = false,
   allowEmpty = false,
+  fiscalGuard = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
   const resolvedLang = (lang ?? "ar").toLowerCase();
@@ -522,6 +529,7 @@ export function PosDatePicker({
               <CalendarDays className="size-4 shrink-0" />
             </button>
           </div>
+          {fiscalGuard && value ? <FiscalLockHint date={value} isArabic={isArabic} /> : null}
         </div>
       </PopoverAnchor>
 

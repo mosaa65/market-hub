@@ -1,7 +1,8 @@
 /** Transport — الضرائب والإقفال السنوي: generate_tax_declaration، settle_tax_period،
- *  pay_tax_settlement، open_fiscal_year، close_fiscal_year.
+ *  pay_tax_settlement (RPC)، وفتح السنة المالية عبر NestJS.
  *  هذه دوال RPC أصلية في قاعدة البيانات (SECURITY DEFINER) وتُستدعى مباشرة عبر Supabase. */
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 
 export const taxDeclarationFn = async (args: { data: { startDate: string; endDate: string } }) => {
   const { data, error } = await supabase.rpc("generate_tax_declaration", {
@@ -42,18 +43,8 @@ export const payTaxSettlementFn = async (args: {
   return { journalEntryId: data };
 };
 
+// السنوات المالية تُدار من خادم NestJS (فحص جاهزية + قيد إقفال + قفل فترات + سجل تدقيق).
 export const openFiscalYearFn = async (args: { data: { year: number } }) => {
-  const { data, error } = await supabase.rpc("open_fiscal_year", {
-    p_year: args.data.year,
-  });
-  if (error) throw new Error(error.message);
-  return { ok: true as const, year: data };
-};
-
-export const closeFiscalYearFn = async (args: { data: { year: number } }) => {
-  const { data, error } = await supabase.rpc("close_fiscal_year", {
-    p_year: args.data.year,
-  });
-  if (error) throw new Error(error.message);
-  return { ok: true as const, message: data };
+  const res = await nestApi.accounting.openFiscalYear({ year: args.data.year });
+  return { ok: true as const, year: res.year, periodsCreated: res.periodsCreated };
 };
