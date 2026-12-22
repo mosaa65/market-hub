@@ -32,6 +32,7 @@ export default defineConfig({
       "src/components/item-role-badge.test.tsx",
       "src/lib/statements/format.test.ts",
       "src/lib/units/*.test.ts",
+      "src/lib/catalog/__tests__/*.test.ts",
       "src/lib/parties/__tests__/*.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
