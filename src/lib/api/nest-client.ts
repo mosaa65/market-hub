@@ -1293,6 +1293,28 @@ export const nestApi = {
         },
       ),
 
+    refundSupplierAdvance: (dto: {
+      supplierId: string;
+      amount: number;
+      paymentMethod?: string | null;
+      paymentMethodId?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      refundDate?: string | null;
+      reference?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{
+        ok: boolean;
+        refundId: string;
+        voucherNumber: string;
+        journalEntryId: string;
+        newBalance: number;
+      }>("treasury/supplier-refunds", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     recordCustomerAdvancePayment: (dto: {
       customerId: string;
       amount: number;

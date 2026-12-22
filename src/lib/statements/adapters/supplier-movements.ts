@@ -5,12 +5,14 @@
  * 1. فواتير الشراء (purchase_invoices): إجمالي الفاتورة، المدفوع، المتبقي، وحالة السداد.
  * 2. سندات الصرف (supplier_payments): المبالغ المسددة وطرق الصرف وأرقام السندات.
  * 3. مرتجعات المشتريات (purchase_returns): المبالغ المرتجعة وتخفيض المستحق.
- * 4. حركات دفتر الموردين (supplier_ledger): الأرصدة الافتتاحية والتسويات إن وجدت.
+ * 4. سندات استرداد الدفعات المقدمة (supplier_refunds): قبض من المورد يعيد رصيده المدين نحو الصفر.
+ * 5. حركات دفتر الموردين (supplier_ledger): الأرصدة الافتتاحية والتسويات إن وجدت.
  */
 
 import { supabase } from "@/integrations/supabase/client";
 
-export type SupplierMovementKind = "invoice" | "payment" | "return" | "opening" | "adjustment";
+export type SupplierMovementKind =
+  "invoice" | "payment" | "refund" | "return" | "opening" | "adjustment";
 
 export interface SupplierMovement {
   id: string;
@@ -41,7 +43,7 @@ export interface SupplierMovement {
     status: string;
     itemsCount?: number;
   } | null;
-  /** تفاصيل السند عند كون الحركة سند صرف */
+  /** تفاصيل السند عند كون الحركة سند صرف أو سند قبض استرداد من المورد */
   payment: {
     id: string;
     voucherNumber: string | null;
@@ -72,6 +74,8 @@ export interface SupplierMovementsResult {
   totalPaid: number;
   totalRemaining: number;
   totalReturns: number;
+  /** مجموع ما استرددناه من الدفعات المقدمة لدى المورد */
+  totalRefunds: number;
   hasLedgerData: boolean;
   partialData?: boolean;
   warnings?: string[];
@@ -122,37 +126,45 @@ function paymentCurrencyNote(row: any): string | null {
  * يقرأ حركات المورد ويوحّدها بدقة وحسابات موثوقة.
  */
 export async function loadSupplierMovements(supplierId: string): Promise<SupplierMovementsResult> {
-  const [supplierRes, invoicesRes, paymentsRes, returnsInitialRes, ledgerRes] = await Promise.all([
-    supabase.from("suppliers").select("id, name, balance").eq("id", supplierId).maybeSingle(),
-    supabase
-      .from("purchase_invoices")
-      .select(
-        "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
-      )
-      .eq("supplier_id", supplierId)
-      .order("created_at", { ascending: false }),
-    (supabase as any)
-      .from("supplier_payments")
-      .select(
-        "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code, currency_code, exchange_rate, original_amount",
-      )
-      .eq("supplier_id", supplierId)
-      .order("payment_date", { ascending: false }),
-    (supabase as any)
-      .from("purchase_returns")
-      .select(
-        "id, return_number, invoice_id, total, note, created_at, party_settled_amount, cash_refund_amount",
-      )
-      .eq("supplier_id", supplierId)
-      .order("created_at", { ascending: false }),
-    (supabase as any)
-      .from("supplier_ledger")
-      .select(
-        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
-      )
-      .eq("supplier_id", supplierId)
-      .order("occurred_at", { ascending: false }),
-  ]);
+  const [supplierRes, invoicesRes, paymentsRes, returnsInitialRes, ledgerRes, refundsRes] =
+    await Promise.all([
+      supabase.from("suppliers").select("id, name, balance").eq("id", supplierId).maybeSingle(),
+      supabase
+        .from("purchase_invoices")
+        .select(
+          "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
+        )
+        .eq("supplier_id", supplierId)
+        .order("created_at", { ascending: false }),
+      (supabase as any)
+        .from("supplier_payments")
+        .select(
+          "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code, currency_code, exchange_rate, original_amount",
+        )
+        .eq("supplier_id", supplierId)
+        .order("payment_date", { ascending: false }),
+      (supabase as any)
+        .from("purchase_returns")
+        .select(
+          "id, return_number, invoice_id, total, note, created_at, party_settled_amount, cash_refund_amount",
+        )
+        .eq("supplier_id", supplierId)
+        .order("created_at", { ascending: false }),
+      (supabase as any)
+        .from("supplier_ledger")
+        .select(
+          "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+        )
+        .eq("supplier_id", supplierId)
+        .order("occurred_at", { ascending: false }),
+      (supabase as any)
+        .from("supplier_refunds")
+        .select(
+          "id, voucher_number, amount, refund_date, created_at, notes, payment_method, payment_reference",
+        )
+        .eq("supplier_id", supplierId)
+        .order("refund_date", { ascending: false }),
+    ]);
 
   let returnsRes = returnsInitialRes;
   if (
@@ -179,11 +191,19 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
   if (returnsRes.error) {
     warnings.push(`تعذّر جلب مرتجعات المشتريات: ${returnsRes.error.message}`);
   }
+  // قبل تطبيق ترحيل الاستردادات لا يوجد الجدول؛ تظهر حركة الدفتر كتسوية بدلًا منه.
+  const refundsMissing =
+    refundsRes.error &&
+    /supplier_refunds|does not exist|schema cache/i.test(String(refundsRes.error.message ?? ""));
+  if (refundsRes.error && !refundsMissing) {
+    warnings.push(`تعذّر جلب سندات الاسترداد: ${refundsRes.error.message}`);
+  }
 
   const invoiceRows = (invoicesRes.data ?? []) as any[];
   const paymentRows = paymentsRes.error ? [] : ((paymentsRes.data ?? []) as any[]);
   const returnRows = returnsRes.error ? [] : ((returnsRes.data ?? []) as any[]);
   const ledgerRows = (ledgerRes.data ?? []) as any[];
+  const refundRows = refundsRes.error ? [] : ((refundsRes.data ?? []) as any[]);
 
   const movements: SupplierMovement[] = [];
 
@@ -246,6 +266,35 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     });
   }
 
+  // 2-ب. سندات قبض استرداد الدفعات المقدمة (دائن في دفتر المورد)
+  for (const r of refundRows) {
+    const amount = round2(Number(r.amount ?? 0));
+    movements.push({
+      id: `refund:${r.id}`,
+      occurredAt: r.refund_date || r.created_at,
+      kind: "refund",
+      amount,
+      debit: 0,
+      credit: amount,
+      reference: r.voucher_number ?? "—",
+      description:
+        [r.notes, r.payment_reference ? `مرجع: ${r.payment_reference}` : null]
+          .filter(Boolean)
+          .join(" — ") || null,
+      paymentMethod: formatSupplierPaymentMethod(r.payment_method),
+      paymentStatus: null,
+      invoice: null,
+      payment: {
+        id: r.id,
+        voucherNumber: r.voucher_number,
+        amount,
+        paymentMethod: r.payment_method,
+        notes: r.notes,
+      },
+      returnItem: null,
+    });
+  }
+
   // 3. مرتجعات المشتريات (أثر الذمة = party_settled_amount عند توفره، وإلا total)
   for (const ret of returnRows) {
     const total = round2(Number(ret.total ?? 0));
@@ -284,6 +333,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     ...invoiceRows.map((r) => `purchase_invoice:${r.id}`),
     ...paymentRows.map((r) => `supplier_payment:${r.id}`),
     ...returnRows.map((r) => `purchase_return:${r.id}`),
+    ...refundRows.map((r) => `supplier_refund:${r.id}`),
   ]);
 
   for (const l of ledgerRows) {
@@ -353,7 +403,9 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
   const totalVoucherPayments = round2(
     paymentRows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0),
   );
-  const totalPaid = round2(totalVoucherPayments + immediateCashOnInvoices);
+  const totalRefunds = round2(refundRows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0));
+  // صافي المدفوع للمورد = ما صُرف له ناقص ما استرددناه من دفعاته المقدمة.
+  const totalPaid = round2(totalVoucherPayments + immediateCashOnInvoices - totalRefunds);
 
   const totalRemaining = round2(
     invoiceRows.reduce((sum, r) => {
@@ -385,6 +437,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     totalPaid,
     totalRemaining,
     totalReturns,
+    totalRefunds,
     hasLedgerData: hasLedgerRows,
     partialData: warnings.length > 0,
     warnings,

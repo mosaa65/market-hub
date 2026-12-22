@@ -1214,6 +1214,15 @@ export function PurchaseInvoiceComposer({
   const activeWalkInName = selectedSupplier?.is_system ? normalizeWalkInName(walkInName) : "";
   const selectedWarehouse = warehouses.find((w) => w.id === warehouseId);
   const cashSupplier = suppliers.find((s) => s.is_system);
+  const isCashSupplierSelected = Boolean(selectedSupplier?.is_system);
+
+  // المورد النقدي لا يحمل رصيدًا: عند اختياره تُلغى «آجل» ويُسدَّد كامل المبلغ.
+  useEffect(() => {
+    if (!isCashSupplierSelected || paymentMethod !== "credit") return;
+    setPaymentMethod("cash");
+    setPaid(total > 0 ? String(total) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCashSupplierSelected, paymentMethod]);
 
   const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
     if (!editContext) return null;
@@ -1318,11 +1327,11 @@ export function PurchaseInvoiceComposer({
       );
     }
 
-    if (remaining > 0 && selectedSupplier?.is_system) {
+    if (remaining > 0 && isCashSupplierSelected) {
       return toast.error(
         isRtl
-          ? "المورد النقدي لا يحمل ديناً — ادفع كامل المبلغ أو اختر مورداً مسجلاً"
-          : "Cash supplier cannot carry debt — pay in full or pick a registered supplier",
+          ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+          : "Cash supplier purchases cannot be on credit; pay in full or pick a registered supplier",
       );
     }
 
@@ -1990,6 +1999,7 @@ export function PurchaseInvoiceComposer({
                 canSubmit={
                   cart.length > 0 &&
                   !submitting &&
+                  !(isCashSupplierSelected && remaining > 0) &&
                   (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
                 }
                 onSubmit={handleSubmit}

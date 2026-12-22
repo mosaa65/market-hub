@@ -181,6 +181,13 @@ export class TreasuryRepository {
     return rows[0].n;
   }
 
+  async nextTreasuryReceiptVoucherNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('treasury_receipt_voucher') AS n",
+    );
+    return rows[0].n;
+  }
+
   async nextTreasuryPaymentVoucherNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('treasury_payment_voucher') AS n",
@@ -196,6 +203,99 @@ export class TreasuryRepository {
       [customerId],
     );
     return Number(rows[0]?.balance ?? 0);
+  }
+
+  /** رصيد المورد من دفتره مباشرة (موجب = مستحق للمورد، سالب = دفعة مقدمة لدينا عنده). */
+  async supplierLedgerBalance(tx: PoolClient, supplierId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string }>(
+      `SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS balance
+         FROM public.supplier_ledger WHERE supplier_id = $1::uuid`,
+      [supplierId],
+    );
+    return Number(rows[0]?.balance ?? 0);
+  }
+
+  async insertSupplierRefund(
+    tx: PoolClient,
+    r: {
+      supplierId: string;
+      voucherNumber: string;
+      amount: number;
+      refundDate: string;
+      paymentMethod: string;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      reference: string | null;
+      notes: string | null;
+      balanceBefore: number;
+      balanceAfter: number;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.supplier_refunds
+         (supplier_id, voucher_number, amount, refund_date, payment_method, payment_method_id,
+          cashbox_id, bank_account_id, payment_reference, notes, balance_before, balance_after,
+          created_by)
+       VALUES ($1::uuid, $2, $3::numeric, $4::date, $5, $6, $7::uuid, $8::uuid, $9, $10,
+               $11::numeric, $12::numeric, $13::uuid)
+       RETURNING id::text AS id`,
+      [
+        r.supplierId,
+        r.voucherNumber,
+        String(r.amount),
+        r.refundDate,
+        r.paymentMethod,
+        r.paymentMethodId,
+        r.cashboxId,
+        r.bankAccountId,
+        r.reference,
+        r.notes,
+        String(r.balanceBefore),
+        String(r.balanceAfter),
+        r.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  /** حركة دائنة في دفتر المورد تُرجع رصيده المدين (الدفعة المقدمة) نحو الصفر. */
+  async insertSupplierLedgerRefund(
+    tx: PoolClient,
+    r: {
+      supplierId: string;
+      refundId: string;
+      amount: number;
+      notes: string | null;
+      createdBy: string;
+      refundDate: string;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.supplier_ledger
+         (supplier_id, entry_type, reference_type, reference_id, note, created_by,
+          created_at, occurred_at, debit, credit, source_key)
+       VALUES ($1::uuid, 'refund', 'supplier_refund', $2::uuid, $3, $4::uuid,
+               coalesce($5::timestamptz, now()), coalesce($5::timestamptz, now()),
+               0, $6::numeric, $7)`,
+      [
+        r.supplierId,
+        r.refundId,
+        r.notes,
+        r.createdBy,
+        resolveBusinessTimestamp(r.refundDate),
+        String(r.amount),
+        `supplier_refund:${r.refundId}`,
+      ],
+    );
+  }
+
+  async setSupplierRefundJournal(tx: PoolClient, refundId: string, entryId: string): Promise<void> {
+    await tx.query(
+      "UPDATE public.supplier_refunds SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
+      [refundId, entryId],
+    );
   }
 
   async insertSupplierPayment(

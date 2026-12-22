@@ -92,6 +92,7 @@ const SOURCE_LABELS: Record<string, [string, string]> = {
   customer_payment: ["تحصيل عميل", "Customer receipt"],
   customer_advance_payment: ["دفعة مقدمة من عميل", "Customer advance"],
   supplier_payment: ["سداد مورد", "Supplier payment"],
+  supplier_refund: ["استرداد من مورد", "Supplier refund"],
   purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase landed cost"],
   opening_balance: ["رصيد افتتاحي", "Opening balance"],
   journal_reversal: ["عكس قيد", "Journal reversal"],

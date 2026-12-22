@@ -178,6 +178,8 @@ export function SupplierActivityChart({
         list[i].secondary += invoicePaidAtIssue(m);
       } else if (m.kind === "payment") {
         list[i].secondary += m.amount;
+      } else if (m.kind === "refund") {
+        list[i].secondary -= m.amount;
       }
     }
     return list;
