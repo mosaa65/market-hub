@@ -70,6 +70,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
   const [savedAllowNegativeMillingFuel, setSavedAllowNegativeMillingFuel] = useState(false);
   const [millingCostsEnabled, setMillingCostsEnabled] = useState(true);
   const [savedMillingCostsEnabled, setSavedMillingCostsEnabled] = useState(true);
+  /** مرحلة فاتورة أجور الطحن: true = عند الطحن (الافتراضي)، false = عند الاستلام (السلوك القديم). */
+  const [feesOnMilling, setFeesOnMilling] = useState(true);
+  const [savedFeesOnMilling, setSavedFeesOnMilling] = useState(true);
   const [millingFuelRatePerBag, setMillingFuelRatePerBag] = useState("0.700");
   const [savedMillingFuelRatePerBag, setSavedMillingFuelRatePerBag] = useState("0.700");
   // القيم الافتراضية الموحدة لتكاليف التشغيل (الطحن + الإنتاج)
@@ -104,6 +107,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery ||
       allowNegativeMillingFuel !== savedAllowNegativeMillingFuel ||
       millingCostsEnabled !== savedMillingCostsEnabled ||
+      feesOnMilling !== savedFeesOnMilling ||
       millingFuelRatePerBag !== savedMillingFuelRatePerBag ||
       JSON.stringify(costDefaults) !== JSON.stringify(savedCostDefaults),
     [
@@ -119,6 +123,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       savedAllowNegativeMillingFuel,
       millingCostsEnabled,
       savedMillingCostsEnabled,
+      feesOnMilling,
+      savedFeesOnMilling,
       millingFuelRatePerBag,
       savedMillingFuelRatePerBag,
     ],
@@ -151,6 +157,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const costsEnabled = data?.milling_costs_enabled !== false;
       setMillingCostsEnabled(costsEnabled);
       setSavedMillingCostsEnabled(costsEnabled);
+      const onMilling = data?.milling_fee_stage !== "intake";
+      setFeesOnMilling(onMilling);
+      setSavedFeesOnMilling(onMilling);
       const rate = Number(data?.milling_fuel_rate_per_bag ?? 0.7);
       setMillingFuelRatePerBag(String(rate));
       setSavedMillingFuelRatePerBag(String(rate));
@@ -207,6 +216,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           allow_negative_custody_delivery: allowNegativeCustodyDelivery,
           allow_negative_milling_fuel: allowNegativeMillingFuel,
           milling_costs_enabled: millingCostsEnabled,
+          milling_fee_stage: feesOnMilling ? "milling" : "intake",
           milling_fuel_rate_per_bag: Number(millingFuelRatePerBag) || 0,
           milling_fuel_auto_calculate: (Number(millingFuelRatePerBag) || 0) > 0,
           milling_direct_labor_default: Number(costDefaults.millingLabor) || 0,
@@ -224,6 +234,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSavedAllowNegativeCustodyDelivery(allowNegativeCustodyDelivery);
       setSavedAllowNegativeMillingFuel(allowNegativeMillingFuel);
       setSavedMillingCostsEnabled(millingCostsEnabled);
+      setSavedFeesOnMilling(feesOnMilling);
       setSavedMillingFuelRatePerBag(millingFuelRatePerBag);
       setSavedCostDefaults(costDefaults);
       await queryClient.invalidateQueries({
@@ -518,6 +529,19 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           )}
           {isMillingActive && (
             <>
+              <SettingsSwitchRow
+                id="milling-fees-on-milling"
+                icon={<Layers />}
+                tone={feesOnMilling ? "success" : "neutral"}
+                label={t("أجور الطحن والدفع في شاشة الطحن", "Milling fees billed at milling")}
+                hint={t(
+                  "عند التفعيل يصدر سند الاستلام بالكميات فقط، وتُحتسب أجور الطحن والتجهيز والدفع في شاشة طحن الحبوب على الكمية المطحونة. عند الإيقاف تعود الأجور إلى سند الاستلام.",
+                  "When on, intake records quantities only and milling fees and payment are billed on the milling screen for the milled quantity. When off, fees return to the intake document.",
+                )}
+                checked={feesOnMilling}
+                disabled={!canEdit}
+                onChange={setFeesOnMilling}
+              />
               <SettingsSwitchRow
                 id="milling-costs-enabled"
                 icon={<Layers />}
