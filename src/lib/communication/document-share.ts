@@ -19,6 +19,8 @@ export interface ShareDocumentOptions {
   file?: File | Blob;
   filename?: string;
   defaultCountryDialCode?: string;
+  /** نتيجة بوابة الرسائل الموحدة للحدث الحالي. */
+  communicationAllowed?: boolean;
 }
 
 export interface ShareResult {
@@ -70,7 +72,24 @@ export function triggerFileDownload(blob: Blob, filename: string): void {
 export async function shareDocumentWithCustomer(
   options: ShareDocumentOptions,
 ): Promise<ShareResult> {
-  const { title, text, recipientPhone, file, filename, defaultCountryDialCode } = options;
+  const {
+    title,
+    text,
+    recipientPhone,
+    file,
+    filename,
+    defaultCountryDialCode,
+    communicationAllowed = true,
+  } = options;
+
+  if (!communicationAllowed || !text.trim()) {
+    return {
+      status: "failed",
+      channelUsed: file ? "download_and_whatsapp" : "whatsapp_web",
+      message:
+        "طھظ… ط¥ظٹظ‚ط§ظپ ظ…ط´ط§ط±ظƒط© ظ‡ط°ط§ ط§ظ„ظ†ظˆط¹ ظ…ظ† ط¥ط¹ط¯ط§ط¯ط§طھ ط§ظ„ظ…ط±ط§ط³ظ„ط§طھ",
+    };
+  }
 
   // 1. Try Native Web Share with file if available
   if (file && canShareFiles()) {
