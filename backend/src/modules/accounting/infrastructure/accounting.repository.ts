@@ -170,6 +170,8 @@ export class AccountingRepository {
     memo: string;
     is_system: boolean;
     source_type: string | null;
+    currency_code: string | null;
+    exchange_rate: string | null;
   } | null> {
     const { rows } = await tx.query<{
       id: string;
@@ -179,8 +181,11 @@ export class AccountingRepository {
       memo: string;
       is_system: boolean;
       source_type: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
     }>(
-      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system, source_type
+      `SELECT id::text, entry_number, entry_date::text, status::text, memo, is_system, source_type,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
          FROM public.journal_entries WHERE id = $1::uuid FOR UPDATE`,
       [entryId],
     );

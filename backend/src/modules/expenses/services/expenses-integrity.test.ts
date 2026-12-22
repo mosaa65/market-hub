@@ -16,11 +16,13 @@ const session: ServerSession = {
   claims: {},
 };
 
-function makeService(overrides: {
-  repo?: Record<string, unknown>;
-  journal?: (arg: unknown) => void;
-  queries?: Array<{ sql: string; params?: unknown[] }>;
-} = {}) {
+function makeService(
+  overrides: {
+    repo?: Record<string, unknown>;
+    journal?: (arg: unknown) => void;
+    queries?: Array<{ sql: string; params?: unknown[] }>;
+  } = {},
+) {
   const queries = overrides.queries ?? [];
   const tx = {
     query: async (sql: string, params?: unknown[]) => {
@@ -225,8 +227,7 @@ test("reverseExpense reverses the original journal entry instead of building a h
   await service.reverseExpense(session, { entryId: ENTRY_ID, reason: "خطأ" } as never);
 
   const reversed = journalCalls.find((c) => (c as { reversed?: unknown }).reversed) as
-    | { reversed: { entryId: string; reason: string } }
-    | undefined;
+    { reversed: { entryId: string; reason: string } } | undefined;
   assert.ok(reversed);
   assert.equal(reversed!.reversed.entryId, JOURNAL_ID);
 });
@@ -259,7 +260,10 @@ test("reverseExpense fallback preserves non-recoverable tax in expense and credi
     lines: Array<{ account_code: string; debit?: number; credit?: number }>;
   };
   // Non-recoverable tax is folded into the expense credit, not 1316.
-  assert.equal(entry.lines.find((l) => l.account_code === "1316"), undefined);
+  assert.equal(
+    entry.lines.find((l) => l.account_code === "1316"),
+    undefined,
+  );
   const expenseLine = entry.lines.find((l) => l.account_code === "5411");
   assert.equal(expenseLine?.credit, 115);
   const payableLine = entry.lines.find((l) => l.account_code === "2111");

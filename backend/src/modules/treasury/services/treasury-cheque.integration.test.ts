@@ -32,16 +32,15 @@ describe("تكامل الشيك والمصروف — PostgreSQL حقيقي", { s
     process.env.DATABASE_URL = URL;
     const { PgService } = await import("../../../core/database/pg.service");
     const { TransactionRunner } = await import("../../../core/database/transaction-runner");
-    const { IdentityRepository } = await import("../../identity/infrastructure/identity.repository");
-    const { AccountingRepository } = await import(
-      "../../accounting/infrastructure/accounting.repository"
-    );
+    const { IdentityRepository } =
+      await import("../../identity/infrastructure/identity.repository");
+    const { AccountingRepository } =
+      await import("../../accounting/infrastructure/accounting.repository");
     const { AccountingService } = await import("../../accounting/services/accounting.service");
     const { TreasuryRepository } = await import("../infrastructure/treasury.repository");
     const { TreasuryService } = await import("./treasury.service");
-    const { ExpensesRepository } = await import(
-      "../../expenses/infrastructure/expenses.repository"
-    );
+    const { ExpensesRepository } =
+      await import("../../expenses/infrastructure/expenses.repository");
     const { ExpensesService } = await import("../../expenses/services/expenses.service");
     const { CacheService } = await import("../../../core/cache/cache.service");
 
@@ -269,7 +268,15 @@ describe("تكامل الشيك والمصروف — PostgreSQL حقيقي", { s
       expenseDate: "2026-12-02",
       taxRecoverable: true,
       idempotencyKey: randomUUID(),
-      lines: [{ category_id: categoryId, description: "IT expense", quantity: 1, unit_price: 100, tax_rate: 15 }],
+      lines: [
+        {
+          category_id: categoryId,
+          description: "IT expense",
+          quantity: 1,
+          unit_price: 100,
+          tax_rate: 15,
+        },
+      ],
     });
     const entryId = created.entryId;
     assert.equal(created.totalAmount, 115);
