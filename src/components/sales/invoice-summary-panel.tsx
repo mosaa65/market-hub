@@ -241,12 +241,6 @@ export function InvoiceSummaryPanel({
           </span>
         </div>
 
-        {currencySlot && (
-          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
-            {currencySlot}
-          </div>
-        )}
-
         {/* ═══ ① الجهة (العميل) ═══ */}
         <div className="space-y-1.5 px-3 py-2.5">
           <div className="flex items-center justify-between">
@@ -339,6 +333,14 @@ export function InvoiceSummaryPanel({
                 {isRtl ? "تعديل التوزيع" : "Edit split"}
               </button>
             </p>
+          )}
+          {currencySlot && (
+            <div className="space-y-1 pt-1">
+              <span className="block text-[10px] font-bold text-muted-foreground">
+                {isRtl ? "عملة الدفع" : "Payment currency"}
+              </span>
+              {currencySlot}
+            </div>
           )}
         </div>
 
