@@ -78,4 +78,10 @@ CREATE INDEX IF NOT EXISTS ix_sales_invoices_walk_in_name
 CREATE INDEX IF NOT EXISTS ix_purchase_invoices_walk_in_name
   ON public.purchase_invoices (created_at DESC) WHERE walk_in_name IS NOT NULL;
 
+-- دوال المشغّل لا تُنفَّذ مباشرة من anon/PUBLIC؛ تبقى لـ service_role فقط.
+REVOKE ALL ON FUNCTION public.guard_sales_invoice_walk_in_name() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_purchase_invoice_walk_in_name() FROM PUBLIC, anon, authenticated;
+GRANT ALL ON FUNCTION public.guard_sales_invoice_walk_in_name() TO service_role;
+GRANT ALL ON FUNCTION public.guard_purchase_invoice_walk_in_name() TO service_role;
+
 COMMIT;
