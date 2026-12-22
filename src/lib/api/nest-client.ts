@@ -314,6 +314,7 @@ export const nestApi = {
         journalEntryId: string;
         totalGain: number;
         totalLoss: number;
+        unclassifiedAccounts: string[];
       }>("currency/revaluation", {
         method: "POST",
         body: JSON.stringify(dto),

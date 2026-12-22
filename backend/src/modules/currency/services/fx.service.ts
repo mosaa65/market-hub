@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
@@ -17,6 +17,13 @@ import { computeRealizedFx, computeUnrealizedFx, round2 } from "./fx-calculator"
 export const FX_GAIN_ACCOUNT_CODE = "4913";
 export const FX_LOSS_ACCOUNT_CODE = "5711";
 
+/**
+ * اتجاه إعادة التقييم المحاسبي حسب طبيعة الحساب (من account_type في دليل الحسابات).
+ * - ASSET: صعود السعر = ربح (زيادة قيمة الأصل)، هبوط = خسارة.
+ * - LIABILITY: صعود السعر = خسارة (زيادة الالتزام)، هبوط = ربح.
+ */
+export type RevaluationSide = "ASSET" | "LIABILITY";
+
 export interface RealizedFxResult {
   settledBase: number;
   invoicedBase: number;
@@ -27,6 +34,8 @@ export interface RealizedFxResult {
 
 @Injectable()
 export class FxService {
+  private readonly logger = new Logger(FxService.name);
+
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly currencyService: CurrencyService,
@@ -96,6 +105,31 @@ export class FxService {
   }
 
   /**
+   * جانب إعادة التقييم من نوع الحساب في دليل الحسابات (المصدر الوحيد للتصنيف).
+   * ASSET ⇒ "ASSET"، LIABILITY ⇒ "LIABILITY"، وأي نوع آخر أو فارغ ⇒ "ASSET" (افتراضي)
+   * مع إعلام `unclassified=true` ليُسجَّل تحذير.
+   */
+  static resolveRevaluationSide(accountType: string | null | undefined): {
+    side: RevaluationSide;
+    unclassified: boolean;
+  } {
+    const t = (accountType ?? "").trim().toUpperCase();
+    if (t === "ASSET") return { side: "ASSET", unclassified: false };
+    if (t === "LIABILITY") return { side: "LIABILITY", unclassified: false };
+    return { side: "ASSET", unclassified: true };
+  }
+
+  /**
+   * يحدد الإشارة المحاسبية النهائية للفرق غير المحقق:
+   *   موجب = ربح غير محقق، سالب = خسارة غير محققة.
+   * - الأصل: الإشارة كما هي من computeUnrealizedFx (صعود السعر = ربح).
+   * - الالتزام: تُقلب الإشارة (صعود السعر = خسارة).
+   */
+  static accountingGainLoss(rawGainLoss: number, side: RevaluationSide): number {
+    return side === "LIABILITY" ? -rawGainLoss : rawGainLoss;
+  }
+
+  /**
    * إعادة تقييم الأرصدة بعملة أجنبية (Unrealized) — المرحلة 3: نجهّز الآلية
    * وتُستدعى فعلياً في المرحلة 8 (التقارير/نهاية الفترة). تُنشئ رأساً وسطوراً
    * وقيداً عند POST.
@@ -123,6 +157,8 @@ export class FxService {
     journalEntryId: string;
     totalGain: number;
     totalLoss: number;
+    /** حسابات عُوملت كأصل افتراضيًا لعدم وجود نوع ASSET/LIABILITY لها في دليل الحسابات. */
+    unclassifiedAccounts: string[];
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
@@ -136,13 +172,33 @@ export class FxService {
       }
       const date = input.revaluationDate ?? businessTodayKey();
 
+      // نوع كل حساب من دليل الحسابات (المصدر الوحيد لاتجاه التقييم) قبل حساب الإجماليات.
+      const accountsByCode = new Map<string, { id: string; account_type: string | null }>();
+      for (const code of new Set(input.items.map((it) => it.account_code))) {
+        const { rows: accRows } = await tx.query<{ id: string; account_type: string | null }>(
+          "SELECT id::text AS id, account_type::text AS account_type FROM public.accounts WHERE code = $1",
+          [code],
+        );
+        if (!accRows[0]) throw new NotFoundError("account", code);
+        accountsByCode.set(code, accRows[0]);
+      }
+
       const computed = input.items.map((it) => {
-        const c = computeUnrealizedFx({
+        const raw = computeUnrealizedFx({
           foreignBalance: it.foreign_balance,
           oldRate: it.old_rate,
           newRate: it.new_rate,
         });
-        return { ...it, ...c };
+        const account = accountsByCode.get(it.account_code)!;
+        const { side, unclassified } = FxService.resolveRevaluationSide(account.account_type);
+        if (unclassified) {
+          this.logger.warn(
+            `حساب ${it.account_code} بلا نوع (${account.account_type ?? "null"}) — عُومل كأصل افتراضيًا ويحتاج تصنيفًا في دليل الحسابات`,
+          );
+        }
+        // الإشارة المحاسبية النهائية: موجب=ربح غير محقق، سالب=خسارة غير محققة.
+        const gainLoss = FxService.accountingGainLoss(raw.gainLoss, side);
+        return { ...it, ...raw, gainLoss, side, unclassified, accountId: account.id };
       });
 
       const totalGain = round2(
@@ -164,11 +220,6 @@ export class FxService {
       const revaluationId = rvRows[0].id;
 
       for (const c of computed) {
-        const { rows: accRows } = await tx.query<{ id: string }>(
-          "SELECT id::text AS id FROM public.accounts WHERE code = $1",
-          [c.account_code],
-        );
-        if (!accRows[0]) throw new NotFoundError("account", c.account_code);
         await tx.query(
           `INSERT INTO public.fx_revaluation_lines
              (revaluation_id, account_id, partner_type, partner_id, currency_code,
@@ -176,7 +227,7 @@ export class FxService {
            VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::char(3), $6, $7, $8, $9, $10, $11)`,
           [
             revaluationId,
-            accRows[0].id,
+            c.accountId,
             c.partner_type ?? null,
             c.partner_id ?? null,
             c.currency_code,
@@ -202,31 +253,32 @@ export class FxService {
       }> = [];
       for (const c of computed) {
         if (c.gainLoss === 0) continue;
+        const amount = Math.abs(c.gainLoss);
+        // الحساب市内/دائنًا حسب طبيعة الحساب واتجاه الفرق (موجب=ربح):
+        //   ربح: الحساب مدين (زيادة أصل أو تخفيض التزام) / دائن 4913.
+        //   خسارة: مدين 5711 / الحساب دائن (خفض أصل أو زيادة التزام).
         if (c.gainLoss > 0) {
-          // ربح غير محقق: مدين الحساب الأصلي / دائن 4913
           lines.push({
             account_code: c.account_code,
-            debit: c.gainLoss,
+            debit: amount,
             memo: `إعادة تقييم ${c.currency_code}`,
             partner_type: c.partner_type ?? null,
             partner_id: c.partner_id ?? null,
           });
           lines.push({
             account_code: FX_GAIN_ACCOUNT_CODE,
-            credit: c.gainLoss,
+            credit: amount,
             memo: `ربح فرق عملة غير محقق ${c.currency_code}`,
           });
         } else {
-          const loss = Math.abs(c.gainLoss);
-          // خسارة غير محققة: مدين 5711 / دائن الحساب الأصلي
           lines.push({
             account_code: FX_LOSS_ACCOUNT_CODE,
-            debit: loss,
+            debit: amount,
             memo: `خسارة فرق عملة غير محققة ${c.currency_code}`,
           });
           lines.push({
             account_code: c.account_code,
-            credit: loss,
+            credit: amount,
             memo: `إعادة تقييم ${c.currency_code}`,
             partner_type: c.partner_type ?? null,
             partner_id: c.partner_id ?? null,
@@ -254,7 +306,17 @@ export class FxService {
         [revaluationId, entryId],
       );
 
-      return { revaluationId, journalEntryId: entryId, totalGain, totalLoss };
+      // الحسابات غير المصنفة (بلا ASSET/LIABILITY) لا تُنتج سلوكًا صامتًا.
+      const unclassifiedAccounts = Array.from(
+        new Set(computed.filter((c) => c.unclassified).map((c) => c.account_code)),
+      );
+      return {
+        revaluationId,
+        journalEntryId: entryId,
+        totalGain,
+        totalLoss,
+        unclassifiedAccounts,
+      };
     });
   }
 }

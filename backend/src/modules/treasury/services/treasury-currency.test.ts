@@ -16,11 +16,26 @@ function buildService(overrides: {
   treasuryRepo?: Record<string, any>;
   currencyService?: any;
 }) {
-  const captured: { journal?: any; transfer?: any; payment?: any } = {};
+  const captured: {
+    journal?: any;
+    transfer?: any;
+    transferInsert?: { fxGainLossAmount: number; exchangeRate: number };
+    payment?: any;
+  } = {};
   const txRunner = {
     withTransaction: (fn: (tx: any) => Promise<any>) =>
       fn({
-        query: overrides.txQuery ?? (async () => ({ rows: [] })),
+        query: async (sql: string, params?: any[]) => {
+          const res = await (overrides.txQuery ?? (async () => ({ rows: [] })))(sql, params);
+          if (sql.includes("INSERT INTO public.treasury_transfers")) {
+            // نحتجز fx_gain_loss_amount (الوسيط 16 = $16) لفحص إشارته.
+            captured.transferInsert = {
+              fxGainLossAmount: Number(params?.[15] ?? 0),
+              exchangeRate: Number(params?.[14] ?? 0),
+            };
+          }
+          return res;
+        },
       }),
   };
   const treasuryRepo = {
@@ -37,6 +52,8 @@ function buildService(overrides: {
       status: "confirmed",
       total: "265000.00",
       paid: "0",
+      currency_code: "USD",
+      exchange_rate: "2600",
     }),
     updateSalesInvoicePaid: async () => undefined,
     insertCustomerPaymentAllocation: async () => undefined,
@@ -76,6 +93,29 @@ test("customer payment in USD converts to base and records original_amount", asy
       if (sql.includes("sales_invoices"))
         return { rows: [{ currency_code: "USD", exchange_rate: "2600" }] };
       return { rows: [] };
+    },
+    treasuryRepo: {
+      // الفاتورة USD 100 بسعر 2600 ⇒ إجمالي 260,000 بالأساسي.
+      getInvoiceForUpdate: async () => ({
+        id: SALES_INVOICE_ID,
+        customer_id: CUSTOMER_ID,
+        invoice_number: "INV-1",
+        status: "confirmed",
+        total: "260000.00",
+        paid: "0",
+        currency_code: "USD",
+        exchange_rate: "2600",
+      }),
+      fetchOpenCustomerInvoices: async () => [
+        {
+          id: SALES_INVOICE_ID,
+          invoice_number: "INV-1",
+          total: "260000.00",
+          paid: "0",
+          currency_code: "USD",
+          exchange_rate: "2600",
+        },
+      ],
     },
   });
 
@@ -152,6 +192,17 @@ test("exchange transfer between USD and YER posts FX gain and balanced entry", a
   const fromLine = lines.find((l) => l.account_code === "1102");
   assert.equal(toLine.debit, 265000);
   assert.equal(fromLine.credit, 265000);
+  // سطر الوجهة YER = العملة الأساسية: أصلي 265000 وسعره 1.
+  assert.equal(toLine.currency_code, "YER");
+  assert.equal(toLine.exchange_rate, 1);
+  assert.equal(toLine.original_debit, 265000);
+  // سطر المصدر USD: سعره مقابل العملة الأساسية (2650) وأصله 100 — لا سعر 1 مع عملة أجنبية.
+  assert.equal(fromLine.currency_code, "USD");
+  assert.equal(fromLine.exchange_rate, 2650);
+  assert.equal(fromLine.original_credit, 100);
+  // earning: 100 USD × 2650 = 265000 = 265000 YER ⇒ لا فرق عملة.
+  assert.equal(lines.find((l) => l.account_code === "4913") ?? null, null);
+  assert.equal(lines.find((l) => l.account_code === "5711") ?? null, null);
   const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
   const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
   assert.equal(debit, credit);
@@ -194,6 +245,17 @@ test("exchange transfer records FX loss when source base value exceeds destinati
   const lossLine = lines.find((l) => l.account_code === "5711");
   assert.ok(lossLine, "expected FX loss line 5711");
   assert.equal(lossLine.debit, 5000);
+  // إشارة fx_gain_loss_amount المحاسبية: خسارة ⇒ سالب.
+  const transferInsert = captured.transferInsert;
+  assert.ok(transferInsert, "expected treasury_transfers insert captured");
+  assert.equal(transferInsert?.fxGainLossAmount, -5000);
+  // سطرا المصدر والوجهة: سعر كل عملة مقابل الأساسية وأصله الصحيح.
+  const fromLine = lines.find((l) => l.account_code === "1102");
+  const toLine = lines.find((l) => l.account_code === "1101");
+  assert.equal(fromLine.exchange_rate, 2650);
+  assert.equal(fromLine.original_credit, 100);
+  assert.equal(toLine.exchange_rate, 1);
+  assert.equal(toLine.original_debit, 260000);
   const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
   const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
   assert.equal(debit, credit);
@@ -215,9 +277,21 @@ test("split customer receipt posts realized FX per tender and remains balanced",
         customer_id: CUSTOMER_ID,
         invoice_number: "INV-FX",
         status: "confirmed",
-        total: "50000",
+        total: "60000",
         paid: "0",
+        currency_code: "USD",
+        exchange_rate: "500",
       }),
+      fetchOpenCustomerInvoices: async () => [
+        {
+          id: SALES_INVOICE_ID,
+          invoice_number: "INV-FX",
+          total: "60000",
+          paid: "0",
+          currency_code: "USD",
+          exchange_rate: "500",
+        },
+      ],
     },
   });
 
@@ -294,7 +368,19 @@ test("split receipt in base currency against a foreign invoice records realized 
         status: "confirmed",
         total: "50000",
         paid: "0",
+        currency_code: "USD",
+        exchange_rate: "500",
       }),
+      fetchOpenCustomerInvoices: async () => [
+        {
+          id: SALES_INVOICE_ID,
+          invoice_number: "INV-CROSS",
+          total: "50000",
+          paid: "0",
+          currency_code: "USD",
+          exchange_rate: "500",
+        },
+      ],
     },
   });
 
@@ -319,4 +405,104 @@ test("split receipt in base currency against a foreign invoice records realized 
     lines.reduce((sum, line) => sum + (line.debit ?? 0), 0),
     lines.reduce((sum, line) => sum + (line.credit ?? 0), 0),
   );
+});
+
+test("exchange transfer records FX gain with positive sign when destination base value exceeds source", async () => {
+  const { service, captured } = buildService({
+    treasuryRepo: { insertCustomerPayment: async () => "x" },
+    txQuery: async (sql, params) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("JOIN public.accounts a ON a.id = c.account_id")) {
+        return { rows: [{ code: params?.[0] === FROM_CASHBOX ? "1102" : "1101" }] };
+      }
+      if (sql.includes("FROM public.cashboxes")) {
+        const id = params?.[0];
+        if (sql.includes("currency_code")) {
+          return { rows: [{ c: id === FROM_CASHBOX ? "USD" : "YER" }] };
+        }
+        return { rows: [{ ok: true }] };
+      }
+      if (sql.includes("fn_next_treasury_transfer_number")) return { rows: [{ n: "TRF-3" }] };
+      if (sql.includes("INSERT INTO public.treasury_transfers")) return { rows: [{ id: "trf-3" }] };
+      return { rows: [] };
+    },
+    currencyService: {
+      resolveRateInner: async () => ({ rate: 2650, via: "DIRECT" }),
+    },
+  });
+
+  // Source USD 100 base = 265000, destination YER 270000 => gain 5000.
+  await (service as any).recordTreasuryTransfer(session, {
+    amount: 100,
+    fromAmount: 100,
+    toAmount: 270000,
+    exchangeRate: 2700,
+    fromCashboxId: FROM_CASHBOX,
+    toCashboxId: TO_CASHBOX,
+  });
+
+  const lines = captured.journal.lines as any[];
+  const gainLine = lines.find((l) => l.account_code === "4913");
+  assert.ok(gainLine, "expected FX gain line 4913");
+  assert.equal(gainLine.credit, 5000);
+  // الإشارة المحاسبية: ربح ⇒ موجب.
+  assert.equal(captured.transferInsert?.fxGainLossAmount, 5000);
+  // لا سطر خسارة.
+  assert.equal(lines.find((l) => l.account_code === "5711") ?? null, null);
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
+});
+
+test("exchange transfer between two foreign currencies records both line rates and original amounts", async () => {
+  const { service, captured } = buildService({
+    treasuryRepo: { insertCustomerPayment: async () => "x" },
+    txQuery: async (sql, params) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("JOIN public.accounts a ON a.id = c.account_id")) {
+        return { rows: [{ code: params?.[0] === FROM_CASHBOX ? "1103" : "1104" }] };
+      }
+      if (sql.includes("FROM public.cashboxes")) {
+        const id = params?.[0];
+        if (sql.includes("currency_code")) {
+          return { rows: [{ c: id === FROM_CASHBOX ? "USD" : "SAR" }] };
+        }
+        return { rows: [{ ok: true }] };
+      }
+      if (sql.includes("fn_next_treasury_transfer_number")) return { rows: [{ n: "TRF-4" }] };
+      if (sql.includes("INSERT INTO public.treasury_transfers")) return { rows: [{ id: "trf-4" }] };
+      return { rows: [] };
+    },
+    currencyService: {
+      resolveRateInner: async (_tx: any, from: string) => ({
+        rate: from === "USD" ? 2650 : from === "SAR" ? 705 : 1,
+        via: "DIRECT",
+      }),
+    },
+  });
+
+  // 100 USD (base 265,000) → 375.887 SAR ≈ 375.89 SAR (base 265,000) → no FX (rounding).
+  await (service as any).recordTreasuryTransfer(session, {
+    amount: 100,
+    fromAmount: 100,
+    toAmount: 375.89,
+    exchangeRate: 3.7589,
+    fromCashboxId: FROM_CASHBOX,
+    toCashboxId: TO_CASHBOX,
+  });
+
+  const lines = captured.journal.lines as any[];
+  const fromLine = lines.find((l) => l.account_code === "1103");
+  const toLine = lines.find((l) => l.account_code === "1104");
+  assert.equal(fromLine.currency_code, "USD");
+  assert.equal(fromLine.exchange_rate, 2650);
+  assert.equal(fromLine.original_credit, 100);
+  assert.equal(fromLine.credit, 265000);
+  assert.equal(toLine.currency_code, "SAR");
+  assert.equal(toLine.exchange_rate, 705);
+  assert.equal(toLine.original_debit, 375.89);
+  assert.equal(toLine.debit, Math.round(375.89 * 705 * 100) / 100);
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
 });

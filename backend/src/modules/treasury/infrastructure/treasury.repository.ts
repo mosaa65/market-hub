@@ -412,14 +412,24 @@ export class TreasuryRepository {
     tx: PoolClient,
     supplierId: string,
     excludeInvoiceId?: string | null,
-  ): Promise<Array<{ id: string; invoice_number: string; total: string; paid: string }>> {
+  ): Promise<Array<{
+    id: string;
+    invoice_number: string;
+    total: string;
+    paid: string;
+    currency_code?: string | null;
+    exchange_rate?: string | null;
+  }>> {
     const { rows } = await tx.query<{
       id: string;
       invoice_number: string;
       total: string;
       paid: string;
+      currency_code: string | null;
+      exchange_rate: string | null;
     }>(
-      `SELECT id::text, invoice_number, total::text, paid::text
+      `SELECT id::text, invoice_number, total::text, paid::text,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
          FROM public.purchase_invoices
         WHERE supplier_id = $1::uuid
           AND total > paid
@@ -562,14 +572,24 @@ export class TreasuryRepository {
     tx: PoolClient,
     customerId: string,
     excludeInvoiceId?: string | null,
-  ): Promise<Array<{ id: string; invoice_number: string; total: string; paid: string }>> {
+  ): Promise<Array<{
+    id: string;
+    invoice_number: string;
+    total: string;
+    paid: string;
+    currency_code?: string | null;
+    exchange_rate?: string | null;
+  }>> {
     const { rows } = await tx.query<{
       id: string;
       invoice_number: string;
       total: string;
       paid: string;
+      currency_code: string | null;
+      exchange_rate: string | null;
     }>(
-      `SELECT id::text, invoice_number, total::text, paid::text
+      `SELECT id::text, invoice_number, total::text, paid::text,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
          FROM public.sales_invoices
         WHERE customer_id = $1::uuid
           AND total > paid
