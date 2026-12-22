@@ -3,6 +3,8 @@ import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/typ
 import { DetailedTableTemplate } from "./templates/detailed-table-template";
 import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
+import { ReportEmptyState } from "./shared/report-states";
+import { isReportAvailable } from "@/lib/reports/availability";
 
 interface ReportTemplateRendererProps {
   definition: ReportDefinition;
@@ -66,6 +68,15 @@ export function ReportTemplateRenderer({
     definition.id.startsWith("custom-") ||
     (definition as any).customGroupBy,
   );
+
+  if (!isReportAvailable(definition)) {
+    return (
+      <ReportEmptyState
+        title={`تقرير «${definition.titleAr}» قيد التطوير`}
+        description="أوقفنا عرض هذا التقرير مؤقتًا حتى يُبنى على مصدر بياناته الصحيح، بدل عرض بيانات لا تخصه."
+      />
+    );
+  }
 
   switch (currentView) {
     case "grouped":
