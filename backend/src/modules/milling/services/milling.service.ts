@@ -42,6 +42,10 @@ import {
 } from "../dto/milling.dto";
 
 /** سعر/أجرة الوحدة يُحفظ بـ 9 منازل حتى لا يضيع كسر القسمة عند إعادة الضرب بالكمية. */
+function round3(value: number): number {
+  return Math.round((Number(value) || 0) * 1000) / 1000;
+}
+
 function roundUnit9(value: number): number {
   return Math.round((Number(value) || 0) * 1e9) / 1e9;
 }
@@ -1778,6 +1782,283 @@ export class MillingService {
     }
   }
 
+  /** صف في دفتر «الكمية المدفوعة الأجور مسبقاً» (موجب = إضافة، سالب = استهلاك). */
+  private async insertPrepaidRow(
+    tx: any,
+    session: ServerSession,
+    row: {
+      customerId: string;
+      warehouseId: string;
+      itemId: string;
+      bags: number;
+      kg: number;
+      sourceType:
+        | "intake_invoiced"
+        | "milling_consumed"
+        | "milling_reversed"
+        | "intake_edit";
+      sourceId: string | null;
+      reference: string | null;
+    },
+  ): Promise<void> {
+    if (Math.abs(Number(row.bags) || 0) < 0.0005 && Math.abs(Number(row.kg) || 0) < 0.0005) return;
+    await tx.query(
+      `INSERT INTO public.milling_fee_prepaid_ledger
+         (customer_id, warehouse_id, item_id, bags, kg, source_type, source_id, reference, created_by)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6, $7::uuid, $8, $9::uuid)`,
+      [
+        row.customerId,
+        row.warehouseId,
+        row.itemId,
+        String(round3(row.bags)),
+        String(round3(row.kg)),
+        row.sourceType,
+        row.sourceId,
+        row.reference,
+        session.userId,
+      ],
+    );
+  }
+
+  /** سند استلام عيني فقط: لا فاتورة ولا قيد ولا ذمة ولا دفع. */
+  private async createReceiptOnlyDocument(
+    tx: any,
+    session: ServerSession,
+    input: MillingServiceDocumentDto,
+  ) {
+    if (
+      round2(input.serviceTotal ?? 0) > 0 ||
+      round2(input.paid ?? 0) > 0 ||
+      round2(input.discount ?? 0) > 0 ||
+      (input.paymentSplits?.length ?? 0) > 0
+    ) {
+      throw new BusinessRuleError(
+        "أجور الطحن والدفع تُسجَّل الآن في شاشة طحن الحبوب — سند الاستلام يسجّل العميل والكمية فقط",
+      );
+    }
+    const { documentId, documentNumber } = await this.custodyDocRepo.insertServiceDocument(tx, {
+      customerId: input.customerId,
+      warehouseId: input.warehouseId,
+      billingBasis: input.billingBasis,
+      feePerUnit: 0,
+      feeQuantity: 0,
+      invoiceId: null,
+      status: "RECEIVED",
+      createdBy: session.userId,
+      receivedAt: input.documentDate ?? null,
+    });
+    const receiptNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+    for (const g of input.grains) {
+      await this.custodyRepo.insertCustodyMovement(tx, {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        itemId: g.itemId,
+        movementType: "INTAKE",
+        bags: g.bags,
+        kg: g.kg,
+        referenceNumber: receiptNumber,
+        notes: [`استلام بموجب مستند ${documentNumber}`, input.notes?.trim() || null]
+          .filter(Boolean)
+          .join(" — "),
+        createdBy: session.userId,
+        createdAt: input.documentDate ?? null,
+      });
+    }
+    await this.custodyDocRepo.linkMovementsToDocument(tx, {
+      documentId,
+      docNumber: receiptNumber,
+    });
+    return {
+      ok: true,
+      documentId,
+      documentNumber,
+      invoiceId: null,
+      invoiceNumber: null,
+      total: 0,
+      paid: 0,
+      advanceApplied: 0,
+      remaining: 0,
+    };
+  }
+
+  /** تعديل سند استلام عيني (بلا فاتورة): الحبوب والعميل والمستودع والتاريخ فقط. */
+  private async updateReceiptOnlyIntake(
+    tx: any,
+    session: ServerSession,
+    documentId: string,
+    doc: NonNullable<Awaited<ReturnType<CustodyDocumentRepository["lockMillingIntakeForEdit"]>>>,
+    input: UpdateMillingIntakeDto,
+  ) {
+    const editability = await this.custodyDocRepo.evaluateMillingIntakeEditability(
+      tx,
+      documentId,
+      doc,
+      null,
+    );
+    if (editability.editMode === "blocked") {
+      throw new BusinessRuleError(editability.blockers[0] ?? "لا يمكن تعديل هذا السند");
+    }
+    if (editability.editMode === "fee_only") {
+      throw new BusinessRuleError(
+        editability.custodyLockedReasons[0] ??
+          "تم طحن أو تسليم حبوب هذا السند — لا يمكن تعديل الكميات",
+      );
+    }
+    const originalDate = (doc.received_at || "").slice(0, 10);
+    const targetDate = input.documentDate ? input.documentDate.slice(0, 10) : originalDate;
+    const dateChanged = Boolean(targetDate && targetDate !== originalDate);
+    const currentRevision = Number(doc.revision_count ?? 1);
+    const nextRevision = currentRevision + 1;
+    const editReason = input.editReason.trim();
+
+    const oldGrains = await this.custodyDocRepo.getMillingIntakeCustodyLines(tx, documentId);
+    const oldByItem = new Map<string, { bags: number; kg: number }>();
+    for (const og of oldGrains) {
+      const cur = oldByItem.get(og.item_id) ?? { bags: 0, kg: 0 };
+      cur.bags += Number(og.bags_in || 0);
+      cur.kg += Number(og.kg_in || 0);
+      oldByItem.set(og.item_id, cur);
+    }
+    const newByItem = new Map<string, { bags: number; kg: number }>();
+    for (const ng of input.grains) {
+      const cur = newByItem.get(ng.itemId) ?? { bags: 0, kg: 0 };
+      cur.bags += Number(ng.bags || 0);
+      cur.kg += Number(ng.kg || 0);
+      newByItem.set(ng.itemId, cur);
+    }
+    for (const [itemId, oldQty] of oldByItem.entries()) {
+      const bal = await this.custodyRepo.lockCustodyBalance(
+        tx,
+        doc.customer_id,
+        doc.warehouse_id,
+        itemId,
+      );
+      const addBack =
+        input.customerId === doc.customer_id && input.warehouseId === doc.warehouse_id
+          ? (newByItem.get(itemId) ?? { bags: 0, kg: 0 })
+          : { bags: 0, kg: 0 };
+      if (
+        bal.kg - oldQty.kg + addBack.kg < -0.0005 ||
+        bal.bags - oldQty.bags + addBack.bags < -0.0005
+      ) {
+        throw new BusinessRuleError(
+          "لا يمكن تقليل الكمية أو تغيير العميل لأن جزءاً من أمانة هذا الصنف قد تم صرفه أو تسليمه بالفعل",
+        );
+      }
+    }
+
+    const summarize = (rows: Array<{ bags_in: string; kg_in: string }>) => ({
+      bags: rows.reduce((a, g) => a + Number(g.bags_in || 0), 0),
+      kg: rows.reduce((a, g) => a + Number(g.kg_in || 0), 0),
+    });
+    const beforeSnapshot = {
+      document: doc,
+      invoice: null,
+      editMode: "full",
+      summary: { ...summarize(oldGrains), total: 0, paid: 0, discount: 0 },
+      items: oldGrains.map((g) => ({
+        item_id: g.item_id,
+        product_name_ar: g.item_name,
+        bags: Number(g.bags_in || 0),
+        kg: Number(g.kg_in || 0),
+        quantity: Number(g.bags_in || 0) || Number(g.kg_in || 0),
+      })),
+    };
+
+    const custodyDocNumber =
+      oldGrains[0]?.doc_number || (await this.custodyRepo.nextCustodyReceiptNumber(tx));
+    await this.custodyDocRepo.deleteMillingIntakeCustodyLines(tx, documentId);
+    const receivedAt = dateChanged ? targetDate : doc.received_at;
+    await this.custodyDocRepo.updateMillingServiceDocumentHeader(tx, {
+      documentId,
+      customerId: input.customerId,
+      warehouseId: input.warehouseId,
+      billingBasis: input.billingBasis,
+      feePerUnit: 0,
+      feeQuantity: 0,
+      receivedAt,
+      revisionCount: nextRevision,
+      editedBy: session.userId,
+      editReason,
+    });
+    for (const g of input.grains) {
+      await this.custodyRepo.insertCustodyMovement(tx, {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        itemId: g.itemId,
+        movementType: "INTAKE",
+        bags: g.bags,
+        kg: g.kg,
+        referenceNumber: custodyDocNumber,
+        notes: `استلام بموجب مستند ${doc.document_number} (v${nextRevision})`,
+        createdBy: session.userId,
+        millingDocumentId: documentId,
+        createdAt: receivedAt,
+        revisionCount: nextRevision,
+        editedBy: session.userId,
+        editReason,
+      });
+    }
+
+    const [newDoc, newGrains] = await Promise.all([
+      this.custodyDocRepo.lockMillingIntakeForEdit(tx, documentId),
+      this.custodyDocRepo.getMillingIntakeCustodyLines(tx, documentId),
+    ]);
+    await this.custodyDocRepo.insertMillingRevision(tx, {
+      documentType: "milling_intake",
+      documentId,
+      documentNumber: doc.document_number,
+      revisionNumber: nextRevision,
+      editReason,
+      editedBy: session.userId,
+      beforeSnapshot,
+      afterSnapshot: {
+        document: newDoc,
+        invoice: null,
+        summary: { ...summarize(newGrains), total: 0, paid: 0, discount: 0 },
+        items: newGrains.map((g) => ({
+          item_id: g.item_id,
+          product_name_ar: g.item_name,
+          bags: Number(g.bags_in || 0),
+          kg: Number(g.kg_in || 0),
+          quantity: Number(g.bags_in || 0) || Number(g.kg_in || 0),
+        })),
+      },
+      reversedJournalEntryId: null,
+      newJournalEntryId: null,
+    });
+    await tx.query(
+      `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+       VALUES ($1::uuid, 'milling.intake.edited', 'milling_service_document', $2::uuid, $3::jsonb)`,
+      [
+        session.userId,
+        documentId,
+        JSON.stringify({
+          documentNumber: doc.document_number,
+          revisionNumber: nextRevision,
+          editReason,
+          receiptOnly: true,
+          previous: summarize(oldGrains),
+          next: summarize(newGrains),
+        }),
+      ],
+    );
+    return {
+      ok: true,
+      documentId,
+      documentNumber: doc.document_number,
+      invoiceId: null,
+      invoiceNumber: null,
+      revisionNumber: nextRevision,
+      total: 0,
+      paid: 0,
+      advanceApplied: 0,
+      remaining: 0,
+      reversedJournalEntryId: null,
+      newJournalEntryId: null,
+    };
+  }
+
   async createServiceDocument(
     session: ServerSession,
     input: MillingServiceDocumentDto,
@@ -1795,6 +2076,11 @@ export class MillingService {
     return this.txRunner
       .withTransaction(async (tx) => {
         await this.assertMillingRole(session, tx);
+
+        // بعد نقل الأجور إلى الطحن: سند الاستلام عيني فقط (عميل + مستودع + حبوب).
+        if ((await this.millingFeeStage(tx)) === "milling") {
+          return this.createReceiptOnlyDocument(tx, session, input);
+        }
 
         const settlement = await this.prepareFeeSettlement(tx, input);
         const { gross, total, advanceApplied, effectivePaid, finalRemaining } = settlement;
@@ -1840,6 +2126,20 @@ export class MillingService {
           documentId,
           docNumber: receiptNumber,
         });
+        // المسار القديم: أجور هذه الكمية مدفوعة الآن، فتُضاف لرصيد «المدفوع مسبقاً»
+        // حتى لا تُفوتر مرة ثانية إذا أُعيد المفتاح إلى مرحلة الطحن.
+        for (const g of input.grains) {
+          await this.insertPrepaidRow(tx, session, {
+            customerId: input.customerId,
+            warehouseId: input.warehouseId,
+            itemId: g.itemId,
+            bags: g.bags,
+            kg: g.kg,
+            sourceType: "intake_invoiced",
+            sourceId: documentId,
+            reference: documentNumber,
+          });
+        }
 
         // 4+5. دفتر العميل للمتبقي + القيد المحاسبي + الدفع المجزأ
         await this.postFeeInvoiceEffects(tx, session, input, settlement, {
@@ -1927,8 +2227,8 @@ export class MillingService {
     ok: boolean;
     documentId: string;
     documentNumber: string;
-    invoiceId: string;
-    invoiceNumber: string;
+    invoiceId: string | null;
+    invoiceNumber: string | null;
     revisionNumber: number;
     total: number;
     paid: number;
@@ -1955,9 +2255,11 @@ export class MillingService {
           );
         }
 
-        const invoice = doc.sales_invoice_id
-          ? await this.salesRepo.lockSalesInvoiceForEdit(tx, doc.sales_invoice_id)
-          : null;
+        // سند استلام عيني (بعد نقل الأجور إلى الطحن): تعديل الكميات فقط.
+        if (!doc.sales_invoice_id) {
+          return this.updateReceiptOnlyIntake(tx, session, documentId, doc, input);
+        }
+        const invoice = await this.salesRepo.lockSalesInvoiceForEdit(tx, doc.sales_invoice_id);
         if (!invoice) {
           throw new BusinessRuleError("لا توجد فاتورة أجور مرتبطة بهذا السند");
         }
@@ -2272,6 +2574,31 @@ export class MillingService {
 
         // ٥. إعادة إدراج سطور الحبوب في دفتر الأمانات (في التعديل الكامل فقط؛ في fee_only تبقى سطور الأمانة كما هي)
         if (!isFeeOnly) {
+          // رصيد «المدفوع مسبقاً» يتبع كمية السند المفوتر: عكس القديم وإضافة الجديد.
+          for (const [itemId, q] of oldByItem.entries()) {
+            await this.insertPrepaidRow(tx, session, {
+              customerId: doc.customer_id,
+              warehouseId: doc.warehouse_id,
+              itemId,
+              bags: -q.bags,
+              kg: -q.kg,
+              sourceType: "intake_edit",
+              sourceId: documentId,
+              reference: `${doc.document_number} v${nextRevision}`,
+            });
+          }
+          for (const [itemId, q] of newByItem.entries()) {
+            await this.insertPrepaidRow(tx, session, {
+              customerId: input.customerId,
+              warehouseId: input.warehouseId,
+              itemId,
+              bags: q.bags,
+              kg: q.kg,
+              sourceType: "intake_edit",
+              sourceId: documentId,
+              reference: `${doc.document_number} v${nextRevision}`,
+            });
+          }
           for (const g of input.grains) {
             await this.custodyRepo.insertCustodyMovement(tx, {
               customerId: input.customerId,
