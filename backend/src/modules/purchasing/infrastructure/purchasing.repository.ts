@@ -140,6 +140,54 @@ export class PurchasingRepository {
     return { factor, increment: Number(row.increment) || 1 };
   }
 
+  /**
+   * الكمية القابلة للإرجاع لكل سطر في فاتورة المشتريات (بالوحدة الأساسية) بعد خصم
+   * المرتجع سابقًا وما بيع من بضاعتها — المصدر الواحد مع شاشة المرتجع.
+   */
+  async getPurchaseReturnableQuantities(
+    tx: PoolClient,
+    invoiceId: string,
+  ): Promise<
+    Map<string, { invoiceQty: number; returnedQty: number; soldQty: number; returnableQty: number }>
+  > {
+    const { rows } = await tx.query<{
+      invoice_item_id: string;
+      invoice_quantity: string;
+      returned_quantity: string;
+      sold_quantity: string;
+      returnable_quantity: string;
+    }>(
+      `SELECT invoice_item_id::text, invoice_quantity::text, returned_quantity::text,
+              sold_quantity::text, returnable_quantity::text
+         FROM public.purchase_invoice_returnable_quantities($1::uuid)`,
+      [invoiceId],
+    );
+    return new Map(
+      rows.map((row) => [
+        row.invoice_item_id,
+        {
+          invoiceQty: Number(row.invoice_quantity),
+          returnedQty: Number(row.returned_quantity),
+          soldQty: Number(row.sold_quantity),
+          returnableQty: Number(row.returnable_quantity),
+        },
+      ]),
+    );
+  }
+
+  /** معرّفات الموردين النقديين للنظام (is_system / CASH_SUPPLIER) من بين المعرّفات المعطاة. */
+  async findCashSupplierIds(tx: PoolClient, supplierIds: string[]): Promise<Set<string>> {
+    const ids = [...new Set(supplierIds.filter(Boolean))];
+    if (ids.length === 0) return new Set();
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id::text AS id FROM public.suppliers
+        WHERE id = ANY($1::uuid[])
+          AND (coalesce(is_system, false) OR system_key = 'CASH_SUPPLIER')`,
+      [ids],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   async getSupplierBalanceForUpdate(tx: PoolClient, supplierId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
       "SELECT coalesce(balance, 0)::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",

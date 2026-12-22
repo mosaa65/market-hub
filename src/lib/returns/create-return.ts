@@ -5,7 +5,10 @@
  * الواجهة نحيفة ومتماثلة بين مسارَي المبيعات والمشتريات.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { addReturnableQuantities } from "@/lib/invoice-returnable-quantities";
+import {
+  addReturnableQuantities,
+  quantityIncrementDecimals,
+} from "@/lib/invoice-returnable-quantities";
 
 export type ReturnKind = "sales" | "purchase";
 
@@ -92,6 +95,11 @@ export interface ReturnItemOption {
   sold?: number;
   /** ما أُرجع سابقاً من هذا السطر (بوحدة الإدخال). */
   returned_before?: number;
+  /**
+   * مرتجع المشتريات فقط: ما بيع من بضاعة هذا السطر بعد شرائها (بوحدة الإدخال)؛
+   * مخصوم من `available` لأن المباع لم يعد في المخزون لإرجاعه للمورد.
+   */
+  sold_after_purchase?: number;
   /** خطوة الوحدة — تحدد عدد الخانات العشرية. */
   step: number;
   /** سعر/تكلفة الوحدة كما ظهرت في الفاتورة أو في الكتالوج. */
@@ -306,6 +314,30 @@ export async function fetchInvoiceReturnItems(
     rawItems,
   );
 
+  // مرتجع المشتريات: ما بيع من بضاعة الفاتورة لا يُرجع للمورد. الخادم يطبق القاعدة
+  // نفسها؛ إن تعذّرت القراءة هنا نُكمل بحد المرتجع السابق ويرفض الخادم أي تجاوز.
+  const soldByLine = new Map<string, { sold: number; returnable: number }>();
+  if (kind === "purchase") {
+    const { data: rows, error } = await (supabase as any).rpc(
+      "purchase_invoice_returnable_quantities",
+      { p_invoice_id: invoiceId },
+    );
+    if (error) {
+      console.warn("purchase_invoice_returnable_quantities failed", error);
+    } else {
+      for (const row of (rows ?? []) as Array<{
+        invoice_item_id: string;
+        sold_quantity: number | string;
+        returnable_quantity: number | string;
+      }>) {
+        soldByLine.set(row.invoice_item_id, {
+          sold: Number(row.sold_quantity) || 0,
+          returnable: Number(row.returnable_quantity) || 0,
+        });
+      }
+    }
+  }
+
   // نعرض كل أسطر الفاتورة (حتى المرتجعة بالكامل) ليرى المستخدم الصورة كاملة؛
   // الكمية القابلة للإدخال مقيدة بالمتاح.
   const items: ReturnItemOption[] = enriched
@@ -313,9 +345,25 @@ export async function fetchInvoiceReturnItems(
     .map((item: any) => {
       const product = item.products;
       const sold = Number(item.entered_quantity ?? item.quantity ?? 0);
-      const available = Number(
+      const returnableAfterPriorReturns = Number(
         item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
       );
+      const step = Number(
+        item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001,
+      );
+      const factor = Number(item.uom_conversion_factor) || 1;
+      const soldInfo = soldByLine.get(item.id);
+      const soldAfterPurchase = soldInfo ? Math.round((soldInfo.sold / factor) * 1e6) / 1e6 : 0;
+      const available = soldInfo
+        ? Math.min(
+            returnableAfterPriorReturns,
+            Number(
+              (
+                Math.floor((Math.max(0, soldInfo.returnable) / factor + 1e-9) / step) * step
+              ).toFixed(quantityIncrementDecimals(step)),
+            ),
+          )
+        : returnableAfterPriorReturns;
       return {
         key: `inv:${item.id}`,
         invoice_item_id: item.id,
@@ -327,8 +375,9 @@ export async function fetchInvoiceReturnItems(
         uom_id: item.uom_id ?? null,
         available,
         sold,
-        returned_before: Math.max(0, Math.round((sold - available) * 1e6) / 1e6),
-        step: Number(item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001),
+        returned_before: Math.max(0, Math.round((sold - returnableAfterPriorReturns) * 1e6) / 1e6),
+        sold_after_purchase: soldAfterPurchase,
+        step,
         unit_price: Number(item[enteredPriceColumn] ?? item[priceColumn] ?? 0),
         tax_per_unit: moneyPerUnit(item.tax, item.entered_quantity ?? item.quantity),
         landed_per_unit:
