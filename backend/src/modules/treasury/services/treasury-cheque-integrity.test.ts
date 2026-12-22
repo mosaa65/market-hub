@@ -246,8 +246,8 @@ test("bounceCheque for legacy invoice-only cheque reduces paid and updates payme
   assert.equal(entry.sourceType, "cheque_bounce");
 });
 
-test("bounceCheque rejects a cheque that is already cleared or bounced", async () => {
-  for (const status of ["CLEARED", "BOUNCED", "RETURNED"]) {
+test("bounceCheque rejects a cheque that is already bounced or returned", async () => {
+  for (const status of ["BOUNCED", "RETURNED"]) {
     const { service, journalCalls, repoCalls } = makeService({
       cheque: {
         id: CHEQUE_ID,
@@ -345,4 +345,39 @@ test("bounceCheque uses the actual ledger net when it differs from the cheque am
   assert.equal(entry.lines.find((l) => l.debit)?.debit, 300);
   assert.equal(entry.lines.find((l) => l.credit)?.credit, 300);
   assert.equal(journalBalance(entry.lines).balanced, true);
+});
+
+test("bounceCheque after clear credits the clearing bank account instead of 1221", async () => {
+  const { service, queries, journalCalls } = makeService({
+    cheque: {
+      id: CHEQUE_ID,
+      cheque_number: "CHQ-CLR",
+      amount: "300.00",
+      status: "CLEARED",
+      drawer: null,
+      bank_name: "Bank",
+      due_date: "2026-12-20",
+      customer_id: CUSTOMER_ID,
+      invoice_id: INVOICE_ID,
+      payment_id: PAYMENT_ID,
+      clearing_bank_account_id: BANK_ID,
+      journal_entry_id: "clearing-entry",
+    },
+    txQuery: async (sql: string) => {
+      if (sql.includes("company_bank_accounts")) return { rows: [{ code: "1112" }] };
+      if (sql.includes("sum(credit - debit)")) return { rows: [{ net: "300.00" }] };
+      return { rows: [] };
+    },
+  });
+
+  await service.bounceCheque(session, { chequeId: CHEQUE_ID } as never);
+
+  const entry = journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(entry.lines.find((l) => l.debit)?.account_code, "1211");
+  assert.equal(entry.lines.find((l) => l.credit)?.account_code, "1112");
+  assert.equal(entry.lines.find((l) => l.credit)?.credit, 300);
+  assert.equal(journalBalance(entry.lines).balanced, true);
+  assert.ok(queries.some((q) => q.sql.includes("company_bank_accounts")));
 });

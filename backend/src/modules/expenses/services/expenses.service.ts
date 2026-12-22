@@ -499,10 +499,12 @@ export class ExpensesService {
       });
       await this.expensesRepo.deleteExpenseLines(tx, input.entryId);
       await this.insertComputedLines(tx, input.entryId, computed);
-      // تحديث الإجمالي والضريبة معًا — كان tax_amount يُترك بقيمته القديمة.
+      // الضريبة مشتقة من سطور المصروف (expense_lines.tax_amount) في lockExpenseById؛
+      // لذلك إعادة كتابة السطور أعلاه تحدّثها تلقائيًا. نحدّث الإجمالي فقط
+      // (لا يوجد عمود tax_amount في expense_entries).
       await tx.query(
-        "UPDATE public.expense_entries SET total_amount = $2::numeric, tax_amount = $3::numeric WHERE id = $1::uuid",
-        [input.entryId, String(computed.totalAmount), String(computed.totalTax)],
+        "UPDATE public.expense_entries SET total_amount = $2::numeric WHERE id = $1::uuid",
+        [input.entryId, String(computed.totalAmount)],
       );
 
       const version = await this.expensesRepo.updateExpenseStatusVersioned(

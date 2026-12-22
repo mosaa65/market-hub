@@ -1406,9 +1406,11 @@ export class TreasuryService {
 
       const cheque = await this.treasuryRepo.lockChequeById(tx, input.chequeId);
       if (!cheque) throw new NotFoundError("cheque", input.chequeId);
-      if (!["RECEIVED", "UNDER_COLLECTION"].includes(cheque.status)) {
+      // يُقبل الارتداد للشيك المعلّق أو المحصّل (ارتداد بعد الإيداع/التحصيل).
+      if (!["RECEIVED", "UNDER_COLLECTION", "CLEARED"].includes(cheque.status)) {
         throw new BusinessRuleError(`لا يمكن ارتداد شيك حالته الحالية: ${cheque.status}`);
       }
+      const wasCleared = cheque.status === "CLEARED";
 
       const amount = Number(cheque.amount);
       const reason = input.reason?.trim() || "ارتداد";
@@ -1493,7 +1495,13 @@ export class TreasuryService {
         this.cacheService.delete("catalog:customers");
       }
 
-      // 3) قيد ارتداد الشيك: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
+      // 3) قيد الارتداد:
+      //    - شيك معلّق: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
+      //    - شيك محصّل: Dr ذمم العملاء 1211 / Cr حساب البنك الذي أُودع فيه (عكس التحصيل)
+      let contraAccount = "1221";
+      if (wasCleared) {
+        contraAccount = (await this.bankAccountCode(tx, cheque.clearing_bank_account_id)) || "1111";
+      }
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${reason}`,
         entryDate: todayStr,
@@ -1509,9 +1517,11 @@ export class TreasuryService {
             memo: `إعادة قيد شيك مرتد ${cheque.cheque_number} على ذمة العميل`,
           },
           {
-            account_code: "1221",
+            account_code: contraAccount,
             credit: amount,
-            memo: `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
+            memo: wasCleared
+              ? `إلغاء تحصيل شيك مرتد ${cheque.cheque_number} من البنك`
+              : `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
           },
         ],
       });

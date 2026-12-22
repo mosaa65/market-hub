@@ -142,9 +142,17 @@ test("createExpense returns the first entry when the idempotency key is replayed
   assert.equal(res.entryNumber, "EXP-EXISTING");
 });
 
-test("updateExpense updates tax_amount together with total_amount", async () => {
+test("updateExpense re-writes lines (tax is derived from lines) and updates total_amount", async () => {
   const queries: Array<{ sql: string; params?: unknown[] }> = [];
-  const { service } = makeService({ queries });
+  const linesWritten: Array<Record<string, unknown>> = [];
+  const { service } = makeService({
+    queries,
+    repo: {
+      insertExpenseLine: async (_tx: unknown, line: Record<string, unknown>) => {
+        linesWritten.push(line);
+      },
+    },
+  });
 
   await service.updateExpense(session, {
     entryId: ENTRY_ID,
@@ -153,9 +161,12 @@ test("updateExpense updates tax_amount together with total_amount", async () => 
 
   const update = queries.find((q) => q.sql.includes("SET total_amount"));
   assert.ok(update);
-  assert.match(update!.sql, /tax_amount/);
+  // tax_amount is not a column on expense_entries; tax lives in expense_lines.
+  assert.doesNotMatch(update!.sql, /tax_amount/);
   assert.equal(update!.params?.[1], "220");
-  assert.equal(update!.params?.[2], "20");
+  assert.equal(linesWritten.length, 1);
+  assert.equal(linesWritten[0].taxAmount, 20);
+  assert.equal(linesWritten[0].totalAmount, 220);
 });
 
 test("postExpense uses expense_date as the journal entry date, not payment date", async () => {

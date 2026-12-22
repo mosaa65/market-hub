@@ -18,6 +18,7 @@ export interface ChequeLockRow {
   customer_id: string | null;
   invoice_id: string | null;
   payment_id: string | null;
+  clearing_bank_account_id: string | null;
   journal_entry_id: string | null;
 }
 
@@ -638,6 +639,7 @@ export class TreasuryRepository {
     const { rows } = await tx.query<ChequeLockRow>(
       `SELECT id::text, cheque_number, amount::text, status::text, drawer_name AS drawer,
               bank_name, due_date::text, customer_id::text, invoice_id::text, payment_id::text,
+              clearing_bank_account_id::text,
               clearing_journal_entry_id::text AS journal_entry_id
          FROM public.cheques_register WHERE id = $1::uuid FOR UPDATE`,
       [chequeId],
