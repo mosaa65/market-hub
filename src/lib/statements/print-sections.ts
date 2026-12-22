@@ -278,42 +278,9 @@ function renderFilterAndWarnings(result: StatementResult, lang: "ar" | "en"): st
   return blocks.join("");
 }
 
-function renderInformationalSection(result: StatementResult, lang: "ar" | "en"): string {
-  if (!result.informationalRows || result.informationalRows.length === 0) return "";
-  const ar = lang === "ar";
-  const rowsHtml = result.informationalRows
-    .map(
-      (row) => `<tr>
-        <td>${esc(fmtDate(row.occurredAt, lang))}</td>
-        <td dir="ltr">${esc(row.reference ?? "—")}</td>
-        <td>${esc(row.description ?? "—")}</td>
-        <td class="num debit">${fmtOrDash(row.debit)}</td>
-        <td class="num credit">${fmtOrDash(row.credit)}</td>
-      </tr>`,
-    )
-    .join("");
-  return `
-  <div style="margin-top:14px;">
-    <div style="font-size:11px;font-weight:700;margin-bottom:4px;color:#0369a1;">
-      ${
-        ar
-          ? `حركات معلوماتية غير مؤثرة على الرصيد والمجاميع (${result.informationalRows.length})`
-          : `Informational rows excluded from balance & totals (${result.informationalRows.length})`
-      }
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th>${ar ? "التاريخ" : "Date"}</th>
-          <th>${ar ? "المرجع" : "Reference"}</th>
-          <th>${ar ? "البيان" : "Description"}</th>
-          <th class="num">${ar ? "مدين" : "Debit"}</th>
-          <th class="num">${ar ? "دائن" : "Credit"}</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
-  </div>`;
+function renderInformationalSection(_result: StatementResult, _lang: "ar" | "en"): string {
+  // الصفوف المعلوماتية تُعرض الآن داخل جدول الحركات الموحد.
+  return "";
 }
 
 // ---------------------------------------------------------------------------
@@ -519,11 +486,15 @@ function renderTransactionsTable(
   const bodyRows = result.transactions
     .map(
       (row) =>
-        `<tr>${columns
+        `<tr${row.sourceKind === "informational" ? ' class="informational"' : ""}>${columns
           .map(
             (c) =>
               `<td class="${cellClass(c.key)}"${alignStyle(c.align, lang)}>${esc(
-                cellText(c, row, result.entityType, lang),
+                c.key === "kind" && row.sourceKind === "informational"
+                  ? lang === "ar"
+                    ? `${cellText(c, row, result.entityType, lang)} (معلوماتي — خارج المجاميع)`
+                    : `${cellText(c, row, result.entityType, lang)} (informational — excluded from totals)`
+                  : cellText(c, row, result.entityType, lang),
               )}</td>`,
           )
           .join("")}</tr>`,

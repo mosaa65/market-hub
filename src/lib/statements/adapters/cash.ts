@@ -27,7 +27,7 @@ export type TreasuryStatementTarget =
   | { kind: "unassigned"; id: `${typeof CASH_ENTITY_ID}:unassigned` }
   | { kind: "cashbox"; id: string }
   | { kind: "account"; id: string }
-  | { kind: "group"; id: "bank" | "wallet" };
+  | { kind: "group"; id: "cash" | "bank" | "wallet" };
 
 export function treasuryEntityId(kind: "cashbox" | "account", id: string): string {
   return `${CASH_ACCOUNT_PREFIX}${kind}:${id}`;
@@ -38,6 +38,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export function isValidTreasuryEntityId(entityId: string): boolean {
   if (entityId === CASH_ENTITY_ID || entityId === `${CASH_ENTITY_ID}:unassigned`) return true;
   if (
+    entityId === `${CASH_ACCOUNT_PREFIX}group:cash` ||
     entityId === `${CASH_ACCOUNT_PREFIX}group:bank` ||
     entityId === `${CASH_ACCOUNT_PREFIX}group:wallet`
   ) {
@@ -57,7 +58,7 @@ function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget {
     throw new Error(`Invalid treasury entity identifier: ${entityId}`);
   }
   if (match[1] === "group") {
-    if (match[2] === "bank" || match[2] === "wallet") {
+    if (match[2] === "cash" || match[2] === "bank" || match[2] === "wallet") {
       return { kind: "group", id: match[2] };
     }
     throw new Error(`Invalid treasury group identifier: ${entityId}`);
@@ -124,7 +125,6 @@ interface PurchasePaidRow {
   payment_method_id?: string | null;
   currency_code?: string | null;
   exchange_rate?: number | string | null;
-  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
   customers?: { name: string } | null;
 }
@@ -153,7 +153,8 @@ interface ExpenseRow {
   expense_date: string;
   note: string | null;
   created_at: string;
-  expense_categories: { name: string; name_ar: string | null } | null;
+  category_id?: string | null;
+  expense_categories?: { name: string; name_ar: string | null } | null;
 }
 
 /**
@@ -634,15 +635,15 @@ function treasuryTransferToCashEntries(
 }
 
 function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
-  const cat =
-    (lang === "ar" ? row.expense_categories?.name_ar : null) ??
-    row.expense_categories?.name ??
-    (lang === "ar" ? "مصروف عام" : "General expense");
   const raw = row as unknown as {
     cashbox_id?: string | null;
     bank_account_id?: string | null;
     payment_method_id?: string | null;
   };
+  const cat =
+    (lang === "ar" ? row.expense_categories?.name_ar : null) ??
+    row.expense_categories?.name ??
+    (lang === "ar" ? "مصروف عام" : "General expense");
   const settlementId = movementSettlementId(raw);
   return {
     id: `exp:${row.id}`,
@@ -750,12 +751,15 @@ export async function loadCashStatement(
   const target = parseTreasuryEntityId(entityId);
   const singleCol =
     target.kind === "cashbox" ? "cashbox_id" : target.kind === "account" ? "bank_account_id" : null;
-  const applySingleVessel = (query: any) =>
-    singleCol && (target.kind === "cashbox" || target.kind === "account")
-      ? query.eq(singleCol, target.id)
-      : query;
-
   const isSingleTarget = target.kind === "cashbox" || target.kind === "account";
+  const applySingleVessel = (query: any) =>
+    singleCol && isSingleTarget ? query.eq(singleCol, target.id) : query;
+  const groupAccountFilter =
+    target.kind === "group" && target.id === "cash"
+      ? "cashbox_id.not.is.null"
+      : target.kind === "group"
+        ? "bank_account_id.not.is.null"
+        : null;
   const singleTransferFilter =
     target.kind === "cashbox"
       ? `from_cashbox_id.eq.${target.id},to_cashbox_id.eq.${target.id}`
@@ -775,6 +779,7 @@ export async function loadCashStatement(
     purchasesRes,
     purchaseSplitsRes,
     expensesRes,
+    expenseCategoriesRes,
     expensePaymentsRes,
     supplierPaymentsRes,
     treasuryVouchersRes,
@@ -789,69 +794,115 @@ export async function loadCashStatement(
     (supabase as any)
       .from("company_bank_accounts")
       .select("id,name_ar,name_en,kind,account_id,is_active,is_default"),
-    (supabase as any)
-      .from("customer_payments")
-      .select(
-        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)",
+    applySingleVessel(
+      (supabase as any)
+        .from("customer_payments")
+        .select(
+          "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)",
+        ),
+    )
+      .or(
+        groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("customer_payment_splits")
-      .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
+    applySingleVessel(
+      (supabase as any)
+        .from("customer_payment_splits")
+        .select(
+          "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
+        )
+        .not("payment_id", "is", null),
+    )
+      .or(
+        groupAccountFilter ??
+          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "payment_id.not.is.null"),
       )
-      .not("payment_id", "is", null)
       .order("occurred_at", { ascending: true }),
-    (supabase as any)
-      .from("sales_invoices")
-      .select(
-        "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, customers(name)",
+    applySingleVessel(
+      (supabase as any)
+        .from("sales_invoices")
+        .select(
+          "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, customers(name)",
+        )
+        .gt("paid", 0),
+    )
+      .or(
+        groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
-      .gt("paid", 0)
       .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("customer_payment_splits")
-      .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
+    applySingleVessel(
+      (supabase as any)
+        .from("customer_payment_splits")
+        .select(
+          "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
+        )
+        .not("invoice_id", "is", null)
+        .is("payment_id", null),
+    )
+      .or(
+        groupAccountFilter ??
+          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "invoice_id.not.is.null"),
       )
-      .not("invoice_id", "is", null)
-      .is("payment_id", null)
       .order("occurred_at", { ascending: true }),
-    (supabase as any)
-      .from("purchase_invoices")
-      .select(
-        "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, suppliers(name)",
+    applySingleVessel(
+      (supabase as any)
+        .from("purchase_invoices")
+        .select(
+          "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, suppliers(name)",
+        )
+        .gt("paid", 0),
+    )
+      .or(
+        groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
-      .gt("paid", 0)
       .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("payment_splits")
-      .select(
-        "id,document_type,document_id,method,amount,reference,cashbox_id,bank_account_id,payment_method_id,occurred_at,created_by",
+    applySingleVessel(
+      (supabase as any)
+        .from("payment_splits")
+        .select(
+          "id,document_type,document_id,method,amount,reference,cashbox_id,bank_account_id,payment_method_id,occurred_at,created_by",
+        )
+        .eq("document_type", "purchase_invoice"),
+    )
+      .or(
+        groupAccountFilter ??
+          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "document_id.not.is.null"),
       )
-      .eq("document_type", "purchase_invoice")
       .order("occurred_at", { ascending: true }),
     // جميع المصروفات القديمة غير المرحلة للنظام الجديد (بغض النظر عن payment_method)
     (supabase as any)
       .from("expenses")
-      .select(
-        "id, amount, payment_method, expense_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, expense_categories(name,name_ar)",
-      )
+      .select("id, category_id, amount, payment_method, expense_date, note, created_at")
       .order("expense_date", { ascending: true }),
+    (supabase as any).from("expense_categories").select("id,name_ar"),
     applySingleVessel(
       (supabase as any)
         .from("expense_payments")
         .select(
           "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, expense_entries(reference,status,expense_date)",
         ),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
         .from("supplier_payments")
         .select(
           "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount, suppliers(name)",
         ),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
         .from("treasury_vouchers")
@@ -859,7 +910,14 @@ export async function loadCashStatement(
           "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount",
         )
         .eq("status", "POSTED"),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
     (() => {
       const q = (supabase as any)
         .from("treasury_transfers")
@@ -867,10 +925,14 @@ export async function loadCashStatement(
           "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
         )
         .eq("status", "POSTED");
-      return (isSingleTarget && singleTransferFilter ? q.or(singleTransferFilter) : q).order(
-        "created_at",
-        { ascending: true },
-      );
+      const transferFilter = isSingleTarget
+        ? singleTransferFilter
+        : target.kind === "group" && target.id === "cash"
+          ? "from_cashbox_id.not.is.null,to_cashbox_id.not.is.null"
+          : target.kind === "group"
+            ? "from_bank_account_id.not.is.null,to_bank_account_id.not.is.null"
+            : null;
+      return (transferFilter ? q.or(transferFilter) : q).order("created_at", { ascending: true });
     })(),
     applySingleVessel(
       (supabase as any)
@@ -878,21 +940,42 @@ export async function loadCashStatement(
         .select(
           "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, customers(name)",
         ),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
         .from("purchase_returns")
         .select(
           "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, suppliers(name)",
         ),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
         .from("supplier_refunds")
         .select(
           "id, voucher_number, supplier_id, amount, payment_method, refund_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
         ),
-    ).order("created_at", { ascending: true }),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
   ]);
 
   let salesReturnsRes = salesReturnsInitialRes;
@@ -939,6 +1022,7 @@ export async function loadCashStatement(
     ["purchase_invoices", purchasesRes, true],
     ["payment_splits(purchase)", purchaseSplitsRes, true],
     ["expenses", expensesRes, false],
+    ["expense_categories", expenseCategoriesRes, false],
     ["expense_payments", expensePaymentsRes, true],
     ["supplier_payments", supplierPaymentsRes, true],
     ["treasury_vouchers", treasuryVouchersRes, false],
@@ -1003,6 +1087,16 @@ export async function loadCashStatement(
           .map((row) => row.legacy_expense_id)
           .filter((id): id is string => Boolean(id)),
       );
+    }
+  }
+
+  const expenseCategoryNames = new Map<string, string>();
+  if (!expenseCategoriesRes.error) {
+    for (const category of (expenseCategoriesRes.data ?? []) as Array<{
+      id: string;
+      name_ar: string | null;
+    }>) {
+      expenseCategoryNames.set(category.id, category.name_ar ?? "");
     }
   }
 
@@ -1259,7 +1353,44 @@ export async function loadCashStatement(
   }
   for (const row of legacyRows) {
     if (bridgedLegacyIds.has(row.id)) continue;
-    const entry = expenseToCashEntry(row, lang);
+    const categoryName = expenseCategoryNames.get(row.category_id ?? "");
+    const entry = expenseToCashEntry(
+      {
+        ...row,
+        expense_categories: categoryName ? { name: categoryName, name_ar: categoryName } : null,
+      },
+      lang,
+    );
+    const method = String(row.payment_method ?? "").toLowerCase();
+    const defaultSettlementId =
+      method === "cash"
+        ? (cashboxesRes.data ?? []).find((box: { is_default?: boolean }) => box.is_default)?.id
+        : method === "mobile_money"
+          ? (bankAccountsRes.data ?? []).find(
+              (account: { kind?: string; is_default?: boolean }) =>
+                account.kind === "WALLET" && account.is_default,
+            )?.id
+          : method === "bank_transfer" || method === "card"
+            ? (bankAccountsRes.data ?? []).find(
+                (account: { kind?: string; is_default?: boolean }) =>
+                  account.kind === "BANK" && account.is_default,
+              )?.id
+            : undefined;
+    if (!entry.meta?.settlementId && defaultSettlementId) {
+      const isCash = method === "cash";
+      const settlementId = treasuryEntityId(isCash ? "cashbox" : "account", defaultSettlementId);
+      const vesselId = isCash
+        ? { cashboxId: defaultSettlementId }
+        : { bankAccountId: defaultSettlementId };
+      entry.cashboxId = isCash ? defaultSettlementId : null;
+      entry.bankAccountId = isCash ? null : defaultSettlementId;
+      entry.meta = {
+        ...entry.meta,
+        ...vesselId,
+        settlementId,
+        entityId: settlementId,
+      };
+    }
     entry.sourceKind = "derived";
     entries.push(entry);
   }
@@ -1298,6 +1429,9 @@ export async function loadCashStatement(
     if (target.kind === "all") return true;
     if (target.kind === "unassigned") return !settlementId;
     if (target.kind === "group") {
+      if (target.id === "cash") {
+        return settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}cashbox:`);
+      }
       const accountId = settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}account:`)
         ? settlementId.slice(`${CASH_ACCOUNT_PREFIX}account:`.length)
         : "";
@@ -1311,6 +1445,10 @@ export async function loadCashStatement(
     target.kind === "cashbox" ? cashboxesList.find((item) => item.id === target.id) : null;
   const selectedBankAccount =
     target.kind === "account" ? bankAccountsList.find((item) => item.id === target.id) : null;
+  const selectedLedgerAccount =
+    target.kind === "account" && selectedBankAccount
+      ? accountsList.find((item) => item.id === selectedBankAccount.account_id)
+      : null;
   const selectedAccount =
     target.kind === "account" && !selectedBankAccount
       ? accountsList.find((item) => item.id === target.id)
@@ -1319,11 +1457,15 @@ export async function loadCashStatement(
     target.kind === "group"
       ? target.id === "wallet"
         ? lang === "ar"
-          ? "حساب المحافظ (مجمّع)"
-          : "Wallet accounts (grouped)"
-        : lang === "ar"
-          ? "حساب البنوك (مجمّع)"
-          : "Bank accounts (grouped)"
+          ? "المحافظ الإلكترونية"
+          : "E-Wallet Account"
+        : target.id === "cash"
+          ? lang === "ar"
+            ? "الصندوق الرئيسي"
+            : "Main Cash Account"
+          : lang === "ar"
+            ? "حساب البنوك"
+            : "Bank Account"
       : null;
   const inactiveSuffix =
     (selectedCashbox && selectedCashbox.is_active === false) ||
@@ -1334,7 +1476,9 @@ export async function loadCashStatement(
       : "";
   const selectedName =
     selectedCashbox?.name_ar ??
-    selectedBankAccount?.name_ar ??
+    (selectedLedgerAccount?.name_ar
+      ? `${selectedLedgerAccount.name_ar} (${selectedLedgerAccount.code})`
+      : selectedBankAccount?.name_ar) ??
     selectedAccount?.name_ar ??
     selectedGroupName;
   const selectedKind = selectedBankAccount?.kind;

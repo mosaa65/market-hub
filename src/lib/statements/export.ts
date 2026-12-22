@@ -73,24 +73,7 @@ function buildRows(
     rows.push(out);
   }
 
-  if (result.informationalRows && result.informationalRows.length > 0) {
-    const infoLabel =
-      lang === "ar"
-        ? "معلوماتي — خارج إجمالي الكشف والرصيد"
-        : "Informational — excluded from totals";
-    for (const row of result.informationalRows) {
-      const out: Record<string, string | number> = {};
-      for (const c of layout.columns) {
-        if (c.key === "kind") out[c.key] = infoLabel;
-        else if (c.key === "debit") out[c.key] = row.debit;
-        else if (c.key === "credit") out[c.key] = row.credit;
-        else if (c.key === "balance") out[c.key] = "";
-        else if (c.key === "index") out[c.key] = "";
-        else out[c.key] = cellValue(row, c, result.entityType, lang);
-      }
-      rows.push(out);
-    }
-  }
+  // الصفوف المعلوماتية موجودة بالفعل ضمن transactions لضمان سجل موحد في التصدير.
 
   return rows;
 }

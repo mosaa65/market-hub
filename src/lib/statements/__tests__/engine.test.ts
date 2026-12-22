@@ -244,18 +244,29 @@ suite("6 · دفعة جزئية");
 // ---------------------------------------------------------------------------
 suite("7 · فاتورة مسددة كليًا");
 {
-  const rows = [entry("self", "2026-01-01T00:00:00Z", "sale", 500, 500)];
-  const hidden = build(rows, { entityType: "customer", entityId: CUSTOMER_ID });
-  eq("مخفية افتراضيًا", hidden.transactions.length, 0);
-  eq("الرصيد لا يتأثر", hidden.closingBalance, 0);
+  const rows = [
+    {
+      ...entry("self", "2026-01-01T00:00:00Z", "sale", 500, 500),
+      sourceKind: "informational" as const,
+    },
+  ];
+  const hiddenByDefault = build(rows, { entityType: "customer", entityId: CUSTOMER_ID });
+  eq("تظهر في سجل الكشف افتراضيًا", hiddenByDefault.transactions.length, 1);
+  eq("المعلوماتية مفصولة للمجاميع", hiddenByDefault.informationalCount, 1);
+  eq("المدين لا يتأثر", hiddenByDefault.totalDebit, 0);
+  eq("الدائن لا يتأثر", hiddenByDefault.totalCredit, 0);
+  eq("الرصيد لا يتأثر", hiddenByDefault.closingBalance, 0);
 
   const shown = build(rows, {
     entityType: "customer",
     entityId: CUSTOMER_ID,
     includeZeroRows: true,
   });
-  eq("تظهر عند الطلب", shown.transactions.length, 1);
+  eq("تبقى ظاهرة عند تفعيل الخيار", shown.transactions.length, 1);
   eq("الرصيد يبقى صفرًا", shown.closingBalance, 0);
+  eq("صف معلوماتي لا يغير الرصيد التراكمي", shown.transactions[0].runningBalance, 0);
+  eq("الصف المعلوماتي يحتفظ بقيمته", shown.transactions[0].debit, 500);
+  eq("الصف المعلوماتي يحتفظ بمقابله", shown.transactions[0].credit, 500);
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +621,10 @@ suite("22 · عزل الصفوف المعلوماتية");
   eq("الختامي دفتري فقط", res.closingBalance, 600);
   eq("countedRows للدفترية فقط", res.countedRows, 2);
   eq("informationalCount = 1 داخل الفترة", res.informationalCount, 1);
+  eq("الفاتورة المعلوماتية موجودة في سجل الحركات", res.transactions.length, 3);
+  eq("المعلومة لا تغير الرصيد التراكمي", res.transactions[1].runningBalance, 1000);
+  eq("مبلغ الفاتورة المعلوماتية ظاهر", res.transactions[1].debit, 5000);
+  eq("مبلغ السداد للمعلومة ظاهر", res.transactions[1].credit, 5000);
   eq("المطابقة متطابقة لأن المعلوماتي مستبعد", res.integrity.hasGap, false);
   eq("balanceAsOf يستبعد المعلوماتي", balanceAsOf([infoBefore, realSale, realPay], null), 600);
 
