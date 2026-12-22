@@ -2080,7 +2080,7 @@ export const nestApi = {
       customerId: string;
       warehouseId: string;
       grains: Array<{ itemId: string; bags: number; kg: number }>;
-      serviceItemId: string;
+      serviceItemId: string | null;
       serviceTotal: number;
       discount?: number;
       paymentMethod: string;
@@ -2173,7 +2173,7 @@ export const nestApi = {
         customerId: string;
         warehouseId: string;
         grains: Array<{ itemId: string; bags: number; kg: number }>;
-        serviceItemId: string;
+        serviceItemId: string | null;
         serviceTotal: number;
         discount?: number;
         paymentMethod: string;

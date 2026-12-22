@@ -115,6 +115,7 @@ import {
   POS_FIELD_EMPHASIS_CLASS,
 } from "@/components/commerce/pos-labeled-field";
 import { cn } from "@/lib/utils";
+import { useMillingCostsSettings } from "@/hooks/use-milling-costs-settings";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
@@ -499,6 +500,16 @@ function MillingIntakePage() {
     return missing.length > 0 ? [...base, ...missing] : base;
   }, [grainItems.data, isEditMode, editContextQuery.data]);
 
+  /**
+   * سند استلام عيني: بعد نقل الأجور والدفع إلى شاشة طحن الحبوب يسجّل هذا السند العميل
+   * والكميات فقط. في التعديل يتبع السند نوعه المحفوظ (سند قديم بفاتورة يبقى بفاتورته).
+   */
+  const millingCostsSettings = useMillingCostsSettings();
+  const feeStage = millingCostsSettings.data?.feeStage ?? "milling";
+  const receiptOnlyMode = isEditMode
+    ? Boolean(editContextQuery.data && !editContextQuery.data.invoice)
+    : feeStage === "milling";
+
   const editMode = editContextQuery.data?.editMode ?? (isEditMode ? "full" : undefined);
   const isFeeOnlyEdit = isEditMode && editMode === "fee_only";
   const custodyLockedReasons = editContextQuery.data?.custodyLockedReasons ?? [];
@@ -697,12 +708,14 @@ function MillingIntakePage() {
   const canSubmit = Boolean(
     customerId &&
     warehouseId &&
-    Boolean(serviceItem.data?.id) &&
     validLineCount > 0 &&
-    billedQuantity > 0 &&
-    currentSubtotal > 0 &&
-    !discountInvalid &&
-    activePayment.isPayable &&
+    (isEditMode || !millingCostsSettings.isLoading) &&
+    (receiptOnlyMode ||
+      (Boolean(serviceItem.data?.id) &&
+        billedQuantity > 0 &&
+        currentSubtotal > 0 &&
+        !discountInvalid &&
+        activePayment.isPayable)) &&
     (!isEditMode ||
       (canEditMilling &&
         hydratedEditId === editId &&
@@ -714,9 +727,10 @@ function MillingIntakePage() {
   const editMutation = useMutation({
     mutationFn: async () => {
       if (!editId) throw new Error("معرف السند مفقود.");
-      if (!activePayment.isPayable)
+      if (!receiptOnlyMode && !activePayment.isPayable)
         throw new Error(activePayment.blockingReason ?? "بيانات الدفع غير صالحة.");
       return executeUpdateMillingIntake(editId, {
+        receiptOnly: receiptOnlyMode,
         customerId,
         warehouseId,
         grains: lines
@@ -767,9 +781,10 @@ function MillingIntakePage() {
 
   const submit = useMutation({
     mutationFn: async () => {
-      if (!activePayment.isPayable)
+      if (!receiptOnlyMode && !activePayment.isPayable)
         throw new Error(activePayment.blockingReason ?? "بيانات الدفع غير صالحة.");
       return createMillingServiceDocumentMulti({
+        receiptOnly: receiptOnlyMode,
         customerId,
         warehouseId,
         grains: lines
@@ -802,7 +817,11 @@ function MillingIntakePage() {
       }
       const created = res.data ?? null;
       setCreatedDocument(created);
-      toast.success("تم تسجيل الاستلام وإصدار الفاتورة الرسمية بنجاح.");
+      toast.success(
+        receiptOnlyMode
+          ? "تم تسجيل سند الاستلام بنجاح. تُسجَّل أجور الطحن والدفع عند الطحن."
+          : "تم تسجيل الاستلام وإصدار الفاتورة الرسمية بنجاح.",
+      );
 
       // التقاط تفاصيل وأسماء الحبوب المستلمة قبل تفريغ الحقول لضمان ظهورها في رسائل الواتساب
       const grainLinesSnapshot = lines
@@ -817,27 +836,31 @@ function MillingIntakePage() {
           };
         });
       setSavedIntakeGrains(grainLinesSnapshot);
-      setSavedTotals({
-        subtotal: currentSubtotal,
-        discount: currentDiscount,
-        total: grandTotal,
-        paid: res.data?.paid ?? currentPaid,
-        advanceApplied: res.data?.advance_applied ?? advanceApplied,
-        remaining: res.data?.remaining ?? remainingDue,
-        serviceName: serviceItem.data?.name_ar || serviceItem.data?.name || "أجور الطحن",
-        feeQuantity: billedQuantity,
-        feeUnit: billingBasis === "PER_KG" ? "كجم" : undefined,
-        feeUnitPrice:
-          billedQuantity > 0 ? Math.round((currentSubtotal / billedQuantity) * 100) / 100 : 0,
-        paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
-        // رصيد العميل بعد الفاتورة (يشمل الآجل الجديد وما سُوّي من رصيده الدائن).
-        customerBalanceAfter: selectedCustomer ? payment.projectedBalance : undefined,
-      });
+      setSavedTotals(
+        receiptOnlyMode
+          ? { subtotal: 0, discount: 0, total: 0, paid: 0, advanceApplied: 0, remaining: 0 }
+          : {
+              subtotal: currentSubtotal,
+              discount: currentDiscount,
+              total: grandTotal,
+              paid: res.data?.paid ?? currentPaid,
+              advanceApplied: res.data?.advance_applied ?? advanceApplied,
+              remaining: res.data?.remaining ?? remainingDue,
+              serviceName: serviceItem.data?.name_ar || serviceItem.data?.name || "أجور الطحن",
+              feeQuantity: billedQuantity,
+              feeUnit: billingBasis === "PER_KG" ? "كجم" : undefined,
+              feeUnitPrice:
+                billedQuantity > 0 ? Math.round((currentSubtotal / billedQuantity) * 100) / 100 : 0,
+              paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
+              // رصيد العميل بعد الفاتورة (يشمل الآجل الجديد وما سُوّي من رصيده الدائن).
+              customerBalanceAfter: selectedCustomer ? payment.projectedBalance : undefined,
+            },
+      );
 
       // تذكير استحقاق متبقي الأجور: يُربط بفاتورة الأجور ومرجعه سند الاستلام.
       const reminderDraft = dueReminder;
       setDueReminder(null);
-      if (reminderDraft) {
+      if (reminderDraft && !receiptOnlyMode) {
         void persistDueReminderAfterSave({
           draft: reminderDraft,
           salesInvoiceId: created?.invoice_id,
@@ -1031,10 +1054,10 @@ function MillingIntakePage() {
       if (e.ctrlKey && e.key === "Enter") {
         e.preventDefault();
         handlePrimarySubmit();
-      } else if (e.altKey && (e.key === "1" || e.code === "Digit1")) {
+      } else if (!receiptOnlyMode && e.altKey && (e.key === "1" || e.code === "Digit1")) {
         e.preventDefault();
         handlePayFull();
-      } else if (e.altKey && (e.key === "2" || e.code === "Digit2")) {
+      } else if (!receiptOnlyMode && e.altKey && (e.key === "2" || e.code === "Digit2")) {
         e.preventDefault();
         handleSetFullCredit();
       } else if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1051,7 +1074,14 @@ function MillingIntakePage() {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [canSubmit, submit.isPending, editMutation.isPending, isEditMode, grandTotal]);
+  }, [
+    canSubmit,
+    submit.isPending,
+    editMutation.isPending,
+    isEditMode,
+    grandTotal,
+    receiptOnlyMode,
+  ]);
 
   const editBeforeSummary = useMemo(() => {
     const ctx = editContextQuery.data;
@@ -1175,7 +1205,11 @@ function MillingIntakePage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Pencil className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span className="font-black text-foreground">
-                    {isFeeOnlyEdit ? "تعديل فاتورة أجور سند مطحنة:" : "تعديل سند استلام وأجور:"}
+                    {isFeeOnlyEdit
+                      ? "تعديل فاتورة أجور سند مطحنة:"
+                      : receiptOnlyMode
+                        ? "تعديل سند استلام:"
+                        : "تعديل سند استلام وأجور:"}
                   </span>
                   <span className="font-mono font-bold text-primary bg-background/80 border border-primary/25 px-2 py-0.5 rounded-lg">
                     {editContextQuery.data?.document?.document_number || "..."}
@@ -1765,9 +1799,14 @@ function MillingIntakePage() {
                 <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
                   <div className="flex items-center gap-2">
                     <ReceiptText className="size-4 text-primary" />
-                    <h3 className="text-xs font-bold text-foreground">سلة الخدمة والأجور</h3>
+                    <h3 className="text-xs font-bold text-foreground">
+                      {receiptOnlyMode ? "ملخص سند الاستلام" : "سلة الخدمة والأجور"}
+                    </h3>
                   </div>
-                  <div className="inline-flex items-center rounded-full border border-border/80 bg-background p-0.5 text-[10px] font-semibold">
+                  <div
+                    hidden={receiptOnlyMode}
+                    className="inline-flex items-center rounded-full border border-border/80 bg-background p-0.5 text-[10px] font-semibold"
+                  >
                     <button
                       type="button"
                       disabled={isEditBlocked}
@@ -1805,87 +1844,100 @@ function MillingIntakePage() {
 
                 {/* جسم السلة القابل للتمرير */}
                 <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-                  {/* بطاقة بند أجور الخدمة بتصميم راقٍ وثيم خفيف */}
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs">
-                          <Sparkles className="size-4" />
+                  {receiptOnlyMode ? (
+                    <IntakeReceiptSummary
+                      lineCount={validLineCount}
+                      totalBags={totalBags}
+                      totalKg={totalKg}
+                    />
+                  ) : (
+                    /* بطاقة بند أجور الخدمة بتصميم راقٍ وثيم خفيف */
+                    <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs">
+                            <Sparkles className="size-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-foreground block truncate">
+                              {serviceItem.data?.name_ar ||
+                                serviceItem.data?.name ||
+                                "أجور طحن وتجهيز"}
+                            </span>
+                            <span className="text-[10px] font-semibold text-primary">
+                              أجور تشغيل
+                            </span>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <span className="text-xs font-bold text-foreground block truncate">
-                            {serviceItem.data?.name_ar ||
-                              serviceItem.data?.name ||
-                              "أجور طحن وتجهيز"}
-                          </span>
-                          <span className="text-[10px] font-semibold text-primary">أجور تشغيل</span>
+                        <div className="rounded-lg border border-border/60 bg-background/80 px-2.5 py-1 text-xs font-semibold text-muted-foreground shrink-0">
+                          الكمية:{" "}
+                          <strong className="text-foreground">{fmtNum(billedQuantity)}</strong>{" "}
+                          {billingUnitLabel}
                         </div>
                       </div>
-                      <div className="rounded-lg border border-border/60 bg-background/80 px-2.5 py-1 text-xs font-semibold text-muted-foreground shrink-0">
-                        الكمية:{" "}
-                        <strong className="text-foreground">{fmtNum(billedQuantity)}</strong>{" "}
-                        {billingUnitLabel}
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                            الأجر لكل {billingUnitLabel}
+                          </label>
+                          <AmountInput
+                            id="intake-fee-per-unit"
+                            min={0}
+                            showInWords={false}
+                            data-form-nav
+                            placeholder="0"
+                            aria-label={`أجر الطحن لكل ${billingUnitLabel}`}
+                            value={feePerUnit === "" ? null : Number(feePerUnit)}
+                            onValueChange={(v) => {
+                              setFeePerUnit(v == null ? "" : String(v));
+                              setServicePrice("");
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                formScopeRef.current
+                                  ?.querySelector<HTMLElement>("[data-pm-trigger]")
+                                  ?.focus();
+                              }
+                            }}
+                            className="h-9 font-bold rounded-xl border-border/80 bg-background text-sm"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                            إجمالي أجور الخدمة
+                          </label>
+                          <AmountInput
+                            min={0}
+                            showInWords={false}
+                            placeholder="0.00"
+                            aria-label="إجمالي أجور الخدمة"
+                            value={currentSubtotal === 0 ? null : currentSubtotal}
+                            onValueChange={(v) => setServicePrice(v == null ? "" : String(v))}
+                            className="h-9 font-bold text-primary rounded-xl border-border/80 bg-background text-sm"
+                          />
+                        </div>
                       </div>
+
+                      {Number(serviceItem.data?.sale_price) <= 0 && !feePerUnit ? (
+                        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                          لم يُحدد سعر بيع مسبق للخدمة؛ أدخل الأجرة لكل {billingUnitLabel}.
+                        </p>
+                      ) : null}
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                          الأجر لكل {billingUnitLabel}
-                        </label>
-                        <AmountInput
-                          id="intake-fee-per-unit"
-                          min={0}
-                          showInWords={false}
-                          data-form-nav
-                          placeholder="0"
-                          aria-label={`أجر الطحن لكل ${billingUnitLabel}`}
-                          value={feePerUnit === "" ? null : Number(feePerUnit)}
-                          onValueChange={(v) => {
-                            setFeePerUnit(v == null ? "" : String(v));
-                            setServicePrice("");
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              formScopeRef.current
-                                ?.querySelector<HTMLElement>("[data-pm-trigger]")
-                                ?.focus();
-                            }
-                          }}
-                          className="h-9 font-bold rounded-xl border-border/80 bg-background text-sm"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-                          إجمالي أجور الخدمة
-                        </label>
-                        <AmountInput
-                          min={0}
-                          showInWords={false}
-                          placeholder="0.00"
-                          aria-label="إجمالي أجور الخدمة"
-                          value={currentSubtotal === 0 ? null : currentSubtotal}
-                          onValueChange={(v) => setServicePrice(v == null ? "" : String(v))}
-                          className="h-9 font-bold text-primary rounded-xl border-border/80 bg-background text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    {Number(serviceItem.data?.sale_price) <= 0 && !feePerUnit ? (
-                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                        لم يُحدد سعر بيع مسبق للخدمة؛ أدخل الأجرة لكل {billingUnitLabel}.
-                      </p>
-                    ) : null}
-                  </div>
+                  )}
                 </div>
 
                 {/* الجزء السفلي المثبت في السلة: الدفع والإجماليات وزر الاعتماد */}
                 <div className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-border/80 bg-card/95 p-3 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-card lg:shadow-none">
                   {/* بطاقة طريقة الدفع والمبلغ المدفوع بثيم خفيف أنيق */}
-                  <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-2.5 space-y-2">
+                  <div
+                    hidden={receiptOnlyMode}
+                    className="rounded-2xl border border-border/70 bg-surface-2/40 p-2.5 space-y-2"
+                  >
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div className="sm:col-span-2">
                         <div className="mb-1 flex items-center justify-between">
@@ -1974,7 +2026,7 @@ function MillingIntakePage() {
                     </div>
                   </div>
 
-                  {!isEditMode ? (
+                  {!isEditMode && !receiptOnlyMode ? (
                     <DueReminderControl
                       value={dueReminder}
                       onChange={setDueReminder}
@@ -2002,7 +2054,9 @@ function MillingIntakePage() {
                     >
                       <span className="flex items-center gap-1.5">
                         <StickyNote className="size-3 text-muted-foreground" />
-                        <span>تاريخ السند، ملاحظة أو خصم</span>
+                        <span>
+                          {receiptOnlyMode ? "تاريخ السند أو ملاحظة" : "تاريخ السند، ملاحظة أو خصم"}
+                        </span>
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="font-mono text-[10px] text-muted-foreground">
@@ -2043,7 +2097,7 @@ function MillingIntakePage() {
                             className="h-8 w-full rounded-xl border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
                           />
                         </div>
-                        <div>
+                        <div hidden={receiptOnlyMode}>
                           <AmountInput
                             id="intake-discount"
                             value={discount === "" ? null : Number(discount)}
@@ -2062,7 +2116,7 @@ function MillingIntakePage() {
                     )}
                   </div>
 
-                  {discountInvalid && (
+                  {!receiptOnlyMode && discountInvalid && (
                     <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium text-rose-700 dark:text-rose-300">
                       <AlertCircle className="mt-0.5 size-3 shrink-0" />
                       يجب أن يبقى صافي أجرة الخدمة أكبر من صفر بعد الخصم.
@@ -2070,63 +2124,65 @@ function MillingIntakePage() {
                   )}
 
                   {/* بطاقة الإجماليات بنمط POS Totals Card */}
-                  <PosTotalsCard
-                    countLabel="العدد المستلم"
-                    count={totalBags}
-                    rows={[
-                      {
-                        label: "المجموع قبل الخصم",
-                        value: `${fmtNum(currentSubtotal)} ${currencySymbol}`,
-                      },
-                      ...(currentDiscount > 0
-                        ? [
-                            {
-                              label: "الخصم الممنوح",
-                              value: `− ${fmtNum(currentDiscount)} ${currencySymbol}`,
-                              className: "text-rose-600 dark:text-rose-400 font-semibold",
-                            },
-                          ]
-                        : []),
-                    ]}
-                    highlightRows={[
-                      {
-                        label: "المبلغ المدفوع",
-                        value: `${fmtNum(cashPaid)} ${currencySymbol}`,
-                        className: "text-emerald-600 dark:text-emerald-400 font-semibold",
-                      },
-                      ...(advanceApplied > 0
-                        ? [
-                            {
-                              label: "المخصوم من رصيد العميل الدائن",
-                              value: `${fmtNum(advanceApplied)} ${currencySymbol}`,
-                              className: "text-sky-600 dark:text-sky-400 font-semibold",
-                            },
-                          ]
-                        : []),
-                      ...(remainingDue > 0
-                        ? [
-                            {
-                              label: "المتبقي كدين آجل",
-                              value: `${fmtNum(remainingDue)} ${currencySymbol}`,
-                              className: "text-amber-600 dark:text-amber-400 font-bold",
-                            },
-                          ]
-                        : payment.change > 0
+                  {!receiptOnlyMode && (
+                    <PosTotalsCard
+                      countLabel="العدد المستلم"
+                      count={totalBags}
+                      rows={[
+                        {
+                          label: "المجموع قبل الخصم",
+                          value: `${fmtNum(currentSubtotal)} ${currencySymbol}`,
+                        },
+                        ...(currentDiscount > 0
                           ? [
                               {
-                                label: "الباقي للعميل",
-                                value: `${fmtNum(payment.change)} ${currencySymbol}`,
+                                label: "الخصم الممنوح",
+                                value: `− ${fmtNum(currentDiscount)} ${currencySymbol}`,
+                                className: "text-rose-600 dark:text-rose-400 font-semibold",
+                              },
+                            ]
+                          : []),
+                      ]}
+                      highlightRows={[
+                        {
+                          label: "المبلغ المدفوع",
+                          value: `${fmtNum(cashPaid)} ${currencySymbol}`,
+                          className: "text-emerald-600 dark:text-emerald-400 font-semibold",
+                        },
+                        ...(advanceApplied > 0
+                          ? [
+                              {
+                                label: "المخصوم من رصيد العميل الدائن",
+                                value: `${fmtNum(advanceApplied)} ${currencySymbol}`,
                                 className: "text-sky-600 dark:text-sky-400 font-semibold",
                               },
                             ]
                           : []),
-                    ]}
-                    totalLabel="صافي الفاتورة الإجمالي"
-                    total={`${fmtNum(grandTotal)} ${currencySymbol}`}
-                  />
+                        ...(remainingDue > 0
+                          ? [
+                              {
+                                label: "المتبقي كدين آجل",
+                                value: `${fmtNum(remainingDue)} ${currencySymbol}`,
+                                className: "text-amber-600 dark:text-amber-400 font-bold",
+                              },
+                            ]
+                          : payment.change > 0
+                            ? [
+                                {
+                                  label: "الباقي للعميل",
+                                  value: `${fmtNum(payment.change)} ${currencySymbol}`,
+                                  className: "text-sky-600 dark:text-sky-400 font-semibold",
+                                },
+                              ]
+                            : []),
+                      ]}
+                      totalLabel="صافي الفاتورة الإجمالي"
+                      total={`${fmtNum(grandTotal)} ${currencySymbol}`}
+                    />
+                  )}
 
                   {/* تنبيه زيادة المبلغ المدفوع */}
-                  {isOverpaid && (
+                  {!receiptOnlyMode && isOverpaid && (
                     <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
                       <AlertCircle className="h-4 w-4 shrink-0" />
                       <span>
@@ -2136,7 +2192,7 @@ function MillingIntakePage() {
                     </div>
                   )}
 
-                  {remainingDue > 0 && (
+                  {!receiptOnlyMode && remainingDue > 0 && (
                     <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                       {selectedCustomer ? (
@@ -2161,7 +2217,7 @@ function MillingIntakePage() {
                         "flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer focus:outline-none focus:ring-4 focus:ring-emerald-400/50 focus:bg-emerald-600 focus:text-white focus:shadow-lg focus:scale-[1.01]",
                         isEditMode
                           ? "bg-amber-600 hover:bg-amber-700 text-white"
-                          : remainingDue === 0
+                          : receiptOnlyMode || remainingDue === 0
                             ? "bg-primary text-primary-foreground hover:opacity-95"
                             : "bg-amber-600 hover:bg-amber-700 text-white",
                       )}
@@ -2172,7 +2228,9 @@ function MillingIntakePage() {
                           <span>
                             {isEditMode
                               ? "جارٍ مراجعة وعكس القيود وإعادة الترحيل…"
-                              : "جارٍ إصدار الفاتورة وتأكيد الاستلام…"}
+                              : receiptOnlyMode
+                                ? "جارٍ تسجيل سند الاستلام…"
+                                : "جارٍ إصدار الفاتورة وتأكيد الاستلام…"}
                           </span>
                         </>
                       ) : isEditMode ? (
@@ -2186,7 +2244,11 @@ function MillingIntakePage() {
                       ) : (
                         <>
                           <CheckCircle2 className="h-5 w-5" />
-                          <span>تسجيل الاستلام وإصدار الفاتورة</span>
+                          <span>
+                            {receiptOnlyMode
+                              ? "تسجيل سند الاستلام"
+                              : "تسجيل الاستلام وإصدار الفاتورة"}
+                          </span>
                           <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
                             Ctrl+↵
                           </kbd>
@@ -2207,7 +2269,7 @@ function MillingIntakePage() {
           operationId={createdDocument?.document_id}
           title="تم تسجيل استلام الحبوب بنجاح"
           subtitle="سند سريع يتضمن تفاصيل العميل والاستلام، ويمكنك طباعته أو إرساله مباشرة."
-          amount={effectiveFinancials.total}
+          amount={receiptOnlyMode ? undefined : effectiveFinancials.total}
           currency={currencySymbol}
           referenceNumber={createdDocument?.document_number}
           customer={
@@ -2420,5 +2482,57 @@ function MillingIntakePage() {
         )}
       </div>
     </ModuleGuard>
+  );
+}
+
+/** ملخص سند الاستلام العيني: الكميات فقط — الأجور والدفع تُسجَّل في شاشة طحن الحبوب. */
+function IntakeReceiptSummary({
+  lineCount,
+  totalBags,
+  totalKg,
+}: {
+  lineCount: number;
+  totalBags: number;
+  totalKg: number;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { label: "الأصناف", value: fmtNum(lineCount) },
+          { label: "الأكياس", value: fmtNum(totalBags) },
+          { label: "الوزن (كجم)", value: fmtNum(totalKg) },
+        ].map((stat) => (
+          <div
+            key={stat.label}
+            className="rounded-xl border border-border/70 bg-surface-2/40 px-2.5 py-2 text-center"
+          >
+            <span className="block text-[10px] font-semibold text-muted-foreground">
+              {stat.label}
+            </span>
+            <strong className="mt-0.5 block font-mono text-base text-foreground">
+              {stat.value}
+            </strong>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-start gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.07] p-3 text-[11px] leading-5 text-sky-900 dark:text-sky-100">
+        <Wheat className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+        <div className="space-y-1">
+          <p className="font-bold">سند استلام فقط — بدون أجور أو دفع</p>
+          <p className="text-sky-800/90 dark:text-sky-200/90">
+            تُحتسب أجور الطحن والتجهيز وطريقة الدفع والخصم في شاشة طحن الحبوب على الكمية المطحونة
+            فعلياً.
+          </p>
+          <Link
+            to="/milling/milling"
+            className="inline-flex items-center gap-1 font-bold text-primary hover:underline"
+          >
+            <span>الانتقال إلى شاشة طحن الحبوب</span>
+            <ChevronLeft className="size-3" />
+          </Link>
+        </div>
+      </div>
+    </div>
   );
 }

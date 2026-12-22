@@ -934,12 +934,16 @@ export function buildMillingDocumentUnifiedDoc(
   const total = Number(inv?.total ?? Math.max(0, subtotal - discount));
   const paid = Number(inv?.paid ?? 0);
   const remaining = Math.max(0, total - paid);
+  // سند استلام عيني (الأجور تُفوتر عند الطحن): لا فاتورة ولا بيانات دفع.
+  const receiptOnly = !inv;
   const title =
     stage === "delivery"
       ? "سند تسليم نواتج الطحن"
       : stage === "milled"
         ? "سند تشغيل الطحن"
-        : "سند استلام حبوب وفاتورة أجور";
+        : receiptOnly
+          ? "سند استلام حبوب"
+          : "سند استلام حبوب وفاتورة أجور";
 
   const lines: any[] = [];
 
@@ -1007,14 +1011,15 @@ export function buildMillingDocumentUnifiedDoc(
     Number(details.fee_per_unit) > 0
       ? Number(details.fee_per_unit)
       : Number((subtotal / feeQty).toFixed(9));
-  lines.push({
-    product: "أجور طحن وتجهيز (العملية كاملة)",
-    qty: feeQty,
-    unit: basis === "PER_KG" ? "كجم" : undefined,
-    price: feePerUnit,
-    total: subtotal,
-    note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,
-  });
+  if (!receiptOnly)
+    lines.push({
+      product: "أجور طحن وتجهيز (العملية كاملة)",
+      qty: feeQty,
+      unit: basis === "PER_KG" ? "كجم" : undefined,
+      price: feePerUnit,
+      total: subtotal,
+      note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,
+    });
 
   const statusLabel =
     details.status === "DELIVERED"
@@ -1034,7 +1039,9 @@ export function buildMillingDocumentUnifiedDoc(
     partyName: details.customers?.name || "العميل",
     partyPhone: details.customers?.phone || undefined,
     warehouse: details.warehouses?.name_ar || details.warehouses?.name || "المستودع الرئيسي",
-    movementType: "حبوب ومنتجات خاصة بالعميل + فاتورة أجور رسمية للعملية كاملة",
+    movementType: receiptOnly
+      ? "حبوب ومنتجات خاصة بالعميل (أمانة) — أجور الطحن تُفوتر عند الطحن"
+      : "حبوب ومنتجات خاصة بالعميل + فاتورة أجور رسمية للعملية كاملة",
     status: statusLabel,
     lines,
     subtotal,
@@ -1047,11 +1054,12 @@ export function buildMillingDocumentUnifiedDoc(
     // فالمستند يقول ذلك بوضوح بدل أن يدّعي استلام نقد. البيان المالي على
     // ورقة يُقرأ سنينَ بعد التسليم، والافتراض الخاطئ فيه لا يمكن تصحيحه لاحقًا.
     payment: inv?.payment_method ? paymentMethodLabel(inv.payment_method) : "—",
-    notes:
-      "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
+    notes: receiptOnly
+      ? "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. تصدر فاتورة أجور الطحن والتجهيز عند الطحن على الكمية المطحونة فعلياً."
+      : "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
     options: {
-      showFinancialDetails: true,
-      showPaymentInfo: true,
+      showFinancialDetails: !receiptOnly,
+      showPaymentInfo: !receiptOnly,
       showBarcode: true,
       showQrCode: false,
       showSignatures: true,
@@ -1420,6 +1428,8 @@ export type MillingDeliveryEditContext = Awaited<
 >;
 
 export interface UpdateMillingIntakeArgs {
+  /** سند استلام عيني (بدون أجور ودفع) — الأجور تُفوتر في شاشة الطحن. */
+  receiptOnly?: boolean;
   customerId: string;
   warehouseId: string;
   grains: CustodyIntakeLineInput[];
@@ -1503,7 +1513,7 @@ export async function executeUpdateMillingIntake(
   const valid = (input.grains ?? []).filter(
     (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
   );
-  if (!input.customerId || !input.warehouseId || !input.serviceItemId) {
+  if (!input.customerId || !input.warehouseId || (!input.receiptOnly && !input.serviceItemId)) {
     return { ok: false, message: "اختر العميل والمخزن وخدمة الطحن." };
   }
   if (valid.length === 0) {
@@ -1533,17 +1543,17 @@ export async function executeUpdateMillingIntake(
       customerId: input.customerId,
       warehouseId: input.warehouseId,
       grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
-      serviceItemId: input.serviceItemId,
-      serviceTotal: input.serviceTotal ?? 0,
-      discount: input.discount ?? 0,
-      paymentMethod: resolvedMethod,
+      serviceItemId: input.receiptOnly ? null : input.serviceItemId,
+      serviceTotal: input.receiptOnly ? 0 : (input.serviceTotal ?? 0),
+      discount: input.receiptOnly ? 0 : (input.discount ?? 0),
+      paymentMethod: input.receiptOnly ? "cash" : resolvedMethod,
       cashboxId: input.cashboxId ?? null,
       bankAccountId: input.bankAccountId ?? null,
       paymentMethodId: input.paymentMethodId ?? (resolvedMethod === "split" ? "split" : null),
       paymentReference: input.paymentReference ?? null,
-      paid: resolvedPaid,
+      paid: input.receiptOnly ? 0 : resolvedPaid,
       paymentSplits:
-        input.paymentMethod === "split"
+        !input.receiptOnly && input.paymentMethod === "split"
           ? paymentSplits.map((p) => ({
               method: p.method,
               amount: Number(p.amount),
@@ -1556,7 +1566,7 @@ export async function executeUpdateMillingIntake(
           : null,
       notes: input.notes ?? null,
       billingBasis: input.billingBasis,
-      feeQuantity: input.feeQuantity,
+      feeQuantity: input.receiptOnly ? 0 : input.feeQuantity,
       documentDate: input.documentDate ?? null,
       editReason: input.editReason.trim(),
       expectedRevision: input.expectedRevision,
