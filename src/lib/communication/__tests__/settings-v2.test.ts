@@ -69,6 +69,51 @@ describe("event registry", () => {
   });
 });
 
+describe("عزل إعدادات الحقول حسب الحدث", () => {
+  it("يعزل تعطيل الكميات في فاتورة المبيعات عن فاتورة المشتريات", () => {
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...defaultSettingsV2().events.sales_invoice_share,
+          fields: { showQuantities: false },
+        },
+      },
+    });
+    const v2 = toSettingsV2(settings);
+
+    expect(eventFieldValue(v2, "sales_invoice_share", "showQuantities")).toBe(false);
+    expect(eventFieldValue(v2, "purchase_invoice_share", "showQuantities")).toBe(true);
+  });
+
+  it("يقرأ تخصيص الحدث عند استخدام الاسم القديم للحدث", () => {
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...defaultSettingsV2().events.sales_invoice_share,
+          fields: { showQuantities: false },
+        },
+      },
+    });
+    const context = buildUnifiedContext({
+      event: "invoice_share",
+      customer: { id: "c1", name: "عميل", phone: "771234567" },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-23",
+        total: 100,
+        paid: 0,
+        remaining: 100,
+        items: [{ name: "صنف", quantity: 3, unitPrice: 100, total: 300 }],
+      },
+    });
+
+    const rendered = renderMessage(context, { settings });
+    expect(rendered.text).not.toContain("الكمية");
+    expect(rendered.text).not.toContain("صنف");
+  });
+});
+
 /* ─────────────────────── فصل الأرصدة (سيناريوهات ١-٧) ──────────────────── */
 
 describe("فصل أرصدة الأحداث", () => {

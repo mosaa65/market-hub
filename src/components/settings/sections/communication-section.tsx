@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   AlignJustify,
@@ -655,6 +655,8 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const [previewStyle, setPreviewStyle] = useState<MessageStyle | "auto">("auto");
   const [previewChannel, setPreviewChannel] = useState<"whatsapp" | "sms">("whatsapp");
   const [expandedEvent, setExpandedEvent] = useState<CommunicationEventKey | null>(null);
+  const scenarioListRef = useRef<HTMLDivElement>(null);
+  const messageScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -1374,7 +1376,13 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             bodyClassName="space-y-2"
           >
             {/* Scenario — كل حدث له معاينة من سجل السيناريوهات */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-40 overflow-y-auto custom-scrollbar">
+            <div
+              ref={scenarioListRef}
+              tabIndex={0}
+              role="listbox"
+              aria-label={t("الصفحة التي ستتم معاينتها", "Page to preview")}
+              className="grid max-h-40 grid-cols-2 gap-1 overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar sm:grid-cols-3"
+            >
               {Object.values(COMMUNICATION_PREVIEW_SCENARIOS)
                 .filter((scenario) => isMillingActive || !scenario.event.startsWith("milling_"))
                 .map((scenario) => {
@@ -1383,7 +1391,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                     <button
                       key={scenario.event}
                       type="button"
+                      role="option"
                       aria-pressed={active}
+                      aria-selected={active}
                       onClick={() => setPreviewTab(scenario.event)}
                       className={cn(
                         "flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition-all truncate",
@@ -1451,7 +1461,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                 </button>
               </div>
 
-              <div className="max-h-[52vh] min-h-48 overflow-y-auto bg-muted/30 p-2.5 custom-scrollbar">
+              <div
+                ref={messageScrollRef}
+                tabIndex={0}
+                className="max-h-[52vh] min-h-48 overflow-y-auto overscroll-contain touch-pan-y bg-muted/30 p-2.5 custom-scrollbar"
+                aria-label={t("نص الرسالة المعاينة", "Preview message text")}
+              >
                 {!previewChannelEnabled ? (
                   <div className="grid min-h-40 place-items-center text-center text-xs text-muted-foreground">
                     {previewChannel === "whatsapp"

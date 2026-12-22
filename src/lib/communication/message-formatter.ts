@@ -12,6 +12,7 @@ import type { CommunicationSettings } from "./settings";
 import { resolveEventStyle } from "./template-engine";
 import { resolveEventFields } from "./settings-v2";
 import { toSettingsV2 } from "./migrations";
+import { canonicalEventKey } from "./event-registry";
 
 /**
  * نوع الحقول الممتد: كل مفتاح مسجل في سجل الحدث + مرايا V1.
@@ -444,13 +445,14 @@ function extractMessageData(
    * تُرَث فقط للحقول غير المعرفة في حدث V2 (الجسر V2 → المولّد).
    */
   const storedV2 = toSettingsV2(settings as unknown);
-  const storedRawFields = (settings.v2Events?.[context.event as keyof typeof settings.v2Events]
+  const eventKey = canonicalEventKey(context.event);
+  const storedRawFields = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
     ?.fields ?? {}) as Partial<Record<string, boolean>>;
   const fields = {
     ...settings.fields,
     ...resolveEventFields(
       storedV2,
-      context.event,
+      eventKey,
       settings.fields as unknown as Record<string, unknown>,
       storedRawFields,
     ),
@@ -1533,13 +1535,14 @@ export function formatConfiguredMessage(
   const ar = language === "ar";
   /* الحقول الفعلية — نفس الجسر المستخدم في استخراج البيانات. */
   const storedV2Shared = toSettingsV2(settings as unknown);
-  const storedRawShared = (settings.v2Events?.[context.event as keyof typeof settings.v2Events]
+  const eventKey = canonicalEventKey(context.event);
+  const storedRawShared = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
     ?.fields ?? {}) as Partial<Record<string, boolean>>;
   const fields = {
     ...settings.fields,
     ...resolveEventFields(
       storedV2Shared,
-      context.event,
+      eventKey,
       settings.fields as unknown as Record<string, unknown>,
       storedRawShared,
     ),
