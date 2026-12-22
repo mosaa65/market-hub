@@ -8,6 +8,7 @@
  * 3. movement: كشف الحركات المتسلسلة مع الرصيد الافتتاحي واللحظي ومساحات التوقيع
  */
 
+import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
@@ -26,7 +27,13 @@ export function generateReportPrintHtml(
   payload: ReportExportPayload,
   templateType: "summary" | "detailed" | "movement" = "detailed",
 ): string {
-  const { definition, rows, metrics, appliedFilters, currencySymbol = "ر.س" } = payload;
+  const {
+    definition,
+    rows,
+    metrics,
+    appliedFilters,
+    currencySymbol = getCompanyCurrencySymbol(),
+  } = payload;
   const company = getCachedCompanyProfile();
 
   const exportableCols: ReportColumnDefinition[] = definition.columns.filter(

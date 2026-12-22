@@ -4,6 +4,7 @@ import { Ltr } from "@/components/ltr-value";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { getCompanyCurrencySymbol } from "@/lib/format";
 
 interface ReportDataTableProps {
   columns: ReportColumnDefinition[];
@@ -43,7 +44,7 @@ export function ReportDataTable({
   sortOrder,
   onSort,
   loading,
-  currencySymbol = "ر.ي",
+  currencySymbol = getCompanyCurrencySymbol(),
   totals,
   totalRowCount,
 }: ReportDataTableProps) {
@@ -182,7 +183,9 @@ export function ReportDataTable({
 
         <div className="flex items-center gap-2">
           <Building2 className="h-4 w-4 text-primary" />
-          <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
+          {companyName && (
+            <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
+          )}
         </div>
       </div>
 

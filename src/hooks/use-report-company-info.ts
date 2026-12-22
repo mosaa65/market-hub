@@ -8,10 +8,14 @@ export interface ReportCompanyInfo {
   loading: boolean;
 }
 
+/**
+ * اسم المنشأة وعملتها من إعداداتها. لا اسم افتراضي ثابت: قبل التحميل أو عند تعذره
+ * يبقى الاسم فارغًا بدل طباعة اسم منشأة أخرى في ترويسة تقرير العميل.
+ */
 export function useReportCompanyInfo(): ReportCompanyInfo {
   const [info, setInfo] = useState<ReportCompanyInfo>({
-    companyName: "مؤسسة اليمامة التجارية",
-    currencySymbol: getCompanyCurrencySymbol() || "ر.ي",
+    companyName: "",
+    currencySymbol: getCompanyCurrencySymbol(),
     loading: true,
   });
 
@@ -21,8 +25,8 @@ export function useReportCompanyInfo(): ReportCompanyInfo {
       .then((company) => {
         if (active) {
           setInfo({
-            companyName: company.name || "مؤسسة اليمامة التجارية",
-            currencySymbol: company.currencySymbol || "ر.ي",
+            companyName: company.name || "",
+            currencySymbol: company.currencySymbol || getCompanyCurrencySymbol(),
             loading: false,
           });
         }

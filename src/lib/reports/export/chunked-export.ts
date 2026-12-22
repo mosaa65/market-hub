@@ -13,6 +13,7 @@
  * (التزاماً بقاعدة "منع إعادة حساب المبالغ في محرك التصدير").
  */
 
+import { getCompanyCurrencySymbol } from "@/lib/format";
 import type { ReportExportPayload } from "./types";
 
 const DEFAULT_CHUNK_SIZE = 500;
@@ -87,7 +88,13 @@ export async function generateReportCSVChunked(
   payload: ReportExportPayload,
   options: ChunkedExportOptions = {},
 ): Promise<string> {
-  const { definition, rows, metrics, appliedFilters, currencySymbol = "ر.س" } = payload;
+  const {
+    definition,
+    rows,
+    metrics,
+    appliedFilters,
+    currencySymbol = getCompanyCurrencySymbol(),
+  } = payload;
   const parts: string[] = [];
 
   const cell = escapeCsvCell;
