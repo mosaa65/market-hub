@@ -24,7 +24,11 @@ import {
   History,
   RotateCcw,
   ExternalLink,
+  TrendingUp,
+  Lock,
 } from "lucide-react";
+import { formatPct, profitTone, PROFIT_TONE_SURFACE, PROFIT_TONE_TEXT } from "@/lib/pricing/profit";
+import type { InvoiceProfitAnalysis } from "@/lib/pricing/sales-invoice-profit";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { VortexDateBadge } from "../display/vortex-date-badge";
@@ -124,6 +128,11 @@ export interface VortexInvoiceDetailsSheetProps {
   onEditInvoice?: () => void;
   onReturnInvoice?: () => void;
   onViewRevisions?: () => void;
+  /**
+   * تحليل الربح لفاتورة البيع — يُمرَّر للمالك والمدير فقط؛ غيابه يُخفي
+   * بطاقة هامش الربح وعمود الربح كليًا.
+   */
+  profit?: { loading: boolean; analysis: InvoiceProfitAnalysis | null } | null;
 }
 
 export function VortexInvoiceDetailsSheet({
@@ -151,6 +160,7 @@ export function VortexInvoiceDetailsSheet({
   onEditInvoice,
   onReturnInvoice,
   onViewRevisions,
+  profit = null,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -173,6 +183,7 @@ export function VortexInvoiceDetailsSheet({
   if (!invoice) return null;
 
   const isSale = type === "sale";
+  const profitLines = isSale ? (profit?.analysis?.lines ?? null) : null;
   const isStandaloneReturn = documentMode === "return";
   const subtotal = Number(invoice.subtotal) || 0;
   const discount = Number(invoice.discount) || 0;
@@ -809,6 +820,17 @@ export function VortexInvoiceDetailsSheet({
             </div>
           )}
 
+          {/* 1.b Profit margin card — owner/manager only */}
+          {isSale && !isStandaloneReturn && profit && (
+            <InvoiceProfitCard
+              isRtl={isRtl}
+              currencySymbol={currencySymbol}
+              loading={profit.loading}
+              analysis={profit.analysis}
+              hasReturns={breakdown.hasReturns}
+            />
+          )}
+
           {/* 2. Party & Logistics Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2">
@@ -952,19 +974,30 @@ export function VortexInvoiceDetailsSheet({
                       <th className="px-3.5 py-2.5 text-end font-semibold w-28">
                         {isRtl ? "الإجمالي" : "Total"}
                       </th>
+                      {profitLines && (
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                          {isRtl ? "الربح" : "Profit"}
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {loadingItems ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                        <td
+                          colSpan={profitLines ? 6 : 5}
+                          className="py-8 text-center text-muted-foreground"
+                        >
                           <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
                           <span>{isRtl ? "جاري جلب البنود..." : "Loading items..."}</span>
                         </td>
                       </tr>
                     ) : items.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                        <td
+                          colSpan={profitLines ? 6 : 5}
+                          className="py-8 text-center text-muted-foreground"
+                        >
                           <Package className="mx-auto size-6 mb-1 opacity-40" />
                           <span>{isRtl ? "لا توجد بنود مسجلة" : "No items recorded"}</span>
                         </td>
@@ -1007,6 +1040,42 @@ export function VortexInvoiceDetailsSheet({
                             <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
                               {toSystemDigits(formatSystemNumber(Number(item.total)))}
                             </td>
+                            {profitLines && (
+                              <td className="px-3.5 py-2.5 text-end">
+                                {(() => {
+                                  const row = profitLines[item.id];
+                                  if (!row || row.source === "unknown") {
+                                    return <span className="text-muted-foreground/60">—</span>;
+                                  }
+                                  const tone = profitTone(row.marginPct);
+                                  return (
+                                    <span className="inline-flex flex-col items-end leading-tight">
+                                      <span
+                                        className={cn(
+                                          "font-mono font-bold tabular-nums",
+                                          PROFIT_TONE_TEXT[tone],
+                                        )}
+                                      >
+                                        {toSystemDigits(formatSystemNumber(row.profit))}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "font-mono text-[10px] font-semibold",
+                                          PROFIT_TONE_TEXT[tone],
+                                        )}
+                                      >
+                                        {toSystemDigits(formatPct(row.marginPct))}
+                                        {row.source === "estimate" && (
+                                          <span className="ms-1 text-muted-foreground">
+                                            {isRtl ? "تقديري" : "est."}
+                                          </span>
+                                        )}
+                                      </span>
+                                    </span>
+                                  );
+                                })()}
+                              </td>
+                            )}
                           </tr>
                         );
                       })
@@ -1133,5 +1202,158 @@ export function VortexInvoiceDetailsSheet({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function InvoiceProfitCard({
+  isRtl,
+  currencySymbol,
+  loading,
+  analysis,
+  hasReturns,
+}: {
+  isRtl: boolean;
+  currencySymbol: string;
+  loading: boolean;
+  analysis: InvoiceProfitAnalysis | null;
+  hasReturns: boolean;
+}) {
+  const summary = analysis?.summary ?? null;
+  const tone = profitTone(summary?.marginPct ?? null);
+  const costShare =
+    summary && summary.revenue > 0
+      ? Math.max(0, Math.min(100, (summary.cost / summary.revenue) * 100))
+      : 0;
+  const fmt = (value: number) => `${toSystemDigits(formatSystemNumber(value))} ${currencySymbol}`;
+
+  return (
+    <section
+      className={cn("rounded-2xl border p-3.5 space-y-3", PROFIT_TONE_SURFACE[tone])}
+      aria-label={isRtl ? "هامش الربح" : "Profit margin"}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+          <TrendingUp className={cn("size-4", PROFIT_TONE_TEXT[tone])} />
+          {isRtl ? "هامش الربح" : "Profit margin"}
+        </span>
+        <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          <Lock className="size-3" />
+          {isRtl ? "للمالك والمدير" : "Owner & manager"}
+        </span>
+      </div>
+
+      {loading && !summary ? (
+        <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
+          <RefreshCw className="size-3.5 animate-spin text-primary" />
+          {isRtl ? "جارٍ حساب التكلفة والربح…" : "Calculating cost and profit…"}
+        </div>
+      ) : !summary ? (
+        <p className="py-2 text-xs text-muted-foreground">
+          {isRtl ? "تعذّر حساب الربح لهذه الفاتورة." : "Profit could not be calculated."}
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <ProfitStat
+              label={isRtl ? "صافي المبيعات" : "Net sales"}
+              value={fmt(summary.revenue)}
+            />
+            <ProfitStat
+              label={isRtl ? "تكلفة البضاعة" : "Cost of goods"}
+              value={fmt(summary.cost)}
+              muted
+            />
+            <ProfitStat
+              label={isRtl ? "مجمل الربح" : "Gross profit"}
+              value={fmt(summary.profit)}
+              className={PROFIT_TONE_TEXT[tone]}
+            />
+            <ProfitStat
+              label={isRtl ? "هامش الربح" : "Margin"}
+              value={toSystemDigits(formatPct(summary.marginPct))}
+              hint={
+                summary.markupPct != null
+                  ? `${isRtl ? "فوق التكلفة" : "Markup"} ${toSystemDigits(formatPct(summary.markupPct))}`
+                  : undefined
+              }
+              className={PROFIT_TONE_TEXT[tone]}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
+              <span className="h-full bg-muted-foreground/40" style={{ width: `${costShare}%` }} />
+              <span
+                className={cn(
+                  "h-full",
+                  tone === "loss"
+                    ? "bg-rose-500"
+                    : tone === "thin"
+                      ? "bg-amber-500"
+                      : "bg-emerald-500",
+                )}
+                style={{ width: `${Math.max(0, 100 - costShare)}%` }}
+              />
+            </div>
+            <ul className="space-y-0.5 text-[10px] leading-relaxed text-muted-foreground">
+              <li>
+                {isRtl
+                  ? "التكلفة الفعلية من حركات صرف المخزون لهذه الفاتورة — نفس مصدر قيد تكلفة البضاعة المباعة."
+                  : "Actual cost from this invoice's stock issues — the same source as the COGS entry."}
+                {analysis &&
+                  analysis.discount > 0 &&
+                  (isRtl
+                    ? " صافي المبيعات بعد خصم الفاتورة وقبل الضريبة."
+                    : " Net of invoice discount, before tax.")}
+              </li>
+              {analysis?.hasEstimates && (
+                <li className="text-amber-700 dark:text-amber-300">
+                  {isRtl
+                    ? "بعض البنود بلا حركة مخزون فقُدّرت تكلفتها بسعر التكلفة الحالي."
+                    : "Some lines have no stock movement; their cost uses the current cost price."}
+                </li>
+              )}
+              {hasReturns && (
+                <li className="text-orange-700 dark:text-orange-300">
+                  {isRtl
+                    ? "الربح محسوب على الفاتورة الأصلية قبل خصم المرتجعات."
+                    : "Profit is for the original invoice, before returns."}
+                </li>
+              )}
+            </ul>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ProfitStat({
+  label,
+  value,
+  hint,
+  muted,
+  className,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  muted?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-xl border border-border/60 bg-card/80 px-2.5 py-2">
+      <span className="block truncate text-[10px] font-bold text-muted-foreground">{label}</span>
+      <p
+        className={cn(
+          "truncate font-mono text-sm font-black tabular-nums sm:text-base",
+          muted ? "text-muted-foreground" : "text-foreground",
+          className,
+        )}
+      >
+        {value}
+      </p>
+      {hint && <span className="block truncate text-[9px] text-muted-foreground">{hint}</span>}
+    </div>
   );
 }

@@ -43,6 +43,15 @@ export interface PosCartLine {
   spec?: ProductSpec;
 }
 
+/** تكلفة وحدة السطر المختارة، أو `null` حين لا تُحمَّل التكلفة لهذا المستخدم. */
+export function lineUnitCost(line: PosCartLine): number | null {
+  if (line.product.cost_price == null) return null;
+  return (
+    line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)?.cost_price ??
+    line.product.cost_price * (line.uomFactor ?? 1)
+  );
+}
+
 export function isServiceProduct(product: SellableProduct): boolean {
   return (
     product.is_service === true ||

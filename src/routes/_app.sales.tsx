@@ -32,6 +32,11 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { useCanViewProfit } from "@/hooks/use-can-view-profit";
+import {
+  fetchSalesInvoiceProfit,
+  type InvoiceProfitAnalysis,
+} from "@/lib/pricing/sales-invoice-profit";
 import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
@@ -241,6 +246,12 @@ export function SalesPage() {
   const qc = useQueryClient();
   const { hasRole } = useAuth();
   const canEditInvoices = hasRole("accountant");
+  const canViewProfit = useCanViewProfit();
+  const [profitAnalysis, setProfitAnalysis] = useState<{
+    invoiceId: string;
+    analysis: InvoiceProfitAnalysis;
+  } | null>(null);
+  const [loadingProfit, setLoadingProfit] = useState(false);
   const { cashboxes } = useCashboxes();
   const { accounts: bankAccounts } = useCompanyBankAccounts();
 
@@ -834,6 +845,7 @@ export function SalesPage() {
     setLoadingLines(true);
     setSelectedReturns([]);
     setSelectedReturnSummary(null);
+    setProfitAnalysis(null);
     try {
       const { data, error } = await supabase
         .from("sales_invoice_items")
@@ -845,6 +857,13 @@ export function SalesPage() {
       const loadedLines = !error ? ((data ?? []) as any as Line[]) : [];
       if (!error) {
         setLines(loadedLines);
+      }
+      if (canViewProfit && loadedLines.length > 0) {
+        setLoadingProfit(true);
+        void fetchSalesInvoiceProfit(inv.id, loadedLines, Number(inv.discount) || 0)
+          .then((analysis) => setProfitAnalysis({ invoiceId: inv.id, analysis }))
+          .catch(() => setProfitAnalysis(null))
+          .finally(() => setLoadingProfit(false));
       }
       const { returns, returnSummary } = await fetchInvoiceReturnsAndSummary(
         "sales",
@@ -2364,9 +2383,21 @@ export function SalesPage() {
               setSelected(null);
               setSelectedReturns([]);
               setSelectedReturnSummary(null);
+              setProfitAnalysis(null);
             }
           }}
           type="sale"
+          profit={
+            canViewProfit
+              ? {
+                  loading: loadingProfit,
+                  analysis:
+                    profitAnalysis && profitAnalysis.invoiceId === selected?.id
+                      ? profitAnalysis.analysis
+                      : null,
+                }
+              : null
+          }
           invoice={
             selected
               ? {
