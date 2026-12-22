@@ -3587,6 +3587,7 @@ function POSPage() {
             <div
               ref={posFormScopeRef}
               data-form-nav-scope
+              data-form-nav-before="[data-party-picker]"
               data-form-nav-submit=""
               className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
             >
@@ -3727,6 +3728,8 @@ function POSPage() {
               <div>
                 <button
                   type="button"
+                  data-form-nav
+                  data-form-nav-advance
                   onClick={() => setShowAdditionalFields((visible) => !visible)}
                   aria-expanded={showAdditionalFields}
                   className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"

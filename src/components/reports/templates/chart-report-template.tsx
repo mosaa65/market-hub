@@ -29,10 +29,10 @@ import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { generateDemoReportRows } from "@/lib/reports/demo-sample-data";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { toast } from "@/components/ui/sonner";
 
@@ -87,6 +87,7 @@ export function ChartReportTemplate({
   });
 
   const [chartMode, setChartMode] = useState<"bar" | "area" | "pie">("bar");
+  const canViewCost = useCanViewReportCost();
   const [metricKey, setMetricKey] = useState<"net_sales" | "quantity" | "gross_margin">(
     "net_sales",
   );
@@ -127,29 +128,20 @@ export function ChartReportTemplate({
         },
       });
 
-      if (result && result.rows && result.rows.length > 0) {
-        setRows(result.rows);
-        setMetrics(result.metrics || {});
-        if ((result as any).costBasisNotice) {
-          setCostBasisNotice((result as any).costBasisNotice);
-        }
-      } else {
-        const demo = generateDemoReportRows(definition);
-        setRows(demo.rows);
-        setMetrics(demo.metrics);
+      // نتيجة فارغة تبقى فارغة: لا نعرض أبدًا أرقامًا نموذجية باسم بيانات المنشأة.
+      setRows(result?.rows ?? []);
+      setMetrics(result?.metrics || {});
+      if ((result as any)?.costBasisNotice) {
+        setCostBasisNotice((result as any).costBasisNotice);
       }
 
       if (showFeedback) {
-        toast.success("تم تحديث ومعاينة بيانات التقرير بنجاح");
+        toast.success("تم تحديث بيانات التقرير");
       }
-    } catch {
-      const demo = generateDemoReportRows(definition);
-      setRows(demo.rows);
-      setMetrics(demo.metrics);
-
-      if (showFeedback) {
-        toast.success("تم تشغيل المعاينة بنجاح بالبيانات النموذجية");
-      }
+    } catch (err: any) {
+      setRows([]);
+      setMetrics({});
+      setError(err?.message || "حدث خطأ أثناء تحميل بيانات التقرير");
     } finally {
       setLoading(false);
     }
@@ -323,17 +315,19 @@ export function ChartReportTemplate({
                 >
                   الكمية
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setMetricKey("gross_margin")}
-                  className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
-                    metricKey === "gross_margin"
-                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  هامش الربح
-                </button>
+                {canViewCost && (
+                  <button
+                    type="button"
+                    onClick={() => setMetricKey("gross_margin")}
+                    className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
+                      metricKey === "gross_margin"
+                        ? "bg-primary text-primary-foreground font-bold shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    هامش الربح
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -315,6 +315,8 @@ export function PurchaseSummaryPanel({
         <div className="border-t border-border/60 px-3 py-1.5">
           <button
             type="button"
+            data-form-nav
+            data-form-nav-advance
             onClick={() => setShowAdditional((visible) => !visible)}
             aria-expanded={showAdditional}
             className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"

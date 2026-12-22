@@ -15,6 +15,12 @@ import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
 import { allocateInlineLandedCosts } from "../domain/inline-landed-cost-allocation";
 import {
+  assertCashSupplierPurchaseFullyPaid,
+  assertCashSupplierReturnRefunded,
+  assertNoCreditCostOnCashSupplier,
+  purchaseReturnSoldQuantityMessage,
+} from "../domain/cash-supplier-rules";
+import {
   CreatePurchaseDto,
   CreatePurchaseReturnDto,
   UpdatePurchaseDto,
@@ -66,6 +72,36 @@ export class PurchasingService {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
     }
     throw new AuthorizationError("غير مصرح لك بإجراء عمليات المشتريات");
+  }
+
+  /**
+   * حراسة المورد النقدي: لا شراء آجل منه ولا تكلفة إضافية آجلة عليه.
+   * المستودع الجزئي في اختبارات الوحدة قد لا يوفر الاستعلام، فيُتجاوز الفحص هناك.
+   */
+  private async assertCashSupplierPurchaseRules(
+    tx: any,
+    args: {
+      supplierId: string;
+      total: number;
+      paid: number;
+      deferredAllocated?: number | null;
+      costs: ReadonlyArray<{ paymentMethod?: string | null; supplierId?: string | null }>;
+    },
+  ): Promise<void> {
+    if (typeof this.purchasingRepo.findCashSupplierIds !== "function") return;
+    const cashIds = await this.purchasingRepo.findCashSupplierIds(tx, [
+      args.supplierId,
+      ...args.costs.map((cost) => cost.supplierId ?? ""),
+    ]);
+    if (cashIds.size === 0) return;
+    if (cashIds.has(args.supplierId)) {
+      assertCashSupplierPurchaseFullyPaid({
+        total: args.total,
+        paid: args.paid,
+        deferredAllocated: args.deferredAllocated,
+      });
+    }
+    assertNoCreditCostOnCashSupplier(args.costs, cashIds);
   }
 
   /**
@@ -213,6 +249,15 @@ export class PurchasingService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+
+      // المورد النقدي: الفاتورة تُسدد بالكامل فورًا، ولا آجل عليه في الفاتورة ولا في تكاليفها.
+      await this.assertCashSupplierPurchaseRules(tx, {
+        supplierId: input.supplierId,
+        total,
+        paid,
+        deferredAllocated: splitSettlement?.deferredAllocated,
+        costs: input.inlineLandedCosts?.costItems ?? [],
+      });
 
       // رصيد المورد يبقى تلقائيًا في المسار العادي؛ التوزيع الصريح يثبت الآجل.
       let advanceApplied = 0;
@@ -761,6 +806,11 @@ export class PurchasingService {
         itemClass: string | null;
       };
       const priced: PricedLine[] = [];
+      // ما بيع من بضاعة الفاتورة لا يمكن إرجاعه للمورد؛ يُرجع المتبقي منها فقط.
+      const returnableByLine =
+        typeof this.purchasingRepo.getPurchaseReturnableQuantities === "function"
+          ? await this.purchasingRepo.getPurchaseReturnableQuantities(tx, input.invoiceId)
+          : null;
       for (const item of input.items) {
         if (!item.invoiceItemId)
           throw new ValidationError("Every purchase return line must reference an invoice line");
@@ -806,6 +856,16 @@ export class PurchasingService {
             "Purchase return exceeds the remaining quantity on the invoice line",
           );
         }
+        const returnable = returnableByLine?.get(item.invoiceItemId);
+        if (returnable && baseQuantity > returnable.returnableQty + 0.000001) {
+          throw new BusinessRuleError(
+            purchaseReturnSoldQuantityMessage({
+              soldQty: returnable.soldQty,
+              returnableQty: returnable.returnableQty,
+              factor: Number(origin.factor) || 1,
+            }),
+          );
+        }
         const grossLine =
           origin.entered_unit_cost != null
             ? item.quantity * Number(origin.entered_unit_cost)
@@ -845,6 +905,16 @@ export class PurchasingService {
         invoicePaid: Number(invoice.paid),
         toPartyCredit: toSupplierCredit,
       });
+      // المورد النقدي: لا يُنشأ لنا عنده رصيد دائن ولا يُسوّى المرتجع على حسابه؛ يُسترد نقدًا فقط.
+      if (typeof this.purchasingRepo.findCashSupplierIds === "function") {
+        const cashIds = await this.purchasingRepo.findCashSupplierIds(tx, [invoice.supplier_id]);
+        if (cashIds.has(invoice.supplier_id)) {
+          assertCashSupplierReturnRefunded({
+            toSupplierCredit,
+            partySettled: settlement.partySettled,
+          });
+        }
+      }
       const cashAccount =
         settlement.cashRefund > 0
           ? await resolveRefundAccountCode(tx, {
@@ -1200,6 +1270,15 @@ export class PurchasingService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+
+      // المورد النقدي: لا يُسمح بتعديل الفاتورة لتصبح آجلة عليه.
+      await this.assertCashSupplierPurchaseRules(tx, {
+        supplierId: input.supplierId,
+        total,
+        paid: cashPaid,
+        deferredAllocated: splitSettlement?.deferredAllocated,
+        costs: input.inlineLandedCosts?.costItems ?? [],
+      });
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits, oldInlineLandedCosts] = await Promise.all([

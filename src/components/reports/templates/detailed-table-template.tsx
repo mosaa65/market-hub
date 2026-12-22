@@ -11,8 +11,8 @@ import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge
 import { defaultVisibility } from "@/lib/records/column-registry";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
-import { generateDemoReportRows } from "@/lib/reports/demo-sample-data";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { toast } from "@/components/ui/sonner";
 
@@ -157,9 +157,13 @@ export function DetailedTableTemplate({
     }
   };
 
+  const canViewCost = useCanViewReportCost();
   const visibleColumns = useMemo(() => {
-    return definition.columns.filter((c) => columnVisibility[c.key] !== false);
-  }, [definition.columns, columnVisibility]);
+    return definition.columns.filter(
+      (c) =>
+        columnVisibility[c.key] !== false && !shouldHideCostColumn(definition, c.key, canViewCost),
+    );
+  }, [definition, columnVisibility, canViewCost]);
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border bg-card shadow-xs p-2 sm:p-3 overflow-hidden">
@@ -211,6 +215,8 @@ export function DetailedTableTemplate({
         />
       ) : (
         <ReportDataTable
+          totals={metrics}
+          totalRowCount={totalRowCount}
           columns={visibleColumns}
           rows={rows}
           loading={loading}

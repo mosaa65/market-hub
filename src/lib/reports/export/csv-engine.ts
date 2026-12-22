@@ -9,6 +9,7 @@
  * 4. تضمين ملخص المؤشرات المطبقة أعلى التقرير.
  */
 
+import { getCompanyCurrencySymbol } from "@/lib/format";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
 
@@ -31,7 +32,13 @@ function escapeCsvCell(val: unknown): string {
 }
 
 export function generateReportCSV(payload: ReportExportPayload): string {
-  const { definition, rows, metrics, appliedFilters, currencySymbol = "ر.س" } = payload;
+  const {
+    definition,
+    rows,
+    metrics,
+    appliedFilters,
+    currencySymbol = getCompanyCurrencySymbol(),
+  } = payload;
   const lines: string[] = [];
 
   // 1. ترويسة التقرير

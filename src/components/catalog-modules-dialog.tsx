@@ -116,10 +116,18 @@ export function CatalogModulesDialog({ open, onClose }: CatalogModulesDialogProp
               return (
                 <div
                   key={m.key}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface p-3 transition-colors hover:border-primary/30"
+                  className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition-colors hover:border-primary/30 ${
+                    m.current
+                      ? "border-primary/40 bg-primary/[0.05] shadow-sm shadow-primary/5"
+                      : "border-dashed border-border/80 bg-surface/60"
+                  }`}
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg border border-border/80 bg-surface-2 text-primary">
+                    <div
+                      className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-full ${
+                        m.current ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"
+                      }`}
+                    >
                       <Icon className="size-4" />
                     </div>
                     <div className="min-w-0 flex-1">

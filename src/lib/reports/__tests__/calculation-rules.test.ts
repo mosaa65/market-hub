@@ -18,6 +18,7 @@ import {
   classifyCostBasis,
   calculateRunningInventoryMovements,
   resolveDateRangeBoundaries,
+  resolvePreviousPeriodBoundaries,
   isDateWithinRange,
   round2,
   round3,
@@ -122,29 +123,43 @@ check("الفرز الحتمي يعتمد المعرف عند تطابق الو�
 console.log("\n▶ [REP-006] اختبارات شمولية التواريخ ونهاية اليوم الزمني:");
 
 const boundaries = resolveDateRangeBoundaries("2026-10-01", "2026-10-31");
-check("بداية اليوم تبدأ من الثانية الأولى", boundaries.startIso === "2026-10-01T00:00:00.000Z");
 check(
-  "نهاية اليوم تمتد للثانية الأخيرة (23:59:59.999Z)",
-  boundaries.endIso === "2026-10-31T23:59:59.999Z",
+  "بداية الفترة = منتصف ليل 1 أكتوبر بتوقيت المنشأة (21:00Z من اليوم السابق)",
+  boundaries.startIso === "2026-09-30T21:00:00.000Z",
+);
+check(
+  "نهاية الفترة = آخر لحظة من 31 أكتوبر بتوقيت المنشأة",
+  boundaries.endIso === "2026-10-31T20:59:59.999Z",
 );
 
-// اختبار وقوع الأحداث داخل اليوم الأخير
-const lastSecondItem = "2026-10-31T23:59:59.000Z";
+// فاتورة الساعة 00:30 بتوقيت المنشأة يوم 1 نوفمبر = 21:30Z يوم 31 أكتوبر
+const after_midnight_local = "2026-10-31T21:30:00.000Z";
 check(
-  "عملية في آخر ثانية من اليوم مشمولة بنجاح",
-  isDateWithinRange(lastSecondItem, "2026-10-01", "2026-10-31"),
+  "فاتورة 00:30 صباح 1 نوفمبر محليًا مستبعدة من أكتوبر",
+  !isDateWithinRange(after_midnight_local, "2026-10-01", "2026-10-31"),
+);
+check(
+  "وفاتورة 00:30 محليًا مشمولة في تقرير يومها 1 نوفمبر",
+  isDateWithinRange(after_midnight_local, "2026-11-01", "2026-11-01"),
 );
 
-const nextDayFirstSecond = "2026-11-01T00:00:00.000Z";
 check(
-  "عملية بعد منتصف الليل مستبعدة من فترة أكتوبر",
-  !isDateWithinRange(nextDayFirstSecond, "2026-10-01", "2026-10-31"),
+  "عملية 23:59 محليًا في 31 أكتوبر مشمولة",
+  isDateWithinRange("2026-10-31T20:59:00.000Z", "2026-10-01", "2026-10-31"),
+);
+check(
+  "عملية 00:00 محليًا في 1 أكتوبر مشمولة",
+  isDateWithinRange("2026-09-30T21:00:00.000Z", "2026-10-01", "2026-10-31"),
+);
+check(
+  "عملية 23:30 محليًا في 30 سبتمبر مستبعدة",
+  !isDateWithinRange("2026-09-30T20:30:00.000Z", "2026-10-01", "2026-10-31"),
 );
 
-const startItem = "2026-10-01T00:00:00.000Z";
+const previous = resolvePreviousPeriodBoundaries("2026-10-01", "2026-10-31");
 check(
-  "عملية في أول ثانية من اليوم مشمولة بنجاح",
-  isDateWithinRange(startItem, "2026-10-01", "2026-10-31"),
+  "الفترة السابقة لشهر من 31 يومًا = 31 يومًا تنتهي 30 سبتمبر",
+  previous.startDate === "2026-08-31" && previous.endDate === "2026-09-30",
 );
 
 // ── 4. فحص دقة التقريب المالي ومنع أخطاء الفاصلة العائمة ───────
