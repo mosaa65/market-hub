@@ -315,6 +315,8 @@ export function GroupedRankingTemplate({
         />
       ) : (
         <ReportDataTable
+          totals={metrics}
+          totalRowCount={totalRowCount}
           columns={visibleColumns}
           rows={rows}
           loading={loading}

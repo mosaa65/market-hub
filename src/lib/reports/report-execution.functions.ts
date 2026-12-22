@@ -494,6 +494,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     const pmLabel = (value: string | null | undefined) =>
       value ? paymentMethodLabel(value, "ar") : "—";
 
+    const allInvoiceIds = new Set<string>();
     let grossSales = 0,
       itemDiscounts = 0,
       netSales = 0,
@@ -576,6 +577,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       existing.discounts += discount;
       existing.net_sales += total;
       existing.total_cost += cost;
+      if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
       groups.set(key, existing);
@@ -625,6 +627,8 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       rows: rows.slice((page - 1) * pageSize, page * pageSize),
       metrics: {
         totalRowCount,
+        // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
+        invoiceCount: allInvoiceIds.size,
         totalQuantity: round2(totalQuantity),
         grossSales: round2(grossSales),
         itemDiscounts: round2(itemDiscounts),
@@ -720,6 +724,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
     const pmLabel = (value: string | null | undefined) =>
       value ? paymentMethodLabel(value, "ar") : "—";
 
+    const allInvoiceIds = new Set<string>();
     let grossPurchases = 0,
       itemDiscounts = 0,
       netPurchases = 0,
@@ -790,6 +795,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       existing.gross_purchases += quantity * unitCost;
       existing.discounts += discount;
       existing.net_purchases += total;
+      if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
       groups.set(key, existing);
@@ -830,6 +836,8 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       rows: rows.slice((page - 1) * pageSize, page * pageSize),
       metrics: {
         totalRowCount,
+        // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
+        invoiceCount: allInvoiceIds.size,
         totalQuantity: round2(totalQuantity),
         grossPurchases: round2(grossPurchases),
         itemDiscounts: round2(itemDiscounts),
