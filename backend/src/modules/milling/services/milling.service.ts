@@ -46,6 +46,25 @@ function roundUnit9(value: number): number {
   return Math.round((Number(value) || 0) * 1e9) / 1e9;
 }
 
+/** حقول فاتورة أجور الطحن المشتركة بين الاستلام والطحن. */
+interface MillingFeeInvoiceInput {
+  customerId: string;
+  warehouseId: string;
+  serviceItemId: string;
+  serviceTotal: number;
+  discount?: number;
+  paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
+  paymentReference?: string | null;
+  paid?: number;
+  paymentSplits?: any[] | null;
+  notes?: string | null;
+  feeQuantity: number;
+  documentDate?: string | null;
+}
+
 @Injectable()
 export class MillingService {
   constructor(
@@ -1490,6 +1509,275 @@ export class MillingService {
    * B1: فاتورة خدمة مطحنة كاملة — الاستلام + فاتورة المبيعات + دفتر العميل
    * في معاملة واحدة (النقطة اللي كانت جسرًا وهمياً يعرض نجاح بلا أثر).
    */
+  /* ── فاتورة أجور الطحن: منطق مشترك بين الاستلام (المسار القديم) والطحن ── */
+
+  /** مرحلة إصدار فاتورة الأجور: 'milling' (افتراضي) أو 'intake' (السلوك القديم). */
+  private async millingFeeStage(tx: any): Promise<"intake" | "milling"> {
+    const { rows } = await tx.query(
+      `SELECT to_jsonb(cs) ->> 'milling_fee_stage' AS stage
+         FROM public.company_settings cs
+        WHERE id = 1
+        LIMIT 1`,
+    );
+    return rows[0]?.stage === "intake" ? "intake" : "milling";
+  }
+
+  /**
+   * حساب التسوية (الإجمالي، الخصم، المدفوع، الرصيد الدائن، الآجل، حد الائتمان).
+   * منقول حرفياً من createServiceDocument دون أي تغيير في المعادلات.
+   */
+  private async prepareFeeSettlement(tx: any, input: MillingFeeInvoiceInput) {
+    const gross = round2(input.serviceTotal ?? 0);
+    const discount = round2(input.discount ?? 0);
+    const total = round2(Math.max(0, gross - discount));
+    // `paid` هنا هو النقد المحصَّل فعلياً فقط. الرصيد الدائن المسبق للعميل يُطبَّق
+    // أدناه على الخادم — نفس عقد فاتورة المبيعات (SalesService.createSale).
+    const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
+    const remaining = round2(total - paid);
+
+    if (input.paymentMethod === "credit" && paid > 0) {
+      throw new BusinessRuleError(
+        "فاتورة أجور بائتمان لا تقبل مبلغًا مدفوعًا — اترك المبلغ صفرًا أو اختر وسيلة دفع فعلية",
+      );
+    }
+
+    // فصل تعليمات الرصيد/الآجل عن قنوات التحصيل الفعلية.
+    const partitioned =
+      input.paymentMethod === "split" ? partitionSplitPayment(input.paymentSplits, paid) : null;
+    if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+    const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+    const splits = splitSettlement?.tenders ?? [];
+    if (remaining > 0 && !input.customerId) {
+      throw new BusinessRuleError("يجب تحديد عميل للمتبقي الآجل");
+    }
+
+    let advanceApplied = 0;
+    let effectivePaid = paid;
+    let finalRemaining = remaining;
+    if (remaining > 0 || splitSettlement?.hasExplicitAllocation) {
+      await this.salesRepo.customerBalanceLock(tx, input.customerId);
+      const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
+      const settled = settleAdvanceAndDeferred({
+        total,
+        cashPaid: paid,
+        currentBalance,
+        customerCreditRequested: splitSettlement?.customerCreditRequested,
+        deferredAllocated: splitSettlement?.deferredAllocated,
+        hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+      });
+      if ("error" in settled) throw new BusinessRuleError(settled.error);
+      advanceApplied = settled.value.advanceApplied;
+      effectivePaid = settled.value.effectivePaid;
+      finalRemaining = settled.value.finalRemaining;
+      if (finalRemaining > 0) {
+        const { allowed, creditLimit, projectedBalance } =
+          await this.salesRepo.customerCreditLimitAllows(
+            tx,
+            input.customerId,
+            settled.value.ledgerImpact,
+          );
+        if (!allowed) {
+          throw new BusinessRuleError(
+            `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد العملية (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
+          );
+        }
+      }
+    }
+    const invoiceNote =
+      [
+        input.notes?.trim() || null,
+        advanceApplied > 0 ? `[تسوية تلقائية من الرصيد الدائن: ${advanceApplied}]` : null,
+      ]
+        .filter(Boolean)
+        .join(" — ") || null;
+
+    return {
+      gross,
+      discount,
+      total,
+      paid,
+      remaining,
+      splits,
+      advanceApplied,
+      effectivePaid,
+      finalRemaining,
+      invoiceNote,
+    };
+  }
+
+  /** إدراج فاتورة المبيعات وبند الخدمة وتطبيق الرصيد الدائن عليها. */
+  private async insertFeeInvoice(
+    tx: any,
+    session: ServerSession,
+    input: MillingFeeInvoiceInput,
+    s: Awaited<ReturnType<MillingService["prepareFeeSettlement"]>>,
+  ): Promise<{ invoiceId: string; invoiceNumber: string }> {
+    const resolvedMethod = await resolveWritablePaymentMethod(
+      tx,
+      input.paymentMethod === "split" ? "split" : (input.paymentMethodId ?? input.paymentMethod),
+      "sales",
+    );
+    const invoiceId = await this.salesRepo.insertSalesInvoice(tx, {
+      invoiceNumber: await this.salesRepo.nextInvoiceNumber(tx),
+      customerId: input.customerId,
+      warehouseId: input.warehouseId,
+      paymentMethod: resolvedMethod,
+      cashboxId: input.cashboxId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      paymentMethodId: input.paymentMethodId ?? null,
+      paymentReference: input.paymentReference ?? null,
+      subtotal: s.gross,
+      tax: 0,
+      discount: s.discount,
+      total: s.total,
+      paid: s.paid,
+      status: "confirmed",
+      note: s.invoiceNote,
+      createdBy: session.userId,
+      saleDate: input.documentDate ?? null,
+    });
+    const invoiceNumber = await this.salesRepo.getInvoiceNumber(tx, invoiceId);
+
+    // يُطبَّق بعد الإدراج حتى لا يرفض مُشغّل الفاتورة الآجلة المدفوع عند الإدراج.
+    if (s.advanceApplied > 0) {
+      await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, s.advanceApplied);
+    }
+
+    await this.salesRepo.insertSalesInvoiceItem(tx, {
+      invoiceId,
+      productId: input.serviceItemId,
+      quantity: input.feeQuantity ?? 0,
+      unitPrice: roundUnit9((input.feeQuantity ?? 0) > 0 ? s.gross / input.feeQuantity : s.gross),
+      taxRate: 0,
+      taxAmount: 0,
+      total: s.gross,
+      lineType: "SERVICE",
+      stockEffect: "NONE",
+    });
+    return { invoiceId, invoiceNumber };
+  }
+
+  /** دفتر العميل للمتبقي + القيد المحاسبي + سطور الدفع المجزأ. */
+  private async postFeeInvoiceEffects(
+    tx: any,
+    session: ServerSession,
+    input: MillingFeeInvoiceInput,
+    s: Awaited<ReturnType<MillingService["prepareFeeSettlement"]>>,
+    ref: {
+      invoiceId: string;
+      invoiceNumber: string;
+      referenceNumber: string;
+      journalSourceType: string;
+      journalSourceId: string;
+    },
+  ): Promise<void> {
+    const { gross, discount, paid, remaining, splits, advanceApplied } = s;
+    const { invoiceId, invoiceNumber, referenceNumber: documentNumber } = ref;
+    // 4. دفتر العميل للمتبقي + القيد المحاسبي
+    // يُسجَّل المتبقي كاملاً قبل خصم الرصيد الدائن (الرصيد الدائن مسجَّل مسبقاً كدائن في
+    // دفتر العميل وفي 1211)، فيتقاصّ الطرفان داخل الحساب نفسه دون نقد وهمي.
+    if (remaining > 0) {
+      await this.salesRepo.insertCustomerLedgerEntry(tx, {
+        customerId: input.customerId,
+        entryType: "INVOICE",
+        amount: remaining,
+        referenceId: invoiceId,
+        referenceType: "sales_invoice",
+        notes:
+          advanceApplied > 0
+            ? `فاتورة خدمة مطحنة رقم: ${invoiceNumber} (مُسوّاة من رصيد دائن: ${advanceApplied})`
+            : `فاتورة خدمة مطحنة آجلة رقم: ${invoiceNumber}`,
+        createdAt: input.documentDate ?? null,
+      });
+      await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
+    }
+
+    const lines: Array<{
+      account_code: string;
+      debit?: number;
+      credit?: number;
+      memo?: string | null;
+    }> = [];
+    if (paid > 0) {
+      if (input.paymentMethod === "split") {
+        for (const s of splits) {
+          const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? s.method,
+            cashboxId: s.cashboxId,
+            bankAccountId: s.bankAccountId,
+          });
+          lines.push({
+            account_code: splitAccount,
+            debit: Number(s.amount),
+            memo: `تحصيل مجزأ — أجور طحن ${documentNumber}`,
+          });
+        }
+      } else {
+        const cashAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
+          paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+          cashboxId: input.cashboxId,
+          bankAccountId: input.bankAccountId,
+        });
+        lines.push({
+          account_code: cashAccount,
+          debit: paid,
+          memo: `تحصيل أجور طحن ${documentNumber}`,
+        });
+      }
+    }
+    if (remaining > 0) {
+      lines.push({
+        account_code: "1211",
+        debit: remaining,
+        memo: `ذمم عميل — أجور طحن ${documentNumber}`,
+      });
+    }
+    const netRevenue = round2(Math.max(0, gross - discount));
+    if (netRevenue > 0) {
+      lines.push({
+        account_code: "4311",
+        credit: netRevenue,
+        memo:
+          discount > 0
+            ? `إيراد خدمة طحن صافي (بعد خصم ${discount.toFixed(2)}) — ${documentNumber}`
+            : `إيراد خدمة طحن ${documentNumber}`,
+      });
+    }
+    if (lines.length >= 2) {
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `فاتورة خدمة مطحنة ${documentNumber}`,
+        entryDate: input.documentDate ?? undefined,
+        sourceType: ref.journalSourceType,
+        sourceId: ref.journalSourceId,
+        isSystem: true,
+        lines,
+      });
+    }
+
+    // 5. الدفع المجزأ: سطور customer_payment_splits
+    if (input.paymentMethod === "split") {
+      for (const s of splits) {
+        const method = await resolveWritablePaymentMethod(
+          tx,
+          s.paymentMethodId ?? s.payment_method_id ?? s.method,
+          "customer_collection",
+        );
+        assertNotCreditTender(method, "قسط الدفع المجزأ");
+        await this.salesRepo.insertCustomerPaymentSplit(tx, {
+          customerId: input.customerId,
+          invoiceId,
+          paymentMethod: method,
+          paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? null,
+          cashboxId: s.cashboxId ?? null,
+          bankAccountId: s.bankAccountId ?? null,
+          amount: Number(s.amount),
+          reference: s.reference ?? null,
+          createdBy: session.userId,
+        });
+      }
+    }
+  }
+
   async createServiceDocument(
     session: ServerSession,
     input: MillingServiceDocumentDto,
@@ -1508,115 +1796,16 @@ export class MillingService {
       .withTransaction(async (tx) => {
         await this.assertMillingRole(session, tx);
 
-        const gross = round2(input.serviceTotal ?? 0);
-        const discount = round2(input.discount ?? 0);
-        const total = round2(Math.max(0, gross - discount));
-        // `paid` هنا هو النقد المحصَّل فعلياً فقط. الرصيد الدائن المسبق للعميل يُطبَّق
-        // أدناه على الخادم — نفس عقد فاتورة المبيعات (SalesService.createSale).
-        const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
-        const remaining = round2(total - paid);
+        const settlement = await this.prepareFeeSettlement(tx, input);
+        const { gross, total, advanceApplied, effectivePaid, finalRemaining } = settlement;
 
-        if (input.paymentMethod === "credit" && paid > 0) {
-          throw new BusinessRuleError(
-            "فاتورة أجور بائتمان لا تقبل مبلغًا مدفوعًا — اترك المبلغ صفرًا أو اختر وسيلة دفع فعلية",
-          );
-        }
-
-        // فصل تعليمات الرصيد/الآجل عن قنوات التحصيل الفعلية.
-        const partitioned =
-          input.paymentMethod === "split" ? partitionSplitPayment(input.paymentSplits, paid) : null;
-        if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
-        const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
-        const splits = splitSettlement?.tenders ?? [];
-        if (remaining > 0 && !input.customerId) {
-          throw new BusinessRuleError("يجب تحديد عميل للمتبقي الآجل");
-        }
-
-        let advanceApplied = 0;
-        let effectivePaid = paid;
-        let finalRemaining = remaining;
-        if (remaining > 0 || splitSettlement?.hasExplicitAllocation) {
-          await this.salesRepo.customerBalanceLock(tx, input.customerId);
-          const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
-          const settled = settleAdvanceAndDeferred({
-            total,
-            cashPaid: paid,
-            currentBalance,
-            customerCreditRequested: splitSettlement?.customerCreditRequested,
-            deferredAllocated: splitSettlement?.deferredAllocated,
-            hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
-          });
-          if ("error" in settled) throw new BusinessRuleError(settled.error);
-          advanceApplied = settled.value.advanceApplied;
-          effectivePaid = settled.value.effectivePaid;
-          finalRemaining = settled.value.finalRemaining;
-          if (finalRemaining > 0) {
-            const { allowed, creditLimit, projectedBalance } =
-              await this.salesRepo.customerCreditLimitAllows(
-                tx,
-                input.customerId,
-                settled.value.ledgerImpact,
-              );
-            if (!allowed) {
-              throw new BusinessRuleError(
-                `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد العملية (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
-              );
-            }
-          }
-        }
-        const invoiceNote =
-          [
-            input.notes?.trim() || null,
-            advanceApplied > 0 ? `[تسوية تلقائية من الرصيد الدائن: ${advanceApplied}]` : null,
-          ]
-            .filter(Boolean)
-            .join(" — ") || null;
-
-        // 1. فاتورة المبيعات لخدمة الطحن (تُنشأ أولاً — sales_invoice_id NOT NULL في المستند)
-        const resolvedMethod = await resolveWritablePaymentMethod(
+        // 1. فاتورة المبيعات لخدمة الطحن (تُنشأ أولاً — المستند يرتبط بها)
+        const { invoiceId, invoiceNumber } = await this.insertFeeInvoice(
           tx,
-          input.paymentMethod === "split"
-            ? "split"
-            : (input.paymentMethodId ?? input.paymentMethod),
-          "sales",
+          session,
+          input,
+          settlement,
         );
-        const invoiceId = await this.salesRepo.insertSalesInvoice(tx, {
-          invoiceNumber: await this.salesRepo.nextInvoiceNumber(tx),
-          customerId: input.customerId,
-          warehouseId: input.warehouseId,
-          paymentMethod: resolvedMethod,
-          cashboxId: input.cashboxId ?? null,
-          bankAccountId: input.bankAccountId ?? null,
-          paymentMethodId: input.paymentMethodId ?? null,
-          paymentReference: input.paymentReference ?? null,
-          subtotal: gross,
-          tax: 0,
-          discount,
-          total,
-          paid,
-          status: "confirmed",
-          note: invoiceNote,
-          createdBy: session.userId,
-          saleDate: input.documentDate ?? null,
-        });
-        const invoiceNumber = await this.salesRepo.getInvoiceNumber(tx, invoiceId);
-
-        // يُطبَّق بعد الإدراج حتى لا يرفض مُشغّل الفاتورة الآجلة المدفوع عند الإدراج.
-        if (advanceApplied > 0) {
-          await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, advanceApplied);
-        }
-
-        await this.salesRepo.insertSalesInvoiceItem(tx, {
-          invoiceId,
-          productId: input.serviceItemId,
-          quantity: input.feeQuantity ?? 0,
-          unitPrice: roundUnit9((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
-          taxRate: 0,
-          taxAmount: 0,
-          total: gross,
-          lineType: "SERVICE",
-          stockEffect: "NONE",
-        });
 
         // 2. إنشاء مستند خدمة مطحنة مرتبط بالفاتورة
         const { documentId, documentNumber } = await this.custodyDocRepo.insertServiceDocument(tx, {
@@ -1652,109 +1841,14 @@ export class MillingService {
           docNumber: receiptNumber,
         });
 
-        // 4. دفتر العميل للمتبقي + القيد المحاسبي
-        // يُسجَّل المتبقي كاملاً قبل خصم الرصيد الدائن (الرصيد الدائن مسجَّل مسبقاً كدائن في
-        // دفتر العميل وفي 1211)، فيتقاصّ الطرفان داخل الحساب نفسه دون نقد وهمي.
-        if (remaining > 0) {
-          await this.salesRepo.insertCustomerLedgerEntry(tx, {
-            customerId: input.customerId,
-            entryType: "INVOICE",
-            amount: remaining,
-            referenceId: invoiceId,
-            referenceType: "sales_invoice",
-            notes:
-              advanceApplied > 0
-                ? `فاتورة خدمة مطحنة رقم: ${invoiceNumber} (مُسوّاة من رصيد دائن: ${advanceApplied})`
-                : `فاتورة خدمة مطحنة آجلة رقم: ${invoiceNumber}`,
-            createdAt: input.documentDate ?? null,
-          });
-          await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
-        }
-
-        const lines: Array<{
-          account_code: string;
-          debit?: number;
-          credit?: number;
-          memo?: string | null;
-        }> = [];
-        if (paid > 0) {
-          if (input.paymentMethod === "split") {
-            for (const s of splits) {
-              const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
-                paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? s.method,
-                cashboxId: s.cashboxId,
-                bankAccountId: s.bankAccountId,
-              });
-              lines.push({
-                account_code: splitAccount,
-                debit: Number(s.amount),
-                memo: `تحصيل مجزأ — أجور طحن ${documentNumber}`,
-              });
-            }
-          } else {
-            const cashAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
-              paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
-              cashboxId: input.cashboxId,
-              bankAccountId: input.bankAccountId,
-            });
-            lines.push({
-              account_code: cashAccount,
-              debit: paid,
-              memo: `تحصيل أجور طحن ${documentNumber}`,
-            });
-          }
-        }
-        if (remaining > 0) {
-          lines.push({
-            account_code: "1211",
-            debit: remaining,
-            memo: `ذمم عميل — أجور طحن ${documentNumber}`,
-          });
-        }
-        const netRevenue = round2(Math.max(0, gross - discount));
-        if (netRevenue > 0) {
-          lines.push({
-            account_code: "4311",
-            credit: netRevenue,
-            memo:
-              discount > 0
-                ? `إيراد خدمة طحن صافي (بعد خصم ${discount.toFixed(2)}) — ${documentNumber}`
-                : `إيراد خدمة طحن ${documentNumber}`,
-          });
-        }
-        if (lines.length >= 2) {
-          await this.accountingService.createJournalEntryInner(tx, session, {
-            memo: `فاتورة خدمة مطحنة ${documentNumber}`,
-            entryDate: input.documentDate ?? undefined,
-            sourceType: "milling_service_document",
-            sourceId: documentId,
-            isSystem: true,
-            lines,
-          });
-        }
-
-        // 5. الدفع المجزأ: سطور customer_payment_splits
-        if (input.paymentMethod === "split") {
-          for (const s of splits) {
-            const method = await resolveWritablePaymentMethod(
-              tx,
-              s.paymentMethodId ?? s.payment_method_id ?? s.method,
-              "customer_collection",
-            );
-            assertNotCreditTender(method, "قسط الدفع المجزأ");
-            await this.salesRepo.insertCustomerPaymentSplit(tx, {
-              customerId: input.customerId,
-              invoiceId,
-              paymentMethod: method,
-              paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? null,
-              cashboxId: s.cashboxId ?? null,
-              bankAccountId: s.bankAccountId ?? null,
-              amount: Number(s.amount),
-              reference: s.reference ?? null,
-              createdBy: session.userId,
-            });
-          }
-        }
+        // 4+5. دفتر العميل للمتبقي + القيد المحاسبي + الدفع المجزأ
+        await this.postFeeInvoiceEffects(tx, session, input, settlement, {
+          invoiceId,
+          invoiceNumber,
+          referenceNumber: documentNumber,
+          journalSourceType: "milling_service_document",
+          journalSourceId: documentId,
+        });
 
         return {
           ok: true,
