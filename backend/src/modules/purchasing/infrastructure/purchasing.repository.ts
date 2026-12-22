@@ -1016,6 +1016,25 @@ export class PurchasingRepository {
       ]);
     }
 
+    // PostgreSQL يرفض FOR UPDATE مع GROUP BY (0A000)، فنقفل صفوف الدفعات أولاً
+    // باستعلام بلا تجميع (بترتيب ثابت لتفادي الجمود) ثم نجمع الكميات.
+    await tx.query(
+      `SELECT pb.id
+         FROM public.product_batches pb
+        WHERE pb.warehouse_id = $2::uuid
+          AND EXISTS (
+            SELECT 1
+              FROM public.purchase_invoice_items pii
+              JOIN public.products p ON p.id = pii.product_id
+             WHERE pii.invoice_id = $1::uuid
+               AND p.tracking = 'BATCH'::public.item_tracking
+               AND pii.product_id = pb.product_id
+               AND btrim(pii.batch_number) = pb.batch_number
+          )
+        ORDER BY pb.id
+        FOR UPDATE`,
+      [invoiceId, warehouseId],
+    );
     const { rows: batchItems } = await tx.query<{
       batch_id: string;
       item_qty: string;
@@ -1030,8 +1049,7 @@ export class PurchasingRepository {
           AND pb.batch_number = btrim(pii.batch_number)
         WHERE pii.invoice_id = $1::uuid
           AND p.tracking = 'BATCH'::public.item_tracking
-        GROUP BY pb.id
-        FOR UPDATE OF pb`,
+        GROUP BY pb.id`,
       [invoiceId, warehouseId],
     );
     for (const b of batchItems) {
