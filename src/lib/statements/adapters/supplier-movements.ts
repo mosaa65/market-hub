@@ -132,14 +132,14 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       supabase
         .from("purchase_invoices")
         .select(
-          "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
+          "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount)",
         )
         .eq("supplier_id", supplierId)
         .order("created_at", { ascending: false }),
       (supabase as any)
         .from("supplier_payments")
         .select(
-          "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code, currency_code, exchange_rate, original_amount",
+          "id, voucher_number, amount, payment_date, created_at, notes, payment_method, currency_code, exchange_rate, original_amount",
         )
         .eq("supplier_id", supplierId)
         .order("payment_date", { ascending: false }),

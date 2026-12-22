@@ -34,7 +34,12 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function isValidTreasuryId(entityId: string): boolean {
   if (entityId === "treasury" || entityId === "treasury:unassigned") return true;
-  if (entityId === "treasury:group:bank" || entityId === "treasury:group:wallet") return true;
+  if (
+    entityId === "treasury:group:cash" ||
+    entityId === "treasury:group:bank" ||
+    entityId === "treasury:group:wallet"
+  )
+    return true;
   const match = /^treasury:(cashbox|account):([^:]+)$/.exec(entityId);
   return Boolean(match && UUID_PATTERN.test(match[2]));
 }
@@ -185,12 +190,13 @@ suite("3 · مواءمة الفلترة والمعلوماتية");
   eq("التحويل الداخلي لا يضخم إجمالي الصادر", res.totalCredit, 300);
   eq("الرصيد الختامي الصحيح", res.closingBalance, 1200);
   eq("عدد الصفوف المعلوماتية", res.informationalCount, 2);
+  eq("كل السجلات في جدول الحركات", res.transactions.length, 4);
 
-  const debitOnly = res.transactions.filter((r) => r.debit > 0);
+  const debitOnly = res.transactions.filter((r) => r.debit > 0 && r.sourceKind !== "informational");
   const filteredDebit = round2(debitOnly.reduce((s, r) => s + r.debit, 0));
   const filteredCredit = round2(debitOnly.reduce((s, r) => s + r.credit, 0));
-  eq("تصفية المدين فقط — مدين", filteredDebit, 1500);
-  eq("تصفية المدين فقط — دائن", filteredCredit, 0);
+  eq("تصفية المدين فقط — مدين دفتري", filteredDebit, 1500);
+  eq("تصفية المدين فقط — دائن دفتري", filteredCredit, 0);
 }
 
 const total = passed + failures.length;
