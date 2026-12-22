@@ -28,6 +28,8 @@ export interface MillingCostsSettings {
   defaultDieselProductId: string | null;
   productionFuelRatePerBag: number;
   productionLaborDefault: number;
+  /** مرحلة فاتورة أجور الطحن: «milling» (افتراضي) أو «intake» (السلوك القديم). */
+  feeStage: "intake" | "milling";
 }
 
 export const MILLING_COSTS_SETTINGS_KEY = ["company-settings", "milling-costs"] as const;
@@ -47,6 +49,7 @@ export function parseMillingCostsSettings(row: any): MillingCostsSettings {
     defaultDieselProductId: row?.milling_default_diesel_product_id ?? null,
     productionFuelRatePerBag: num(row?.production_fuel_rate_per_bag, fuelRatePerBag),
     productionLaborDefault: num(row?.production_direct_labor_default, 100),
+    feeStage: row?.milling_fee_stage === "intake" ? "intake" : "milling",
   };
 }
 

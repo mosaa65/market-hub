@@ -609,10 +609,42 @@ export async function createMillingServiceDocumentMulti(input: {
     | null;
   notes?: string;
   documentDate?: string | null;
+  /** سند استلام عيني فقط: الأجور والدفع تُسجَّل في شاشة طحن الحبوب. */
+  receiptOnly?: boolean;
 }): Promise<OpResult<MillingServiceDocumentCreated>> {
   const valid = (input.grains ?? []).filter(
     (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
   );
+  if (input.receiptOnly) {
+    if (!input.customerId || !input.warehouseId) {
+      return { ok: false, message: "اختر العميل والمخزن." };
+    }
+    if (valid.length === 0) {
+      return { ok: false, message: "سجّل نوع حبوب واحد على الأقل مع كميته." };
+    }
+    try {
+      const created = await createMillingServiceDocumentFn({
+        data: {
+          customerId: input.customerId,
+          warehouseId: input.warehouseId,
+          grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+          serviceItemId: null,
+          serviceTotal: 0,
+          discount: 0,
+          paymentMethod: "cash",
+          paid: 0,
+          paymentSplits: null,
+          notes: input.notes ?? null,
+          billingBasis: input.billingBasis,
+          feeQuantity: 0,
+          documentDate: input.documentDate ?? null,
+        },
+      });
+      return { ok: true, data: created };
+    } catch (error) {
+      return { ok: false, message: translateCustodyError((error as Error).message) };
+    }
+  }
   if (!input.customerId || !input.warehouseId || !input.serviceItemId) {
     return { ok: false, message: "اختر العميل والمخزن وخدمة الطحن." };
   }
@@ -1125,18 +1157,88 @@ async function custodyMilling(input: CustodyMillingInput): Promise<OpResult> {
  * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
  * كل صنف من أمانات العميل مباشرة (يُتحقّق رصيده سطراً سطراً في RPC).
  */
+/** أجور الطحن والدفع كما تُرسَل مع عملية الطحن. */
+export interface MillingOperationFeeInput {
+  serviceItemId: string;
+  billingBasis: "PER_BAG" | "PER_KG";
+  feePerUnit: number;
+  discount?: number;
+  paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
+  paymentReference?: string | null;
+  paid: number;
+  paymentSplits?:
+    | {
+        method: string;
+        amount: number;
+        payment_method_id?: string | null;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        reference?: string | null;
+      }[]
+    | null;
+}
+
+export interface MillingOperationFeeResult {
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  feeQuantity: number;
+  prepaidApplied: number;
+  total: number;
+  paid: number;
+  advanceApplied: number;
+  remaining: number;
+}
+
+/**
+ * الكمية المدفوعة أجورها مسبقاً (عند الاستلام قبل نقل الأجور) لكل صنف حبوب
+ * في أمانة عميل/مستودع. تُخصم تلقائياً من كمية الفوترة عند الطحن.
+ */
+export async function fetchMillingFeePrepaidBalances(
+  customerId: string,
+  warehouseId: string,
+): Promise<Record<string, { bags: number; kg: number }>> {
+  if (!customerId || !warehouseId) return {};
+  const { data, error } = await db
+    .from("milling_fee_prepaid_balances")
+    .select("item_id, prepaid_bags, prepaid_kg")
+    .eq("customer_id", customerId)
+    .eq("warehouse_id", warehouseId);
+  // قبل تطبيق الترحيل لا يوجد العرض: لا رصيد مسبق (الخادم هو المرجع النهائي).
+  if (error) return {};
+  const out: Record<string, { bags: number; kg: number }> = {};
+  for (const row of data ?? []) {
+    out[row.item_id] = { bags: Number(row.prepaid_bags ?? 0), kg: Number(row.prepaid_kg ?? 0) };
+  }
+  return out;
+}
+
+/**
+ * طحن أمانات متعدد الأصناف: قد يطحن المشغّل أكثر من نوع حبوب في عملية واحدة
+ * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
+ * كل صنف من أمانات العميل مباشرة (يُتحقّق رصيده سطراً سطراً في RPC).
+ * بعد نقل الأجور: تُصدر فاتورة أجور الطحن والدفع ضمن العملية نفسها.
+ */
 export async function custodyMillingMulti(input: {
   customerId: string;
   warehouseId: string;
   grains: CustodyIntakeLineInput[];
   outputs: CustodyLine[];
-  dieselProductId: string;
-  dieselQuantity: number;
+  dieselProductId?: string | null;
+  dieselQuantity?: number;
   directLaborCost?: number;
+  /** false عند تعطيل تكاليف الطحن في الإعدادات: لا يُطلب الديزل. */
+  requireOperatingCosts?: boolean;
+  /** أجور الطحن والدفع (مطلوبة متى كانت هناك كمية غير مدفوعة مسبقاً). */
+  fee?: MillingOperationFeeInput | null;
   /** مفتاح تكرار يمنع إنشاء عملية ثانية عند إعادة إرسال نفس الطلب. */
   idempotencyKey?: string;
   notes?: string;
-}): Promise<OpResult> {
+  documentDate?: string | null;
+}): Promise<OpResult & { fee?: MillingOperationFeeResult }> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   const validGrains = (input.grains ?? []).filter(
@@ -1152,28 +1254,75 @@ export async function custodyMillingMulti(input: {
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
   if (
-    !input.dieselProductId ||
-    !Number.isFinite(input.dieselQuantity) ||
-    input.dieselQuantity <= 0
+    input.requireOperatingCosts !== false &&
+    (!input.dieselProductId ||
+      !Number.isFinite(input.dieselQuantity) ||
+      Number(input.dieselQuantity) <= 0)
   ) {
     return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
   }
+  const fee = input.fee ?? null;
+  if (fee) {
+    if (!fee.serviceItemId) return { ok: false, message: "اختر خدمة الطحن." };
+    if (!(Number(fee.feePerUnit) > 0)) {
+      return { ok: false, message: "لا يُسمح بالطحن بأجور صفرية — أدخل الأجر لكل وحدة." };
+    }
+    if ((fee.discount ?? 0) < 0 || (fee.paid ?? 0) < 0) {
+      return { ok: false, message: "الخصم والمدفوع لا يمكن أن يكونا سالبين." };
+    }
+    if (
+      fee.paymentMethod === "split" &&
+      (fee.paymentSplits ?? []).filter((line) => Number(line.amount) > 0).length < 2
+    ) {
+      return { ok: false, message: "الدفع المجزأ يتطلب وسيطين على الأقل." };
+    }
+  }
+  const splits = (fee?.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
 
   try {
-    const { id: docNumber } = await custodyMillingMultiFn({
+    const res = await custodyMillingMultiFn({
       data: {
         customerId: input.customerId,
         warehouseId: input.warehouseId,
         grains: validGrains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
         outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
-        dieselProductId: input.dieselProductId,
-        dieselQuantity: input.dieselQuantity,
-        directLaborCost: input.directLaborCost ?? 0,
+        dieselProductId: input.requireOperatingCosts === false ? null : input.dieselProductId,
+        dieselQuantity: input.requireOperatingCosts === false ? 0 : input.dieselQuantity,
+        directLaborCost: input.requireOperatingCosts === false ? 0 : (input.directLaborCost ?? 0),
         idempotencyKey: input.idempotencyKey ?? null,
         notes: input.notes ?? null,
+        documentDate: input.documentDate ?? null,
+        fee: fee
+          ? {
+              serviceItemId: fee.serviceItemId,
+              billingBasis: fee.billingBasis,
+              feePerUnit: Number(fee.feePerUnit),
+              discount: Number(fee.discount ?? 0),
+              paymentMethod: fee.paymentMethod,
+              cashboxId: fee.cashboxId ?? null,
+              bankAccountId: fee.bankAccountId ?? null,
+              paymentMethodId:
+                fee.paymentMethodId ?? (fee.paymentMethod === "split" ? "split" : null),
+              paymentReference: fee.paymentReference ?? null,
+              // في المجزأ: النقد الفعلي فقط؛ الرصيد/الآجل يسوّيه الخادم على حساب العميل.
+              paid: fee.paymentMethod === "split" ? splitCashTenderTotal(splits) : fee.paid,
+              paymentSplits:
+                fee.paymentMethod === "split"
+                  ? splits.map((p) => ({
+                      method: p.method,
+                      amount: Number(p.amount),
+                      payment_method_id: p.payment_method_id ?? p.paymentMethodId ?? null,
+                      paymentMethodId: p.paymentMethodId ?? p.payment_method_id ?? null,
+                      cashboxId: p.cashboxId ?? null,
+                      bankAccountId: p.bankAccountId ?? null,
+                      reference: p.reference ?? null,
+                    }))
+                  : null,
+            }
+          : null,
       },
     });
-    return { ok: true, data: docNumber };
+    return { ok: true, data: res.id, fee: res.fee };
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
   }
