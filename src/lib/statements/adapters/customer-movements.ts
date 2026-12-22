@@ -226,22 +226,33 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     .order("occurred_at", { ascending: true })
     .order("id", { ascending: true });
 
-  const [invoicesRes, paymentsRes] = await Promise.all([
-    supabase
+  let invoicesRes = await supabase
+    .from("sales_invoices")
+    .select(
+      "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount)",
+    )
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: true });
+  if (
+    invoicesRes.error &&
+    /customer_payment_splits|relationship .* does not exist|could not find a relationship/i.test(
+      invoicesRes.error.message,
+    )
+  ) {
+    invoicesRes = await supabase
       .from("sales_invoices")
-      .select(
-        "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
-      )
+      .select("id, invoice_number, created_at, total, paid, payment_method, status")
       .eq("customer_id", customerId)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("customer_payments")
-      .select(
-        "id, invoice_id, amount, payment_date, created_at, note, payment_method, currency_code, exchange_rate, original_amount, sales_invoices(invoice_number)",
-      )
-      .eq("customer_id", customerId)
-      .order("payment_date", { ascending: true }),
-  ]);
+      .order("created_at", { ascending: true });
+  }
+
+  const paymentsRes = await supabase
+    .from("customer_payments")
+    .select(
+      "id, invoice_id, amount, payment_date, created_at, note, payment_method, currency_code, exchange_rate, original_amount, sales_invoices(invoice_number)",
+    )
+    .eq("customer_id", customerId)
+    .order("payment_date", { ascending: true });
   const allocationRes = await (supabase as any)
     .from("customer_payment_allocations")
     .select("payment_id, invoice_id, amount")
@@ -503,6 +514,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       occurredAt: inv.created_at,
       kind: "invoice",
       amount: round2(total),
+      // نعرض القيمة الإجمالية حتى للفواتير المسددة، دون أن تدخل هذه الحركة المعلوماتية في الذمة.
       debit: round2(total),
       credit: round2(Math.min(paid, total)),
       reference: inv.invoice_number,
@@ -520,7 +532,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       retainedCredit: 0,
       derivedFrom: "sales_invoices",
       sourceKind: isSettledCash ? "informational" : "derived",
-      sourceKey: `info:sales_invoice:${inv.id}`,
+      sourceKey: `${isSettledCash ? "info" : "derived"}:sales_invoice:${inv.id}`,
     });
   }
 

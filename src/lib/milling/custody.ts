@@ -609,10 +609,42 @@ export async function createMillingServiceDocumentMulti(input: {
     | null;
   notes?: string;
   documentDate?: string | null;
+  /** سند استلام عيني فقط: الأجور والدفع تُسجَّل في شاشة طحن الحبوب. */
+  receiptOnly?: boolean;
 }): Promise<OpResult<MillingServiceDocumentCreated>> {
   const valid = (input.grains ?? []).filter(
     (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
   );
+  if (input.receiptOnly) {
+    if (!input.customerId || !input.warehouseId) {
+      return { ok: false, message: "اختر العميل والمخزن." };
+    }
+    if (valid.length === 0) {
+      return { ok: false, message: "سجّل نوع حبوب واحد على الأقل مع كميته." };
+    }
+    try {
+      const created = await createMillingServiceDocumentFn({
+        data: {
+          customerId: input.customerId,
+          warehouseId: input.warehouseId,
+          grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+          serviceItemId: null,
+          serviceTotal: 0,
+          discount: 0,
+          paymentMethod: "cash",
+          paid: 0,
+          paymentSplits: null,
+          notes: input.notes ?? null,
+          billingBasis: input.billingBasis,
+          feeQuantity: 0,
+          documentDate: input.documentDate ?? null,
+        },
+      });
+      return { ok: true, data: created };
+    } catch (error) {
+      return { ok: false, message: translateCustodyError((error as Error).message) };
+    }
+  }
   if (!input.customerId || !input.warehouseId || !input.serviceItemId) {
     return { ok: false, message: "اختر العميل والمخزن وخدمة الطحن." };
   }
@@ -902,12 +934,16 @@ export function buildMillingDocumentUnifiedDoc(
   const total = Number(inv?.total ?? Math.max(0, subtotal - discount));
   const paid = Number(inv?.paid ?? 0);
   const remaining = Math.max(0, total - paid);
+  // سند استلام عيني (الأجور تُفوتر عند الطحن): لا فاتورة ولا بيانات دفع.
+  const receiptOnly = !inv;
   const title =
     stage === "delivery"
       ? "سند تسليم نواتج الطحن"
       : stage === "milled"
         ? "سند تشغيل الطحن"
-        : "سند استلام حبوب وفاتورة أجور";
+        : receiptOnly
+          ? "سند استلام حبوب"
+          : "سند استلام حبوب وفاتورة أجور";
 
   const lines: any[] = [];
 
@@ -975,14 +1011,15 @@ export function buildMillingDocumentUnifiedDoc(
     Number(details.fee_per_unit) > 0
       ? Number(details.fee_per_unit)
       : Number((subtotal / feeQty).toFixed(9));
-  lines.push({
-    product: "أجور طحن وتجهيز (العملية كاملة)",
-    qty: feeQty,
-    unit: basis === "PER_KG" ? "كجم" : undefined,
-    price: feePerUnit,
-    total: subtotal,
-    note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,
-  });
+  if (!receiptOnly)
+    lines.push({
+      product: "أجور طحن وتجهيز (العملية كاملة)",
+      qty: feeQty,
+      unit: basis === "PER_KG" ? "كجم" : undefined,
+      price: feePerUnit,
+      total: subtotal,
+      note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,
+    });
 
   const statusLabel =
     details.status === "DELIVERED"
@@ -1002,7 +1039,9 @@ export function buildMillingDocumentUnifiedDoc(
     partyName: details.customers?.name || "العميل",
     partyPhone: details.customers?.phone || undefined,
     warehouse: details.warehouses?.name_ar || details.warehouses?.name || "المستودع الرئيسي",
-    movementType: "حبوب ومنتجات خاصة بالعميل + فاتورة أجور رسمية للعملية كاملة",
+    movementType: receiptOnly
+      ? "حبوب ومنتجات خاصة بالعميل (أمانة) — أجور الطحن تُفوتر عند الطحن"
+      : "حبوب ومنتجات خاصة بالعميل + فاتورة أجور رسمية للعملية كاملة",
     status: statusLabel,
     lines,
     subtotal,
@@ -1015,11 +1054,12 @@ export function buildMillingDocumentUnifiedDoc(
     // فالمستند يقول ذلك بوضوح بدل أن يدّعي استلام نقد. البيان المالي على
     // ورقة يُقرأ سنينَ بعد التسليم، والافتراض الخاطئ فيه لا يمكن تصحيحه لاحقًا.
     payment: inv?.payment_method ? paymentMethodLabel(inv.payment_method) : "—",
-    notes:
-      "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
+    notes: receiptOnly
+      ? "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. تصدر فاتورة أجور الطحن والتجهيز عند الطحن على الكمية المطحونة فعلياً."
+      : "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
     options: {
-      showFinancialDetails: true,
-      showPaymentInfo: true,
+      showFinancialDetails: !receiptOnly,
+      showPaymentInfo: !receiptOnly,
       showBarcode: true,
       showQrCode: false,
       showSignatures: true,
@@ -1125,18 +1165,88 @@ async function custodyMilling(input: CustodyMillingInput): Promise<OpResult> {
  * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
  * كل صنف من أمانات العميل مباشرة (يُتحقّق رصيده سطراً سطراً في RPC).
  */
+/** أجور الطحن والدفع كما تُرسَل مع عملية الطحن. */
+export interface MillingOperationFeeInput {
+  serviceItemId: string;
+  billingBasis: "PER_BAG" | "PER_KG";
+  feePerUnit: number;
+  discount?: number;
+  paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
+  paymentReference?: string | null;
+  paid: number;
+  paymentSplits?:
+    | {
+        method: string;
+        amount: number;
+        payment_method_id?: string | null;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        reference?: string | null;
+      }[]
+    | null;
+}
+
+export interface MillingOperationFeeResult {
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  feeQuantity: number;
+  prepaidApplied: number;
+  total: number;
+  paid: number;
+  advanceApplied: number;
+  remaining: number;
+}
+
+/**
+ * الكمية المدفوعة أجورها مسبقاً (عند الاستلام قبل نقل الأجور) لكل صنف حبوب
+ * في أمانة عميل/مستودع. تُخصم تلقائياً من كمية الفوترة عند الطحن.
+ */
+export async function fetchMillingFeePrepaidBalances(
+  customerId: string,
+  warehouseId: string,
+): Promise<Record<string, { bags: number; kg: number }>> {
+  if (!customerId || !warehouseId) return {};
+  const { data, error } = await db
+    .from("milling_fee_prepaid_balances")
+    .select("item_id, prepaid_bags, prepaid_kg")
+    .eq("customer_id", customerId)
+    .eq("warehouse_id", warehouseId);
+  // قبل تطبيق الترحيل لا يوجد العرض: لا رصيد مسبق (الخادم هو المرجع النهائي).
+  if (error) return {};
+  const out: Record<string, { bags: number; kg: number }> = {};
+  for (const row of data ?? []) {
+    out[row.item_id] = { bags: Number(row.prepaid_bags ?? 0), kg: Number(row.prepaid_kg ?? 0) };
+  }
+  return out;
+}
+
+/**
+ * طحن أمانات متعدد الأصناف: قد يطحن المشغّل أكثر من نوع حبوب في عملية واحدة
+ * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
+ * كل صنف من أمانات العميل مباشرة (يُتحقّق رصيده سطراً سطراً في RPC).
+ * بعد نقل الأجور: تُصدر فاتورة أجور الطحن والدفع ضمن العملية نفسها.
+ */
 export async function custodyMillingMulti(input: {
   customerId: string;
   warehouseId: string;
   grains: CustodyIntakeLineInput[];
   outputs: CustodyLine[];
-  dieselProductId: string;
-  dieselQuantity: number;
+  dieselProductId?: string | null;
+  dieselQuantity?: number;
   directLaborCost?: number;
+  /** false عند تعطيل تكاليف الطحن في الإعدادات: لا يُطلب الديزل. */
+  requireOperatingCosts?: boolean;
+  /** أجور الطحن والدفع (مطلوبة متى كانت هناك كمية غير مدفوعة مسبقاً). */
+  fee?: MillingOperationFeeInput | null;
   /** مفتاح تكرار يمنع إنشاء عملية ثانية عند إعادة إرسال نفس الطلب. */
   idempotencyKey?: string;
   notes?: string;
-}): Promise<OpResult> {
+  documentDate?: string | null;
+}): Promise<OpResult & { fee?: MillingOperationFeeResult }> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   const validGrains = (input.grains ?? []).filter(
@@ -1152,28 +1262,75 @@ export async function custodyMillingMulti(input: {
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
   if (
-    !input.dieselProductId ||
-    !Number.isFinite(input.dieselQuantity) ||
-    input.dieselQuantity <= 0
+    input.requireOperatingCosts !== false &&
+    (!input.dieselProductId ||
+      !Number.isFinite(input.dieselQuantity) ||
+      Number(input.dieselQuantity) <= 0)
   ) {
     return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
   }
+  const fee = input.fee ?? null;
+  if (fee) {
+    if (!fee.serviceItemId) return { ok: false, message: "اختر خدمة الطحن." };
+    if (!(Number(fee.feePerUnit) > 0)) {
+      return { ok: false, message: "لا يُسمح بالطحن بأجور صفرية — أدخل الأجر لكل وحدة." };
+    }
+    if ((fee.discount ?? 0) < 0 || (fee.paid ?? 0) < 0) {
+      return { ok: false, message: "الخصم والمدفوع لا يمكن أن يكونا سالبين." };
+    }
+    if (
+      fee.paymentMethod === "split" &&
+      (fee.paymentSplits ?? []).filter((line) => Number(line.amount) > 0).length < 2
+    ) {
+      return { ok: false, message: "الدفع المجزأ يتطلب وسيطين على الأقل." };
+    }
+  }
+  const splits = (fee?.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
 
   try {
-    const { id: docNumber } = await custodyMillingMultiFn({
+    const res = await custodyMillingMultiFn({
       data: {
         customerId: input.customerId,
         warehouseId: input.warehouseId,
         grains: validGrains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
         outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
-        dieselProductId: input.dieselProductId,
-        dieselQuantity: input.dieselQuantity,
-        directLaborCost: input.directLaborCost ?? 0,
+        dieselProductId: input.requireOperatingCosts === false ? null : input.dieselProductId,
+        dieselQuantity: input.requireOperatingCosts === false ? 0 : input.dieselQuantity,
+        directLaborCost: input.requireOperatingCosts === false ? 0 : (input.directLaborCost ?? 0),
         idempotencyKey: input.idempotencyKey ?? null,
         notes: input.notes ?? null,
+        documentDate: input.documentDate ?? null,
+        fee: fee
+          ? {
+              serviceItemId: fee.serviceItemId,
+              billingBasis: fee.billingBasis,
+              feePerUnit: Number(fee.feePerUnit),
+              discount: Number(fee.discount ?? 0),
+              paymentMethod: fee.paymentMethod,
+              cashboxId: fee.cashboxId ?? null,
+              bankAccountId: fee.bankAccountId ?? null,
+              paymentMethodId:
+                fee.paymentMethodId ?? (fee.paymentMethod === "split" ? "split" : null),
+              paymentReference: fee.paymentReference ?? null,
+              // في المجزأ: النقد الفعلي فقط؛ الرصيد/الآجل يسوّيه الخادم على حساب العميل.
+              paid: fee.paymentMethod === "split" ? splitCashTenderTotal(splits) : fee.paid,
+              paymentSplits:
+                fee.paymentMethod === "split"
+                  ? splits.map((p) => ({
+                      method: p.method,
+                      amount: Number(p.amount),
+                      payment_method_id: p.payment_method_id ?? p.paymentMethodId ?? null,
+                      paymentMethodId: p.paymentMethodId ?? p.payment_method_id ?? null,
+                      cashboxId: p.cashboxId ?? null,
+                      bankAccountId: p.bankAccountId ?? null,
+                      reference: p.reference ?? null,
+                    }))
+                  : null,
+            }
+          : null,
       },
     });
-    return { ok: true, data: docNumber };
+    return { ok: true, data: res.id, fee: res.fee };
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
   }
@@ -1271,6 +1428,8 @@ export type MillingDeliveryEditContext = Awaited<
 >;
 
 export interface UpdateMillingIntakeArgs {
+  /** سند استلام عيني (بدون أجور ودفع) — الأجور تُفوتر في شاشة الطحن. */
+  receiptOnly?: boolean;
   customerId: string;
   warehouseId: string;
   grains: CustodyIntakeLineInput[];
@@ -1354,7 +1513,7 @@ export async function executeUpdateMillingIntake(
   const valid = (input.grains ?? []).filter(
     (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
   );
-  if (!input.customerId || !input.warehouseId || !input.serviceItemId) {
+  if (!input.customerId || !input.warehouseId || (!input.receiptOnly && !input.serviceItemId)) {
     return { ok: false, message: "اختر العميل والمخزن وخدمة الطحن." };
   }
   if (valid.length === 0) {
@@ -1384,17 +1543,17 @@ export async function executeUpdateMillingIntake(
       customerId: input.customerId,
       warehouseId: input.warehouseId,
       grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
-      serviceItemId: input.serviceItemId,
-      serviceTotal: input.serviceTotal ?? 0,
-      discount: input.discount ?? 0,
-      paymentMethod: resolvedMethod,
+      serviceItemId: input.receiptOnly ? null : input.serviceItemId,
+      serviceTotal: input.receiptOnly ? 0 : (input.serviceTotal ?? 0),
+      discount: input.receiptOnly ? 0 : (input.discount ?? 0),
+      paymentMethod: input.receiptOnly ? "cash" : resolvedMethod,
       cashboxId: input.cashboxId ?? null,
       bankAccountId: input.bankAccountId ?? null,
       paymentMethodId: input.paymentMethodId ?? (resolvedMethod === "split" ? "split" : null),
       paymentReference: input.paymentReference ?? null,
-      paid: resolvedPaid,
+      paid: input.receiptOnly ? 0 : resolvedPaid,
       paymentSplits:
-        input.paymentMethod === "split"
+        !input.receiptOnly && input.paymentMethod === "split"
           ? paymentSplits.map((p) => ({
               method: p.method,
               amount: Number(p.amount),
@@ -1407,7 +1566,7 @@ export async function executeUpdateMillingIntake(
           : null,
       notes: input.notes ?? null,
       billingBasis: input.billingBasis,
-      feeQuantity: input.feeQuantity,
+      feeQuantity: input.receiptOnly ? 0 : input.feeQuantity,
       documentDate: input.documentDate ?? null,
       editReason: input.editReason.trim(),
       expectedRevision: input.expectedRevision,

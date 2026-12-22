@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Calendar, GripVertical, Layers, Package, RotateCcw, Trash2 } from "lucide-react";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
+import { Calendar, GripVertical, Layers, RotateCcw, Trash2 } from "lucide-react";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
@@ -200,28 +201,12 @@ export function PurchaseLinesGrid({
 
   if (lines.length === 0) {
     return (
-      <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
-        <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-border/70 bg-surface-2 text-muted-foreground">
-          <Package className="size-6" />
-        </div>
-        <h3 className="text-sm font-bold text-foreground">
-          {isRtl ? "فاتورة المشتريات فارغة" : "Purchase invoice is empty"}
-        </h3>
-        <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-          {isRtl
-            ? "ابحث عن أصناف الكتالوج من الحقل في الأعلى وأضفها، أو امسح الباركود مباشرة لإدراج البنود."
-            : "Search products above or scan barcodes to add purchase lines."}
-        </p>
-        {onRequestAdd && (
-          <button
-            type="button"
-            onClick={onRequestAdd}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-          >
-            {isRtl ? "البحث عن صنف (F2)" : "Search item (F2)"}
-          </button>
-        )}
-      </div>
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        onRequestAdd={onRequestAdd}
+        title={isRtl ? "أضف أول صنف للفاتورة" : "Add the first purchase item"}
+        className="min-h-[240px] [&>div]:h-full [&>div]:justify-center"
+      />
     );
   }
 

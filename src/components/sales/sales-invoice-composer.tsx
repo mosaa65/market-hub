@@ -88,7 +88,6 @@ import { UniversalPrintPreview } from "@/components/universal-print-preview";
 import type { PrintRequest } from "@/lib/printing";
 import {
   createSalesInvoice,
-  fetchSellableProducts,
   lineTotal,
   type InvoiceLine,
   type PaymentMethod,
@@ -98,13 +97,17 @@ import {
 import { MILLING_BAG_SIZES } from "@/components/milling/milling-terms-fields";
 import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import { productCatalogKeys, useSellableProducts } from "@/hooks/use-product-catalog";
 import { InvoiceLinesGrid, type UnitOption } from "@/components/sales/invoice-lines-grid";
+import { useCanViewProfit } from "@/hooks/use-can-view-profit";
+import { computeProfit } from "@/lib/pricing/profit";
 import { InvoiceSummaryPanel } from "@/components/sales/invoice-summary-panel";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import {
   hasTrackedStock,
   isServiceProduct,
+  lineUnitCost,
   newLineKey,
   type PosCartLine,
 } from "@/components/sales/invoice-pos-types";
@@ -246,8 +249,6 @@ export function SalesInvoiceComposer({
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [products, setProducts] = useState<SellableProduct[]>([]);
-  const [productsWarehouseId, setProductsWarehouseId] = useState<string | null>(null);
   const [editContext, setEditContext] = useState<SaleEditContext | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editLoadError, setEditLoadError] = useState<string | null>(null);
@@ -468,29 +469,27 @@ export function SalesInvoiceComposer({
     );
   }
 
-  const loadProducts = useCallback(
-    async (warehouse: string) => {
-      if (!warehouse) return;
-      try {
-        const list = await fetchSellableProducts(warehouse, isRtl ? "ar" : "en", canViewCost);
-        setProducts(list);
-        setProductsWarehouseId(warehouse);
-      } catch (err: any) {
-        toast.error(err.message ?? (isRtl ? "تعذّر تحميل الأصناف" : "Failed to load products"));
-        setProducts([]);
-        setProductsWarehouseId(warehouse);
-      }
-    },
-    [canViewCost, isRtl],
-  );
-
   useEffect(() => {
     void load();
   }, []);
 
+  /**
+   * الأصناف من كاش الكتالوج المشترك مع تحديث لحظي (Realtime): أي بيع من نقطة
+   * بيع أخرى أو تعديل سعر/وحدة يظهر هنا دون إعادة فتح الشاشة.
+   */
+  const {
+    products,
+    productsWarehouseId,
+    isLoading: productsLoading,
+    error: productsError,
+  } = useSellableProducts(warehouseId, isRtl ? "ar" : "en", canViewCost);
+
   useEffect(() => {
-    void loadProducts(warehouseId);
-  }, [warehouseId, loadProducts]);
+    if (!productsError) return;
+    toast.error(
+      productsError.message || (isRtl ? "تعذّر تحميل الأصناف" : "Failed to load products"),
+    );
+  }, [productsError, isRtl]);
 
   // تحميل سياق تعديل الفاتورة عند فتح المسار بمعرف الفاتورة editId
   useEffect(() => {
@@ -1084,6 +1083,29 @@ export function SalesInvoiceComposer({
   );
   const discountN = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, Math.round((subtotal - discountN) * 100) / 100);
+  const canViewProfit = useCanViewProfit();
+  /**
+   * الربح المتوقع: إيراد البنود معروفة التكلفة ناقص تكلفتها، بعد توزيع خصم
+   * الفاتورة عليها نسبيًا. لا يُحسب ولا يُعرض لغير المالك والمدير.
+   */
+  const profitSummary = useMemo(() => {
+    if (!canViewProfit || !canViewCost) return null;
+    let revenue = 0;
+    let cost = 0;
+    let gross = 0;
+    for (const line of cart) {
+      const qty = Number(line.quantity) || 0;
+      const amount = qty * (Number(line.unitPrice) || 0);
+      gross += amount;
+      const unitCost = lineUnitCost(line);
+      if (unitCost == null) continue;
+      revenue += amount;
+      cost += qty * unitCost;
+    }
+    if (!(revenue > 0)) return null;
+    const discountShare = gross > 0 ? Math.min(discountN, gross) * (revenue / gross) : 0;
+    return computeProfit(revenue - discountShare, cost);
+  }, [canViewProfit, canViewCost, cart, discountN]);
 
   /**
    * The party the invoice is booked to — the selected party, defaulting to the
@@ -1521,6 +1543,9 @@ export function SalesInvoiceComposer({
 
       // Reset the form but keep the warehouse and the mode, so a counter that
       // serves several customers in a row does not re-select them each time.
+      // رصيد المستودع يتغير فوراً بعد البيع؛ لا ننتظر حدث Realtime لتحديث الباحث.
+      void queryClient.invalidateQueries({ queryKey: productCatalogKeys.stock(warehouseId) });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
       setCart([]);
       if (activeWalkInName) {
         setWalkInName("");
@@ -1629,6 +1654,7 @@ export function SalesInvoiceComposer({
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.customers });
       void queryClient.invalidateQueries({ queryKey: salesKeys.all });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
+      void queryClient.invalidateQueries({ queryKey: productCatalogKeys.stock(warehouseId) });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.costLayers });
 
       const customerName = documentPartyName(
@@ -1966,6 +1992,7 @@ export function SalesInvoiceComposer({
                       isRtl={isRtl}
                       allowNegativeSales={allowNegativeSales}
                       disabled={loading || (isEditMode && !editHydrated)}
+                      loading={productsLoading}
                       onPick={addProduct}
                       onTabForward={() =>
                         // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
@@ -2000,6 +2027,7 @@ export function SalesInvoiceComposer({
                         onMove={moveLine}
                         onAppend={focusFinder}
                         onRequestAdd={focusFinder}
+                        showProfit={canViewProfit && canViewCost}
                         onExitForward={() =>
                           // Enter بعد آخر بند: إلى عمود القرار (المدفوع) بلا فأرة.
                           rootRef.current
@@ -2102,6 +2130,7 @@ export function SalesInvoiceComposer({
                       label={isRtl ? "عملة الدفع" : "Payment currency"}
                     />
                   }
+                  profitSummary={profitSummary}
                   baseEquivalentHint={
                     isForeignCurrency && fx.rateReady
                       ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(

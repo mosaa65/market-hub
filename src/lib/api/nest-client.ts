@@ -1942,10 +1942,11 @@ export const nestApi = {
       kgIn: number;
       bagsOut?: number;
       kgOut: number;
-      dieselProductId: string;
-      dieselQuantity: number;
+      dieselProductId?: string | null;
+      dieselQuantity?: number;
       directLaborCost?: number;
       notes?: string | null;
+      requestId?: string;
     }) =>
       request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
         "milling/custody/process",
@@ -1998,13 +1999,40 @@ export const nestApi = {
       warehouseId: string;
       grains: Array<{ itemId: string; bags: number; kg: number }>;
       outputs: Array<{ itemId: string; bags: number; kg: number }>;
-      dieselProductId: string;
-      dieselQuantity: number;
+      dieselProductId?: string | null;
+      dieselQuantity?: number;
       directLaborCost?: number;
       requestId?: string;
       notes?: string | null;
+      documentDate?: string | null;
+      fee?: {
+        serviceItemId: string;
+        billingBasis: "PER_BAG" | "PER_KG";
+        feePerUnit: number;
+        discount?: number;
+        paymentMethod: string;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+        paymentReference?: string | null;
+        paid?: number;
+        paymentSplits?: Array<Record<string, unknown>> | null;
+      } | null;
     }) =>
-      request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
+      request<{
+        ok: boolean;
+        referenceNumber: string;
+        dieselCost: number;
+        laborCost: number;
+        invoiceId?: string | null;
+        invoiceNumber?: string | null;
+        feeQuantity?: number;
+        prepaidApplied?: number;
+        total?: number;
+        paid?: number;
+        advanceApplied?: number;
+        remaining?: number;
+      }>(
         "milling/custody/milling-multi",
         {
           method: "POST",
@@ -2047,10 +2075,11 @@ export const nestApi = {
       bagsOut?: number;
       kgOut?: number;
       outputs: Array<{ itemId: string; bags: number; kg: number }>;
-      dieselProductId: string;
-      dieselQuantity: number;
+      dieselProductId?: string | null;
+      dieselQuantity?: number;
       directLaborCost?: number;
       notes?: string | null;
+      requestId?: string;
     }) =>
       request<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }>(
         "milling/documents/process",
@@ -2064,7 +2093,7 @@ export const nestApi = {
       customerId: string;
       warehouseId: string;
       grains: Array<{ itemId: string; bags: number; kg: number }>;
-      serviceItemId: string;
+      serviceItemId: string | null;
       serviceTotal: number;
       discount?: number;
       paymentMethod: string;
@@ -2157,7 +2186,7 @@ export const nestApi = {
         customerId: string;
         warehouseId: string;
         grains: Array<{ itemId: string; bags: number; kg: number }>;
-        serviceItemId: string;
+        serviceItemId: string | null;
         serviceTotal: number;
         discount?: number;
         paymentMethod: string;

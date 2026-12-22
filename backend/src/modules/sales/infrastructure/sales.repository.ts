@@ -962,6 +962,7 @@ export class SalesRepository {
       openingCreditRes,
       chequesRes,
       millingRes,
+      millingOpRes,
       loyaltyRes,
     ] = await Promise.all([
       tx.query<{ cnt: string }>(
@@ -989,6 +990,10 @@ export class SalesRepository {
         [invoiceId],
       ),
       tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.milling_operation_invoices WHERE sales_invoice_id = $1::uuid AND reversed_at IS NULL",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
         "SELECT count(*)::text AS cnt FROM public.loyalty_transactions WHERE reference_type = 'sales_invoice' AND reference_id = $1::uuid",
         [invoiceId],
       ),
@@ -1009,6 +1014,10 @@ export class SalesRepository {
     }
     if (Number(millingRes.rows[0]?.cnt ?? 0) > 0) {
       blockers.push("الفاتورة مرتبطة بمستند خدمة طحن");
+    }
+    if (Number(millingOpRes.rows[0]?.cnt ?? 0) > 0) {
+      // يطابق MILLING_OPERATION_INVOICE_BLOCKER في MillingService
+      blockers.push("الفاتورة مرتبطة بعملية طحن");
     }
     if (Number(loyaltyRes.rows[0]?.cnt ?? 0) > 0) {
       blockers.push("توجد حركات نقاط ولاء مرتبطة بهذه الفاتورة");

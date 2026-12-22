@@ -19,6 +19,16 @@ const VALID_DENSITIES = new Set(["comfortable", "compact"]);
  */
 export type SidebarSurface = "default" | "tinted" | "brand" | "midnight";
 export type SidebarDensity = "comfortable" | "compact";
+/** Long labels: up to two lines (wrap) or one line with a hover hint (truncate). */
+export type SidebarLabelOverflow = "wrap" | "truncate";
+
+/** Desktop sidebar width limits in px (the icon rail is a separate, fixed 72px). */
+export const SIDEBAR_WIDTH = { min: 224, max: 400, default: 256, rail: 72 } as const;
+
+export function clampSidebarWidth(value: number) {
+  if (!Number.isFinite(value)) return SIDEBAR_WIDTH.default;
+  return Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, value)));
+}
 
 export interface SidebarPreferences {
   grouping: SidebarGrouping;
@@ -36,14 +46,15 @@ export interface SidebarPreferences {
   defaultExpanded: "active" | "all" | "none";
   /** Accordion: opening one section closes the others. */
   singleExpand: boolean;
-  /** Daily grouping: items/catalogue in their own section, apart from stock. */
-  splitCatalog: boolean;
   /** Screen count next to each section title. */
   showCounts: boolean;
   /** Explorer: the row of module icons for jumping between modules. */
   showModuleSwitcher: boolean;
   surface: SidebarSurface;
   density: SidebarDensity;
+  /** Desktop width in px, changed by dragging the sidebar edge or from settings. */
+  width: number;
+  labelOverflow: SidebarLabelOverflow;
 }
 
 export const DEFAULT_SIDEBAR_PREFERENCES: SidebarPreferences = {
@@ -61,11 +72,12 @@ export const DEFAULT_SIDEBAR_PREFERENCES: SidebarPreferences = {
   showRecent: true,
   defaultExpanded: "active",
   singleExpand: false,
-  splitCatalog: false,
   showCounts: true,
   showModuleSwitcher: true,
   surface: "default",
   density: "comfortable",
+  width: SIDEBAR_WIDTH.default,
+  labelOverflow: "wrap",
 };
 
 /** Settings the user can restore without losing favourites and history. */
@@ -149,7 +161,6 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
         ? (value.defaultExpanded as "active" | "all" | "none")
         : D.defaultExpanded,
       singleExpand: bool(value.singleExpand, D.singleExpand),
-      splitCatalog: bool(value.splitCatalog, D.splitCatalog),
       showCounts: bool(value.showCounts, D.showCounts),
       showModuleSwitcher: bool(value.showModuleSwitcher, D.showModuleSwitcher),
       surface: VALID_SURFACES.has(value.surface as string)
@@ -158,6 +169,11 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
       density: VALID_DENSITIES.has(value.density as string)
         ? (value.density as SidebarDensity)
         : D.density,
+      width: typeof value.width === "number" ? clampSidebarWidth(value.width) : D.width,
+      labelOverflow:
+        value.labelOverflow === "truncate" || value.labelOverflow === "wrap"
+          ? value.labelOverflow
+          : D.labelOverflow,
     };
   } catch {
     return { ...DEFAULT_SIDEBAR_PREFERENCES };

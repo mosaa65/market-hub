@@ -13,10 +13,10 @@ import {
   Layers,
   LayoutGrid,
   ListTree,
+  MoveHorizontal,
   Palette,
   PanelsTopLeft,
   RotateCcw,
-  Shapes,
   Sparkles,
   Star,
   X,
@@ -26,7 +26,9 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { routeIcon } from "@/lib/navigation/route-icons";
 import {
+  SIDEBAR_WIDTH,
   buildSidebarView,
+  clampSidebarWidth,
   resetSidebarAppearance,
   useSidebarPreferences,
   type SidebarGrouping,
@@ -448,6 +450,13 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
   const [savePulse, setSavePulse] = useState(0);
   const sections = useVisibleSidebarSections();
 
+  const widthPresets = [
+    { value: 232, label: tr("مدمجة", "Slim") },
+    { value: SIDEBAR_WIDTH.default, label: tr("افتراضية", "Default") },
+    { value: 304, label: tr("عريضة", "Wide") },
+    { value: 352, label: tr("واسعة جدًا", "Extra wide") },
+  ];
+
   const set = (change: Partial<SidebarPreferences>) => {
     if (!canEdit) return;
     update(change);
@@ -461,19 +470,16 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
         layout: preferences.layout,
         focusGroup: preferences.focusGroup,
         explorerGroup: preferences.explorerGroup,
-        splitCatalog: preferences.splitCatalog,
       }),
     [sections, preferences],
   );
   const { dailySamples, activitySamples } = useMemo(() => {
     const samples = (grouping: SidebarGrouping) =>
-      buildSidebarView(sections, {
-        grouping,
-        layout: "accordion",
-        splitCatalog: preferences.splitCatalog,
-      }).groups.filter((g) => g.key !== "command_center");
+      buildSidebarView(sections, { grouping, layout: "accordion" }).groups.filter(
+        (g) => g.key !== "command_center",
+      );
     return { dailySamples: samples("daily"), activitySamples: samples("activity") };
-  }, [sections, preferences.splitCatalog]);
+  }, [sections]);
   const accordionGroups = preferences.grouping === "daily" ? dailySamples : activitySamples;
 
   const entryById = useMemo(
@@ -603,8 +609,8 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
                 onSelect={() => set({ grouping: "daily" })}
                 title={groupingLabel.daily}
                 description={tr(
-                  "الشاشات التي تُستخدم معًا في مكان واحد: المبيعات مع العملاء والتحصيل، والمشتريات مع الموردين والصرف. أقسام أقل وتنقل أسرع.",
-                  "Screens used together live together: sales with customers and collections, purchases with suppliers and payments. Fewer sections, faster moves.",
+                  "الشاشات التي تُستخدم معًا في مكان واحد: المبيعات مع العملاء والتحصيل، والمشتريات مع الموردين والصرف. الأصناف والكتالوج قسم مستقل دائمًا.",
+                  "Screens used together live together: sales with customers and collections, purchases with suppliers and payments. Items & catalogue always has its own section.",
                 )}
                 footer={chips(dailySamples)}
               />
@@ -620,24 +626,6 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
                 footer={chips(activitySamples)}
               />
             </div>
-            {preferences.grouping === "daily" && (
-              <SettingsSwitchRow
-                id="sidebar-split-catalog"
-                icon={<Shapes />}
-                tone="info"
-                label={tr(
-                  "فصل الأصناف والكتالوج عن المخزون",
-                  "Keep items & catalogue apart from stock",
-                )}
-                hint={tr(
-                  "قسم «المخزون والجرد» للحركة والجرد، وقسم «الأصناف والكتالوج» للمنتجات والأسعار والوحدات.",
-                  "«Stock» for movements and counts, «Items & catalogue» for products, prices and units.",
-                )}
-                checked={preferences.splitCatalog}
-                disabled={!canEdit}
-                onChange={(checked) => set({ splitCatalog: checked })}
-              />
-            )}
           </SettingsPanel>
 
           {/* 2. Layout */}
@@ -900,6 +888,98 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
                 />
               </div>
             </div>
+            <div className="grid gap-3 rounded-xl border border-border/50 bg-muted/20 p-2.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+              <div>
+                <FieldLabel
+                  hint={tr(
+                    "أو اسحب حافة القائمة مباشرة على سطح المكتب؛ نقرتان على الحافة تعيدها للعرض الافتراضي.",
+                    "Or drag the sidebar edge on desktop; double-click the edge to reset.",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <MoveHorizontal className="size-3.5 text-primary" />
+                    {tr("عرض القائمة", "Sidebar width")}
+                    <span className="ms-auto rounded-md bg-card px-1.5 text-[10.5px] font-bold tabular-nums text-muted-foreground ring-1 ring-border/60">
+                      {preferences.width}px
+                    </span>
+                  </span>
+                </FieldLabel>
+                <div className="flex items-center gap-2.5 px-0.5">
+                  <span className="text-[10.5px] text-muted-foreground">
+                    {tr("أضيق", "Narrow")}
+                  </span>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={SIDEBAR_WIDTH.min}
+                    max={SIDEBAR_WIDTH.max}
+                    step={8}
+                    value={preferences.width}
+                    disabled={!canEdit}
+                    aria-label={tr("عرض القائمة", "Sidebar width")}
+                    onChange={(event) =>
+                      set({ width: clampSidebarWidth(Number(event.target.value)) })
+                    }
+                    className={cn(
+                      "h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-border accent-primary disabled:opacity-60",
+                      isAr && "-scale-x-100",
+                    )}
+                  />
+                  <span className="text-[10.5px] text-muted-foreground">{tr("أعرض", "Wide")}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {widthPresets.map((preset) => {
+                    const selected = preferences.width === preset.value;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        disabled={!canEdit}
+                        aria-pressed={selected}
+                        onClick={() => set({ width: preset.value })}
+                        className={cn(
+                          "rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60",
+                          selected
+                            ? "bg-primary text-primary-foreground shadow-sm"
+                            : "bg-card text-muted-foreground ring-1 ring-border/60 hover:text-foreground",
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <FieldLabel
+                  hint={tr("كيف تظهر أسماء الشاشات الطويلة.", "How long screen names are shown.")}
+                >
+                  {tr("النصوص الطويلة", "Long labels")}
+                </FieldLabel>
+                <Segmented
+                  label={tr("النصوص الطويلة", "Long labels")}
+                  value={preferences.labelOverflow}
+                  disabled={!canEdit}
+                  onChange={(value) => set({ labelOverflow: value })}
+                  options={[
+                    { value: "wrap", label: tr("سطران كاملان", "Two lines") },
+                    { value: "truncate", label: tr("سطر مختصر", "One line") },
+                  ]}
+                />
+                <p className="mt-1.5 px-0.5 text-[10.5px] leading-4 text-muted-foreground">
+                  {preferences.labelOverflow === "wrap"
+                    ? tr(
+                        "يلتف الاسم الطويل على سطرين بدل أن يُقص.",
+                        "A long name wraps onto two lines instead of being cut.",
+                      )
+                    : tr(
+                        "سطر واحد مرتب، والاسم الكامل يظهر عند مرور المؤشر.",
+                        "One tidy line; the full name shows on hover.",
+                      )}
+                </p>
+              </div>
+            </div>
+
             {preferences.surface === "brand" && (
               <p className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
                 <Sparkles className="size-3.5 shrink-0 text-primary" />

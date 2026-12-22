@@ -1,7 +1,7 @@
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { HeaderNavArrows } from "@/components/header-nav-arrows";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Calculator,
@@ -29,9 +29,12 @@ import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useTheme } from "@/lib/theme";
 import { ThemePaletteQuickSwitcher } from "@/components/theme/theme-palette-quick-switcher";
 import { AppSidebar } from "@/components/navigation/app-sidebar";
+import { SidebarResizeHandle } from "@/components/navigation/sidebar-resize-handle";
+import { SIDEBAR_WIDTH, useSidebarPreferences } from "@/lib/navigation";
+import { useAuth } from "@/lib/auth";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { t, dir } = useI18n();
+  const { t, dir, lang } = useI18n();
   const { open: calculatorOpen } = useCalculatorState();
   useCommunicationSettings();
 
@@ -91,17 +94,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return false;
   });
 
-  const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
+  const setCollapsedPersisted = useCallback((next: boolean) => {
+    setCollapsed(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("vortex_sidebar_collapsed", String(next));
+    }
+  }, []);
 
-      if (typeof window !== "undefined") {
-        localStorage.setItem("vortex_sidebar_collapsed", String(next));
-      }
+  const toggleCollapsed = () => setCollapsedPersisted(!collapsed);
 
-      return next;
-    });
-  };
+  // عرض القائمة على سطح المكتب: يُسحب من حافتها ويُحفظ لكل مستخدم مع بقية تفضيلات القائمة.
+  const { user } = useAuth();
+  const { preferences: sidebarPrefs, update: updateSidebarPrefs } = useSidebarPreferences(user?.id);
+  const sidebarWidth = sidebarPrefs.width;
+  const asideRef = useRef<HTMLElement | null>(null);
+  const setSidebarWidth = useCallback(
+    (width: number) => updateSidebarPrefs({ width }),
+    [updateSidebarPrefs],
+  );
 
   /* دخول الإعدادات لا يغلق القائمة الجانبية تلقائياً — القائمة تبقى كما
    * تركها المستخدم، ويُغلقها هو بنفسه فقط. */
@@ -144,23 +154,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="relative z-10 flex h-[100dvh] w-full overflow-hidden text-foreground ps-[env(safe-area-inset-left,0px)] pe-[env(safe-area-inset-right,0px)]">
       {/* Desktop sidebar */}
       <aside
+        ref={asideRef}
+        data-desktop-sidebar=""
+        style={{ width: collapsed ? SIDEBAR_WIDTH.rail : sidebarWidth }}
         className={cn(
-          "hidden md:flex h-full shrink-0 flex-col overflow-hidden transition-all duration-300 ease-in-out",
-
-          collapsed ? "w-[72px]" : "w-64",
-
+          "hidden md:flex h-full shrink-0 flex-col overflow-hidden",
           sideEdge,
           "border-sidebar-border/60",
         )}
       >
         <AppSidebar collapsed={collapsed} />
       </aside>
+      <SidebarResizeHandle
+        targetRef={asideRef}
+        width={sidebarWidth}
+        collapsed={collapsed}
+        rtl={dir === "rtl"}
+        isAr={lang === "ar"}
+        onWidthChange={setSidebarWidth}
+        onCollapsedChange={setCollapsedPersisted}
+      />
 
       {/* Mobile drawer */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side={dir === "rtl" ? "right" : "left"}
-          className="w-72 p-0 bg-sidebar border-sidebar-border/60 overflow-hidden flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
+          style={{ width: `min(${Math.max(sidebarWidth, 288)}px, 88vw)` }}
+          className="w-72 max-w-none sm:max-w-none p-0 bg-sidebar border-sidebar-border/60 overflow-hidden flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
         >
           <AppSidebar onNavigate={() => setMobileOpen(false)} />
         </SheetContent>
@@ -368,7 +388,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* تلميح تذكير السداد الذكي: يبقى ظاهراً حتى يُضغط أو يُغلق */}
             <DueReminderBellHint
               anchorRef={bellRef}
-              isAr={dir === "rtl"}
+              isAr={lang === "ar"}
               hidden={searchFocused || pathname === "/notifications"}
               onOpen={() =>
                 navigate({

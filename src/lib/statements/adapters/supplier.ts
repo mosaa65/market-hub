@@ -601,17 +601,51 @@ export async function loadSupplierStatement(
       bankAccountId,
     };
   });
+  // every purchase invoice with no independent receivable entry shows as informational
+  const informationalInvoices: LedgerEntry[] = [];
+  const referencedInvoiceIds = new Set(
+    ledgerRows.map((row) => row.reference_id).filter((id): id is string => Boolean(id)),
+  );
+  for (const invoice of invoiceRows) {
+    if (referencedInvoiceIds.has(invoice.id)) continue;
+    if (invoice.status === "cancelled" || invoice.status === "draft") continue;
+    const total = Number(invoice.total ?? 0);
+    if (!(total > 0)) continue;
+    const paid = Number(invoice.paid ?? 0);
+    informationalInvoices.push({
+      id: `info-pinv:${invoice.id}`,
+      occurredAt: invoice.created_at,
+      kind: "sale",
+      debit: Math.round(Math.min(paid, total) * 100) / 100,
+      credit: Math.round(total * 100) / 100,
+      reference: invoice.invoice_number,
+      description:
+        lang === "ar" ? "فاتورة مشتريات (معلوماتية)" : "Purchase invoice (informational)",
+      referenceId: invoice.id,
+      referenceType: "purchase_invoice",
+      sourceKind: "informational",
+      derivedFrom: "purchase_invoices",
+      status: invoice.status,
+      documentTotal: total,
+      paidAmount: paid,
+      remainingAmount: Math.max(0, total - paid),
+      meta: {
+        entitySource: "purchase_invoices",
+        informational: true,
+        paymentMethod: invoice.payment_method,
+      },
+    });
+  }
 
   return {
     entity,
-    entries,
+    entries: [...entries, ...informationalInvoices],
     cachedBalance: supplier ? Number(supplier.balance ?? 0) : null,
     derived: false,
     partialData,
     warnings,
   };
 }
-
 /**
  * قراءة حركات كل الموردين من `supplier_ledger` (مصدر الحقيقة الموحّد) — لكشف الديون الدائنة.
  */

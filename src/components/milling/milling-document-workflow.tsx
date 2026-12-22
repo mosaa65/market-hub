@@ -348,6 +348,23 @@ export function MillingDocumentWorkflow({
                 <CheckCircle2 className="h-4 w-4" />
                 تم طحن جميع الحبوب المستلمة في هذا المستند بنجاح.
               </div>
+            ) : details && !details.sales_invoice_id ? (
+              // سند استلام عيني: أجور الطحن والدفع تُسجَّل في شاشة طحن الحبوب لا هنا.
+              <div className="space-y-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-900 dark:text-sky-100">
+                <p className="font-semibold">
+                  هذا سند استلام فقط — تُسجَّل عملية الطحن مع أجور الطحن والدفع في شاشة طحن الحبوب.
+                </p>
+                <Link
+                  to="/milling/milling"
+                  search={{
+                    customerId: details.customer_id ?? undefined,
+                    warehouseId: details.warehouse_id ?? undefined,
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 font-bold text-primary-foreground hover:opacity-95"
+                >
+                  الانتقال إلى شاشة طحن الحبوب
+                </Link>
+              </div>
             ) : (
               <>
                 <MillingField

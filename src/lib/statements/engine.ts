@@ -238,14 +238,27 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
   const { request, entity, entries, lang = "ar" } = options;
   const from = normalizeDate(request.from);
   const to = normalizeDate(request.to);
+  // إبقاء كل المستندات المسددة في سجل الكشف افتراضيًا؛ الخيار يبقى للتوافق مع الروابط/الإعدادات القديمة.
   const includeZeroRows = request.includeZeroRows === true;
   const cachedBalance =
     options.cachedBalance === undefined ? (entity?.cachedBalance ?? null) : options.cachedBalance;
 
-  // 1) ترتيب حتمي للنسخة الكاملة مع فصل الصفوف المعلوماتية عن الدفترية
+  // 1) ترتيب حتمي لكل الحركات؛ تظل الصفوف المعلوماتية في السجل لكنها لا تغيّر الرصيد.
   const orderedAll = [...entries].filter((e) => e && e.occurredAt).sort(compareEntries);
   const ordered = orderedAll.filter((e) => !isInformationalEntry(e));
-  const orderedInformational = orderedAll.filter((e) => isInformationalEntry(e));
+  const periodRows = orderedAll.filter((entry) => {
+    const key = dayKey(entry.occurredAt);
+    return isWithin(key, from, to);
+  });
+  const hasInformationalRows = periodRows.some(isInformationalEntry);
+  const visibleRows =
+    hasInformationalRows || includeZeroRows
+      ? periodRows
+      : periodRows.filter((entry) => {
+          const debit = toAmount(entry.debit);
+          const credit = toAmount(entry.credit);
+          return !(debit > 0 && credit > 0 && Math.abs(debit - credit) < EPSILON);
+        });
 
   // 2) الرصيد الافتتاحي = صافي كل ما قبل بداية الفترة (دفترية فقط)
   let openingBalance = 0;
@@ -263,42 +276,32 @@ export function buildStatement(options: BuildStatementOptions): StatementResult 
   let countedRows = 0;
   const transactions: StatementTransaction[] = [];
 
-  for (const entry of ordered) {
-    const key = dayKey(entry.occurredAt);
-    if (!isWithin(key, from, to)) continue;
-
+  const informationalRows: StatementTransaction[] = [];
+  for (const entry of visibleRows) {
     const debit = toAmount(entry.debit);
     const credit = toAmount(entry.credit);
-
-    // فاتورة مسددة كليًا: debit == credit > 0 → لا أثر على الرصيد
-    const isSelfSettled = debit > 0 && credit > 0 && Math.abs(debit - credit) < EPSILON;
-    if (!includeZeroRows && isSelfSettled) continue;
-
-    running = round2(running + debit - credit);
-    totalDebit = round2(totalDebit + debit);
-    totalCredit = round2(totalCredit + credit);
-    countedRows += 1;
+    const isInformational = isInformationalEntry(entry);
+    if (isInformational) {
+      informationalRows.push({
+        ...entry,
+        debit,
+        credit,
+        runningBalance: running,
+        index: transactions.length + 1,
+      });
+    } else {
+      running = round2(running + debit - credit);
+      totalDebit = round2(totalDebit + debit);
+      totalCredit = round2(totalCredit + credit);
+      countedRows += 1;
+    }
 
     transactions.push({
       ...entry,
       debit,
       credit,
       runningBalance: running,
-      index: countedRows,
-    });
-  }
-
-  // الصفوف المعلوماتية داخل الفترة (تُعرض بعلامة صريحة ولا تغيّر الرصيد)
-  const informationalRows: StatementTransaction[] = [];
-  for (const entry of orderedInformational) {
-    const key = dayKey(entry.occurredAt);
-    if (!isWithin(key, from, to)) continue;
-    informationalRows.push({
-      ...entry,
-      debit: toAmount(entry.debit),
-      credit: toAmount(entry.credit),
-      runningBalance: openingBalance,
-      index: informationalRows.length + 1,
+      index: transactions.length + 1,
     });
   }
 

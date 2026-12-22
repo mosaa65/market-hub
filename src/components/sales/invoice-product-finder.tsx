@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Package, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Search, SearchX } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
@@ -7,6 +7,8 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import type { SellableProduct } from "@/lib/sales-invoice";
 import { ItemRoleBadge } from "@/components/item-role-badge";
+import { ItemRoleAvatar } from "@/components/products/item-role-avatar";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
 import { hasTrackedStock } from "@/components/sales/invoice-pos-types";
 
 /**
@@ -54,6 +56,8 @@ export interface InvoiceProductFinderProps {
   /** نص صغير يُعرض بجانب السعر (مثلاً: «تكلفة»). */
   priceHint?: string;
   emptyTitle?: string;
+  /** أول تحميل للكتالوج: تظهر صفوف هيكلية بدل «لا يوجد صنف». */
+  loading?: boolean;
 }
 
 /** بحث بسيط في الاسم والكود والباركود — الأسرع للأرقام الكبيرة. */
@@ -93,6 +97,7 @@ export function InvoiceProductFinder({
   priceOf,
   priceHint,
   emptyTitle,
+  loading = false,
 }: InvoiceProductFinderProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const setInputRef = React.useCallback(
@@ -258,11 +263,15 @@ export function InvoiceProductFinder({
       {open && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl"
+          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 origin-top overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl animate-in fade-in-0 zoom-in-[0.98] slide-in-from-top-1 duration-150"
         >
-          {results.length === 0 ? (
-            <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
-              <Package className="size-5 text-muted-foreground/50" />
+          {loading && products.length === 0 ? (
+            <FinderLoadingRows isRtl={isRtl} />
+          ) : results.length === 0 ? (
+            <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center animate-in fade-in-0 zoom-in-95 duration-200">
+              <span className="grid size-10 place-items-center rounded-full bg-muted/70 text-muted-foreground ring-1 ring-border/60">
+                <SearchX className="size-4.5" />
+              </span>
               <p className="text-xs font-semibold text-foreground">
                 {emptyTitle ?? (isRtl ? "لا يوجد صنف مطابق" : "No matching item")}
               </p>
@@ -310,21 +319,19 @@ export function InvoiceProductFinder({
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(product)}
+                    style={index < 8 ? { animationDelay: `${index * 18}ms` } : undefined}
                     className={cn(
-                      "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
+                      "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
                       active ? "bg-primary/10" : "hover:bg-surface-2/70",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "grid size-8 shrink-0 place-items-center rounded-lg border",
-                        active
-                          ? "border-primary/40 bg-primary/20 text-primary"
-                          : "border-border/60 bg-surface-2 text-muted-foreground",
-                      )}
-                    >
-                      <Package className="size-4" />
-                    </span>
+                    <ItemRoleAvatar
+                      itemClass={product.item_class}
+                      itemNature={product.item_nature}
+                      inventoryPolicy={product.inventory_policy}
+                      active={active}
+                      isRtl={isRtl}
+                    />
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
