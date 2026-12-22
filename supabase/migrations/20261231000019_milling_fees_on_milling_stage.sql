@@ -1,0 +1,162 @@
+-- =============================================================================
+-- نقل أجور الطحن والتجهيز والدفع من «استلام الحبوب» إلى «طحن الحبوب».
+--
+-- 1) company_settings.milling_fee_stage: مرحلة إصدار فاتورة الأجور
+--    'milling' (الافتراضي الجديد) أو 'intake' (السلوك القديم، للرجوع الفوري).
+-- 2) سند الاستلام يصبح عينياً: milling_service_documents.sales_invoice_id يقبل NULL
+--    (يبقى UNIQUE والمفتاح الأجنبي كما هما، والسندات القديمة لا تتغير).
+-- 3) milling_operation_invoices: ربط عملية الطحن بفاتورة أجورها (أو بلا فاتورة
+--    إذا كانت كل الكمية مدفوعة الأجور مسبقاً عند الاستلام).
+-- 4) milling_fee_prepaid_ledger + العرض milling_fee_prepaid_balances: رصيد
+--    «كمية مدفوعة الأجور مسبقاً» لكل عميل/مستودع/صنف، يُزرع تلقائياً من أرصدة
+--    الأمانات القائمة (كلها دُفعت أجورها عند الاستلام) ويُخصم عند الطحن أولاً،
+--    فلا يُفوتر العميل مرتين.
+-- 5) تكاليف التشغيل اختيارية عند تعطيل ميزتها: صنف الديزل يقبل NULL والكمية ≥ 0.
+-- =============================================================================
+BEGIN;
+
+-- 1) مفتاح المرحلة
+ALTER TABLE public.company_settings
+  ADD COLUMN IF NOT EXISTS milling_fee_stage text NOT NULL DEFAULT 'milling';
+ALTER TABLE public.company_settings
+  DROP CONSTRAINT IF EXISTS company_settings_milling_fee_stage_check;
+ALTER TABLE public.company_settings
+  ADD CONSTRAINT company_settings_milling_fee_stage_check
+  CHECK (milling_fee_stage IN ('intake', 'milling'));
+ALTER TABLE public.company_settings
+  ADD COLUMN IF NOT EXISTS milling_fee_stage_changed_at timestamptz;
+UPDATE public.company_settings
+   SET milling_fee_stage_changed_at = coalesce(milling_fee_stage_changed_at, now())
+ WHERE id = 1;
+COMMENT ON COLUMN public.company_settings.milling_fee_stage IS
+  'مرحلة إصدار فاتورة أجور الطحن: milling = عند الطحن (افتراضي)، intake = عند الاستلام (السلوك القديم).';
+
+-- 2) سند استلام بلا فاتورة
+ALTER TABLE public.milling_service_documents
+  ALTER COLUMN sales_invoice_id DROP NOT NULL;
+
+-- 3) فاتورة أجور عملية الطحن
+CREATE TABLE IF NOT EXISTS public.milling_operation_invoices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  operation_id uuid NOT NULL UNIQUE,
+  operation_number text NOT NULL UNIQUE,
+  sales_invoice_id uuid UNIQUE REFERENCES public.sales_invoices(id) ON DELETE RESTRICT,
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE RESTRICT,
+  warehouse_id uuid NOT NULL REFERENCES public.warehouses(id) ON DELETE RESTRICT,
+  service_item_id uuid REFERENCES public.products(id) ON DELETE RESTRICT,
+  billing_basis text NOT NULL CHECK (billing_basis IN ('PER_BAG', 'PER_KG')),
+  fee_per_unit numeric(24,9) NOT NULL DEFAULT 0 CHECK (fee_per_unit >= 0),
+  milled_quantity numeric(14,3) NOT NULL DEFAULT 0 CHECK (milled_quantity >= 0),
+  prepaid_quantity_applied numeric(14,3) NOT NULL DEFAULT 0 CHECK (prepaid_quantity_applied >= 0),
+  fee_quantity numeric(14,3) NOT NULL DEFAULT 0 CHECK (fee_quantity >= 0),
+  gross_amount numeric(18,2) NOT NULL DEFAULT 0 CHECK (gross_amount >= 0),
+  discount numeric(18,2) NOT NULL DEFAULT 0 CHECK (discount >= 0),
+  total numeric(18,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+  reversed_at timestamptz,
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT milling_operation_invoices_qty_check
+    CHECK (fee_quantity <= milled_quantity + 0.001)
+);
+CREATE INDEX IF NOT EXISTS idx_milling_operation_invoices_customer
+  ON public.milling_operation_invoices(customer_id, created_at);
+
+ALTER TABLE public.milling_operation_invoices ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS milling_operation_invoices_read ON public.milling_operation_invoices;
+CREATE POLICY milling_operation_invoices_read
+  ON public.milling_operation_invoices
+  FOR SELECT TO authenticated
+  USING (public.can_view_milling());
+REVOKE ALL ON TABLE public.milling_operation_invoices FROM PUBLIC, anon;
+GRANT SELECT ON TABLE public.milling_operation_invoices TO authenticated;
+GRANT ALL ON TABLE public.milling_operation_invoices TO service_role;
+
+-- 4) رصيد الكمية المدفوعة الأجور مسبقاً
+CREATE TABLE IF NOT EXISTS public.milling_fee_prepaid_ledger (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE RESTRICT,
+  warehouse_id uuid NOT NULL REFERENCES public.warehouses(id) ON DELETE RESTRICT,
+  item_id uuid NOT NULL REFERENCES public.products(id) ON DELETE RESTRICT,
+  bags numeric(14,3) NOT NULL DEFAULT 0,
+  kg numeric(14,3) NOT NULL DEFAULT 0,
+  source_type text NOT NULL CHECK (source_type IN (
+    'opening_cutover', 'intake_invoiced', 'milling_consumed', 'milling_reversed', 'intake_edit'
+  )),
+  source_id uuid,
+  reference text,
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_milling_fee_prepaid_ledger_key
+  ON public.milling_fee_prepaid_ledger(customer_id, warehouse_id, item_id);
+CREATE INDEX IF NOT EXISTS idx_milling_fee_prepaid_ledger_source
+  ON public.milling_fee_prepaid_ledger(source_id) WHERE source_id IS NOT NULL;
+
+ALTER TABLE public.milling_fee_prepaid_ledger ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS milling_fee_prepaid_ledger_read ON public.milling_fee_prepaid_ledger;
+CREATE POLICY milling_fee_prepaid_ledger_read
+  ON public.milling_fee_prepaid_ledger
+  FOR SELECT TO authenticated
+  USING (public.can_view_milling());
+REVOKE ALL ON TABLE public.milling_fee_prepaid_ledger FROM PUBLIC, anon;
+GRANT SELECT ON TABLE public.milling_fee_prepaid_ledger TO authenticated;
+GRANT ALL ON TABLE public.milling_fee_prepaid_ledger TO service_role;
+
+-- زرع تلقائي: كل رصيد حبوب قائم الآن دُفعت أجوره عند الاستلام.
+INSERT INTO public.milling_fee_prepaid_ledger
+  (customer_id, warehouse_id, item_id, bags, kg, source_type, reference)
+SELECT b.customer_id, b.warehouse_id, b.item_id,
+       greatest(b.bags, 0), greatest(b.kg, 0), 'opening_cutover',
+       'رصيد مدفوع الأجور عند الاستلام قبل نقل الأجور إلى الطحن'
+  FROM (
+    SELECT l.customer_id, l.warehouse_id, l.item_id,
+           sum(l.bags_in - l.bags_out) AS bags,
+           sum(l.kg_in - l.kg_out) AS kg
+      FROM public.custody_ledger l
+     WHERE l.customer_id IS NOT NULL
+       AND l.warehouse_id IS NOT NULL
+       AND l.item_id IN (
+         SELECT DISTINCT x.item_id FROM public.custody_ledger x
+          WHERE x.entry_type::text IN ('INTAKE', 'OPENING')
+       )
+     GROUP BY l.customer_id, l.warehouse_id, l.item_id
+  ) b
+ WHERE (b.bags > 0 OR b.kg > 0)
+   AND NOT EXISTS (
+     SELECT 1 FROM public.milling_fee_prepaid_ledger p WHERE p.source_type = 'opening_cutover'
+   );
+
+-- الرصيد المتاح = مجموع الدفتر محصوراً بين صفر ورصيد الأمانة الفعلي.
+CREATE OR REPLACE VIEW public.milling_fee_prepaid_balances
+  WITH (security_invoker = 'true') AS
+WITH prepaid AS (
+  SELECT customer_id, warehouse_id, item_id, sum(bags) AS bags, sum(kg) AS kg
+    FROM public.milling_fee_prepaid_ledger
+   GROUP BY customer_id, warehouse_id, item_id
+),
+custody AS (
+  SELECT customer_id, warehouse_id, item_id,
+         sum(bags_in - bags_out) AS bags, sum(kg_in - kg_out) AS kg
+    FROM public.custody_ledger
+   GROUP BY customer_id, warehouse_id, item_id
+)
+SELECT p.customer_id, p.warehouse_id, p.item_id,
+       greatest(0, least(p.bags, coalesce(c.bags, 0)))::numeric(14,3) AS prepaid_bags,
+       greatest(0, least(p.kg, coalesce(c.kg, 0)))::numeric(14,3) AS prepaid_kg
+  FROM prepaid p
+  LEFT JOIN custody c
+    ON c.customer_id = p.customer_id AND c.warehouse_id = p.warehouse_id AND c.item_id = p.item_id;
+
+REVOKE ALL ON TABLE public.milling_fee_prepaid_balances FROM PUBLIC, anon;
+GRANT SELECT ON TABLE public.milling_fee_prepaid_balances TO authenticated, service_role;
+
+-- 5) تكاليف التشغيل اختيارية عند تعطيل ميزتها
+ALTER TABLE public.milling_operation_costs
+  ALTER COLUMN diesel_product_id DROP NOT NULL;
+ALTER TABLE public.milling_operation_costs
+  DROP CONSTRAINT IF EXISTS milling_operation_costs_diesel_quantity_check;
+ALTER TABLE public.milling_operation_costs
+  ADD CONSTRAINT milling_operation_costs_diesel_quantity_check CHECK (diesel_quantity >= 0);
+
+COMMIT;
+NOTIFY pgrst, 'reload schema';
