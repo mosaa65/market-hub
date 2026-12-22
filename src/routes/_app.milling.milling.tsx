@@ -59,6 +59,14 @@ import {
   MillingOperationCosts,
   type MillingOperationCostInput,
 } from "@/components/milling/milling-operation-costs";
+import {
+  MillingFeeCard,
+  MillingFeeSplitDialog,
+  millingFeeTotalsRows,
+  useMillingFeeCheckout,
+} from "@/components/milling/milling-fee-checkout";
+import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
+import { QUERY_KEYS } from "@/lib/query-keys";
 
 export const Route = createFileRoute("/_app/milling/milling")({
   validateSearch: (
@@ -78,6 +86,7 @@ interface CustomerOption {
   name: string;
   phone?: string | null;
   balance?: number | null;
+  credit_limit?: number | null;
   is_system?: boolean | null;
 }
 
@@ -155,9 +164,11 @@ function MillingMillPage() {
   const [notes, setNotes] = useState("");
   /** الفاقد والملاحظة مطويان افتراضياً تحت زر «معلومات إضافية» كما في سلة نقطة البيع. */
   const [showExtra, setShowExtra] = useState(false);
-  const canPostMilling = Boolean(
-    operationCosts.dieselProductId && Number(operationCosts.dieselQuantity) > 0,
-  );
+  // تكاليف التشغيل (الديزل) مطلوبة فقط متى كانت مفعّلة في الإعدادات.
+  const operatingCostsEnabled = Boolean(costsSettings.data?.enabled);
+  const canPostMilling =
+    !operatingCostsEnabled ||
+    Boolean(operationCosts.dieselProductId && Number(operationCosts.dieselQuantity) > 0);
 
   // استعلام العملاء
   const customers = useQuery({
@@ -165,7 +176,7 @@ function MillingMillPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("customers")
-        .select("id, name, phone, balance, is_system")
+        .select("id, name, phone, balance, credit_limit, is_system")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
@@ -548,9 +559,21 @@ function MillingMillPage() {
     );
   });
 
+  const selectedFeeCustomer = (customers.data ?? []).find((c) => c.id === customerId) ?? null;
+  // أجور الطحن والتجهيز والدفع — نُقلت من شاشة الاستلام إلى عملية الطحن نفسها.
+  const feeCheckout = useMillingFeeCheckout({
+    enabled: !isEditMode && (costsSettings.data?.feeStage ?? "milling") === "milling",
+    customerId,
+    warehouseId,
+    grains,
+    customers: customers.data ?? [],
+  });
+
   const canSubmit = Boolean(
     customerId &&
     warehouseId &&
+    !costsSettings.isLoading &&
+    feeCheckout.isValid &&
     !overGrainLine &&
     grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
     outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)) &&
@@ -604,6 +627,8 @@ function MillingMillPage() {
         dieselProductId: operationCosts.dieselProductId || "",
         dieselQuantity: Number(operationCosts.dieselQuantity) || 0.001,
         directLaborCost: Number(operationCosts.directLaborCost) || 0,
+        requireOperatingCosts: operatingCostsEnabled,
+        fee: feeCheckout.buildFeeInput(),
         idempotencyKey: submitRequestIdRef.current,
         notes: combinedNotes || undefined,
       });
@@ -623,14 +648,42 @@ function MillingMillPage() {
         void navigate({ to: "/milling/operations", search: { highlight: docNumber } as any });
         return;
       }
+      const fee = (res as any).fee as
+        { invoiceId: string | null; invoiceNumber: string | null; remaining: number } | undefined;
       toast.success(
-        docNumber
-          ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
-          : "تم تسجيل عملية الطحن بنجاح.",
+        [
+          docNumber
+            ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
+            : "تم تسجيل عملية الطحن بنجاح.",
+          fee?.invoiceNumber ? `فاتورة أجور الطحن ${fee.invoiceNumber}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       );
+
+      // تذكير استحقاق متبقي الأجور: يُربط بفاتورة أجور عملية الطحن.
+      const reminderDraft = feeCheckout.dueReminder;
+      if (reminderDraft && fee?.invoiceId && Number(fee.remaining) > 0) {
+        void persistDueReminderAfterSave({
+          draft: reminderDraft,
+          salesInvoiceId: fee.invoiceId,
+          remaining: Number(fee.remaining),
+          sourceKind: "milling",
+          sourceDocumentId: null,
+          sourceDocumentNumber: docNumber || null,
+          isRtl: true,
+          queryClient: qc,
+        });
+      }
 
       handleResetCounter();
       void qc.invalidateQueries({ queryKey: ["milling"] });
+      if (fee?.invoiceId) {
+        void qc.invalidateQueries({ queryKey: QUERY_KEYS.invoices });
+        void qc.invalidateQueries({ queryKey: QUERY_KEYS.customers });
+        void qc.invalidateQueries({ queryKey: ["customers"] });
+        void qc.invalidateQueries({ queryKey: ["sales"] });
+      }
       void qc.invalidateQueries({ queryKey: ["milling", "perf-operation-costs"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
@@ -647,6 +700,7 @@ function MillingMillPage() {
     setNotes("");
     setGrainSearchQuery("");
     setOutputSearchQuery("");
+    feeCheckout.reset();
     grainSearchInputRef.current?.focus();
   }
 
@@ -1585,7 +1639,9 @@ function MillingMillPage() {
             <div className="flex items-center justify-between border-b border-border/70 px-3 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-primary" />
-                <h3 className="text-xs font-bold text-foreground">ملخص عملية الطحن</h3>
+                <h3 className="text-xs font-bold text-foreground">
+                  {feeCheckout.enabled ? "سلة الطحن والأجور" : "ملخص عملية الطحن"}
+                </h3>
               </div>
               <span
                 className={cn(
@@ -1609,6 +1665,16 @@ function MillingMillPage() {
 
             {/* جسم السلة القابل للتمرير */}
             <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+              <MillingFeeCard
+                checkout={feeCheckout}
+                currency={currencySymbol}
+                disabled={submit.isPending}
+                customerName={selectedFeeCustomer?.name}
+                customerEligibleForCredit={
+                  Boolean(selectedFeeCustomer) && !selectedFeeCustomer?.is_system
+                }
+              />
+
               {costsSettings.data?.enabled ? (
                 <MillingOperationCosts
                   key={warehouseId}
@@ -1755,22 +1821,30 @@ function MillingMillPage() {
                   { label: "نسبة الاستخراج", value: `${extractionRate}%` },
                 ]}
                 highlightRows={
-                  costsSettings.data?.enabled
-                    ? [
-                        {
-                          label: `الديزل المستهلك${selectedFuel ? ` (${selectedFuel.nameAr})` : ""}`,
-                          value: `${fmtNum(dieselQty)} ${selectedFuel?.baseUnit || "لتر"} · ${fmtNum(dieselCost)} ${currencySymbol}`,
-                        },
-                        {
-                          label: "أجور العمالة المباشرة",
-                          value: `${fmtNum(laborCost)} ${currencySymbol}`,
-                        },
-                      ]
-                    : []
+                  feeCheckout.enabled
+                    ? millingFeeTotalsRows(feeCheckout, currencySymbol)
+                    : costsSettings.data?.enabled
+                      ? [
+                          {
+                            label: `الديزل المستهلك${selectedFuel ? ` (${selectedFuel.nameAr})` : ""}`,
+                            value: `${fmtNum(dieselQty)} ${selectedFuel?.baseUnit || "لتر"} · ${fmtNum(dieselCost)} ${currencySymbol}`,
+                          },
+                          {
+                            label: "أجور العمالة المباشرة",
+                            value: `${fmtNum(laborCost)} ${currencySymbol}`,
+                          },
+                        ]
+                      : []
                 }
-                totalLabel="إجمالي تكاليف التشغيل"
-                total={`${fmtNum(totalOperationCost)} ${currencySymbol}`}
-                showTotal={Boolean(costsSettings.data?.enabled)}
+                totalLabel={
+                  feeCheckout.enabled ? "صافي الفاتورة الإجمالي" : "إجمالي تكاليف التشغيل"
+                }
+                total={
+                  feeCheckout.enabled
+                    ? `${fmtNum(feeCheckout.grandTotal)} ${currencySymbol}`
+                    : `${fmtNum(totalOperationCost)} ${currencySymbol}`
+                }
+                showTotal={feeCheckout.enabled || Boolean(costsSettings.data?.enabled)}
               />
 
               {/* تنبيه تجاوز الرصيد المتاح */}
@@ -1803,7 +1877,13 @@ function MillingMillPage() {
                   ) : (
                     <>
                       <CheckCircle2 className="h-5 w-5" />
-                      <span>{isEditMode ? "حفظ تعديل سند الطحن" : "حفظ واعتماد عملية الطحن"}</span>
+                      <span>
+                        {isEditMode
+                          ? "حفظ تعديل سند الطحن"
+                          : feeCheckout.needsFee
+                            ? "حفظ الطحن وإصدار فاتورة الأجور"
+                            : "حفظ واعتماد عملية الطحن"}
+                      </span>
                       <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
                         Ctrl+↵
                       </kbd>
@@ -1814,6 +1894,12 @@ function MillingMillPage() {
             </div>
           </div>
         </div>
+
+        <MillingFeeSplitDialog
+          checkout={feeCheckout}
+          customer={selectedFeeCustomer}
+          disabled={submit.isPending}
+        />
 
         {/* نافذة إضافة ناتج جديد من داخل الشاشة */}
         <QuickProductDialog
