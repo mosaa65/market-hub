@@ -41,6 +41,16 @@ function localizedCustomText(value: string, language: MessageLanguage, fallback:
   return text;
 }
 
+function localizedTemplateText(
+  value: string,
+  mode: "inherit" | "none" | "custom" | undefined,
+  language: MessageLanguage,
+  fallback: string,
+): string {
+  if (mode === "none") return "";
+  return localizedCustomText(value, language, fallback);
+}
+
 /**
  * نصوص حالة السداد الموحّدة لكل الرسائل (مبيعات، مشتريات، أجور الطحن…).
  * عبارات تُفهم من أول قراءة بدل «جزئي» أو «تم الاستلام».
@@ -1574,8 +1584,9 @@ export function formatConfiguredMessage(
     if (company) parts.push(`*${company}*:`);
     if (fields.showGreeting) {
       parts.push(
-        localizedCustomText(
+        localizedTemplateText(
           greetingText,
+          eventTemplate?.greeting,
           language,
           ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
         ),
@@ -1625,8 +1636,9 @@ export function formatConfiguredMessage(
     }
     if (fields.showClosing) {
       parts.push(
-        localizedCustomText(
+        localizedTemplateText(
           closingText,
+          eventTemplate?.closing,
           language,
           ar ? "نسعد بخدمتكم دائماً ✨" : "Happy to serve you ✨",
         ),
@@ -1647,8 +1659,9 @@ export function formatConfiguredMessage(
     }
 
     if (fields.showGreeting) {
-      const greeting = localizedCustomText(
+      const greeting = localizedTemplateText(
         greetingText,
+        eventTemplate?.greeting,
         language,
         ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
       );
@@ -1727,8 +1740,9 @@ export function formatConfiguredMessage(
     }
 
     if (fields.showClosing) {
-      const closing = localizedCustomText(
+      const closing = localizedTemplateText(
         closingText,
+        eventTemplate?.closing,
         language,
         ar ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨" : "Thank you for your business ✨",
       );
@@ -1753,8 +1767,9 @@ export function formatConfiguredMessage(
 
   // Top Greeting (if enabled)
   if (fields.showGreeting) {
-    const greeting = localizedCustomText(
+    const greeting = localizedTemplateText(
       greetingText,
+      eventTemplate?.greeting,
       language,
       ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
     );
@@ -1872,8 +1887,9 @@ export function formatConfiguredMessage(
 
   // Closing & Signature
   if (fields.showClosing) {
-    const closing = localizedCustomText(
+    const closing = localizedTemplateText(
       closingText,
+      eventTemplate?.closing,
       language,
       ar
         ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"

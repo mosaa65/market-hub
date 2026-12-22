@@ -112,6 +112,35 @@ describe("عزل إعدادات الحقول حسب الحدث", () => {
     expect(rendered.text).not.toContain("الكمية");
     expect(rendered.text).not.toContain("صنف");
   });
+
+  it("لا يعيد التحية أو الخاتمة الافتراضية عند إخفائهما في حدث محدد", () => {
+    const base = defaultSettingsV2().events.sales_invoice_share;
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...base,
+          fields: { showGreeting: true, showClosing: true },
+          template: { ...base.template, greeting: "none", closing: "none" },
+        },
+      },
+    });
+    const context = buildUnifiedContext({
+      event: "sales_invoice_share",
+      customer: { id: "c1", name: "عميل", phone: "771234567" },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-23",
+        total: 100,
+        paid: 0,
+        remaining: 100,
+      },
+    });
+
+    const rendered = renderMessage(context, { settings });
+    expect(rendered.text).not.toContain("السلام عليكم");
+    expect(rendered.text).not.toContain("شكراً لتعاملكم معنا");
+  });
 });
 
 /* ─────────────────────── فصل الأرصدة (سيناريوهات ١-٧) ──────────────────── */
