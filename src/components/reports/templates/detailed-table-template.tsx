@@ -12,7 +12,6 @@ import { defaultVisibility } from "@/lib/records/column-registry";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
-import { generateDemoReportRows } from "@/lib/reports/demo-sample-data";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { toast } from "@/components/ui/sonner";
 
