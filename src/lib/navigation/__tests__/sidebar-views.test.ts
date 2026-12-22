@@ -41,16 +41,23 @@ check(
   salesCustomers?.titleAr === "المبيعات والعملاء",
 );
 check(
-  "daily: sales section holds customers, debts and receipts",
-  ["pos", "customers", "debts", "payments"].every((id) =>
-    idsIn(daily, "sales_customers").includes(id),
-  ),
+  "daily: sales section holds customers and debts",
+  ["pos", "customers", "debts"].every((id) => idsIn(daily, "sales_customers").includes(id)),
 );
 check(
-  "daily: purchases section holds suppliers and payment vouchers",
-  ["purchases", "suppliers", "payment-vouchers"].every((id) =>
-    idsIn(daily, "purchases_suppliers").includes(id),
-  ),
+  "daily: purchases section holds suppliers",
+  ["purchases", "suppliers"].every((id) => idsIn(daily, "purchases_suppliers").includes(id)),
+);
+check(
+  "daily: receipt & payment vouchers keep their own section",
+  idsIn(daily, "vouchers").join(",") === "payments,payment-vouchers" &&
+    !idsIn(daily, "sales_customers").includes("payments") &&
+    !idsIn(daily, "purchases_suppliers").includes("payment-vouchers") &&
+    !idsIn(daily, "cash_expenses").includes("payments"),
+);
+check(
+  "daily: vouchers section comes right after purchases",
+  keysOf(daily).indexOf("vouchers") === keysOf(daily).indexOf("purchases_suppliers") + 1,
 );
 check("daily: no separate customers/suppliers sections", !keysOf(daily).includes("customers"));
 check(
