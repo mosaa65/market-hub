@@ -176,46 +176,40 @@ const PROCUREMENT_ORDER = [
 
 /* ─────────────────────────── «مختصر يومي» ─────────────────────────── */
 
-function dailyGroups(splitCatalog: boolean): GroupDefinition[] {
-  const stock: GroupDefinition = splitCatalog
-    ? {
-        key: "inventory",
-        titleAr: "المخزون والجرد",
-        titleEn: "Stock & Stocktaking",
-        summaryAr: "الأرصدة · الحركة · الجرد · التحويلات · المستودعات",
-        summaryEn: "Balances · Movements · Counts · Transfers · Warehouses",
-        styleCategory: "inventory",
-        iconId: "inventory",
-        matches: ids(...STOCK_IDS),
-        order: STOCK_IDS,
-      }
-    : {
-        key: "inventory_items",
-        titleAr: "المخزون والأصناف",
-        titleEn: "Stock & Items",
-        summaryAr: "الأصناف · الأسعار · الجرد · التحويلات · المستودعات",
-        summaryEn: "Items · Prices · Counts · Transfers · Warehouses",
-        styleCategory: "inventory",
-        iconId: "inventory",
-        matches: inCategory("inventory"),
-        order: [...STOCK_IDS, ...CATALOG_IDS],
-      };
-  const catalog: GroupDefinition[] = splitCatalog
-    ? [
-        {
-          key: "catalog",
-          titleAr: "الأصناف والكتالوج",
-          titleEn: "Items & Catalogue",
-          summaryAr: "المنتجات · الأسعار · التصنيفات · الوحدات · الباركود",
-          summaryEn: "Products · Prices · Categories · Units · Barcodes",
-          styleCategory: "catalog",
-          iconId: "products",
-          matches: ids(...CATALOG_IDS),
-          order: CATALOG_IDS,
-        },
-      ]
-    : [];
+/** Stock & stocktaking: movements, counts, transfers and warehouses. */
+const STOCK: GroupDefinition = {
+  key: "inventory",
+  titleAr: "المخزون والجرد",
+  titleEn: "Stock & Stocktaking",
+  summaryAr: "الأرصدة · الحركة · الجرد · التحويلات · المستودعات",
+  summaryEn: "Balances · Movements · Counts · Transfers · Warehouses",
+  styleCategory: "inventory",
+  iconId: "inventory",
+  matches: ids(...STOCK_IDS),
+  order: STOCK_IDS,
+};
+/** Items & catalogue: always a section of its own, in every grouping. */
+const CATALOG: GroupDefinition = {
+  key: "catalog",
+  titleAr: "الأصناف والكتالوج",
+  titleEn: "Items & Catalogue",
+  summaryAr: "المنتجات · الأسعار · التصنيفات · الوحدات · الباركود",
+  summaryEn: "Products · Prices · Categories · Units · Barcodes",
+  styleCategory: "catalog",
+  iconId: "products",
+  matches: ids(...CATALOG_IDS),
+  order: CATALOG_IDS,
+};
+/**
+ * Daily stock section: every inventory-category screen that is not catalogue,
+ * so a stock screen added later never goes missing.
+ */
+const DAILY_STOCK: GroupDefinition = {
+  ...STOCK,
+  matches: (entry) => inCategory("inventory")(entry) && !CATALOG_IDS.includes(entry.id),
+};
 
+function dailyGroups(): GroupDefinition[] {
   return [
     HOME,
     MILLING,
@@ -251,8 +245,8 @@ function dailyGroups(splitCatalog: boolean): GroupDefinition[] {
         "statement-suppliers",
       ],
     },
-    stock,
-    ...catalog,
+    DAILY_STOCK,
+    CATALOG,
     {
       key: "cash_expenses",
       titleAr: "الخزينة والمصروفات",
@@ -481,6 +475,7 @@ function activityGroups(): GroupDefinition[] {
 const GROUP_ALIASES: Record<string, string[]> = {
   sales_customers: ["sales", "customers", "vouchers"],
   purchases_suppliers: ["procurement", "suppliers"],
+  // Older saved key from when stock and catalogue shared one daily section.
   inventory_items: ["inventory", "catalog"],
   cash_expenses: ["treasury", "expenses", "owner_drawings"],
   accounting: ["finance", "opening_balances"],
@@ -490,8 +485,6 @@ const GROUP_ALIASES: Record<string, string[]> = {
   vouchers: ["cash_expenses", "sales_customers"],
   procurement: ["purchases_suppliers"],
   suppliers: ["purchases_suppliers"],
-  inventory: ["inventory_items"],
-  catalog: ["inventory_items"],
   treasury: ["cash_expenses"],
   expenses: ["cash_expenses"],
   owner_drawings: ["cash_expenses"],
@@ -519,8 +512,6 @@ export interface SidebarViewOptions {
   layout: SidebarLayout;
   focusGroup?: string | null;
   explorerGroup?: string | null;
-  /** Daily grouping only: keep items/catalogue in a section of its own. */
-  splitCatalog?: boolean;
 }
 
 export interface SidebarViewResult {
@@ -532,8 +523,8 @@ export interface SidebarViewResult {
   selectedKey: string | null;
 }
 
-export function getSidebarGroupDefinitions(grouping: SidebarGrouping, splitCatalog = false) {
-  return grouping === "daily" ? dailyGroups(splitCatalog) : activityGroups();
+export function getSidebarGroupDefinitions(grouping: SidebarGrouping) {
+  return grouping === "daily" ? dailyGroups() : activityGroups();
 }
 
 /** Regroups already-filtered sidebar routes without changing route access rules. */
@@ -542,7 +533,7 @@ export function buildSidebarView(
   options: SidebarViewOptions,
 ): SidebarViewResult {
   const entries = sections.flatMap((section) => section.entries);
-  const definitions = getSidebarGroupDefinitions(options.grouping, options.splitCatalog);
+  const definitions = getSidebarGroupDefinitions(options.grouping);
   const modules = materializeGroups(entries, definitions, true);
 
   if (options.layout === "accordion") {
