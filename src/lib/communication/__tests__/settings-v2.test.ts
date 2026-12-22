@@ -13,6 +13,7 @@ import {
 } from "../settings";
 import type { CommunicationSettings } from "../settings";
 import {
+  COMMUNICATION_EVENT_KEYS,
   DEFAULT_ENABLED_FIELDS,
   EVENT_DEFINITIONS,
   canonicalEventKey,
@@ -159,6 +160,23 @@ describe("عزل قنوات الإرسال حسب الحدث", () => {
 
     expect(eventChannelEnabled(v2, "sales_invoice_share", "sms")).toBe(true);
     expect(eventChannelEnabled(v2, "purchase_invoice_share", "sms")).toBe(false);
+  });
+});
+
+describe("تغطية الصفحات والمعاينة", () => {
+  it("يوفر إعداداً ومعاينة مستقلة لكل حدث مسجل", () => {
+    const v2 = defaultSettingsV2();
+    const settings = settingsWith({ v2Events: v2.events });
+
+    for (const eventKey of COMMUNICATION_EVENT_KEYS) {
+      const scenario = COMMUNICATION_PREVIEW_SCENARIOS[eventKey];
+      expect(scenario?.event).toBe(eventKey);
+      expect(EVENT_DEFINITIONS[eventKey].fields.length).toBeGreaterThan(0);
+      expect(eventFieldValue(v2, eventKey, EVENT_DEFINITIONS[eventKey].fields[0])).toBe(true);
+      expect(
+        renderMessage(scenario.buildContext(), { settings }).text.trim().length,
+      ).toBeGreaterThan(0);
+    }
   });
 });
 
