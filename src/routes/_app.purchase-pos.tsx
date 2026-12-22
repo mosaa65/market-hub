@@ -1289,6 +1289,20 @@ function PurchasePOSPage() {
   const checkoutHasCredit =
     paymentMethod === "credit" || (paymentMethod === "split" && paidN < total);
   const isOverpaid = Number.isFinite(paidN) && paidN > total;
+  // المورد النقدي لا يحمل رصيدًا: لا آجل معه، فيُسدَّد كامل الفاتورة فورًا.
+  const isCashSupplierSelected = Boolean(
+    suppliers.find((supplier) => supplier.id === supplierId)?.is_system,
+  );
+  const cashSupplierHasDeferred =
+    isCashSupplierSelected && Math.round((total - (Number(paidN) || 0)) * 100) / 100 > 0;
+  useEffect(() => {
+    if (isCashSupplierSelected && paymentMethod === "credit") {
+      setPaymentMethod("cash");
+      setPaid("");
+      setPaidManuallyEdited(false);
+      setPaymentSelection((s) => ({ ...s, method: "cash", paymentMethodId: "cash" }));
+    }
+  }, [isCashSupplierSelected, paymentMethod]);
 
   // Filter products
   const filtered = useMemo(() => {
@@ -1476,6 +1490,14 @@ function PurchasePOSPage() {
         lang === "ar"
           ? "يجب أن يكون المبلغ المدفوع بين صفر وإجمالي الفاتورة"
           : "Paid amount must be between zero and the invoice total",
+      );
+    }
+
+    if (cashSupplierHasDeferred) {
+      return toast.error(
+        lang === "ar"
+          ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+          : "Cash supplier purchases cannot be on credit; pay the full invoice or choose a registered supplier",
       );
     }
 
@@ -2781,7 +2803,7 @@ function PurchasePOSPage() {
                           stored === "cash" ? "cash" : s.paymentMethodId || method.id,
                       }));
                     }}
-                    includeCredit
+                    includeCredit={!isCashSupplierSelected}
                     showSettlement={paymentMethod !== "split"}
                     ensureIds={[paymentMethod]}
                     className="min-w-0"
