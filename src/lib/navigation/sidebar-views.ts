@@ -1,324 +1,609 @@
-﻿import type { RouteCategory, RouteSearchEntry, SidebarSection } from "./route-registry";
+/**
+ * Sidebar views — how the already-permitted routes are *grouped* and *laid out*.
+ *
+ * Two independent choices (they used to be mixed in one list of four "modes"):
+ *
+ *  1. Grouping («طريقة التجميع») — what each section contains.
+ *     - `daily`    «مختصر يومي»: screens that are used together live together
+ *                  (sales + customers + receipts, purchases + suppliers +
+ *                  payments, cash + expenses …). Fewer, broader sections.
+ *     - `activity` «حسب النشاط»: every activity in its own section (sales,
+ *                  customers, purchases, suppliers, stock, catalogue …).
+ *
+ *  2. Layout («شكل القائمة») — how the sections are presented.
+ *     - `accordion` «ستائر قابلة للطي»: every section listed, each opens/closes.
+ *     - `explorer`  «مستكشف الوحدات»: a module list; opening a module shows only
+ *                   its screens with a back button.
+ *     - `focus`     «تركيز على وحدة»: Home + one chosen module only.
+ *
+ * Grouping never changes access: it only regroups routes that
+ * `getSidebarSections` already filtered by permissions/modules/modes.
+ */
+import type { RouteSearchEntry, SidebarSection } from "./route-registry";
 
+export type SidebarGrouping = "daily" | "activity";
+export type SidebarLayout = "accordion" | "explorer" | "focus";
+/** Legacy single "mode" value (v1 preferences). Kept for migration only. */
 export type SidebarViewMode = "daily" | "activity" | "focus" | "explorer";
+
+/** Colour family of a section; superset of route categories (adds `catalog`). */
+export type SidebarStyleKey =
+  | "command_center"
+  | "milling"
+  | "production"
+  | "sales"
+  | "customers"
+  | "procurement"
+  | "suppliers"
+  | "vouchers"
+  | "inventory"
+  | "catalog"
+  | "expenses"
+  | "treasury"
+  | "finance"
+  | "opening_balances"
+  | "owner_drawings"
+  | "hr"
+  | "reports"
+  | "statements"
+  | "admin"
+  | "settings";
 
 export interface SidebarViewGroup {
   key: string;
   titleAr: string;
   titleEn: string;
-  styleCategory: RouteCategory;
+  /** Short line describing what the section holds (explorer + settings preview). */
+  summaryAr: string;
+  summaryEn: string;
+  styleCategory: SidebarStyleKey;
+  /** Route id whose icon represents the section. */
+  iconId: string;
   entries: RouteSearchEntry[];
 }
 
 interface GroupDefinition extends Omit<SidebarViewGroup, "entries"> {
   matches: (entry: RouteSearchEntry) => boolean;
   /**
-   * مسارات تظهر في هذه المجموعة حتى لو ظهرت في مجموعة سابقة. مثال: «سندات القبض»
-   * تبقى في مجموعة السندات وتظهر أيضًا بجوار العملاء والديون لأنها واجهة تسديد
-   * الديون. الإظهار فقط — صلاحيات المسار لا تتغير.
+   * Routes that also appear here when sections are shown one at a time
+   * (explorer / focus), but are owned by another section in the full list.
+   * e.g. receipt vouchers belong to «السندات» yet are also useful next to
+   * customers when that module is opened alone.
    */
-  sharedIds?: string[];
+  secondaryIds?: string[];
+  /** Preferred order of entries inside the section. */
+  order?: string[];
 }
 
-const DAILY_GROUPS: GroupDefinition[] = [
-  {
-    key: "command_center",
-    titleAr: "الرئيسية",
-    titleEn: "Home",
-    styleCategory: "command_center",
-    matches: (entry) => entry.category === "command_center",
-  },
-  {
-    key: "milling",
-    titleAr: "المطحنة والحبوب",
-    titleEn: "Milling & Grains",
-    styleCategory: "milling",
-    matches: (entry) => entry.category === "milling",
-  },
-  {
-    key: "production",
-    titleAr: "الإنتاج",
-    titleEn: "Production",
-    styleCategory: "production",
-    matches: (entry) => entry.category === "production",
-  },
-  {
-    key: "vouchers",
-    titleAr: "سندات القبض والصرف",
-    titleEn: "Vouchers",
-    styleCategory: "vouchers",
-    matches: (entry) => entry.category === "vouchers",
-  },
-  {
-    key: "sales",
-    titleAr: "فواتير المبيعات",
-    titleEn: "Sales Invoices",
-    styleCategory: "sales",
-    matches: (entry) => entry.category === "sales" || entry.id === "payments",
-    sharedIds: ["payments"],
-  },
-  {
-    key: "inventory",
-    titleAr: "المخزون والأصناف",
-    titleEn: "Inventory & Items",
-    styleCategory: "inventory",
-    matches: (entry) => entry.category === "inventory",
-  },
-  {
-    key: "procurement",
-    titleAr: "المشتريات والتوريد",
-    titleEn: "Purchases & Supply",
-    styleCategory: "procurement",
-    matches: (entry) => entry.category === "procurement",
-  },
-  {
-    key: "expenses",
-    titleAr: "المصروفات",
-    titleEn: "Expenses",
-    styleCategory: "expenses",
-    matches: (entry) => entry.category === "expenses",
-  },
-  {
-    key: "finance",
-    titleAr: "النظام المحاسبي",
-    titleEn: "Finance",
-    styleCategory: "finance",
-    matches: (entry) => entry.category === "finance",
-  },
-  {
-    key: "treasury",
-    titleAr: "الصناديق والخزينة",
-    titleEn: "Cashboxes & Treasury",
-    styleCategory: "treasury",
-    matches: (entry) => entry.category === "treasury",
-  },
-  {
-    key: "opening_balances",
-    titleAr: "الأرصدة الافتتاحية",
-    titleEn: "Opening Balances",
-    styleCategory: "opening_balances",
-    matches: (entry) => entry.category === "opening_balances",
-  },
-  {
-    key: "owner_drawings",
-    titleAr: "مسحوبات المالك",
-    titleEn: "Owner Drawings",
-    styleCategory: "owner_drawings",
-    matches: (entry) => entry.category === "owner_drawings",
-  },
-  {
-    key: "hr",
-    titleAr: "الموارد البشرية",
-    titleEn: "Human Resources",
-    styleCategory: "hr",
-    matches: (entry) => entry.category === "hr",
-  },
-  {
-    key: "reports",
-    titleAr: "التقارير",
-    titleEn: "Reports",
-    styleCategory: "reports",
-    matches: (entry) => entry.category === "reports",
-  },
-  {
-    key: "statements",
-    titleAr: "الكشوفات",
-    titleEn: "Statements",
-    styleCategory: "statements",
-    matches: (entry) => entry.category === "statements",
-  },
-  {
-    key: "admin",
-    titleAr: "الإدارة",
-    titleEn: "Administration",
-    styleCategory: "admin",
-    matches: (entry) => entry.category === "admin",
-  },
-  {
-    key: "settings",
-    titleAr: "النظام والإعدادات",
-    titleEn: "System & Settings",
-    styleCategory: "settings",
-    matches: (entry) => entry.category === "settings",
-  },
+const inCategory =
+  (...categories: string[]) =>
+  (entry: RouteSearchEntry) =>
+    categories.includes(entry.category);
+const anyOf =
+  (...rules: Array<(entry: RouteSearchEntry) => boolean>) =>
+  (entry: RouteSearchEntry) =>
+    rules.some((rule) => rule(entry));
+const ids =
+  (...list: string[]) =>
+  (entry: RouteSearchEntry) =>
+    list.includes(entry.id);
+const except =
+  (rule: (entry: RouteSearchEntry) => boolean, ...list: string[]) =>
+  (entry: RouteSearchEntry) =>
+    !list.includes(entry.id) && rule(entry);
+
+const STOCK_IDS = [
+  "inventory",
+  "settlements",
+  "stock-settlement",
+  "transfers",
+  "warehouses",
+  "batches",
+];
+const CATALOG_IDS = ["products", "product-create", "catalog", "units", "barcodes"];
+
+/* ───────────────────────── shared definitions ───────────────────────── */
+
+const HOME: GroupDefinition = {
+  key: "command_center",
+  titleAr: "الرئيسية",
+  titleEn: "Home",
+  summaryAr: "لوحة التحكم · التحليلات · المساعدة",
+  summaryEn: "Dashboard · Analytics · Help",
+  styleCategory: "command_center",
+  iconId: "dashboard",
+  matches: inCategory("command_center"),
+};
+const MILLING: GroupDefinition = {
+  key: "milling",
+  titleAr: "المطحنة والحبوب",
+  titleEn: "Milling & Grains",
+  summaryAr: "الاستلام · الطحن · التسليم · الأرصدة",
+  summaryEn: "Intake · Milling · Delivery · Balances",
+  styleCategory: "milling",
+  iconId: "milling-intake",
+  matches: inCategory("milling"),
+};
+const PRODUCTION: GroupDefinition = {
+  key: "production",
+  titleAr: "الإنتاج والتصنيع",
+  titleEn: "Production & Manufacturing",
+  summaryAr: "التشغيلات · أوامر الإنتاج",
+  summaryEn: "Runs · Production orders",
+  styleCategory: "production",
+  iconId: "production",
+  matches: inCategory("production"),
+};
+const HR: GroupDefinition = {
+  key: "hr",
+  titleAr: "الموارد البشرية والرواتب",
+  titleEn: "HR & Payroll",
+  summaryAr: "الموظفون · الحضور · الإجازات · الرواتب",
+  summaryEn: "Employees · Attendance · Leaves · Payroll",
+  styleCategory: "hr",
+  iconId: "hr",
+  matches: inCategory("hr"),
+};
+const ADMIN: GroupDefinition = {
+  key: "admin",
+  titleAr: "الإدارة والمستخدمون",
+  titleEn: "Administration & Users",
+  summaryAr: "المستخدمون · الإشعارات · سجل الأحداث",
+  summaryEn: "Users · Notifications · Audit log",
+  styleCategory: "admin",
+  iconId: "users",
+  matches: inCategory("admin"),
+};
+const SETTINGS: GroupDefinition = {
+  key: "settings",
+  titleAr: "الإعدادات",
+  titleEn: "Settings",
+  summaryAr: "المنشأة · الفواتير · الطباعة · المظهر",
+  summaryEn: "Company · Invoicing · Printing · Appearance",
+  styleCategory: "settings",
+  iconId: "settings",
+  matches: inCategory("settings"),
+};
+
+const SALES_ORDER = ["pos", "sales", "sales-invoice", "sales-returns", "sales-returns-new"];
+const PROCUREMENT_ORDER = [
+  "purchase-pos",
+  "purchases",
+  "purchase-invoice",
+  "purchase-returns",
+  "purchase-returns-new",
 ];
 
-const ACTIVITY_GROUPS: GroupDefinition[] = [
-  DAILY_GROUPS.find((g) => g.key === "command_center")!,
-  DAILY_GROUPS.find((g) => g.key === "milling")!,
-  DAILY_GROUPS.find((g) => g.key === "production")!,
-  DAILY_GROUPS.find((g) => g.key === "vouchers")!,
-  {
-    key: "sales",
-    titleAr: "فواتير المبيعات",
-    titleEn: "Sales Invoices",
-    styleCategory: "sales",
-    matches: (entry) =>
-      (entry.category === "sales" && !["customers", "payments", "debts"].includes(entry.id)) ||
-      entry.id === "reports-sales",
-  },
-  {
-    key: "customers",
-    titleAr: "العملاء والتحصيل",
-    titleEn: "Customers & Collections",
-    styleCategory: "customers",
-    matches: (entry) =>
-      ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
-        entry.id,
+/* ─────────────────────────── «مختصر يومي» ─────────────────────────── */
+
+function dailyGroups(splitCatalog: boolean): GroupDefinition[] {
+  const stock: GroupDefinition = splitCatalog
+    ? {
+        key: "inventory",
+        titleAr: "المخزون والجرد",
+        titleEn: "Stock & Stocktaking",
+        summaryAr: "الأرصدة · الحركة · الجرد · التحويلات · المستودعات",
+        summaryEn: "Balances · Movements · Counts · Transfers · Warehouses",
+        styleCategory: "inventory",
+        iconId: "inventory",
+        matches: ids(...STOCK_IDS),
+        order: STOCK_IDS,
+      }
+    : {
+        key: "inventory_items",
+        titleAr: "المخزون والأصناف",
+        titleEn: "Stock & Items",
+        summaryAr: "الأصناف · الأسعار · الجرد · التحويلات · المستودعات",
+        summaryEn: "Items · Prices · Counts · Transfers · Warehouses",
+        styleCategory: "inventory",
+        iconId: "inventory",
+        matches: inCategory("inventory"),
+        order: [...STOCK_IDS, ...CATALOG_IDS],
+      };
+  const catalog: GroupDefinition[] = splitCatalog
+    ? [
+        {
+          key: "catalog",
+          titleAr: "الأصناف والكتالوج",
+          titleEn: "Items & Catalogue",
+          summaryAr: "المنتجات · الأسعار · التصنيفات · الوحدات · الباركود",
+          summaryEn: "Products · Prices · Categories · Units · Barcodes",
+          styleCategory: "catalog",
+          iconId: "products",
+          matches: ids(...CATALOG_IDS),
+          order: CATALOG_IDS,
+        },
+      ]
+    : [];
+
+  return [
+    HOME,
+    MILLING,
+    PRODUCTION,
+    {
+      key: "sales_customers",
+      titleAr: "المبيعات والعملاء",
+      titleEn: "Sales & Customers",
+      summaryAr: "نقطة البيع · الفواتير · المرتجعات · العملاء · التحصيل",
+      summaryEn: "POS · Invoices · Returns · Customers · Collections",
+      styleCategory: "sales",
+      iconId: "sales",
+      matches: anyOf(inCategory("sales"), ids("payments", "statement-customers")),
+      order: [...SALES_ORDER, "customers", "debts", "payments", "statement-customers", "loyalty"],
+    },
+    {
+      key: "purchases_suppliers",
+      titleAr: "المشتريات والموردون",
+      titleEn: "Purchases & Suppliers",
+      summaryAr: "نقطة المشتريات · الفواتير · المرتجعات · الموردون · سندات الصرف",
+      summaryEn: "Purchase POS · Invoices · Returns · Suppliers · Payments",
+      styleCategory: "procurement",
+      iconId: "purchases",
+      matches: anyOf(
+        inCategory("procurement"),
+        ids("payment-vouchers", "statement-suppliers", "supplier-ledger"),
       ),
-    sharedIds: ["payments"],
-  },
-  {
-    key: "inventory",
-    titleAr: "المخزون والأصناف",
-    titleEn: "Inventory & Items",
-    styleCategory: "inventory",
-    matches: (entry) => entry.category === "inventory" || entry.id === "reports-inventory",
-  },
-  {
-    key: "procurement",
-    titleAr: "المشتريات والتوريد",
-    titleEn: "Purchases & Supply",
-    styleCategory: "procurement",
-    matches: (entry) =>
-      (entry.category === "procurement" && entry.id !== "suppliers") ||
-      entry.id === "reports-purchases",
-  },
-  {
-    key: "suppliers",
-    titleAr: "الموردون",
-    titleEn: "Suppliers",
-    styleCategory: "suppliers",
-    matches: (entry) =>
-      [
+      order: [
+        ...PROCUREMENT_ORDER,
         "suppliers",
         "payment-vouchers",
-        "statement-suppliers",
         "supplier-ledger",
+        "statement-suppliers",
+      ],
+    },
+    stock,
+    ...catalog,
+    {
+      key: "cash_expenses",
+      titleAr: "الخزينة والمصروفات",
+      titleEn: "Cash & Expenses",
+      summaryAr: "الصناديق · المصروفات · مسحوبات المالك",
+      summaryEn: "Cashboxes · Expenses · Owner drawings",
+      styleCategory: "treasury",
+      iconId: "treasury-registers",
+      matches: inCategory("treasury", "expenses", "owner_drawings", "vouchers"),
+      order: [
+        "treasury-registers",
+        "expense-new",
+        "expenses",
+        "expense-archive",
+        "expense-approvals",
+        "expense-management",
+        "owner-drawing-new",
+        "owner-drawings",
+      ],
+    },
+    {
+      key: "accounting",
+      titleAr: "المحاسبة والأرصدة",
+      titleEn: "Accounting & Balances",
+      summaryAr: "القيود · الأستاذ · القوائم المالية · الأرصدة الافتتاحية",
+      summaryEn: "Journal · Ledger · Statements · Opening balances",
+      styleCategory: "finance",
+      iconId: "finance",
+      matches: inCategory("finance", "opening_balances"),
+    },
+    HR,
+    {
+      key: "reports_statements",
+      titleAr: "التقارير والكشوفات",
+      titleEn: "Reports & Statements",
+      summaryAr: "تقارير المبيعات والمخزون والمشتريات · كشوف الصناديق",
+      summaryEn: "Sales, stock & purchase reports · Cash statements",
+      styleCategory: "reports",
+      iconId: "reports",
+      matches: inCategory("reports", "statements"),
+    },
+    ADMIN,
+    SETTINGS,
+  ];
+}
+
+/* ─────────────────────────── «حسب النشاط» ─────────────────────────── */
+
+function activityGroups(): GroupDefinition[] {
+  return [
+    HOME,
+    MILLING,
+    PRODUCTION,
+    {
+      key: "sales",
+      titleAr: "المبيعات والفواتير",
+      titleEn: "Sales & Invoices",
+      summaryAr: "نقطة البيع · الفواتير · المرتجعات · الولاء",
+      summaryEn: "POS · Invoices · Returns · Loyalty",
+      styleCategory: "sales",
+      iconId: "sales",
+      matches: anyOf(
+        except(inCategory("sales"), "customers", "debts", "payments"),
+        ids("reports-sales"),
+      ),
+      order: [...SALES_ORDER, "loyalty", "reports-sales"],
+    },
+    {
+      key: "customers",
+      titleAr: "العملاء والتحصيل",
+      titleEn: "Customers & Collections",
+      summaryAr: "العملاء · الديون · كشف الحساب · تقارير العملاء",
+      summaryEn: "Customers · Debts · Statement · Reports",
+      styleCategory: "customers",
+      iconId: "customers",
+      matches: ids("customers", "debts", "statement-customers", "reports-customers"),
+      secondaryIds: ["payments"],
+      order: ["customers", "debts", "payments", "statement-customers", "reports-customers"],
+    },
+    {
+      key: "procurement",
+      titleAr: "المشتريات والتوريد",
+      titleEn: "Purchases & Supply",
+      summaryAr: "نقطة المشتريات · الفواتير · المرتجعات",
+      summaryEn: "Purchase POS · Invoices · Returns",
+      styleCategory: "procurement",
+      iconId: "purchases",
+      matches: anyOf(except(inCategory("procurement"), "suppliers"), ids("reports-purchases")),
+      order: [...PROCUREMENT_ORDER, "reports-purchases"],
+    },
+    {
+      key: "suppliers",
+      titleAr: "الموردون والالتزامات",
+      titleEn: "Suppliers & Payables",
+      summaryAr: "الموردون · الحسابات · كشف الحساب · التقارير",
+      summaryEn: "Suppliers · Accounts · Statement · Reports",
+      styleCategory: "suppliers",
+      iconId: "suppliers",
+      matches: ids("suppliers", "statement-suppliers", "supplier-ledger", "reports-suppliers"),
+      secondaryIds: ["payment-vouchers"],
+      order: [
+        "suppliers",
+        "payment-vouchers",
+        "supplier-ledger",
+        "statement-suppliers",
         "reports-suppliers",
-      ].includes(entry.id),
-  },
-  DAILY_GROUPS.find((g) => g.key === "expenses")!,
-  DAILY_GROUPS.find((g) => g.key === "finance")!,
-  DAILY_GROUPS.find((g) => g.key === "treasury")!,
-  DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
-  DAILY_GROUPS.find((g) => g.key === "owner_drawings")!,
-  DAILY_GROUPS.find((g) => g.key === "hr")!,
-  DAILY_GROUPS.find((g) => g.key === "statements")!,
-  DAILY_GROUPS.find((g) => g.key === "reports")!,
-  DAILY_GROUPS.find((g) => g.key === "admin")!,
-  DAILY_GROUPS.find((g) => g.key === "settings")!,
-];
+      ],
+    },
+    {
+      key: "vouchers",
+      titleAr: "سندات القبض والصرف",
+      titleEn: "Receipt & Payment Vouchers",
+      summaryAr: "سندات القبض من العملاء · سندات الصرف للموردين",
+      summaryEn: "Customer receipts · Supplier payments",
+      styleCategory: "vouchers",
+      iconId: "payments",
+      matches: inCategory("vouchers"),
+      order: ["payments", "payment-vouchers"],
+    },
+    {
+      key: "inventory",
+      titleAr: "المخزون والجرد",
+      titleEn: "Stock & Stocktaking",
+      summaryAr: "الأرصدة · الحركة · الجرد · التحويلات · المستودعات",
+      summaryEn: "Balances · Movements · Counts · Transfers · Warehouses",
+      styleCategory: "inventory",
+      iconId: "inventory",
+      matches: ids(...STOCK_IDS, "reports-inventory"),
+      order: [...STOCK_IDS, "reports-inventory"],
+    },
+    {
+      key: "catalog",
+      titleAr: "الأصناف والكتالوج",
+      titleEn: "Items & Catalogue",
+      summaryAr: "المنتجات · الأسعار · التصنيفات · الوحدات · الباركود",
+      summaryEn: "Products · Prices · Categories · Units · Barcodes",
+      styleCategory: "catalog",
+      iconId: "products",
+      matches: ids(...CATALOG_IDS),
+      order: CATALOG_IDS,
+    },
+    {
+      key: "expenses",
+      titleAr: "المصروفات",
+      titleEn: "Expenses",
+      summaryAr: "إنشاء · اعتماد · سجل · إعدادات المصروفات",
+      summaryEn: "Create · Approve · Register · Setup",
+      styleCategory: "expenses",
+      iconId: "expenses",
+      matches: inCategory("expenses"),
+      order: ["expense-new", "expenses", "expense-archive", "expense-approvals"],
+    },
+    {
+      key: "treasury",
+      titleAr: "الصناديق والخزينة",
+      titleEn: "Cashboxes & Treasury",
+      summaryAr: "الصناديق · البنوك · المحافظ",
+      summaryEn: "Cashboxes · Banks · Wallets",
+      styleCategory: "treasury",
+      iconId: "treasury-registers",
+      matches: inCategory("treasury"),
+    },
+    {
+      key: "finance",
+      titleAr: "النظام المحاسبي",
+      titleEn: "Accounting",
+      summaryAr: "اليومية · الأستاذ · ميزان المراجعة · القوائم المالية",
+      summaryEn: "Journal · Ledger · Trial balance · Financial statements",
+      styleCategory: "finance",
+      iconId: "finance",
+      matches: inCategory("finance"),
+    },
+    {
+      key: "opening_balances",
+      titleAr: "الأرصدة الافتتاحية",
+      titleEn: "Opening Balances",
+      summaryAr: "قيود العملاء والموردين والصناديق ورأس المال",
+      summaryEn: "Parties, cash and equity opening entries",
+      styleCategory: "opening_balances",
+      iconId: "opening-balances",
+      matches: inCategory("opening_balances"),
+      order: ["opening-balances-create", "opening-balances"],
+    },
+    {
+      key: "owner_drawings",
+      titleAr: "مسحوبات المالك",
+      titleEn: "Owner Drawings",
+      summaryAr: "تسجيل السحب · سجل المسحوبات",
+      summaryEn: "Record a drawing · Register",
+      styleCategory: "owner_drawings",
+      iconId: "owner-drawings",
+      matches: inCategory("owner_drawings"),
+      order: ["owner-drawing-new", "owner-drawings"],
+    },
+    HR,
+    {
+      key: "statements",
+      titleAr: "الكشوفات",
+      titleEn: "Statements",
+      summaryAr: "كشوف الصناديق والبنوك والمحافظ",
+      summaryEn: "Cash, bank and wallet statements",
+      styleCategory: "statements",
+      iconId: "statement-cash",
+      matches: inCategory("statements"),
+    },
+    {
+      key: "reports",
+      titleAr: "التقارير",
+      titleEn: "Reports",
+      summaryAr: "تقارير الرقابة والعمليات وبقية التقارير",
+      summaryEn: "Audit, operations and other reports",
+      styleCategory: "reports",
+      iconId: "reports",
+      matches: inCategory("reports"),
+    },
+    ADMIN,
+    SETTINGS,
+  ];
+}
 
-const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
-  customers: ["customers", "debts", "payments", "statement-customers", "reports-customers"],
-  suppliers: [
-    "suppliers",
-    "payment-vouchers",
-    "statement-suppliers",
-    "supplier-ledger",
-    "reports-suppliers",
-  ],
-  sales: [
-    "pos",
-    "sales",
-    "sales-invoice",
-    "sales-returns",
-    "sales-returns-new",
-    "loyalty",
-    "reports-sales",
-    "customers",
-    "debts",
-    "payments",
-  ],
-  procurement: [
-    "purchase-pos",
-    "purchases",
-    "purchase-invoice",
-    "purchase-returns",
-    "purchase-returns-new",
-    "reports-purchases",
-  ],
-  vouchers: ["payments", "payment-vouchers"],
-  // الترتيب المفضل لقسم المخزون: العمليات أولاً ثم بيانات الأصناف.
-  inventory: [
-    "inventory",
-    "settlements",
-    "stock-settlement",
-    "transfers",
-    "warehouses",
-    "products",
-    "product-create",
-    "catalog",
-    "units",
-    "barcodes",
-    "batches",
-  ],
-  opening_balances: ["opening-balances-create", "opening-balances"],
-  owner_drawings: ["owner-drawing-new", "owner-drawings"],
+/**
+ * The same section under the other grouping. Used to keep a chosen focus /
+ * explorer module when the user switches grouping (e.g. `sales` ↔
+ * `sales_customers`).
+ */
+const GROUP_ALIASES: Record<string, string[]> = {
+  sales_customers: ["sales", "customers", "vouchers"],
+  purchases_suppliers: ["procurement", "suppliers"],
+  inventory_items: ["inventory", "catalog"],
+  cash_expenses: ["treasury", "expenses", "owner_drawings"],
+  accounting: ["finance", "opening_balances"],
+  reports_statements: ["reports", "statements"],
+  sales: ["sales_customers"],
+  customers: ["sales_customers"],
+  vouchers: ["cash_expenses", "sales_customers"],
+  procurement: ["purchases_suppliers"],
+  suppliers: ["purchases_suppliers"],
+  inventory: ["inventory_items"],
+  catalog: ["inventory_items"],
+  treasury: ["cash_expenses"],
+  expenses: ["cash_expenses"],
+  owner_drawings: ["cash_expenses"],
+  finance: ["accounting"],
+  opening_balances: ["accounting"],
+  reports: ["reports_statements"],
+  statements: ["reports_statements"],
 };
 
-const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
-  daily: DAILY_GROUPS,
-  activity: ACTIVITY_GROUPS,
-};
+/** Maps a saved group key onto a key that exists in `groups`, if possible. */
+export function resolveSidebarGroupKey(
+  key: string | null | undefined,
+  groups: Pick<SidebarViewGroup, "key">[],
+): string | null {
+  if (!key) return null;
+  if (groups.some((group) => group.key === key)) return key;
+  for (const alias of GROUP_ALIASES[key] ?? []) {
+    if (groups.some((group) => group.key === alias)) return alias;
+  }
+  return null;
+}
+
+export interface SidebarViewOptions {
+  grouping: SidebarGrouping;
+  layout: SidebarLayout;
+  focusGroup?: string | null;
+  explorerGroup?: string | null;
+  /** Daily grouping only: keep items/catalogue in a section of its own. */
+  splitCatalog?: boolean;
+}
 
 export interface SidebarViewResult {
+  /** Sections rendered right now for the chosen layout. */
   groups: SidebarViewGroup[];
-  availableFocusGroups: SidebarViewGroup[];
+  /** Every section as a stand-alone module (explorer list / focus picker). */
+  modules: SidebarViewGroup[];
+  /** Focus/explorer key after alias resolution (null when nothing selected). */
+  selectedKey: string | null;
+}
+
+export function getSidebarGroupDefinitions(grouping: SidebarGrouping, splitCatalog = false) {
+  return grouping === "daily" ? dailyGroups(splitCatalog) : activityGroups();
 }
 
 /** Regroups already-filtered sidebar routes without changing route access rules. */
 export function buildSidebarView(
   sections: SidebarSection[],
-  mode: SidebarViewMode,
-  focusGroup?: string | null,
+  options: SidebarViewOptions,
 ): SidebarViewResult {
   const entries = sections.flatMap((section) => section.entries);
-  const definitions = GROUPS_BY_MODE[mode === "daily" ? "daily" : "activity"];
-  const isSegmented = mode === "explorer" || mode === "focus";
-  const availableFocusGroups = materializeGroups(entries, definitions, isSegmented);
-  const groups =
-    mode === "explorer"
-      ? focusGroup
-        ? availableFocusGroups.filter((group) => group.key === focusGroup)
-        : []
-      : mode === "focus"
-        ? [
-            ...availableFocusGroups.filter((group) => group.key === "command_center"),
-            ...availableFocusGroups.filter(
-              (group) => group.key === focusGroup && group.key !== "command_center",
-            ),
-          ]
-        : materializeGroups(entries, definitions, false);
+  const definitions = getSidebarGroupDefinitions(options.grouping, options.splitCatalog);
+  const modules = materializeGroups(entries, definitions, true);
 
-  return { groups, availableFocusGroups };
+  if (options.layout === "accordion") {
+    return { groups: materializeGroups(entries, definitions, false), modules, selectedKey: null };
+  }
+
+  if (options.layout === "focus") {
+    const selectedKey =
+      resolveSidebarGroupKey(options.focusGroup, modules) ??
+      modules.find((group) => group.key !== "command_center")?.key ??
+      null;
+    return {
+      groups: [
+        ...modules.filter((group) => group.key === "command_center"),
+        ...modules.filter((group) => group.key === selectedKey && group.key !== "command_center"),
+      ],
+      modules,
+      selectedKey,
+    };
+  }
+
+  const selectedKey = resolveSidebarGroupKey(options.explorerGroup, modules);
+  return {
+    groups: selectedKey ? modules.filter((group) => group.key === selectedKey) : [],
+    modules,
+    selectedKey,
+  };
 }
 
+/**
+ * Builds the sections from their definitions.
+ *
+ * In the full list (`segmented = false`) every route appears exactly once: the
+ * first section whose rule matches owns it. When a module is shown on its own
+ * (`segmented = true`) a route may also appear in other sections whose rule or
+ * `secondaryIds` include it, because nothing else on screen would show it.
+ */
 function materializeGroups(
   entries: RouteSearchEntry[],
   definitions: GroupDefinition[],
-  allowOverlap = false,
+  segmented: boolean,
 ): SidebarViewGroup[] {
   const assigned = new Set<string>();
 
   return definitions
-    .map(({ matches, sharedIds, ...group }) => {
+    .map(({ matches, secondaryIds, order, ...group }) => {
       const groupEntries = entries.filter((entry) => {
-        const shared = sharedIds?.includes(entry.id) ?? false;
-        if (!allowOverlap && assigned.has(entry.id) && !shared) return false;
+        const secondary = segmented && (secondaryIds?.includes(entry.id) ?? false);
+        if (secondary) return true;
         if (!matches(entry)) return false;
-        if (!allowOverlap) assigned.add(entry.id);
+        if (!segmented && assigned.has(entry.id)) return false;
+        if (!segmented) assigned.add(entry.id);
         return true;
       });
 
-      const order = PREFERRED_ENTRY_ORDER[group.key];
       if (order) {
-        groupEntries.sort((a, b) => {
-          const idxA = order.indexOf(a.id);
-          const idxB = order.indexOf(b.id);
-          return (idxA >= 0 ? idxA : 999) - (idxB >= 0 ? idxB : 999);
-        });
+        const rank = (id: string) => {
+          const index = order.indexOf(id);
+          return index >= 0 ? index : 999;
+        };
+        groupEntries.sort((a, b) => rank(a.id) - rank(b.id));
       }
 
       return { ...group, entries: groupEntries };

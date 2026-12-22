@@ -127,7 +127,7 @@ export function CurrencyFlag({
       aria-hidden="true"
     >
       {Flag ? (
-        <Flag className="size-full object-cover" />
+        <Flag className="!size-full object-cover" />
       ) : (
         <span
           className={cn(
