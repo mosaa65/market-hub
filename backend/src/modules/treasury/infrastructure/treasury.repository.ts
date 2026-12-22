@@ -16,6 +16,9 @@ export interface ChequeLockRow {
   bank_name: string | null;
   due_date: string;
   customer_id: string | null;
+  invoice_id: string | null;
+  payment_id: string | null;
+  clearing_bank_account_id: string | null;
   journal_entry_id: string | null;
 }
 
@@ -50,6 +53,7 @@ export class TreasuryRepository {
       currencyCode?: string | null;
       exchangeRate?: number | null;
       originalAmount?: number | null;
+      paymentGroupId?: string | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل customer_payments يرفض عدم التطابق
@@ -65,13 +69,13 @@ export class TreasuryRepository {
         (customer_id, invoice_id, amount, payment_method, payment_date, note,
          cashbox_id, bank_account_id, payment_method_id, payment_reference,
          transaction_type, allocation_tracking, created_by, receipt_number,
-         currency_code, exchange_rate, original_amount)
+         currency_code, exchange_rate, original_amount, payment_group_id)
       VALUES ($1::uuid, $2::uuid, $3::numeric, $4, $5::date, $6,
               $7::uuid, $8::uuid, $9, $10,
               coalesce($13::text, CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END),
               -- كل سند قبض جديد تُحفظ تخصيصاته ذرياً؛ الاسترداد لا يُخصَّص
               coalesce($13::text, '') <> 'refund', $11::uuid, $12,
-              coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric)
+               coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric, $17::uuid)
       RETURNING id::text AS id`,
       [
         p.customerId,
@@ -90,6 +94,7 @@ export class TreasuryRepository {
         p.currencyCode ?? null,
         p.exchangeRate ?? 1,
         p.originalAmount != null ? String(p.originalAmount) : null,
+        p.paymentGroupId ?? null,
       ],
     );
     return rows[0].id;
@@ -107,18 +112,22 @@ export class TreasuryRepository {
       paymentMethodId?: string | null;
       financialTxId?: string | null;
       createdAt?: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_ledger
          (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
-          debit, credit)
+           debit, credit, currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid,
                CASE WHEN $5::numeric >= 0 THEN 'payment' ELSE 'adjustment' END,
                'customer_payment', $2::uuid, $3,
                coalesce($4::timestamptz, now()),
                CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
-               CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END)
+                CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END,
+                coalesce($6::char(3), 'YER'), coalesce($7::numeric, 1), $8::numeric)
        RETURNING id::text AS id`,
       [
         args.customerId,
@@ -126,6 +135,9 @@ export class TreasuryRepository {
         args.notes,
         resolveBusinessTimestamp(args.createdAt),
         String(args.amount),
+        args.currencyCode ?? null,
+        args.exchangeRate ?? 1,
+        args.originalAmount != null ? String(args.originalAmount) : null,
       ],
     );
     return rows[0].id;
@@ -170,6 +182,13 @@ export class TreasuryRepository {
     return rows[0].n;
   }
 
+  async nextTreasuryReceiptVoucherNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('treasury_receipt_voucher') AS n",
+    );
+    return rows[0].n;
+  }
+
   async nextTreasuryPaymentVoucherNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('treasury_payment_voucher') AS n",
@@ -185,6 +204,99 @@ export class TreasuryRepository {
       [customerId],
     );
     return Number(rows[0]?.balance ?? 0);
+  }
+
+  /** رصيد المورد من دفتره مباشرة (موجب = مستحق للمورد، سالب = دفعة مقدمة لدينا عنده). */
+  async supplierLedgerBalance(tx: PoolClient, supplierId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string }>(
+      `SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS balance
+         FROM public.supplier_ledger WHERE supplier_id = $1::uuid`,
+      [supplierId],
+    );
+    return Number(rows[0]?.balance ?? 0);
+  }
+
+  async insertSupplierRefund(
+    tx: PoolClient,
+    r: {
+      supplierId: string;
+      voucherNumber: string;
+      amount: number;
+      refundDate: string;
+      paymentMethod: string;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      reference: string | null;
+      notes: string | null;
+      balanceBefore: number;
+      balanceAfter: number;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.supplier_refunds
+         (supplier_id, voucher_number, amount, refund_date, payment_method, payment_method_id,
+          cashbox_id, bank_account_id, payment_reference, notes, balance_before, balance_after,
+          created_by)
+       VALUES ($1::uuid, $2, $3::numeric, $4::date, $5, $6, $7::uuid, $8::uuid, $9, $10,
+               $11::numeric, $12::numeric, $13::uuid)
+       RETURNING id::text AS id`,
+      [
+        r.supplierId,
+        r.voucherNumber,
+        String(r.amount),
+        r.refundDate,
+        r.paymentMethod,
+        r.paymentMethodId,
+        r.cashboxId,
+        r.bankAccountId,
+        r.reference,
+        r.notes,
+        String(r.balanceBefore),
+        String(r.balanceAfter),
+        r.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  /** حركة دائنة في دفتر المورد تُرجع رصيده المدين (الدفعة المقدمة) نحو الصفر. */
+  async insertSupplierLedgerRefund(
+    tx: PoolClient,
+    r: {
+      supplierId: string;
+      refundId: string;
+      amount: number;
+      notes: string | null;
+      createdBy: string;
+      refundDate: string;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.supplier_ledger
+         (supplier_id, entry_type, reference_type, reference_id, note, created_by,
+          created_at, occurred_at, debit, credit, source_key)
+       VALUES ($1::uuid, 'refund', 'supplier_refund', $2::uuid, $3, $4::uuid,
+               coalesce($5::timestamptz, now()), coalesce($5::timestamptz, now()),
+               0, $6::numeric, $7)`,
+      [
+        r.supplierId,
+        r.refundId,
+        r.notes,
+        r.createdBy,
+        resolveBusinessTimestamp(r.refundDate),
+        String(r.amount),
+        `supplier_refund:${r.refundId}`,
+      ],
+    );
+  }
+
+  async setSupplierRefundJournal(tx: PoolClient, refundId: string, entryId: string): Promise<void> {
+    await tx.query(
+      "UPDATE public.supplier_refunds SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
+      [refundId, entryId],
+    );
   }
 
   async insertSupplierPayment(
@@ -399,10 +511,15 @@ export class TreasuryRepository {
     return Number(rows[0]?.b ?? 0);
   }
 
-  async recalculateCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {
+  async recalculateCustomerBalance(
+    tx: PoolClient,
+    customerId: string,
+    reason?: string | null,
+  ): Promise<number> {
+    const normalizedReason = reason?.trim() || null;
     const { rows } = await tx.query<{ recalc: string }>(
-      "SELECT public.recalculate_customer_balance($1::uuid, NULL, 'recalculation')::text AS recalc",
-      [customerId],
+      "SELECT public.recalculate_customer_balance($1::uuid, $2::text, 'recalculation')::text AS recalc",
+      [customerId, normalizedReason],
     );
     const parsed = JSON.parse(rows[0]?.recalc ?? "{}") as { corrected_balance?: number };
     return Number(parsed.corrected_balance ?? 0);
@@ -521,7 +638,9 @@ export class TreasuryRepository {
   async lockChequeById(tx: PoolClient, chequeId: string): Promise<ChequeLockRow | null> {
     const { rows } = await tx.query<ChequeLockRow>(
       `SELECT id::text, cheque_number, amount::text, status::text, drawer_name AS drawer,
-              bank_name, due_date::text, customer_id::text, clearing_journal_entry_id::text AS journal_entry_id
+              bank_name, due_date::text, customer_id::text, invoice_id::text, payment_id::text,
+              clearing_bank_account_id::text,
+              clearing_journal_entry_id::text AS journal_entry_id
          FROM public.cheques_register WHERE id = $1::uuid FOR UPDATE`,
       [chequeId],
     );
@@ -533,14 +652,30 @@ export class TreasuryRepository {
     chequeId: string,
     status: string,
     clearedDate?: string | null,
+    clearingBankAccountId?: string | null,
+    clearingJournalEntryId?: string | null,
   ): Promise<void> {
     await tx.query(
       `UPDATE public.cheques_register
           SET status = $2,
               cleared_at = CASE WHEN $2 = 'CLEARED' THEN coalesce($3::timestamptz, now()) ELSE cleared_at END,
+              clearing_bank_account_id = CASE
+                WHEN $4::uuid IS NOT NULL THEN $4::uuid
+                ELSE clearing_bank_account_id
+              END,
+              clearing_journal_entry_id = CASE
+                WHEN $5::uuid IS NOT NULL THEN $5::uuid
+                ELSE clearing_journal_entry_id
+              END,
               updated_at = now()
         WHERE id = $1::uuid`,
-      [chequeId, status, clearedDate ? resolveBusinessTimestamp(clearedDate) : null],
+      [
+        chequeId,
+        status,
+        clearedDate ? resolveBusinessTimestamp(clearedDate) : null,
+        clearingBankAccountId ?? null,
+        clearingJournalEntryId ?? null,
+      ],
     );
   }
   /* ================= تخصيصات سندات الصرف ================= */

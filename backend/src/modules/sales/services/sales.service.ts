@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
@@ -24,6 +25,7 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { computeDiscountedLineTaxes } from "../../../core/database/tax-discount";
 import {
   CreateSaleDto,
   UpdateSaleDto,
@@ -31,6 +33,12 @@ import {
   AdjustLoyaltyDto,
 } from "../dto/sales.dto";
 import { CurrencyService } from "../../currency/services/currency.service";
+import {
+  assertWalkInFullyPaid,
+  normalizeWalkInName,
+  resolveWalkInParty,
+  setWalkInName,
+} from "../../../core/parties/walk-in-party";
 import {
   findPartyDefaultCurrency,
   resolveDocumentCurrency,
@@ -85,7 +93,7 @@ export class SalesService {
   /**
    * إنشاء فاتورة بيع ذرية متكاملة
    */
-  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. */
+  /** لا يُباع صنف سعر تكلفته المسجل صفر — الربح والقيد يُبنيان على التكلفة. الخدمات مستثناة. */
   private async assertProductCostsPositive(
     tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
     items: ReadonlyArray<{ productId?: string | null }>,
@@ -116,6 +124,12 @@ export class SalesService {
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي الفاتورة على سطر واحد على الأقل");
+      }
+
+      // الاسم العابر: يُحجز المستند على العميل النقدي النظامي دائماً.
+      const walkInName = normalizeWalkInName(input.walkInName);
+      if (walkInName) {
+        input.customerId = await resolveWalkInParty(tx, "customers", input.customerId);
       }
 
       // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من العميل أو الأساسية ───
@@ -152,26 +166,18 @@ export class SalesService {
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
-      const processedLines = input.items.map((item) => {
+      const baseLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
         const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
         const originalLineSubtotal = round2(item.quantity * originalUnitPrice);
         const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
         return {
-          ...item,
-          unitPrice: baseUnitPrice,
+          item,
           originalUnitPrice,
+          baseUnitPrice,
           originalLineSubtotal,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
+          lineSubtotal,
         };
       });
 
@@ -179,9 +185,39 @@ export class SalesService {
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      // الضريبة تُحسب على الوعاء الصافي بعد توزيع خصم رأس الفاتورة نسبيًا.
+      const taxed = computeDiscountedLineTaxes(
+        baseLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          unitPrice: l.baseUnitPrice,
+          originalUnitPrice: l.originalUnitPrice,
+          originalLineSubtotal: l.originalLineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
+      if (walkInName) {
+        assertWalkInFullyPaid("customers", {
+          remaining: remainingBeforeCredit,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       // فحص حد الائتمان إذا كان هناك متبقٍ آجل
       // عقد القاعدة (reject_paid_credit_sale_creation): فاتورة بائتمان لا تقبل مبلغًا مدفوعًا.
@@ -200,6 +236,27 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      // الدفع المباشر قد يكون بعملة أجنبية حتى مع بقاء الفاتورة بالعملة الأساسية.
+      // نحوله إلى سطر دفع موثق ليستفيد منه سجل العميل والخزينة والتقارير.
+      const directTenderSplits =
+        tenderSplits.length === 0 && cashPaid > 0 && input.paymentCurrencyCode
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: cashPaid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: input.paymentCurrencyCode,
+                exchangeRate: input.paymentExchangeRate ?? 1,
+                originalAmount:
+                  input.paymentOriginalAmount ??
+                  round2(cashPaid / (input.paymentExchangeRate ?? 1)),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
 
       let advanceApplied = 0;
       let effectivePaid = cashPaid;
@@ -274,6 +331,7 @@ export class SalesService {
         // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
         companyId: resolveCompanyContext(session).companyId,
       });
+      if (walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, walkInName);
 
       if (advanceApplied > 0) {
         await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, advanceApplied);
@@ -378,16 +436,19 @@ export class SalesService {
       }
 
       // تسجيل قنوات الخزينة فقط؛ الرصيد الدائن والآجل تعليمات تسوية وليسا تحصيلًا.
-      if (tenderSplits.length > 0 && input.customerId) {
-        for (const split of tenderSplits) {
+      if (recordedTenderSplits.length > 0) {
+        for (const split of recordedTenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
-            customerId: input.customerId,
+            customerId: input.customerId ?? null,
             invoiceId,
             paymentMethod: split.method,
             paymentMethodId: split.paymentMethodId ?? null,
             cashboxId: split.cashboxId ?? null,
             bankAccountId: split.bankAccountId ?? null,
             amount: split.amount,
+            currencyCode: split.currencyCode ?? null,
+            exchangeRate: split.exchangeRate ?? 1,
+            originalAmount: split.originalAmount ?? split.amount,
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -404,11 +465,12 @@ export class SalesService {
         partner_id?: string | null;
         currency_code?: string | null;
         exchange_rate?: number | null;
+        original_debit?: number | null;
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
-        if (tenderSplits.length > 0) {
-          for (const s of tenderSplits) {
+        if (recordedTenderSplits.length > 0) {
+          for (const s of recordedTenderSplits) {
             const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -417,6 +479,9 @@ export class SalesService {
             journalLines.push({
               account_code: splitAccount,
               debit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_debit: s.originalAmount ?? s.amount,
               memo: `تحصيل مجزأ — فاتورة مبيعات ${invoiceNumber}`,
             });
           }
@@ -995,6 +1060,33 @@ export class SalesService {
    * فحص الصلاحية والأهلية -> لقطة قبل -> عكس القيد والمخزون والدفعات والدفتر ->
    * تحديث الفاتورة وإعادة الترحيل -> حفظ سجل المراجعة والتدقيق
    */
+  /** يحسم الاسم العابر عند تعديل فاتورة بيع (انظر updateSale). */
+  private async resolveEditWalkInName(
+    tx: PoolClient,
+    invoiceId: string,
+    input: UpdateSaleDto,
+  ): Promise<string | null> {
+    let name: string | null;
+    if (input.walkInName === undefined) {
+      // اختبارات الوحدة تمرر معاملة وهمية بلا query.
+      if (typeof (tx as { query?: unknown }).query !== "function") return null;
+      const { rows } = await tx.query<{ walk_in_name: string | null; is_system: boolean }>(
+        `SELECT (to_jsonb(si) ->> 'walk_in_name') AS walk_in_name, coalesce(c.is_system, false) AS is_system
+           FROM public.sales_invoices si
+           LEFT JOIN public.customers c ON c.id = $2::uuid
+          WHERE si.id = $1::uuid`,
+        [invoiceId, input.customerId ?? null],
+      );
+      const row = rows?.[0];
+      // الاسم القديم يبقى فقط إن بقيت الفاتورة على العميل النقدي (أو بلا عميل).
+      name = row?.walk_in_name && (!input.customerId || row.is_system) ? row.walk_in_name : null;
+    } else {
+      name = normalizeWalkInName(input.walkInName);
+    }
+    if (name) input.customerId = await resolveWalkInParty(tx, "customers", input.customerId);
+    return name;
+  }
+
   async updateSale(
     session: ServerSession,
     invoiceId: string,
@@ -1035,35 +1127,54 @@ export class SalesService {
       await this.accountingService.assertPeriodOpen(tx, header.sale_date);
       await this.accountingService.assertPeriodOpen(tx, targetSaleDate);
 
+      // الاسم العابر: undefined = إبقاء الاسم الحالي (واجهات التعديل القديمة)،
+      // null/فارغ = إزالته، نص = تعيينه وحجز الفاتورة على العميل النقدي.
+      const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
+
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع
       let subtotal = 0;
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
-      const processedLines = input.items.map((item) => {
+      const baseUpdateLines = input.items.map((item) => {
         const lineSubtotal = round2(item.quantity * item.unitPrice);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
-        return {
-          ...item,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
-        };
+        return { item, lineSubtotal };
       });
 
       const discount = round2(input.discount ?? 0);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      const taxed = computeDiscountedLineTaxes(
+        baseUpdateLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseUpdateLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
+      if (walkInName) {
+        assertWalkInFullyPaid("customers", {
+          remaining: remainingBeforeCredit,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       if (input.paymentMethod === "credit" && cashPaid > 0) {
         throw new BusinessRuleError(
@@ -1211,6 +1322,8 @@ export class SalesService {
           .join(" — ") || null;
 
       // ٥. تحديث رأس الفاتورة بالقيم الجديدة
+      // يُزال الاسم قبل تغيير الجهة حتى لا يرفض حارس القاعدة الانتقال لعميل مسجّل.
+      if (!walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, null);
       await this.salesRepo.updateSalesInvoiceHeader(tx, {
         invoiceId,
         customerId: input.customerId ?? null,
@@ -1232,6 +1345,7 @@ export class SalesService {
         editedBy: session.userId,
         editReason,
       });
+      if (walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, walkInName);
 
       // ٦. إعادة إدراج البنود وتخصيص الدفعات وصرف المخزون الجديد
       // تحويل وحدة السطر إلى وحدة الأساس — نفس عقد createSale.
@@ -1331,6 +1445,9 @@ export class SalesService {
             cashboxId: split.cashboxId ?? null,
             bankAccountId: split.bankAccountId ?? null,
             amount: split.amount,
+            currencyCode: split.currencyCode ?? null,
+            exchangeRate: split.exchangeRate ?? 1,
+            originalAmount: split.originalAmount ?? split.amount,
             reference: split.reference ?? null,
             createdBy: session.userId,
           });

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { isReportAvailable } from "@/lib/reports/availability";
 import {
   ChevronDown,
   LayoutTemplate,
@@ -136,6 +137,11 @@ export function ReportTemplateSelector({
                     className={`h-3.5 w-3.5 ${isSelected ? "text-primary" : "text-muted-foreground"}`}
                   />
                   <span>{report.titleAr}</span>
+                  {!isReportAvailable(report) && (
+                    <Badge variant="secondary" className="h-4 px-1 text-[9px]">
+                      قيد التطوير
+                    </Badge>
+                  )}
                 </div>
                 {isSelected && <Check className="h-3.5 w-3.5 text-primary" />}
               </DropdownMenuItem>

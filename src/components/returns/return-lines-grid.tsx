@@ -23,6 +23,8 @@ export interface ReturnGridLine {
   uom_id: string | null;
   sold: number;
   returned_before: number;
+  /** مرتجع المشتريات: ما بيع من بضاعة السطر بعد شرائها (مخصوم من المتاح). */
+  sold_after_purchase?: number;
   available: number;
   step: number;
   unit_price: number;
@@ -43,6 +45,8 @@ export interface ReturnLinesGridProps {
   loading?: boolean;
   hasInvoice: boolean;
   onQuantityChange: (key: string, quantity: number) => void;
+  /** يُستدعى عندما يُدخل المستخدم أكثر من المتبقي بسبب كمية مباعة من الفاتورة. */
+  onSoldLimitExceeded?: (line: ReturnGridLine) => void;
   onReturnAll: () => void;
   onClearAll: () => void;
   onExitForward?: () => void;
@@ -56,6 +60,7 @@ export function ReturnLinesGrid({
   loading = false,
   hasInvoice,
   onQuantityChange,
+  onSoldLimitExceeded,
   onReturnAll,
   onClearAll,
   onExitForward,
@@ -260,9 +265,31 @@ export function ReturnLinesGrid({
                           </span>
                           {line.unit_label}
                         </span>
+                        {(line.sold_after_purchase ?? 0) > 0 && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                            title={
+                              isRtl
+                                ? "كمية بيعت من بضاعة هذه الفاتورة ولا يمكن إرجاعها للمورد"
+                                : "Quantity already sold from this invoice; it cannot be returned"
+                            }
+                          >
+                            {isRtl ? "مباع:" : "Sold:"}
+                            <span className="font-mono tabular-nums">
+                              {toSystemDigits((line.sold_after_purchase ?? 0).toFixed(decimals))}
+                            </span>
+                            {line.unit_label}
+                          </span>
+                        )}
                         {exhausted && (
                           <span className="rounded bg-muted px-1 text-[9px] font-semibold text-muted-foreground">
-                            {isRtl ? "أُرجع بالكامل" : "Fully returned"}
+                            {(line.sold_after_purchase ?? 0) > 0
+                              ? isRtl
+                                ? "لا كمية متبقية للإرجاع"
+                                : "Nothing left to return"
+                              : isRtl
+                                ? "أُرجع بالكامل"
+                                : "Fully returned"}
                           </span>
                         )}
                       </div>
@@ -288,10 +315,18 @@ export function ReturnLinesGrid({
                         ref={register(index)}
                         decimals={decimals}
                         min={0}
-                        max={line.available}
+                        // عند وجود مباع نتحكم بالحد هنا لنُظهر سبب التقييد للمستخدم.
+                        max={(line.sold_after_purchase ?? 0) > 0 ? undefined : line.available}
                         disabled={exhausted}
                         value={line.quantity}
                         onValueChange={(v) => {
+                          if (
+                            v != null &&
+                            v > line.available + 1e-9 &&
+                            (line.sold_after_purchase ?? 0) > 0
+                          ) {
+                            onSoldLimitExceeded?.(line);
+                          }
                           const next = v == null ? 0 : Math.min(Math.max(0, v), line.available);
                           onQuantityChange(line.key, next);
                         }}

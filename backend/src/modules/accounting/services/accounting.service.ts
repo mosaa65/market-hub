@@ -262,6 +262,9 @@ export class AccountingService {
         sourceId: input.entryId,
         isSystem: false,
         isReversal: true,
+        // رأس القيد العكسي يحمل عملة القيد الأصلي وسعره المجمّد (لا يرجع للأساسي/1).
+        currencyCode: entry.currency_code,
+        exchangeRate: entry.exchange_rate != null ? Number(entry.exchange_rate) : null,
         lines: reversedLines,
       });
 
@@ -316,6 +319,9 @@ export class AccountingService {
       sourceId: input.entryId,
       isSystem: false,
       isReversal: true,
+      // رأس القيد العكسي يحمل عملة القيد الأصلي وسعره المجمّد.
+      currencyCode: entry.currency_code,
+      exchangeRate: entry.exchange_rate != null ? Number(entry.exchange_rate) : null,
       lines: reversedLines,
     });
 

@@ -62,6 +62,7 @@ import {
 } from "@/components/ui/table-toolbar";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { RecordsView } from "@/components/ui/records-view";
+import { defaultDateFilterValues } from "@/lib/records/filter-settings";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
@@ -115,7 +116,8 @@ import {
   InvoiceDualStatusBadges,
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
-import { PartyAvatar } from "@/components/commerce/party-picker";
+import { PartyAvatar, WalkInAvatar, WalkInBadge } from "@/components/commerce/party-picker";
+import { documentPartyName } from "@/lib/parties/walk-in-names";
 import {
   SupplierPaymentVoucherDialog,
   type PaymentVoucherSupplier,
@@ -136,6 +138,8 @@ export const Route = createFileRoute("/_app/purchases")({
 
 interface Invoice {
   id: string;
+  /** اسم عابر مكتوب على فاتورة المورد النقدي. */
+  walk_in_name?: string | null;
   invoice_number: string;
   status: string;
   subtotal: number;
@@ -158,7 +162,7 @@ interface Invoice {
 }
 
 const PURCHASE_INVOICE_SELECT =
-  "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,purchase_returns(id,return_number,total,refund_method,created_at),suppliers(name,phone),warehouses(name,name_ar)";
+  "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,purchase_returns(id,return_number,total,refund_method,created_at),suppliers(name,phone),warehouses(name,name_ar)";
 
 type ViewMode = "cards" | "list" | "table";
 type StatusTab = PurchaseStatusTab;
@@ -209,6 +213,7 @@ interface PurchaseUomOption {
 interface Supplier {
   id: string;
   name: string;
+  is_system?: boolean | null;
 }
 
 interface Warehouse {
@@ -268,7 +273,10 @@ function PurchasesPage() {
   });
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
-  const [filters, setFilters] = useState<FilterValues>({});
+  // الفترة الافتراضية المحفوظة في «إعدادات الفلترة» تُطبَّق عند فتح الشاشة.
+  const [filters, setFilters] = useState<FilterValues>(() =>
+    defaultDateFilterValues("purchases", "created_at"),
+  );
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [viewMode, setViewMode] = usePersistedViewMode("purchases", "table");
   const [selected, setSelected] = useState<Invoice | null>(null);
@@ -837,20 +845,31 @@ function PurchasesPage() {
         header: t("common.supplier"),
         sortable: true,
         width: "w-[200px]",
-        sortValue: (inv) => inv.suppliers?.name ?? "",
+        sortValue: (inv) => documentPartyName(inv.walk_in_name, inv.suppliers?.name),
         cell: (inv) => {
-          const supplierName = inv.suppliers?.name ?? "—";
+          const supplierName = documentPartyName(inv.walk_in_name, inv.suppliers?.name, "—");
+          const walkIn = Boolean(inv.walk_in_name?.trim());
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <PartyAvatar name={supplierName} className="size-7 text-[10px]" />
+              {walkIn ? (
+                <WalkInAvatar name={supplierName} className="size-7 text-[10px]" />
+              ) : (
+                <PartyAvatar name={supplierName} className="size-7 text-[10px]" />
+              )}
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">
                   {supplierName}
                 </span>
-                {inv.suppliers?.phone && (
-                  <span className="dir-ltr block truncate font-mono text-[10px] text-muted-foreground">
-                    {toSystemDigits(inv.suppliers.phone)}
+                {walkIn ? (
+                  <span className="block truncate text-[10px] text-muted-foreground">
+                    {isRtl ? "اسم عابر · شراء نقدي" : "Walk-in · cash purchase"}
                   </span>
+                ) : (
+                  inv.suppliers?.phone && (
+                    <span className="dir-ltr block truncate font-mono text-[10px] text-muted-foreground">
+                      {toSystemDigits(inv.suppliers.phone)}
+                    </span>
+                  )
                 )}
               </div>
             </div>
@@ -1182,6 +1201,7 @@ function PurchasesPage() {
                 definitions: purchaseFilterDefinitions,
                 values: filters,
                 onValueChange: handleToolbarFiltersChange,
+                settingsScope: "purchases",
               }}
               sort={{
                 options: purchaseSortOptions,
@@ -1330,7 +1350,12 @@ function PurchasesPage() {
                         netSettled,
                         remainingDue,
                       } = bd.financials;
-                      const supplierName = inv.suppliers?.name ?? "—";
+                      const supplierName = documentPartyName(
+                        inv.walk_in_name,
+                        inv.suppliers?.name,
+                        "—",
+                      );
+                      const walkIn = Boolean(inv.walk_in_name?.trim());
 
                       return (
                         <div
@@ -1393,7 +1418,14 @@ function PurchasesPage() {
                             {/* Supplier */}
                             <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <PartyAvatar name={supplierName} className="size-6 text-[10px]" />
+                                {walkIn ? (
+                                  <WalkInAvatar
+                                    name={supplierName}
+                                    className="size-6 text-[10px]"
+                                  />
+                                ) : (
+                                  <PartyAvatar name={supplierName} className="size-6 text-[10px]" />
+                                )}
                                 <div className="min-w-0">
                                   <div className="truncate font-medium text-foreground">
                                     {supplierName}
@@ -1579,7 +1611,12 @@ function PurchasesPage() {
                       const bd = breakdownOf(inv);
                       const { originalTotal, returnsTotal, netAfterReturn, remainingDue } =
                         bd.financials;
-                      const supplierName = inv.suppliers?.name ?? "—";
+                      const supplierName = documentPartyName(
+                        inv.walk_in_name,
+                        inv.suppliers?.name,
+                        "—",
+                      );
+                      const walkIn = Boolean(inv.walk_in_name?.trim());
                       const barColor =
                         bd.documentStatus === "fully_returned"
                           ? "bg-violet-500 shadow-[0_0_8px_rgba(139,92,246,0.45)]"
@@ -1644,6 +1681,7 @@ function PurchasesPage() {
                                 <span className="truncate font-medium text-foreground">
                                   {supplierName}
                                 </span>
+                                {walkIn && <WalkInBadge lang={isRtl ? "ar" : "en"} />}
                                 {inv.suppliers?.phone && (
                                   <span className="dir-ltr truncate font-mono text-muted-foreground/80">
                                     {toSystemDigits(inv.suppliers.phone)}
@@ -1822,7 +1860,15 @@ function PurchasesPage() {
             });
           }}
           party={{
-            name: selected?.suppliers?.name ?? (lang === "ar" ? "مورد عام" : "General Vendor"),
+            name: selected
+              ? documentPartyName(
+                  selected.walk_in_name,
+                  selected.suppliers?.name,
+                  lang === "ar" ? "مورد عام" : "General Vendor",
+                )
+              : lang === "ar"
+                ? "مورد عام"
+                : "General Vendor",
             phone: selected?.suppliers?.phone,
             roleLabel: t("common.supplier") || (lang === "ar" ? "المورد" : "Supplier"),
           }}
@@ -1902,7 +1948,10 @@ function PurchasesPage() {
               number: directPrintInvoice.invoice_number,
               date: directPrintInvoice.created_at,
               partyLabel: t("common.supplier") || "المورد",
-              partyName: directPrintInvoice.suppliers?.name ?? "",
+              partyName: documentPartyName(
+                directPrintInvoice.walk_in_name,
+                directPrintInvoice.suppliers?.name,
+              ),
               partyPhone: directPrintInvoice.suppliers?.phone ?? "",
               warehouse: hasMultiWarehouse ? whName(directPrintInvoice.warehouses) : undefined,
               payment: pmLabel(directPrintInvoice.payment_method),
@@ -1936,7 +1985,12 @@ function PurchasesPage() {
               lang === "ar" ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Print Preview"
             }
             defaultFormat="standard"
-            customerName={directPrintInvoice.suppliers?.name ?? undefined}
+            customerName={
+              documentPartyName(
+                directPrintInvoice.walk_in_name,
+                directPrintInvoice.suppliers?.name,
+              ) || undefined
+            }
           />
         )}
 
@@ -2009,7 +2063,11 @@ function ViewDialog({
   const [previewOpen, setPreviewOpen] = useState(false);
   const wh = invoice.warehouses;
   const whLabel = !wh ? "—" : lang === "ar" ? wh.name_ar || wh.name : wh.name || wh.name_ar || "—";
-  const supplierName = invoice.suppliers?.name ?? (isRtl ? "مورد عام" : "General Vendor");
+  const supplierName = documentPartyName(
+    invoice.walk_in_name,
+    invoice.suppliers?.name,
+    isRtl ? "مورد عام" : "General Vendor",
+  );
   const remaining = Math.max(0, Number(invoice.total) - Number(invoice.paid));
 
   return (
@@ -2311,7 +2369,7 @@ function ViewDialog({
             number: invoice.invoice_number,
             date: invoice.created_at,
             partyLabel: t("common.supplier") || "المورد",
-            partyName: invoice.suppliers?.name ?? "",
+            partyName: documentPartyName(invoice.walk_in_name, invoice.suppliers?.name),
             partyPhone: invoice.suppliers?.phone ?? "",
             warehouse: hasMultiWarehouse ? whLabel : undefined,
             payment: pmLabel(invoice.payment_method),
@@ -2336,7 +2394,9 @@ function ViewDialog({
             lang === "ar" ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Print Preview"
           }
           defaultFormat="standard"
-          customerName={invoice.suppliers?.name ?? undefined}
+          customerName={
+            documentPartyName(invoice.walk_in_name, invoice.suppliers?.name) || undefined
+          }
         />
       )}
     </div>
@@ -2419,7 +2479,7 @@ function CreateDialog({
           .eq("is_custody_item", false)
           .order("name")
           .limit(500),
-        supabase.from("suppliers").select("id,name").eq("is_active", true).order("name"),
+        supabase.from("suppliers").select("id,name,is_system").eq("is_active", true).order("name"),
         supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
       ]);
       const productRows = (ps ?? []) as Product[];
@@ -2709,6 +2769,8 @@ function CreateDialog({
     })),
   );
   const paidN = paymentMethod === "split" ? splitPaid : Number(paid || 0);
+  // المورد النقدي لا يحمل رصيدًا: لا يظهر «آجل» معه، والفاتورة تُسدَّد بالكامل.
+  const isCashSupplierSelected = Boolean(suppliers.find((s) => s.id === supplierId)?.is_system);
   const purchaseSplits = splitPaymentLines
     .map((line) => {
       const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
@@ -2729,6 +2791,13 @@ function CreateDialog({
     if (loading) return;
     if (!warehouseId || !supplierId) return toast.error(t("purchases.select_ws"));
     if (cart.length === 0) return toast.error(t("purchases.add_items"));
+    if (isCashSupplierSelected && Math.round((total - (Number(paidN) || 0)) * 100) / 100 > 0) {
+      return toast.error(
+        lang === "ar"
+          ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+          : "Cash supplier purchases cannot be on credit; pay in full or pick a registered supplier",
+      );
+    }
 
     const invalidLine = cart.find(
       (line) =>
@@ -3216,7 +3285,7 @@ function CreateDialog({
               }}
               settlement={paymentSelection}
               onSettlementChange={setPaymentSelection}
-              includeCredit={true}
+              includeCredit={!isCashSupplierSelected}
               onChooseSplit={chooseSplitPayment}
               isSplitMode={paymentMethod === "split"}
               splitSummary={

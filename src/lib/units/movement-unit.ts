@@ -67,3 +67,42 @@ export function isMissingMovementUnitSchema(error: unknown): boolean {
 
 export const MOVEMENT_UNIT_SELECT =
   "uom_id,entered_quantity,uom_conversion_factor,uom:units!stock_movements_uom_id_fkey(name,name_ar,short_name)";
+
+export interface MovementUnitDisplay {
+  /** اسم الوحدة التي تمت بها الحركة (أو وحدة الأساس عند غياب اللقطة). */
+  unitName: string;
+  /** الكمية بوحدة الحركة (بالإشارة) عند وجود لقطة بمعامل ≠ 1، وإلا null. */
+  enteredQuantity: number | null;
+  /** المعامل إلى وحدة الأساس عند وجود لقطة بمعامل ≠ 1، وإلا null. */
+  factor: number | null;
+  /** true عندما تأتي الوحدة من لقطة المستند، false عندما تكون وحدة الأساس. */
+  fromSnapshot: boolean;
+}
+
+/**
+ * وحدة الحركة لعمود «الوحدة»: لقطة المستند إن وُجدت، وإلا وحدة الأساس للصنف
+ * (كل الحركات القديمة أو اليدوية مسجلة بوحدة الأساس).
+ */
+export function resolveMovementUnit(
+  source: MovementUnitSource,
+  isRtl: boolean,
+  baseUnit?: { name?: string | null; name_ar?: string | null; short_name?: string | null } | null,
+): MovementUnitDisplay | null {
+  const info = movementUnitInfo(source, isRtl);
+  if (info) {
+    const sign = Number(source.quantity) < 0 ? -1 : 1;
+    const packed = info.factor !== 1;
+    return {
+      unitName: info.unitName,
+      enteredQuantity: packed ? sign * info.enteredQuantity : null,
+      factor: packed ? info.factor : null,
+      fromSnapshot: true,
+    };
+  }
+  const baseName =
+    (isRtl ? baseUnit?.name_ar || baseUnit?.name : baseUnit?.name || baseUnit?.name_ar) ||
+    baseUnit?.short_name ||
+    "";
+  if (!baseName) return null;
+  return { unitName: baseName, enteredQuantity: null, factor: null, fromSnapshot: false };
+}

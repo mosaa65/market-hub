@@ -22,6 +22,7 @@ import {
   Phone,
   ShieldCheck,
   ShoppingCart,
+  HandCoins,
 } from "lucide-react";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -52,6 +53,8 @@ interface SupplierProfileCardProps {
   onStatement: () => void;
   onLedger: () => void;
   onPay: () => void;
+  /** سند قبض لاسترداد الدفعة المقدمة؛ يظهر فقط حين يكون لنا رصيد عند المورد. */
+  onRefund?: () => void;
   onNewPurchase: () => void;
   /** غير مُمرَّر للحساب النقدي النظامي المحمي من التعديل. */
   onEdit?: () => void;
@@ -67,6 +70,7 @@ export function SupplierProfileCard({
   onStatement,
   onLedger,
   onPay,
+  onRefund,
   onNewPurchase,
   onEdit,
 }: SupplierProfileCardProps) {
@@ -176,6 +180,19 @@ export function SupplierProfileCard({
           >
             <Banknote className="size-3.5" />
             {isAr ? "سند صرف" : "Pay"}
+          </button>
+        )}
+        {!isCashSupplier && isAdvance && onRefund && (
+          <button
+            type="button"
+            onClick={onRefund}
+            className="col-span-2 inline-flex h-9 items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3 text-xs font-bold text-emerald-700 transition hover:bg-emerald-500/[0.12] active:scale-[0.98] dark:text-emerald-300"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <HandCoins className="size-3.5" />
+              {isAr ? "استرداد الدفعة المقدمة" : "Refund prepayment"}
+            </span>
+            <Ltr className="font-mono text-[11px]">{money(Math.abs(balance))}</Ltr>
           </button>
         )}
       </div>

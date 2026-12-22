@@ -8,6 +8,7 @@
  * 3. يدعم التنسيقات الرقمية المناسبة للخلايا المالية والكمية مع ترويسات أنيقة.
  */
 
+import { getCompanyCurrencySymbol } from "@/lib/format";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
 
@@ -22,7 +23,13 @@ function escapeXml(unsafe: any): string {
 }
 
 export function generateReportExcelXml(payload: ReportExportPayload): string {
-  const { definition, rows, metrics, appliedFilters, currencySymbol = "ر.س" } = payload;
+  const {
+    definition,
+    rows,
+    metrics,
+    appliedFilters,
+    currencySymbol = getCompanyCurrencySymbol(),
+  } = payload;
   const exportableCols: ReportColumnDefinition[] = definition.columns.filter(
     (c) => c.exportable !== false,
   );

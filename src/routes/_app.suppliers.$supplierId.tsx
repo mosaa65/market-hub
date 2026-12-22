@@ -16,6 +16,7 @@ import {
 } from "@/components/contacts/supplier-form-dialog";
 import { ProfilePageSkeleton } from "@/components/contacts/profile/profile-skeleton";
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
+import { SupplierRefundVoucherDialog } from "@/components/suppliers/supplier-refund-voucher-dialog";
 import { SupplierProfileCard } from "@/components/suppliers/profile/supplier-profile-card";
 import {
   SupplierActivityChart,
@@ -53,6 +54,7 @@ function SupplierProfilePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
   // التعديل يفتح نموذج المورد فوق الملف مباشرة بدل الانتقال لقائمة الموردين.
   const [editOpen, setEditOpen] = useState(false);
 
@@ -251,6 +253,7 @@ function SupplierProfilePage() {
           onStatement={goStatement}
           onLedger={() => navigate({ to: "/supplier-ledger" })}
           onPay={() => setPaymentOpen(true)}
+          onRefund={isCashSupplier ? undefined : () => setRefundOpen(true)}
           onNewPurchase={() =>
             navigate({ to: "/purchase-pos", search: { supplierId: supplier.id } as never })
           }
@@ -290,6 +293,24 @@ function SupplierProfilePage() {
           onClose={() => setEditOpen(false)}
           onSavedComplete={() => {
             void queryClient.invalidateQueries({ queryKey: ["supplier", supplierId] });
+          }}
+        />
+      )}
+
+      {!isCashSupplier && (
+        <SupplierRefundVoucherDialog
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          supplier={{
+            id: supplier.id,
+            name: supplier.name,
+            phone: supplier.phone,
+            balance: stats.balance,
+            isSystem: Boolean(supplier.is_system),
+          }}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: ["supplier", supplierId] });
+            void queryClient.invalidateQueries({ queryKey: ["supplier-movements", supplierId] });
           }}
         />
       )}

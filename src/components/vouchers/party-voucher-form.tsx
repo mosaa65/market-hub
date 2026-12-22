@@ -3,6 +3,7 @@
  *   • سند قبض عميل       (customer_receipt)
  *   • سند صرف عميل       (customer_payment) — صرف من الرصيد الدائن
  *   • سند صرف مورد       (supplier_payment)
+ *   • سند قبض من مورد    (supplier_receipt) — استرداد رصيد مدفوع له مقدمًا
  *
  * يوحّد الشكل والترتيب والتنقل فقط؛ الترحيل المحاسبي يبقى عند كل شاشة.
  *
@@ -13,6 +14,7 @@
 import * as React from "react";
 import { HandCoins, Receipt } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { VoucherFormActions } from "@/components/vouchers/voucher-display";
@@ -22,8 +24,11 @@ import { requiresPaymentReference } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
 
-export type PartyVoucherKind = "customer_receipt" | "customer_payment" | "supplier_payment";
+export type PartyVoucherKind =
+  "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
 
 type VoucherPaymentContext = "customer_collection" | "purchases";
 
@@ -31,6 +36,7 @@ const CONTEXT_BY_KIND: Record<PartyVoucherKind, VoucherPaymentContext> = {
   customer_receipt: "customer_collection",
   customer_payment: "customer_collection",
   supplier_payment: "purchases",
+  supplier_receipt: "purchases",
 };
 
 const EMPTY_SETTLEMENT: PaymentSettlementSelection = { method: "cash", paymentMethodId: "cash" };
@@ -272,6 +278,12 @@ const COPY: Record<
     notes: "مثال: سداد دفعة من حساب المورد...",
     tone: "out",
   },
+  supplier_receipt: {
+    amount: "المبلغ المسترد من المورد",
+    method: "طريقة الاستلام والوعاء المستلِم",
+    notes: "مثال: استرداد الدفعة المقدمة بعد إلغاء الطلبية...",
+    tone: "in",
+  },
 };
 
 export function PartyVoucherForm({
@@ -314,6 +326,27 @@ export function PartyVoucherForm({
   }, [autoFocusAmount, lockFinancial]);
 
   const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
+  const { baseCurrency } = useCurrencies();
+  const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
+  const displayMoney = (value: number) =>
+    money(value, settlement.currencyCode || baseCurrency || "YER");
+
+  React.useEffect(() => {
+    const nextRate = settlement.currencyCode
+      ? effectiveRate.rateReady
+        ? effectiveRate.rate
+        : null
+      : 1;
+    if (settlement.exchangeRate !== nextRate) {
+      setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
+    }
+  }, [
+    effectiveRate.rate,
+    effectiveRate.rateReady,
+    settlement.currencyCode,
+    settlement.exchangeRate,
+    setSettlement,
+  ]);
 
   return (
     <form
@@ -349,7 +382,7 @@ export function PartyVoucherForm({
             >
               {quickFill.label}
               <span className="font-mono tabular-nums [unicode-bidi:isolate]">
-                {money(quickFill.amount)}
+                {displayMoney(quickFill.amount)}
               </span>
             </button>
           )}
@@ -380,7 +413,7 @@ export function PartyVoucherForm({
           >
             <span>{balancePreview.label}</span>
             <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {money(Math.abs(balancePreview.value))}
+              {money(Math.abs(balancePreview.value), baseCurrency || "YER")}
             </span>
           </div>
         )}
@@ -417,6 +450,24 @@ export function PartyVoucherForm({
           className="w-full min-w-0"
           triggerClassName="h-10"
         />
+        <div className="space-y-1 pt-0.5">
+          <label className="block text-[11px] font-bold text-muted-foreground">عملة الدفع</label>
+          <CurrencySelect
+            value={settlement.currencyCode}
+            baseCurrency={baseCurrency}
+            rateDate={date}
+            onChange={(code) =>
+              setSettlement((current) => ({
+                ...current,
+                currencyCode: code || null,
+                exchangeRate: code ? null : 1,
+              }))
+            }
+            disabled={lockFinancial || isSubmitting}
+            label="عملة الدفع"
+            className="w-full"
+          />
+        </div>
       </section>
 
       {/* ── التاريخ والملاحظات ─────────────────────────────────────── */}

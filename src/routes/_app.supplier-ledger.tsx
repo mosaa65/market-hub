@@ -1,6 +1,6 @@
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import type { Supplier, LedgerMovement, PaymentVoucher } from "@/lib/records/supplier-ledger-types";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
@@ -49,6 +49,7 @@ function SupplierLedgerPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [movements, setMovements] = useState<LedgerMovement[]>([]);
+  const [openingBalance, setOpeningBalance] = useState<number>(0);
   const [recentVouchers, setRecentVouchers] = useState<PaymentVoucher[]>([]);
   const [ledgerSearch, setLedgerSearch] = useState("");
   const [voucherSearch, setVoucherSearch] = useState("");
@@ -56,6 +57,7 @@ function SupplierLedgerPage() {
   const voucherColumns = useColumnVisibility("supplier-ledger-vouchers", SUPPLIER_VOUCHER_COLUMNS);
   const [loading, setLoading] = useState(false);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const statementReqIdRef = useRef(0);
   const [ledgerSort, setLedgerSort] = useState<{ key: string; direction: "asc" | "desc" } | null>({
     key: "occurred_at",
     direction: "desc",
@@ -161,7 +163,9 @@ function SupplierLedgerPage() {
           typeof window !== "undefined"
             ? new URLSearchParams(window.location.search).get("supplierId")
             : null;
-        setSelectedSupplierId(urlSupplierId || list[0].id);
+        if (urlSupplierId && list.some((s) => s.id === urlSupplierId)) {
+          setSelectedSupplierId(urlSupplierId);
+        }
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -183,18 +187,37 @@ function SupplierLedgerPage() {
         .order("created_at", { ascending: false })
         .limit(20);
 
-      if (!error && data) {
+      if (error) {
+        setActionMessage({
+          type: "error",
+          text: `فشل تحميل سندات الصرف الأخيرة: ${error.message}`,
+        });
+        return;
+      }
+      if (data) {
         setRecentVouchers(data);
       }
-    } catch {
-      // ignore
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setActionMessage({
+        type: "error",
+        text: `فشل تحميل سندات الصرف الأخيرة: ${msg}`,
+      });
     }
-  }, []);
+  }, [setActionMessage]);
 
-  // 3. Fetch Supplier Ledger Statement
+  // 3. Fetch Supplier Ledger Statement (مع حارس منع استبدال بيانات مورد بآخر)
   const fetchStatement = useCallback(
     async (supplierId: string) => {
-      if (!supplierId) return;
+      const reqId = ++statementReqIdRef.current;
+      if (!supplierId) {
+        setMovements([]);
+        setOpeningBalance(0);
+        setLoadingMovements(false);
+        return;
+      }
+      setMovements([]);
+      setOpeningBalance(0);
       setLoadingMovements(true);
       try {
         // كشف المورد عبر الباك اند (get_supplier_statement المنقولة — المرحلة 12).
@@ -205,28 +228,39 @@ function SupplierLedgerPage() {
             endDate: endDate || null,
           },
         });
-        setMovements(
-          (data || []).map((r: any) => ({
-            id: r.id,
-            occurred_at: r.occurred_at,
-            entry_type: r.entry_type,
-            debit: Number(r.debit ?? 0) || 0,
-            credit: Number(r.credit ?? 0) || 0,
-            running_balance: Number(r.running_balance ?? 0) || 0,
-            reference_type: r.reference_type,
-            reference_id: r.reference_id,
-            due_date: r.due_date,
-            note: r.note,
-          })),
-        );
+        if (reqId !== statementReqIdRef.current) return;
+        const rows = (data || []).map((r: any) => ({
+          id: r.id,
+          occurred_at: r.occurred_at,
+          entry_type: r.entry_type,
+          debit: Number(r.debit ?? 0) || 0,
+          credit: Number(r.credit ?? 0) || 0,
+          running_balance: Number(r.running_balance ?? 0) || 0,
+          reference_type: r.reference_type,
+          reference_id: r.reference_id,
+          due_date: r.due_date,
+          note: r.note,
+        }));
+        const firstRaw = (data || [])[0] as any;
+        const derivedOpening =
+          firstRaw && firstRaw.opening_balance != null
+            ? Number(firstRaw.opening_balance)
+            : rows.length > 0 && startDate
+              ? rows[0].running_balance - (rows[0].credit - rows[0].debit)
+              : 0;
+        setOpeningBalance(Math.round((derivedOpening + Number.EPSILON) * 100) / 100);
+        setMovements(rows);
       } catch (err: unknown) {
+        if (reqId !== statementReqIdRef.current) return;
         const msg = err instanceof Error ? err.message : String(err);
         setActionMessage({
           type: "error",
           text: `فشل جلب كشف حساب المورد: ${msg}`,
         });
       } finally {
-        setLoadingMovements(false);
+        if (reqId === statementReqIdRef.current) {
+          setLoadingMovements(false);
+        }
       }
     },
     [startDate, endDate, setActionMessage],
@@ -240,6 +274,10 @@ function SupplierLedgerPage() {
   useEffect(() => {
     if (selectedSupplierId) {
       fetchStatement(selectedSupplierId);
+    } else {
+      statementReqIdRef.current += 1;
+      setMovements([]);
+      setOpeningBalance(0);
     }
   }, [selectedSupplierId, fetchStatement]);
 
@@ -497,11 +535,18 @@ function SupplierLedgerPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <CardTitle className="flex items-center gap-2 text-base font-semibold">
             <BookOpen className="size-5 text-primary" />
-            كشف الحساب التفصيلي: {selectedSupplier?.name || "المورد المحدد"}
+            كشف الحساب التفصيلي: {selectedSupplier?.name || "لم يُحدَّد مورد"}
           </CardTitle>
-          <Badge variant="outline" className="text-xs">
-            {filteredMovements.length} / {movements.length} حركة
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {startDate && selectedSupplierId && (
+              <Badge variant="secondary" className="text-xs font-mono">
+                رصيد افتتاحي قبل {startDate}: {money(openingBalance)}
+              </Badge>
+            )}
+            <Badge variant="outline" className="text-xs">
+              {filteredMovements.length} / {movements.length} حركة
+            </Badge>
+          </div>
         </CardHeader>
         <RecordsToolbar
           sticky={false}

@@ -253,6 +253,8 @@ export function SupplierPaymentVoucherDialog({
           supplierId: selectedSupplierId,
           invoiceId: selectedInvoiceId || null,
           amount: numAmount,
+          currencyCode: settlement.currencyCode || null,
+          exchangeRate: settlement.exchangeRate ?? null,
           paymentDate,
           paymentMethod: payment.legacyMethod,
           paymentMethodId: payment.methodId,

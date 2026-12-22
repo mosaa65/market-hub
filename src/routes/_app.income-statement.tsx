@@ -174,7 +174,12 @@ function IncomeStatementPage() {
         },
         {
           title: lang === "ar" ? "2. تكلفة البضاعة المباعة (COGS)" : "2. Cost of Goods Sold",
-          items: [],
+          items: [
+            {
+              label: lang === "ar" ? "تكلفة البضاعة المباعة" : "Cost of Goods Sold (COGS)",
+              value: pnl.cogs,
+            },
+          ],
           total: {
             label: lang === "ar" ? "إجمالي الربح" : "Gross Profit",
             value: pnl.grossProfit,

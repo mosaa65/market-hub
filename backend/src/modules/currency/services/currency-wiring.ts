@@ -40,14 +40,25 @@ export async function resolveDocumentCurrency(input: {
   if (currency === base) {
     return { currencyCode: base, exchangeRate: 1, baseCurrencyCode: base };
   }
-  let rate = input.requestedRate != null ? Number(input.requestedRate) : null;
-  if (rate == null || !Number.isFinite(rate)) {
-    rate = await input.rateResolver(currency, base, input.date);
-  }
+  // Always resolve the authoritative rate on the server. A client-supplied
+  // rate may only repeat that value; manual overrides need a separate,
+  // authorized and audited workflow.
+  const rate = Number(await input.rateResolver(currency, base, input.date));
   if (!(rate > 0) || !Number.isFinite(rate)) {
     throw new BusinessRuleError(
       `سعر الصرف غير صالح للعملة ${currency} مقابل ${base}. أضف سعراً من شاشة أسعار الصرف.`,
     );
+  }
+  if (input.requestedRate != null) {
+    const requestedRate = Number(input.requestedRate);
+    if (!Number.isFinite(requestedRate) || requestedRate <= 0) {
+      throw new ValidationError("Exchange rate must be a positive finite number");
+    }
+    if (Math.abs(requestedRate - rate) > 1e-8) {
+      throw new BusinessRuleError(
+        `The submitted exchange rate for ${currency}/${base} does not match the server rate`,
+      );
+    }
   }
   return {
     currencyCode: currency,

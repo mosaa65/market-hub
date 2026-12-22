@@ -59,6 +59,8 @@ export interface ReturnSummaryPanelProps {
   } | null;
   excessMode: ReturnExcessMode;
   onExcessModeChange: (mode: ReturnExcessMode) => void;
+  /** المورد النقدي لا يحمل رصيدًا: لا خيار «رصيد دائن»، الاسترداد نقدي فقط. */
+  creditDisabled?: boolean;
   refundMethod: string;
   onRefundMethodChange: (method: string) => void;
   paymentSettlement: PaymentSettlementSelection;
@@ -110,6 +112,7 @@ export function ReturnSummaryPanel({
   landedCost = null,
   excessMode,
   onExcessModeChange,
+  creditDisabled = false,
   refundMethod,
   onRefundMethodChange,
   paymentSettlement,
@@ -332,29 +335,35 @@ export function ReturnSummaryPanel({
                 </p>
               ) : (
                 <>
-                  <div role="radiogroup" data-return-excess className="grid grid-cols-2 gap-1.5">
-                    {(["refund", "credit"] as const).map((mode) => {
-                      const opt = mode === "refund" ? refundOption : creditOption;
-                      const active = excessMode === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          data-form-nav
-                          onClick={() => onExcessModeChange(mode)}
-                          className={cn(
-                            "rounded-xl border px-2 py-2 text-[11px] font-bold leading-tight transition",
-                            active
-                              ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-                              : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {isRtl ? opt.ar : opt.en}
-                        </button>
-                      );
-                    })}
+                  <div
+                    role="radiogroup"
+                    data-return-excess
+                    className={cn("grid gap-1.5", creditDisabled ? "grid-cols-1" : "grid-cols-2")}
+                  >
+                    {(creditDisabled ? (["refund"] as const) : (["refund", "credit"] as const)).map(
+                      (mode) => {
+                        const opt = mode === "refund" ? refundOption : creditOption;
+                        const active = excessMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-form-nav
+                            onClick={() => onExcessModeChange(mode)}
+                            className={cn(
+                              "rounded-xl border px-2 py-2 text-[11px] font-bold leading-tight transition",
+                              active
+                                ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                                : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {isRtl ? opt.ar : opt.en}
+                          </button>
+                        );
+                      },
+                    )}
                   </div>
 
                   {settlementView.requiresPaymentRouting && (

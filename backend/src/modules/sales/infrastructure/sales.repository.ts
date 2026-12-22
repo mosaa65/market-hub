@@ -109,6 +109,12 @@ export class SalesRepository {
       `SELECT coalesce(nullif(name_ar, ''), name) AS name
          FROM public.products
         WHERE id = ANY($1::uuid[]) AND coalesce(cost_price, 0) <= 0
+          -- الخدمة لا تملك تكلفة مخزنية ولا تُخرج مخزونًا، فتُباع وتكلفتها صفر.
+          AND NOT (
+            is_service = true
+            OR item_nature::text = 'SERVICE'
+            OR coalesce(item_class::text, '') = 'SERVICE'
+          )
         ORDER BY name`,
       [productIds],
     );
@@ -356,13 +362,16 @@ export class SalesRepository {
   async insertCustomerPaymentSplit(
     tx: PoolClient,
     split: {
-      customerId: string;
+      customerId: string | null;
       invoiceId: string;
       paymentMethod: string;
       paymentMethodId: string | null;
       cashboxId: string | null;
       bankAccountId: string | null;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
       reference: string | null;
       createdBy: string;
     },
@@ -377,9 +386,10 @@ export class SalesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_payment_splits
          (customer_id, invoice_id, method, payment_method_id, cashbox_id, bank_account_id,
-          amount, reference_no, created_by)
+          amount, reference_no, created_by, currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid,
-               $7::numeric, $8, $9::uuid)
+               $7::numeric, $8, $9::uuid, coalesce($10::char(3), 'YER'),
+               coalesce($11::numeric, 1), $12::numeric)
        RETURNING id::text AS id`,
       [
         split.customerId,
@@ -391,6 +401,9 @@ export class SalesRepository {
         String(split.amount),
         split.reference,
         split.createdBy,
+        split.currencyCode ?? null,
+        split.exchangeRate ?? 1,
+        split.originalAmount != null ? String(split.originalAmount) : null,
       ],
     );
     return rows[0].id;
@@ -809,6 +822,8 @@ export class SalesRepository {
       last_edited_at: string | null;
       last_edited_by: string | null;
       last_edit_reason: string | null;
+      /** اسم عابر على مستند الجهة النقدية (قبل الترحيل: null). */
+      walk_in_name: string | null;
     }>(
       `SELECT id::text, invoice_number, customer_id::text, warehouse_id::text,
               status::text, payment_status::text,
@@ -819,7 +834,8 @@ export class SalesRepository {
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
               currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               coalesce(revision_count, 1) AS revision_count,
-              last_edited_at::text, last_edited_by::text, last_edit_reason
+              last_edited_at::text, last_edited_by::text, last_edit_reason,
+              (to_jsonb(sales_invoices) ->> 'walk_in_name') AS walk_in_name
          FROM public.sales_invoices
         WHERE id = $1::uuid
         FOR UPDATE`,

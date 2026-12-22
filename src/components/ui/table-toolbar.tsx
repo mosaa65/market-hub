@@ -40,6 +40,8 @@ export type FilterValues = Record<
       to?: string;
       /** لنوع `number-range` فقط: from = الحد الأدنى، to = الحد الأعلى. */
       op?: NumberRangeOperator;
+      /** لنوع `date-range` فقط: الاختصار المختار (اليوم، أمس، هذا الأسبوع…). */
+      preset?: string;
     }
   | undefined
 >;
@@ -169,6 +171,8 @@ export interface TableToolbarProps {
     definitions: FilterDefinition[];
     values: FilterValues;
     onValueChange: (values: FilterValues) => void;
+    /** مفتاح حفظ إعدادات الفلترة (يُظهر زر الإعدادات في رأس شيت الفلترة). */
+    settingsScope?: string;
   };
   /** Sort options + current selection (`""` = default order). */
   sort?: {
@@ -348,6 +352,7 @@ export function TableToolbar({
           definitions={filters!.definitions}
           values={filters!.values}
           copy={copy}
+          settingsScope={filters!.settingsScope}
           onSubmit={(v) => {
             filters!.onValueChange(v);
             setFilterOpen(false);
@@ -548,6 +553,7 @@ interface FilterPanelProps {
   values: FilterValues;
   copy: Required<TableToolbarLabels>;
   onSubmit: (values: FilterValues) => void;
+  settingsScope?: string;
 }
 
 /**
@@ -556,7 +562,14 @@ interface FilterPanelProps {
  * (RecordsFilterPanel / RecordsSortPanel) — فينتقل **كل شاشات النظام** التي
  * تستخدم TableToolbar دفعة واحدة، بلا أي تعديل على استدعاءاتها.
  */
-function FilterPanel({ open, onClose, definitions, values, onSubmit }: FilterPanelProps) {
+function FilterPanel({
+  open,
+  onClose,
+  definitions,
+  values,
+  onSubmit,
+  settingsScope,
+}: FilterPanelProps) {
   return (
     <RecordsFilterPanel
       open={open}
@@ -564,6 +577,7 @@ function FilterPanel({ open, onClose, definitions, values, onSubmit }: FilterPan
       definitions={definitions}
       values={values}
       onSubmit={onSubmit}
+      settingsScope={settingsScope}
     />
   );
 }

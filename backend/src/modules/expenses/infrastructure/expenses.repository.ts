@@ -10,6 +10,7 @@ export interface ExpenseRow {
   id: string;
   entry_number: string;
   status: string;
+  expense_date: string | null;
   total_amount: string;
   tax_amount: string;
   paid_amount: string;
@@ -38,6 +39,12 @@ export class ExpensesRepository {
       expenseDate: string;
       dueDate: string | null;
       status: string;
+      entryType?: string | null;
+      payeeType?: string | null;
+      payeeName?: string | null;
+      taxMode?: string | null;
+      taxRecoverable?: boolean | null;
+      idempotencyKey?: string | null;
       supplierId: string | null;
       employeeId: string | null;
       warehouseId: string | null;
@@ -54,10 +61,16 @@ export class ExpensesRepository {
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.expense_entries
-         (reference, expense_date, due_date, status, supplier_id, employee_id,
+         (reference, expense_date, due_date, status, entry_type, payee_type, payee_name,
+          tax_mode, tax_recoverable, create_idempotency_key, supplier_id, employee_id,
           warehouse_id, cost_center_id, project_id, description, note,
           total_amount, created_by, company_id)
-       VALUES ($1, $2::date, $3::date, $4, $5::uuid, $6::uuid,
+       VALUES ($1, $2::date, $3::date, $4,
+               coalesce($15::text, 'DIRECT')::public.expense_entry_type,
+               coalesce($16::text, 'NONE')::public.expense_payee_type, $17,
+               coalesce($18::text, 'NONE')::public.expense_tax_mode,
+               coalesce($19::boolean, false), nullif(btrim($20::text), ''),
+               $5::uuid, $6::uuid,
                $7::uuid, $8::uuid, $9::uuid, $10, $11,
                $12::numeric, $13::uuid, $14::uuid)
        RETURNING id::text AS id`,
@@ -76,6 +89,12 @@ export class ExpensesRepository {
         String(e.totalAmount),
         e.createdBy,
         e.companyId ?? null,
+        e.entryType ?? null,
+        e.payeeType ?? null,
+        e.payeeName ?? null,
+        e.taxMode ?? null,
+        e.taxRecoverable ?? null,
+        e.idempotencyKey ?? null,
       ],
     );
     return rows[0].id;
@@ -124,6 +143,7 @@ export class ExpensesRepository {
   async lockExpenseById(tx: PoolClient, entryId: string): Promise<ExpenseRow | null> {
     const { rows } = await tx.query<ExpenseRow>(
       `SELECT e.id::text, e.reference AS entry_number, e.status,
+              e.expense_date::text AS expense_date,
               (SELECT coalesce(sum(l.gross_amount), 0) FROM public.expense_lines l WHERE l.entry_id = e.id)::text AS total_amount,
               coalesce((SELECT sum(l.tax_amount) FROM public.expense_lines l WHERE l.entry_id = e.id), 0)::text AS tax_amount,
               coalesce(e.paid_amount, 0)::text AS paid_amount,
@@ -131,6 +151,27 @@ export class ExpensesRepository {
               coalesce(e.tax_recoverable, false) AS tax_recoverable,
               e.supplier_id::text, e.created_by::text, e.version
          FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
+      [entryId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** القيد المرحّل النفاذ لمصروف (source_type='expense_entry') — يُستخدم للعكس الصحيح. */
+  async findPostedExpenseJournal(
+    tx: PoolClient,
+    entryId: string,
+  ): Promise<{ id: string; entry_number: string; entry_date: string } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      entry_number: string;
+      entry_date: string;
+    }>(
+      `SELECT id::text, entry_number, entry_date::text
+         FROM public.journal_entries
+        WHERE source_type = 'expense_entry' AND source_id = $1::uuid
+          AND status = 'POSTED'
+        ORDER BY created_at DESC
+        LIMIT 1`,
       [entryId],
     );
     return rows[0] ?? null;
@@ -185,6 +226,11 @@ export class ExpensesRepository {
       description: string | null;
       note: string | null;
       supplierInvoiceNumber: string | null;
+      entryType?: string | null;
+      payeeType?: string | null;
+      payeeName?: string | null;
+      taxMode?: string | null;
+      taxRecoverable?: boolean | null;
     },
   ): Promise<void> {
     await tx.query(
@@ -199,6 +245,11 @@ export class ExpensesRepository {
               description = $9,
               note = $10,
               supplier_invoice_number = $11,
+              entry_type = coalesce($12::text, entry_type::text)::public.expense_entry_type,
+              payee_type = coalesce($13::text, payee_type::text)::public.expense_payee_type,
+              payee_name = coalesce($14, payee_name),
+              tax_mode = coalesce($15::text, tax_mode::text)::public.expense_tax_mode,
+              tax_recoverable = coalesce($16::boolean, tax_recoverable),
               updated_at = now()
         WHERE id = $1::uuid`,
       [
@@ -213,6 +264,11 @@ export class ExpensesRepository {
         h.description,
         h.note,
         h.supplierInvoiceNumber,
+        h.entryType ?? null,
+        h.payeeType ?? null,
+        h.payeeName ?? null,
+        h.taxMode ?? null,
+        h.taxRecoverable ?? null,
       ],
     );
   }
@@ -221,6 +277,21 @@ export class ExpensesRepository {
     await tx.query("DELETE FROM public.expense_lines WHERE entry_id = $1::uuid", [entryId]);
   }
 
+  /** البحث عن مصروف سابق بنفس مفتاح idempotency (لإعادة إرسال نفس الطلب). */
+  async findExpenseByIdempotencyKey(
+    tx: PoolClient,
+    idempotencyKey: string,
+    createdBy: string,
+  ): Promise<{ id: string; reference: string } | null> {
+    const { rows } = await tx.query<{ id: string; reference: string }>(
+      `SELECT id::text, reference
+         FROM public.expense_entries
+        WHERE create_idempotency_key = $1 AND created_by = $2::uuid
+        LIMIT 1`,
+      [idempotencyKey, createdBy],
+    );
+    return rows[0] ?? null;
+  }
   /** يحفظ payment_method_id وreference_no على جدول المدفوعات — كانا يُهملان. */
   async insertExpensePayment(
     tx: PoolClient,

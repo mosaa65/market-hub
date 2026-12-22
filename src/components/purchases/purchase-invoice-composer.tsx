@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  documentPartyName,
+  normalizeWalkInName,
+  walkInNamesQueryKey,
+} from "@/lib/parties/walk-in-names";
 import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useNavigate } from "@tanstack/react-router";
@@ -129,6 +134,8 @@ export function PurchaseInvoiceComposer({
   // States
   const [suppliers, setSuppliers] = useState<SummarySupplier[]>([]);
   const [supplierId, setSupplierId] = useState(initialSupplierId ?? "");
+  /** اسم عابر مكتوب على فاتورة المورد النقدي (بدون حساب). */
+  const [walkInName, setWalkInName] = useState("");
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [products, setProducts] = useState<PurchasableProduct[]>([]);
@@ -153,6 +160,7 @@ export function PurchaseInvoiceComposer({
   const { currencyCode: baseCurrency } = useCompanyCurrency();
   const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const displayMoney = useCallback((amount: number) => money(amount, baseCurrency), [baseCurrency]);
   const fx = useEffectiveRate(
     effectiveCurrency,
     baseCurrency || "YER",
@@ -569,6 +577,7 @@ export function PurchaseInvoiceComposer({
 
     if (inv.warehouse_id) setWarehouseId(inv.warehouse_id);
     if (inv.supplier_id) setSupplierId(inv.supplier_id);
+    setWalkInName(inv.walk_in_name ?? "");
 
     const rawDate = inv.invoice_date || inv.created_at || todayKey();
     setInvoiceDate(String(rawDate).slice(0, 10));
@@ -1153,16 +1162,16 @@ export function PurchaseInvoiceComposer({
       return {
         ok: false,
         message: isRtl
-          ? `مجموع الحصص اليدوية (${toSystemDigits(money(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `Manual shares (${money(manualTotal)}) exceed total costs (${money(sharedTotal)})`,
+          ? `مجموع الحصص اليدوية (${toSystemDigits(displayMoney(manualTotal))}) أكبر من إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `Manual shares (${displayMoney(manualTotal)}) exceed total costs (${displayMoney(sharedTotal)})`,
       };
     }
     if (activeManualShares.size >= cart.length && Math.abs(manualTotal - sharedTotal) > 0.005) {
       return {
         ok: false,
         message: isRtl
-          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(money(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(money(sharedTotal))})`
-          : `All items have manual shares totalling ${money(manualTotal)}, not ${money(sharedTotal)}`,
+          ? `كل الأصناف بحصص يدوية ومجموعها (${toSystemDigits(displayMoney(manualTotal))}) لا يساوي إجمالي التكاليف (${toSystemDigits(displayMoney(sharedTotal))})`
+          : `All items have manual shares totalling ${displayMoney(manualTotal)}, not ${displayMoney(sharedTotal)}`,
       };
     }
     const sharedOnly = previewLandedCostAllocation(
@@ -1201,8 +1210,19 @@ export function PurchaseInvoiceComposer({
 
   // Selected supplier & warehouse objects
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
+  // الاسم العابر صالح فقط مع المورد النقدي.
+  const activeWalkInName = selectedSupplier?.is_system ? normalizeWalkInName(walkInName) : "";
   const selectedWarehouse = warehouses.find((w) => w.id === warehouseId);
   const cashSupplier = suppliers.find((s) => s.is_system);
+  const isCashSupplierSelected = Boolean(selectedSupplier?.is_system);
+
+  // المورد النقدي لا يحمل رصيدًا: عند اختياره تُلغى «آجل» ويُسدَّد كامل المبلغ.
+  useEffect(() => {
+    if (!isCashSupplierSelected || paymentMethod !== "credit") return;
+    setPaymentMethod("cash");
+    setPaid(total > 0 ? String(total) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCashSupplierSelected, paymentMethod]);
 
   const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
     if (!editContext) return null;
@@ -1212,7 +1232,11 @@ export function PurchaseInvoiceComposer({
     const origPaid = Number(inv.paid || 0);
     const origRemaining = Math.max(0, Math.round((origTotal - origPaid) * 100) / 100);
     return {
-      partyName: origSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      partyName: documentPartyName(
+        inv.walk_in_name,
+        origSupplier?.name,
+        isRtl ? "مورد غير محدد" : "Supplier",
+      ),
       date: (inv.invoice_date || inv.created_at || "").slice(0, 10),
       paymentLabel: paymentMethodLabel(
         inv.payment_method_id || inv.payment_method || "cash",
@@ -1229,7 +1253,11 @@ export function PurchaseInvoiceComposer({
 
   const afterSnapshotSummary = useMemo<EditSnapshotSummary>(() => {
     return {
-      partyName: selectedSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      partyName: documentPartyName(
+        activeWalkInName,
+        selectedSupplier?.name,
+        isRtl ? "مورد غير محدد" : "Supplier",
+      ),
       date: invoiceDate,
       paymentLabel: paymentMethodLabel(paymentMethod, isRtl ? "ar" : "en"),
       lineCount: cart.length,
@@ -1299,11 +1327,11 @@ export function PurchaseInvoiceComposer({
       );
     }
 
-    if (remaining > 0 && selectedSupplier?.is_system) {
+    if (remaining > 0 && isCashSupplierSelected) {
       return toast.error(
         isRtl
-          ? "المورد النقدي لا يحمل ديناً — ادفع كامل المبلغ أو اختر مورداً مسجلاً"
-          : "Cash supplier cannot carry debt — pay in full or pick a registered supplier",
+          ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+          : "Cash supplier purchases cannot be on credit; pay in full or pick a registered supplier",
       );
     }
 
@@ -1328,12 +1356,12 @@ export function PurchaseInvoiceComposer({
       if (isForeignCurrency && !fx.rateReady) {
         toast.error(
           isRtl
-            ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ أضف سعراً من شاشة أسعار الصرف`
+            ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ حدّث سعر اليوم من زر التحديث في قائمة العملات أو من شاشة أسعار الصرف`
             : `No effective rate for ${effectiveCurrency}; add one in exchange rates`,
         );
         return;
       }
-      const toBase = (value: number) => Math.round(value * fxRate * 100) / 100;
+      const toBase = (value: number) => Math.round(value * 100) / 100;
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const costBuild = buildInlineCostItems();
       if (!costBuild.ok) {
@@ -1348,6 +1376,7 @@ export function PurchaseInvoiceComposer({
           await executePurchase({
             warehouseId,
             supplierId,
+            walkInName: activeWalkInName || null,
             invoiceDate,
             paymentMethod: toLegacyPaymentValue(paymentMethod),
             cashboxId: settlement.cashboxId || null,
@@ -1356,8 +1385,11 @@ export function PurchaseInvoiceComposer({
             paymentMethodId: settlement.paymentMethodId || paymentMethod,
             paid: isForeignCurrency ? toBase(paidNum) : paidNum,
             discount: isForeignCurrency ? toBase(discountNum) : discountNum,
-            currencyCode: effectiveCurrency,
-            exchangeRate: isForeignCurrency ? fxRate : 1,
+            currencyCode: baseCurrency,
+            exchangeRate: 1,
+            paymentCurrencyCode: paidNum > 0 ? effectiveCurrency : null,
+            paymentExchangeRate: paidNum > 0 ? fxRate : null,
+            paymentOriginalAmount: paidNum > 0 ? Math.round((paidNum / fxRate) * 100) / 100 : null,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1400,7 +1432,7 @@ export function PurchaseInvoiceComposer({
         number: invoiceNumber,
         date: new Date().toISOString(),
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName: selectedSupplier?.name || "",
+        partyName: documentPartyName(activeWalkInName, selectedSupplier?.name),
         partyPhone: selectedSupplier?.phone || undefined,
         warehouse: isRtl
           ? selectedWarehouse?.name_ar || selectedWarehouse?.name
@@ -1462,6 +1494,10 @@ export function PurchaseInvoiceComposer({
 
       // Reset cart, costs and inputs
       setCart([]);
+      if (activeWalkInName) {
+        setWalkInName("");
+        void queryClient.invalidateQueries({ queryKey: walkInNamesQueryKey("supplier") });
+      }
       setLandedCosts([]);
       setManualShares({});
       setDiscount("");
@@ -1496,6 +1532,8 @@ export function PurchaseInvoiceComposer({
       const updated = await executeUpdatePurchase(editInvoiceId, {
         warehouseId,
         supplierId,
+        // null يمسح الاسم القديم صراحةً عند تحويل الفاتورة لمورد مسجّل.
+        walkInName: activeWalkInName || null,
         invoiceDate,
         paymentMethod: toLegacyPaymentValue(paymentMethod),
         paid: paidNum,
@@ -1536,7 +1574,7 @@ export function PurchaseInvoiceComposer({
         number: updated.invoiceNumber,
         date: invoiceDate,
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName: selectedSupplier?.name || "",
+        partyName: documentPartyName(activeWalkInName, selectedSupplier?.name),
         partyPhone: selectedSupplier?.phone || undefined,
         warehouse: isRtl
           ? selectedWarehouse?.name_ar || selectedWarehouse?.name
@@ -1662,8 +1700,11 @@ export function PurchaseInvoiceComposer({
         number: isRtl ? "عرض أسعار" : "QUOTE",
         date: invoiceDate,
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName:
-          selectedSupplier?.name ?? (isRtl ? "لم يتم اختيار مورد" : "No supplier selected"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          selectedSupplier?.name,
+          isRtl ? "لم يتم اختيار مورد" : "No supplier selected",
+        ),
         status: isRtl ? "معاينة فقط" : "Preview only",
         currency: "",
         subtotal,
@@ -1889,7 +1930,7 @@ export function PurchaseInvoiceComposer({
                     <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
                     {totalLandedCosts > 0 && (
                       <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
-                        {toSystemDigits(money(totalLandedCosts))}
+                        {toSystemDigits(displayMoney(totalLandedCosts))}
                       </span>
                     )}
                   </button>
@@ -1930,6 +1971,8 @@ export function PurchaseInvoiceComposer({
                 suppliers={suppliers}
                 supplierId={supplierId}
                 onSupplierChange={setSupplierId}
+                walkInName={walkInName}
+                onWalkInNameChange={setWalkInName}
                 onNewSupplier={() => setSupplierDialogOpen(true)}
                 paymentMethod={paymentMethod}
                 onPaymentMethodChange={(method) => {
@@ -1956,6 +1999,7 @@ export function PurchaseInvoiceComposer({
                 canSubmit={
                   cart.length > 0 &&
                   !submitting &&
+                  !(isCashSupplierSelected && remaining > 0) &&
                   (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
                 }
                 onSubmit={handleSubmit}
@@ -1966,37 +2010,19 @@ export function PurchaseInvoiceComposer({
                 onDateChange={setInvoiceDate}
                 warehouseLabel={warehouseLabel}
                 currencySlot={
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold text-muted-foreground">
-                      {isRtl ? "عملة الفاتورة" : "Invoice currency"}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <CurrencySelect
-                        value={currencyCode}
-                        onChange={setCurrencyCode}
-                        baseCurrency={baseCurrency}
-                        disabled={submitting}
-                        aria-label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
-                        className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
-                      />
-                      {isForeignCurrency && (
-                        <span className="whitespace-nowrap text-[10px] text-muted-foreground">
-                          {fx.rateReady
-                            ? `1 ${effectiveCurrency} = ${toSystemDigits(
-                                fxRate.toLocaleString("en-US", { maximumFractionDigits: 4 }),
-                              )} ${baseCurrency}`
-                            : isRtl
-                              ? "جارٍ جلب السعر…"
-                              : "Loading rate…"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  <CurrencySelect
+                    value={currencyCode}
+                    onChange={setCurrencyCode}
+                    baseCurrency={baseCurrency}
+                    rateDate={invoiceDate}
+                    disabled={submitting}
+                    label={isRtl ? "عملة الدفع" : "Payment currency"}
+                  />
                 }
                 baseEquivalentHint={
                   isForeignCurrency && fx.rateReady
                     ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                        money(Math.round(total * fxRate * 100) / 100),
+                        displayMoney(total),
                       )} ${baseCurrency}`
                     : null
                 }

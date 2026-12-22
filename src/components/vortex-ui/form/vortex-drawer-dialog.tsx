@@ -26,6 +26,8 @@ export interface VortexDrawerDialogProps {
   icon?: React.ReactNode;
   description?: React.ReactNode;
   footer?: React.ReactNode;
+  /** أزرار إضافية في رأس النافذة بجانب زر الإغلاق (مثل زر الإعدادات). */
+  headerAction?: React.ReactNode;
   size?: VortexDialogSize;
   children: React.ReactNode;
   className?: string;
@@ -57,6 +59,7 @@ export function VortexDrawerDialog({
   icon,
   description,
   footer,
+  headerAction,
   size = "md",
   children,
   className,
@@ -128,18 +131,21 @@ export function VortexDrawerDialog({
                     )}
                   </div>
                 </div>
-                {!hideClose && dismissible && (
-                  <DialogPrimitive.Close asChild>
-                    <button
-                      type="button"
-                      onClick={() => onOpenChange(false)}
-                      className="grid size-9 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all duration-200 hover:rotate-90 hover:border-foreground/20 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 active:scale-90"
-                      aria-label="إغلاق"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  </DialogPrimitive.Close>
-                )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {headerAction}
+                  {!hideClose && dismissible && (
+                    <DialogPrimitive.Close asChild>
+                      <button
+                        type="button"
+                        onClick={() => onOpenChange(false)}
+                        className="grid size-9 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all duration-200 hover:rotate-90 hover:border-foreground/20 hover:bg-foreground/5 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 active:scale-90"
+                        aria-label="إغلاق"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </DialogPrimitive.Close>
+                  )}
+                </div>
               </div>
             )}
 
@@ -211,16 +217,19 @@ export function VortexDrawerDialog({
                   </DrawerPrimitive.Title>
                 </div>
               </div>
-              {!hideClose && dismissible && (
-                <button
-                  type="button"
-                  onClick={() => onOpenChange(false)}
-                  className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all duration-200 hover:rotate-90 hover:text-foreground active:scale-90"
-                  aria-label="إغلاق"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-2">
+                {headerAction}
+                {!hideClose && dismissible && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenChange(false)}
+                    className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-all duration-200 hover:rotate-90 hover:text-foreground active:scale-90"
+                    aria-label="إغلاق"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

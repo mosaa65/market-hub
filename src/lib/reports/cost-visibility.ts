@@ -1,0 +1,49 @@
+/**
+ * إخفاء التكلفة والهامش في التقارير عمّن لا يملك صلاحية رؤيتها.
+ *
+ * نفس قاعدة شاشات الأصناف وفاتورة البيع: يرى التكلفة المالك والمدير والمحاسب ومشرفو المنصة.
+ * الخادم يحذف الحقول من الاستجابة نفسها، والواجهة تخفي أعمدتها؛ فلا تصل التكلفة إلى
+ * المتصفح أصلًا لمن لا يملك الصلاحية.
+ */
+
+/** أعمدة الصفوف التي تكشف التكلفة أو الهامش. */
+export const COST_ROW_FIELDS = new Set([
+  "line_cost",
+  "total_cost",
+  "unit_cost",
+  "gross_margin",
+  "margin_percentage",
+  "reference_valuation",
+  "reference_unit_cost",
+]);
+
+/** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
+const COST_METRIC_FIELDS = new Set(["totalCost", "grossMargin", "marginPercentage"]);
+
+/** الأدوار التي ترى التكلفة (المالك ومشرف المنصة الأعلى يرثان كل الأدوار في has_role). */
+export const COST_VIEWER_ROLES = ["manager", "accountant"] as const;
+
+export function isCostColumn(key: string): boolean {
+  return COST_ROW_FIELDS.has(key) || COST_METRIC_FIELDS.has(key);
+}
+
+function omitKeys<T extends Record<string, any>>(source: T, keys: Set<string>): T {
+  const result: Record<string, any> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (!keys.has(key)) result[key] = value;
+  }
+  return result as T;
+}
+
+/** يحذف حقول التكلفة من صفوف التقرير وإجمالياته عندما لا يملك المستخدم الصلاحية. */
+export function applyCostVisibility<
+  R extends { rows: Array<Record<string, any>>; metrics: Record<string, any>; meta?: any },
+>(canViewCost: boolean, result: R): R {
+  if (canViewCost) return result;
+  return {
+    ...result,
+    rows: result.rows.map((row) => omitKeys(row, COST_ROW_FIELDS)),
+    metrics: omitKeys(result.metrics, COST_METRIC_FIELDS),
+    meta: result.meta ? { ...result.meta, costHidden: true } : result.meta,
+  };
+}

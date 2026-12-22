@@ -58,6 +58,12 @@ export interface VortexFilterSheetProps {
   resetLabel?: string;
   lang?: string;
   className?: string;
+  /** أزرار إضافية في رأس الشيت بجانب زر الإغلاق (مثل زر إعدادات الفلترة). */
+  headerAction?: React.ReactNode;
+  /** أيقونة بديلة لرأس الشيت (مثلاً أيقونة الإعدادات في وضع الإعدادات). */
+  icon?: React.ReactNode;
+  /** تذييل بديل يحلّ محل زرَّي التطبيق وإعادة الضبط. */
+  footer?: React.ReactNode;
 }
 
 export function VortexFilterSheet({
@@ -74,6 +80,9 @@ export function VortexFilterSheet({
   resetLabel = "إعادة ضبط",
   lang,
   className,
+  headerAction,
+  icon,
+  footer,
 }: VortexFilterSheetProps) {
   const effectiveCount = activeFiltersCount ?? activeCount ?? 0;
 
@@ -103,15 +112,18 @@ export function VortexFilterSheet({
       /* المحور 10: على الابتوب تنزلق اللوحة أنيقاً من يسار الشاشة لتوفير المساحة؛
        * الجوال يبقى Bottom Sheet كما هو دون أي تغيير. */
       desktopSide="left"
+      headerAction={headerAction}
       icon={
-        <div className="relative flex size-full items-center justify-center">
-          <Filter className="size-4.5" />
-          {effectiveCount > 0 && (
-            <span className="absolute -top-1.5 -end-1.5 flex size-4.5 items-center justify-center rounded-full bg-primary text-[9px] font-black text-primary-foreground ring-2 ring-background">
-              {effectiveCount}
-            </span>
-          )}
-        </div>
+        icon ?? (
+          <div className="relative flex size-full items-center justify-center">
+            <Filter className="size-4.5" />
+            {effectiveCount > 0 && (
+              <span className="absolute -top-1.5 -end-1.5 flex size-4.5 items-center justify-center rounded-full bg-primary text-[9px] font-black text-primary-foreground ring-2 ring-background">
+                {effectiveCount}
+              </span>
+            )}
+          </div>
+        )
       }
       title={
         <div className="flex items-center gap-2">
@@ -125,30 +137,32 @@ export function VortexFilterSheet({
       }
       subtitle={subtitle}
       footer={
-        <div className="flex items-center gap-2 w-full pt-2">
-          <button
-            type="button"
-            onClick={() => {
-              onApply?.();
-              onOpenChange(false);
-            }}
-            className="flex-1 h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-[0.98] transition cursor-pointer"
-          >
-            <Check className="size-4 text-primary" />
-            <span>{applyLabel}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onReset?.();
-              onOpenChange(false);
-            }}
-            className="h-12 px-4 rounded-2xl border border-border/80 bg-background text-foreground shadow-xs hover:bg-muted font-bold text-xs sm:text-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
-          >
-            <RotateCcw className="size-3.5" />
-            <span>{resetLabel}</span>
-          </button>
-        </div>
+        footer ?? (
+          <div className="flex items-center gap-2 w-full pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                onApply?.();
+                onOpenChange(false);
+              }}
+              className="flex-1 h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-[0.98] transition cursor-pointer"
+            >
+              <Check className="size-4 text-primary" />
+              <span>{applyLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onReset?.();
+                onOpenChange(false);
+              }}
+              className="h-12 px-4 rounded-2xl border border-border/80 bg-background text-foreground shadow-xs hover:bg-muted font-bold text-xs sm:text-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
+            >
+              <RotateCcw className="size-3.5" />
+              <span>{resetLabel}</span>
+            </button>
+          </div>
+        )
       }
     >
       <div

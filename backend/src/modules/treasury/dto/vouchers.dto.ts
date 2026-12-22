@@ -16,6 +16,8 @@ export const treasuryVoucherInputSchema = z.object({
   counterAccountCode: z.string().nullable().optional(),
   partyName: z.string().min(1),
   amount: z.number().positive(),
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
   description: z.string().min(1),
   attachmentUrl: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),

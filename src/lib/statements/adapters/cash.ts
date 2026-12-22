@@ -33,17 +33,38 @@ export function treasuryEntityId(kind: "cashbox" | "account", id: string): strin
   return `${CASH_ACCOUNT_PREFIX}${kind}:${id}`;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidTreasuryEntityId(entityId: string): boolean {
+  if (entityId === CASH_ENTITY_ID || entityId === `${CASH_ENTITY_ID}:unassigned`) return true;
+  if (
+    entityId === `${CASH_ACCOUNT_PREFIX}group:bank` ||
+    entityId === `${CASH_ACCOUNT_PREFIX}group:wallet`
+  ) {
+    return true;
+  }
+  const match = /^treasury:(cashbox|account):([^:]+)$/.exec(entityId);
+  return Boolean(match && UUID_PATTERN.test(match[2]));
+}
+
 function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget {
   if (entityId === CASH_ENTITY_ID) return { kind: "all", id: CASH_ENTITY_ID };
   if (entityId === `${CASH_ENTITY_ID}:unassigned`) {
     return { kind: "unassigned", id: `${CASH_ENTITY_ID}:unassigned` };
   }
   const match = /^treasury:(cashbox|account|group):([^:]+)$/.exec(entityId);
-  if (!match) return { kind: "all", id: CASH_ENTITY_ID };
-  if (match[1] === "group" && (match[2] === "bank" || match[2] === "wallet")) {
-    return { kind: "group", id: match[2] };
+  if (!match) {
+    throw new Error(`Invalid treasury entity identifier: ${entityId}`);
   }
-  if (match[1] === "group") return { kind: "all", id: CASH_ENTITY_ID };
+  if (match[1] === "group") {
+    if (match[2] === "bank" || match[2] === "wallet") {
+      return { kind: "group", id: match[2] };
+    }
+    throw new Error(`Invalid treasury group identifier: ${entityId}`);
+  }
+  if (!UUID_PATTERN.test(match[2])) {
+    throw new Error(`Invalid treasury ${match[1]} UUID: ${match[2]}`);
+  }
   return { kind: match[1] as "cashbox" | "account", id: match[2] };
 }
 
@@ -70,6 +91,9 @@ interface CustomerPaymentRow {
   payment_method_id?: string | null;
   transaction_type?: "receipt" | "advance" | "refund" | null;
   receipt_number?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   customers: { name: string } | null;
   customer_payment_splits?: CustomerPaymentSplitRow[] | null;
 }
@@ -82,6 +106,9 @@ interface CustomerPaymentSplitRow {
   payment_method_id: string | null;
   reference_no?: string | null;
   reference?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
 }
 
 interface PurchasePaidRow {
@@ -95,6 +122,9 @@ interface PurchasePaidRow {
   cashbox_id?: string | null;
   bank_account_id?: string | null;
   payment_method_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
   customers?: { name: string } | null;
 }
@@ -110,6 +140,9 @@ interface SupplierPaymentRow {
   created_at?: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
 }
 
@@ -151,6 +184,119 @@ interface ExpensePaymentRow {
   } | null;
 }
 
+interface ReturnCashRow {
+  id: string;
+  return_number: string | null;
+  total: number | null;
+  refund_method: string | null;
+  note: string | null;
+  created_at: string;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  payment_method_id?: string | null;
+  payment_reference?: string | null;
+  cash_refund_amount?: number | null;
+  customers?: { name: string } | null;
+  suppliers?: { name: string } | null;
+}
+
+const CASH_REFUND_METHODS = new Set([
+  "cash",
+  "bank_transfer",
+  "bank",
+  "card",
+  "mobile_money",
+  "wallet",
+]);
+
+function resolveCashRefundAmount(row: ReturnCashRow): { amount: number; legacyFallback: boolean } {
+  if (row.cash_refund_amount !== undefined && row.cash_refund_amount !== null) {
+    return { amount: Number(row.cash_refund_amount) || 0, legacyFallback: false };
+  }
+  const method = String(row.refund_method ?? "")
+    .trim()
+    .toLowerCase();
+  if (CASH_REFUND_METHODS.has(method)) {
+    return { amount: Number(row.total ?? 0) || 0, legacyFallback: true };
+  }
+  return { amount: 0, legacyFallback: false };
+}
+
+function salesReturnToCashEntry(row: ReturnCashRow, lang: "ar" | "en" = "ar"): LedgerEntry | null {
+  const { amount, legacyFallback } = resolveCashRefundAmount(row);
+  if (!(amount > 0)) return null;
+  const who = row.customers?.name ?? (lang === "ar" ? "عميل" : "Customer");
+  const settlementId = movementSettlementId(row);
+  return {
+    id: `sr-cash:${row.id}`,
+    occurredAt: row.created_at,
+    kind: "return",
+    debit: 0,
+    credit: amount,
+    reference: row.payment_reference?.trim() || row.return_number || null,
+    description:
+      row.note ||
+      (lang === "ar"
+        ? `استرداد نقدي لمرتجع مبيعات — ${who}`
+        : `Cash refund for sales return — ${who}`),
+    referenceId: row.id,
+    referenceType: "sales_return",
+    sourceKind: "derived",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    meta: {
+      entitySource: "sales_returns",
+      paymentMethod: row.refund_method,
+      paymentMethodId: row.payment_method_id ?? null,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: who,
+      legacyRefundFallback: legacyFallback,
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
+function purchaseReturnToCashEntry(
+  row: ReturnCashRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry | null {
+  const { amount, legacyFallback } = resolveCashRefundAmount(row);
+  if (!(amount > 0)) return null;
+  const who = row.suppliers?.name ?? (lang === "ar" ? "مورد" : "Supplier");
+  const settlementId = movementSettlementId(row);
+  return {
+    id: `pr-cash:${row.id}`,
+    occurredAt: row.created_at,
+    kind: "return",
+    debit: amount,
+    credit: 0,
+    reference: row.payment_reference?.trim() || row.return_number || null,
+    description:
+      row.note ||
+      (lang === "ar"
+        ? `استرداد نقدي من مرتجع مشتريات — ${who}`
+        : `Cash refund from purchase return — ${who}`),
+    referenceId: row.id,
+    referenceType: "purchase_return",
+    sourceKind: "derived",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    meta: {
+      entitySource: "purchase_returns",
+      paymentMethod: row.refund_method,
+      paymentMethodId: row.payment_method_id ?? null,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: who,
+      legacyRefundFallback: legacyFallback,
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
 /** تحويل سداد عميل إلى وارد صندوق */
 function customerPaymentToCashEntry(
   row: CustomerPaymentRow,
@@ -178,6 +324,12 @@ function customerPaymentToCashEntry(
           : `Collection from ${who}`),
     referenceId: row.id,
     referenceType: "customer_payment",
+    sourceKind: "derived",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "customer_payments",
       paymentMethod: row.payment_method,
@@ -186,6 +338,7 @@ function customerPaymentToCashEntry(
       bankAccountId: row.bank_account_id ?? null,
       settlementId,
       counterparty: who,
+      isRefund,
       entityId: settlementId ?? CASH_ENTITY_ID,
     },
   };
@@ -210,6 +363,9 @@ function supplierPaymentToCashEntry(
     description: lang === "ar" ? `سداد للمورد ${who}` : `Payment to ${who}`,
     referenceId: row.id,
     referenceType: "purchase_invoice",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "purchase_invoices.paid",
       paymentMethod: row.payment_method,
@@ -278,8 +434,62 @@ function supplierVoucherToCashEntry(
       (lang === "ar" ? `سند صرف للمورد ${who} (${ref})` : `Payment voucher to ${who} (${ref})`),
     referenceId: row.id,
     referenceType: "supplier_payment",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "supplier_payments",
+      paymentMethod: row.payment_method,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: who,
+      voucherNumber: row.voucher_number,
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
+interface SupplierRefundRow {
+  id: string;
+  voucher_number: string | null;
+  supplier_id: string | null;
+  amount: number | null;
+  payment_method: string | null;
+  refund_date: string;
+  notes: string | null;
+  created_at?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  suppliers?: { name: string } | null;
+}
+
+/** سند قبض استرداد دفعة مقدمة من مورد → وارد إلى الصندوق/البنك المستلم. */
+function supplierRefundToCashEntry(
+  row: SupplierRefundRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry | null {
+  const amt = Number(row.amount ?? 0);
+  if (amt <= 0) return null;
+  const who = row.suppliers?.name ?? (lang === "ar" ? "مورد" : "Supplier");
+  const ref = row.voucher_number?.trim() || null;
+  const settlementId = movementSettlementId(row);
+  return {
+    id: `sr-cash:${row.id}`,
+    occurredAt: row.created_at || `${row.refund_date}T00:00:00Z`,
+    kind: "payment",
+    debit: amt,
+    credit: 0,
+    reference: ref,
+    description:
+      row.notes ||
+      (lang === "ar"
+        ? `استرداد دفعة مقدمة من المورد ${who} (${ref})`
+        : `Prepayment refund from ${who} (${ref})`),
+    referenceId: row.id,
+    referenceType: "supplier_refund",
+    meta: {
+      entitySource: "supplier_refunds",
       paymentMethod: row.payment_method,
       cashboxId: row.cashbox_id ?? null,
       bankAccountId: row.bank_account_id ?? null,
@@ -306,6 +516,9 @@ export interface TreasuryVoucherRow {
   created_at?: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
 }
 
 function treasuryVoucherToCashEntry(
@@ -336,6 +549,9 @@ function treasuryVoucherToCashEntry(
     description: row.description || defaultDesc,
     referenceId: row.id,
     referenceType: "treasury_voucher",
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
     meta: {
       entitySource: "treasury_vouchers",
       paymentMethod: row.payment_method,
@@ -510,10 +726,16 @@ export interface CashStatementData {
   entries: LedgerEntry[];
   cachedBalance: null;
   target: TreasuryStatementTarget;
+  partialData?: boolean;
+  warnings?: string[];
   breakdown: {
     collections: number;
     supplierPayments: number;
     expenses: number;
+    salesRefunds?: number;
+    purchaseRefunds?: number;
+    transfersIn?: number;
+    transfersOut?: number;
   };
 }
 
@@ -526,6 +748,22 @@ export async function loadCashStatement(
   entityId: string = CASH_ENTITY_ID,
 ): Promise<CashStatementData> {
   const target = parseTreasuryEntityId(entityId);
+  const singleCol =
+    target.kind === "cashbox" ? "cashbox_id" : target.kind === "account" ? "bank_account_id" : null;
+  const applySingleVessel = (query: any) =>
+    singleCol && (target.kind === "cashbox" || target.kind === "account")
+      ? query.eq(singleCol, target.id)
+      : query;
+
+  const isSingleTarget = target.kind === "cashbox" || target.kind === "account";
+  const singleTransferFilter =
+    target.kind === "cashbox"
+      ? `from_cashbox_id.eq.${target.id},to_cashbox_id.eq.${target.id}`
+      : target.kind === "account"
+        ? `from_bank_account_id.eq.${target.id},to_bank_account_id.eq.${target.id}`
+        : null;
+
+  // استعلامات التقسيمات تُجلب كاملة فقط عند الحاجة (أو مقيّدة بالوعاء، مع جلب التقسيمات لتحديد السندات المفصّلة)
   const [
     cashboxesRes,
     accountsRes,
@@ -541,40 +779,40 @@ export async function loadCashStatement(
     supplierPaymentsRes,
     treasuryVouchersRes,
     treasuryTransfersRes,
+    salesReturnsInitialRes,
+    purchaseReturnsInitialRes,
+    supplierRefundsRes,
   ] = await Promise.all([
-    (supabase as any)
-      .from("cashboxes")
-      .select("id,name_ar,code,is_active,is_default")
-      .eq("is_active", true),
-    (supabase as any).from("accounts").select("id,code,name_ar").eq("is_active", true),
+    // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
+    (supabase as any).from("cashboxes").select("id,name_ar,code,is_active,is_default"),
+    (supabase as any).from("accounts").select("id,code,name_ar,is_active"),
     (supabase as any)
       .from("company_bank_accounts")
-      .select("id,name_ar,name_en,kind,account_id,is_active,is_default")
-      .eq("is_active", true),
+      .select("id,name_ar,name_en,kind,account_id,is_active,is_default"),
     (supabase as any)
       .from("customer_payments")
       .select(
-        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, customers(name)",
+        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)",
       )
       .order("created_at", { ascending: true }),
     (supabase as any)
       .from("customer_payment_splits")
       .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by",
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
       .not("payment_id", "is", null)
       .order("occurred_at", { ascending: true }),
     (supabase as any)
       .from("sales_invoices")
       .select(
-        "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, customers(name)",
+        "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, customers(name)",
       )
       .gt("paid", 0)
       .order("created_at", { ascending: true }),
     (supabase as any)
       .from("customer_payment_splits")
       .select(
-        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by",
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
       .not("invoice_id", "is", null)
       .is("payment_id", null)
@@ -582,7 +820,7 @@ export async function loadCashStatement(
     (supabase as any)
       .from("purchase_invoices")
       .select(
-        "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, suppliers(name)",
+        "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, suppliers(name)",
       )
       .gt("paid", 0)
       .order("created_at", { ascending: true }),
@@ -593,95 +831,227 @@ export async function loadCashStatement(
       )
       .eq("document_type", "purchase_invoice")
       .order("occurred_at", { ascending: true }),
-    // Legacy rows only. Expense rows are included only when settled immediately;
-    // newer expense entries are represented by their individual payment rows below.
+    // جميع المصروفات القديمة غير المرحلة للنظام الجديد (بغض النظر عن payment_method)
     (supabase as any)
       .from("expenses")
       .select(
-        "id, amount, payment_method, expense_date, note, created_at, expense_categories(name,name_ar)",
+        "id, amount, payment_method, expense_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, expense_categories(name,name_ar)",
       )
-      .eq("payment_method", "cash")
       .order("expense_date", { ascending: true }),
-    (supabase as any)
-      .from("expense_payments")
-      .select(
-        "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, expense_entries(reference,status,expense_date)",
-      )
-      .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("supplier_payments")
-      .select(
-        "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
-      )
-      .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("treasury_vouchers")
-      .select(
-        "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id",
-      )
-      .eq("status", "POSTED")
-      .order("created_at", { ascending: true }),
-    (supabase as any)
-      .from("treasury_transfers")
-      .select(
-        "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
-      )
-      .eq("status", "POSTED")
-      .order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("expense_payments")
+        .select(
+          "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, expense_entries(reference,status,expense_date)",
+        ),
+    ).order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("supplier_payments")
+        .select(
+          "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount, suppliers(name)",
+        ),
+    ).order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("treasury_vouchers")
+        .select(
+          "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id, currency_code, exchange_rate, original_amount",
+        )
+        .eq("status", "POSTED"),
+    ).order("created_at", { ascending: true }),
+    (() => {
+      const q = (supabase as any)
+        .from("treasury_transfers")
+        .select(
+          "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
+        )
+        .eq("status", "POSTED");
+      return (isSingleTarget && singleTransferFilter ? q.or(singleTransferFilter) : q).order(
+        "created_at",
+        { ascending: true },
+      );
+    })(),
+    applySingleVessel(
+      (supabase as any)
+        .from("sales_returns")
+        .select(
+          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, customers(name)",
+        ),
+    ).order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("purchase_returns")
+        .select(
+          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, suppliers(name)",
+        ),
+    ).order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("supplier_refunds")
+        .select(
+          "id, voucher_number, supplier_id, amount, payment_method, refund_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
+        ),
+    ).order("created_at", { ascending: true }),
   ]);
 
+  let salesReturnsRes = salesReturnsInitialRes;
+  if (
+    salesReturnsRes.error &&
+    /cash_refund_amount|column .* does not exist/i.test(String(salesReturnsRes.error.message ?? ""))
+  ) {
+    salesReturnsRes = await applySingleVessel(
+      (supabase as any)
+        .from("sales_returns")
+        .select(
+          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, customers(name)",
+        ),
+    ).order("created_at", { ascending: true });
+  }
+
+  let purchaseReturnsRes = purchaseReturnsInitialRes;
+  if (
+    purchaseReturnsRes.error &&
+    /cash_refund_amount|column .* does not exist/i.test(
+      String(purchaseReturnsRes.error.message ?? ""),
+    )
+  ) {
+    purchaseReturnsRes = await applySingleVessel(
+      (supabase as any)
+        .from("purchase_returns")
+        .select(
+          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, suppliers(name)",
+        ),
+    ).order("created_at", { ascending: true });
+  }
+
+  const warnings: string[] = [];
+  const namedResults: Array<
+    [string, { error?: { message?: string } | null } | undefined, boolean]
+  > = [
+    ["cashboxes", cashboxesRes, false],
+    ["accounts", accountsRes, false],
+    ["company_bank_accounts", bankAccountsRes, false],
+    ["customer_payments", paymentsRes, true],
+    ["customer_payment_splits(payment)", customerSplitsRes, true],
+    ["sales_invoices", salesRes, true],
+    ["customer_payment_splits(sale)", salesSplitsRes, true],
+    ["purchase_invoices", purchasesRes, true],
+    ["payment_splits(purchase)", purchaseSplitsRes, true],
+    ["expenses", expensesRes, false],
+    ["expense_payments", expensePaymentsRes, true],
+    ["supplier_payments", supplierPaymentsRes, true],
+    ["treasury_vouchers", treasuryVouchersRes, false],
+    ["treasury_transfers", treasuryTransfersRes, false],
+    ["sales_returns", salesReturnsRes, false],
+    ["purchase_returns", purchaseReturnsRes, false],
+  ];
+  // جدول الاستردادات قد لا يوجد قبل تطبيق ترحيله؛ لا يُعد ذلك نقصًا في البيانات.
+  if (
+    supplierRefundsRes?.error &&
+    !/supplier_refunds|does not exist|schema cache/i.test(
+      String(supplierRefundsRes.error.message ?? ""),
+    )
+  ) {
+    namedResults.push(["supplier_refunds", supplierRefundsRes, false]);
+  }
+
+  let coreTotal = 0;
+  let coreFailed = 0;
+  for (const [label, res, isCore] of namedResults) {
+    if (isCore) coreTotal += 1;
+    if (res?.error) {
+      if (isCore) coreFailed += 1;
+      warnings.push(
+        lang === "ar"
+          ? `تعذّر جلب مصدر ${label}: ${res.error.message ?? "خطأ غير معروف"}`
+          : `Failed to load ${label}: ${res.error.message ?? "Unknown error"}`,
+      );
+    }
+  }
+  if (coreTotal > 0 && coreFailed === coreTotal) {
+    throw new Error(
+      lang === "ar"
+        ? "تعذّر تحميل جميع مصادر حركة الخزينة."
+        : "Failed to load all treasury movement sources.",
+    );
+  }
+
   /*
-   * Rows that have been bridged into the new module are excluded from the
-   * legacy pass. The bridge is one-way and additive, so without this filter a
-   * migrated expense would appear once as its old self and once as its new
-   * document's payment.
+   * استبعاد المصروفات القديمة المُرحّلة إلى expense_entries حتى لا تُحتسب مرتين.
    */
   let bridgedLegacyIds = new Set<string>();
-  const legacyRows = (expensesRes.data ?? []) as unknown as ExpenseRow[];
+  const legacyRows = expensesRes.error ? [] : ((expensesRes.data ?? []) as unknown as ExpenseRow[]);
 
   if (legacyRows.length) {
-    // Cast through `unknown`: `database.ts` is generated from the DEPLOYED
-    // schema, so it cannot know about `expense_entries` until the migration is
-    // applied and the types are regenerated. Casting only here — rather than
-    // weakening the client type for the whole app — keeps every other query in
-    // this file fully checked.
-    const { data: bridged } = (await (supabase as any)
+    const bridgedRes = (await (supabase as any)
       .from("expense_entries")
       .select("legacy_expense_id")
       .not("legacy_expense_id", "is", null)) as {
       data: { legacy_expense_id: string | null }[] | null;
+      error?: { message?: string } | null;
     };
-
-    bridgedLegacyIds = new Set(
-      (bridged ?? []).map((row) => row.legacy_expense_id).filter((id): id is string => Boolean(id)),
-    );
+    if (bridgedRes.error) {
+      warnings.push(
+        lang === "ar"
+          ? `تعذّر فحص المصروفات المرحّلة (expense_entries): ${bridgedRes.error.message}`
+          : `Failed to check bridged expenses: ${bridgedRes.error.message}`,
+      );
+    } else {
+      bridgedLegacyIds = new Set(
+        (bridgedRes.data ?? [])
+          .map((row) => row.legacy_expense_id)
+          .filter((id): id is string => Boolean(id)),
+      );
+    }
   }
 
   const entries: LedgerEntry[] = [];
-  const salesInvoices = (salesRes.data ?? []) as unknown as PurchasePaidRow[];
-  const collectionPayments = (paymentsRes.data ?? []) as unknown as CustomerPaymentRow[];
-  const allCustomerPaymentSplits = (customerSplitsRes.data ?? []) as unknown as Array<
-    CustomerPaymentSplitRow & {
-      id: string;
-      payment_id: string | null;
-      invoice_id: string | null;
-      occurred_at: string;
-    }
-  >;
-  const customerPaymentSplits = allCustomerPaymentSplits.filter(
-    (split) => split.payment_id !== null,
-  );
-  const salesPaymentSplits = allCustomerPaymentSplits.filter(
-    (split) => split.payment_id === null && split.invoice_id !== null,
-  );
-  const purchasePaymentSplits = (purchaseSplitsRes.data ?? []) as unknown as Array<
-    CustomerPaymentSplitRow & {
-      id: string;
-      document_id: string;
-      occurred_at: string;
-      reference: string | null;
-    }
-  >;
+  const salesInvoices = salesRes.error
+    ? []
+    : ((salesRes.data ?? []) as unknown as PurchasePaidRow[]);
+  const collectionPayments = paymentsRes.error
+    ? []
+    : ((paymentsRes.data ?? []) as unknown as CustomerPaymentRow[]);
+
+  const customerPaymentSplits = customerSplitsRes.error
+    ? []
+    : (
+        (customerSplitsRes.data ?? []) as unknown as Array<
+          CustomerPaymentSplitRow & {
+            id: string;
+            payment_id: string | null;
+            invoice_id: string | null;
+            occurred_at: string;
+          }
+        >
+      ).filter((split) => split.payment_id !== null);
+
+  // الإصلاح الحرج: قراءة تقسيمات فواتير البيع من salesSplitsRes.data مباشرة بدل customerSplitsRes!
+  const salesPaymentSplits = salesSplitsRes.error
+    ? []
+    : (
+        (salesSplitsRes.data ?? []) as unknown as Array<
+          CustomerPaymentSplitRow & {
+            id: string;
+            payment_id: string | null;
+            invoice_id: string | null;
+            occurred_at: string;
+          }
+        >
+      ).filter((split) => split.payment_id === null && split.invoice_id !== null);
+
+  const purchasePaymentSplits = purchaseSplitsRes.error
+    ? []
+    : ((purchaseSplitsRes.data ?? []) as unknown as Array<
+        CustomerPaymentSplitRow & {
+          id: string;
+          document_id: string;
+          occurred_at: string;
+          reference: string | null;
+        }
+      >);
+
   const detailedPaymentIds = new Set(
     customerPaymentSplits
       .map((split) => split.payment_id)
@@ -724,11 +1094,14 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? row.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? row.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = customerPaymentToCashEntry(splitRow, lang);
         entry.id = `cp-split:${split.id}`;
         entry.occurredAt = split.occurred_at;
-        entry.reference = split.reference_no ?? null;
+        entry.reference = split.reference_no ?? entry.reference;
         entry.meta = { ...entry.meta, paymentSplit: true };
         entries.push(entry);
       }
@@ -751,12 +1124,16 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? invoice.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = customerInvoicePaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
         entry.id = `sale-split:${split.id}`;
         entry.occurredAt = split.occurred_at;
         entry.reference = split.reference_no || invoice.invoice_number;
+        entry.sourceKind = "derived";
         entry.meta = {
           ...entry.meta,
           entitySource: "sales_invoice_payment_split",
@@ -772,6 +1149,7 @@ export async function loadCashStatement(
     );
     const entry = customerInvoicePaymentToCashEntry({ ...invoice, paid: originalSalePaid }, lang);
     if (entry) {
+      entry.sourceKind = "derived";
       entries.push(entry);
     }
   }
@@ -782,7 +1160,9 @@ export async function loadCashStatement(
     return groups;
   }, new Map<string, typeof purchasePaymentSplits>());
 
-  for (const invoice of (purchasesRes.data ?? []) as unknown as PurchasePaidRow[]) {
+  for (const invoice of (purchasesRes.error
+    ? []
+    : (purchasesRes.data ?? [])) as unknown as PurchasePaidRow[]) {
     const splits = purchaseSplitsByInvoice.get(invoice.id) ?? [];
     if (splits.length) {
       for (const split of splits) {
@@ -794,12 +1174,16 @@ export async function loadCashStatement(
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
           payment_method_id: split.payment_method_id ?? null,
+          currency_code: split.currency_code ?? invoice.currency_code ?? null,
+          exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
+          original_amount: split.original_amount ?? split.amount,
         };
         const entry = supplierPaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
         entry.id = `purchase-split:${split.id}`;
         entry.occurredAt = split.occurred_at;
         entry.reference = split.reference || invoice.invoice_number;
+        entry.sourceKind = "derived";
         entry.meta = { ...entry.meta, paymentSplit: true };
         entries.push(entry);
       }
@@ -807,52 +1191,104 @@ export async function loadCashStatement(
     }
     const entry = supplierPaymentToCashEntry(invoice, lang);
     if (!entry) continue;
+    entry.sourceKind = "derived";
     entries.push(entry);
   }
-  for (const row of (supplierPaymentsRes?.data ?? []) as unknown as SupplierPaymentRow[]) {
+  for (const row of (supplierPaymentsRes?.error
+    ? []
+    : (supplierPaymentsRes?.data ?? [])) as unknown as SupplierPaymentRow[]) {
     const entry = supplierVoucherToCashEntry(row, lang);
     if (!entry) continue;
+    entry.sourceKind = "derived";
     entries.push(entry);
   }
-  for (const row of (treasuryVouchersRes?.data ?? []) as unknown as TreasuryVoucherRow[]) {
+  for (const row of (supplierRefundsRes?.error
+    ? []
+    : (supplierRefundsRes?.data ?? [])) as unknown as SupplierRefundRow[]) {
+    const entry = supplierRefundToCashEntry(row, lang);
+    if (!entry) continue;
+    entry.sourceKind = "derived";
+    entries.push(entry);
+  }
+  for (const row of (treasuryVouchersRes?.error
+    ? []
+    : (treasuryVouchersRes?.data ?? [])) as unknown as TreasuryVoucherRow[]) {
     const entry = treasuryVoucherToCashEntry(row, lang);
     if (!entry) continue;
+    entry.sourceKind = "derived";
     entries.push(entry);
   }
-  {
+  if (!salesReturnsRes?.error) {
+    for (const row of (salesReturnsRes?.data ?? []) as unknown as ReturnCashRow[]) {
+      const entry = salesReturnToCashEntry(row, lang);
+      if (entry) entries.push(entry);
+    }
+  }
+  if (!purchaseReturnsRes?.error) {
+    for (const row of (purchaseReturnsRes?.data ?? []) as unknown as ReturnCashRow[]) {
+      const entry = purchaseReturnToCashEntry(row, lang);
+      if (entry) entries.push(entry);
+    }
+  }
+  if (!treasuryTransfersRes?.error) {
+    const cashboxLookup = (cashboxesRes.data ?? []) as Array<{ id: string; name_ar: string }>;
+    const bankLookup = (bankAccountsRes.data ?? []) as Array<{ id: string; name_ar: string }>;
     const vesselName = (cashboxId: string | null, bankAccountId: string | null) => {
       if (cashboxId) {
         return (
-          ((cashboxesRes.data ?? []) as Array<{ id: string; name_ar: string }>).find(
-            (c) => c.id === cashboxId,
-          )?.name_ar ?? (lang === "ar" ? "صندوق" : "Cashbox")
+          cashboxLookup.find((c) => c.id === cashboxId)?.name_ar ??
+          (lang === "ar" ? "صندوق" : "Cashbox")
         );
       }
       return (
-        ((bankAccountsRes.data ?? []) as Array<{ id: string; name_ar: string }>).find(
-          (b) => b.id === bankAccountId,
-        )?.name_ar ?? (lang === "ar" ? "حساب بنكي / محفظة" : "Bank / wallet")
+        bankLookup.find((b) => b.id === bankAccountId)?.name_ar ??
+        (lang === "ar" ? "حساب بنكي / محفظة" : "Bank / wallet")
       );
     };
     for (const row of (treasuryTransfersRes?.data ?? []) as unknown as TreasuryTransferRow[]) {
-      entries.push(
-        ...treasuryTransferToCashEntries(row, lang, {
-          from: vesselName(row.from_cashbox_id, row.from_bank_account_id),
-          to: vesselName(row.to_cashbox_id, row.to_bank_account_id),
-        }),
-      );
+      const sides = treasuryTransferToCashEntries(row, lang, {
+        from: vesselName(row.from_cashbox_id, row.from_bank_account_id),
+        to: vesselName(row.to_cashbox_id, row.to_bank_account_id),
+      });
+      for (const side of sides) {
+        // في التقرير المجمّع (all) تُعدّ التحويلات الداخلية معلوماتية كي لا تضخّم إجمالي الوارد/الصادر
+        side.sourceKind = target.kind === "all" ? "informational" : "derived";
+        entries.push(side);
+      }
     }
   }
   for (const row of legacyRows) {
     if (bridgedLegacyIds.has(row.id)) continue;
     const entry = expenseToCashEntry(row, lang);
+    entry.sourceKind = "derived";
     entries.push(entry);
   }
-  for (const row of (expensePaymentsRes.data ?? []) as unknown as ExpensePaymentRow[]) {
+  for (const row of (expensePaymentsRes.error
+    ? []
+    : (expensePaymentsRes.data ?? [])) as unknown as ExpensePaymentRow[]) {
     const entry = expensePaymentToCashEntry(row, lang);
     if (!entry) continue;
+    entry.sourceKind = "derived";
     entries.push(entry);
   }
+
+  const bankAccountsList = (bankAccountsRes.data ?? []) as Array<{
+    id: string;
+    name_ar: string;
+    name_en?: string | null;
+    kind: string;
+    is_active?: boolean | null;
+  }>;
+  const cashboxesList = (cashboxesRes.data ?? []) as Array<{
+    id: string;
+    name_ar: string;
+    is_active?: boolean | null;
+  }>;
+  const accountsList = (accountsRes.data ?? []) as Array<{
+    id: string;
+    name_ar: string;
+    code: string;
+  }>;
 
   const filteredEntries = entries.filter((entry) => {
     const settlementId = String(entry.meta?.settlementId ?? "");
@@ -865,53 +1301,37 @@ export async function loadCashStatement(
       const accountId = settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}account:`)
         ? settlementId.slice(`${CASH_ACCOUNT_PREFIX}account:`.length)
         : "";
-      const selectedKind = (
-        (bankAccountsRes.data ?? []) as Array<{
-          id: string;
-          kind: string;
-        }>
-      ).find((account) => account.id === accountId)?.kind;
+      const selectedKind = bankAccountsList.find((account) => account.id === accountId)?.kind;
       return target.id === "wallet" ? selectedKind === "WALLET" : selectedKind === "BANK";
     }
     return settlementId === treasuryEntityId(target.kind, target.id);
   });
+
   const selectedCashbox =
-    target.kind === "cashbox"
-      ? ((cashboxesRes.data ?? []) as Array<{ id: string; name_ar: string }>).find(
-          (item) => item.id === target.id,
-        )
-      : null;
+    target.kind === "cashbox" ? cashboxesList.find((item) => item.id === target.id) : null;
   const selectedBankAccount =
-    target.kind === "account"
-      ? (
-          (bankAccountsRes.data ?? []) as Array<{
-            id: string;
-            name_ar: string;
-            name_en?: string | null;
-            kind: string;
-          }>
-        ).find((item) => item.id === target.id)
-      : null;
+    target.kind === "account" ? bankAccountsList.find((item) => item.id === target.id) : null;
   const selectedAccount =
     target.kind === "account" && !selectedBankAccount
-      ? (
-          (accountsRes.data ?? []) as Array<{
-            id: string;
-            name_ar: string;
-            code: string;
-          }>
-        ).find((item) => item.id === target.id)
+      ? accountsList.find((item) => item.id === target.id)
       : null;
   const selectedGroupName =
     target.kind === "group"
       ? target.id === "wallet"
         ? lang === "ar"
-          ? "حساب المحافظ"
-          : "Wallet accounts"
+          ? "حساب المحافظ (مجمّع)"
+          : "Wallet accounts (grouped)"
         : lang === "ar"
-          ? "حساب البنوك"
-          : "Bank accounts"
+          ? "حساب البنوك (مجمّع)"
+          : "Bank accounts (grouped)"
       : null;
+  const inactiveSuffix =
+    (selectedCashbox && selectedCashbox.is_active === false) ||
+    (selectedBankAccount && selectedBankAccount.is_active === false)
+      ? lang === "ar"
+        ? " (غير نشط)"
+        : " (inactive)"
+      : "";
   const selectedName =
     selectedCashbox?.name_ar ??
     selectedBankAccount?.name_ar ??
@@ -921,12 +1341,68 @@ export async function loadCashStatement(
   const entityName = selectedName
     ? `${selectedName}${
         selectedKind === "WALLET" ? (lang === "ar" ? " — محفظة إلكترونية" : " — Wallet") : ""
-      }`
+      }${inactiveSuffix}`
     : target.kind === "group"
       ? selectedGroupName!
       : lang === "ar"
-        ? "حركات غير محدد وعاؤها"
-        : "Movements without a resolved settlement account";
+        ? "وعاء غير معروف أو محذوف"
+        : "Unknown or deleted vessel";
+
+  const collections = round2(
+    filteredEntries
+      .filter(
+        (row) =>
+          row.debit > 0 &&
+          row.referenceType !== "treasury_transfer" &&
+          row.referenceType !== "purchase_return" &&
+          row.referenceType !== "supplier_refund",
+      )
+      .reduce((sum, row) => sum + row.debit, 0),
+  );
+  const supplierPayments = round2(
+    filteredEntries
+      .filter(
+        (row) =>
+          row.referenceType === "supplier_payment" || row.referenceType === "purchase_invoice",
+      )
+      .reduce((sum, row) => sum + row.credit, 0),
+  );
+  const salesRefunds = round2(
+    filteredEntries
+      .filter(
+        (row) =>
+          row.referenceType === "sales_return" ||
+          (row.referenceType === "customer_payment" && Boolean(row.meta?.isRefund)),
+      )
+      .reduce((sum, row) => sum + row.credit, 0),
+  );
+  const purchaseRefunds = round2(
+    filteredEntries
+      .filter(
+        (row) => row.referenceType === "purchase_return" || row.referenceType === "supplier_refund",
+      )
+      .reduce((sum, row) => sum + row.debit, 0),
+  );
+  const expenses = round2(
+    filteredEntries
+      .filter(
+        (row) =>
+          row.referenceType === "expense" ||
+          row.referenceType === "expense_payment" ||
+          (row.referenceType === "treasury_voucher" && row.credit > 0),
+      )
+      .reduce((sum, row) => sum + row.credit, 0),
+  );
+  const transfersIn = round2(
+    filteredEntries
+      .filter((row) => row.referenceType === "treasury_transfer" && row.debit > 0)
+      .reduce((sum, row) => sum + row.debit, 0),
+  );
+  const transfersOut = round2(
+    filteredEntries
+      .filter((row) => row.referenceType === "treasury_transfer" && row.credit > 0)
+      .reduce((sum, row) => sum + row.credit, 0),
+  );
 
   return {
     entity: {
@@ -935,12 +1411,12 @@ export async function loadCashStatement(
       name:
         target.kind === "all"
           ? lang === "ar"
-            ? "الصندوق والبنك والمحافظ — إجمالي الحركات"
-            : "Cash, banks & wallets — all movements"
+            ? "كل الأوعية (تقرير مجمّع)"
+            : "All vessels (consolidated report)"
           : target.kind === "unassigned"
             ? lang === "ar"
-              ? "حركات غير محدد وعاؤها"
-              : "Unassigned treasury movements"
+              ? "غير مسند (بدون وعاء)"
+              : "Unassigned (no vessel)"
             : entityName,
       phone: null,
       email: null,
@@ -951,28 +1427,16 @@ export async function loadCashStatement(
     entries: filteredEntries,
     cachedBalance: null,
     target,
+    partialData: warnings.length > 0,
+    warnings,
     breakdown: {
-      collections: round2(
-        filteredEntries.filter((row) => row.debit > 0).reduce((sum, row) => sum + row.debit, 0),
-      ),
-      supplierPayments: round2(
-        filteredEntries
-          .filter(
-            (row) =>
-              row.referenceType === "supplier_payment" || row.referenceType === "purchase_invoice",
-          )
-          .reduce((sum, row) => sum + row.credit, 0),
-      ),
-      expenses: round2(
-        filteredEntries
-          .filter(
-            (row) =>
-              row.referenceType === "expense" ||
-              row.referenceType === "expense_payment" ||
-              (row.referenceType === "treasury_voucher" && row.credit > 0),
-          )
-          .reduce((sum, row) => sum + row.credit, 0),
-      ),
+      collections,
+      supplierPayments,
+      expenses,
+      salesRefunds,
+      purchaseRefunds,
+      transfersIn,
+      transfersOut,
     },
   };
 }

@@ -370,7 +370,9 @@ export function SupplierFormDialog({
                   onChange={(code) => setEdit({ ...edit, default_currency_code: code || null })}
                   disabled={isLockedCashSupplier}
                   aria-label={isAr ? "العملة الافتراضية للمورد" : "Supplier default currency"}
-                  className="h-12 w-full rounded-2xl border border-border/80 bg-surface/80 px-3 text-sm font-medium"
+                  showRate={false}
+                  className="w-full"
+                  triggerClassName="h-12"
                 />
                 <p className="mt-1 text-[10px] text-muted-foreground">
                   {isAr

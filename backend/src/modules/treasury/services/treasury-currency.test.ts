@@ -198,3 +198,125 @@ test("exchange transfer records FX loss when source base value exceeds destinati
   const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
   assert.equal(debit, credit);
 });
+
+test("split customer receipt posts realized FX per tender and remains balanced", async () => {
+  const { service, captured } = buildService({
+    currencyService: { resolveRateInner: async () => ({ rate: 520, via: "DIRECT" }) },
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("sales_invoices")) {
+        return { rows: [{ currency_code: "USD", exchange_rate: "500" }] };
+      }
+      return { rows: [] };
+    },
+    treasuryRepo: {
+      getInvoiceForUpdate: async () => ({
+        id: SALES_INVOICE_ID,
+        customer_id: CUSTOMER_ID,
+        invoice_number: "INV-FX",
+        status: "confirmed",
+        total: "50000",
+        paid: "0",
+      }),
+    },
+  });
+
+  await service.recordCustomerPaymentSplits(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 52000,
+    splits: [
+      { method: "cash", amount: 50, currencyCode: "USD" },
+      { method: "bank_transfer", amount: 50, currencyCode: "USD" },
+    ],
+  } as never);
+
+  const lines = captured.journal.lines as any[];
+  const gain = lines.filter((line) => line.account_code === "4913");
+  assert.equal(
+    gain.reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    2000,
+  );
+  assert.equal(
+    lines
+      .filter((line) => line.account_code === "1211")
+      .reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    50000,
+  );
+  assert.equal(
+    lines.reduce((sum, line) => sum + (line.debit ?? 0), 0),
+    lines.reduce((sum, line) => sum + (line.credit ?? 0), 0),
+  );
+});
+
+test("customer foreign advance stores original amount and base equivalent", async () => {
+  const { service, captured } = buildService({
+    currencyService: { resolveRateInner: async () => ({ rate: 520, via: "DIRECT" }) },
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      return { rows: [] };
+    },
+  });
+
+  await service.recordCustomerAdvancePayment(session, {
+    customerId: CUSTOMER_ID,
+    amount: 100,
+    method: "cash",
+    currencyCode: "USD",
+  } as never);
+
+  assert.equal(captured.payment.amount, 52000);
+  assert.equal(captured.payment.currencyCode, "USD");
+  assert.equal(captured.payment.exchangeRate, 520);
+  assert.equal(captured.payment.originalAmount, 100);
+  const lines = captured.journal.lines as any[];
+  assert.equal(lines[0].debit, 52000);
+  assert.equal(lines[1].credit, 52000);
+});
+
+test("split receipt in base currency against a foreign invoice records realized FX", async () => {
+  const { service, captured } = buildService({
+    currencyService: { resolveRateInner: async () => ({ rate: 520, via: "DIRECT" }) },
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("sales_invoices")) {
+        return {
+          rows: [{ currency_code: "USD", exchange_rate: "500", total: "50000", paid: "0" }],
+        };
+      }
+      return { rows: [] };
+    },
+    treasuryRepo: {
+      getInvoiceForUpdate: async () => ({
+        id: SALES_INVOICE_ID,
+        customer_id: CUSTOMER_ID,
+        invoice_number: "INV-CROSS",
+        status: "confirmed",
+        total: "50000",
+        paid: "0",
+      }),
+    },
+  });
+
+  await service.recordCustomerPaymentSplits(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 52000,
+    splits: [
+      { method: "cash", amount: 26000, currencyCode: "YER" },
+      { method: "bank_transfer", amount: 26000, currencyCode: "YER" },
+    ],
+  } as never);
+
+  const lines = captured.journal.lines as any[];
+  assert.equal(
+    lines
+      .filter((line) => line.account_code === "4913")
+      .reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    2000,
+  );
+  assert.equal(
+    lines.reduce((sum, line) => sum + (line.debit ?? 0), 0),
+    lines.reduce((sum, line) => sum + (line.credit ?? 0), 0),
+  );
+});

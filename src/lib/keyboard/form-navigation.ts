@@ -134,29 +134,97 @@ export function navigationScope(from: HTMLElement | null): HTMLElement | null {
 
 type Direction = "next" | "previous";
 
-/** Move focus by one field inside the scope, wrapping at the ends. */
+/**
+ * يربط نطاقًا بحقل خارجه عند الطرفين:
+ *   data-form-nav-before="[data-party-picker]"  الرجوع من أول حقل يصل إليه
+ *   data-form-nav-after="…"                      التقدم من آخر حقل يصل إليه
+ *
+ * مثال: في نقطة البيع العميل في رأس الشاشة، والدفع في نطاق مستقل أسفل
+ * السلة. بدون الرابط كان الرجوع من «طريقة الدفع» يتوقف ولا يعود للعميل.
+ */
+export const FORM_NAVIGATION_BEFORE_ATTRIBUTE = "data-form-nav-before";
+export const FORM_NAVIGATION_AFTER_ATTRIBUTE = "data-form-nav-after";
+
+/**
+ * مجموعة اختيارات (أزرار السبب، أزرار الوضع...): الأسهم تتحرك داخلها،
+ * لكن Enter بعد الاختيار يخرج إلى أول حقل بعد المجموعة.
+ */
+export const FORM_NAVIGATION_GROUP_ATTRIBUTE = "data-form-nav-group";
+
+function isLinkTargetUsable(el: HTMLElement): boolean {
+  if (!isFocusable(el)) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0;
+}
+
+function focusFieldElement(target: HTMLElement) {
+  target.focus();
+  // A text field selects its content so the next keystroke replaces the value
+  // instead of appending to it — this is what makes "type the amount" work
+  // when the operator lands on a prefilled field.
+  if (target instanceof HTMLInputElement && target.type !== "number") {
+    try {
+      target.select();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** يتبع رابط الطرف (before/after) من أقرب نطاق يحمله. */
+function followScopeLink(from: HTMLElement, direction: Direction): boolean {
+  const attribute =
+    direction === "previous" ? FORM_NAVIGATION_BEFORE_ATTRIBUTE : FORM_NAVIGATION_AFTER_ATTRIBUTE;
+  const owner = from.closest<HTMLElement>(`[${attribute}]`);
+  const selector = owner?.getAttribute(attribute);
+  if (!owner || !selector) return false;
+  let candidates: HTMLElement[] = [];
+  try {
+    candidates = Array.from(from.ownerDocument.querySelectorAll<HTMLElement>(selector));
+  } catch {
+    return false;
+  }
+  const target = candidates.find((el) => !owner.contains(el) && isLinkTargetUsable(el));
+  if (!target) return false;
+  focusFieldElement(target);
+  return true;
+}
+
+/** Move focus by one field inside the scope (and across linked scope ends). */
 export function moveFieldFocus(from: HTMLElement, direction: Direction): boolean {
   const scope = navigationScope(from);
   if (!scope) return false;
   const fields = formFields(scope);
-  if (fields.length === 0) return false;
+  if (fields.length === 0) return followScopeLink(from, direction);
   let index = fields.indexOf(from);
   if (index === -1) {
     const parentField = fields.find((f) => f.contains(from));
     if (parentField) {
       index = fields.indexOf(parentField);
     } else {
-      return false;
+      return followScopeLink(from, direction);
     }
   }
   const nextIndex = direction === "next" ? index + 1 : index - 1;
-  if (nextIndex < 0 || nextIndex >= fields.length) return false;
-  const target = fields[nextIndex];
-  target.focus();
-  // A text field selects its content so the next keystroke replaces the value
-  // instead of appending to it — this is what makes "type the amount" work
-  // when the operator lands on a prefilled field.
-  if (target instanceof HTMLInputElement && target.type !== "number") target.select();
+  if (nextIndex < 0 || nextIndex >= fields.length) return followScopeLink(from, direction);
+  focusFieldElement(fields[nextIndex]);
+  return true;
+}
+
+/** Enter بعد اختيار من مجموعة: إلى أول حقل بعد المجموعة كلها. */
+export function moveFocusPastGroup(from: HTMLElement): boolean {
+  const group = from.closest<HTMLElement>(`[${FORM_NAVIGATION_GROUP_ATTRIBUTE}]`);
+  if (!group) return moveFieldFocus(from, "next");
+  const scope = navigationScope(from);
+  if (!scope) return false;
+  const fields = formFields(scope);
+  let last = -1;
+  fields.forEach((field, i) => {
+    if (group.contains(field)) last = i;
+  });
+  const target = last >= 0 ? fields[last + 1] : undefined;
+  if (!target) return followScopeLink(from, "next");
+  focusFieldElement(target);
   return true;
 }
 

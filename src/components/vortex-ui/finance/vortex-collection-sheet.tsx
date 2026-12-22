@@ -72,6 +72,8 @@ export interface VortexCollectionSheetProps {
     method: PaymentMethod;
     collectionMode?: "receivable";
     paymentDate?: string;
+    currencyCode?: string | null;
+    exchangeRate?: number | null;
     reference?: string;
     cashboxId?: string | null;
     bankAccountId?: string | null;
@@ -197,6 +199,8 @@ export function VortexCollectionSheet({
           data: {
             customerId: customer.id,
             amount: payAmount,
+            currencyCode: settlement.currencyCode || null,
+            exchangeRate: settlement.exchangeRate ?? null,
             paymentMethod: payment.legacyMethod,
             paymentMethodId: methodId,
             cashboxId: settlement.cashboxId || null,
@@ -218,6 +222,8 @@ export function VortexCollectionSheet({
               collectionMode: "receivable",
               paymentDate,
               reference: reference || undefined,
+              currencyCode: settlement.currencyCode || null,
+              exchangeRate: settlement.exchangeRate ?? null,
               cashboxId: settlement.cashboxId || null,
               bankAccountId: settlement.bankAccountId || null,
               notes: voucherNotes || undefined,
@@ -240,6 +246,8 @@ export function VortexCollectionSheet({
               reference: reference || null,
               note: trimmedNotes || null,
               collectionMode: "receivable",
+              currencyCode: settlement.currencyCode || null,
+              exchangeRate: settlement.exchangeRate ?? null,
             });
         voucherNumber = res?.receiptNumber;
       }

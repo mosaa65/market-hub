@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  ConflictError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { StockRepository, roundN } from "../infrastructure/stock.repository";
@@ -16,6 +20,15 @@ import {
   ConvertStockDto,
 } from "../dto/stock.dto";
 import { normalizeAndBalanceOpeningLines } from "./opening-balance-lines";
+import {
+  type AdjustmentRequest,
+  type AdjustmentValuationSource,
+  adjustmentRequestHash,
+  findDuplicateProduct,
+  qty3,
+  resolveAdjustmentDate,
+  resolveSurplusUnitCost,
+} from "./stock-adjustment.rules";
 
 @Injectable()
 export class StockService {
@@ -202,12 +215,35 @@ export class StockService {
   }
 
   /**
-   * ترحيل تسوية مخزنية (Stock Adjustment) مع إنشاء قيد محاسبي توازني تلقائي
+   * ترحيل تسوية جردية (Stock Adjustment) مع قيد محاسبي تلقائي — في معاملة ذرية واحدة.
+   *
+   * - الفرق يُحسب هنا: الكمية المعدودة − رصيد النظام المقفول (FOR UPDATE). إن تغيّر الرصيد
+   *   عمّا رآه المستخدم وقت الجرد تُرفض التسوية كاملة (تعارض) بدل ترحيل فرق متقادم.
+   * - التكلفة لا تأتي من العميل: العجز يُصرف بمتوسط طبقة المستودع، والزيادة تُقيَّم من
+   *   بيانات النظام (resolveSurplusUnitCost). قيمة البند = قيمة الحركة = مبلغ القيد.
+   * - مفتاح منع التكرار: إعادة الطلب نفسه تُرجع المستند الأصلي ولا ترحّل مرة ثانية.
+   * - تاريخ المستند والحركة والقيد = اليوم التشغيلي.
    */
   async postStockAdjustment(
     session: ServerSession,
-    input: StockAdjustmentDto,
-  ): Promise<{ adjustmentId: string }> {
+    dto: StockAdjustmentDto,
+  ): Promise<{
+    adjustmentId: string;
+    documentNumber: string;
+    replayed: boolean;
+    totalValue: number;
+    lines: Array<{
+      productId: string;
+      systemQty: number;
+      countedQty: number;
+      quantity: number;
+      unitCost: number;
+      totalCost: number;
+      valuationSource: AdjustmentValuationSource;
+    }>;
+  }> {
+    // الـ DTO مُتحقق منه مسبقاً (zod)؛ نعامله بنوعه الدقيق.
+    const input = dto as unknown as AdjustmentRequest;
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertAnyRole(
         session,
@@ -216,10 +252,96 @@ export class StockService {
         tx,
       );
 
-      const todayStr = businessTodayKey();
-      const effectiveDate = input.effectiveDate ?? todayStr;
-      const documentNumber = await this.stockRepo.nextStockAdjustmentNumber(tx);
+      const effectiveDate = resolveAdjustmentDate(input.effectiveDate, businessTodayKey());
 
+      const duplicate = findDuplicateProduct(input.items);
+      if (duplicate) {
+        throw new BusinessRuleError(
+          `الصنف مكرر في التسوية (السطران ${duplicate.first + 1} و${duplicate.second + 1}). اجمع الكمية المعدودة في سطر واحد.`,
+          { productId: duplicate.productId },
+        );
+      }
+
+      const idempotencyKey = input.idempotencyKey?.trim() || null;
+      const requestHash = adjustmentRequestHash(input);
+      if (idempotencyKey) {
+        await this.stockRepo.lockAdjustmentIdempotencyKey(tx, idempotencyKey);
+        const existing = await this.stockRepo.findStockAdjustmentByIdempotencyKey(
+          tx,
+          idempotencyKey,
+        );
+        if (existing) {
+          if (existing.requestHash && existing.requestHash !== requestHash) {
+            throw new ConflictError(
+              "مفتاح منع التكرار مستخدم لتسوية أخرى بمحتوى مختلف. افتح تسوية جديدة وأعد الإرسال.",
+              { adjustmentId: existing.id },
+            );
+          }
+          return {
+            adjustmentId: existing.id,
+            documentNumber: existing.documentNumber,
+            replayed: true,
+            totalValue: 0,
+            lines: [],
+          };
+        }
+      }
+
+      // 1) قفل أرصدة كل الأصناف بترتيب ثابت (يمنع الجمود بين تسويتين متزامنتين)
+      //    ثم حساب الفرق مقابل الرصيد المقفول.
+      const keysOf = (productId: string) => ({
+        productId,
+        warehouseId: input.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+      });
+      const systemQty = new Map<string, number>();
+      for (const productId of [...input.items.map((i) => i.productId)].sort()) {
+        systemQty.set(
+          productId,
+          qty3(await this.stockRepo.lockInventoryQty(tx, keysOf(productId))),
+        );
+      }
+
+      const conflicts = input.items
+        .map((i) => ({
+          productId: i.productId,
+          expectedQty: qty3(i.expectedQty),
+          currentQty: systemQty.get(i.productId) ?? 0,
+        }))
+        .filter((c) => c.expectedQty !== c.currentQty);
+      if (conflicts.length > 0) {
+        const names = await this.stockRepo.productDisplayNames(
+          tx,
+          conflicts.map((c) => c.productId),
+        );
+        const detail = conflicts
+          .map(
+            (c) =>
+              `«${names.get(c.productId) ?? c.productId}»: كان ${c.expectedQty} وأصبح ${c.currentQty}`,
+          )
+          .join("، ");
+        throw new ConflictError(
+          `تغيّر رصيد النظام منذ الجرد ولم تُرحَّل التسوية — ${detail}. حدّث الأرصدة وراجع الكميات المعدودة ثم أعد الاعتماد.`,
+          { conflicts },
+        );
+      }
+
+      const planned = input.items
+        .map((i) => {
+          const sys = systemQty.get(i.productId) ?? 0;
+          const counted = qty3(i.countedQty);
+          return { item: i, systemQty: sys, countedQty: counted, delta: qty3(counted - sys) };
+        })
+        .filter((p) => p.delta !== 0);
+      if (planned.length === 0) {
+        throw new BusinessRuleError(
+          "لا توجد فروق بين الكميات المعدودة ورصيد النظام؛ لا يوجد ما يُرحَّل.",
+        );
+      }
+
+      let canEnterManualCost: boolean | null = null;
+      const documentNumber = await this.stockRepo.nextStockAdjustmentNumber(tx);
       const adjustmentId = await this.stockRepo.insertStockAdjustment(tx, {
         documentNumber,
         warehouseId: input.warehouseId,
@@ -227,9 +349,20 @@ export class StockService {
         reason: input.reason,
         note: input.note ?? null,
         createdBy: session.userId,
+        idempotencyKey,
+        requestHash,
       });
 
       let totalValue = 0;
+      const resultLines: Array<{
+        productId: string;
+        systemQty: number;
+        countedQty: number;
+        quantity: number;
+        unitCost: number;
+        totalCost: number;
+        valuationSource: AdjustmentValuationSource;
+      }> = [];
       const journalLines: Array<{
         account_code: string;
         debit?: number;
@@ -237,36 +370,51 @@ export class StockService {
         memo?: string | null;
       }> = [];
 
-      for (const item of input.items) {
-        if (item.quantity === 0) continue;
+      for (const p of planned) {
+        const keys = keysOf(p.item.productId);
+        let unitCost: number | null = null;
+        let valuationSource: AdjustmentValuationSource;
 
-        let unitCost = item.unitCost;
-        if (!unitCost || unitCost <= 0) {
-          unitCost =
-            (await this.stockRepo.productCostPrice(tx, item.productId, input.warehouseId)) ?? 0;
+        if (p.delta > 0) {
+          const layer = await this.stockRepo.lockCostLayer(tx, keys);
+          const resolved = resolveSurplusUnitCost({
+            layerQty: layer.qty,
+            layerValue: layer.value,
+            lastUnitCost: await this.stockRepo.costLayerLastUnitCost(tx, keys),
+            companyAverage: await this.stockRepo.productCostPrice(
+              tx,
+              p.item.productId,
+              input.warehouseId,
+            ),
+          });
+          unitCost = resolved.unitCost;
+          valuationSource = resolved.source;
+          if (p.item.manualUnitCost !== null && p.item.manualUnitCost !== undefined) {
+            if (resolved.unitCost > 0) {
+              throw new BusinessRuleError(
+                `لا تُقبل تكلفة يدوية لصنف له تكلفة في النظام (${resolved.unitCost}). الزيادة تُقيَّم بمتوسط المستودع حتى لا يتغير متوسط التكلفة.`,
+                { productId: p.item.productId },
+              );
+            }
+            canEnterManualCost ??=
+              (await this.identityRepo.hasRole(tx, session.userId, "owner")) ||
+              (await this.identityRepo.hasRole(tx, session.userId, "accountant"));
+            if (!canEnterManualCost) {
+              throw new AuthorizationError(
+                "إدخال تكلفة يدوية لزيادة جردية مقصور على المالك أو المحاسب",
+              );
+            }
+            unitCost = roundN(p.item.manualUnitCost, 9);
+            valuationSource = "MANUAL";
+          }
+        } else {
+          // العجز يُصرف بمتوسط طبقة المستودع كما يحدده المحرك؛ لا تكلفة من العميل.
+          valuationSource = "LAYER_AVERAGE";
         }
 
-        // القيد المحاسبي بدقة العملة، أما قيمة سطر التسوية فتُحفظ بقيمتها الحقيقية.
-        const lineTotal = roundN(Math.abs(item.quantity) * unitCost, 2);
-        const exactLineTotal = roundN(Math.abs(item.quantity) * unitCost, 9);
-        totalValue = roundN(totalValue + exactLineTotal, 9);
-
-        await this.stockRepo.insertStockAdjustmentItem(tx, {
-          adjustmentId,
-          productId: item.productId,
-          quantity: item.quantity,
-          unitCost,
-          totalCost: exactLineTotal,
-          note: item.note ?? null,
-        });
-
-        // حركة المخزون الذرية
         const stockResult = await this.stockEngine.postStockDelta(tx, {
-          productId: item.productId,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: item.quantity,
+          ...keys,
+          signedQty: p.delta,
           unitCost,
           movementKind: "ADJUSTMENT",
           sourceType: "stock_adjustment",
@@ -276,54 +424,51 @@ export class StockService {
           movementTypeLegacy: "adjustment",
         });
 
-        // إعداد أطراف القيد المحاسبي (حساب الصنف 131x وحساب فروق الجرد 5911 مع تسوية 5112 إن وُجد فرق مخزون سالب/صفري)
-        const stockAccount = await this.stockRepo.stockItemClassCode(tx, item.productId);
-        const layerDelta = roundN(stockResult.layerDelta, 2);
-        const desiredSignedDelta = item.quantity > 0 ? lineTotal : -lineTotal;
-        const valuationVariance = roundN(desiredSignedDelta - layerDelta, 2);
+        // قيمة البند = قيمة الحركة كما غيّرت طبقة التكلفة (9 منازل)؛ والقيد بدقة العملة.
+        const exactValue = roundN(Math.abs(stockResult.exactValue), 9);
+        const lineUnitCost = roundN(stockResult.unitCost, 9);
+        if (exactValue === 0) valuationSource = valuationSource === "MANUAL" ? "MANUAL" : "ZERO";
+        totalValue = roundN(totalValue + exactValue, 9);
 
-        if (layerDelta > 0) {
-          journalLines.push({
-            account_code: stockAccount,
-            debit: layerDelta,
-            memo: `زيادة جرد: ${item.productId}`,
-          });
-        } else if (layerDelta < 0) {
-          journalLines.push({
-            account_code: stockAccount,
-            credit: Math.abs(layerDelta),
-            memo: `نقص مخزون: ${item.productId}`,
-          });
-        }
+        await this.stockRepo.insertStockAdjustmentItem(tx, {
+          adjustmentId,
+          productId: p.item.productId,
+          quantity: p.delta,
+          unitCost: lineUnitCost,
+          totalCost: exactValue,
+          note: p.item.note ?? null,
+          countedQty: p.countedQty,
+          systemQty: p.systemQty,
+          valuationSource,
+        });
+        resultLines.push({
+          productId: p.item.productId,
+          systemQty: p.systemQty,
+          countedQty: p.countedQty,
+          quantity: p.delta,
+          unitCost: lineUnitCost,
+          totalCost: exactValue,
+          valuationSource,
+        });
 
-        if (item.quantity > 0 && lineTotal > 0) {
-          journalLines.push({
-            account_code: "5911",
-            credit: lineTotal,
-            memo: `فروق جرد: ${item.productId}`,
-          });
-        } else if (lineTotal > 0) {
-          journalLines.push({
-            account_code: "5911",
-            debit: lineTotal,
-            memo: `عجز جرد: ${item.productId}`,
-          });
-        }
-
-        if (Math.abs(valuationVariance) >= 0.01) {
-          journalLines.push({
-            account_code: "5112",
-            ...(valuationVariance > 0
-              ? { debit: valuationVariance }
-              : { credit: Math.abs(valuationVariance) }),
-            memo: `فروق تسوية تكلفة/تقريب جرد: ${item.productId}`,
-          });
+        const amount = roundN(Math.abs(stockResult.layerDelta), 2);
+        if (amount === 0) continue;
+        const stockAccount = await this.stockRepo.stockItemClassCode(tx, p.item.productId);
+        if (stockResult.layerDelta > 0) {
+          journalLines.push(
+            { account_code: stockAccount, debit: amount, memo: `زيادة جرد: ${p.item.productId}` },
+            { account_code: "5911", credit: amount, memo: `فروق جرد: ${p.item.productId}` },
+          );
+        } else {
+          journalLines.push(
+            { account_code: "5911", debit: amount, memo: `عجز جرد: ${p.item.productId}` },
+            { account_code: stockAccount, credit: amount, memo: `نقص مخزون: ${p.item.productId}` },
+          );
         }
       }
 
       await this.stockRepo.updateStockAdjustmentTotal(tx, adjustmentId, totalValue);
 
-      // إنشاء القيد المحاسبي المتوازن إذا كانت هناك قيمة أو فرق تقييم مخزون
       if (journalLines.length >= 2) {
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `تسوية مخزنية ${documentNumber} — ${input.reason}`,
@@ -335,7 +480,7 @@ export class StockService {
         });
       }
 
-      return { adjustmentId };
+      return { adjustmentId, documentNumber, replayed: false, totalValue, lines: resultLines };
     });
   }
 

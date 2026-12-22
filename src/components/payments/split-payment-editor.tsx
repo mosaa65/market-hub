@@ -7,6 +7,9 @@ import {
 } from "@/components/ui/payment-method/payment-method-picker";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
+import { CurrencySelect } from "@/components/currency/currency-select";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { nestApi } from "@/lib/api/nest-client";
 import { getPaymentMethodDefinition, type PaymentContext } from "@/lib/payments/payment-methods";
 import {
   resolveSplitPayment,
@@ -38,6 +41,9 @@ export interface SplitPaymentEditorLine {
   autoAmount?: boolean;
   cashboxId?: string | null;
   bankAccountId?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseAmount?: number | null;
 }
 
 export interface SplitPaymentAccountOptions {
@@ -76,7 +82,12 @@ export function resolveSplitEditorPayment({
       methodId: line.methodId,
       legacyValue:
         methods.find((method) => method.id === line.methodId)?.legacyValue ?? line.methodId,
-      amount: line.amount.trim() === "" ? 0 : Number(line.amount),
+      amount:
+        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
+      currencyCode: line.currencyCode,
+      exchangeRate: line.exchangeRate ?? 1,
+      baseAmount:
+        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
     })),
   });
 }
@@ -135,6 +146,7 @@ export function SplitPaymentEditor({
   className,
 }: SplitPaymentEditorProps) {
   const isAr = lang === "ar";
+  const { baseCurrency } = useCurrencies();
   const firstAmountRef = useRef<HTMLInputElement | null>(null);
   const resolution = useMemo(
     () =>
@@ -186,6 +198,8 @@ export function SplitPaymentEditor({
             : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
               ? (accountOptions?.banks?.[0]?.id ?? null)
               : null,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
       },
     ]);
   };
@@ -385,25 +399,53 @@ export function SplitPaymentEditor({
                 ariaLabel={isAr ? `طريقة الدفع ${index + 1}` : `Payment method ${index + 1}`}
                 className="h-11 rounded-xl"
               />
-              <AmountInput
-                ref={index === 0 ? firstAmountRef : undefined}
-                aria-label={isAr ? `مبلغ الطريقة ${index + 1}` : `Amount ${index + 1}`}
-                value={row.amount === "" ? null : Number(row.amount)}
-                onValueChange={(amount) =>
-                  update(row.key, {
-                    amount: amount == null ? "" : String(amount),
-                    autoAmount: false,
-                  })
-                }
-                disabled={disabled}
-                decimals={2}
-                min={0}
-                invalid={rowAmountInvalid}
-                placeholder="0.00"
-                data-form-nav
-                showInWords={false}
-                className="h-11 rounded-xl text-base font-black"
-              />
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem] sm:col-span-2">
+                <AmountInput
+                  ref={index === 0 ? firstAmountRef : undefined}
+                  aria-label={isAr ? `مبلغ الطريقة ${index + 1}` : `Amount ${index + 1}`}
+                  value={row.amount === "" ? null : Number(row.amount)}
+                  onValueChange={(amount) =>
+                    update(row.key, {
+                      amount: amount == null ? "" : String(amount),
+                      autoAmount: false,
+                    })
+                  }
+                  disabled={disabled}
+                  decimals={2}
+                  min={0}
+                  invalid={rowAmountInvalid}
+                  placeholder="0.00"
+                  data-form-nav
+                  showInWords={false}
+                  className="h-11 rounded-xl text-base font-black"
+                />
+                <CurrencySelect
+                  value={row.currencyCode ?? baseCurrency}
+                  baseCurrency={baseCurrency}
+                  onChange={(currencyCode) => {
+                    if (currencyCode === baseCurrency) {
+                      update(row.key, { currencyCode, exchangeRate: 1 });
+                      return;
+                    }
+                    update(row.key, { currencyCode, exchangeRate: null });
+                    void nestApi.currency
+                      .getEffectiveRate(currencyCode, baseCurrency)
+                      .then((response) =>
+                        update(row.key, { currencyCode, exchangeRate: Number(response.rate) }),
+                      );
+                  }}
+                  aria-label={isAr ? `عملة الدفعة ${index + 1}` : `Payment currency ${index + 1}`}
+                  variant="compact"
+                  triggerClassName="h-11 rounded-xl"
+                />
+              </div>
+              {row.currencyCode && row.currencyCode !== baseCurrency && (
+                <p className="text-[10px] font-semibold text-muted-foreground sm:col-span-3">
+                  {isAr ? "سعر الصرف:" : "Exchange rate:"}{" "}
+                  {row.exchangeRate && row.exchangeRate > 0 ? row.exchangeRate : "…"}
+                  {row.exchangeRate && row.exchangeRate > 0 ? ` ${baseCurrency}` : ""}
+                </p>
+              )}
               <button
                 type="button"
                 disabled={disabled || rows.length <= 1}

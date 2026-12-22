@@ -20,6 +20,7 @@ import {
   RecalcCustomerBalanceDto,
   RecordCustomerPaymentSplitsDto,
   RefundCustomerCreditDto,
+  RefundSupplierAdvanceDto,
   RecordCustomerAdvancePaymentDto,
   RecordTreasuryTransferDto,
 } from "../dto/treasury.dto";
@@ -29,6 +30,11 @@ import { CurrencyService } from "../../currency/services/currency.service";
 import { resolveDocumentCurrency } from "../../currency/services/currency-wiring";
 import { computeRealizedFx } from "../../currency/services/fx-calculator";
 import { FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "../../currency/services/fx.service";
+import { randomUUID } from "node:crypto";
+import {
+  assertNotCreditTender,
+  resolveWritablePaymentMethod,
+} from "../../../core/database/payment-method-resolver";
 
 function round2(num: number): number {
   return Math.round(num * 100) / 100;
@@ -106,27 +112,56 @@ export class TreasuryService {
       paymentRate: number;
       baseCurrency: string;
       settledForeign: number;
+      date: string;
+      companyId?: string | null;
     },
-  ): Promise<{ gainLoss: number; invoiceRate: number; invoicedBase: number } | null> {
+  ): Promise<{
+    gainLoss: number;
+    invoiceRate: number;
+    invoicedBase: number;
+    settlementRate: number;
+    settledForeign: number;
+  } | null> {
     if (!args.invoiceId) return null;
-    if (args.paymentCurrency === args.baseCurrency) return null;
     const table = args.kind === "sales" ? "public.sales_invoices" : "public.purchase_invoices";
     const { rows } = await tx.query(
-      `SELECT currency_code::text AS currency_code, exchange_rate\n         FROM ${table} WHERE id = $1::uuid`,
+      `SELECT currency_code::text AS currency_code, exchange_rate, total, paid\n         FROM ${table} WHERE id = $1::uuid`,
       [args.invoiceId],
     );
     const inv = rows?.[0];
     if (!inv) return null;
     const invCurrency = (inv.currency_code ?? "").trim().toUpperCase();
     const invRate = Number(inv.exchange_rate ?? 1);
-    if (!invCurrency || invCurrency !== args.paymentCurrency) return null;
-    if (!(invRate > 0) || invRate === args.paymentRate) return null;
+    if (!invCurrency || !(invRate > 0)) return null;
+    const hasInvoiceBalance = inv.total != null && inv.paid != null;
+    const remainingBase = hasInvoiceBalance
+      ? Math.max(0, Number(inv.total) - Number(inv.paid))
+      : Number.POSITIVE_INFINITY;
+    if (hasInvoiceBalance && remainingBase <= 0) return null;
+    let settlementRate = args.paymentRate;
+    let settledForeign = args.settledForeign;
+    if (invCurrency !== args.paymentCurrency) {
+      if (!this.currencyService) return null;
+      settlementRate = (
+        await this.currencyService.resolveRateInner(
+          tx,
+          invCurrency,
+          args.baseCurrency,
+          args.date,
+          args.companyId ?? null,
+        )
+      ).rate;
+      if (!(settlementRate > 0)) return null;
+      settledForeign = (args.settledForeign * args.paymentRate) / settlementRate;
+    }
+    settledForeign = Math.min(settledForeign, remainingBase / invRate);
+    if (!(settledForeign > 0) || settlementRate === invRate) return null;
     const { gainLoss, invoicedBase } = computeRealizedFx({
-      settledForeign: args.settledForeign,
+      settledForeign,
       invoiceRate: invRate,
-      settlementRate: args.paymentRate,
+      settlementRate,
     });
-    return { gainLoss, invoiceRate: invRate, invoicedBase };
+    return { gainLoss, invoiceRate: invRate, invoicedBase, settlementRate, settledForeign };
   }
 
   /** عملة الوعاء (صندوق/حساب بنكي) الثابتة — أو null إن لم تكن محددة. */
@@ -149,6 +184,18 @@ export class TreasuryService {
       return rows?.[0]?.c ?? null;
     }
     return null;
+  }
+
+  private async assertVesselCurrency(
+    tx: any,
+    args: { currencyCode: string; cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<void> {
+    const vesselCurrency = await this.getVesselCurrency(tx, args);
+    if (vesselCurrency && vesselCurrency.trim().toUpperCase() !== args.currencyCode) {
+      throw new BusinessRuleError(
+        `عملة الوعاء ${vesselCurrency} لا تطابق عملة الدفعة ${args.currencyCode}`,
+      );
+    }
   }
 
   private async assertTreasuryRole(session: ServerSession, tx: any): Promise<void> {
@@ -354,6 +401,12 @@ export class TreasuryService {
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
+
       // فرق العملة المحقق عند سداد فاتورة بعملة أجنبية بسعر مختلف عن سعر الفاتورة.
       const realizedFx = await this.computeInvoiceSettlementFx(tx, {
         kind: "sales",
@@ -362,6 +415,8 @@ export class TreasuryService {
         paymentRate: fx.exchangeRate,
         baseCurrency: fx.baseCurrencyCode,
         settledForeign: input.amount,
+        date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
       });
       // عند وجود فرق: تُطفأ الذمم بسعر الفاتورة (invoicedBase)، والنقد يُقيّد بسعر الدفع
       // (baseAmount)، والفارق لسطر ربح/خسارة — فيبقى القيد ودفتر العميل متوافقين.
@@ -414,6 +469,10 @@ export class TreasuryService {
           invoiceId: input.invoiceId ?? null,
           strictInvoice: true,
         });
+      const cashSurplusBase = realizedFx
+        ? round2(Math.max(0, baseAmount - realizedFx.settledForeign * realizedFx.settlementRate))
+        : remainingToAllocate;
+      const customerCreditBase = round2(arCreditBase + cashSurplusBase);
 
       // صياغة بيان دفتر الأستاذ موثقاً بأرقام الفواتير المسددة
       const allocationDesc =
@@ -431,7 +490,7 @@ export class TreasuryService {
       // إضافة حركة إلى دفتر العميل وتحديث الرصيد (بسعر الفاتورة عند وجود فرق عملة)
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
-        amount: arCreditBase,
+        amount: customerCreditBase,
         referenceId: paymentId,
         notes: ledgerNotes,
         paymentMethodId: input.paymentMethodId ?? null,
@@ -467,7 +526,7 @@ export class TreasuryService {
         },
         {
           account_code: "1211",
-          credit: arCreditBase,
+          credit: customerCreditBase,
           partner_type: "customer",
           partner_id: input.customerId,
           memo: `سداد عميل سند ${receiptNumber}`,
@@ -615,6 +674,143 @@ export class TreasuryService {
   }
 
   /**
+   * سند قبض من مورد — استرداد رصيد مدفوع له مقدمًا.
+   *
+   * الرصيد المدين للمورد (دفعنا له أكثر من مستحقاته) أصلٌ لنا عنده. الاسترداد:
+   *   - دفتر المورد: حركة دائنة بالمبلغ (يقترب رصيده المدين من الصفر).
+   *   - القيد: مدين الصندوق أو البنك المختار / دائن ذمم الموردين 2111 (طرف: المورد).
+   *   - الرقم: من تسلسل سند القبض العام، لأنه قبض فعلي يدخل الخزينة.
+   * الرصيد المتاح يُقرأ من دفتر المورد داخل قفل صفه، فلا يمكن استرداد أكثر منه،
+   * ومشغّل قاعدة البيانات يعيد الفحص نفسه كخط دفاع ثانٍ.
+   */
+  async refundSupplierAdvance(
+    session: ServerSession,
+    input: RefundSupplierAdvanceDto,
+  ): Promise<{
+    refundId: string;
+    voucherNumber: string;
+    journalEntryId: string;
+    newBalance: number;
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+
+      const supplier = await this.treasuryRepo.getSupplierForPayment(tx, input.supplierId);
+      if (!supplier) {
+        throw new NotFoundError("المورد المحدد غير موجود");
+      }
+      if (supplier.is_system || supplier.system_key === "CASH_SUPPLIER") {
+        throw new BusinessRuleError(
+          "لا يمكن استرداد رصيد من المورد النقدي؛ المورد النقدي لا يحمل رصيدًا",
+        );
+      }
+
+      const amount = round2(input.amount);
+      const balanceBefore = await this.treasuryRepo.supplierLedgerBalance(tx, input.supplierId);
+      const availableAdvance = Math.max(0, round2(-balanceBefore));
+      if (availableAdvance <= 0) {
+        throw new BusinessRuleError("لا يوجد رصيد مدفوع مقدمًا لدى هذا المورد لاسترداده");
+      }
+      if (amount > availableAdvance + 0.001) {
+        throw new BusinessRuleError(
+          `مبلغ الاسترداد (${amount}) يتجاوز الرصيد المدفوع مقدمًا لدى المورد (${availableAdvance})`,
+        );
+      }
+
+      const rawMethod = (input.paymentMethodId || input.paymentMethod || "cash").trim() || "cash";
+      if (rawMethod === "cheque" || input.paymentMethod === "cheque") {
+        throw new BusinessRuleError(
+          "استرداد رصيد المورد يكون نقدًا أو تحويلًا بنكيًا أو محفظة؛ الشيكات تُسجّل من سجل الشيكات",
+        );
+      }
+      const method = await resolveWritablePaymentMethod(tx, rawMethod, "purchases");
+      assertNotCreditTender(method, "سند استرداد المورد");
+      if (method === "cheque") {
+        throw new BusinessRuleError(
+          "استرداد رصيد المورد يكون نقدًا أو تحويلًا بنكيًا أو محفظة؛ الشيكات تُسجّل من سجل الشيكات",
+        );
+      }
+      if (input.cashboxId && input.bankAccountId) {
+        throw new BusinessRuleError("اختر وعاءً ماليًا واحدًا: صندوقًا أو حسابًا بنكيًا");
+      }
+
+      const refundDate = input.refundDate ?? businessTodayKey();
+      // يتأكد من الوعاء وحسابه المحاسبي قبل حجز رقم السند.
+      const debitAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        paymentMethodId: input.paymentMethodId,
+        method,
+      });
+
+      const voucherNumber = await this.treasuryRepo.nextTreasuryReceiptVoucherNumber(tx);
+      const balanceAfter = round2(balanceBefore + amount);
+      const reference = input.reference?.trim() || null;
+      const notes = input.notes?.trim() || null;
+
+      const refundId = await this.treasuryRepo.insertSupplierRefund(tx, {
+        supplierId: input.supplierId,
+        voucherNumber,
+        amount,
+        refundDate,
+        paymentMethod: method,
+        paymentMethodId: input.paymentMethodId ?? null,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        reference,
+        notes,
+        balanceBefore,
+        balanceAfter,
+        createdBy: session.userId,
+      });
+
+      const ledgerNote = [
+        notes,
+        reference ? `مرجع: ${reference}` : null,
+        `سند قبض استرداد من مورد رقم: ${voucherNumber}`,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+      await this.treasuryRepo.insertSupplierLedgerRefund(tx, {
+        supplierId: input.supplierId,
+        refundId,
+        amount,
+        notes: ledgerNote,
+        createdBy: session.userId,
+        refundDate,
+      });
+
+      const newBalance = await this.treasuryRepo.recalculateSupplierBalance(tx, input.supplierId);
+      this.cacheService.delete("catalog:suppliers");
+
+      const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `سند قبض ${voucherNumber} — استرداد دفعة مقدمة من المورد ${supplier.name}`,
+        entryDate: refundDate,
+        sourceType: "supplier_refund",
+        sourceId: refundId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: debitAccount,
+            debit: amount,
+            memo: `قبض استرداد من المورد — سند ${voucherNumber}`,
+          },
+          {
+            account_code: "2111",
+            credit: amount,
+            partner_type: "supplier",
+            partner_id: input.supplierId,
+            memo: `استرداد دفعة مقدمة من المورد — سند ${voucherNumber}`,
+          },
+        ],
+      });
+      await this.treasuryRepo.setSupplierRefundJournal(tx, refundId, entryId);
+
+      return { refundId, voucherNumber, journalEntryId: entryId, newBalance };
+    });
+  }
+
+  /**
    * تسجيل دفعة مقدمة من عميل (Customer Advance Payment)
    *
    * تقوم بتوزيع المبلغ تلقائياً على أقدم الفواتير المفتوحة أولاً ثم تعجز البقية كدفعة مقدمة،
@@ -631,11 +827,23 @@ export class TreasuryService {
       const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const methodId = input.paymentMethodId ?? input.method;
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
+      });
+      const baseAmount = round2(input.amount * fx.exchangeRate);
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
 
       const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
         customerId: input.customerId,
         invoiceId: null,
-        amount: input.amount,
+        amount: baseAmount,
         paymentMethod: input.method,
         paymentDate,
         notes: input.note?.trim() || "دفعة مقدمة",
@@ -647,24 +855,30 @@ export class TreasuryService {
         status: "COMPLETED",
         createdBy: session.userId,
         transactionType: "advance",
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       // ─── تسديد وتخصيص أي فواتير مفتوحة للعميل أولاً ثم إبقاء البقية كدفعة مقدمة ───
       await this.allocateCustomerPayment(tx, session, {
         customerId: input.customerId,
         paymentId,
-        amount: input.amount,
+        amount: baseAmount,
         invoiceId: null,
         strictInvoice: false,
       });
 
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
-        amount: input.amount,
+        amount: baseAmount,
         referenceId: paymentId,
         notes: input.note?.trim() || "دفعة مقدمة",
         paymentMethodId: methodId,
         createdAt: paymentDate,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
@@ -686,12 +900,18 @@ export class TreasuryService {
         lines: [
           {
             account_code: debitAccount,
-            debit: input.amount,
+            debit: baseAmount,
+            currency_code: fx.currencyCode,
+            exchange_rate: fx.exchangeRate,
+            original_debit: input.amount,
             memo: "دفعة مقدمة من عميل",
           },
           {
             account_code: "1211",
-            credit: input.amount,
+            credit: baseAmount,
+            currency_code: fx.baseCurrencyCode,
+            exchange_rate: 1,
+            original_credit: baseAmount,
             partner_type: "customer",
             partner_id: input.customerId,
             memo: "تحصيل دفعة مقدمة",
@@ -719,24 +939,60 @@ export class TreasuryService {
         throw new BusinessRuleError("التحصيل المجزأ يتطلب وسيطين على الأقل");
       }
 
-      const total = input.splits.reduce((s, x) => s + x.amount, 0);
+      const todayStr = businessTodayKey();
+      const paymentDate = input.paymentDate ?? todayStr;
+      const normalizedSplits = await Promise.all(
+        input.splits.map(async (s) => {
+          const fx = await this.resolveTreasuryCurrency(tx, {
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? null,
+            date: paymentDate,
+            companyId: resolveCompanyContext(session).companyId,
+          });
+          await this.assertVesselCurrency(tx, {
+            currencyCode: fx.currencyCode,
+            cashboxId: s.cashboxId,
+            bankAccountId: s.bankAccountId,
+          });
+          return {
+            source: s,
+            fx,
+            originalAmount: s.amount,
+            baseAmount: round2(s.amount * fx.exchangeRate),
+          };
+        }),
+      );
+      const baseTotal = round2(normalizedSplits.reduce((sum, s) => sum + s.baseAmount, 0));
+      const total = baseTotal;
       if (Math.abs(total - input.amount) > 0.001) {
         throw new BusinessRuleError(
           `مبلغ التحصيل (${input.amount.toFixed(2)}) لا يتطابق مع مجموع الأقساط (${total.toFixed(2)})`,
         );
       }
 
-      const todayStr = businessTodayKey();
-      const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
       let lastId = "";
-      for (const s of input.splits) {
+      const paymentGroupId = randomUUID();
+      const paymentIds: string[] = [];
+      const postedSplits: Array<any> = [];
+      for (const normalized of normalizedSplits) {
+        const s = normalized.source;
         const method = s.methodId ?? s.method ?? "cash";
+        const preliminaryFx = await this.computeInvoiceSettlementFx(tx, {
+          kind: "sales",
+          invoiceId: input.invoiceId ?? null,
+          paymentCurrency: normalized.fx.currencyCode,
+          paymentRate: normalized.fx.exchangeRate,
+          baseCurrency: normalized.fx.baseCurrencyCode,
+          settledForeign: normalized.originalAmount,
+          date: paymentDate,
+          companyId: resolveCompanyContext(session).companyId,
+        });
         const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
           customerId: input.customerId,
           invoiceId: input.invoiceId ?? null,
-          amount: s.amount,
+          amount: normalized.baseAmount,
           paymentMethod: method,
           paymentDate,
           notes: [input.note?.trim(), s.reference?.trim()].filter(Boolean).join(" — ") || null,
@@ -747,26 +1003,60 @@ export class TreasuryService {
           paymentReference: s.reference ?? null,
           status: "COMPLETED",
           createdBy: session.userId,
+          currencyCode: normalized.fx.currencyCode,
+          exchangeRate: normalized.fx.exchangeRate,
+          originalAmount: normalized.originalAmount,
+          paymentGroupId,
         });
         lastId = paymentId;
+        paymentIds.push(paymentId);
 
+        // Keep every invoice allocation attached to the tender payment that
+        // funded it; allocating the receipt total to lastId can exceed that row.
+        const settlement = await this.allocateCustomerPayment(tx, session, {
+          customerId: input.customerId,
+          paymentId,
+          amount: preliminaryFx?.invoicedBase ?? normalized.baseAmount,
+          invoiceId: input.invoiceId ?? null,
+          strictInvoice: false,
+        });
+        const allocatedBase = round2(
+          settlement.allocations.reduce((sum, allocation) => sum + allocation.amount, 0),
+        );
+        const allocatedForeign = preliminaryFx
+          ? round2(allocatedBase / preliminaryFx.invoiceRate)
+          : 0;
+        const realized = preliminaryFx
+          ? computeRealizedFx({
+              settledForeign: allocatedForeign,
+              invoiceRate: preliminaryFx.invoiceRate,
+              settlementRate: preliminaryFx.settlementRate,
+            })
+          : { gainLoss: 0, invoicedBase: allocatedBase };
+        const allocatedCashBase = preliminaryFx
+          ? round2(allocatedForeign * preliminaryFx.settlementRate)
+          : allocatedBase;
+        const surplusBase = preliminaryFx
+          ? round2(Math.max(0, normalized.baseAmount - allocatedCashBase))
+          : round2(settlement.surplus);
+        postedSplits.push({
+          source: s,
+          fx: normalized.fx,
+          baseAmount: normalized.baseAmount,
+          originalAmount: normalized.originalAmount,
+          arAmount: round2(allocatedBase + surplusBase),
+          gainLoss: realized.gainLoss,
+        });
         await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
           customerId: input.customerId,
-          amount: s.amount,
+          amount: round2(allocatedBase + surplusBase),
           referenceId: paymentId,
           notes: input.note?.trim() || "دفعة عميل (دفع مجزأ)",
           paymentMethodId: s.paymentMethodId ?? method,
           createdAt: paymentDate,
-        });
-
-        // Keep every invoice allocation attached to the tender payment that
-        // funded it; allocating the receipt total to lastId can exceed that row.
-        await this.allocateCustomerPayment(tx, session, {
-          customerId: input.customerId,
-          paymentId,
-          amount: s.amount,
-          invoiceId: input.invoiceId ?? null,
-          strictInvoice: false,
+          currencyCode: normalized.fx.currencyCode,
+          exchangeRate: normalized.fx.exchangeRate,
+          originalAmount: round2((allocatedBase + surplusBase) / normalized.fx.exchangeRate),
         });
       }
 
@@ -774,35 +1064,74 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
-      const lines = await Promise.all(
-        input.splits.map(async (s) => {
-          const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
-          const accountCode = await this.resolveVesselAccount(tx, {
-            cashboxId: s.cashboxId,
-            bankAccountId: s.bankAccountId,
-            paymentMethodId: s.paymentMethodId,
-            method: splitMethod,
-          });
-          return {
-            account_code: accountCode,
-            debit: s.amount,
-            memo: `تحصيل مجزأ ${receiptNumber}`,
-          };
-        }),
-      );
-      lines.push({
-        account_code: "1211",
-        credit: total,
-        memo: `تحصيل مجزأ سند ${receiptNumber}`,
-      } as any);
-      await this.accountingService.createJournalEntryInner(tx, session, {
+      const lines = (
+        await Promise.all(
+          postedSplits.map(
+            async ({ source: s, fx, baseAmount, originalAmount, arAmount, gainLoss }) => {
+              const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
+              const accountCode = await this.resolveVesselAccount(tx, {
+                cashboxId: s.cashboxId,
+                bankAccountId: s.bankAccountId,
+                paymentMethodId: s.paymentMethodId,
+                method: splitMethod,
+              });
+              const lines: any[] = [
+                {
+                  account_code: accountCode,
+                  debit: baseAmount,
+                  currency_code: fx.currencyCode,
+                  exchange_rate: fx.exchangeRate,
+                  original_debit: originalAmount,
+                  memo: `تحصيل مجزأ ${receiptNumber}`,
+                },
+                {
+                  account_code: "1211",
+                  credit: arAmount,
+                  partner_type: "customer",
+                  partner_id: input.customerId,
+                  currency_code: fx.baseCurrencyCode,
+                  exchange_rate: 1,
+                  original_credit: arAmount,
+                },
+              ];
+              if (gainLoss !== 0) {
+                lines.push(
+                  gainLoss > 0
+                    ? {
+                        account_code: FX_GAIN_ACCOUNT_CODE,
+                        credit: Math.abs(gainLoss),
+                        currency_code: fx.baseCurrencyCode,
+                        exchange_rate: 1,
+                      }
+                    : {
+                        account_code: FX_LOSS_ACCOUNT_CODE,
+                        debit: Math.abs(gainLoss),
+                        currency_code: fx.baseCurrencyCode,
+                        exchange_rate: 1,
+                      },
+                );
+              }
+              return lines;
+            },
+          ),
+        )
+      ).flat();
+      const journalResult = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض مجزأ ${receiptNumber}`,
         entryDate: paymentDate,
         sourceType: "customer_payment_split",
-        sourceId: lastId,
+        sourceId: paymentGroupId,
         isSystem: true,
         lines,
       });
+      if (journalResult?.entryId && paymentIds.length > 0) {
+        await tx.query(
+          `UPDATE public.customer_payments
+              SET journal_entry_id = $2::uuid
+            WHERE payment_group_id = $1::uuid`,
+          [paymentGroupId, journalResult.entryId],
+        );
+      }
 
       return { paymentId: lastId, receiptNumber };
     });
@@ -851,6 +1180,12 @@ export class TreasuryService {
       });
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
+
       // فرق العملة المحقق عند سداد فاتورة مشتريات بعملة أجنبية بسعر مختلف.
       const realizedFx = await this.computeInvoiceSettlementFx(tx, {
         kind: "purchase",
@@ -859,6 +1194,8 @@ export class TreasuryService {
         paymentRate: fx.exchangeRate,
         baseCurrency: fx.baseCurrencyCode,
         settledForeign: input.amount,
+        date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
       });
       const hasFx = Boolean(realizedFx && realizedFx.gainLoss !== 0);
       // عند وجود فرق: تُطفأ الذمم بسعر الفاتورة، والنقد يُقيّد بسعر الدفع.
@@ -1009,17 +1346,18 @@ export class TreasuryService {
         throw new BusinessRuleError(`لا يمكن تحصيل شيك حالته الحالية: ${cheque.status}`);
       }
 
-      await this.treasuryRepo.updateChequeStatus(
-        tx,
-        input.chequeId,
-        "CLEARED",
-        input.clearedDate || null,
-      );
+      // حساب البنك الفعلي الذي أُودع فيه الشيك (لا نعتمد الكود العام 1111).
+      const clearingAccountCode = await this.bankAccountCode(tx, input.clearingBankAccountId);
+      if (!clearingAccountCode) {
+        throw new BusinessRuleError(
+          "الحساب البنكي المختار لتحصيل الشيك غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
 
-      // قيد تحصيل الشيك: Dr البنك 1111 / Cr شيكات تحت التحصيل 1221
+      // قيد تحصيل الشيك: Dr البنك الفعلي / Cr شيكات تحت التحصيل 1221
       const amount = Number(cheque.amount);
       const todayStr = businessTodayKey();
-      await this.accountingService.createJournalEntryInner(tx, session, {
+      const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `تحصيل شيك رقم ${cheque.cheque_number}`,
         entryDate: input.clearedDate ?? todayStr,
         sourceType: "cheque_clear",
@@ -1027,7 +1365,7 @@ export class TreasuryService {
         isSystem: true,
         lines: [
           {
-            account_code: "1111",
+            account_code: clearingAccountCode,
             debit: amount,
             memo: `إيداع شيك ${cheque.cheque_number} في البنك`,
           },
@@ -1039,12 +1377,28 @@ export class TreasuryService {
         ],
       });
 
+      await this.treasuryRepo.updateChequeStatus(
+        tx,
+        input.chequeId,
+        "CLEARED",
+        input.clearedDate || null,
+        input.clearingBankAccountId,
+        entryId,
+      );
+
       return { ok: true };
     });
   }
 
   /**
    * ارتداد شيك (Bounce Cheque)
+   *
+   * يُلغي أثر الشيك على الفاتورة/السند والذمة والأستاذ العام:
+   *   - إن كان الشيك مرتبطاً بسند قبض (payment_id): تُعكس تخصيصات السند
+   *     (تُخفّض paid وتُحدّث payment_status لكل فاتورة) ويُعكس أثر السند على
+   *     دفتر العميل والقيد المحاسبي.
+   *   - إن كان الشيك قديماً مرتبطاً بفاتورة فقط (invoice_id): يُخفَّض paid
+   *     للفاتورة ويُحدّث payment_status.
    */
   async bounceCheque(session: ServerSession, input: BounceChequeDto): Promise<{ ok: boolean }> {
     return this.txRunner.withTransaction(async (tx) => {
@@ -1052,28 +1406,104 @@ export class TreasuryService {
 
       const cheque = await this.treasuryRepo.lockChequeById(tx, input.chequeId);
       if (!cheque) throw new NotFoundError("cheque", input.chequeId);
-      if (!["RECEIVED", "UNDER_COLLECTION"].includes(cheque.status)) {
+      // يُقبل الارتداد للشيك المعلّق أو المحصّل (ارتداد بعد الإيداع/التحصيل).
+      if (!["RECEIVED", "UNDER_COLLECTION", "CLEARED"].includes(cheque.status)) {
         throw new BusinessRuleError(`لا يمكن ارتداد شيك حالته الحالية: ${cheque.status}`);
+      }
+      const wasCleared = cheque.status === "CLEARED";
+
+      const amount = Number(cheque.amount);
+      const reason = input.reason?.trim() || "ارتداد";
+      const todayStr = businessTodayKey();
+
+      // 1) عكس التخصيصات وتحديث المسدد وحالة السداد على الفواتير.
+      if (cheque.payment_id) {
+        await this.treasuryRepo.lockAllocatedInvoices(tx, "customer", cheque.payment_id);
+        await this.treasuryRepo.reverseCustomerPaymentAllocations(tx, cheque.payment_id);
+        await tx.query(
+          `UPDATE public.customer_payments
+              SET note = coalesce(nullif(btrim(note), ''), '') || ' | ارتداد شيك: ' || $2,
+                  updated_at = now()
+            WHERE id = $1::uuid`,
+          [cheque.payment_id, reason],
+        );
+      } else if (cheque.invoice_id) {
+        await tx.query(`SELECT id FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`, [
+          cheque.invoice_id,
+        ]);
+        const { rows } = await tx.query<{ paid: string; invoice_number: string }>(
+          `UPDATE public.sales_invoices
+              SET paid = greatest(round(paid - $2::numeric, 2), 0),
+                  payment_status = public.derive_payment_status(
+                    greatest(round(paid - $2::numeric, 2), 0), total),
+                  updated_at = now()
+            WHERE id = $1::uuid
+            RETURNING paid::text, invoice_number`,
+          [cheque.invoice_id, String(amount)],
+        );
+        if (!rows[0] || Number(rows[0].paid) < -0.005) {
+          throw new BusinessRuleError(
+            `تعذر عكس أثر الشيك على الفاتورة ${rows[0]?.invoice_number ?? cheque.invoice_id}: المسدد أقل من مبلغ الشيك`,
+          );
+        }
       }
 
       await this.treasuryRepo.updateChequeStatus(tx, input.chequeId, "BOUNCED");
 
-      // إعادة تسجيل المبلغ في ذمة العميل
+      // 2) عكس أثر السداد على دفتر العميل (إعادة المبلغ إلى ذمته).
       if (cheque.customer_id) {
-        await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
-          customerId: cheque.customer_id,
-          amount: -Number(cheque.amount), // سالب لإلغاء أثر السداد
-          referenceId: input.chequeId,
-          notes: `ارتداد شيك رقم: ${cheque.cheque_number} — ${input.reason ?? "ارتداد"}`,
-        });
+        if (cheque.payment_id) {
+          // إلغاء صافي أثر السند في دفتر العميل (قد يختلف عن مبلغ الشيك عند وجود فائض/فرق عملة).
+          const { rows: netRows } = await tx.query<{ net: string }>(
+            `SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS net
+               FROM public.customer_ledger
+              WHERE customer_id = $1::uuid
+                AND reference_type = 'customer_payment'
+                AND reference_id = $2::uuid`,
+            [cheque.customer_id, cheque.payment_id],
+          );
+          const netCredit = Number(netRows[0]?.net ?? 0);
+          if (Math.abs(netCredit) >= 0.005) {
+            await tx.query(
+              `INSERT INTO public.customer_ledger
+                 (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
+                  debit, credit, source_key)
+               VALUES ($1::uuid, 'adjustment', 'customer_payment', $2::uuid, $3,
+                       coalesce($4::timestamptz, now()),
+                       CASE WHEN $5::numeric > 0 THEN $5::numeric ELSE 0 END,
+                       CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
+                       $6)`,
+              [
+                cheque.customer_id,
+                cheque.payment_id,
+                `ارتداد شيك رقم: ${cheque.cheque_number} — ${reason}`,
+                resolveBusinessTimestamp(todayStr),
+                String(netCredit),
+                `cheque_bounce:${cheque.id}`,
+              ],
+            );
+          }
+        } else {
+          await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
+            customerId: cheque.customer_id,
+            amount: -amount, // سالب لإلغاء أثر السداد
+            referenceId: cheque.id,
+            notes: `ارتداد شيك رقم: ${cheque.cheque_number} — ${reason}`,
+          });
+        }
         await this.treasuryRepo.recalculateCustomerBalance(tx, cheque.customer_id);
+        this.cacheService.delete("catalog:customers");
       }
 
-      // قيد ارتداد الشيك: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
-      const amount = Number(cheque.amount);
-      const todayStr = businessTodayKey();
+      // 3) قيد الارتداد:
+      //    - شيك معلّق: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
+      //    - شيك محصّل: Dr ذمم العملاء 1211 / Cr حساب البنك الذي أُودع فيه (عكس التحصيل)
+      let contraAccount = "1221";
+      if (wasCleared) {
+        contraAccount = (await this.bankAccountCode(tx, cheque.clearing_bank_account_id)) || "1111";
+      }
       await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${input.reason ?? "ارتداد"}`,
+        memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${reason}`,
         entryDate: todayStr,
         sourceType: "cheque_bounce",
         sourceId: input.chequeId,
@@ -1087,9 +1517,11 @@ export class TreasuryService {
             memo: `إعادة قيد شيك مرتد ${cheque.cheque_number} على ذمة العميل`,
           },
           {
-            account_code: "1221",
+            account_code: contraAccount,
             credit: amount,
-            memo: `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
+            memo: wasCleared
+              ? `إلغاء تحصيل شيك مرتد ${cheque.cheque_number} من البنك`
+              : `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
           },
         ],
       });
@@ -1108,7 +1540,11 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
-      const balance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      const balance = await this.treasuryRepo.recalculateCustomerBalance(
+        tx,
+        input.customerId,
+        input.reason ?? null,
+      );
       this.cacheService.delete("catalog:customers");
       return { customerId: input.customerId, balance };
     });
@@ -1570,6 +2006,18 @@ export class TreasuryService {
 
       const amt = Number(input.amount.toFixed(2));
       const vDate = input.voucherDate || businessTodayKey();
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: vDate,
+        companyId: resolveCompanyContext(session).companyId,
+      });
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
+      const baseAmount = round2(amt * fx.exchangeRate);
       const vType = input.vesselType ?? (input.bankAccountId ? "bank" : "cashbox");
       const pMethod = input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash");
 
@@ -1606,7 +2054,11 @@ export class TreasuryService {
                   amount = $11,
                   description = $12,
                   attachment_url = $13,
-                  notes = $14
+                  notes = $14,
+                  currency_code = $15,
+                  exchange_rate = $16,
+                  original_amount = $17,
+                  base_currency_code = $18
             WHERE id = $1::uuid`,
           [
             input.id,
@@ -1619,10 +2071,14 @@ export class TreasuryService {
             input.counterAccountId,
             input.counterAccountCode || null,
             input.partyName.trim(),
-            amt,
+            baseAmount,
             input.description.trim(),
             input.attachmentUrl || null,
             input.notes || null,
+            fx.currencyCode,
+            fx.exchangeRate,
+            amt,
+            fx.baseCurrencyCode,
           ],
         );
         return { voucherId: input.id, voucherNumber: voucherNumber as string };
@@ -1635,13 +2091,15 @@ export class TreasuryService {
            vessel_type, cashbox_id, bank_account_id, payment_method,
            payment_reference, counter_account_id, counter_account_code,
            party_name, amount, description, attachment_url, notes,
+           currency_code, exchange_rate, original_amount, base_currency_code,
            created_by, company_id
          ) VALUES (
            $1, $2, $3, 'DRAFT',
            $4, $5::uuid, $6::uuid, $7,
            $8, $9::uuid, $10,
            $11, $12::numeric, $13, $14, $15,
-           $16::uuid, $17::uuid
+           $16::char(3), $17::numeric, $18::numeric, $19::char(3),
+           $20::uuid, $21::uuid
          ) RETURNING id`,
         [
           voucherNumber,
@@ -1655,10 +2113,14 @@ export class TreasuryService {
           input.counterAccountId,
           input.counterAccountCode || null,
           input.partyName.trim(),
-          amt,
+          baseAmount,
           input.description.trim(),
           input.attachmentUrl || null,
           input.notes || null,
+          fx.currencyCode,
+          fx.exchangeRate,
+          amt,
+          fx.baseCurrencyCode,
           session.userId,
           // سياق الشركة (المرحلة 10): توسم السند بشركة الجلسة إن وُجدت (NULL = مشترك).
           resolveCompanyContext(session).companyId,
@@ -1685,6 +2147,10 @@ export class TreasuryService {
       party_name: string;
       description: string;
       amount: number;
+      currency_code?: string | null;
+      exchange_rate?: number | null;
+      original_amount?: number | null;
+      base_currency_code?: string | null;
     },
     memoSuffix = "",
   ): Promise<{
@@ -1692,6 +2158,11 @@ export class TreasuryService {
     lines: Array<{ account_code: string; debit?: number; credit?: number; memo: string }>;
   }> {
     const amt = Number(Number(voucher.amount).toFixed(2));
+    const currencyCode = (voucher.currency_code ?? "").trim().toUpperCase() || null;
+    const exchangeRate = Number(voucher.exchange_rate ?? 1);
+    const originalAmount = Number(voucher.original_amount ?? amt);
+    const baseCurrencyCode = (voucher.base_currency_code ?? "").trim().toUpperCase() || null;
+    const foreignLine = currencyCode && baseCurrencyCode && currencyCode !== baseCurrencyCode;
     // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
     let settlementAccountCode: string | null = null;
     if (voucher.cashbox_id) {
@@ -1727,17 +2198,32 @@ export class TreasuryService {
         : `سند صرف عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`) +
       memoSuffix;
 
+    const settlementLine = {
+      currency_code: currencyCode,
+      exchange_rate: exchangeRate,
+      original_debit: isReceipt ? originalAmount : 0,
+      original_credit: isReceipt ? 0 : originalAmount,
+    };
+    const counterLine = {
+      currency_code: foreignLine ? baseCurrencyCode : currencyCode,
+      exchange_rate: foreignLine ? 1 : exchangeRate,
+      original_debit: isReceipt ? 0 : foreignLine ? amt : originalAmount,
+      original_credit: isReceipt ? (foreignLine ? amt : originalAmount) : 0,
+    };
+
     const lines = isReceipt
       ? [
           {
             account_code: settlementAccountCode,
             debit: amt,
             memo: `قبض إلى ${settlementAccountCode}`,
+            ...settlementLine,
           },
           {
             account_code: counterCode,
             credit: amt,
             memo: `إيداع لحساب ${counterCode} (${voucher.party_name})`,
+            ...counterLine,
           },
         ]
       : [
@@ -1745,11 +2231,13 @@ export class TreasuryService {
             account_code: counterCode,
             debit: amt,
             memo: `صرف على حساب ${counterCode} (${voucher.party_name})`,
+            ...counterLine,
           },
           {
             account_code: settlementAccountCode,
             credit: amt,
             memo: `صرف من ${settlementAccountCode}`,
+            ...settlementLine,
           },
         ];
     return { memo, lines };
@@ -1769,7 +2257,8 @@ export class TreasuryService {
       const { rows } = await tx.query(
         `SELECT id, voucher_number, voucher_type, voucher_date, status,
               vessel_type, payment_method, cashbox_id, bank_account_id,
-              counter_account_id, counter_account_code, party_name, amount, description
+              counter_account_id, counter_account_code, party_name, amount, description,
+              currency_code, exchange_rate, original_amount, base_currency_code
          FROM public.treasury_vouchers
         WHERE id = $1::uuid FOR UPDATE`,
         [voucherId],

@@ -6,6 +6,7 @@
  * اليومية والورديات وإجمالي مبيعات الأصناف بسرعة وكفاءة عالية.
  */
 
+import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
@@ -18,7 +19,13 @@ function esc(s: unknown): string {
 }
 
 export function generateThermalSlipHtml(payload: ReportExportPayload): string {
-  const { definition, rows, metrics, appliedFilters, currencySymbol = "ر.س" } = payload;
+  const {
+    definition,
+    rows,
+    metrics,
+    appliedFilters,
+    currencySymbol = getCompanyCurrencySymbol(),
+  } = payload;
   const company = getCachedCompanyProfile();
 
   const from = appliedFilters.startDate || "اليوم";

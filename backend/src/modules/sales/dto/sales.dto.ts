@@ -17,6 +17,9 @@ export const paymentSplitSchema = z.object({
   method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   amount: z.number().positive({ message: "المبلغ المدفوع يجب أن يكون أكبر من صفر" }),
   paymentMethodId: z.string().nullable().optional(),
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
+  originalAmount: z.number().positive().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   reference: z.string().nullable().optional(),
@@ -25,11 +28,21 @@ export const paymentSplitSchema = z.object({
 export const createSaleSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   customerId: z.string().uuid().nullable().optional(),
+  /** اسم عابر مكتوب على فاتورة العميل النقدي (بدون حساب ولا رصيد). */
+  walkInName: z
+    .string()
+    .trim()
+    .max(80, { message: "الاسم العابر طويل جداً" })
+    .nullable()
+    .optional(),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   /** عملة الفاتورة (ISO 4217) — اختيارية (افتراضي: عملة العميل ثم العملة الأساسية). */
   currencyCode: z.string().trim().length(3).nullable().optional(),
   /** سعر الصرف المجمّد للفاتورة مقابل العملة الأساسية — اختياري. */
   exchangeRate: z.number().positive().nullable().optional(),
+  paymentCurrencyCode: z.string().trim().length(3).nullable().optional(),
+  paymentExchangeRate: z.number().positive().nullable().optional(),
+  paymentOriginalAmount: z.number().positive().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),

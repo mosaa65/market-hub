@@ -4,6 +4,7 @@ import { Ltr } from "@/components/ltr-value";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { getCompanyCurrencySymbol } from "@/lib/format";
 
 interface ReportDataTableProps {
   columns: ReportColumnDefinition[];
@@ -13,7 +14,28 @@ interface ReportDataTableProps {
   onSort?: (field: string) => void;
   loading?: boolean;
   currencySymbol?: string;
+  /** إجماليات الخادم لكل البيانات المفلترة (لا للصفحة الحالية فقط). */
+  totals?: Record<string, number>;
+  /** عدد كل صفوف التقرير بعد الفلترة، لمعرفة هل الصفحة الحالية هي كل البيانات. */
+  totalRowCount?: number;
 }
+
+/** مفتاح إجمالي الخادم لكل عمود قابل للجمع؛ أول مفتاح موجود يُستخدم. */
+const SERVER_TOTAL_KEYS: Record<string, string[]> = {
+  gross_sales: ["grossSales"],
+  discounts: ["itemDiscounts"],
+  discount: ["itemDiscounts"],
+  net_sales: ["netSales"],
+  total: ["netSales", "netPurchases", "totalValue"],
+  total_cost: ["totalCost"],
+  line_cost: ["totalCost"],
+  gross_margin: ["grossMargin"],
+  margin_percentage: ["marginPercentage"],
+  quantity: ["totalQuantity"],
+  tax: ["totalTax"],
+  invoice_count: ["invoiceCount"],
+  gross_purchases: ["grossPurchases"],
+};
 
 export function ReportDataTable({
   columns,
@@ -22,7 +44,9 @@ export function ReportDataTable({
   sortOrder,
   onSort,
   loading,
-  currencySymbol = "ر.ي",
+  currencySymbol = getCompanyCurrencySymbol(),
+  totals,
+  totalRowCount,
 }: ReportDataTableProps) {
   const { companyName } = useReportCompanyInfo();
   // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
@@ -101,23 +125,41 @@ export function ReportDataTable({
     }
   }
 
-  function calculateAggregate(col: ReportColumnDefinition) {
-    if (!col.aggregate) return "";
+  // الصفحة الحالية تمثل كل البيانات فقط إذا لم يوجد غيرها؛ وإلا فجمعها محليًا يعطي
+  // إجمالي الصفحة باسم «الإجمالي» وهو رقم مضلل.
+  const pageIsAllRows = totalRowCount == null || rows.length >= totalRowCount;
 
-    const nums = rows.map((r) => Number(r[col.key]) || 0);
+  function serverTotal(key: string): number | undefined {
+    for (const metricKey of SERVER_TOTAL_KEYS[key] ?? []) {
+      const value = totals?.[metricKey];
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+    }
+    return undefined;
+  }
+
+  function calculateAggregate(col: ReportColumnDefinition) {
+    if (!col.aggregate || col.aggregate === "none") return "";
 
     if (col.aggregate === "sum") {
-      const sum = nums.reduce((a, b) => a + b, 0);
-      return formatCellValue(sum, col);
+      const fromServer = serverTotal(col.key);
+      if (fromServer !== undefined) return formatCellValue(fromServer, col);
+      if (!pageIsAllRows || col.key === "invoice_count") {
+        return <span className="text-muted-foreground/50">—</span>;
+      }
+      const sum = rows.reduce((total, row) => total + (Number(row[col.key]) || 0), 0);
+      return formatCellValue(Math.round(sum * 1000) / 1000, col);
     }
     if (col.aggregate === "avg") {
+      if (!pageIsAllRows) return <span className="text-muted-foreground/50">—</span>;
+      const nums = rows.map((row) => Number(row[col.key]) || 0);
       const avg = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
       return formatCellValue(avg, col);
     }
     if (col.aggregate === "count") {
       return (
         <Ltr className="font-mono">
-          {nums.length} <span className="text-[10px] text-muted-foreground">سجل</span>
+          {totalRowCount ?? rows.length}{" "}
+          <span className="text-[10px] text-muted-foreground">سجل</span>
         </Ltr>
       );
     }
@@ -141,7 +183,9 @@ export function ReportDataTable({
 
         <div className="flex items-center gap-2">
           <Building2 className="h-4 w-4 text-primary" />
-          <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
+          {companyName && (
+            <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
+          )}
         </div>
       </div>
 

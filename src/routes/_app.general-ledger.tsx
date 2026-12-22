@@ -155,6 +155,7 @@ function sourceLabelForFilter(source: string | null, lang: string) {
     customer_payment: ["تحصيل عميل", "Customer Receipt"],
     customer_advance_payment: ["دفعة مقدمة", "Customer Advance"],
     supplier_payment: ["سداد مورد", "Supplier Payment"],
+    supplier_refund: ["استرداد من مورد", "Supplier Refund"],
     purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase Landed Cost"],
     opening_balance: ["رصيد افتتاحي", "Opening Balance"],
     journal_reversal: ["عكس قيد", "Journal Reversal"],

@@ -1,18 +1,29 @@
 /**
  * Statement Adapter — العميل
  *
- * المصدر الأساسي: public.customer_ledger (الدفتر الموجود أصلًا في المشروع).
- * لا يُنشأ أي جدول أو عمود. قراءة فقط.
+ * المصدر الأساسي للذمم: public.customer_ledger
+ * كل استعلام مقيّد بمعرّف العميل المحدد فقط، ولا تُحوَّل أخطاء المصادر
+ * الأساسية إلى كشف فارغ.
  *
- * ملاحظة مهمة: الجدول منشأ في migration 20260912140000 و يحتوي:
- *   entry_type IN ('sale','payment','return','adjustment','credit')
- *   debit, credit, occurred_at, reference_id, reference_type, source_key, note
+ * الفصل المعتمد:
+ *   - القيود الدفترية (sourceKind = "ledger"): مصدر الرصيد والمجاميع والمطابقة.
+ *   - الفواتير النقدية المسددة بلا قيد دفتر (sourceKind = "informational"):
+ *     تُعرض في سجل التعاملات كمرجع مستندي معلوماتي فقط ولا تغيّر ذمة العميل.
+ *   - أنواع الدفتر غير المعروفة (sourceKind = "unclassified"): لا تُسقط بصمت.
  */
 
 import { supabase } from "@/integrations/supabase/client";
-import type { LedgerEntry, StatementEntity } from "../types";
+import type { LedgerEntry, StatementEntity, StatementSourceKind } from "../types";
 import { customerLedgerTable } from "../untyped";
 import { formatAmountNumber } from "@/lib/format-preferences";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertCustomerUuid(customerId: string): void {
+  if (!UUID_PATTERN.test(customerId)) {
+    throw new Error(`Invalid customer_id for customer statement: ${customerId}`);
+  }
+}
 
 /** صفوف دفتر العميل كما تُقرأ من قاعدة البيانات */
 interface CustomerLedgerRow {
@@ -33,8 +44,7 @@ interface CustomerLedgerRow {
 
 /**
  * خريطة أنواع قيود الدفتر إلى أنواع الحركات الموحّدة.
- * النوعان 'adjustment' و 'credit' يُوحَّدان إلى adjustment لأن كليهما تسوية
- * بلا أثر تشغيلي على الفاتورة — وهذا لا يحتاج أي تعديل في قاعدة البيانات.
+ * أي نوع غير معروف يُعلَّم sourceKind = "unclassified" ليظهر في التنبيهات بدل إسقاطه بصمت.
  */
 const ENTRY_TYPE_MAP: Record<string, LedgerEntry["kind"]> = {
   sale: "sale",
@@ -42,24 +52,37 @@ const ENTRY_TYPE_MAP: Record<string, LedgerEntry["kind"]> = {
   return: "return",
   adjustment: "adjustment",
   credit: "adjustment",
-  /*
-   * تسوية دفعة مقدمة على فاتورة (بيع خصم رصيد العميل الدائن). الخادم كان
-   * يكتب 'advance_settlement' وهو نوع غير مسموح في قيد customer_ledger،
-   * ثم صار 'credit'. يبقى هنا للتوافق مع أي صف قديم.
-   */
+  opening: "adjustment",
+  opening_balance: "adjustment",
   advance_settlement: "adjustment",
 };
 
-function mapLedgerEntryType(entryType: string): LedgerEntry["kind"] {
-  return ENTRY_TYPE_MAP[entryType] ?? "adjustment";
+function mapLedgerEntryType(entryType: string): {
+  kind: LedgerEntry["kind"];
+  sourceKind: StatementSourceKind;
+  unclassifiedType?: string;
+} {
+  const normalized = String(entryType ?? "")
+    .trim()
+    .toLowerCase();
+  const mapped = ENTRY_TYPE_MAP[normalized];
+  if (mapped) {
+    return { kind: mapped, sourceKind: "ledger" };
+  }
+  return {
+    kind: "adjustment",
+    sourceKind: "unclassified",
+    unclassifiedType: entryType || "(empty)",
+  };
 }
 
 /** تحويل صف دفتر خام إلى حركة موحّدة (بلا أي حساب أرصدة) */
 function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
+  const mapped = mapLedgerEntryType(row.entry_type);
   return {
     id: `ledger:${row.id}`,
     occurredAt: row.occurred_at,
-    kind: mapLedgerEntryType(row.entry_type),
+    kind: mapped.kind,
     debit: Number(row.debit ?? 0),
     credit: Number(row.credit ?? 0),
     reference: null, // يُملأ في مرحلة الإثراء
@@ -69,27 +92,47 @@ function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
     currencyCode: row.currency_code?.trim().toUpperCase() || null,
     exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
     originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
-    meta: { sourceKey: row.source_key, ledgerId: row.id, entitySource: "customer_ledger" },
+    sourceKind: mapped.sourceKind,
+    sourceKey: row.source_key,
+    meta: {
+      sourceKey: row.source_key,
+      ledgerId: row.id,
+      entitySource: "customer_ledger",
+      rawEntryType: row.entry_type,
+      ...(mapped.unclassifiedType ? { unclassifiedEntryType: mapped.unclassifiedType } : {}),
+    },
   };
 }
 
+interface CustomerInvoiceRow {
+  id: string;
+  invoice_number: string | null;
+  created_at: string;
+  total: number | null;
+  paid: number | null;
+  status: string | null;
+  payment_method: string | null;
+  customer_payment_splits?: Array<{ method?: string; amount?: number }> | null;
+}
+
 /**
- * جلب مراجع الحركات (أرقام الفواتير والسندات) في نداءين فقط — لا N+1.
- * الحركات التي مرجعها فاتورة تُقرأ من sales_invoices،
- * والحركات التي مرجعها سند سداد تُقرأ من sales_invoices عبر invoice_id.
+ * جلب مراجع الحركات (فواتير، سندات، مرتجعات) مع فحص أخطاء الإثراء
+ * دون إسقاط أرقام الدفتر عند تعذّر مصدر إثراء اختياري.
  */
 async function enrichReferences(
+  customerId: string,
   entries: LedgerEntry[],
   fallbackLabel: { receipt: string; entry: string },
   lang: "ar" | "en" = "ar",
-): Promise<LedgerEntry[]> {
-  const invoiceIds = Array.from(
-    new Set(
-      entries
-        .filter((e) => e.referenceType === "sales_invoice" && e.referenceId)
-        .map((e) => e.referenceId as string),
-    ),
-  );
+): Promise<{
+  entries: LedgerEntry[];
+  informationalEntries: LedgerEntry[];
+  warnings: string[];
+  partialData: boolean;
+}> {
+  const warnings: string[] = [];
+  let partialData = false;
+
   const paymentIds = Array.from(
     new Set(
       entries
@@ -97,69 +140,204 @@ async function enrichReferences(
         .map((e) => e.referenceId as string),
     ),
   );
+  const returnIds = Array.from(
+    new Set(
+      entries
+        .filter((e) => e.referenceType === "sales_return" && e.referenceId)
+        .map((e) => e.referenceId as string),
+    ),
+  );
 
-  const invoiceNumberById = new Map<string, string>();
-  const invoiceMethodById = new Map<string, string>();
+  const invoiceById = new Map<string, CustomerInvoiceRow>();
   const invoiceTenderById = new Map<string, string>();
   const methodByPaymentId = new Map<string, string>();
   const invoiceNumberByPaymentId = new Map<string, string>();
+  const returnById = new Map<
+    string,
+    {
+      return_number: string | null;
+      refund_method: string | null;
+      total: number | null;
+      party_settled_amount?: number | null;
+      cash_refund_amount?: number | null;
+    }
+  >();
 
-  if (invoiceIds.length > 0) {
-    const { data } = await supabase
+  // جلب فواتير هذا العميل فقط لإثراء الحقول المستندية وإظهار الفواتير النقدية كسجل معلوماتي
+  const [invoicesRes, paymentsRes, returnsRes] = await Promise.all([
+    supabase
       .from("sales_invoices")
-      .select("id, invoice_number, payment_method, customer_payment_splits(method,amount)")
-      .in("id", invoiceIds);
-    for (const row of (data ?? []) as any[]) {
-      invoiceNumberById.set(row.id, row.invoice_number);
-      if (row.payment_method) {
-        invoiceMethodById.set(row.id, row.payment_method);
-      }
-      // تفصيل الدفع المجزأ الفعلي (بند لكل وسيلة) إن وُجد.
+      .select(
+        "id, invoice_number, created_at, total, paid, status, payment_method, customer_payment_splits(method,amount)",
+      )
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: true }),
+    paymentIds.length > 0
+      ? supabase
+          .from("customer_payments")
+          .select(
+            "id, payment_method, invoice_id, cashbox_id, bank_account_id, sales_invoices(invoice_number)",
+          )
+          .eq("customer_id", customerId)
+          .in("id", paymentIds)
+      : Promise.resolve({ data: [], error: null }),
+    returnIds.length > 0
+      ? (supabase as any)
+          .from("sales_returns")
+          .select(
+            "id, return_number, refund_method, total, party_settled_amount, cash_refund_amount",
+          )
+          .eq("customer_id", customerId)
+          .in("id", returnIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (invoicesRes.error) {
+    partialData = true;
+    warnings.push(
+      lang === "ar"
+        ? `تعذّر إثراء مراجع فواتير البيع (${invoicesRes.error.message})؛ الأرقام الدفترية سليمة.`
+        : `Could not enrich sales invoice references (${invoicesRes.error.message}); ledger amounts remain intact.`,
+    );
+  } else {
+    for (const row of (invoicesRes.data ?? []) as unknown as CustomerInvoiceRow[]) {
+      invoiceById.set(row.id, row);
       const tender = formatTenderBreakdown(row.customer_payment_splits);
       if (tender) invoiceTenderById.set(row.id, tender);
     }
   }
 
-  if (paymentIds.length > 0) {
-    const { data } = await supabase
-      .from("customer_payments")
-      .select("id, payment_method, invoice_id, sales_invoices(invoice_number)")
-      .in("id", paymentIds);
-    for (const row of (data ?? []) as any[]) {
+  if (paymentsRes.error) {
+    partialData = true;
+    warnings.push(
+      lang === "ar"
+        ? `تعذّر إثراء مراجع سندات القبض (${paymentsRes.error.message}).`
+        : `Could not enrich customer payment references (${paymentsRes.error.message}).`,
+    );
+  } else {
+    for (const row of (paymentsRes.data ?? []) as any[]) {
       methodByPaymentId.set(row.id, row.payment_method);
       const invNo = row.sales_invoices?.invoice_number;
       if (invNo) invoiceNumberByPaymentId.set(row.id, invNo);
     }
   }
 
-  return entries.map((entry) => {
+  if (returnsRes.error) {
+    partialData = true;
+    warnings.push(
+      lang === "ar"
+        ? `تعذّر إثراء مراجع مرتجعات البيع (${returnsRes.error.message}).`
+        : `Could not enrich sales return references (${returnsRes.error.message}).`,
+    );
+  } else {
+    for (const row of (returnsRes.data ?? []) as any[]) {
+      returnById.set(row.id, row);
+    }
+  }
+
+  const invoicedInLedger = new Set<string>();
+  const enrichedEntries = entries.map((entry) => {
     let reference = entry.reference;
     let paymentMethod = entry.meta?.paymentMethod as string | undefined;
     let paymentBreakdown = entry.meta?.paymentBreakdown as string | undefined;
+    let documentTotal = entry.documentTotal ?? null;
+    let paidAmount = entry.paidAmount ?? null;
+    let remainingAmount = entry.remainingAmount ?? null;
+    let status = entry.status ?? null;
+    const extraMeta: Record<string, unknown> = {};
 
     if (entry.referenceType === "sales_invoice" && entry.referenceId) {
-      reference = invoiceNumberById.get(entry.referenceId) ?? null;
-      paymentMethod = invoiceMethodById.get(entry.referenceId) ?? paymentMethod;
-      paymentBreakdown = invoiceTenderById.get(entry.referenceId) ?? paymentBreakdown;
+      invoicedInLedger.add(entry.referenceId);
+      const inv = invoiceById.get(entry.referenceId);
+      if (inv) {
+        reference = inv.invoice_number ?? null;
+        paymentMethod = inv.payment_method ?? paymentMethod;
+        paymentBreakdown = invoiceTenderById.get(entry.referenceId) ?? paymentBreakdown;
+        const tot = Number(inv.total ?? 0);
+        const pd = Number(inv.paid ?? 0);
+        documentTotal = Math.round(tot * 100) / 100;
+        paidAmount = Math.round(pd * 100) / 100;
+        remainingAmount = Math.round(Math.max(0, tot - pd) * 100) / 100;
+        status = inv.status ?? null;
+      }
     } else if (entry.referenceType === "customer_payment" && entry.referenceId) {
       reference = invoiceNumberByPaymentId.get(entry.referenceId) ?? fallbackLabel.receipt;
       paymentMethod = methodByPaymentId.get(entry.referenceId) ?? paymentMethod;
+    } else if (entry.referenceType === "sales_return" && entry.referenceId) {
+      const ret = returnById.get(entry.referenceId);
+      if (ret) {
+        reference = ret.return_number ?? null;
+        paymentMethod = ret.refund_method ?? paymentMethod;
+        documentTotal = ret.total != null ? Number(ret.total) : null;
+        extraMeta.partySettledAmount =
+          ret.party_settled_amount != null ? Number(ret.party_settled_amount) : null;
+        extraMeta.cashRefundAmount =
+          ret.cash_refund_amount != null ? Number(ret.cash_refund_amount) : null;
+      }
     } else if (entry.referenceType === "opening_balance") {
-      /*
-       * الرصيد الافتتاحي مرجعه مستند فتح (opening_document) لا فاتورة ولا سند،
-       * فكان `reference` يبقى null فيظهر السطر بلا مرجع في الكشف. البيان
-       * المخزّن يحمل رقم المستند ووصفه («رصيد افتتاحي OB-000123»)، وهو
-       * أوضح ما يمكن عرضه لهذا النوع من الحركات.
-       */
       reference = entry.description ?? (lang === "ar" ? "رصيد افتتاحي" : "Opening balance");
+    }
+
+    if (entry.sourceKind === "unclassified") {
+      warnings.push(
+        lang === "ar"
+          ? `قيد غير مصنف النوع (${String(entry.meta?.rawEntryType ?? "—")}) في دفتر العميل.`
+          : `Unclassified entry type (${String(entry.meta?.rawEntryType ?? "—")}) in customer ledger.`,
+      );
     }
 
     return {
       ...entry,
       reference,
-      meta: { ...(entry.meta ?? {}), paymentMethod, paymentBreakdown },
+      documentTotal,
+      paidAmount,
+      remainingAmount,
+      status,
+      meta: { ...(entry.meta ?? {}), paymentMethod, paymentBreakdown, ...extraMeta },
     };
   });
+
+  // الفواتير النقدية المسددة كلياً بلا قيد ذمة: صف معلوماتي فقط لا يغيّر الرصيد
+  const informationalEntries: LedgerEntry[] = [];
+  if (!invoicesRes.error) {
+    for (const inv of invoiceById.values()) {
+      if (invoicedInLedger.has(inv.id)) continue;
+      if (inv.status === "cancelled" || inv.status === "draft") continue;
+      const tot = Number(inv.total ?? 0);
+      const pd = Number(inv.paid ?? 0);
+      if (tot <= 0) continue;
+      const isFullySettled = pd + 0.005 >= tot;
+      if (!isFullySettled) continue;
+      informationalEntries.push({
+        id: `info-sinv:${inv.id}`,
+        occurredAt: inv.created_at,
+        kind: "sale",
+        debit: 0,
+        credit: 0,
+        reference: inv.invoice_number ?? null,
+        description:
+          lang === "ar"
+            ? `فاتورة نقدية مسددة (معلوماتية — لا أثر على الذمة)`
+            : `Settled cash invoice (informational — no ledger impact)`,
+        referenceId: inv.id,
+        referenceType: "sales_invoice",
+        sourceKind: "informational",
+        derivedFrom: "sales_invoices",
+        status: inv.status,
+        documentTotal: Math.round(tot * 100) / 100,
+        paidAmount: Math.round(pd * 100) / 100,
+        remainingAmount: 0,
+        meta: {
+          entitySource: "sales_invoices",
+          informational: true,
+          paymentMethod: inv.payment_method,
+          paymentBreakdown: invoiceTenderById.get(inv.id),
+        },
+      });
+    }
+  }
+
+  return { entries: enrichedEntries, informationalEntries, warnings, partialData };
 }
 
 /**
@@ -233,17 +411,22 @@ export interface CustomerStatementData {
   cachedBalance: number | null;
   /** هل الدفتر يحتوي أي قيود أصلًا؟ */
   hasLedgerData: boolean;
+  /** هل تعذّر مصدر إثراء اختياري مع سلامة الدفتر؟ */
+  partialData?: boolean;
+  /** تنبيهات الإثراء والقيود غير المصنفة */
+  warnings?: string[];
 }
 
 /**
  * قراءة كامل كشف العميل: بيانات الجهة + الحركات + الرصيد المخزَّن.
- * ملاحظة: الرصيد المخزَّن يُقرأ مباشرة من customers.balance وهو cache
- * يُحدَّثه RPC — ولا نعتمد عليه في الحساب، بل للتحقق فقط.
+ * ملاحظة: أي خطأ في customers أو customer_ledger يُرمى صراحةً ولا يُخفى ككشف فارغ.
  */
 export async function loadCustomerStatement(
   customerId: string,
   lang: "ar" | "en" = "ar",
 ): Promise<CustomerStatementData> {
+  assertCustomerUuid(customerId);
+
   const fallbackLabel = {
     receipt: lang === "ar" ? "سند قبض" : "Receipt",
     entry: lang === "ar" ? "قيد" : "Entry",
@@ -264,6 +447,21 @@ export async function loadCustomerStatement(
       .order("id", { ascending: true }),
   ]);
 
+  if (customerRes.error) {
+    throw new Error(
+      lang === "ar"
+        ? `تعذّر تحميل بيانات العميل: ${customerRes.error.message}`
+        : `Failed to load customer: ${customerRes.error.message}`,
+    );
+  }
+  if (ledgerRes.error) {
+    throw new Error(
+      lang === "ar"
+        ? `تعذّر تحميل دفتر العميل: ${ledgerRes.error.message}`
+        : `Failed to load customer ledger: ${ledgerRes.error.message}`,
+    );
+  }
+
   const customer = customerRes.data;
   const entity: StatementEntity | null = customer
     ? {
@@ -280,15 +478,16 @@ export async function loadCustomerStatement(
 
   const rows = (ledgerRes.data ?? []) as CustomerLedgerRow[];
   const baseEntries = rows.map(toLedgerEntry);
-  const entries = attachPaymentAllocations(
-    await enrichReferences(baseEntries, fallbackLabel, lang),
-  );
+  const enriched = await enrichReferences(customerId, baseEntries, fallbackLabel, lang);
+  const ledgerWithAllocations = attachPaymentAllocations(enriched.entries);
 
   return {
     entity,
-    entries,
+    entries: [...ledgerWithAllocations, ...enriched.informationalEntries],
     cachedBalance: customer ? Number(customer.balance ?? 0) : null,
     hasLedgerData: rows.length > 0,
+    partialData: enriched.partialData,
+    warnings: enriched.warnings,
   };
 }
 
@@ -297,12 +496,14 @@ export async function loadCustomerStatement(
  * بدل قراءة customers.balance المخزَّن.
  */
 export async function loadAllCustomerLedgerEntries(): Promise<Map<string, LedgerEntry[]>> {
-  const { data } = await customerLedgerTable<CustomerLedgerRow & { customer_id: string }>()
+  const { data, error } = await customerLedgerTable<CustomerLedgerRow & { customer_id: string }>()
     .select(
-      "id, customer_id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type",
+      "id, customer_id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
     )
     .order("occurred_at", { ascending: true })
     .order("id", { ascending: true });
+
+  if (error) throw new Error(error.message);
 
   const map = new Map<string, LedgerEntry[]>();
   for (const row of (data ?? []) as (CustomerLedgerRow & { customer_id: string })[]) {

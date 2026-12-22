@@ -39,6 +39,13 @@ export function fmtAmount(value: number): string {
   return stripArabicLetterMark(formatSystemNumber(Number(value || 0), { decimals: 2 }));
 }
 
+/** مبلغ موقّع صريح (+ / -) لعرض اتجاه الفرق بوضوح في تقارير المطابقة */
+export function fmtSignedAmount(value: number): string {
+  const n = Number(value || 0);
+  if (Math.abs(n) < 0.005) return fmtAmount(0);
+  return n > 0 ? `+${fmtAmount(n)}` : fmtAmount(n);
+}
+
 /**
  * يقص U+061C (Arabic Letter Mark).
  *
@@ -107,10 +114,12 @@ export function paymentMethodLabel(method: string | undefined | null, lang: "ar"
 
 /**
  * دلالة الرصيد النهائي بلغة المستخدم.
- * ⚠️ لا نفرض debit/credit على كل الأنواع:
- *   عميل   → debit موجب = «مدين لنا» (له علينا)
- *   مورد   → debit موجب = «دائن لنا» (علينا له) — لأن الإشارة معكوسة في الاشتقاق
- *   صندوق  → debit موجب = «رصيد متاح»
+ * معادلة المحرك الموحّدة: balance = Σ(debit - credit)
+ *   عميل   → debit موجب  = «مدين — عليه لنا» (مستحق لنا على العميل)
+ *          → credit سالب = «دائن — له علينا» (رصيد مقدم/دائن للعميل)
+ *   مورد   → credit سالب = «دائن — علينا له» (مستحق للمورد علينا)
+ *          → debit موجب  = «مدين — لنا عنده» (سلفة/رصيد مقدم لدى المورد)
+ *   صندوق  → debit موجب  = «رصيد متاح»
  */
 export function directionLabel(
   direction: StatementDirection,
@@ -123,20 +132,20 @@ export function directionLabel(
   if (entityType === "customer") {
     return direction === "debit"
       ? ar
-        ? "مدين — له علينا"
+        ? "مدين — عليه لنا"
         : "Debit — receivable"
       : ar
-        ? "دائن — عليه لنا (دفعة مقدمة)"
+        ? "دائن — له علينا (دفعة مقدمة)"
         : "Credit — advance payment";
   }
 
   if (entityType === "supplier") {
-    return direction === "debit"
+    return direction === "credit"
       ? ar
         ? "دائن — علينا له"
         : "Credit — payable"
       : ar
-        ? "مدين — لنا عنده (رصيد مقدم)"
+        ? "مدين — لنا عنده (سلفة/رصيد مقدم)"
         : "Debit — advance to supplier";
   }
 

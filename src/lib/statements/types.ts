@@ -38,6 +38,21 @@ export type StatementFieldKey =
 /** حالة الرصيد النهائي */
 export type StatementDirection = "debit" | "credit" | "zero";
 
+/** تصنيف مصدر الحركة — يميّز القيد الدفتري عن المشتق والمعلوماتي وغير المصنف */
+export type StatementSourceKind = "ledger" | "derived" | "informational" | "unclassified";
+
+/** تصنيف حالة المطابقة بين الدفتر والرصيد المخزَّن والمستندات */
+export type StatementIntegrityStatus =
+  | "matched"
+  | "cache_mismatch"
+  | "ledger_empty"
+  | "ledger_only"
+  | "orphan_reference"
+  | "missing_document_movement"
+  | "sign_inversion_suspected"
+  | "gl_mismatch"
+  | "unclassified";
+
 /**
  * حركة واحدة مُوحَّدة — المخرج من كل adapter.
  * كل adapter مسؤول عن تحويل مصدره إلى هذه البنية دون أي حساب أرصدة.
@@ -49,9 +64,9 @@ export interface LedgerEntry {
   occurredAt: string;
   /** نوع الحركة */
   kind: Exclude<StatementEntryKind, "opening">;
-  /** الجانب المدين (>= 0) */
+  /** الجانب المدين (>= 0) — أثر دفتري */
   debit: number;
-  /** الجانب الدائن (>= 0) */
+  /** الجانب الدائن (>= 0) — أثر دفتري */
   credit: number;
   /** رقم الفاتورة / السند / المرتجع */
   reference: string | null;
@@ -69,6 +84,24 @@ export interface LedgerEntry {
   currencyCode?: string | null;
   exchangeRate?: number | null;
   originalAmount?: number | null;
+  /** مصدر الحركة: دفتري يؤثر على الرصيد، مشتق، معلوماتي فقط، أو غير مصنف */
+  sourceKind?: StatementSourceKind;
+  /** سبب/مصدر الاشتقاق عند كون الصف مشتقاً أو معلوماتياً */
+  derivedFrom?: string | null;
+  /** مفتاح منع التكرار للمصدر إن توفّر */
+  sourceKey?: string | null;
+  /** حالة المستند أو القيد (POSTED / REVERSED / draft / cancelled...) */
+  status?: string | null;
+  /** مرجع القيد الأصلي إن كانت الحركة عكساً */
+  reversalOf?: string | null;
+  /** حقول المستند المستقلة عن الأثر الدفتري (لا تُجمع مع المدين/الدائن) */
+  documentTotal?: number | null;
+  paidAmount?: number | null;
+  remainingAmount?: number | null;
+  /** معرّفات الوعاء المالي للطرف النقدي (كل على حدة) */
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  walletId?: string | null;
   /** بيانات إضافية اختيارية (طريقة الدفع، المستودع...) */
   meta?: Record<string, unknown>;
 }
@@ -109,14 +142,25 @@ export interface StatementTransaction extends LedgerEntry {
 
 /** نتائج التحقق بين رصيد الدفتر والرصيد المخزَّن */
 export interface StatementIntegrity {
-  /** الرصيد المحسوب من الحركات الكاملة */
+  /** الرصيد المحسوب من الحركات الدفترية الكاملة */
   ledgerBalance: number;
   /** الرصيد المخزَّن في customers/suppliers.balance */
   cachedBalance: number | null;
-  /** الفرق = ledgerBalance - cachedBalance */
+  /** الفرق الموقَّع = ledgerBalance - cachedBalance */
   difference: number | null;
   /** هل هناك فرق يستدعي التحذير؟ */
   hasGap: boolean;
+  /** تصنيف دقيق لسبب الفرق — لا يُعرض سبب عام مضلل */
+  status: StatementIntegrityStatus;
+  /** هل تتساوى القيمة مقداراً وتختلف إشارةً أو تتعاكس إشارة الرصيدين؟ */
+  signInversionSuspected?: boolean;
+  /** عناصر الإثبات الدفترية */
+  entryCount?: number;
+  totalLedgerDebit?: number;
+  totalLedgerCredit?: number;
+  orphanCount?: number;
+  missingDocumentCount?: number;
+  glMismatch?: boolean;
 }
 
 /** المخرج النهائي المُطبَّع — كل قالب وكل تصدير يستهلك هذا فقط */
@@ -131,19 +175,29 @@ export interface StatementResult {
   };
   /** رصيد ما قبل بداية الفترة */
   openingBalance: number;
-  /** حركات الفترة فقط (بدون صف الرصيد الافتتاحي) */
+  /** حركات الفترة الدفترية فقط (بدون صف الرصيد الافتتاحي أو الصفوف المعلوماتية) */
   transactions: StatementTransaction[];
+  /** الصفوف المعلوماتية/المستندية (مثل فاتورة نقدية خالصة بلا قيد ذمة) — منفصلة عن المجاميع */
+  informationalRows?: StatementTransaction[];
+  /** عدد الصفوف المعلوماتية داخل الفترة */
+  informationalCount?: number;
   /** هل تُعرض الحركات المسددة كليًا؟ */
   includeZeroRows: boolean;
-  /** مجموع الحركات المُحتسبة داخل الفترة */
+  /** مجموع الحركات الدفترية المُحتسبة داخل الفترة */
   totalDebit: number;
   totalCredit: number;
   /** الرصيد الختامي = opening + totalDebit - totalCredit */
   closingBalance: number;
   direction: StatementDirection;
-  /** عدد الحركات المُحتسبة في المجاميع (قبل أي pagination للعرض) */
+  /** عدد الحركات الدفترية المُحتسبة في المجاميع (قبل أي pagination للعرض) */
   countedRows: number;
   integrity: StatementIntegrity;
+  /** هل تعذّر جلب مصدر إثراء اختياري مع سلامة الأرقام الدفترية؟ */
+  partialData?: boolean;
+  /** تنبيهات المصادر غير المكتملة أو غير المصنفة */
+  warnings?: string[];
+  /** وصف الفلاتر النشطة عند تصدير/طباعة عرض مفلتر */
+  filterDescription?: string | null;
   generatedAt: string;
 }
 

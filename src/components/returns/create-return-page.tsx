@@ -234,6 +234,7 @@ export function CreateReturnPage({
         uom_id: item.uom_id,
         sold: Number(item.sold ?? item.available),
         returned_before: Number(item.returned_before ?? 0),
+        sold_after_purchase: Number(item.sold_after_purchase ?? 0),
         available: Math.max(0, Number(item.available)),
         step: item.step > 0 ? item.step : 0.001,
         unit_price: item.unit_price,
@@ -315,8 +316,27 @@ export function CreateReturnPage({
     return { kind, name };
   }, [paymentSettlement, refundMethod]);
 
+  /* ── المورد النقدي ─────────────────────────────────────────────── */
+  // لا يحمل رصيدًا: المرتجع يُسترد نقدًا/بنكيًا فقط ولا يُسجّل له علينا ولا لنا عنده.
+  const isCashSupplierReturn = useMemo(() => {
+    if (isSales) return false;
+    const id = partyId || invoice?.party_id || "";
+    return Boolean(id && parties.find((p) => p.id === id)?.is_system);
+  }, [isSales, partyId, invoice?.party_id, parties]);
+  useEffect(() => {
+    if (isCashSupplierReturn && excessMode !== "refund") setExcessMode("refund");
+  }, [isCashSupplierReturn, excessMode]);
+  const cashSupplierError =
+    isCashSupplierReturn &&
+    activeLines.length > 0 &&
+    (settlementView.reduce > 0 || settlementView.partyCredit > 0)
+      ? isRtl
+        ? "لا يمكن تسجيل مرتجع على حساب المورد النقدي؛ المورد النقدي لا يحمل رصيدًا، فيجب استرداد قيمة المرتجع نقدًا أو بنكيًا"
+        : "A cash supplier return cannot go to the supplier account; it must be refunded in cash or by bank"
+      : null;
+
   /* ── التحقق ─────────────────────────────────────────────────────── */
-  const validation = useMemo(
+  const draftValidation = useMemo(
     () =>
       validateReturnDraft({
         kind,
@@ -329,6 +349,13 @@ export function CreateReturnPage({
         lines,
       }),
     [kind, isRtl, invoice, partyId, warehouseId, returnDate, lines],
+  );
+  const validation = useMemo(
+    () =>
+      cashSupplierError && !draftValidation.firstError
+        ? { ...draftValidation, valid: false, firstError: cashSupplierError }
+        : draftValidation,
+    [draftValidation, cashSupplierError],
   );
 
   /* ── الحفظ ──────────────────────────────────────────────────────── */
@@ -563,9 +590,18 @@ export function CreateReturnPage({
                   loading={itemsQuery.isFetching}
                   hasInvoice={Boolean(invoice)}
                   onQuantityChange={(key, qty) => setQuantities((cur) => ({ ...cur, [key]: qty }))}
-                  onReturnAll={() =>
-                    setQuantities(Object.fromEntries(lines.map((l) => [l.key, l.available])))
-                  }
+                  onSoldLimitExceeded={(line) => toast.warning(soldLimitMessage(line, isRtl))}
+                  onReturnAll={() => {
+                    setQuantities(Object.fromEntries(lines.map((l) => [l.key, l.available])));
+                    const limited = lines.filter((l) => (l.sold_after_purchase ?? 0) > 0);
+                    if (limited.length > 0) {
+                      toast.info(
+                        isRtl
+                          ? `تم بيع جزء من كمية ${limited.length === 1 ? `«${limited[0].name}»` : `${limited.length} أصناف`} في هذه الفاتورة؛ سُجّلت الكمية المتبقية فقط للإرجاع.`
+                          : `Part of ${limited.length === 1 ? `"${limited[0].name}"` : `${limited.length} items`} on this invoice was already sold; only the remaining quantity was entered.`,
+                      );
+                    }
+                  }}
                   onClearAll={() => setQuantities({})}
                   onExitForward={focusAfterLines}
                   onRequestInvoice={() =>
@@ -608,6 +644,7 @@ export function CreateReturnPage({
               }
               excessMode={excessMode}
               onExcessModeChange={setExcessMode}
+              creditDisabled={isCashSupplierReturn}
               refundMethod={refundMethod}
               onRefundMethodChange={setRefundMethod}
               paymentSettlement={paymentSettlement}
@@ -700,4 +737,14 @@ export function CreateReturnPage({
       </div>
     </div>
   );
+}
+
+/** رسالة تقييد كمية مرتجع المشتريات بما تبقى بعد البيع. */
+function soldLimitMessage(line: ReturnGridLine, isRtl: boolean): string {
+  const decimals = Math.min(6, (String(line.step).split(".")[1] ?? "").length);
+  const sold = (line.sold_after_purchase ?? 0).toFixed(decimals);
+  const remaining = line.available.toFixed(decimals);
+  return isRtl
+    ? `تم بيع ${sold} ${line.unit_label} من «${line.name}» من هذه الفاتورة؛ لا يمكن إرجاع إلا الكمية المتبقية (${remaining} ${line.unit_label}).`
+    : `${sold} ${line.unit_label} of "${line.name}" from this invoice were already sold; only the remaining ${remaining} ${line.unit_label} can be returned.`;
 }

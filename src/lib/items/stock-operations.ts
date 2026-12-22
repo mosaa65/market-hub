@@ -35,21 +35,26 @@ export interface StockOperationResult {
 
 export interface AdjustmentLine {
   productId: string;
-  /** Signed: positive increases the balance, negative decreases it. */
-  quantity: number;
-  unitCost: number;
+  /** Physically counted quantity (>= 0, up to 3 decimals). */
+  countedQty: number;
+  /** System balance the user saw when counting; the server rejects the post if it changed. */
+  expectedQty: number;
+  /** Only for a surplus of an item with no system cost; owner/accountant only. */
+  manualUnitCost?: number;
   note?: string;
 }
 
 /**
- * Posts a documented adjustment. Design rule #6: this is not a purchase either.
+ * Posts a documented stock-count adjustment. Design rule #6: this is not a purchase either.
+ * The server computes the difference and its cost; the date is always the business day.
  * The reason is mandatory and is stored on the movement itself.
  */
 export async function postStockAdjustment(input: {
   warehouseId: string;
   reason: string;
   note?: string;
-  effectiveDate: string;
+  /** One key per document; re-sending with the same key never posts twice. */
+  idempotencyKey: string;
   lines: AdjustmentLine[];
 }): Promise<StockOperationResult> {
   if (!input.reason?.trim()) {
@@ -58,6 +63,15 @@ export async function postStockAdjustment(input: {
   if (input.lines.length === 0) {
     return { ok: false, message: "لا توجد بنود في التسوية." };
   }
+  const badPrecision = input.lines.find(
+    (l) => Math.abs(l.countedQty * 1000 - Math.round(l.countedQty * 1000)) > 1e-6,
+  );
+  if (badPrecision) {
+    return { ok: false, message: "الكمية المعدودة تقبل ثلاث منازل عشرية كحد أقصى." };
+  }
+  if (input.lines.some((l) => l.countedQty < 0)) {
+    return { ok: false, message: "الكمية المعدودة لا يمكن أن تكون سالبة." };
+  }
 
   try {
     const res = await postStockAdjustmentFn({
@@ -65,11 +79,12 @@ export async function postStockAdjustment(input: {
         warehouseId: input.warehouseId,
         reason: input.reason,
         note: input.note ?? null,
-        effectiveDate: input.effectiveDate,
+        idempotencyKey: input.idempotencyKey,
         items: input.lines.map((line) => ({
           productId: line.productId,
-          quantity: line.quantity,
-          unitCost: line.unitCost,
+          countedQty: line.countedQty,
+          expectedQty: line.expectedQty,
+          manualUnitCost: line.manualUnitCost ?? null,
           note: line.note ?? null,
         })),
       },

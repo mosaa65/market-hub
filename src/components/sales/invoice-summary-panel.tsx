@@ -69,6 +69,9 @@ export interface InvoiceSummaryPanelProps {
   cashCustomerId: string;
   customerId: string;
   onCustomerChange: (id: string) => void;
+  /** اسم عابر على فاتورة العميل النقدي. */
+  walkInName?: string;
+  onWalkInNameChange?: (name: string) => void;
   paymentMethod: string;
   onPaymentMethodChange: (methodId: string) => void;
   paymentSplits: SplitPaymentEditorLine[];
@@ -126,6 +129,8 @@ export function InvoiceSummaryPanel({
   cashCustomerId,
   customerId,
   onCustomerChange,
+  walkInName,
+  onWalkInNameChange,
   paymentMethod,
   onPaymentMethodChange,
   paymentSplits,
@@ -241,12 +246,6 @@ export function InvoiceSummaryPanel({
           </span>
         </div>
 
-        {currencySlot && (
-          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
-            {currencySlot}
-          </div>
-        )}
-
         {/* ═══ ① الجهة (العميل) ═══ */}
         <div className="space-y-1.5 px-3 py-2.5">
           <div className="flex items-center justify-between">
@@ -268,6 +267,8 @@ export function InvoiceSummaryPanel({
               options={customers}
               value={customerId}
               onChange={onCustomerChange}
+              walkInName={walkInName}
+              onWalkInNameChange={onWalkInNameChange}
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "العميل" : "Customer"}
               emptyLabel={isRtl ? "اختر العميل…" : "Select customer…"}
@@ -339,6 +340,14 @@ export function InvoiceSummaryPanel({
                 {isRtl ? "تعديل التوزيع" : "Edit split"}
               </button>
             </p>
+          )}
+          {currencySlot && (
+            <div className="space-y-1 pt-1">
+              <span className="block text-[10px] font-bold text-muted-foreground">
+                {isRtl ? "عملة الدفع" : "Payment currency"}
+              </span>
+              {currencySlot}
+            </div>
           )}
         </div>
 
@@ -412,6 +421,8 @@ export function InvoiceSummaryPanel({
         <div className="border-t border-border/60 px-3 py-1.5">
           <button
             type="button"
+            data-form-nav
+            data-form-nav-advance
             onClick={() => setShowAdditional((visible) => !visible)}
             aria-expanded={showAdditional}
             className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"

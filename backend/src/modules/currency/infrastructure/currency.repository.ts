@@ -23,6 +23,8 @@ export interface ExchangeRateRow {
   effective_date: string;
   source: string | null;
   created_at: string;
+  created_by?: string | null;
+  created_by_name?: string | null;
 }
 
 @Injectable()
@@ -39,7 +41,12 @@ export class CurrencyRepository {
     return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
   }
 
-  async listCurrencies(tx: PoolClient, baseCurrency: string): Promise<CurrencyRow[]> {
+  async listCurrencies(
+    tx: PoolClient,
+    baseCurrency: string,
+    companyId?: string | null,
+    isolated = false,
+  ): Promise<CurrencyRow[]> {
     const { rows } = await tx.query<CurrencyRow>(
       `SELECT c.code::text AS code, c.name_ar, c.name_en, c.symbol,
               c.decimal_places, c.is_active, c.is_system, c.sort_order,
@@ -50,11 +57,14 @@ export class CurrencyRepository {
              FROM public.exchange_rates er
             WHERE er.from_currency = c.code
               AND er.to_currency = $1
-            ORDER BY er.effective_date DESC, er.created_at DESC
+               AND er.effective_date <= CURRENT_DATE
+               AND ($2::uuid IS NULL OR er.company_id = $2::uuid OR ($3::boolean = false AND er.company_id IS NULL))
+             ORDER BY CASE WHEN $2::uuid IS NOT NULL AND er.company_id = $2::uuid THEN 0 ELSE 1 END,
+                      er.effective_date DESC, er.created_at DESC
             LIMIT 1
          ) lr ON true
         ORDER BY c.sort_order ASC, c.code ASC`,
-      [baseCurrency],
+      [baseCurrency, companyId ?? null, isolated],
     );
     return rows;
   }
@@ -103,6 +113,30 @@ export class CurrencyRepository {
     return rows[0] ?? null;
   }
 
+  async createCurrency(
+    tx: PoolClient,
+    input: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    },
+  ): Promise<CurrencyRow> {
+    const { rows } = await tx.query<CurrencyRow>(
+      `INSERT INTO public.currencies (code, name_ar, name_en, symbol, decimal_places, is_active, is_system)
+       VALUES ($1::char(3), $2, $3, $4, $5, true, false)
+       RETURNING code::text AS code, name_ar, name_en, symbol, decimal_places,
+                 is_active, is_system, sort_order`,
+      [input.code, input.name_ar, input.name_en, input.symbol, input.decimal_places],
+    );
+    return rows[0];
+  }
+
+  async setBaseCurrency(tx: PoolClient, code: string): Promise<void> {
+    await tx.query(`UPDATE public.company_settings SET currency = $1 WHERE id = 1`, [code]);
+  }
+
   async listRates(
     tx: PoolClient,
     filter: {
@@ -116,14 +150,16 @@ export class CurrencyRepository {
   ): Promise<ExchangeRateRow[]> {
     const limit = Math.min(Math.max(filter.limit ?? 200, 1), 1000);
     const { rows } = await tx.query<ExchangeRateRow>(
-      `SELECT id::text AS id, from_currency::text AS from_currency,
+      `SELECT er.id::text AS id, er.from_currency::text AS from_currency,
               to_currency::text AS to_currency, rate::float8 AS rate,
-              effective_date::text AS effective_date, source, created_at::text AS created_at
-         FROM public.exchange_rates
-        WHERE ($1::char(3) IS NULL OR from_currency = $1::char(3))
-          AND ($2::char(3) IS NULL OR to_currency = $2::char(3))
-          AND ($4::uuid IS NULL OR company_id = $4::uuid OR ($5::boolean = false AND company_id IS NULL))
-        ORDER BY effective_date DESC, created_at DESC
+              effective_date::text AS effective_date, source, er.created_at::text AS created_at,
+              er.created_by::text AS created_by, p.full_name AS created_by_name
+         FROM public.exchange_rates er
+         LEFT JOIN public.profiles p ON p.id = er.created_by
+        WHERE ($1::char(3) IS NULL OR er.from_currency = $1::char(3))
+          AND ($2::char(3) IS NULL OR er.to_currency = $2::char(3))
+          AND ($4::uuid IS NULL OR er.company_id = $4::uuid OR ($5::boolean = false AND er.company_id IS NULL))
+        ORDER BY er.effective_date DESC, er.created_at DESC
         LIMIT $3`,
       [
         filter.from ?? null,
@@ -211,13 +247,13 @@ export class CurrencyRepository {
     tx: PoolClient,
     action: string,
     entityType: string,
-    entityId: string,
+    entityId: string | null,
     actorId: string,
     payload: Record<string, unknown>,
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.audit_logs (action, entity_type, entity_id, actor_id, payload)
-       VALUES ($1, $2, $3::text, $4::uuid, $5::jsonb)`,
+       VALUES ($1, $2, $3::uuid, $4::uuid, $5::jsonb)`,
       [action, entityType, entityId, actorId, JSON.stringify(payload)],
     );
   }

@@ -34,6 +34,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     vite: {
+      // Pre-bundle the lazily imported screenshot engine so Vite resolves it
+      // consistently during dev-server startup and dependency optimization.
+      optimizeDeps: {
+        include: ["modern-screenshot"],
+      },
       server: {
         host: "0.0.0.0",
         // 3000 للواجهة و3001 للباك إند — نفس منافذ npm run dev وDocker.

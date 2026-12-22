@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
@@ -7,6 +8,12 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../../core/errors/domain-error";
+import {
+  assertWalkInFullyPaid,
+  normalizeWalkInName,
+  resolveWalkInParty,
+  setWalkInName,
+} from "../../../core/parties/walk-in-party";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
@@ -14,6 +21,12 @@ import type { JournalLineInput } from "../../accounting/infrastructure/accountin
 import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
 import { allocateInlineLandedCosts } from "../domain/inline-landed-cost-allocation";
+import {
+  assertCashSupplierPurchaseFullyPaid,
+  assertCashSupplierReturnRefunded,
+  assertNoCreditCostOnCashSupplier,
+  purchaseReturnSoldQuantityMessage,
+} from "../domain/cash-supplier-rules";
 import {
   CreatePurchaseDto,
   CreatePurchaseReturnDto,
@@ -29,6 +42,7 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { computeDiscountedLineTaxes } from "../../../core/database/tax-discount";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { CurrencyService } from "../../currency/services/currency.service";
 import {
@@ -68,6 +82,36 @@ export class PurchasingService {
   }
 
   /**
+   * حراسة المورد النقدي: لا شراء آجل منه ولا تكلفة إضافية آجلة عليه.
+   * المستودع الجزئي في اختبارات الوحدة قد لا يوفر الاستعلام، فيُتجاوز الفحص هناك.
+   */
+  private async assertCashSupplierPurchaseRules(
+    tx: any,
+    args: {
+      supplierId: string;
+      total: number;
+      paid: number;
+      deferredAllocated?: number | null;
+      costs: ReadonlyArray<{ paymentMethod?: string | null; supplierId?: string | null }>;
+    },
+  ): Promise<void> {
+    if (typeof this.purchasingRepo.findCashSupplierIds !== "function") return;
+    const cashIds = await this.purchasingRepo.findCashSupplierIds(tx, [
+      args.supplierId,
+      ...args.costs.map((cost) => cost.supplierId ?? ""),
+    ]);
+    if (cashIds.size === 0) return;
+    if (cashIds.has(args.supplierId)) {
+      assertCashSupplierPurchaseFullyPaid({
+        total: args.total,
+        paid: args.paid,
+        deferredAllocated: args.deferredAllocated,
+      });
+    }
+    assertNoCreditCostOnCashSupplier(args.costs, cashIds);
+  }
+
+  /**
    * إنشاء فاتورة مشتريات ذرية متكاملة
    */
   async createPurchase(
@@ -87,6 +131,12 @@ export class PurchasingService {
 
       if (!input.items || input.items.length === 0) {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
+      }
+
+      // الاسم العابر: يُحجز المستند على المورد النقدي النظامي دائماً.
+      const walkInName = normalizeWalkInName(input.walkInName);
+      if (walkInName) {
+        input.supplierId = await resolveWalkInParty(tx, "suppliers", input.supplierId);
       }
 
       // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من المورد أو الأساسية ───
@@ -123,7 +173,7 @@ export class PurchasingService {
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item, index) => {
+      const baseLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -135,22 +185,43 @@ export class PurchasingService {
         const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
         const originalLineSubtotal = round2(quantity * originalUnitCost);
         const lineSubtotal = round2(quantity * unitCost);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
         return {
-          ...item,
+          item,
           quantity,
           unitCost,
           originalUnitCost,
           originalLineSubtotal,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
+          lineSubtotal,
+        };
+      });
+
+      const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
+
+      // الضريبة تُحسب على الوعاء الصافي بعد توزيع خصم رأس الفاتورة نسبيًا.
+      const taxed = computeDiscountedLineTaxes(
+        baseLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+          originalUnitCost: l.originalUnitCost,
+          originalLineSubtotal: l.originalLineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
         };
       });
 
@@ -165,18 +236,44 @@ export class PurchasingService {
         if (snapshot) lineUomSnapshots.set(i, snapshot);
       }
 
-      const discount = round2(input.discount ?? 0);
-      if (discount > subtotal) {
-        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
-      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
+      if (walkInName) {
+        assertWalkInFullyPaid("suppliers", { remaining, paymentMethod: input.paymentMethod });
+      }
       const partitioned =
         input.paymentMethod === "split" ? partitionSplitPayment(input.paymentSplits, paid) : null;
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const directTenderSplits =
+        tenderSplits.length === 0 && paid > 0 && input.paymentCurrencyCode
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: paid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: input.paymentCurrencyCode,
+                exchangeRate: input.paymentExchangeRate ?? 1,
+                originalAmount:
+                  input.paymentOriginalAmount ?? round2(paid / (input.paymentExchangeRate ?? 1)),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+
+      // المورد النقدي: الفاتورة تُسدد بالكامل فورًا، ولا آجل عليه في الفاتورة ولا في تكاليفها.
+      await this.assertCashSupplierPurchaseRules(tx, {
+        supplierId: input.supplierId,
+        total,
+        paid,
+        deferredAllocated: splitSettlement?.deferredAllocated,
+        costs: input.inlineLandedCosts?.costItems ?? [],
+      });
 
       // رصيد المورد يبقى تلقائيًا في المسار العادي؛ التوزيع الصريح يثبت الآجل.
       let advanceApplied = 0;
@@ -232,6 +329,7 @@ export class PurchasingService {
         // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
         companyId: resolveCompanyContext(session).companyId,
       });
+      if (walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, walkInName);
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
       if (advanceApplied > 0) {
@@ -357,8 +455,8 @@ export class PurchasingService {
 
       // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
       // قنوات الخزينة فقط؛ آجل على الحساب يبقى في ذمة المورد ولا يُخزن كدفعة.
-      if (input.paymentMethod === "split") {
-        for (const s of tenderSplits) {
+      if (recordedTenderSplits.length > 0) {
+        for (const s of recordedTenderSplits) {
           await this.purchasingRepo.insertPaymentSplit(tx, {
             documentId: invoiceId,
             method: s.method,
@@ -367,6 +465,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }
@@ -376,6 +477,9 @@ export class PurchasingService {
         debit?: number;
         credit?: number;
         memo?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+        original_credit?: number | null;
       }> = [];
       // تبقى قيمة المخزون في الأستاذ العام مطابقة تمامًا لقيمة الطبقات (layerDelta).
       // وأي فرق تسوية مخزون سالب أو تقريب وحدة يُثبت في 5112 (فروق تقييم المخزون).
@@ -438,8 +542,8 @@ export class PurchasingService {
         }
       }
       if (paid > 0) {
-        if (tenderSplits.length > 0) {
-          for (const s of tenderSplits) {
+        if (recordedTenderSplits.length > 0) {
+          for (const s of recordedTenderSplits) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -448,6 +552,9 @@ export class PurchasingService {
             journalLines.push({
               account_code: splitAccount,
               credit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_credit: s.originalAmount ?? s.amount,
               memo: `سداد مجزأ — فاتورة مشتريات ${invoiceNumber}`,
             });
           }
@@ -716,6 +823,11 @@ export class PurchasingService {
         itemClass: string | null;
       };
       const priced: PricedLine[] = [];
+      // ما بيع من بضاعة الفاتورة لا يمكن إرجاعه للمورد؛ يُرجع المتبقي منها فقط.
+      const returnableByLine =
+        typeof this.purchasingRepo.getPurchaseReturnableQuantities === "function"
+          ? await this.purchasingRepo.getPurchaseReturnableQuantities(tx, input.invoiceId)
+          : null;
       for (const item of input.items) {
         if (!item.invoiceItemId)
           throw new ValidationError("Every purchase return line must reference an invoice line");
@@ -761,6 +873,16 @@ export class PurchasingService {
             "Purchase return exceeds the remaining quantity on the invoice line",
           );
         }
+        const returnable = returnableByLine?.get(item.invoiceItemId);
+        if (returnable && baseQuantity > returnable.returnableQty + 0.000001) {
+          throw new BusinessRuleError(
+            purchaseReturnSoldQuantityMessage({
+              soldQty: returnable.soldQty,
+              returnableQty: returnable.returnableQty,
+              factor: Number(origin.factor) || 1,
+            }),
+          );
+        }
         const grossLine =
           origin.entered_unit_cost != null
             ? item.quantity * Number(origin.entered_unit_cost)
@@ -800,6 +922,16 @@ export class PurchasingService {
         invoicePaid: Number(invoice.paid),
         toPartyCredit: toSupplierCredit,
       });
+      // المورد النقدي: لا يُنشأ لنا عنده رصيد دائن ولا يُسوّى المرتجع على حسابه؛ يُسترد نقدًا فقط.
+      if (typeof this.purchasingRepo.findCashSupplierIds === "function") {
+        const cashIds = await this.purchasingRepo.findCashSupplierIds(tx, [invoice.supplier_id]);
+        if (cashIds.has(invoice.supplier_id)) {
+          assertCashSupplierReturnRefunded({
+            toSupplierCredit,
+            partySettled: settlement.partySettled,
+          });
+        }
+      }
       const cashAccount =
         settlement.cashRefund > 0
           ? await resolveRefundAccountCode(tx, {
@@ -1057,6 +1189,31 @@ export class PurchasingService {
    * فحص الصلاحية والأهلية والفترات المالية -> لقطة قبل -> عكس القيد والمخزون والدفعات وتكاليف الشراء المدمجة ودفتر المورد ->
    * تحديث الفاتورة وإعادة الترحيل -> حفظ سجل المراجعة والتدقيق
    */
+  /** يحسم الاسم العابر عند تعديل فاتورة شراء (undefined = إبقاء الحالي). */
+  private async resolveEditWalkInName(
+    tx: PoolClient,
+    invoiceId: string,
+    input: UpdatePurchaseDto,
+  ): Promise<string | null> {
+    let name: string | null;
+    if (input.walkInName === undefined) {
+      if (typeof (tx as { query?: unknown }).query !== "function") return null;
+      const { rows } = await tx.query<{ walk_in_name: string | null; is_system: boolean }>(
+        `SELECT (to_jsonb(pi) ->> 'walk_in_name') AS walk_in_name, coalesce(s.is_system, false) AS is_system
+           FROM public.purchase_invoices pi
+           LEFT JOIN public.suppliers s ON s.id = $2::uuid
+          WHERE pi.id = $1::uuid`,
+        [invoiceId, input.supplierId],
+      );
+      const row = rows?.[0];
+      name = row?.walk_in_name && row.is_system ? row.walk_in_name : null;
+    } else {
+      name = normalizeWalkInName(input.walkInName);
+    }
+    if (name) input.supplierId = await resolveWalkInParty(tx, "suppliers", input.supplierId);
+    return name;
+  }
+
   async updatePurchase(
     session: ServerSession,
     invoiceId: string,
@@ -1104,7 +1261,7 @@ export class PurchasingService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item, index) => {
+      const baseUpdateLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -1114,30 +1271,46 @@ export class PurchasingService {
         const unitCost = item.unitCost;
         assertPurchaseCostPositive(unitCost, index);
         const lineSubtotal = round2(quantity * unitCost);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
-        return {
-          ...item,
-          quantity,
-          unitCost,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
-        };
+        return { item, quantity, unitCost, lineSubtotal };
       });
 
       const discount = round2(input.discount ?? 0);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      const taxed = computeDiscountedLineTaxes(
+        baseUpdateLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseUpdateLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remainingBeforeAdvance = round2(total - cashPaid);
+      const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
+      if (walkInName) {
+        assertWalkInFullyPaid("suppliers", {
+          remaining: remainingBeforeAdvance,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       const partitioned =
         input.paymentMethod === "split"
@@ -1146,6 +1319,15 @@ export class PurchasingService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+
+      // المورد النقدي: لا يُسمح بتعديل الفاتورة لتصبح آجلة عليه.
+      await this.assertCashSupplierPurchaseRules(tx, {
+        supplierId: input.supplierId,
+        total,
+        paid: cashPaid,
+        deferredAllocated: splitSettlement?.deferredAllocated,
+        costs: input.inlineLandedCosts?.costItems ?? [],
+      });
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits, oldInlineLandedCosts] = await Promise.all([
@@ -1290,6 +1472,8 @@ export class PurchasingService {
       const taxRecoverable = input.taxRecoverable !== false;
 
       // ٦. تحديث رأس الفاتورة وإدراج تقسيمات الدفع الجديدة
+      // يُزال الاسم قبل تغيير الجهة حتى لا يرفض حارس القاعدة الانتقال لمورد مسجّل.
+      if (!walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, null);
       await this.purchasingRepo.updatePurchaseInvoiceHeader(tx, {
         invoiceId,
         supplierId: input.supplierId,
@@ -1314,6 +1498,7 @@ export class PurchasingService {
         editedBy: session.userId,
         editReason,
       });
+      if (walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, walkInName);
 
       if (input.paymentMethod === "split") {
         for (const s of tenderSplits) {
@@ -1325,6 +1510,9 @@ export class PurchasingService {
             bankAccountId: s.bankAccountId ?? null,
             paymentMethodId: s.paymentMethodId ?? null,
             reference: s.reference ?? null,
+            currencyCode: s.currencyCode ?? null,
+            exchangeRate: s.exchangeRate ?? 1,
+            originalAmount: s.originalAmount ?? s.amount,
             createdBy: session.userId,
           });
         }

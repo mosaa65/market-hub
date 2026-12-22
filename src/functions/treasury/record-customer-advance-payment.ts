@@ -4,6 +4,8 @@ import { nestApi } from "@/lib/api/nest-client";
 export interface RecordCustomerAdvancePaymentInput {
   customerId: string;
   amount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   method: string;
   paymentMethodId?: string | null;
   cashboxId?: string | null;

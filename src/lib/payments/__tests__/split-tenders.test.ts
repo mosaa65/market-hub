@@ -37,8 +37,8 @@ const description = describeSplitTenders(mixed, {
   cash: "نقدًا",
   bank_transfer: "تحويل بنكي",
 });
-assert.match(description, /من حساب العميل: 30000\.00/);
-assert.match(description, /آجل على الحساب: 30000\.00/);
+assert.match(description, /من حساب العميل: 30,000/);
+assert.match(description, /آجل على الحساب: 30,000/);
 
 const creditOnly = buildSplitTenders({ customer_credit: 50_000, credit: 50_000 }, 100_000);
 assert.equal(creditOnly.tenders.length, 0);

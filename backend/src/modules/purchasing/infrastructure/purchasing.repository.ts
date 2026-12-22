@@ -140,6 +140,54 @@ export class PurchasingRepository {
     return { factor, increment: Number(row.increment) || 1 };
   }
 
+  /**
+   * الكمية القابلة للإرجاع لكل سطر في فاتورة المشتريات (بالوحدة الأساسية) بعد خصم
+   * المرتجع سابقًا وما بيع من بضاعتها — المصدر الواحد مع شاشة المرتجع.
+   */
+  async getPurchaseReturnableQuantities(
+    tx: PoolClient,
+    invoiceId: string,
+  ): Promise<
+    Map<string, { invoiceQty: number; returnedQty: number; soldQty: number; returnableQty: number }>
+  > {
+    const { rows } = await tx.query<{
+      invoice_item_id: string;
+      invoice_quantity: string;
+      returned_quantity: string;
+      sold_quantity: string;
+      returnable_quantity: string;
+    }>(
+      `SELECT invoice_item_id::text, invoice_quantity::text, returned_quantity::text,
+              sold_quantity::text, returnable_quantity::text
+         FROM public.purchase_invoice_returnable_quantities($1::uuid)`,
+      [invoiceId],
+    );
+    return new Map(
+      rows.map((row) => [
+        row.invoice_item_id,
+        {
+          invoiceQty: Number(row.invoice_quantity),
+          returnedQty: Number(row.returned_quantity),
+          soldQty: Number(row.sold_quantity),
+          returnableQty: Number(row.returnable_quantity),
+        },
+      ]),
+    );
+  }
+
+  /** معرّفات الموردين النقديين للنظام (is_system / CASH_SUPPLIER) من بين المعرّفات المعطاة. */
+  async findCashSupplierIds(tx: PoolClient, supplierIds: string[]): Promise<Set<string>> {
+    const ids = [...new Set(supplierIds.filter(Boolean))];
+    if (ids.length === 0) return new Set();
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id::text AS id FROM public.suppliers
+        WHERE id = ANY($1::uuid[])
+          AND (coalesce(is_system, false) OR system_key = 'CASH_SUPPLIER')`,
+      [ids],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   async getSupplierBalanceForUpdate(tx: PoolClient, supplierId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
       "SELECT coalesce(balance, 0)::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",
@@ -288,6 +336,9 @@ export class PurchasingRepository {
       cashboxId: string | null;
       bankAccountId: string | null;
       paymentMethodId: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
       reference: string | null;
       createdBy: string;
     },
@@ -301,9 +352,10 @@ export class PurchasingRepository {
     await tx.query(
       `INSERT INTO public.payment_splits
          (document_type, document_id, method, amount, cashbox_id, bank_account_id,
-          payment_method_id, reference, created_by)
+           payment_method_id, reference, created_by, currency_code, exchange_rate, original_amount)
        VALUES ('purchase_invoice', $1::uuid, $2, $3::numeric, $4::uuid, $5::uuid,
-               $6, $7, $8::uuid)`,
+                $6, $7, $8::uuid, coalesce($9::char(3), 'YER'),
+                coalesce($10::numeric, 1), $11::numeric)`,
       [
         s.documentId,
         method,
@@ -313,6 +365,9 @@ export class PurchasingRepository {
         s.paymentMethodId,
         s.reference,
         s.createdBy,
+        s.currencyCode ?? null,
+        s.exchangeRate ?? 1,
+        s.originalAmount != null ? String(s.originalAmount) : null,
       ],
     );
   }
@@ -554,6 +609,8 @@ export class PurchasingRepository {
       last_edited_at: string | null;
       last_edited_by: string | null;
       last_edit_reason: string | null;
+      /** اسم عابر على مستند الجهة النقدية (قبل الترحيل: null). */
+      walk_in_name: string | null;
     }>(
       `SELECT id::text, invoice_number, supplier_id::text, warehouse_id::text,
               status::text, payment_status::text,
@@ -567,7 +624,8 @@ export class PurchasingRepository {
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
               currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               coalesce(revision_count, 1) AS revision_count,
-              last_edited_at::text, last_edited_by::text, last_edit_reason
+              last_edited_at::text, last_edited_by::text, last_edit_reason,
+              (to_jsonb(purchase_invoices) ->> 'walk_in_name') AS walk_in_name
          FROM public.purchase_invoices
         WHERE id = $1::uuid
         FOR UPDATE`,

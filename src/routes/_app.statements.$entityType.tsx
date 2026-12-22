@@ -1,4 +1,4 @@
-﻿/**
+/**
  * /statements/$entityType — شاشة كشف الحساب
  *
  * لكل نوع كشف مسار مستقل في القائمة الجانبية: العملاء، الموردون، والصندوق/البنك.
@@ -38,10 +38,7 @@ import { exportStatementToCsv, statementFilename } from "@/lib/statements/export
 import { Ltr } from "@/components/ltr-value";
 import { fmtAmount, fmtOrDash } from "@/lib/statements/format";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import {
-  paymentMethodLabel as paymentMethodLabelFromCatalog,
-  paymentUiText,
-} from "@/lib/payments/payment-methods";
+import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
 import { kindLabel } from "@/lib/statements/engine";
 import {
   DEFAULT_COMPANY_INFO,
@@ -49,9 +46,18 @@ import {
   type StatementCompanyInfo,
 } from "@/lib/statements/company";
 import { StatementIntegrityBadge } from "@/components/statements/statement-integrity-badge";
-import { CASH_ENTITY_ID, treasuryEntityId } from "@/lib/statements/adapters/cash";
+import {
+  CASH_ENTITY_ID,
+  isValidTreasuryEntityId,
+  treasuryEntityId,
+} from "@/lib/statements/adapters/cash";
 import { useCashboxes } from "@/hooks/use-cashboxes";
-import type { StatementFieldKey, StatementTransaction } from "@/lib/statements/types";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import type {
+  StatementFieldKey,
+  StatementResult,
+  StatementTransaction,
+} from "@/lib/statements/types";
 import { StatementEntryDetails } from "@/components/statements/entry-details";
 import { StatementDateControls } from "@/components/statements/statement-date-controls";
 import { money } from "@/lib/format";
@@ -75,6 +81,14 @@ import { statementToContext } from "@/lib/communication";
 import { getReportPreferences, saveReportPreferences } from "@/lib/statements/local-storage";
 import { reportTypeForEntity } from "@/lib/statements/report-registry";
 import { VortexDateBadge } from "@/components/vortex-ui";
+import { CopyNumberButton } from "@/components/vouchers/voucher-display";
+import { getRecordsFilterSettings } from "@/lib/records/filter-settings";
+import {
+  datePresetMode,
+  isDatePreset,
+  matchDatePreset,
+  resolveDatePreset,
+} from "@/lib/records/date-presets";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   CustomerFormDialog,
@@ -114,27 +128,11 @@ interface PartyOption {
 
 const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
   {
-    key: "index",
-    labelAr: "م",
-    labelEn: "#",
-    defaultVisible: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
     key: "date",
     labelAr: "العملية والتاريخ",
     labelEn: "Operation & date",
     defaultVisible: true,
     essential: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
-    key: "reference",
-    labelAr: "المرجع",
-    labelEn: "Reference",
-    defaultVisible: true,
     groupAr: "الحركة",
     groupEn: "Movement",
   },
@@ -207,6 +205,9 @@ const STATEMENT_SORT_OPTIONS = [
   { value: "reference-desc", label: "رقم المرجع: تنازلي" },
 ];
 
+/** مفتاح حفظ «إعدادات الفلترة» لشاشات الكشوفات (عملاء، موردين، صندوق). */
+const STATEMENT_FILTER_SETTINGS_SCOPE = "statements";
+
 /** عدد الحركات المعروضة في كل دفعة — نفس حجم صفحة سجل المبيعات. */
 const STATEMENT_PAGE_SIZE = 50;
 
@@ -246,8 +247,18 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** هل يصلح المعرّف لنوع الكشف؟ يمنع إرسال معرّف الصندوق كمعرّف مورد/عميل. */
 function isPartyIdValidFor(type: "customer" | "supplier" | "cash", id: string): boolean {
   if (!id) return false;
-  if (type === "cash") return id.startsWith("treasury:") || id === CASH_ENTITY_ID;
+  if (type === "cash") return isValidTreasuryEntityId(id);
   return UUID_PATTERN.test(id);
+}
+
+function pickInitialPartyId(
+  type: "customer" | "supplier" | "cash",
+  candidates: Array<string | undefined | null>,
+): string {
+  for (const candidate of candidates) {
+    if (candidate && isPartyIdValidFor(type, candidate)) return candidate;
+  }
+  return "";
 }
 
 export function StatementPage() {
@@ -258,22 +269,43 @@ export function StatementPage() {
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
-  const savedPreferences = useMemo(() => getReportPreferences(), []);
+  const { banks, wallets, accounts: allBankAccounts } = useCompanyBankAccounts();
+  /*
+   * الفترة عند فتح الكشف: إن حدّد المستخدم فترة افتراضية في «إعدادات الفلترة»
+   * (اليوم، أمس، هذا الأسبوع…) تُحسب لحظة الفتح وتتقدّم على آخر فترة محفوظة.
+   */
+  const savedPreferences = useMemo(() => {
+    const prefs = getReportPreferences();
+    const { defaultDatePreset } = getRecordsFilterSettings(STATEMENT_FILTER_SETTINGS_SCOPE);
+    if (!defaultDatePreset) return prefs;
+    const range = resolveDatePreset(defaultDatePreset);
+    return { ...prefs, from: range.from, to: range.to, preset: datePresetMode(defaultDatePreset) };
+  }, []);
   const queryClient = useQueryClient();
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
-  // المعرّف المحفوظ يخص نوع الكشف الذي حُفظ فيه فقط؛ كان معرّف الصندوق
-  // («treasury:...») يتسرّب إلى كشف الموردين فيُرسل كـ supplier_id ويفشل الطلب.
   const savedEntityId = savedPreferences.entityType === partyType ? savedPreferences.entityId : "";
-  const [partyId, setPartyId] = useState<string>(
-    searchParams.entityId ?? searchParams.customerId ?? savedEntityId ?? "",
+  const [partyId, setPartyId] = useState<string>(() =>
+    pickInitialPartyId(
+      partyType,
+      partyType === "customer"
+        ? [searchParams.customerId, searchParams.entityId, savedEntityId]
+        : [searchParams.entityId, savedEntityId],
+    ),
   );
   // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
-  // فنصفّر الاختيار عند تغيّر النوع حتى لا يُستخدم معرّف نوع آخر.
+  // فنصفّر الاختيار ونحترم معرّفات الرابط الصالحة فقط لكل نوع.
   const [lastPartyType, setLastPartyType] = useState(partyType);
   if (lastPartyType !== partyType) {
     setLastPartyType(partyType);
-    setPartyId(searchParams.entityId ?? "");
+    setPartyId(
+      pickInitialPartyId(
+        partyType,
+        partyType === "customer"
+          ? [searchParams.customerId, searchParams.entityId]
+          : [searchParams.entityId],
+      ),
+    );
   }
   const [partyList, setPartyList] = useState<PartyOption[]>([]);
   const [loadingParties, setLoadingParties] = useState(false);
@@ -294,11 +326,12 @@ export function StatementPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState("all");
   const [recordFilters, setRecordFilters] = useState<
-    Record<string, string | { from?: string; to?: string } | undefined>
+    Record<string, string | { from?: string; to?: string; preset?: string } | undefined>
   >(() => ({
     date: {
       from: savedPreferences.from || undefined,
       to: savedPreferences.to || undefined,
+      preset: matchDatePreset(savedPreferences.from, savedPreferences.to) ?? undefined,
     },
     include_zero: savedPreferences.includeZeroRows || settings.includeZeroRowsDefault ? "true" : "",
   }));
@@ -336,59 +369,95 @@ export function StatementPage() {
     });
   }, [partyType, partyId, from, to, activePreset, includeZero, visibleColumns]);
 
+  // مسح أي نافذة تفاصيل أو مشاركة أو بحث/فلتر سريع عند تغيّر الحساب المختار لمنع اختلاط البيانات.
+  useEffect(() => {
+    setDetailEntry(null);
+    setShareOpen(false);
+    setTableSearch("");
+    setQuickFilter("all");
+  }, [partyId, partyType]);
+
   // جلب أطراف الحسابات
   useEffect(() => {
     let cancelled = false;
 
     async function loadParties() {
       if (partyType === "cash") {
-        const mainCashbox = activeCashboxes.find((box) => box.is_default) ?? activeCashboxes[0];
-        const treasuryOptions: PartyOption[] = [
-          {
-            id: treasuryEntityId("cashbox", mainCashbox?.id ?? "none"),
-            name: mainCashbox
-              ? ar
-                ? `${paymentUiText("defaultTill", "ar")} — ${mainCashbox.name_ar}`
-                : `Main cashbox — ${mainCashbox.name_en || mainCashbox.name_ar}`
-              : ar
-                ? `${paymentUiText("defaultTill", "ar")} (غير مسجل)`
-                : "Main cashbox (not configured)",
-          },
+        const treasuryOptions: PartyOption[] = [];
+        for (const box of activeCashboxes) {
+          treasuryOptions.push({
+            id: treasuryEntityId("cashbox", box.id),
+            name: ar
+              ? `صندوق — ${box.name_ar}${box.is_default ? " (رئيسي)" : ""}`
+              : `Cashbox — ${box.name_en || box.name_ar}${box.is_default ? " (Default)" : ""}`,
+          });
+        }
+        for (const bank of banks) {
+          treasuryOptions.push({
+            id: treasuryEntityId("account", bank.id),
+            name: ar
+              ? `بنك — ${bank.name_ar}${bank.is_default ? " (افتراضي)" : ""}`
+              : `Bank — ${bank.name_en || bank.name_ar}${bank.is_default ? " (Default)" : ""}`,
+          });
+        }
+        for (const wallet of wallets) {
+          treasuryOptions.push({
+            id: treasuryEntityId("account", wallet.id),
+            name: ar
+              ? `محفظة — ${wallet.name_ar}${wallet.is_default ? " (افتراضية)" : ""}`
+              : `Wallet — ${wallet.name_en || wallet.name_ar}${wallet.is_default ? " (Default)" : ""}`,
+          });
+        }
+        treasuryOptions.push(
           {
             id: "treasury:group:bank",
-            name: ar ? "حساب البنوك" : "Bank account",
+            name: ar ? "حساب البنوك (مجمّع)" : "Bank accounts (grouped)",
           },
           {
             id: "treasury:group:wallet",
-            name: ar ? "حساب المحافظ" : "Wallet account",
+            name: ar ? "حساب المحافظ (مجمّع)" : "Wallet accounts (grouped)",
           },
-        ];
+          {
+            id: `${CASH_ENTITY_ID}:unassigned`,
+            name: ar ? "غير مسند (بدون وعاء)" : "Unassigned (no vessel)",
+          },
+          {
+            id: CASH_ENTITY_ID,
+            name: ar ? "كل الأوعية (تقرير مجمّع)" : "All vessels (consolidated report)",
+          },
+        );
+        // إن كان المعرّف المطلوب يشير إلى حساب غير نشط، نضيفه للقائمة حتى لا يضيع الارتباط العميق
+        const deepCashId = searchParams.entityId ?? savedEntityId;
+        if (
+          deepCashId &&
+          isPartyIdValidFor("cash", deepCashId) &&
+          !treasuryOptions.some((o) => o.id === deepCashId)
+        ) {
+          const inactiveAcc = allBankAccounts.find(
+            (a) => treasuryEntityId("account", a.id) === deepCashId,
+          );
+          if (inactiveAcc) {
+            treasuryOptions.unshift({
+              id: deepCashId,
+              name: ar
+                ? `${inactiveAcc.name_ar} (غير نشط)`
+                : `${inactiveAcc.name_en || inactiveAcc.name_ar} (inactive)`,
+            });
+          }
+        }
+
         setPartyList(treasuryOptions);
-        const preferred = searchParams.entityId ?? savedEntityId;
-        // كما في فروع العملاء والموردين: نحفظ اختيار المستخدم الحالي إن كان سليماً.
         setPartyId((current) => {
-          if (current && treasuryOptions.some((option) => option.id === current)) return current;
-          if (preferred && treasuryOptions.some((option) => option.id === preferred))
-            return preferred;
-          return treasuryOptions[0].id;
+          if (current && isPartyIdValidFor("cash", current)) return current;
+          if (deepCashId && isPartyIdValidFor("cash", deepCashId)) return deepCashId;
+          return "";
         });
         return;
       }
 
       setLoadingParties(true);
-      /*
-       * لا نصفّر `partyId` هنا.
-       *
-       * كان `setPartyId("")` يُنفَّذ في كل مرة يعاد فيها تشغيل الأثر، فيمسح
-       * الاختيار الذي اختاره المستخدم للتو ويُعيد اختيار «أول طرف» تلقائياً —
-       * فيبدو المكوّن كأنه يرجف ولا يحفظ الاختيار. الاختيار يُثبَّت مرة واحدة
-       * عند التحميل فقط، أو يبقى كما هو إن كان لا يزال موجوداً في القائمة.
-       */
-      setDetailEntry(null);
       const table = partyType === "customer" ? "customers" : "suppliers";
       try {
-        // نفس منطق الكاش في سجلات العملاء والمبيعات: React Query بمفتاح النوع
-        // و staleTime، فلا يُعاد جلب القائمة عند التنقل بين الكشوفات.
         const list = await queryClient.fetchQuery({
           queryKey: ["statements", "parties", table],
           staleTime: 60_000,
@@ -408,18 +477,45 @@ export function StatementPage() {
         });
 
         if (cancelled) return;
-        setPartyList(list);
 
         const deepLink =
           partyType === "customer"
             ? (searchParams.customerId ?? searchParams.entityId)
             : searchParams.entityId;
+        const validDeepLink = deepLink && isPartyIdValidFor(partyType, deepLink) ? deepLink : "";
 
-        // نحترم اختيار المستخدم الحالي إن كان لا يزال موجوداً في القائمة.
+        let nextList = list;
+        if (validDeepLink && !nextList.some((p) => p.id === validDeepLink)) {
+          const { data: extraParty } = await supabase
+            .from(table)
+            .select("id, name, phone, balance, is_active")
+            .eq("id", validDeepLink)
+            .maybeSingle();
+          if (extraParty && !cancelled) {
+            const extra = extraParty as PartyOption & { is_active?: boolean | null };
+            nextList = [
+              {
+                id: extra.id,
+                name:
+                  extra.is_active === false
+                    ? `${extra.name} ${ar ? "(غير نشط)" : "(inactive)"}`
+                    : extra.name,
+                phone: extra.phone,
+                balance: Number(extra.balance ?? 0),
+              },
+              ...nextList,
+            ];
+          }
+        }
+
+        if (cancelled) return;
+        setPartyList(nextList);
+
+        // نحترم اختيار المستخدم أو الرابط العميق الصالح، ولا نختار أول طرف تلقائيًا بصمت.
         setPartyId((current) => {
-          if (current && list.some((p) => p.id === current)) return current;
-          if (deepLink && list.some((p) => p.id === deepLink)) return deepLink;
-          return list[0]?.id ?? "";
+          if (current && isPartyIdValidFor(partyType, current)) return current;
+          if (validDeepLink) return validDeepLink;
+          return "";
         });
       } catch (cause) {
         if (!cancelled) {
@@ -444,6 +540,9 @@ export function StatementPage() {
   }, [
     partyType,
     activeCashboxes,
+    banks,
+    wallets,
+    allBankAccounts,
     searchParams.customerId,
     searchParams.entityId,
     savedEntityId,
@@ -452,14 +551,23 @@ export function StatementPage() {
   ]);
 
   // استدعاء محرك كشف الحساب
-  const { result, layout, company, isLoading, isError, error, refetch } = useStatement({
-    entityType: partyType,
-    entityId: partyId,
-    from: from || null,
-    to: to || null,
-    includeZeroRows: includeZero,
-    enabled: isPartyIdValidFor(partyType, partyId),
-  });
+  const { result, layout, company, warnings, partialData, isLoading, isError, error, refetch } =
+    useStatement({
+      entityType: partyType,
+      entityId: partyId,
+      from: from || null,
+      to: to || null,
+      includeZeroRows: includeZero,
+      enabled: isPartyIdValidFor(partyType, partyId),
+    });
+
+  const isResultAligned = Boolean(
+    result &&
+    partyId &&
+    isPartyIdValidFor(partyType, partyId) &&
+    result.entity?.id === partyId &&
+    !isLoading,
+  );
 
   const currencySymbol = useMemo(
     () =>
@@ -706,24 +814,19 @@ export function StatementPage() {
     return true;
   }).length;
 
-  /** تطبيق فترة من مكوّن التاريخ أو من فترة لوحة التحكم، مع مزامنة شيت الفلترة. */
-  function applyDateRange(next: { from: string; to: string; preset: string }) {
-    setFrom(next.from);
-    setTo(next.to);
-    setActivePreset(next.preset);
-    setRecordFilters((current) => ({
-      ...current,
-      date: { from: next.from || undefined, to: next.to || undefined },
-    }));
-  }
-
   function applyRecordFilters(next: typeof recordFilters) {
     setRecordFilters(next);
     const dateRange = next.date;
     if (dateRange && typeof dateRange === "object") {
       setFrom(dateRange.from ?? "");
       setTo(dateRange.to ?? "");
-      setActivePreset("custom");
+      setActivePreset(
+        "preset" in dateRange && isDatePreset(dateRange.preset)
+          ? datePresetMode(dateRange.preset)
+          : dateRange.from || dateRange.to
+            ? "custom"
+            : "all",
+      );
     } else {
       setFrom("");
       setTo("");
@@ -744,25 +847,84 @@ export function StatementPage() {
     setQuickFilter("all");
   }
 
+  const hasActiveRowFilter = Boolean(
+    deferredSearch.trim() || quickFilter !== "all" || movementFilterCount > 0,
+  );
+
+  const filterDescription = useMemo(() => {
+    if (!hasActiveRowFilter) return null;
+    const parts: string[] = [];
+    if (deferredSearch.trim()) {
+      parts.push(ar ? `بحث: ${deferredSearch.trim()}` : `Search: ${deferredSearch.trim()}`);
+    }
+    if (quickFilter === "debit") {
+      parts.push(ar ? "عرض: المدين فقط" : "Quick: Debit only");
+    } else if (quickFilter === "credit") {
+      parts.push(ar ? "عرض: الدائن فقط" : "Quick: Credit only");
+    }
+    if (movementIndex.kind) {
+      parts.push(
+        ar
+          ? `النوع: ${kindLabel(movementIndex.kind as StatementTransaction["kind"], partyType, lang)}`
+          : `Type: ${kindLabel(movementIndex.kind as StatementTransaction["kind"], partyType, lang)}`,
+      );
+    }
+    if (movementIndex.paymentMethod) {
+      parts.push(
+        ar
+          ? `طريقة الدفع: ${movementIndex.paymentMethod}`
+          : `Method: ${movementIndex.paymentMethod}`,
+      );
+    }
+    if (movementIndex.reference) {
+      parts.push(
+        ar
+          ? `مرجع: ${movementIndex.reference === "has" ? "موجود" : "بدون"}`
+          : `Ref: ${movementIndex.reference}`,
+      );
+    }
+    return parts.join(" · ");
+  }, [hasActiveRowFilter, deferredSearch, quickFilter, movementIndex, partyType, lang, ar]);
+
+  const exportableResult = useMemo<StatementResult | null>(() => {
+    if (!isResultAligned || !result) return null;
+    if (!hasActiveRowFilter) {
+      return {
+        ...result,
+        transactions: statementRows.map((row, idx) => ({ ...row, index: idx + 1 })),
+      };
+    }
+    const filteredDebit = statementRows.reduce((sum, row) => sum + Number(row.debit ?? 0), 0);
+    const filteredCredit = statementRows.reduce((sum, row) => sum + Number(row.credit ?? 0), 0);
+    return {
+      ...result,
+      transactions: statementRows.map((row, idx) => ({ ...row, index: idx + 1 })),
+      totalDebit: Math.round((filteredDebit + Number.EPSILON) * 100) / 100,
+      totalCredit: Math.round((filteredCredit + Number.EPSILON) * 100) / 100,
+      countedRows: statementRows.length,
+      filterDescription: filterDescription ?? undefined,
+    };
+  }, [isResultAligned, result, hasActiveRowFilter, statementRows, filterDescription]);
+
   function handlePrintPDF() {
-    if (!result || !layout || !company) return;
+    if (!exportableResult || !layout || !company) return;
     printStatementDocument({
-      result,
+      result: exportableResult,
       layout,
       lang,
       currencySymbol,
       company: company as StatementCompanyInfo,
-      includeOpeningRow: layout.showOpeningRow,
+      includeOpeningRow: layout.showOpeningRow && !hasActiveRowFilter,
     });
   }
 
   function handleExportCsv() {
-    if (!result || !layout) return;
+    if (!exportableResult || !layout) return;
     exportStatementToCsv({
-      result,
+      result: exportableResult,
       layout,
       lang,
-      filename: statementFilename(result, lang),
+      filename: statementFilename(exportableResult, lang),
       currencySymbol,
     });
     toast.success(ar ? "تم تصدير الملف (CSV)" : "File exported (CSV)");
@@ -774,12 +936,12 @@ export function StatementPage() {
   );
 
   const shareContext = useMemo(() => {
-    if (!result || partyType === "cash") return null;
-    return statementToContext(result);
-  }, [partyType, result]);
+    if (!exportableResult || partyType === "cash") return null;
+    return statementToContext(exportableResult);
+  }, [partyType, exportableResult]);
 
   function handleShareStatement() {
-    if (!result) return;
+    if (!exportableResult || !isResultAligned) return;
     if (partyType === "cash") {
       toast.info(
         ar
@@ -799,7 +961,14 @@ export function StatementPage() {
     setShareOpen(true);
   }
 
-  const columns = (layout?.columns ?? []).filter((column) => visibleColumns[column.key]);
+  /*
+   * أعمدة السجل على الشاشة بنفس تنسيق سجلات المبيعات والمشتريات: عمود «العملية
+   * والتاريخ» يحمل رقم المرجع مع زر النسخ وشارة التاريخ والوقت، فلا داعي لعمود
+   * الترقيم «م» ولا لعمود «المرجع» المنفصل (يبقيان في الطباعة والتصدير).
+   */
+  const columns = (layout?.columns ?? []).filter(
+    (column) => column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
+  );
 
   /**
    * بند 14.6: يعرض المبلغ بالعملة الأصلية بجانب الأساسي («أصلي ≈ أساسي») عندما
@@ -826,8 +995,13 @@ export function StatementPage() {
         return <Ltr className="font-mono text-xs text-muted-foreground">{row.index}</Ltr>;
       case "date":
         return (
-          <div className="flex min-w-[10.5rem] flex-col items-start gap-1">
-            <Ltr className="font-mono text-xs font-bold text-primary">{row.reference ?? "—"}</Ltr>
+          <div className="flex min-w-[10.5rem] flex-col items-start py-0.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Ltr className="truncate font-mono text-xs font-bold text-primary">
+                {row.reference ?? "—"}
+              </Ltr>
+              {row.reference ? <CopyNumberButton value={row.reference} /> : null}
+            </div>
             <VortexDateBadge
               date={row.occurredAt}
               variant="subtle"
@@ -1029,14 +1203,12 @@ export function StatementPage() {
     setPartyIndexOpen(false);
   }
 
-  // إن أخرج الفهرس الطرفَ الحالي من القائمة ننتقل لأول طرف مطابق.
-  useEffect(() => {
-    if (partyType === "cash" || partyIndexActiveCount === 0) return;
-    if (filteredParties.length === 0) return;
-    if (!filteredParties.some((party) => party.id === partyId)) {
-      setPartyId(filteredParties[0].id);
-    }
-  }, [filteredParties, partyId, partyType, partyIndexActiveCount]);
+  // لا نبدّل الحساب المختار تلقائيًا بصمت عند تفعيل الفهرس — نحتفظ باختيار المستخدم ونُنبّهه فقط.
+  const selectedOutsideIndex =
+    partyType !== "cash" &&
+    partyIndexActiveCount > 0 &&
+    Boolean(partyId) &&
+    !filteredParties.some((party) => party.id === partyId);
 
   // تصفير الفهرس عند الانتقال بين كشف العملاء والموردين.
   useEffect(() => {
@@ -1090,7 +1262,7 @@ export function StatementPage() {
                 onClick={handleShareStatement}
                 variant="outline"
                 size="sm"
-                disabled={!result || partyType === "cash"}
+                disabled={!isResultAligned || partyType === "cash"}
                 className="h-8 gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 rounded-xl"
               >
                 <Share2 className="h-3.5 w-3.5" />
@@ -1100,7 +1272,7 @@ export function StatementPage() {
                 onClick={handleExportCsv}
                 variant="outline"
                 size="sm"
-                disabled={!result}
+                disabled={!isResultAligned}
                 className="h-8 gap-1.5 text-xs text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10 rounded-xl"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -1109,7 +1281,7 @@ export function StatementPage() {
               <Button
                 onClick={handlePrintPDF}
                 size="sm"
-                disabled={!result}
+                disabled={!isResultAligned}
                 className="h-8 gap-1.5 text-xs bg-primary rounded-xl"
               >
                 <Printer className="h-3.5 w-3.5" />
@@ -1177,9 +1349,6 @@ export function StatementPage() {
                 )}
               </Button>
             )}
-
-            {/* مكوّن التاريخ بجانب منتقي الطرف + زر فترة لوحة التحكم */}
-            <StatementDateControls from={from} to={to} lang={lang} onChange={applyDateRange} />
           </div>
         </div>
 
@@ -1209,6 +1378,13 @@ export function StatementPage() {
                   : "No matching accounts — adjust the index."}
               </span>
             )}
+            {selectedOutsideIndex && (
+              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-700 font-semibold">
+                {ar
+                  ? "الحساب المعروض حاليًا خارج نطاق الفهرس النشط"
+                  : "Currently selected account is outside the active index"}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setPartyIndex({})}
@@ -1219,13 +1395,13 @@ export function StatementPage() {
           </div>
         )}
 
-        {/* بطاقات الإجماليات الأربع — نفس VortexMetricCard المستخدمة في المبيعات */}
+        {/* بطاقات الإجماليات الأربع — بعناوين سياقية صحيحة لكل نوع حساب */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <VortexMetricCard
             title={ar ? "إجمالي الحركات" : "Total movements"}
             value={rawRows.length}
             type="count"
-            subtitle={ar ? "عملية في الكشف" : "operations in statement"}
+            subtitle={ar ? "عملية دفترية في الكشف" : "ledger entries in statement"}
             icon={<Activity className="text-sky-500" />}
             tone="info"
           />
@@ -1234,7 +1410,19 @@ export function StatementPage() {
             value={totalDebit}
             type="currency"
             currency={currencySymbol}
-            subtitle={ar ? "المبالغ الواردة" : "Incoming amounts"}
+            subtitle={
+              partyType === "customer"
+                ? ar
+                  ? "مبيعات / عليه لنا"
+                  : "Sales / owed to us"
+                : partyType === "supplier"
+                  ? ar
+                    ? "سدادات ومرتجعات / لنا عنده"
+                    : "Payments & returns"
+                  : ar
+                    ? "وارد (تحصيلات/إيداعات)"
+                    : "Inflows"
+            }
             icon={<ArrowDownCircle className="text-rose-500" />}
             tone="danger"
           />
@@ -1243,7 +1431,19 @@ export function StatementPage() {
             value={totalCredit}
             type="currency"
             currency={currencySymbol}
-            subtitle={ar ? "المبالغ الصادرة" : "Outgoing amounts"}
+            subtitle={
+              partyType === "customer"
+                ? ar
+                  ? "تحصيلات ومرتجعات / له علينا"
+                  : "Collections & returns"
+                : partyType === "supplier"
+                  ? ar
+                    ? "مشتريات / علينا له"
+                    : "Purchases / payable"
+                  : ar
+                    ? "صادر (مدفوعات/مصروفات)"
+                    : "Outflows"
+            }
             icon={<ArrowUpCircle className="text-emerald-500" />}
             tone="success"
           />
@@ -1259,13 +1459,63 @@ export function StatementPage() {
           />
         </div>
 
-        {result?.integrity.hasGap && (
+        {partialData && warnings.length > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
+            <div className="font-bold">
+              {ar
+                ? "تنبيه: تم عرض الكشف ببيانات جزئية في أحد المصادر المساندة:"
+                : "Warning: partial data in one or more supporting sources:"}
+            </div>
+            <ul className="list-disc ps-4 space-y-0.5">
+              {warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {isResultAligned && result?.integrity.hasGap && (
           <StatementIntegrityBadge
             integrity={result.integrity}
             variant="panel"
             customerId={partyType === "customer" ? partyId : undefined}
             onReconciled={() => void refetch()}
           />
+        )}
+        {isResultAligned && result && (result.informationalCount ?? 0) > 0 && (
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 px-3.5 py-2.5 text-[11px] text-sky-900 dark:text-sky-100 space-y-1.5">
+            <div className="font-bold">
+              {ar
+                ? `حركات معلوماتية غير مؤثرة على الرصيد (${result.informationalCount}):`
+                : `Informational rows excluded from balance (${result.informationalCount}):`}
+            </div>
+            <p className="text-muted-foreground">
+              {ar
+                ? "تُعرض للعلم فقط (مثل الفواتير النقدية المسددة فورًا أو التحويلات الداخلية في التقرير المجمّع) ولا تدخل ضمن إجمالي المدين أو الدائن أو الرصيد الختامي."
+                : "Displayed for reference only and excluded from ledger totals and closing balance."}
+            </p>
+            <div className="max-h-32 overflow-y-auto divide-y divide-border/50 rounded-lg border border-border/50 bg-background/60">
+              {(result.informationalRows ?? []).slice(0, 20).map((row) => (
+                <div
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[10px] text-primary">
+                      {row.reference ?? "—"}
+                    </span>
+                    <span className="truncate text-[11px]">{row.description ?? "—"}</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono text-[10px]">
+                    {row.debit > 0 && <span className="text-rose-600">{fmtAmount(row.debit)}</span>}
+                    {row.credit > 0 && (
+                      <span className="text-emerald-600">{fmtAmount(row.credit)}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
         {from && to && from > to && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2 text-[11px] text-amber-700">
@@ -1295,6 +1545,25 @@ export function StatementPage() {
             setFiltersOpen(false);
           }}
           title={ar ? "تصفية الكشف" : "Filter statement"}
+          settingsScope={STATEMENT_FILTER_SETTINGS_SCOPE}
+          dateRangeControl={(value, setValue) => {
+            const range = typeof value === "object" && value ? value : {};
+            return (
+              <StatementDateControls
+                from={range.from ?? ""}
+                to={range.to ?? ""}
+                lang={lang}
+                embedded
+                onChange={(next) =>
+                  setValue({
+                    from: next.from || undefined,
+                    to: next.to || undefined,
+                    preset: matchDatePreset(next.from, next.to) ?? undefined,
+                  })
+                }
+              />
+            );
+          }}
         />
         <RecordsSortPanel
           open={sortOpen}
@@ -1311,7 +1580,21 @@ export function StatementPage() {
           }}
           title={ar ? "ترتيب الحركات" : "Sort movements"}
         />
-        {isLoading ? (
+        {!partyId ? (
+          <div className="panel-elevated rounded-2xl border border-dashed border-border/80 px-6 py-12 text-center">
+            <WalletCards className="mx-auto mb-3 h-8 w-8 text-muted-foreground/60" />
+            <p className="text-sm font-semibold text-foreground">
+              {ar
+                ? `اختر ${selectedAccountLabel} لعرض كشف الحساب`
+                : `Select a ${selectedAccountLabel} to view its statement`}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {ar
+                ? "لا يتم اختيار أي حساب تلقائيًا لضمان عزل البيانات وعرض كشف الحساب الصحيح فقط."
+                : "No account is auto-selected to ensure strict single-entity isolation."}
+            </p>
+          </div>
+        ) : isLoading ? (
           /*
            * نفس أنميشن التحميل المستخدم في شاشتي المنتجات وحركة المخزون.
            * `RecordsSkeleton` يرسم رأس جدول وأعمدة واقعية بتأثير اشتعال
@@ -1419,13 +1702,35 @@ export function StatementPage() {
                       },
                       {
                         id: "debit",
-                        label: ar ? "وارد" : "Incoming",
+                        label:
+                          partyType === "customer"
+                            ? ar
+                              ? "مدين (فواتير)"
+                              : "Debit (Sales)"
+                            : partyType === "supplier"
+                              ? ar
+                                ? "مدين (سدادات)"
+                                : "Debit (Payments)"
+                              : ar
+                                ? "وارد"
+                                : "Incoming",
                         count: rawRows.filter((row) => row.debit > 0).length,
                         tone: "success",
                       },
                       {
                         id: "credit",
-                        label: ar ? "صادر" : "Outgoing",
+                        label:
+                          partyType === "customer"
+                            ? ar
+                              ? "دائن (سدادات)"
+                              : "Credit (Payments)"
+                            : partyType === "supplier"
+                              ? ar
+                                ? "دائن (فواتير)"
+                                : "Credit (Purchases)"
+                              : ar
+                                ? "صادر"
+                                : "Outgoing",
                         count: rawRows.filter((row) => row.credit > 0).length,
                         tone: "warning",
                       },

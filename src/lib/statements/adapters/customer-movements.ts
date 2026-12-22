@@ -51,6 +51,9 @@ export interface CustomerMovement {
   description: string | null;
   /** نص تفصيل الوسائل إن وُجد: «نقدي 5,000 | بطاقة 3,000» */
   tenderBreakdown: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  originalAmount?: number | null;
   /** حالة الفاتورة — للفواتير فقط */
   paymentStatus: "paid" | "partial" | "unpaid" | "zero" | null;
   /** إجمالي الفاتورة وحالتها السدادية — للفواتير فقط */
@@ -67,6 +70,18 @@ export interface CustomerMovement {
   retainedCredit: number;
   /** مصدر المبلغ إن لم يكن صفَّ دفتر أصليًا (تدقيق) */
   derivedFrom: string | null;
+  /** تصنيف مصدر الصف: دفتري أصلي أم مشتق من مستند أم معلوماتي */
+  sourceKind: "ledger" | "derived" | "informational" | "unclassified";
+  /** المفتاح المصدر إن وُجد */
+  sourceKey: string | null;
+  /** تفاصيل المرتجع إن كانت الحركة مرتجع بيع */
+  returnInfo?: {
+    id: string;
+    returnNumber: string | null;
+    total: number;
+    partySettledAmount: number;
+    cashRefundAmount: number;
+  } | null;
 }
 
 export interface CustomerMovementsResult {
@@ -75,6 +90,10 @@ export interface CustomerMovementsResult {
   ledgerBalance: number;
   /** هل عثرنا على أي حركة أصلًا؟ */
   hasLedgerData: boolean;
+  /** هل تعذّر جلب مصدر إثراء اختياري؟ */
+  partialData?: boolean;
+  /** تحذيرات عدم اكتمال الإثراء */
+  warnings?: string[];
 }
 
 interface LedgerRow {
@@ -100,6 +119,9 @@ interface InvoiceRow {
   customer_payment_splits?: Array<{
     method?: string | null;
     amount?: number | string | null;
+    currency_code?: string | null;
+    exchange_rate?: number | string | null;
+    original_amount?: number | string | null;
   }> | null;
 }
 
@@ -111,6 +133,9 @@ interface PaymentRow {
   created_at: string;
   note: string | null;
   payment_method: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   sales_invoices?: { invoice_number: string | null } | null;
 }
 
@@ -118,6 +143,18 @@ interface PaymentAllocationRow {
   payment_id: string;
   invoice_id: string;
   amount: number | string | null;
+}
+
+interface SalesReturnRow {
+  id: string;
+  return_number: string | null;
+  invoice_id: string | null;
+  total: number | string | null;
+  refund_method: string | null;
+  note: string | null;
+  created_at: string;
+  party_settled_amount?: number | string | null;
+  cash_refund_amount?: number | string | null;
 }
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -139,7 +176,14 @@ function formatSplits(splits: InvoiceRow["customer_payment_splits"]): string | n
       const method = String(part.method ?? "").trim();
       const amount = Number(part.amount ?? 0);
       if (!method || amount <= 0) return null;
-      return `${METHOD_LABELS[method] ?? method} ${formatAmountNumber(amount)}`;
+      const code = part.currency_code?.trim().toUpperCase();
+      const original = Number(part.original_amount ?? amount);
+      const rate = Number(part.exchange_rate ?? 1);
+      const detail =
+        code && (original !== amount || rate !== 1)
+          ? ` — ${formatAmountNumber(original)} ${code} × ${formatAmountNumber(rate)} = ${formatAmountNumber(amount)} YER`
+          : "";
+      return `${METHOD_LABELS[method] ?? method} ${formatAmountNumber(amount)}${detail}`;
     })
     .filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" | ") : null;
@@ -186,14 +230,14 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     supabase
       .from("sales_invoices")
       .select(
-        "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount)",
+        "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount, currency_code, exchange_rate, original_amount)",
       )
       .eq("customer_id", customerId)
       .order("created_at", { ascending: true }),
     supabase
       .from("customer_payments")
       .select(
-        "id, invoice_id, amount, payment_date, created_at, note, payment_method, sales_invoices(invoice_number)",
+        "id, invoice_id, amount, payment_date, created_at, note, payment_method, currency_code, exchange_rate, original_amount, sales_invoices(invoice_number)",
       )
       .eq("customer_id", customerId)
       .order("payment_date", { ascending: true }),
@@ -203,6 +247,33 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     .select("payment_id, invoice_id, amount")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: true });
+
+  const warnings: string[] = [];
+  let returnsRows: SalesReturnRow[] = [];
+  let returnsRes = await (supabase as any)
+    .from("sales_returns")
+    .select(
+      "id, return_number, invoice_id, total, refund_method, note, created_at, party_settled_amount, cash_refund_amount",
+    )
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: true });
+  if (
+    returnsRes.error &&
+    /party_settled_amount|cash_refund_amount|column .* does not exist/i.test(
+      String(returnsRes.error.message ?? ""),
+    )
+  ) {
+    returnsRes = await (supabase as any)
+      .from("sales_returns")
+      .select("id, return_number, invoice_id, total, refund_method, note, created_at")
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: true });
+  }
+  if (returnsRes.error) {
+    warnings.push(`تعذّر إثراء مرتجعات المبيعات: ${returnsRes.error.message}`);
+  } else {
+    returnsRows = (returnsRes.data ?? []) as SalesReturnRow[];
+  }
 
   if (ledgerRes.error) throw new Error(ledgerRes.error.message);
   if (invoicesRes.error) throw invoicesRes.error;
@@ -215,12 +286,23 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
 
   const invoiceById = new Map(invoiceRows.map((row) => [row.id, row]));
   const paymentById = new Map(paymentRows.map((row) => [row.id, row]));
+  const returnById = new Map(returnsRows.map((row) => [row.id, row]));
   const correctedLegacyRefunds = new Set(
     ledgerRowsList
       .map((row) => row.source_key)
       .filter((key): key is string => key?.startsWith("customer_refund_sign_fix:") === true)
       .map((key) => key.slice("customer_refund_sign_fix:".length)),
   );
+  const ledgerCompositeRefs = new Set<string>();
+  const ledgerSourceKeys = new Set<string>();
+  for (const row of ledgerRowsList) {
+    if (row.reference_type && row.reference_id) {
+      ledgerCompositeRefs.add(`${row.reference_type}:${row.reference_id}`);
+    }
+    if (row.source_key) {
+      ledgerSourceKeys.add(row.source_key);
+    }
+  }
   const allocations = new Map<string, CustomerMovementAllocation[]>();
   for (const allocation of (allocationRes.data ?? []) as PaymentAllocationRow[]) {
     const invoice = invoiceById.get(allocation.invoice_id);
@@ -267,6 +349,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     let derivedFrom: string | null = null;
     let amount = round2(debit || credit);
 
+    let returnInfo: CustomerMovement["returnInfo"] = null;
     if (referenceType === "sales_invoice" && row.reference_id) {
       if (kind === "invoice") invoicedInLedger.add(row.reference_id);
       const inv = invoiceById.get(row.reference_id);
@@ -285,10 +368,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
         /*
          * الدفتر القديم سجّل فواتير الآجل بالمبلغ المتبقي فقط (أو لم يسجّل
          * الفاتورة النقدية إطلاقًا)، فكان «إجمالي المشتريات» أقل من حقيقة
-         * الفواتير. هنا نعيد المبلغ إلى إجمالي الفاتورة ونعطي الفرقَ
-         * حقيقتَه: مدينٌ للجزء المتبقي، ودائنٌ لما دُفع فعلًا. النتيجة
-         * أن أثر الرصيد لا يتغيّر أبدًا (مدين − دائن ثابت)، لكن العرض
-         * والتحصيل والمشتريات تصبح مطابقة للمستند.
+         * الفواتير. هنا نعيد المبلغ إلى إجمالي الفاتورة ونحافظ على أثر الرصيد ثابتًا.
          */
         if (kind === "invoice" && total > 0 && Math.abs(debit - total) > 0.01) {
           amount = round2(total);
@@ -301,9 +381,38 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
         reference = pay.sales_invoices?.invoice_number ?? null;
         appliedInvoices = allocations.get(pay.id) ?? [];
       }
+    } else if (referenceType === "sales_return" && row.reference_id) {
+      const ret = returnById.get(row.reference_id);
+      if (ret) {
+        const retTotal = round2(Number(ret.total ?? 0));
+        const partySettledAmount = round2(Number(ret.party_settled_amount ?? credit));
+        const cashRefundAmount = round2(Number(ret.cash_refund_amount ?? 0));
+        reference = ret.return_number ?? null;
+        returnInfo = {
+          id: ret.id,
+          returnNumber: ret.return_number,
+          total: retTotal,
+          partySettledAmount,
+          cashRefundAmount,
+        };
+      }
     } else if (referenceType === "opening_balance" && row.reference_id) {
       reference = row.note ?? null;
     }
+
+    const normalizedType = String(row.entry_type ?? "")
+      .trim()
+      .toLowerCase();
+    const isKnownEntryType = [
+      "sale",
+      "payment",
+      "return",
+      "adjustment",
+      "credit",
+      "opening",
+      "opening_balance",
+      "advance_settlement",
+    ].includes(normalizedType);
 
     movements.push({
       id: `ledger:${row.id}`,
@@ -325,17 +434,21 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       appliedInvoices,
       retainedCredit: 0,
       derivedFrom,
+      sourceKind: isKnownEntryType ? "ledger" : "unclassified",
+      sourceKey: row.source_key,
+      returnInfo,
     });
   }
 
   /*
    * سندات قبض قديمة لم تُكتب في الدفتر أصلًا: نستنتجها من جدول المستندات كي
-   * لا تختفي مدفوعات مسجّلة. تُعلَّم derivedFrom لتبقى واضحة في التدقيق.
+   * لا تختفي مدفوعات مسجّلة. تُعلَّم sourceKind = "derived" لتبقى واضحة في التدقيق.
    */
   for (const pay of paymentRows) {
-    const alreadyInLedger = ledgerRowsList.some(
-      (row) => row.reference_type === "customer_payment" && row.reference_id === pay.id,
-    );
+    const alreadyInLedger =
+      ledgerCompositeRefs.has(`customer_payment:${pay.id}`) ||
+      ledgerSourceKeys.has(`customer_payment:${pay.id}`) ||
+      ledgerSourceKeys.has(`advance-payment:${pay.id}`);
     if (alreadyInLedger) continue;
 
     const applied = allocations.get(pay.id) ?? [];
@@ -347,28 +460,44 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       debit: 0,
       credit: round2(Number(pay.amount ?? 0)),
       reference: pay.sales_invoices?.invoice_number ?? null,
-      description: pay.note ?? "سند قبض",
+      description:
+        [
+          pay.note,
+          pay.currency_code && Number(pay.original_amount ?? pay.amount) !== Number(pay.amount ?? 0)
+            ? `دفع ${formatAmountNumber(Number(pay.original_amount))} ${pay.currency_code} بسعر ${formatAmountNumber(Number(pay.exchange_rate ?? 1))} = ${formatAmountNumber(Number(pay.amount))} YER`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || "سند قبض",
       tenderBreakdown: null,
       paymentStatus: null,
       invoice: null,
       appliedInvoices: applied,
       retainedCredit: 0,
       derivedFrom: "customer_payments",
+      sourceKind: "derived",
+      sourceKey: `derived:customer_payment:${pay.id}`,
     });
   }
 
   /*
-   * فاتورة بيع دون أي سطر في الدفتر (بيع نقدي تمّ قبل هذا الإصلاح): تُضمّ
-   * للمرة الواحدة بحقيقتين — إجمالي الفاتورة مدينًا، وما دُفع منها دائنًا —
-   * كي لا تغيب من سجل العميل ولا يختل الرصيد.
+   * فاتورة بيع دون أي سطر في الدفتر (مثل بيع نقدي مسدّد بالكامل):
+   * تُعرض كمعلومة مستندية (sourceKind = "informational") لا تُدخل في رصيد الذمم.
    */
   for (const inv of invoiceRows) {
-    if (invoicedInLedger.has(inv.id)) continue;
+    if (
+      invoicedInLedger.has(inv.id) ||
+      ledgerCompositeRefs.has(`sales_invoice:${inv.id}`) ||
+      ledgerSourceKeys.has(`sales_invoice:${inv.id}`)
+    ) {
+      continue;
+    }
     if (inv.status === "cancelled") continue;
     const total = Number(inv.total ?? 0);
     const paid = Number(inv.paid ?? 0);
     if (total <= 0) continue;
 
+    const isSettledCash = paid + 0.005 >= total;
     movements.push({
       id: `invoice:${inv.id}`,
       occurredAt: inv.created_at,
@@ -390,13 +519,14 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       appliedInvoices: null,
       retainedCredit: 0,
       derivedFrom: "sales_invoices",
+      sourceKind: isSettledCash ? "informational" : "derived",
+      sourceKey: `info:sales_invoice:${inv.id}`,
     });
   }
 
   /*
    * تسمية سند التحصيل: عندما يُحصَّل كامل المبلغ من عميل كان له رصيد دائن،
-   * يبقى الجزء غير المخصص في الدفتر رصيدًا دائنًا. نعرضه صريحًا على السند
-   * بدل أن يبدو السند قد «أكل» المال.
+   * يبقى الجزء غير المخصص في الدفتر رصيدًا دائنًا.
    */
   for (const movement of movements) {
     if (movement.kind !== "receipt" || !movement.appliedInvoices) continue;
@@ -413,5 +543,11 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     ledgerRowsList.reduce((sum, row) => sum + abs(row.debit) - abs(row.credit), 0),
   );
 
-  return { movements, ledgerBalance, hasLedgerData: ledgerRowsList.length > 0 };
+  return {
+    movements,
+    ledgerBalance,
+    hasLedgerData: ledgerRowsList.length > 0,
+    partialData: warnings.length > 0,
+    warnings,
+  };
 }

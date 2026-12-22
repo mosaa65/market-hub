@@ -240,6 +240,27 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    createCurrency: (dto: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    }) =>
+      request<{ ok: true; currency: any }>("currency/currencies", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    setBaseCurrency: (code: string) =>
+      request<{ ok: true; baseCurrency: string }>("currency/base-currency", {
+        method: "PATCH",
+        body: JSON.stringify({ code }),
+      }),
+
+    listCurrencyAudit: (limit = 100) =>
+      request<{ ok: true; audit: Array<any> }>(`currency/audit?limit=${limit}`),
+
     listRates: (filter?: { from?: string; to?: string; limit?: number }) => {
       const qs = new URLSearchParams();
       if (filter?.from) qs.set("from", filter.from);
@@ -256,6 +277,8 @@ export const nestApi = {
           effective_date: string;
           source: string | null;
           created_at: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
         }>;
       }>(`currency/rates${q ? `?${q}` : ""}`);
     },
@@ -372,10 +395,15 @@ export const nestApi = {
     createSale: (dto: {
       warehouseId: string;
       customerId?: string | null;
+      /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+      walkInName?: string | null;
       paymentMethod: string;
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
@@ -387,6 +415,9 @@ export const nestApi = {
       paymentSplits?: Array<{
         method: string;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
+        originalAmount?: number | null;
         paymentMethodId?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;
@@ -423,6 +454,7 @@ export const nestApi = {
           id: string;
           invoice_number: string;
           customer_id: string | null;
+          walk_in_name?: string | null;
           warehouse_id: string;
           status: string;
           payment_status: string;
@@ -530,6 +562,8 @@ export const nestApi = {
       dto: {
         warehouseId: string;
         customerId?: string | null;
+        /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+        walkInName?: string | null;
         paymentMethod: string;
         cashboxId?: string | null;
         bankAccountId?: string | null;
@@ -663,17 +697,22 @@ export const nestApi = {
       reason: string;
       note?: string | null;
       effectiveDate?: string | null;
+      idempotencyKey?: string | null;
       items: Array<{
         productId: string;
-        quantity: number;
-        unitCost?: number;
+        countedQty: number;
+        expectedQty: number;
+        manualUnitCost?: number | null;
         note?: string | null;
       }>;
     }) =>
-      request<{ ok: true; adjustmentId: string }>("stock/adjustments", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; adjustmentId: string; documentNumber: string; replayed: boolean }>(
+        "stock/adjustments",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     setCompanyCostingMethod: (dto: {
       method: string;
@@ -825,10 +864,15 @@ export const nestApi = {
     createPurchase: (dto: {
       warehouseId: string;
       supplierId: string;
+      /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+      walkInName?: string | null;
       paymentMethod: string;
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
       exchangeRate?: number | null;
+      paymentCurrencyCode?: string | null;
+      paymentExchangeRate?: number | null;
+      paymentOriginalAmount?: number | null;
       /** B5: تاريخ الفاتورة — ظٹظڈظƒتب في created_at. */
       invoiceDate?: string | null;
       paid?: number | null;
@@ -895,6 +939,7 @@ export const nestApi = {
           id: string;
           invoice_number: string;
           supplier_id: string | null;
+          walk_in_name?: string | null;
           warehouse_id: string;
           status: string;
           payment_status: string;
@@ -1018,6 +1063,8 @@ export const nestApi = {
       dto: {
         warehouseId: string;
         supplierId: string;
+        /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+        walkInName?: string | null;
         paymentMethod: string;
         invoiceDate?: string | null;
         paid?: number | null;
@@ -1216,7 +1263,7 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
-    recalcCustomerBalance: (dto: { customerId: string }) =>
+    recalcCustomerBalance: (dto: { customerId: string; reason?: string }) =>
       request<{ ok: boolean; customerId: string; balance: number }>(
         "treasury/recalculate-customer-balance",
         {
@@ -1228,6 +1275,8 @@ export const nestApi = {
     refundCustomerCredit: (dto: {
       customerId: string;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       paymentMethod?: string | null;
       paymentMethodId?: string | null;
       cashboxId?: string | null;
@@ -1244,9 +1293,33 @@ export const nestApi = {
         },
       ),
 
+    refundSupplierAdvance: (dto: {
+      supplierId: string;
+      amount: number;
+      paymentMethod?: string | null;
+      paymentMethodId?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      refundDate?: string | null;
+      reference?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{
+        ok: boolean;
+        refundId: string;
+        voucherNumber: string;
+        journalEntryId: string;
+        newBalance: number;
+      }>("treasury/supplier-refunds", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     recordCustomerAdvancePayment: (dto: {
       customerId: string;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       method: string;
       paymentMethodId?: string | null;
       cashboxId?: string | null;
@@ -1301,6 +1374,8 @@ export const nestApi = {
         methodId?: string | null;
         method?: string | null;
         amount: number;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
         reference?: string | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;

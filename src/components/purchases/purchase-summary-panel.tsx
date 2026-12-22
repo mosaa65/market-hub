@@ -39,6 +39,9 @@ export interface PurchaseSummaryPanelProps {
   suppliers: SummarySupplier[];
   supplierId: string;
   onSupplierChange: (id: string) => void;
+  /** اسم عابر على فاتورة المورد النقدي. */
+  walkInName?: string;
+  onWalkInNameChange?: (name: string) => void;
   onNewSupplier?: () => void;
   paymentMethod: string;
   onPaymentMethodChange: (methodId: string) => void;
@@ -89,6 +92,8 @@ export function PurchaseSummaryPanel({
   suppliers,
   supplierId,
   onSupplierChange,
+  walkInName,
+  onWalkInNameChange,
   onNewSupplier,
   paymentMethod,
   onPaymentMethodChange,
@@ -123,6 +128,15 @@ export function PurchaseSummaryPanel({
   submitLabel,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
+  // المورد النقدي للنظام لا يحمل رصيدًا: لا آجل معه، والفاتورة تُسدَّد بالكامل فورًا.
+  const isCashSupplier = Boolean(selected?.is_system);
+  const cashSupplierError =
+    isCashSupplier && remaining > 0
+      ? isRtl
+        ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+        : "Cash supplier purchases cannot be on credit; pay in full or pick a registered supplier"
+      : null;
+  const shownRemainingError = cashSupplierError ?? remainingError;
   const isBalanced = remaining === 0;
   const isCreditMethod = paymentMethod === "credit";
   const hasCreditBalance = isCreditMethod || remaining > 0;
@@ -145,13 +159,14 @@ export function PurchaseSummaryPanel({
         event.preventDefault();
         onPaidChange(String(total));
       } else if (event.key === "2") {
+        if (isCashSupplier) return;
         event.preventDefault();
         onPaidChange("0");
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isCreditMethod, onPaidChange, total]);
+  }, [isCashSupplier, isCreditMethod, onPaidChange, total]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -186,12 +201,6 @@ export function PurchaseSummaryPanel({
           </span>
         </div>
 
-        {currencySlot && (
-          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-3 py-1.5">
-            {currencySlot}
-          </div>
-        )}
-
         {/* ═══ ① الجهة (المورد) ═══ */}
         <div className="space-y-1.5 px-3 py-2.5">
           <div className="flex items-center justify-between">
@@ -208,6 +217,8 @@ export function PurchaseSummaryPanel({
               options={suppliers}
               value={supplierId}
               onChange={onSupplierChange}
+              walkInName={walkInName}
+              onWalkInNameChange={onWalkInNameChange}
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "المورد" : "Supplier"}
               emptyLabel={isRtl ? "اختر المورد…" : "Select supplier…"}
@@ -246,8 +257,16 @@ export function PurchaseSummaryPanel({
               onChange={onPaymentMethodChange}
               settlement={settlement}
               onSettlementChange={onSettlementChange}
-              includeCredit
+              includeCredit={!isCashSupplier}
             />
+          )}
+          {currencySlot && (
+            <div className="space-y-1 pt-1">
+              <span className="block text-[10px] font-bold text-muted-foreground">
+                {isRtl ? "عملة الدفع" : "Payment currency"}
+              </span>
+              {currencySlot}
+            </div>
           )}
         </div>
 
@@ -273,15 +292,17 @@ export function PurchaseSummaryPanel({
               >
                 {isRtl ? "كامل" : "Full"}
               </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => onPaidChange("0")}
-                title={isRtl ? "آجل بالكامل — Alt+2" : "Full credit — Alt+2"}
-                className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-purple-500/40 hover:text-purple-600"
-              >
-                {isRtl ? "آجل" : "Credit"}
-              </button>
+              {!isCashSupplier && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => onPaidChange("0")}
+                  title={isRtl ? "آجل بالكامل — Alt+2" : "Full credit — Alt+2"}
+                  className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-purple-500/40 hover:text-purple-600"
+                >
+                  {isRtl ? "آجل" : "Credit"}
+                </button>
+              )}
             </div>
           </div>
 
@@ -303,10 +324,13 @@ export function PurchaseSummaryPanel({
             placeholder={toSystemDigits(money(total))}
           />
 
-          {remainingError && (
-            <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
+          {shownRemainingError && (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300"
+            >
               <AlertCircle className="mt-0.5 size-3 shrink-0" />
-              {remainingError}
+              {shownRemainingError}
             </p>
           )}
         </div>
@@ -315,6 +339,8 @@ export function PurchaseSummaryPanel({
         <div className="border-t border-border/60 px-3 py-1.5">
           <button
             type="button"
+            data-form-nav
+            data-form-nav-advance
             onClick={() => setShowAdditional((visible) => !visible)}
             aria-expanded={showAdditional}
             className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"

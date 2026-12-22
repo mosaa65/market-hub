@@ -1,1069 +1,1629 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { PageHeader } from "@/components/page-header";
-import { supabase } from "@/integrations/supabase/client";
-import { useI18n } from "@/lib/i18n";
-import { useCatalogModules } from "@/lib/catalog-modules";
-import { CatalogModulesDialog } from "@/components/catalog-modules-dialog";
-import { VortexMetricCard, VortexDrawerDialog } from "@/components/vortex-ui";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Layers,
-  FolderTree,
-  Tag,
-  Scale,
-  Globe,
-  Award,
-  Car,
-  Plus,
-  Pencil,
-  Trash2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
-  SlidersHorizontal,
-  ChevronDown,
-  Boxes,
-  Check,
-  CheckCircle2,
-  Loader2,
+  EyeOff,
+  FolderPlus,
+  Layers,
+  ListTree,
   Package,
-  Weight,
-  Ruler,
-  Clock,
-  Hash,
-  Droplets,
-  Grid3X3,
+  PackageX,
+  Pencil,
+  Plus,
+  Scale,
+  SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
-import { toast } from "@/components/ui/sonner";
-import { QuantityInput } from "@/components/ui/quantity-input";
+
+import { PageHeader } from "@/components/page-header";
+import { VortexMetricCard } from "@/components/vortex-ui";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { PrimaryAction } from "@/components/ui/primary-action";
-import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/sonner";
+import { confirmAction } from "@/components/ui/confirm-host";
+import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
+import type { FilterDefinition, FilterValues } from "@/components/ui/table-toolbar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
-import { confirmAction } from "@/components/ui/confirm-host";
+import { supabase } from "@/integrations/supabase/client";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { useCatalogModules } from "@/lib/catalog-modules";
+import { CatalogModulesDialog } from "@/components/catalog-modules-dialog";
+import {
+  CATALOG_TABS,
+  CATALOG_USAGE_QUERY_KEY,
+  DIMENSION_META,
+  MAX_CATEGORY_DEPTH,
+  buildCategoryTree,
+  catalogQueryKey,
+  categoryPath,
+  countryOf,
+  explainCatalogError,
+  fetchCatalogDimension,
+  fetchCatalogUsage,
+  invalidateCatalogQueries,
+  itemLabel,
+  itemSecondaryLabel,
+  normalizeCatalogText,
+  type CatalogItem,
+  type CatalogTab,
+  type CategoryNode,
+} from "@/lib/catalog/catalog-registry";
+import {
+  CATEGORY_LEVEL_TONES,
+  categoryLevelIcon,
+  categoryLevelLabel,
+  dimensionIcon,
+} from "@/components/catalog/catalog-visuals";
+import { CatalogItemFormDialog } from "@/components/catalog/catalog-item-form-dialog";
 
 export const Route = createFileRoute("/_app/catalog")({
-  head: () => ({ meta: [{ title: "التصنيفات والفهرس — فورتيكس ERP" }] }),
+  head: () => ({ meta: [{ title: "التصنيفات والمجموعات — فورتيكس ERP" }] }),
   component: CatalogPage,
 });
 
-/** كل أبعاد الفهرس قابلة للعرض من خلال إعداد النشاط. */
-type Tab = "categories" | "brands" | "origins" | "qualities" | "makes" | "models";
+/* ───────────────────────────────────────────── types ── */
 
-type Item = {
-  id: string;
-  name: string;
-  name_ar: string | null;
-  short_name?: string | null;
-  dimension_code?: string | null;
-  factor_to_reference?: number | null;
-  code?: string | null;
-  sort_order?: number | null;
-  make_id?: string | null;
-  vehicle_makes?: { id: string; name: string; name_ar: string | null } | null;
+interface Row extends CatalogItem {
+  /** عقدة الشجرة (للتصنيفات فقط). */
+  node?: CategoryNode;
+  /** عدد الأصناف المرتبطة (للمجموعة: مع فروعها). */
+  items: number;
+  /** للماركات: عدد الموديلات. */
+  modelsCount?: number;
+  /** للموديلات: الماركة. */
+  make?: CatalogItem;
+}
+
+const SORT_KEYS = ["structure", "name", "usage", "least", "newest"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+const NEW_LABEL_AR: Record<CatalogTab, string> = {
+  categories: "تصنيف جديد",
+  brands: "علامة تجارية جديدة",
+  origins: "بلد منشأ جديد",
+  qualities: "درجة جودة جديدة",
+  makes: "ماركة جديدة",
+  models: "موديل جديد",
 };
 
-const TAB_ICONS: Record<Tab, any> = {
-  categories: FolderTree,
-  brands: Tag,
-  origins: Globe,
-  qualities: Award,
-  makes: Car,
-  models: Boxes,
-};
+const TAB_STORAGE = "catalog.tab";
+const sortStorage = (tab: CatalogTab) => `catalog.sort.${tab}`;
+
+function readStorage(key: string): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStorage(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* التخزين غير متاح — يبقى الاختيار للجلسة فقط */
+  }
+}
+
+/* ───────────────────────────────────────────── page ── */
 
 function CatalogPage() {
-  const { t, lang } = useI18n();
-  const { isTabEnabled } = useCatalogModules();
-  const [modulesDialogOpen, setModulesDialogOpen] = useState(false);
+  const { lang } = useI18n();
+  const ar = lang !== "en";
+  const tr = (a: string, e: string) => (ar ? a : e);
+  const qc = useQueryClient();
+  const breakpoint = useBreakpoint();
+  const horizontalScroll = breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
+  const { config, updateConfig, isTabEnabled } = useCatalogModules();
+  const navigate = useNavigate();
 
-  const allTabs = useMemo<{ key: Tab; label: string; icon: any }[]>(
-    () => [
-      { key: "categories", label: t("catalog.categories") || "التصنيفات", icon: FolderTree },
-      { key: "brands", label: lang === "ar" ? "العلامات التجارية" : "Brands", icon: Tag },
-      { key: "origins", label: lang === "ar" ? "بلدان المنشأ" : "Origins", icon: Globe },
-      { key: "qualities", label: lang === "ar" ? "درجات الجودة" : "Quality grades", icon: Award },
-      { key: "makes", label: lang === "ar" ? "ماركات المركبات" : "Vehicle makes", icon: Car },
-      { key: "models", label: lang === "ar" ? "موديلات المركبات" : "Vehicle models", icon: Boxes },
-    ],
-    [lang, t],
-  );
+  const [tab, setTabState] = useState<CatalogTab>(() => {
+    const saved = readStorage(TAB_STORAGE) as CatalogTab | null;
+    return saved && CATALOG_TABS.includes(saved) ? saved : "categories";
+  });
+  const [sortKey, setSortKeyState] = useState<SortKey>("structure");
+  const [query, setQuery] = useState("");
+  const [quick, setQuick] = useState("all");
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [tableSort, setTableSort] = useState<DataTableSort | null>(null);
+  const [focusGroup, setFocusGroup] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [modulesOpen, setModulesOpen] = useState(false);
+  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "table");
+  const [dialog, setDialog] = useState<{
+    open: boolean;
+    editing: CatalogItem | null;
+    parentId?: string | null;
+  }>({ open: false, editing: null });
 
-  // Show dimensions enabled independently in the catalogue settings.
-  const availableTabs = useMemo(() => {
-    return allTabs.filter((tab) => isTabEnabled(tab.key));
-  }, [allTabs, isTabEnabled]);
-
-  const [tab, setTab] = useState<Tab>("categories");
-
-  // If current tab is disabled, switch to first available tab
+  // الفرز محفوظ لكل بُعد على حدة.
   useEffect(() => {
-    if (!isTabEnabled(tab) && availableTabs.length > 0) {
-      setTab(availableTabs[0].key);
-    }
-  }, [tab, isTabEnabled, availableTabs]);
+    const saved = readStorage(sortStorage(tab)) as SortKey | null;
+    setSortKeyState(
+      saved && (SORT_KEYS as readonly string[]).includes(saved) ? saved : "structure",
+    );
+  }, [tab]);
+  const setSortKey = (key: SortKey) => {
+    setSortKeyState(key);
+    writeStorage(sortStorage(tab), key);
+  };
 
-  // Overview counts for top metrics
-  const { data: stats } = useQuery({
-    queryKey: ["catalog-metrics-overview"],
+  const setTab = (next: CatalogTab) => {
+    setTabState(next);
+    writeStorage(TAB_STORAGE, next);
+    setQuick("all");
+    setFilters({});
+    setTableSort(null);
+    setFocusGroup("");
+    setQuery("");
+  };
+
+  /* ── البيانات ──────────────────────────────────────────────── */
+  const current = useQuery({
+    queryKey: catalogQueryKey(tab),
+    queryFn: () => fetchCatalogDimension(tab),
+    staleTime: 30_000,
+  });
+  const categoriesQ = useQuery({
+    queryKey: catalogQueryKey("categories"),
+    queryFn: () => fetchCatalogDimension("categories"),
+    staleTime: 30_000,
+  });
+  const makesQ = useQuery({
+    queryKey: catalogQueryKey("makes"),
+    queryFn: () => fetchCatalogDimension("makes"),
+    enabled: tab === "models" || tab === "makes",
+    staleTime: 30_000,
+  });
+  const modelsQ = useQuery({
+    queryKey: catalogQueryKey("models"),
+    queryFn: () => fetchCatalogDimension("models"),
+    enabled: tab === "makes" || tab === "models",
+    staleTime: 30_000,
+  });
+  const { data: usage } = useQuery({
+    queryKey: CATALOG_USAGE_QUERY_KEY,
+    queryFn: fetchCatalogUsage,
+    staleTime: 30_000,
+  });
+  const { data: counts } = useQuery({
+    queryKey: ["catalog", "counts"],
+    staleTime: 30_000,
     queryFn: async () => {
-      const [cats, brands, units] = await Promise.all([
-        supabase.from("categories").select("id", { count: "exact", head: true }),
-        supabase.from("brands").select("id", { count: "exact", head: true }),
-        (supabase as any)
-          .from("units")
-          .select("id", { count: "exact", head: true })
-          .eq("is_active", true),
-      ]);
+      const entries = await Promise.all(
+        CATALOG_TABS.map(async (t) => {
+          const { count } = await (supabase as any)
+            .from(DIMENSION_META[t].table)
+            .select("id", { count: "exact", head: true });
+          return [t, count ?? 0] as const;
+        }),
+      );
+      const units = await (supabase as any)
+        .from("units")
+        .select("id", { count: "exact", head: true })
+        .eq("is_active", true);
       return {
-        categories: cats.count ?? 0,
-        brands: brands.count ?? 0,
+        ...(Object.fromEntries(entries) as Record<CatalogTab, number>),
         units: units.count ?? 0,
       };
     },
   });
 
-  return (
-    <div className="space-y-4 pb-12">
-      <PageHeader
-        title={lang === "ar" ? "التصنيفات والفهرس" : t("catalog.title")}
-        subtitle={
-          lang === "ar"
-            ? "إدارة التصنيفات والعلامات وأبعاد المنتجات بحسب نشاط منشأتك"
-            : "Manage product categories and dimensions for your business"
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => setModulesDialogOpen(true)}
-            className="flex h-10 items-center gap-2 rounded-2xl border border-primary/30 bg-primary/10 px-4 text-xs font-semibold text-primary shadow-xs transition hover:bg-primary/20 active:scale-95"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>{lang === "ar" ? "تخصيص نشاط الفهرسة" : "Customize Catalog"}</span>
-          </button>
-        }
-      />
+  const categories = useMemo(() => categoriesQ.data ?? [], [categoriesQ.data]);
+  const makes = useMemo(() => makesQ.data ?? [], [makesQ.data]);
+  const models = useMemo(() => modelsQ.data ?? [], [modelsQ.data]);
+  const usageOf = (t: CatalogTab, id: string) => usage?.byTab[t][id] ?? 0;
 
-      {/* Same KPI surface used by the products screen. */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-        <VortexMetricCard
-          title={lang === "ar" ? "إجمالي التصنيفات" : "Total categories"}
-          value={stats?.categories ?? 0}
-          type="count"
-          currency={false}
-          icon={<FolderTree className="size-5" />}
-          iconClassName="bg-primary/10 text-primary border border-primary/20"
-          badge={lang === "ar" ? "الفهرس" : "Catalog"}
-          subtitle={lang === "ar" ? "تصنيف شجري للمنتجات" : "Product categories"}
-          onClick={() => setTab("categories")}
-          highlight={tab === "categories"}
-          className="cursor-pointer"
-        />
-        <VortexMetricCard
-          title={lang === "ar" ? "العلامات التجارية" : "Brands"}
-          value={stats?.brands ?? 0}
-          type="count"
-          currency={false}
-          icon={<Tag className="size-5" />}
-          iconClassName="bg-blue-500/10 text-blue-500 border border-blue-500/20"
-          badge={lang === "ar" ? "علامة" : "Brand"}
-          subtitle={lang === "ar" ? "العلامات المسجلة للمنتجات" : "Registered product brands"}
-          onClick={() => setTab("brands")}
-          highlight={tab === "brands"}
-          className="cursor-pointer"
-        />
-        {/* وحدات القياس صارت شاشة مستقلة؛ البطاقة هنا اختصار إليها. */}
-        <Link to="/units" className="block">
-          <VortexMetricCard
-            title={lang === "ar" ? "وحدات القياس" : "Measurement units"}
-            value={stats?.units ?? 0}
-            type="count"
-            currency={false}
-            icon={<Scale className="size-5" />}
-            iconClassName="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-            badge={lang === "ar" ? "شاشة مستقلة" : "Own screen"}
-            subtitle={
-              lang === "ar" ? "الوحدات المفعّلة — افتح وحدات القياس" : "Active units — open Units"
-            }
-            className="h-full cursor-pointer"
-          />
-        </Link>
-        <VortexMetricCard
-          title={lang === "ar" ? "الأقسام المفعّلة" : "Enabled sections"}
-          value={availableTabs.length}
-          type="count"
-          currency={false}
-          icon={<Layers className="size-5" />}
-          iconClassName="bg-amber-500/10 text-amber-500 border border-amber-500/20"
-          badge={lang === "ar" ? "نشط" : "Active"}
-          subtitle={lang === "ar" ? "أبعاد الفهرسة الظاهرة" : "Visible catalogue dimensions"}
-        />
-      </div>
-
-      {/* Tab bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border/70 bg-card/60 p-1.5 shadow-xs backdrop-blur-md">
-          {availableTabs.map((tt) => {
-            const Icon = tt.icon;
-            const isActive = tab === tt.key;
-            return (
-              <button
-                key={tt.key}
-                type="button"
-                onClick={() => setTab(tt.key)}
-                className={`flex h-9 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-all duration-200 active:scale-95 ${
-                  isActive
-                    ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{tt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setModulesDialogOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
-        >
-          <SlidersHorizontal className="h-3 w-3 text-primary" />
-          <span>{lang === "ar" ? "ضبط وتخصيص الأقسام" : "Manage Sections"}</span>
-        </button>
-      </div>
-
-      <CatalogTable tab={tab} />
-
-      {/* Catalog Modules Customization Dialog */}
-      <CatalogModulesDialog open={modulesDialogOpen} onClose={() => setModulesDialogOpen(false)} />
-    </div>
+  const tree = useMemo(
+    () => buildCategoryTree(categories, usage?.byTab.categories ?? {}, ar),
+    [categories, usage, ar],
   );
-}
 
-function CatalogTable({ tab }: { tab: Tab }) {
-  const { t, lang } = useI18n();
-  const qc = useQueryClient();
-  const breakpoint = useBreakpoint();
-  const tableUsesHorizontalScroll =
-    breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
-  const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<Item | null>(null);
-  const [open, setOpen] = useState(false);
-  const [filterMakeId, setFilterMakeId] = useState("");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "table");
-  const [sort, setSort] = useState<DataTableSort | null>(null);
-
-  const table =
-    tab === "categories"
-      ? "categories"
-      : tab === "brands"
-        ? "brands"
-        : tab === "origins"
-          ? "countries_of_origin"
-          : tab === "qualities"
-            ? "quality_grades"
-            : tab === "makes"
-              ? "vehicle_makes"
-              : tab === "models"
-                ? "vehicle_models"
-                : "quality_grades";
-
-  const cols =
-    tab === "qualities"
-      ? "id, name, name_ar, code, sort_order"
-      : tab === "origins"
-        ? "id, name, name_ar, code"
-        : tab === "models"
-          ? "id, name, name_ar, make_id, vehicle_makes(id, name, name_ar)"
-          : "id, name, name_ar";
-
-  const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["catalog", tab],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from(table)
-        .select(cols)
-        .order(tab === "qualities" ? "sort_order" : "name");
-      if (error) throw error;
-      return (data ?? []) as unknown as Item[];
-    },
-  });
-
-  const { data: makesList = [] } = useQuery({
-    queryKey: ["vehicle-makes-filter"],
-    enabled: tab === "models",
-    queryFn: async () => {
-      const { data } = await (supabase as any)
-        .from("vehicle_makes")
-        .select("id, name, name_ar")
-        .order("name");
-      return (data ?? []) as { id: string; name: string; name_ar: string | null }[];
-    },
-  });
-
-  const filtered = useMemo(() => {
-    let list = data ?? [];
-    if (tab === "models" && filterMakeId) list = list.filter((r) => r.make_id === filterMakeId);
-    const s = q.trim().toLowerCase();
-    if (!s) return list;
-    return list.filter((r) =>
-      [
-        r.name,
-        r.name_ar,
-        r.short_name,
-        r.code,
-        r.vehicle_makes?.name,
-        r.vehicle_makes?.name_ar,
-      ].some((x) => (x ?? "").toLowerCase().includes(s)),
-    );
-  }, [data, q, tab, filterMakeId]);
-
-  const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from(table).delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success(lang === "ar" ? "تم الحذف بنجاح" : t("common.deleted") || "Deleted");
-      qc.invalidateQueries({ queryKey: ["catalog", tab] });
-      qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
-      qc.invalidateQueries({ queryKey: ["products-meta"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
-      qc.invalidateQueries({ queryKey: ["pos-live-meta"] });
-      qc.invalidateQueries({ queryKey: ["vehicle-makes-filter"] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const newLabel =
-    tab === "categories"
-      ? t("catalog.new_category") || "إضافة تصنيف"
-      : tab === "brands"
-        ? t("catalog.new_brand") || "إضافة علامة تجارية"
-        : tab === "origins"
-          ? lang === "ar"
-            ? "إضافة دولة منشأ"
-            : "Add Origin"
-          : tab === "qualities"
-            ? lang === "ar"
-              ? "إضافة درجة جودة"
-              : "Add Quality Grade"
-            : tab === "makes"
-              ? lang === "ar"
-                ? "إضافة ماركة مركبة"
-                : "Add Vehicle Make"
-              : tab === "models"
-                ? lang === "ar"
-                  ? "إضافة موديل مركبة"
-                  : "Add Vehicle Model"
-                : lang === "ar"
-                  ? "إضافة درجة حبوب"
-                  : "Add Grain Grade";
-
-  const tabTitle =
-    tab === "categories"
-      ? lang === "ar"
-        ? "قائمة التصنيفات"
-        : "Categories"
-      : tab === "brands"
-        ? lang === "ar"
-          ? "العلامات التجارية"
-          : "Brands"
-        : tab === "origins"
-          ? lang === "ar"
-            ? "بلدان المنشأ"
-            : "Origins"
-          : tab === "qualities"
-            ? lang === "ar"
-              ? "درجات الجودة"
-              : "Quality grades"
-            : tab === "makes"
-              ? lang === "ar"
-                ? "ماركات المركبات"
-                : "Vehicle makes"
-              : tab === "models"
-                ? lang === "ar"
-                  ? "موديلات المركبات"
-                  : "Vehicle models"
-                : lang === "ar"
-                  ? "درجات وأنواع الحبوب"
-                  : "Grain Grades";
-
-  // Export current list to CSV
-  const handleExportCsv = () => {
-    if (!filtered || filtered.length === 0) {
-      toast.error(lang === "ar" ? "لا توجد بيانات للتصدير" : "No data to export");
-      return;
+  const records = useMemo<Row[]>(() => {
+    const data = current.data ?? [];
+    if (tab === "categories")
+      return data.map((c) => {
+        const node = tree.get(c.id);
+        return { ...c, node, items: node?.totalItems ?? usageOf("categories", c.id) };
+      });
+    if (tab === "makes") {
+      const modelUsage = usage?.byTab.models ?? {};
+      return data.map((m) => {
+        const own = models.filter((x) => x.make_id === m.id);
+        return {
+          ...m,
+          modelsCount: own.length,
+          items: own.reduce((sum, x) => sum + (modelUsage[x.id] ?? 0), 0),
+        };
+      });
     }
-    const headers = [
-      lang === "ar" ? "الاسم العربي" : "Arabic Name",
-      lang === "ar" ? "الاسم اللاتيني" : "Latin Name",
-    ];
-
-    const rows = filtered.map((item) => [
-      `"${(item.name_ar || "").replace(/"/g, '""')}"`,
-      `"${(item.name || "").replace(/"/g, '""')}"`,
-    ]);
-
-    const csvContent = "" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `catalog-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(lang === "ar" ? "تم تصدير ملف CSV بنجاح" : "Exported CSV successfully");
-  };
-
-  const copyText = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    toast.success(lang === "ar" ? "تم النسخ للحافظة" : "Copied to clipboard");
-    setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  const itemName = (item: Item) =>
-    lang === "ar" ? item.name_ar || item.name || "—" : item.name || item.name_ar || "—";
-  const itemSecondaryName = (item: Item) =>
-    lang === "ar" ? item.name || item.name_ar || "—" : item.name_ar || item.name || "—";
-  const itemDetail = (item: Item) => {
     if (tab === "models") {
-      return lang === "ar"
-        ? item.vehicle_makes?.name_ar || item.vehicle_makes?.name || "—"
-        : item.vehicle_makes?.name || item.vehicle_makes?.name_ar || "—";
+      const byId = new Map(makes.map((m) => [m.id, m]));
+      return data.map((m) => ({
+        ...m,
+        make: m.make_id ? byId.get(m.make_id) : undefined,
+        items: usageOf("models", m.id),
+      }));
     }
-    if (tab === "origins" || tab === "qualities") return item.code || "—";
-    return "—";
-  };
+    return data.map((r) => ({ ...r, items: usageOf(tab, r.id) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current.data, tab, tree, usage, makes, models]);
 
-  const openEditor = (item: Item | null = null) => {
-    setEditing(item);
-    setOpen(true);
+  /* ── الإحصاءات ─────────────────────────────────────────────── */
+  const nodes = [...tree.values()];
+  const groups = nodes.filter((n) => n.depth === 0).sort((a, b) => a.order - b.order);
+  const stats = {
+    groups: groups.length,
+    subcategories: nodes.length - groups.length,
+    emptyGroups: groups.filter((g) => g.childIds.length === 0).length,
+    totalProducts: usage?.totalProducts ?? 0,
+    uncategorized: usage?.uncategorized ?? 0,
+    enabled: CATALOG_TABS.filter((t) => isTabEnabled(t) && t !== "models").length,
   };
+  const classified = Math.max(0, stats.totalProducts - stats.uncategorized);
+  const classifiedPct =
+    stats.totalProducts > 0 ? Math.round((classified / stats.totalProducts) * 100) : 0;
+  const enabledTotal = CATALOG_TABS.length - 1; // الماركات والموديلات بُعد واحد في الإعداد
 
-  const requestDelete = async (item: Item) => {
-    if (
-      await confirmAction(
-        lang === "ar" ? "هل أنت متأكد من حذف هذا العنصر؟" : t("catalog.confirm_delete"),
-      )
-    ) {
-      remove.mutate(item.id);
+  /* ── الفلاتر ───────────────────────────────────────────────── */
+  const quickItems: QuickFilterItem[] = useMemo(() => {
+    const scope = focusedScope(records, tab, focusGroup, tree);
+    const used = scope.filter((r) => r.items > 0).length;
+    const base: QuickFilterItem[] = [
+      { id: "all", label: tr("الكل", "All"), count: scope.length, tone: "primary" },
+    ];
+    if (tab === "categories") {
+      base.push(
+        {
+          id: "groups",
+          label: tr("مجموعات رئيسية", "Main groups"),
+          count: scope.filter((r) => r.node?.depth === 0).length,
+          tone: "info",
+        },
+        {
+          id: "children",
+          label: tr("تصنيفات", "Categories"),
+          count: scope.filter((r) => (r.node?.depth ?? 0) > 0).length,
+          tone: "success",
+        },
+      );
     }
-  };
+    base.push(
+      { id: "used", label: tr("مستخدمة في أصناف", "Used by items"), count: used, tone: "warning" },
+      {
+        id: "unused",
+        label: tr("بدون أصناف", "No items"),
+        count: scope.length - used,
+        tone: "danger",
+      },
+    );
+    return base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, tab, focusGroup, tree, ar]);
 
-  const sorted = (() => {
-    if (!sort) return filtered;
-    const direction = sort.direction === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      const aValue =
-        sort.key === "details"
-          ? itemDetail(a)
-          : sort.key === "name"
-            ? itemName(a)
-            : itemSecondaryName(a);
-      const bValue =
-        sort.key === "details"
-          ? itemDetail(b)
-          : sort.key === "name"
-            ? itemName(b)
-            : itemSecondaryName(b);
-      return String(aValue).localeCompare(String(bValue), lang === "ar" ? "ar" : "en") * direction;
-    });
-  })();
-
-  const columns: DataTableColumn<Item>[] = [
-    {
-      key: "name",
-      header: lang === "ar" ? "الاسم" : "Name",
-      sortable: true,
-      width: "w-[280px]",
-      sortValue: itemName,
-      cell: (item) => <CatalogIdentity name={itemName(item)} />,
-    },
-    {
-      key: "secondary",
-      header: lang === "ar" ? "الاسم اللاتيني" : "Arabic name",
-      sortable: true,
-      width: "w-[220px]",
-      sortValue: itemSecondaryName,
-      cell: (item) => (
-        <span className="font-mono text-xs text-muted-foreground">{itemSecondaryName(item)}</span>
-      ),
-    },
-    ...(tab === "models" || tab === "origins" || tab === "qualities"
+  const filterDefinitions: FilterDefinition[] =
+    tab === "categories"
       ? [
           {
-            key: "details",
-            header:
-              tab === "models"
-                ? lang === "ar"
-                  ? "الماركة التابعة"
-                  : "Make"
-                : lang === "ar"
-                  ? "الكود"
-                  : "Code",
-            sortable: true,
-            width: "w-[180px]",
-            sortValue: itemDetail,
-            cell: (item: Item) => <CatalogDetail value={itemDetail(item)} tab={tab} />,
-          } satisfies DataTableColumn<Item>,
+            key: "group",
+            label: tr("المجموعة الرئيسية", "Main group"),
+            type: "select",
+            options: groups.map((g) => ({ value: g.id, label: itemLabel(g, ar) })),
+          },
+          {
+            key: "structure",
+            label: tr("البنية", "Structure"),
+            type: "select",
+            options: [
+              { value: "has-children", label: tr("لها تصنيفات تابعة", "Has categories") },
+              { value: "leaf", label: tr("بلا تصنيفات تابعة", "No categories below") },
+            ],
+          },
         ]
+      : tab === "models"
+        ? [
+            {
+              key: "make",
+              label: tr("الماركة", "Make"),
+              type: "select",
+              options: makes.map((m) => ({ value: m.id, label: itemLabel(m, ar) })),
+            },
+          ]
+        : tab === "makes"
+          ? [
+              {
+                key: "models",
+                label: tr("الموديلات", "Models"),
+                type: "select",
+                options: [
+                  { value: "with", label: tr("لها موديلات", "Has models") },
+                  { value: "without", label: tr("بلا موديلات", "No models") },
+                ],
+              },
+            ]
+          : [];
+  const activeFilterCount = Object.values(filters).filter((v) => v != null && v !== "").length;
+
+  const sortOptions = [
+    {
+      value: "structure",
+      label:
+        tab === "categories"
+          ? tr("حسب الشجرة (افتراضي)", "By tree (default)")
+          : tab === "qualities"
+            ? tr("حسب سلّم الجودة (افتراضي)", "By ladder (default)")
+            : tab === "models"
+              ? tr("حسب الماركة (افتراضي)", "By make (default)")
+              : tr("الاسم أبجديًا (افتراضي)", "Name A–Z (default)"),
+    },
+    ...(tab === "categories" || tab === "qualities" || tab === "models"
+      ? [{ value: "name", label: tr("الاسم أبجديًا", "Name A–Z") }]
+      : []),
+    { value: "usage", label: tr("الأكثر استخدامًا في الأصناف", "Most used") },
+    { value: "least", label: tr("الأقل استخدامًا أولاً", "Least used first") },
+    ...(DIMENSION_META[tab].hasCreatedAt
+      ? [{ value: "newest", label: tr("الأحدث إضافة", "Newest first") }]
+      : []),
+  ];
+
+  const rows = useMemo(() => {
+    const q = normalizeCatalogText(query);
+    const fGroup = filters.group as string | undefined;
+    const fStructure = filters.structure as string | undefined;
+    const fMake = filters.make as string | undefined;
+    const fModels = filters.models as string | undefined;
+    const scope = focusedScope(records, tab, focusGroup, tree);
+
+    const filtered = scope.filter((r) => {
+      if (quick === "groups" && r.node?.depth !== 0) return false;
+      if (quick === "children" && (r.node?.depth ?? 0) === 0) return false;
+      if (quick === "used" && r.items === 0) return false;
+      if (quick === "unused" && r.items > 0) return false;
+      if (fGroup && r.node?.rootId !== fGroup) return false;
+      if (fStructure === "has-children" && !(r.node && r.node.childIds.length > 0)) return false;
+      if (fStructure === "leaf" && r.node && r.node.childIds.length > 0) return false;
+      if (fMake && r.make_id !== fMake) return false;
+      if (fModels === "with" && !r.modelsCount) return false;
+      if (fModels === "without" && r.modelsCount) return false;
+      if (!q) return true;
+      const hay = [
+        r.name_ar,
+        r.name,
+        r.code,
+        r.make?.name,
+        r.make?.name_ar,
+        ...(r.node?.ancestors.flatMap((a) => [a.name, a.name_ar]) ?? []),
+        countryOf(r.code)?.nameAr,
+      ];
+      return hay.some((v) => normalizeCatalogText(v).includes(q));
+    });
+
+    const collator = new Intl.Collator(ar ? "ar" : "en");
+    const byName = (a: Row, b: Row) => collator.compare(itemLabel(a, ar), itemLabel(b, ar));
+    const structural = (a: Row, b: Row) => {
+      if (tab === "categories") return (a.node?.order ?? 0) - (b.node?.order ?? 0);
+      if (tab === "qualities")
+        return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || byName(a, b);
+      if (tab === "models")
+        return (
+          collator.compare(
+            a.make ? itemLabel(a.make, ar) : "",
+            b.make ? itemLabel(b.make, ar) : "",
+          ) || byName(a, b)
+        );
+      return byName(a, b);
+    };
+    const sorted = [...filtered];
+    if (sortKey === "name") sorted.sort(byName);
+    else if (sortKey === "usage") sorted.sort((a, b) => b.items - a.items || structural(a, b));
+    else if (sortKey === "least") sorted.sort((a, b) => a.items - b.items || structural(a, b));
+    else if (sortKey === "newest")
+      sorted.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+    else sorted.sort(structural);
+    return sorted;
+  }, [records, query, quick, filters, sortKey, tab, focusGroup, tree, ar]);
+
+  // الشجرة تُرسم بمسافات المستوى فقط في الترتيب الشجري دون بحث.
+  const treeLayout = tab === "categories" && sortKey === "structure" && !query && !tableSort;
+
+  /* ── الأفعال ───────────────────────────────────────────────── */
+  const openCreate = (parentId?: string | null) =>
+    setDialog({
+      open: true,
+      editing: null,
+      parentId:
+        parentId !== undefined
+          ? parentId
+          : tab === "categories"
+            ? focusGroup || null
+            : tab === "models"
+              ? (filters.make as string) || null
+              : null,
+    });
+  const openEdit = (row: CatalogItem) => setDialog({ open: true, editing: row });
+
+  function copy(row: Row) {
+    const text = row.node ? categoryPath(row.node, ar) : itemLabel(row, ar);
+    void navigator.clipboard?.writeText(text);
+    setCopiedId(row.id);
+    window.setTimeout(() => setCopiedId((id) => (id === row.id ? null : id)), 1400);
+  }
+
+  async function remove(row: Row) {
+    const name = itemLabel(row, ar);
+    const impacts: string[] = [];
+    if (tab === "categories" && row.node) {
+      const direct = row.node.directItems;
+      if (direct > 0)
+        impacts.push(
+          tr(
+            `${toSystemDigits(direct)} صنف مرتبط به سيصبح بلا تصنيف.`,
+            `${direct} items will become uncategorised.`,
+          ),
+        );
+      if (row.node.childIds.length > 0)
+        impacts.push(
+          tr(
+            `${toSystemDigits(row.node.childIds.length)} تصنيف تابع سيصبح مجموعة رئيسية مستقلة.`,
+            `${row.node.childIds.length} child categories become main groups.`,
+          ),
+        );
+    } else if (tab === "makes") {
+      if (row.modelsCount)
+        impacts.push(
+          tr(
+            `ستُحذف ${toSystemDigits(row.modelsCount)} موديلات تابعة وتوافقها مع الأصناف.`,
+            `${row.modelsCount} models and their fitment will be deleted.`,
+          ),
+        );
+    } else if (tab === "models") {
+      if (row.items)
+        impacts.push(
+          tr(
+            `سيُزال توافقه مع ${toSystemDigits(row.items)} صنف.`,
+            `Fitment with ${row.items} items will be removed.`,
+          ),
+        );
+    } else if (row.items > 0) {
+      impacts.push(
+        tr(
+          `سيُزال من ${toSystemDigits(row.items)} صنف ويبقى الحقل فارغًا فيها.`,
+          `It will be cleared from ${row.items} items.`,
+        ),
+      );
+    }
+    const ok = await confirmAction({
+      title: tr(`حذف «${name}»؟`, `Delete "${name}"?`),
+      description:
+        impacts.length > 0
+          ? impacts.join(" ")
+          : tr(
+              "غير مستخدم في أي صنف، ويُحذف نهائيًا.",
+              "Not used by any item; it will be removed.",
+            ),
+      confirmLabel: tr("حذف", "Delete"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    const { error } = await (supabase as any)
+      .from(DIMENSION_META[tab].table)
+      .delete()
+      .eq("id", row.id);
+    if (error) {
+      toast.error(explainCatalogError(error, ar));
+      return;
+    }
+    if (focusGroup === row.id) setFocusGroup("");
+    invalidateCatalogQueries(qc);
+    toast.success(tr("تم الحذف", "Deleted"));
+  }
+
+  function exportCsv() {
+    const header = [
+      tr("الاسم العربي", "Arabic name"),
+      tr("الاسم اللاتيني", "Latin name"),
+      ...(tab === "categories"
+        ? [tr("المستوى", "Level"), tr("المسار", "Path"), tr("التصنيفات التابعة", "Children")]
+        : []),
+      ...(tab === "origins" || tab === "qualities" ? [tr("الرمز", "Code")] : []),
+      ...(tab === "qualities" ? [tr("الترتيب", "Rank")] : []),
+      ...(tab === "models" ? [tr("الماركة", "Make")] : []),
+      ...(tab === "makes" ? [tr("الموديلات", "Models")] : []),
+      tr("الأصناف", "Items"),
+    ];
+    const lines = rows.map((r) =>
+      [
+        r.name_ar ?? "",
+        r.name ?? "",
+        ...(tab === "categories" && r.node
+          ? [categoryLevelLabel(r.node.depth, ar), categoryPath(r.node, ar), r.node.childIds.length]
+          : []),
+        ...(tab === "origins" || tab === "qualities" ? [r.code ?? ""] : []),
+        ...(tab === "qualities" ? [r.sort_order ?? ""] : []),
+        ...(tab === "models" ? [r.make ? itemLabel(r.make, ar) : ""] : []),
+        ...(tab === "makes" ? [r.modelsCount ?? 0] : []),
+        r.items,
+      ]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(","),
+    );
+    const blob = new Blob(["\uFEFF" + [header.join(","), ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `catalog-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(tr("تم تصدير الملف", "Exported"));
+  }
+
+  const meta = DIMENSION_META[tab];
+  const tabEnabled = isTabEnabled(tab);
+  const newLabel =
+    tab === "categories"
+      ? focusGroup
+        ? tr("تصنيف في المجموعة", "Category in group")
+        : tr("مجموعة أو تصنيف", "Group or category")
+      : tr(NEW_LABEL_AR[tab], `New ${meta.singularEn}`);
+
+  const actions: RowActionsProps = {
+    ar,
+    tab,
+    copiedId,
+    treeLayout,
+    onCopy: copy,
+    onEdit: openEdit,
+    onDelete: (r) => void remove(r),
+    onAddChild: (r) => openCreate(r.id),
+  };
+
+  /* ── الأعمدة ───────────────────────────────────────────────── */
+  const columns: DataTableColumn<Row>[] = [
+    {
+      key: "name",
+      header:
+        tab === "categories" ? tr("المجموعة / التصنيف", "Group / category") : tr("الاسم", "Name"),
+      sortable: true,
+      sortValue: (r) => itemLabel(r, ar),
+      cell: (r) => <Identity row={r} {...actions} />,
+    },
+    ...(tab === "categories"
+      ? ([
+          {
+            key: "level",
+            header: tr("المستوى", "Level"),
+            sortable: true,
+            sortValue: (r) => r.node?.depth ?? 0,
+            cell: (r) => <LevelBadge depth={r.node?.depth ?? 0} ar={ar} />,
+          },
+          {
+            key: "parent",
+            header: tr("يتبع", "Belongs to"),
+            hideBelow: "md",
+            sortable: true,
+            sortValue: (r) => (r.node?.ancestors.length ? categoryPath(r.node, ar) : ""),
+            cell: (r) => <ParentTrail node={r.node} ar={ar} />,
+          },
+          {
+            key: "children",
+            header: tr("التصنيفات", "Categories"),
+            align: "center",
+            sortable: true,
+            sortValue: (r) => r.node?.childIds.length ?? 0,
+            cell: (r) => <CountPill count={r.node?.childIds.length ?? 0} tone="info" />,
+          },
+        ] satisfies DataTableColumn<Row>[])
+      : []),
+    ...(tab === "brands"
+      ? ([
+          {
+            key: "latin",
+            header: tr("الاسم اللاتيني", "Latin name"),
+            hideBelow: "md",
+            cell: (r) => <LatinName row={r} ar={ar} />,
+          },
+        ] satisfies DataTableColumn<Row>[])
+      : []),
+    ...(tab === "origins" || tab === "qualities"
+      ? ([
+          {
+            key: "code",
+            header: tr("الرمز", "Code"),
+            sortable: true,
+            sortValue: (r) => r.code ?? "",
+            cell: (r) => <CodeChip value={r.code} />,
+          },
+        ] satisfies DataTableColumn<Row>[])
+      : []),
+    ...(tab === "qualities"
+      ? ([
+          {
+            key: "rank",
+            header: tr("الترتيب", "Rank"),
+            align: "center",
+            sortable: true,
+            sortValue: (r) => Number(r.sort_order) || 0,
+            cell: (r) => <RankBadge value={r.sort_order} />,
+          },
+        ] satisfies DataTableColumn<Row>[])
+      : []),
+    ...(tab === "makes"
+      ? ([
+          {
+            key: "models",
+            header: tr("الموديلات", "Models"),
+            align: "center",
+            sortable: true,
+            sortValue: (r) => r.modelsCount ?? 0,
+            cell: (r) => <CountPill count={r.modelsCount ?? 0} tone="info" />,
+          },
+        ] satisfies DataTableColumn<Row>[])
+      : []),
+    ...(tab === "models"
+      ? ([
+          {
+            key: "make",
+            header: tr("الماركة", "Make"),
+            sortable: true,
+            sortValue: (r) => (r.make ? itemLabel(r.make, ar) : ""),
+            cell: (r) => <MakeChip make={r.make} ar={ar} />,
+          },
+        ] satisfies DataTableColumn<Row>[])
       : []),
     {
+      key: "items",
+      header:
+        tab === "makes" || tab === "models"
+          ? tr("أصناف متوافقة", "Fitted items")
+          : tr("الأصناف", "Items"),
+      align: "center",
+      sortable: true,
+      sortValue: (r) => r.items,
+      cell: (r) => <ItemsCount row={r} ar={ar} />,
+    },
+    {
       key: "actions",
-      header: t("common.actions"),
-      width: "w-[150px]",
+      header: "",
       align: "end",
-      cell: (item) => (
-        <CatalogRecordActions
-          item={item}
-          copied={copiedId === item.id}
-          isRtl={lang === "ar"}
-          onCopy={copyText}
-          onEdit={openEditor}
-          onDelete={requestDelete}
-        />
-      ),
+      width: "w-32",
+      cell: (r) => <RowActions row={r} {...actions} />,
     },
   ];
 
+  const focused = focusGroup ? tree.get(focusGroup) : undefined;
+  const emptyFiltered = Boolean(query || activeFilterCount || quick !== "all" || focusGroup);
+
   return (
-    <div className="space-y-4">
-      <RecordsView<Item>
-        toolbar={
-          <RecordsToolbar
-            sticky={false}
-            searchValue={q}
-            onSearchChange={setQ}
-            searchPlaceholder={lang === "ar" ? `ابحث في ${tabTitle}` : `Search ${tabTitle}`}
-            resultCount={sorted.length}
-            searchLoading={isFetching && !isLoading}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            end={
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={sorted.length === 0}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs transition hover:bg-muted hover:text-foreground disabled:opacity-40 active:scale-95"
-              >
-                <Download className="size-3.5" />
-                <span>{lang === "ar" ? "تصدير" : "Export"}</span>
-              </button>
-            }
-            action={
-              <PrimaryAction
-                label={newLabel}
-                icon={<Plus className="size-4" />}
-                onClick={() => openEditor()}
-              />
-            }
-          >
-            {tab === "models" && makesList.length > 0 ? (
-              <div className="flex items-center gap-2">
-                <label className="sr-only" htmlFor="catalog-make-filter">
-                  {lang === "ar" ? "تصفية الماركة" : "Filter by make"}
-                </label>
-                <div className="relative">
-                  <select
-                    id="catalog-make-filter"
-                    value={filterMakeId}
-                    onChange={(e) => setFilterMakeId(e.target.value)}
-                    className="h-10 appearance-none rounded-xl border border-border/80 bg-card px-3 pe-9 text-xs font-medium text-foreground outline-none transition hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  >
-                    <option value="">{lang === "ar" ? "جميع الماركات" : "All makes"}</option>
-                    {makesList.map((make) => (
-                      <option key={make.id} value={make.id}>
-                        {lang === "ar" ? make.name_ar || make.name : make.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                </div>
-              </div>
-            ) : null}
-          </RecordsToolbar>
+    <div className="space-y-4 pb-12">
+      <PageHeader
+        title={tr("التصنيفات والمجموعات", "Groups & categories")}
+        subtitle={tr(
+          "نظّم أصنافك في مجموعات وتصنيفات، وأدر أبعاد الفهرس التي يحتاجها نشاطك",
+          "Organise items into groups and categories, and manage the catalogue dimensions you need",
+        )}
+        actions={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setModulesOpen(true)}
+              className="flex h-10 items-center gap-2 rounded-2xl border border-primary/30 bg-primary/10 px-4 text-xs font-semibold text-primary shadow-xs transition hover:bg-primary/20 active:scale-95"
+            >
+              <SlidersHorizontal className="size-3.5" />
+              <span className="hidden sm:inline">{tr("أبعاد الفهرس", "Dimensions")}</span>
+            </button>
+            <PrimaryAction
+              label={newLabel}
+              icon={<Plus className="size-4" />}
+              onClick={() => openCreate()}
+            />
+          </div>
         }
-        rows={sorted}
-        getRowId={(item) => item.id}
-        viewMode={viewMode}
-        loading={isLoading}
-        refreshing={isFetching && !isLoading}
-        error={error}
-        onRetry={() => void refetch()}
-        columns={columns}
-        sort={sort}
-        onSortChange={setSort}
-        minWidth={860}
-        horizontalScroll={tableUsesHorizontalScroll}
-        renderCard={(item) => (
-          <CatalogCard
-            item={item}
-            name={itemName(item)}
-            secondaryName={itemSecondaryName(item)}
-            detail={itemDetail(item)}
-            tab={tab}
-            copied={copiedId === item.id}
-            isRtl={lang === "ar"}
-            onCopy={copyText}
-            onEdit={openEditor}
-            onDelete={requestDelete}
-          />
-        )}
-        renderListRow={(item) => (
-          <CatalogListRow
-            item={item}
-            name={itemName(item)}
-            secondaryName={itemSecondaryName(item)}
-            detail={itemDetail(item)}
-            tab={tab}
-            copied={copiedId === item.id}
-            isRtl={lang === "ar"}
-            onCopy={copyText}
-            onEdit={openEditor}
-            onDelete={requestDelete}
-          />
-        )}
-        empty={{
-          icon: <Layers className="size-8" />,
-          title: q
-            ? lang === "ar"
-              ? "لا توجد نتائج مطابقة لبحثك"
-              : "No matching results"
-            : lang === "ar"
-              ? "لا توجد عناصر بعد"
-              : "No items yet",
-          description:
-            lang === "ar"
-              ? "أضف عنصراً جديداً أو غيّر عبارة البحث."
-              : "Add a new item or change the search phrase.",
-          action: <PrimaryAction label={newLabel} icon={<Plus />} onClick={() => openEditor()} />,
-        }}
       />
 
-      {open && (
-        <CatalogSheetDialog
-          open={open}
-          tab={tab}
-          initial={editing}
-          onClose={() => setOpen(false)}
-          onSaved={() => {
-            setOpen(false);
-            qc.invalidateQueries({ queryKey: ["catalog", tab] });
-            qc.invalidateQueries({ queryKey: ["catalog-metrics-overview"] });
-            qc.invalidateQueries({ queryKey: ["products-meta"] });
-            qc.invalidateQueries({ queryKey: ["products"] });
-            qc.invalidateQueries({ queryKey: ["pos-live-meta"] });
+      {/* المؤشرات */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <VortexMetricCard
+          title={tr("المجموعات الرئيسية", "Main groups")}
+          value={stats.groups}
+          type="count"
+          currency={false}
+          icon={<ListTree className="size-5" />}
+          iconClassName="bg-primary/10 text-primary border border-primary/20"
+          badge={
+            stats.emptyGroups > 0
+              ? `${toSystemDigits(stats.emptyGroups)} ${tr("بلا تصنيفات", "empty")}`
+              : tr("الشجرة", "Tree")
+          }
+          subtitle={tr("أعلى مستوى في شجرة الأصناف", "Top level of the item tree")}
+          onClick={() => {
+            setTab("categories");
+            setQuick("groups");
+          }}
+          highlight={tab === "categories" && quick === "groups"}
+          className="cursor-pointer"
+        />
+        <VortexMetricCard
+          title={tr("التصنيفات التابعة", "Categories")}
+          value={stats.subcategories}
+          type="count"
+          currency={false}
+          icon={<FolderPlus className="size-5" />}
+          iconClassName="bg-sky-500/10 text-sky-600 border border-sky-500/20"
+          badge={tr(
+            `حتى ${toSystemDigits(MAX_CATEGORY_DEPTH + 1)} مستويات`,
+            `${MAX_CATEGORY_DEPTH + 1} levels`,
+          )}
+          subtitle={tr("تصنيفات داخل المجموعات", "Categories inside groups")}
+          onClick={() => {
+            setTab("categories");
+            setQuick("children");
+          }}
+          highlight={tab === "categories" && quick === "children"}
+          className="cursor-pointer"
+        />
+        <VortexMetricCard
+          title={tr("أصناف مصنّفة", "Categorised items")}
+          value={classified}
+          type="count"
+          currency={false}
+          icon={<Package className="size-5" />}
+          iconClassName="bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
+          badge={`${toSystemDigits(classifiedPct)}%`}
+          subtitle={
+            stats.uncategorized > 0
+              ? tr(
+                  `${toSystemDigits(stats.uncategorized)} صنف بلا تصنيف بعد`,
+                  `${stats.uncategorized} items not categorised`,
+                )
+              : tr("كل الأصناف مصنّفة", "Every item is categorised")
+          }
+        />
+        <VortexMetricCard
+          title={tr("الأبعاد المفعّلة", "Active dimensions")}
+          value={stats.enabled}
+          type="count"
+          currency={false}
+          icon={<Layers className="size-5" />}
+          iconClassName="bg-amber-500/10 text-amber-600 border border-amber-500/20"
+          badge={`${toSystemDigits(stats.enabled)}/${toSystemDigits(enabledTotal)}`}
+          subtitle={tr("تظهر حقولها في نموذج الصنف", "Their fields show in the item form")}
+          onClick={() => setModulesOpen(true)}
+          className="cursor-pointer"
+        />
+      </div>
+
+      {/* الأبعاد */}
+      <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 custom-scrollbar">
+        {CATALOG_TABS.map((t) => {
+          const m = DIMENSION_META[t];
+          const enabled = isTabEnabled(t);
+          return (
+            <DimensionTile
+              key={t}
+              active={tab === t}
+              enabled={enabled}
+              onClick={() => setTab(t)}
+              icon={dimensionIcon(t, "size-4")}
+              tone={m.tone}
+              label={ar ? m.labelAr : m.labelEn}
+              detail={
+                `${toSystemDigits(counts?.[t] ?? 0)} ${tr("سجل", "records")}` +
+                (enabled ? "" : ` · ${tr("غير مفعّل", "off")}`)
+              }
+            />
+          );
+        })}
+        <DimensionTile
+          active={false}
+          enabled
+          onClick={() => void navigate({ to: "/units" })}
+          icon={<Scale className="size-4" />}
+          tone="bg-teal-500/10 text-teal-600 dark:text-teal-300"
+          label={tr("وحدات القياس", "Units")}
+          detail={`${toSystemDigits(counts?.units ?? 0)} ${tr("مفعّلة · شاشة مستقلة", "active · own screen")}`}
+          trailing={
+            ar ? <ChevronLeft className="size-3.5" /> : <ChevronRight className="size-3.5" />
+          }
+        />
+      </div>
+
+      {!tabEnabled && meta.configKey && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/[0.06] px-3.5 py-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-500/15 text-amber-600">
+            <EyeOff className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-black text-foreground">
+              {tr(`«${meta.labelAr}» غير مفعّل في نشاطك`, `${meta.labelEn} is turned off`)}
+            </p>
+            <p className="text-[11px] leading-5 text-muted-foreground">
+              {tr(
+                "تستطيع إدارة سجلاته هنا، لكن حقله لا يظهر في نموذج الصنف حتى تفعّله.",
+                "You can manage its records here, but its field stays hidden in the item form until enabled.",
+              )}
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-foreground">
+            {tr("تفعيل", "Enable")}
+            <Switch
+              checked={false}
+              onCheckedChange={(value) => {
+                if (!meta.configKey) return;
+                updateConfig({ [meta.configKey]: value } as Partial<typeof config>);
+                toast.success(tr(`تم تفعيل ${meta.labelAr}`, `${meta.labelEn} enabled`));
+              }}
+              aria-label={tr("تفعيل البعد", "Enable dimension")}
+            />
+          </label>
+        </div>
+      )}
+
+      {tab === "categories" && groups.length > 0 && (
+        <GroupsBoard
+          ar={ar}
+          groups={groups}
+          tree={tree}
+          focus={focusGroup}
+          onFocus={(id) => {
+            setFocusGroup(id);
+            setQuick("all");
           }}
         />
       )}
+
+      {focused && (
+        <GroupPanel
+          ar={ar}
+          node={focused}
+          tree={tree}
+          onAdd={() => openCreate(focused.id)}
+          onEdit={() => openEdit(focused)}
+          onClose={() => setFocusGroup("")}
+          onOpenChild={(id) => {
+            const child = tree.get(id);
+            if (child) openEdit(child);
+          }}
+        />
+      )}
+
+      <RecordsView<Row>
+        toolbar={
+          <div className="space-y-2.5">
+            <RecordsToolbar
+              sticky={false}
+              searchValue={query}
+              onSearchChange={setQuery}
+              searchPlaceholder={
+                tab === "categories"
+                  ? tr("ابحث باسم المجموعة أو التصنيف", "Search groups and categories")
+                  : tr(`ابحث في ${meta.labelAr}`, `Search ${meta.labelEn.toLowerCase()}`)
+              }
+              resultCount={rows.length}
+              searchLoading={current.isFetching && !current.isLoading}
+              filterLabel={tr("فلترة", "Filter")}
+              activeFilterCount={activeFilterCount}
+              onFilterOpen={filterDefinitions.length > 0 ? () => setFiltersOpen(true) : undefined}
+              onClearFilters={() => setFilters({})}
+              sortActive={sortKey !== "structure"}
+              sortLabel={tr("ترتيب", "Sort")}
+              onSortOpen={() => setSortOpen(true)}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              end={
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  disabled={rows.length === 0}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs transition hover:bg-muted hover:text-foreground active:scale-95 disabled:opacity-40"
+                >
+                  <Download className="size-3.5" />
+                  <span className="hidden sm:inline">{tr("تصدير", "Export")}</span>
+                </button>
+              }
+            />
+            <QuickFilterBar
+              ariaLabel={tr("تصفية سريعة", "Quick filter")}
+              value={quick}
+              onChange={setQuick}
+              items={quickItems}
+            />
+          </div>
+        }
+        rows={rows}
+        getRowId={(r) => r.id}
+        viewMode={viewMode}
+        loading={current.isLoading}
+        refreshing={current.isFetching && !current.isLoading}
+        error={current.error}
+        onRetry={() => void current.refetch()}
+        columns={columns}
+        sort={tableSort}
+        onSortChange={setTableSort}
+        minWidth={tab === "categories" ? 920 : 760}
+        horizontalScroll={horizontalScroll}
+        onRowClick={(r) => openEdit(r)}
+        renderCard={(r) => <RecordCard row={r} {...actions} />}
+        renderListRow={(r) => <RecordListRow row={r} {...actions} />}
+        empty={{
+          icon: dimensionIcon(tab, "size-8") as ReactNode,
+          title: emptyFiltered
+            ? tr("لا توجد نتائج مطابقة", "No matching records")
+            : tab === "categories"
+              ? tr("ابدأ ببناء شجرة أصنافك", "Start building your item tree")
+              : tr(`لا توجد ${meta.labelAr} بعد`, `No ${meta.labelEn.toLowerCase()} yet`),
+          description: emptyFiltered
+            ? tr("غيّر البحث أو الفلتر.", "Change the search or filter.")
+            : tab === "categories"
+              ? tr(
+                  "أنشئ مجموعة رئيسية مثل «مواد غذائية»، ثم أضف تحتها تصنيفات مثل «أرز» و«زيوت».",
+                  "Create a main group such as “Food”, then add categories under it.",
+                )
+              : ar
+                ? meta.hintAr
+                : meta.hintEn,
+          action: emptyFiltered ? undefined : (
+            <PrimaryAction
+              label={newLabel}
+              icon={<Plus className="size-4" />}
+              onClick={() => openCreate()}
+            />
+          ),
+        }}
+      />
+
+      <RecordsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        definitions={filterDefinitions}
+        values={filters}
+        onSubmit={(values) => {
+          setFilters(values);
+          setFiltersOpen(false);
+        }}
+        title={tr(`فلترة ${meta.labelAr}`, `Filter ${meta.labelEn.toLowerCase()}`)}
+      />
+      <RecordsSortPanel
+        open={sortOpen}
+        onClose={() => setSortOpen(false)}
+        options={sortOptions}
+        value={sortKey}
+        onSubmit={(value) => {
+          setSortKey(
+            ((SORT_KEYS as readonly string[]).includes(value) ? value : "structure") as SortKey,
+          );
+          setTableSort(null);
+          setSortOpen(false);
+        }}
+        title={tr(`ترتيب ${meta.labelAr}`, `Sort ${meta.labelEn.toLowerCase()}`)}
+      />
+
+      <CatalogItemFormDialog
+        open={dialog.open}
+        tab={tab}
+        editing={dialog.editing}
+        initialParentId={dialog.parentId ?? null}
+        rows={current.data ?? []}
+        tree={tree}
+        makes={makes}
+        onClose={() => setDialog((d) => ({ ...d, open: false }))}
+        onSaved={() => invalidateCatalogQueries(qc)}
+      />
+      <CatalogModulesDialog open={modulesOpen} onClose={() => setModulesOpen(false)} />
     </div>
   );
 }
 
-function CatalogIdentity({ name }: { name: string }) {
-  const initial = name.trim().charAt(0) || "?";
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
-        {initial}
-      </div>
-      <span className="truncate font-semibold text-foreground">{name}</span>
-    </div>
-  );
+/** نطاق العرض: عند تركيز مجموعة تُعرض هي وكل فروعها. */
+function focusedScope(
+  rows: Row[],
+  tab: CatalogTab,
+  focus: string,
+  tree: Map<string, CategoryNode>,
+): Row[] {
+  if (tab !== "categories" || !focus) return rows;
+  const node = tree.get(focus);
+  if (!node) return rows;
+  const ids = new Set([node.id, ...node.descendantIds]);
+  return rows.filter((r) => ids.has(r.id));
 }
 
-function CatalogDetail({ value, tab }: { value: string; tab: Tab }) {
-  if (tab === "models") {
+/* ───────────────────────────────────────────── pieces ── */
+
+interface RowActionsProps {
+  ar: boolean;
+  tab: CatalogTab;
+  copiedId: string | null;
+  treeLayout: boolean;
+  onCopy: (row: Row) => void;
+  onEdit: (row: Row) => void;
+  onDelete: (row: Row) => void;
+  onAddChild: (row: Row) => void;
+}
+
+function RowIcon({ row, tab, size = "size-9" }: { row: Row; tab: CatalogTab; size?: string }) {
+  if (tab === "categories") {
+    const depth = row.node?.depth ?? 0;
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-        <Car className="size-3" />
-        {value}
+      <span
+        className={cn(
+          "grid shrink-0 place-items-center rounded-full",
+          size,
+          CATEGORY_LEVEL_TONES[Math.min(depth, 2)],
+        )}
+      >
+        {categoryLevelIcon(depth, "size-4")}
       </span>
     );
   }
+  if (tab === "origins") {
+    const country = countryOf(row.code);
+    if (country)
+      return (
+        <span
+          className={cn(
+            "grid shrink-0 place-items-center rounded-full bg-muted text-lg leading-none",
+            size,
+          )}
+        >
+          {country.flag}
+        </span>
+      );
+  }
   return (
-    <span className="inline-flex rounded-lg border border-border/80 bg-muted/50 px-2.5 py-0.5 font-mono text-xs font-bold text-foreground">
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-full",
+        size,
+        DIMENSION_META[tab].tone,
+      )}
+    >
+      {dimensionIcon(tab, "size-4")}
+    </span>
+  );
+}
+
+function Identity({ row, tab, ar, copiedId, treeLayout, onCopy }: RowActionsProps & { row: Row }) {
+  const secondary = itemSecondaryLabel(row, ar);
+  const depth = row.node?.depth ?? 0;
+  const sub =
+    tab === "categories" && !treeLayout && row.node && row.node.ancestors.length > 0
+      ? categoryPath(row.node, ar)
+      : secondary;
+  return (
+    <div
+      className="flex min-w-0 items-center gap-2.5"
+      style={treeLayout && depth > 0 ? { paddingInlineStart: `${depth * 1.6}rem` } : undefined}
+    >
+      {treeLayout && depth > 0 && (
+        <span
+          aria-hidden
+          className="-me-1 h-5 w-3 shrink-0 rounded-es-lg border-b-2 border-s-2 border-border/80"
+        />
+      )}
+      <RowIcon row={row} tab={tab} />
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className={cn("truncate text-sm", depth === 0 ? "font-black" : "font-bold")}>
+            {itemLabel(row, ar)}
+          </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCopy(row);
+            }}
+            className="shrink-0 rounded-md p-0.5 text-muted-foreground/60 transition hover:bg-muted hover:text-foreground"
+            aria-label={ar ? "نسخ" : "Copy"}
+          >
+            {copiedId === row.id ? (
+              <CheckCircle2 className="size-3 text-emerald-600" />
+            ) : (
+              <Copy className="size-3" />
+            )}
+          </button>
+        </div>
+        {sub && (
+          <p className="truncate text-[11px] text-muted-foreground" dir="auto">
+            {sub}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LevelBadge({ depth, ar }: { depth: number; ar: boolean }) {
+  return (
+    <StatusBadge tone={depth === 0 ? "primary" : depth === 1 ? "info" : "neutral"}>
+      {categoryLevelLabel(depth, ar)}
+    </StatusBadge>
+  );
+}
+
+function ParentTrail({ node, ar }: { node?: CategoryNode; ar: boolean }) {
+  if (!node || node.ancestors.length === 0)
+    return (
+      <span className="text-[11px] text-muted-foreground">
+        {ar ? "— أعلى مستوى" : "— top level"}
+      </span>
+    );
+  const parent = node.ancestors[node.ancestors.length - 1];
+  return (
+    <span className="inline-flex max-w-[14rem] items-center gap-1.5 truncate rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-bold text-foreground/80">
+      {categoryLevelIcon(
+        parent ? node.ancestors.length - 1 : 0,
+        "size-3 shrink-0 text-muted-foreground",
+      )}
+      <span className="truncate">{node.ancestors.map((a) => itemLabel(a, ar)).join(" › ")}</span>
+    </span>
+  );
+}
+
+function LatinName({ row, ar }: { row: Row; ar: boolean }) {
+  const value = ar ? row.name : row.name_ar;
+  if (!value || value === itemLabel(row, ar))
+    return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="text-xs text-muted-foreground" dir="auto">
       {value}
     </span>
   );
 }
 
-interface CatalogRecordActionProps {
-  item: Item;
-  copied: boolean;
-  isRtl: boolean;
-  onCopy: (text: string, id: string) => void;
-  onEdit: (item: Item) => void;
-  onDelete: (item: Item) => void;
+function CodeChip({ value }: { value?: string | null }) {
+  if (!value) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span
+      className="inline-flex rounded-lg bg-muted px-2 py-0.5 font-mono text-[11px] font-bold text-foreground/80"
+      dir="ltr"
+    >
+      {value.trim()}
+    </span>
+  );
 }
 
-function CatalogRecordActions({
-  item,
-  copied,
-  isRtl,
-  onCopy,
-  onEdit,
-  onDelete,
-}: CatalogRecordActionProps) {
-  const controlClass =
-    "grid size-8 place-items-center rounded-full border border-border/60 bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95";
+function RankBadge({ value }: { value?: number | null }) {
   return (
-    <div className="inline-flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onCopy(item.name_ar || item.name || "", item.id);
-        }}
-        className={controlClass}
-        title={isRtl ? "نسخ الاسم" : "Copy name"}
-        aria-label={isRtl ? "نسخ الاسم" : "Copy name"}
-      >
-        {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-      </button>
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onEdit(item);
-        }}
-        className={controlClass}
-        title={isRtl ? "تعديل" : "Edit"}
-        aria-label={isRtl ? "تعديل" : "Edit"}
-      >
+    <span className="inline-grid size-7 place-items-center rounded-full bg-amber-500/12 text-[11px] font-black tabular-nums text-amber-700 dark:text-amber-300">
+      {toSystemDigits(Number(value) || 0)}
+    </span>
+  );
+}
+
+function MakeChip({ make, ar }: { make?: CatalogItem; ar: boolean }) {
+  if (!make) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold",
+        DIMENSION_META.makes.chip,
+      )}
+    >
+      {dimensionIcon("makes", "size-3")}
+      {itemLabel(make, ar)}
+    </span>
+  );
+}
+
+function CountPill({ count, tone }: { count: number; tone: "info" | "warning" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-7 justify-center rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums",
+        count === 0
+          ? "text-muted-foreground"
+          : tone === "info"
+            ? "bg-sky-500/12 text-sky-700 dark:text-sky-300"
+            : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+      )}
+    >
+      {toSystemDigits(count)}
+    </span>
+  );
+}
+
+function ItemsCount({ row, ar }: { row: Row; ar: boolean }) {
+  const direct = row.node?.directItems;
+  const title =
+    row.node && row.node.childIds.length > 0
+      ? ar
+        ? `${toSystemDigits(direct ?? 0)} مباشرة · ${toSystemDigits(row.items)} مع الفروع`
+        : `${direct ?? 0} direct · ${row.items} incl. children`
+      : undefined;
+  return (
+    <span title={title}>
+      <CountPill count={row.items} tone="warning" />
+    </span>
+  );
+}
+
+function RowActions(props: RowActionsProps & { row: Row }) {
+  const { row, ar, tab, onEdit, onDelete, onAddChild } = props;
+  const canAddChild = tab === "categories" && (row.node?.depth ?? 0) < MAX_CATEGORY_DEPTH;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {canAddChild && (
+        <IconAction
+          label={ar ? "إضافة تصنيف تابع" : "Add child category"}
+          onClick={() => onAddChild(row)}
+        >
+          <FolderPlus className="size-3.5" />
+        </IconAction>
+      )}
+      <IconAction label={ar ? "تعديل" : "Edit"} onClick={() => onEdit(row)}>
         <Pencil className="size-3.5" />
-      </button>
+      </IconAction>
+      <IconAction label={ar ? "حذف" : "Delete"} danger onClick={() => onDelete(row)}>
+        <Trash2 className="size-3.5" />
+      </IconAction>
+    </div>
+  );
+}
+
+function IconAction({
+  label,
+  danger,
+  onClick,
+  children,
+}: {
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "grid size-8 place-items-center rounded-xl text-muted-foreground transition active:scale-95",
+        danger
+          ? "hover:bg-rose-500/10 hover:text-rose-600"
+          : "hover:bg-muted hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function RowChips({ row, tab, ar }: { row: Row; tab: CatalogTab; ar: boolean }) {
+  return (
+    <>
+      {tab === "categories" && <LevelBadge depth={row.node?.depth ?? 0} ar={ar} />}
+      {tab === "categories" && row.node && row.node.childIds.length > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300">
+          <FolderPlus className="size-3" />
+          {toSystemDigits(row.node.childIds.length)} {ar ? "تصنيف" : "categories"}
+        </span>
+      )}
+      {(tab === "origins" || tab === "qualities") && <CodeChip value={row.code} />}
+      {tab === "qualities" && <RankBadge value={row.sort_order} />}
+      {tab === "models" && <MakeChip make={row.make} ar={ar} />}
+      {tab === "makes" && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+          {dimensionIcon("models", "size-3")}
+          {toSystemDigits(row.modelsCount ?? 0)} {ar ? "موديل" : "models"}
+        </span>
+      )}
+    </>
+  );
+}
+
+function RecordCard(props: RowActionsProps & { row: Row }) {
+  const { row, tab, ar } = props;
+  const cardProps = { ...props, treeLayout: false };
+  return (
+    <div
+      className={cn(
+        "flex h-full flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-xs transition hover:border-primary/30",
+        row.items === 0 ? "border-dashed border-border/70" : "border-border/70",
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <Identity {...cardProps} />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <RowChips row={row} tab={tab} ar={ar} />
+      </div>
+      {tab === "categories" && row.node && row.node.ancestors.length > 0 && (
+        <div className="rounded-xl bg-muted/35 px-3 py-2 text-[11px] font-semibold text-foreground/80">
+          {row.node.ancestors.map((a) => itemLabel(a, ar)).join(" › ")}
+        </div>
+      )}
+      <div className="mt-auto flex items-center justify-between border-t border-border/50 pt-2">
+        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          {row.items > 0 ? <Package className="size-3.5" /> : <PackageX className="size-3.5" />}
+          <ItemsCount row={row} ar={ar} />
+          {tab === "makes" || tab === "models"
+            ? ar
+              ? "صنف متوافق"
+              : "fitted items"
+            : ar
+              ? "صنف"
+              : "items"}
+        </span>
+        <RowActions {...props} />
+      </div>
+    </div>
+  );
+}
+
+function RecordListRow(props: RowActionsProps & { row: Row }) {
+  const { row, tab, ar } = props;
+  return (
+    <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <Identity {...props} />
+      </div>
+      <div className="hidden min-w-0 items-center gap-1.5 sm:flex">
+        <RowChips row={row} tab={tab} ar={ar} />
+      </div>
+      <ItemsCount row={row} ar={ar} />
+      <RowActions {...props} />
+    </div>
+  );
+}
+
+function DimensionTile({
+  active,
+  enabled,
+  onClick,
+  icon,
+  tone,
+  label,
+  detail,
+  trailing,
+}: {
+  active: boolean;
+  enabled: boolean;
+  onClick: () => void;
+  icon: ReactNode;
+  tone: string;
+  label: string;
+  detail: string;
+  trailing?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex min-w-[10rem] shrink-0 snap-start items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-start transition active:scale-[0.98]",
+        active
+          ? "border-primary/60 bg-primary/[0.07] shadow-sm shadow-primary/10"
+          : enabled
+            ? "border-border/70 bg-card hover:border-primary/30"
+            : "border-dashed border-border/80 bg-card/50 hover:border-primary/30",
+      )}
+    >
+      <span
+        className={cn(
+          "grid size-8 shrink-0 place-items-center rounded-full",
+          tone,
+          !enabled && "opacity-50 grayscale",
+        )}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span
+          className={cn(
+            "block text-xs font-black",
+            active && "text-primary",
+            !enabled && !active && "text-muted-foreground",
+          )}
+        >
+          {label}
+        </span>
+        <span className="block truncate text-[10px] text-muted-foreground">{detail}</span>
+      </span>
+      {trailing && <span className="shrink-0 text-muted-foreground">{trailing}</span>}
+    </button>
+  );
+}
+
+/** لوحة المجموعات: كل مجموعة رئيسية بعدد تصنيفاتها وأصنافها؛ النقر يركّز عليها. */
+function GroupsBoard({
+  ar,
+  groups,
+  tree,
+  focus,
+  onFocus,
+}: {
+  ar: boolean;
+  groups: CategoryNode[];
+  tree: Map<string, CategoryNode>;
+  focus: string;
+  onFocus: (id: string) => void;
+}) {
+  const maxItems = Math.max(1, ...groups.map((g) => g.totalItems));
+  const total = [...tree.values()].length;
+  return (
+    <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 custom-scrollbar">
       <button
         type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onDelete(item);
-        }}
-        className="grid size-8 place-items-center rounded-full border border-destructive/20 bg-destructive/10 text-destructive transition hover:bg-destructive/20 active:scale-95"
-        title={isRtl ? "حذف" : "Delete"}
-        aria-label={isRtl ? "حذف" : "Delete"}
+        onClick={() => onFocus("")}
+        aria-pressed={!focus}
+        className={cn(
+          "flex min-w-[8.5rem] shrink-0 snap-start flex-col justify-between gap-2 rounded-2xl border p-3 text-start transition active:scale-[0.98]",
+          !focus
+            ? "border-primary/60 bg-primary/[0.07]"
+            : "border-border/70 bg-card hover:border-primary/30",
+        )}
       >
-        <Trash2 className="size-3.5" />
-      </button>
-    </div>
-  );
-}
-
-interface CatalogRecordProps extends CatalogRecordActionProps {
-  name: string;
-  secondaryName: string;
-  detail: string;
-  tab: Tab;
-}
-
-function CatalogCard({ item, name, secondaryName, detail, tab, ...actions }: CatalogRecordProps) {
-  return (
-    <div className="card-mullak group relative flex h-full flex-col justify-between rounded-2xl p-3 transition-all duration-200 hover:border-primary/40 hover:shadow-md sm:p-4">
-      {/* ── Top: identity + info ── */}
-      <div className="space-y-3">
-        <CatalogIdentity name={name} />
-        <div className="space-y-1.5 border-t border-border/60 pt-3">
-          <p className="truncate font-mono text-xs text-muted-foreground">{secondaryName}</p>
-          {detail !== "—" ? <CatalogDetail value={detail} tab={tab} /> : null}
-        </div>
-      </div>
-      {/* ── Bottom: circular action buttons ── */}
-      <div className="mt-3 flex items-center justify-end border-t border-border/40 pt-3">
-        <CatalogRecordActions item={item} {...actions} />
-      </div>
-    </div>
-  );
-}
-
-function CatalogListRow({
-  item,
-  name,
-  secondaryName,
-  detail,
-  tab,
-  ...actions
-}: CatalogRecordProps) {
-  return (
-    <div className="card-mullak flex flex-col gap-3 rounded-2xl border p-3.5 transition hover:border-primary/40 hover:shadow-sm sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <CatalogIdentity name={name} />
-        <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-          {secondaryName}
+        <span className="flex items-center gap-2">
+          <ListTree className="size-4 text-primary" />
+          <span className={cn("text-xs font-black", !focus && "text-primary")}>
+            {ar ? "كل الشجرة" : "Whole tree"}
+          </span>
         </span>
-        {detail !== "—" ? <CatalogDetail value={detail} tab={tab} /> : null}
-      </div>
-      <CatalogRecordActions item={item} {...actions} />
+        <span className="text-[10px] text-muted-foreground">
+          {toSystemDigits(groups.length)} {ar ? "مجموعة" : "groups"} · {toSystemDigits(total)}{" "}
+          {ar ? "عقدة" : "nodes"}
+        </span>
+      </button>
+      {groups.map((g) => {
+        const active = focus === g.id;
+        return (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => onFocus(active ? "" : g.id)}
+            aria-pressed={active}
+            className={cn(
+              "flex min-w-[10.5rem] max-w-[13rem] shrink-0 snap-start flex-col gap-2 rounded-2xl border p-3 text-start transition active:scale-[0.98]",
+              active
+                ? "border-primary/60 bg-primary/[0.07] shadow-sm shadow-primary/10"
+                : "border-border/70 bg-card hover:border-primary/30",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={cn(
+                  "grid size-7 shrink-0 place-items-center rounded-full",
+                  CATEGORY_LEVEL_TONES[0],
+                )}
+              >
+                {categoryLevelIcon(0, "size-3.5")}
+              </span>
+              <span className={cn("truncate text-xs font-black", active && "text-primary")}>
+                {itemLabel(g, ar)}
+              </span>
+            </span>
+            <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <span
+                className="block h-full rounded-full bg-primary/70"
+                style={{ width: `${Math.max(4, (g.totalItems / maxItems) * 100)}%` }}
+              />
+            </span>
+            <span className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+              <span>
+                {toSystemDigits(g.childIds.length)} {ar ? "تصنيف" : "categories"}
+              </span>
+              <span className="font-bold text-foreground/80">
+                {toSystemDigits(g.totalItems)} {ar ? "صنف" : "items"}
+              </span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function CatalogSheetDialog({
-  open,
-  tab,
-  initial,
+/** تفاصيل المجموعة المركّزة: تصنيفاتها كشرائح مع أفعالها. */
+function GroupPanel({
+  ar,
+  node,
+  tree,
+  onAdd,
+  onEdit,
   onClose,
-  onSaved,
+  onOpenChild,
 }: {
-  open: boolean;
-  tab: Tab;
-  initial: Item | null;
+  ar: boolean;
+  node: CategoryNode;
+  tree: Map<string, CategoryNode>;
+  onAdd: () => void;
+  onEdit: () => void;
   onClose: () => void;
-  onSaved: () => void;
+  onOpenChild: (id: string) => void;
 }) {
-  const { t, lang } = useI18n();
-  const [form, setForm] = useState({
-    name: initial?.name ?? "",
-    name_ar: initial?.name_ar ?? "",
-    short_name: initial?.short_name ?? "",
-    code: initial?.code ?? "",
-    sort_order: initial?.sort_order?.toString() ?? "0",
-    make_id: initial?.make_id ?? "",
-  });
-
-  const { data: makes = [] } = useQuery({
-    queryKey: ["vehicle-makes-dialog"],
-    enabled: tab === "models",
-    queryFn: async () =>
-      (await (supabase as any).from("vehicle_makes").select("id,name,name_ar").order("name"))
-        .data ?? [],
-  });
-
-  const [saving, setSaving] = useState(false);
-
-  const editLabel =
-    tab === "categories"
-      ? initial
-        ? t("catalog.edit_category") || "تعديل التصنيف"
-        : t("catalog.new_category") || "إضافة تصنيف جديد"
-      : tab === "brands"
-        ? initial
-          ? "تعديل العلامة التجارية"
-          : "إضافة علامة تجارية"
-        : tab === "origins"
-          ? initial
-            ? "تعديل دولة المنشأ"
-            : "إضافة دولة منشأ"
-          : tab === "qualities"
-            ? initial
-              ? "تعديل درجة الجودة"
-              : "إضافة درجة جودة"
-            : tab === "makes"
-              ? initial
-                ? "تعديل ماركة المركبة"
-                : "إضافة ماركة مركبة"
-              : tab === "models"
-                ? initial
-                  ? "تعديل موديل المركبة"
-                  : "إضافة موديل مركبة"
-                : initial
-                  ? lang === "ar"
-                    ? "تعديل درجة الحبوب"
-                    : "Edit Grain Grade"
-                  : lang === "ar"
-                    ? "إضافة درجة حبوب"
-                    : "New Grain Grade";
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.name_ar.trim() && !form.name.trim()) {
-      toast.error(lang === "ar" ? "الاسم مطلوب" : t("catalog.name_required"));
-      return;
-    }
-    if (tab === "models" && !form.make_id) {
-      toast.error(lang === "ar" ? "اختر ماركة المركبة أولاً" : "Select a vehicle make first");
-      return;
-    }
-    setSaving(true);
-    const table =
-      tab === "categories"
-        ? "categories"
-        : tab === "brands"
-          ? "brands"
-          : tab === "origins"
-            ? "countries_of_origin"
-            : tab === "qualities"
-              ? "quality_grades"
-              : tab === "makes"
-                ? "vehicle_makes"
-                : "vehicle_models";
-
-    const base = {
-      name: form.name.trim() || form.name_ar.trim(),
-      name_ar: form.name_ar.trim() || null,
-    };
-    const baseCode =
-      form.code.trim().toUpperCase() ||
-      form.name
-        .trim()
-        .replace(/[^A-Za-z0-9]/g, "")
-        .slice(0, tab === "origins" ? 2 : 20)
-        .toUpperCase();
-
-    const payload =
-      tab === "qualities"
-        ? { ...base, code: baseCode, sort_order: Number(form.sort_order) || 0 }
-        : tab === "origins"
-          ? { ...base, code: baseCode }
-          : tab === "models"
-            ? { ...base, make_id: form.make_id }
-            : base;
-
-    const q: any = supabase.from(table as "categories");
-    const { error } = initial
-      ? await q.update(payload).eq("id", initial.id)
-      : await q.insert(payload);
-    setSaving(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    toast.success(lang === "ar" ? "تم الحفظ بنجاح" : t("common.saved") || "Saved");
-    onSaved();
-  }
-
-  const TabIcon = TAB_ICONS[tab] || Boxes;
-
+  const children = node.childIds.map((id) => tree.get(id)).filter(Boolean) as CategoryNode[];
   return (
-    <VortexDrawerDialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) onClose();
-      }}
-      title={editLabel}
-      subtitle={
-        lang === "ar"
-          ? "يتم تطبيق هذا العنصر فوراً في تعريفات المنتجات، الفواتير، ونقطة البيع"
-          : "Changes will reflect instantly across inventory, invoices, and POS"
-      }
-      eyebrow={lang === "ar" ? "إدارة الفهرس الموحد" : "Catalog Management"}
-      icon={<TabIcon className="h-5 w-5" />}
-      size="md"
-      footer={
-        <div className="flex w-full items-center justify-end gap-2.5">
+    <div className="space-y-3 rounded-2xl border border-primary/20 bg-gradient-to-b from-primary/[0.05] to-transparent p-3.5">
+      <div className="flex flex-wrap items-center gap-3">
+        <span
+          className={cn(
+            "grid size-10 shrink-0 place-items-center rounded-full",
+            CATEGORY_LEVEL_TONES[Math.min(node.depth, 2)],
+          )}
+        >
+          {categoryLevelIcon(node.depth, "size-5")}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-black">{categoryPath(node, ar)}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {toSystemDigits(node.descendantIds.length)} {ar ? "تصنيف تابع" : "nested categories"} ·{" "}
+            {toSystemDigits(node.directItems)} {ar ? "صنف مباشرة" : "direct items"} ·{" "}
+            {toSystemDigits(node.totalItems)} {ar ? "مع الفروع" : "in total"}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {node.depth < MAX_CATEGORY_DEPTH && (
+            <button
+              type="button"
+              onClick={onAdd}
+              className="flex h-9 items-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-bold text-background transition hover:opacity-90 active:scale-95"
+            >
+              <Plus className="size-3.5 text-primary" />
+              {ar ? "تصنيف هنا" : "Add here"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onEdit}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-bold transition hover:border-primary/40 active:scale-95"
+          >
+            <Pencil className="size-3.5" />
+            {ar ? "تعديل" : "Edit"}
+          </button>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 items-center rounded-xl border border-border/80 bg-card px-4 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            className="h-9 rounded-xl px-3 text-xs font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={submit}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-5 text-xs font-semibold text-primary-foreground shadow-sm shadow-primary/25 transition hover:opacity-90 disabled:opacity-50 active:scale-95"
-          >
-            {saving ? (
-              t("common.saving")
-            ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                <span>
-                  {initial
-                    ? lang === "ar"
-                      ? "تحديث العنصر"
-                      : "Update"
-                    : lang === "ar"
-                      ? "إضافة للعرض"
-                      : "Create"}
-                </span>
-              </>
-            )}
+            {ar ? "إغلاق" : "Close"}
           </button>
         </div>
-      }
-    >
-      <form onSubmit={submit} className="space-y-4 py-2">
-        <div>
-          <label className="mb-1.5 block text-xs font-bold text-foreground">
-            {t("catalog.name_ar") || "الاسم بالعربية"} <span className="text-destructive">*</span>
-          </label>
-          <input
-            value={form.name_ar}
-            onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-            className="h-11 w-full rounded-xl border border-border/80 bg-background px-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-            dir="rtl"
-            placeholder={
-              tab === "categories"
-                ? "مثال: زيوت ومحركات، فلاتر، إطارات..."
-                : tab === "brands"
-                  ? "مثال: تويوتا، نيسان، بوش..."
-                  : "أدخل الاسم بالعربية"
-            }
-            required
-          />
-        </div>
-
-        <div>
-          <label className="mb-1.5 block text-xs font-bold text-foreground">
-            {t("catalog.name_en") || "الاسم باللاتينية / English Name"}
-          </label>
-          <input
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="h-11 w-full rounded-xl border border-border/80 bg-background px-3.5 font-mono text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-            placeholder="e.g. Engine Oil, Toyota, Box"
-          />
-        </div>
-
-        {tab === "models" && (
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              {lang === "ar" ? "ماركة المركبة" : "Vehicle Make"}{" "}
-              <span className="text-destructive">*</span>
-            </label>
-            <select
-              value={form.make_id}
-              onChange={(e) => setForm({ ...form, make_id: e.target.value })}
-              className="h-11 w-full rounded-xl border border-border/80 bg-background px-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-              required
+      </div>
+      {children.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {children.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onOpenChild(c.id)}
+              className="flex items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 text-[11px] font-bold transition hover:border-primary/40"
             >
-              <option value="">{lang === "ar" ? "اختر الماركة" : "Select a make"}</option>
-              {makes.map((make: { id: string; name: string; name_ar: string | null }) => (
-                <option key={make.id} value={make.id}>
-                  {lang === "ar" ? make.name_ar || make.name : make.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {(tab === "origins" || tab === "qualities") && (
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              {lang === "ar" ? "الكود التعريفي المختصر" : "Short Code"}
-            </label>
-            <input
-              value={form.code}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-              className="h-11 w-full rounded-xl border border-border/80 bg-background px-3.5 font-mono text-sm uppercase text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-              placeholder={tab === "origins" ? "SA, YE, TR" : "G1, G2, G3"}
-            />
-          </div>
-        )}
-
-        {tab === "qualities" && (
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              {lang === "ar" ? "ترتيب الأهمية" : "Sort Order"}
-            </label>
-            <QuantityInput
-              value={form.sort_order === "" ? null : Number(form.sort_order)}
-              onValueChange={(v) => setForm({ ...form, sort_order: v == null ? "" : String(v) })}
-              decimals={0}
-              min={0}
-              containerClassName="[&_input]:h-11 [&_input]:rounded-xl"
-            />
-          </div>
-        )}
-      </form>
-    </VortexDrawerDialog>
+              {categoryLevelIcon(c.depth, "size-3 text-sky-600")}
+              {itemLabel(c, ar)}
+              <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground">
+                {toSystemDigits(c.totalItems)}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-xl border border-dashed border-border/80 px-3 py-2 text-[11px] text-muted-foreground">
+          {ar
+            ? "لا تصنيفات داخل هذه المجموعة بعد. أضف أول تصنيف ليظهر تحتها في نموذج الصنف."
+            : "No categories in this group yet."}
+        </p>
+      )}
+    </div>
   );
 }

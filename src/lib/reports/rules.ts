@@ -232,12 +232,33 @@ export interface DateRangeBoundaries {
  *   from: "2026-10-01" -> "2026-10-01T00:00:00.000Z"
  *   to:   "2026-10-31" -> "2026-10-31T23:59:59.999Z"
  */
+/**
+ * فرق توقيت المنشأة عن UTC بالدقائق (Asia/Aden = UTC+3، بلا توقيت صيفي).
+ * مطابق لـ business_timezone() في قاعدة البيانات وsrc/lib/time/business-date.ts.
+ */
+export const BUSINESS_UTC_OFFSET_MINUTES = 180;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** بداية يوم المنشأة (YYYY-MM-DD) كلحظة UTC. مثال: 2026-10-01 ← 2026-09-30T21:00:00.000Z */
+function businessDayStartIso(dateKey: string): string {
+  const [y, m, d] = dateKey.trim().split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d) - BUSINESS_UTC_OFFSET_MINUTES * 60_000).toISOString();
+}
+
+/**
+ * حدود النطاق الزمني بيوم المنشأة لا بيوم UTC.
+ * كانت الحدود تُحسب بـ UTC، فتقع فواتير ما بين 00:00 و03:00 بتوقيت المنشأة في اليوم السابق
+ * وتخرج من تقرير يومها.
+ */
 export function resolveDateRangeBoundaries(
   from?: string | null,
   to?: string | null,
 ): DateRangeBoundaries {
-  const startIso = from ? `${from.trim()}T00:00:00.000Z` : "1970-01-01T00:00:00.000Z";
-  const endIso = to ? `${to.trim()}T23:59:59.999Z` : "2099-12-31T23:59:59.999Z";
+  const startIso = from ? businessDayStartIso(from) : "1970-01-01T00:00:00.000Z";
+  const endIso = to
+    ? new Date(new Date(businessDayStartIso(to)).getTime() + DAY_MS - 1).toISOString()
+    : "2099-12-31T23:59:59.999Z";
   return { startIso, endIso };
 }
 
@@ -250,8 +271,10 @@ export function isDateWithinRange(
   to?: string | null,
 ): boolean {
   if (!isoDate) return false;
+  const time = Date.parse(isoDate);
+  if (Number.isNaN(time)) return false;
   const { startIso, endIso } = resolveDateRangeBoundaries(from, to);
-  return isoDate >= startIso && isoDate <= endIso;
+  return time >= Date.parse(startIso) && time <= Date.parse(endIso);
 }
 
 /* ------------------------------------------------------------------ */
@@ -265,10 +288,11 @@ export interface ComparisonPeriod {
   endDate: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
+/** تاريخ يوم المنشأة (YYYY-MM-DD) للحظة ما. */
 function toDateKey(date: Date): string {
-  return date.toISOString().split("T")[0];
+  return new Date(date.getTime() + BUSINESS_UTC_OFFSET_MINUTES * 60_000)
+    .toISOString()
+    .split("T")[0];
 }
 
 /**
@@ -299,7 +323,7 @@ export function resolvePreviousPeriodBoundaries(
 
   const start = new Date(current.startIso);
   const end = new Date(current.endIso);
-  const spanDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1);
+  const spanDays = Math.max(1, Math.round((end.getTime() + 1 - start.getTime()) / DAY_MS));
   const previousEnd = new Date(start.getTime() - 1);
   const previousStart = new Date(previousEnd.getTime() - (spanDays - 1) * DAY_MS);
 
