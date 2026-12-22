@@ -48,7 +48,7 @@ if (-not $isBaselineOnly) {
         if ($confirmation -notin @("y", "yes", "Y", "YES")) {
             throw "Cancelled; no migration was run."
         }
-        & $AdminMigrationRunner -Yes
+        & $AdminMigrationRunner -Yes -ApplySystemSeeds
     }
     finally {
         Pop-Location

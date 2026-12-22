@@ -385,7 +385,7 @@ exit /b %EXIT_CODE%
         "01_modules.sql", "02_plans.sql", "03_chart_of_accounts.sql", "04_units.sql",
         "05_expense_categories.sql", "06_platform_admins.sql", "07_document_numbering.sql", "08_payment_methods.sql",
         "09_essential_partners.sql", "10_production_expense_defaults.sql",
-        "11_accounting_periods.sql", "12_milling_reference.sql", "13_storage_buckets.sql"
+        "11_accounting_periods.sql", "12_milling_reference.sql", "13_storage_buckets.sql", "14_currencies.sql"
     )
     foreach ($seedName in $customerSeedNames) {
         $seedSource = Join-Path $RepoRoot "supabase/seeds/01_system/$seedName"

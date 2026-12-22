@@ -44,6 +44,7 @@ const systemSeeds = [
   "11_accounting_periods.sql",
   "12_milling_reference.sql",
   "13_storage_buckets.sql",
+  "14_currencies.sql",
 ];
 const platformAdminSeeds = ["06_platform_admins.sql"];
 const localProductionSeeds = [

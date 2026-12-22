@@ -104,7 +104,7 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml ps
 ```
 
-5. **قاعدة جديدة فارغة فقط:** `npm run db:selfhosted:push:local` يفحص أن قاعدة Docker لا تحتوي مخطط تطبيق أو سجل ترحيلات سابقًا. إذا كان مجلد الترحيلات يحتوي الترحيلات الـ17 القديمة فقط، يستخدم مسار خط الأساس المحروس. أما في النسخة الحالية، التي تحتوي ترحيلات أمامية إضافية، فيحوّل إلى مشغّل الترحيلات التزايدي بحساب `supabase_admin`، ويعرض المعاينة ويطلب تأكيدًا قبل التطبيق. لا تستخدم مسار التأسيس على قاعدة عميل قائمة؛ استخدم مشغّل الترحيلات في القسم 6.
+5. **قاعدة جديدة فارغة فقط:** `npm run db:selfhosted:push:local` يفحص أن قاعدة Docker لا تحتوي مخطط تطبيق أو سجل ترحيلات سابقًا. إذا كان مجلد الترحيلات يحتوي الترحيلات الـ17 القديمة فقط، يستخدم مسار خط الأساس المحروس. أما في النسخة الحالية، التي تحتوي ترحيلات أمامية إضافية، فيحوّل إلى مشغّل الترحيلات التزايدي بحساب `supabase_admin`، ويعرض المعاينة ويطلب تأكيدًا قبل التطبيق. بعد نجاح الترحيلات يطبق بذور `01_system` الأساسية فقط بصورة قابلة للتكرار؛ لا يعيد حسابات المنصة أو بيانات `05_local_production`. لقاعدة قائمة استخدم إجراء القسم 6.
 6. بعد اكتمال الترحيلات والبذور، أنشئ المالك الأول صراحة:
 
 ```powershell
@@ -165,14 +165,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup/backup-local-
 
 ## 6. ترحيل أمامي على قاعدة Docker قائمة
 
-لا تستخدم `db:selfhosted:bootstrap:local` أو `db:selfhosted:push:local` على قاعدة فيها بيانات. أنشئ ملف migration أماميًا وراجع SQL، ثم استخدم المشغّل المحلي الذي يتحقق من هوية Docker وسجل الترحيلات وصلاحيات الدوال بعد التطبيق. لا توجّه هذه الخطوات إلى Supabase Cloud.
+لا تستخدم `db:selfhosted:bootstrap:local` على قاعدة فيها بيانات. أنشئ ملف migration أماميًا وراجع SQL، ثم استخدم مسار الدفع المحلي الذي يتحقق من هوية Docker وسجل الترحيلات وصلاحيات الدوال بعد التطبيق. أمر `db:selfhosted:push:local` لا يمسح البيانات؛ يطبق الترحيلات المعلقة ثم يعيد بذور `01_system` الأساسية فقط. لا توجّه هذه الخطوات إلى Supabase Cloud.
 
 ### أ. معاينة الترحيلات دون تطبيق
 
 اعرض الترحيلات التي ستُطبّق على قاعدة Docker المحلية دون تشغيل SQL:
 
 ```powershell
-.\scripts\push-local-admin-migrations.ps1 -DryRun
+.\scripts\db\push-local-admin-migrations.ps1 -DryRun
 ```
 
 تأكد أن الهدف `127.0.0.1:5433` وأن الإصدارات المعلّقة هي المتوقعة. إذا ظهر إصدار غير متوقع، أو إصدار مسجل لا يوجد ملفه، توقف ولا تطبق.
@@ -181,12 +181,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup/backup-local-
 ### ب. تطبيق الترحيلات بعد مراجعة المعاينة
 
 ```powershell
-.\scripts\push-local-admin-migrations.ps1
+npm run db:selfhosted:push:local
 ```
 
-يطلب المشغّل تأكيدًا قبل التطبيق، ثم يتحقق من عدم وجود دوال `public` قابلة للتنفيذ من `anon`، أو منح افتراضية لـ`anon` و`PUBLIC`، أو وصول مجهول إلى جداول/تسلسلات `public`، ومن وجود RLS على جداول التطبيق واكتمال صلاحيات `service_role`. لا تستخدم `-Yes` في التشغيل اليدوي.
+يعرض الأمر المعاينة ويطلب التأكيد قبل التطبيق، ثم يتحقق من عدم وجود دوال `public` قابلة للتنفيذ من `anon`، أو منح افتراضية لـ`anon` و`PUBLIC`، أو وصول مجهول إلى جداول/تسلسلات `public`، ومن وجود RLS على جداول التطبيق واكتمال صلاحيات `service_role`. بعد نجاح migrations يعيد بذور النظام الأساسية فقط، ولا ينشئ حسابات منصة أو بيانات عميل/مطحنة.
 
-### ج. التحقق من سجل الترحيلات
+### ج. إعادة تطبيق بذور النظام ومدراء المنصة
+
+`-ApplySystemSeeds` يطبق المراجع الأساسية فقط ولا يشمل `06_platform_admins.sql`؛ حسابات المنصة تُزرع منفصلة لأنها تنشئ مستخدمي Auth وتصدر كلمات مرور. على Docker المحلي، استخدم مشغّل التثبيت الذاتي مع مسار ملف اعتماد خارج المستودع:
+
+```powershell
+$credentialDirectory = Join-Path $env:USERPROFILE 'MarketHubCredentials'
+New-Item -ItemType Directory -Force -Path $credentialDirectory | Out-Null
+$credentialFile = Join-Path $credentialDirectory 'platform-admins-local.txt'
+
+.\scripts\db\apply-customer-system-seeds.ps1 `
+  -IncludePlatformAdmins `
+  -PlatformAdminCredentialsPath $credentialFile
+```
+
+اكتب `APPLY VORTEX CUSTOMER SYSTEM SEEDS` وحدها عند طلب التأكيد. يتحقق المشغّل من اكتمال migrations ومن أن الهدف Docker المحلي، ثم يعيد مراجع النظام ويزرع حسابات المنصة الأربع بكلمات مرور عشوائية جديدة ويحفظها في الملف المحدد مع تقييد صلاحياته. تشغيله مجددًا يغيّر كلمات مرور الحسابات؛ احتفظ بالملف بسرية ولا تضعه في المستودع أو ترسله عبر المحادثات. لا يمنح هؤلاء المستخدمين دور `owner` في `user_roles` ولا يمسح بيانات قاعدة البيانات.
+
+### د. التحقق من سجل الترحيلات
 
 ```powershell
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `

@@ -41,6 +41,7 @@ const systemSeeds = [
   "11_accounting_periods.sql",
   "12_milling_reference.sql",
   "13_storage_buckets.sql",
+  "14_currencies.sql",
 ];
 const seeds = systemSeeds.map((name) => ({
   name,

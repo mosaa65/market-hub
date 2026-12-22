@@ -1,5 +1,6 @@
 param(
     [switch]$DryRun,
+    [switch]$ApplySystemSeeds,
     # Non-interactive apply for automation/CI. Still runs every safety check
     # (Docker target, supabase_admin identity, duplicate/unknown version guard).
     [switch]$Yes
@@ -24,6 +25,22 @@ $AppEnvPath = Join-Path $RepoRoot "deploy/.env.local-production"
 $ComposePath = Join-Path $StackDir "docker-compose.yml"
 $OverridePath = Join-Path $StackDir "docker-compose.local-production.override.yaml"
 $MigrationPath = Join-Path $RepoRoot "supabase/migrations"
+$SystemSeedDirectory = Join-Path $RepoRoot "supabase/seeds/01_system"
+$EssentialSystemSeeds = @(
+    "01_modules.sql",
+    "02_plans.sql",
+    "03_chart_of_accounts.sql",
+    "04_units.sql",
+    "05_expense_categories.sql",
+    "07_document_numbering.sql",
+    "08_payment_methods.sql",
+    "09_essential_partners.sql",
+    "10_production_expense_defaults.sql",
+    "11_accounting_periods.sql",
+    "12_milling_reference.sql",
+    "13_storage_buckets.sql",
+    "14_currencies.sql"
+)
 $StackProjectName = if ([string]::IsNullOrWhiteSpace($env:VORTEX_SUPABASE_PROJECT_NAME)) { "supabase" } else { $env:VORTEX_SUPABASE_PROJECT_NAME }
 $ApiPort = 8000
 $DatabasePort = 5433
@@ -94,6 +111,28 @@ function Invoke-AdminPsql([string[]]$PsqlArguments) {
         "-v", "ON_ERROR_STOP=1"
     ) + $PsqlArguments
     return Invoke-Docker $arguments
+}
+
+function Apply-EssentialSystemSeeds {
+    if (-not $Yes) {
+        $confirmation = (Read-Host "Type APPLY ESSENTIAL SYSTEM SEEDS to continue").Trim()
+        if ($confirmation -cne "APPLY ESSENTIAL SYSTEM SEEDS") {
+            throw "Cancelled; no essential system seeds were applied."
+        }
+    }
+
+    foreach ($name in $EssentialSystemSeeds) {
+        $path = Join-Path $SystemSeedDirectory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required essential system seed is missing: $path"
+        }
+        Write-Host "Applying essential system seed $name..." -ForegroundColor Cyan
+        Invoke-AdminPsql @("-c", (Get-Content -LiteralPath $path -Raw)) | ForEach-Object { Write-Host $_ }
+    }
+}
+
+if ($DryRun -and $ApplySystemSeeds) {
+    throw "-ApplySystemSeeds cannot be combined with -DryRun."
 }
 
 function Assert-LocalMigrationSecurity {
@@ -321,6 +360,7 @@ foreach ($version in $ledgerVersions) { $appliedVersions[$version] = $true }
 $pending = @($migrations | Where-Object { -not $appliedVersions.ContainsKey($_.Version) })
 if ($pending.Count -eq 0) {
     Assert-LocalMigrationSecurity
+    if ($ApplySystemSeeds) { Apply-EssentialSystemSeeds }
     Write-Host "Local Docker database is up to date (connected as supabase_admin)." -ForegroundColor Green
     return
 }
@@ -393,4 +433,5 @@ ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name 
 }
 
 Assert-LocalMigrationSecurity
+if ($ApplySystemSeeds) { Apply-EssentialSystemSeeds }
 Write-Host "Applied $($pending.Count) migration(s) as supabase_admin." -ForegroundColor Green

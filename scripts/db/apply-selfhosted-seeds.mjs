@@ -39,6 +39,7 @@ const systemSeeds = [
   "11_accounting_periods.sql",
   "12_milling_reference.sql",
   "13_storage_buckets.sql",
+  "14_currencies.sql",
 ];
 
 const platformAdminSeeds = ["06_platform_admins.sql"];
@@ -48,8 +49,8 @@ const localProductionSeeds = [
   "05_local_production/02_company_defaults.sql",
 ];
 const seedMode = process.argv[2] ?? "all";
-if (seedMode !== "all" && seedMode !== "local-additions") {
-  throw new Error("Unsupported seed mode. Use 'all' or 'local-additions'.");
+if (!["all", "system", "local-additions"].includes(seedMode)) {
+  throw new Error("Unsupported seed mode. Use 'all', 'system', or 'local-additions'.");
 }
 
 const repoRoot = process.cwd();
@@ -68,30 +69,34 @@ try {
     );
   }
 
-  if (seedMode === "local-additions") {
-    const ledger = await client.query(
-      `SELECT count(*)::int AS count
-         FROM supabase_migrations.schema_migrations
-        WHERE version IN (${Array.from({ length: 17 }, (_, index) => `'${String(index + 1).padStart(3, "0")}'`).join(",")})`,
+  const currencyCatalog = await client.query(
+    "SELECT to_regclass('public.currencies') IS NOT NULL AS present",
+  );
+  const hasCurrencyCatalog = currencyCatalog.rows[0]?.present === true;
+  if (!hasCurrencyCatalog && seedMode !== "all") {
+    throw new Error(
+      "Refusing to seed: apply the migration that creates public.currencies before applying this seed mode.",
     );
-    if (ledger.rows[0]?.count !== 17) {
-      throw new Error(
-        "Refusing local seed: expected baseline migration versions 001 through 017 to be applied.",
-      );
-    }
+  }
+  if (!hasCurrencyCatalog) {
+    console.log("Skipping 14_currencies.sql: this legacy baseline has no public.currencies table.");
   }
 
   const readline = createInterface({ input: stdin, output: stdout });
   try {
     const confirmation = await readline.question(
       seedMode === "local-additions"
-        ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply platform admins, document numbering, milling catalog, and company defaults to local Docker: "
-        : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
+        ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply essential currency references, platform admins, document numbering, milling catalog, and company defaults to local Docker: "
+        : seedMode === "system"
+          ? "Type APPLY ESSENTIAL SYSTEM SEEDS to apply only required shared system references to local Docker: "
+          : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
     );
     const expectedConfirmation =
       seedMode === "local-additions"
         ? "SEED LOCAL PRODUCTION ADDITIONS"
-        : "SEED SELF-HOSTED PRODUCTION";
+        : seedMode === "system"
+          ? "APPLY ESSENTIAL SYSTEM SEEDS"
+          : "SEED SELF-HOSTED PRODUCTION";
     if (confirmation !== expectedConfirmation) {
       throw new Error("Cancelled; no system seeds were applied.");
     }
@@ -99,21 +104,22 @@ try {
     readline.close();
   }
 
-  for (const name of seedMode === "all" ? systemSeeds : []) {
+  for (const name of seedMode === "local-additions" ? [] : systemSeeds) {
+    if (name === "14_currencies.sql" && !hasCurrencyCatalog) continue;
     const path = resolve(repoRoot, "supabase", "seeds", "01_system", name);
     const sql = await readFile(path, "utf8");
     await client.query(sql);
     console.log(`Applied production system seed: ${name}`);
   }
 
-  for (const name of platformAdminSeeds) {
+  for (const name of seedMode === "system" ? [] : platformAdminSeeds) {
     const path = resolve(repoRoot, "supabase", "seeds", "01_system", name);
     const sql = await readFile(path, "utf8");
     await client.query(sql);
     console.log(`Applied local platform administrator seed: ${name}`);
   }
 
-  for (const name of localProductionSeeds) {
+  for (const name of seedMode === "system" ? [] : localProductionSeeds) {
     const path = resolve(repoRoot, "supabase", "seeds", name);
     const sql = await readFile(path, "utf8");
     await client.query(sql);
@@ -121,6 +127,11 @@ try {
   }
 
   if (seedMode === "local-additions") {
+    const currencyPath = resolve(repoRoot, "supabase", "seeds", "01_system", "14_currencies.sql");
+    const currencySql = await readFile(currencyPath, "utf8");
+    await client.query(currencySql);
+    console.log("Applied production system seed: 14_currencies.sql");
+
     const path = resolve(repoRoot, "supabase", "seeds", "01_system", "07_document_numbering.sql");
     const sql = await readFile(path, "utf8");
     await client.query(sql);
