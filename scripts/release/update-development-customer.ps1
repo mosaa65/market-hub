@@ -148,8 +148,9 @@ try {
     Write-Host "Building frontend image for $releaseTag..." -ForegroundColor Cyan
     Invoke-DockerCompose @("build", "app") | ForEach-Object { Write-Host $_ }
 
-    $workerRunning = @(Invoke-DockerCompose @("--profile", "backup", "ps", "--status", "running", "-q", "backup-worker")) |
-        Where-Object { $_.Trim() }
+    $workerRunning = @(@(Invoke-DockerCompose @("--profile", "backup", "ps", "--status", "running", "-q", "backup-worker")) |
+        ForEach-Object { "$_" } |
+        Where-Object { $_.Trim() })
     if ($workerRunning.Count -gt 0) {
         Write-Host "Backup worker is active; building its image too..." -ForegroundColor Cyan
         Invoke-DockerCompose @("--profile", "backup", "build", "--pull=false", "backup-worker") | ForEach-Object { Write-Host $_ }
