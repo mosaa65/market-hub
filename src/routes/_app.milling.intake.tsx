@@ -1994,6 +1994,8 @@ function MillingIntakePage() {
                   <div>
                     <button
                       type="button"
+                      data-form-nav
+                      data-form-nav-advance
                       onClick={() => setShowAdditionalFields((visible) => !visible)}
                       aria-expanded={showAdditionalFields}
                       className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition hover:bg-muted/40 cursor-pointer"
