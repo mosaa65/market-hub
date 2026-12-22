@@ -190,7 +190,7 @@ export class CustodyDocumentRepository {
       document_number: string;
       customer_id: string;
       warehouse_id: string;
-      sales_invoice_id: string;
+      sales_invoice_id: string | null;
       status: string;
       received_at: string;
       created_at: string;
@@ -255,7 +255,7 @@ export class CustodyDocumentRepository {
   async evaluateMillingIntakeEditability(
     tx: PoolClient,
     documentId: string,
-    doc: { status: string; received_at: string; sales_invoice_id: string },
+    doc: { status: string; received_at: string; sales_invoice_id: string | null },
     invoice: { status: string; sale_date: string } | null,
   ): Promise<{
     editMode: "full" | "fee_only" | "blocked";
@@ -369,7 +369,7 @@ export class CustodyDocumentRepository {
   async checkMillingIntakeBlockers(
     tx: PoolClient,
     documentId: string,
-    doc: { status: string; received_at: string; sales_invoice_id: string },
+    doc: { status: string; received_at: string; sales_invoice_id: string | null },
     invoice: { status: string; sale_date: string } | null,
   ): Promise<string[]> {
     const res = await this.evaluateMillingIntakeEditability(tx, documentId, doc, invoice);
@@ -771,7 +771,8 @@ export class CustodyDocumentRepository {
       billingBasis: string;
       feePerUnit: number;
       feeQuantity: number;
-      invoiceId: string;
+      /** null = سند استلام عيني (الأجور تُفوتر عند الطحن). */
+      invoiceId: string | null;
       status: string;
       createdBy: string;
       receivedAt?: string | null;

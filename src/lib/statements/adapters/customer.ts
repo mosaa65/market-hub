@@ -126,7 +126,6 @@ async function enrichReferences(
   lang: "ar" | "en" = "ar",
 ): Promise<{
   entries: LedgerEntry[];
-  informationalEntries: LedgerEntry[];
   warnings: string[];
   partialData: boolean;
 }> {
@@ -163,15 +162,14 @@ async function enrichReferences(
     }
   >();
 
-  // جلب فواتير هذا العميل فقط لإثراء الحقول المستندية وإظهار الفواتير النقدية كسجل معلوماتي
-  const [invoicesRes, paymentsRes, returnsRes] = await Promise.all([
-    supabase
-      .from("sales_invoices")
-      .select(
-        "id, invoice_number, created_at, total, paid, status, payment_method, customer_payment_splits(method,amount)",
-      )
-      .eq("customer_id", customerId)
-      .order("created_at", { ascending: true }),
+  // جلب فواتير هذا العميل لإثراء المراجع فقط — لا تُدرج فواتير بلا قيد ذمة في الكشف.
+  const invoicesRes = await supabase
+    .from("sales_invoices")
+    .select("id, invoice_number, created_at, total, paid, status, payment_method")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: true });
+
+  const [paymentsRes, returnsRes] = await Promise.all([
     paymentIds.length > 0
       ? supabase
           .from("customer_payments")
@@ -202,8 +200,6 @@ async function enrichReferences(
   } else {
     for (const row of (invoicesRes.data ?? []) as unknown as CustomerInvoiceRow[]) {
       invoiceById.set(row.id, row);
-      const tender = formatTenderBreakdown(row.customer_payment_splits);
-      if (tender) invoiceTenderById.set(row.id, tender);
     }
   }
 
@@ -239,7 +235,7 @@ async function enrichReferences(
   const enrichedEntries = entries.map((entry) => {
     let reference = entry.reference;
     let paymentMethod = entry.meta?.paymentMethod as string | undefined;
-    let paymentBreakdown = entry.meta?.paymentBreakdown as string | undefined;
+    const paymentBreakdown = entry.meta?.paymentBreakdown as string | undefined;
     let documentTotal = entry.documentTotal ?? null;
     let paidAmount = entry.paidAmount ?? null;
     let remainingAmount = entry.remainingAmount ?? null;
@@ -252,7 +248,6 @@ async function enrichReferences(
       if (inv) {
         reference = inv.invoice_number ?? null;
         paymentMethod = inv.payment_method ?? paymentMethod;
-        paymentBreakdown = invoiceTenderById.get(entry.referenceId) ?? paymentBreakdown;
         const tot = Number(inv.total ?? 0);
         const pd = Number(inv.paid ?? 0);
         documentTotal = Math.round(tot * 100) / 100;
@@ -297,7 +292,8 @@ async function enrichReferences(
     };
   });
 
-  // الفواتير النقدية المسددة كلياً بلا قيد ذمة: صف معلوماتي فقط لا يغيّر الرصيد
+  // كل فاتورة بلا قيد ذمة (نقدية مسددة فورًا أو مشتقة) تظهر في سجل الكشف كمعلومة
+  // مستندية بمبلغها الكامل، ويستبعدها المحرك من المجاميع والرصيد تلقائيًا.
   const informationalEntries: LedgerEntry[] = [];
   if (!invoicesRes.error) {
     for (const inv of invoiceById.values()) {
@@ -307,18 +303,17 @@ async function enrichReferences(
       const pd = Number(inv.paid ?? 0);
       if (tot <= 0) continue;
       const isFullySettled = pd + 0.005 >= tot;
-      if (!isFullySettled) continue;
       informationalEntries.push({
         id: `info-sinv:${inv.id}`,
         occurredAt: inv.created_at,
         kind: "sale",
-        debit: 0,
-        credit: 0,
+        debit: Math.round(tot * 100) / 100,
+        credit: Math.round(Math.min(pd, tot) * 100) / 100,
         reference: inv.invoice_number ?? null,
         description:
           lang === "ar"
-            ? `فاتورة نقدية مسددة (معلوماتية — لا أثر على الذمة)`
-            : `Settled cash invoice (informational — no ledger impact)`,
+            ? `فاتورة بيع${isFullySettled ? " نقدية مسددة" : " بلا قيد ذمة"} (معلوماتية)`
+            : `Sales invoice${isFullySettled ? " (settled cash)" : " (no receivable entry)"} (informational)`,
         referenceId: inv.id,
         referenceType: "sales_invoice",
         sourceKind: "informational",
@@ -326,18 +321,17 @@ async function enrichReferences(
         status: inv.status,
         documentTotal: Math.round(tot * 100) / 100,
         paidAmount: Math.round(pd * 100) / 100,
-        remainingAmount: 0,
+        remainingAmount: Math.round(Math.max(0, tot - pd) * 100) / 100,
         meta: {
           entitySource: "sales_invoices",
           informational: true,
           paymentMethod: inv.payment_method,
-          paymentBreakdown: invoiceTenderById.get(inv.id),
         },
       });
     }
   }
 
-  return { entries: enrichedEntries, informationalEntries, warnings, partialData };
+  return { entries: [...enrichedEntries, ...informationalEntries], warnings, partialData };
 }
 
 /**
@@ -483,7 +477,7 @@ export async function loadCustomerStatement(
 
   return {
     entity,
-    entries: [...ledgerWithAllocations, ...enriched.informationalEntries],
+    entries: ledgerWithAllocations,
     cachedBalance: customer ? Number(customer.balance ?? 0) : null,
     hasLedgerData: rows.length > 0,
     partialData: enriched.partialData,

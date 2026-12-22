@@ -269,7 +269,7 @@ export function StatementPage() {
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
-  const { banks, wallets, accounts: allBankAccounts } = useCompanyBankAccounts();
+  const { banks, wallets } = useCompanyBankAccounts();
   /*
    * الفترة عند فتح الكشف: إن حدّد المستخدم فترة افتراضية في «إعدادات الفلترة»
    * (اليوم، أمس، هذا الأسبوع…) تُحسب لحظة الفتح وتتقدّم على آخر فترة محفوظة.
@@ -384,74 +384,35 @@ export function StatementPage() {
     async function loadParties() {
       if (partyType === "cash") {
         const treasuryOptions: PartyOption[] = [];
-        for (const box of activeCashboxes) {
-          treasuryOptions.push({
-            id: treasuryEntityId("cashbox", box.id),
-            name: ar
-              ? `صندوق — ${box.name_ar}${box.is_default ? " (رئيسي)" : ""}`
-              : `Cashbox — ${box.name_en || box.name_ar}${box.is_default ? " (Default)" : ""}`,
-          });
-        }
-        for (const bank of banks) {
-          treasuryOptions.push({
-            id: treasuryEntityId("account", bank.id),
-            name: ar
-              ? `بنك — ${bank.name_ar}${bank.is_default ? " (افتراضي)" : ""}`
-              : `Bank — ${bank.name_en || bank.name_ar}${bank.is_default ? " (Default)" : ""}`,
-          });
-        }
-        for (const wallet of wallets) {
-          treasuryOptions.push({
-            id: treasuryEntityId("account", wallet.id),
-            name: ar
-              ? `محفظة — ${wallet.name_ar}${wallet.is_default ? " (افتراضية)" : ""}`
-              : `Wallet — ${wallet.name_en || wallet.name_ar}${wallet.is_default ? " (Default)" : ""}`,
-          });
-        }
+        const defaultCashbox = activeCashboxes.find((box) => box.is_default) ?? activeCashboxes[0];
+        const defaultBank = banks.find((account) => account.account?.code === "1111") ?? banks[0];
+        const defaultWallet =
+          wallets.find((account) => account.account?.code === "1131") ?? wallets[0];
         treasuryOptions.push(
           {
-            id: "treasury:group:bank",
-            name: ar ? "حساب البنوك (مجمّع)" : "Bank accounts (grouped)",
+            id: defaultCashbox
+              ? treasuryEntityId("cashbox", defaultCashbox.id)
+              : "treasury:group:cash",
+            name: ar ? "الصندوق الرئيسي" : "Main Cash Account",
           },
           {
-            id: "treasury:group:wallet",
-            name: ar ? "حساب المحافظ (مجمّع)" : "Wallet accounts (grouped)",
+            id: defaultBank ? treasuryEntityId("account", defaultBank.id) : "treasury:group:bank",
+            name: ar ? "حساب البنوك" : "Bank Account",
           },
           {
-            id: `${CASH_ENTITY_ID}:unassigned`,
-            name: ar ? "غير مسند (بدون وعاء)" : "Unassigned (no vessel)",
-          },
-          {
-            id: CASH_ENTITY_ID,
-            name: ar ? "كل الأوعية (تقرير مجمّع)" : "All vessels (consolidated report)",
+            id: defaultWallet
+              ? treasuryEntityId("account", defaultWallet.id)
+              : "treasury:group:wallet",
+            name: ar ? "المحافظ الإلكترونية" : "E-Wallet Account",
           },
         );
-        // إن كان المعرّف المطلوب يشير إلى حساب غير نشط، نضيفه للقائمة حتى لا يضيع الارتباط العميق
         const deepCashId = searchParams.entityId ?? savedEntityId;
-        if (
-          deepCashId &&
-          isPartyIdValidFor("cash", deepCashId) &&
-          !treasuryOptions.some((o) => o.id === deepCashId)
-        ) {
-          const inactiveAcc = allBankAccounts.find(
-            (a) => treasuryEntityId("account", a.id) === deepCashId,
-          );
-          if (inactiveAcc) {
-            treasuryOptions.unshift({
-              id: deepCashId,
-              name: ar
-                ? `${inactiveAcc.name_ar} (غير نشط)`
-                : `${inactiveAcc.name_en || inactiveAcc.name_ar} (inactive)`,
-            });
-          }
-        }
-
+        const selectedTreasuryId = (id: string) =>
+          treasuryOptions.find((option) => option.id === id)?.id ?? "";
+        const deepSelection =
+          deepCashId && isPartyIdValidFor("cash", deepCashId) ? selectedTreasuryId(deepCashId) : "";
         setPartyList(treasuryOptions);
-        setPartyId((current) => {
-          if (current && isPartyIdValidFor("cash", current)) return current;
-          if (deepCashId && isPartyIdValidFor("cash", deepCashId)) return deepCashId;
-          return "";
-        });
+        setPartyId((current) => selectedTreasuryId(current) || deepSelection);
         return;
       }
 
@@ -542,7 +503,6 @@ export function StatementPage() {
     activeCashboxes,
     banks,
     wallets,
-    allBankAccounts,
     searchParams.customerId,
     searchParams.entityId,
     savedEntityId,
@@ -1481,41 +1441,6 @@ export function StatementPage() {
             customerId={partyType === "customer" ? partyId : undefined}
             onReconciled={() => void refetch()}
           />
-        )}
-        {isResultAligned && result && (result.informationalCount ?? 0) > 0 && (
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 px-3.5 py-2.5 text-[11px] text-sky-900 dark:text-sky-100 space-y-1.5">
-            <div className="font-bold">
-              {ar
-                ? `حركات معلوماتية غير مؤثرة على الرصيد (${result.informationalCount}):`
-                : `Informational rows excluded from balance (${result.informationalCount}):`}
-            </div>
-            <p className="text-muted-foreground">
-              {ar
-                ? "تُعرض للعلم فقط (مثل الفواتير النقدية المسددة فورًا أو التحويلات الداخلية في التقرير المجمّع) ولا تدخل ضمن إجمالي المدين أو الدائن أو الرصيد الختامي."
-                : "Displayed for reference only and excluded from ledger totals and closing balance."}
-            </p>
-            <div className="max-h-32 overflow-y-auto divide-y divide-border/50 rounded-lg border border-border/50 bg-background/60">
-              {(result.informationalRows ?? []).slice(0, 20).map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[10px] text-primary">
-                      {row.reference ?? "—"}
-                    </span>
-                    <span className="truncate text-[11px]">{row.description ?? "—"}</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono text-[10px]">
-                    {row.debit > 0 && <span className="text-rose-600">{fmtAmount(row.debit)}</span>}
-                    {row.credit > 0 && (
-                      <span className="text-emerald-600">{fmtAmount(row.credit)}</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         )}
         {from && to && from > to && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2 text-[11px] text-amber-700">

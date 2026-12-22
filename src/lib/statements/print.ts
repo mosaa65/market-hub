@@ -16,7 +16,6 @@ import {
   renderHeader,
   renderInformationalSection,
   renderIntegrityWarning,
-  renderLegacyStatementTable,
   renderTransactionsTable,
 } from "./print-sections";
 import { statementPrintStyles } from "./print-styles";
@@ -199,7 +198,7 @@ function buildStatementHtml(options: StatementPrintOptions): string {
 
   const body = isDebtsMode
     ? renderDebtsTable(debtsSummary as DebtsSummaryRow[], lang, currencySymbol)
-    : renderLegacyStatementTable(result, lang, currencySymbol, includeOpeningRow);
+    : renderTransactionsTable(result, layout, lang, includeOpeningRow);
 
   return `<!doctype html><html dir="${lang === "ar" ? "rtl" : "ltr"}" lang="${lang}">
 <head><meta charset="utf-8">
@@ -216,7 +215,6 @@ function buildStatementHtml(options: StatementPrintOptions): string {
   ${isDebtsMode ? "" : renderFilterAndWarnings(result, lang)}
   ${isDebtsMode ? "" : renderIntegrityWarning(result, lang)}
   ${body}
-  ${isDebtsMode ? "" : renderInformationalSection(result, lang)}
   ${
     layout.showNotes
       ? `<div class="notes"><b>${lang === "ar" ? "ملاحظات" : "Notes"}:</b> ${esc(

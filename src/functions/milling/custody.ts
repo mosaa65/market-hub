@@ -14,7 +14,7 @@ export const custodyIntakeMultiFn = async (args: { data: any }) => {
 export const custodyMillingFn = async (args: { data: any }) => {
   const res = await nestApi.milling.custodyMilling({
     ...args.data,
-    dieselProductId: args.data.dieselProductId ?? "",
+    dieselProductId: args.data.dieselProductId || null,
     dieselQuantity: args.data.dieselQuantity ?? 0,
     directLaborCost: args.data.directLaborCost ?? 0,
   });
@@ -22,13 +22,31 @@ export const custodyMillingFn = async (args: { data: any }) => {
 };
 
 export const custodyMillingMultiFn = async (args: { data: any }) => {
+  const { idempotencyKey, ...data } = args.data ?? {};
   const res = await nestApi.milling.custodyMillingMulti({
-    ...args.data,
-    dieselProductId: args.data.dieselProductId ?? "",
-    dieselQuantity: args.data.dieselQuantity ?? 0,
-    directLaborCost: args.data.directLaborCost ?? 0,
+    ...data,
+    // الـDTO يسمّي مفتاح التكرار requestId — كان يُرسل باسم idempotencyKey فيُتجاهل.
+    requestId: idempotencyKey ?? data.requestId ?? undefined,
+    dieselProductId: data.dieselProductId || null,
+    dieselQuantity: data.dieselQuantity ?? 0,
+    directLaborCost: data.directLaborCost ?? 0,
+    fee: data.fee ?? null,
+    documentDate: data.documentDate ?? null,
   });
-  return { ok: true as const, id: res.referenceNumber };
+  return {
+    ok: true as const,
+    id: res.referenceNumber,
+    fee: {
+      invoiceId: res.invoiceId ?? null,
+      invoiceNumber: res.invoiceNumber ?? null,
+      feeQuantity: Number(res.feeQuantity ?? 0),
+      prepaidApplied: Number(res.prepaidApplied ?? 0),
+      total: Number(res.total ?? 0),
+      paid: Number(res.paid ?? 0),
+      advanceApplied: Number(res.advanceApplied ?? 0),
+      remaining: Number(res.remaining ?? 0),
+    },
+  };
 };
 
 export const custodyDeliveryFn = async (args: { data: any }) => {
@@ -69,10 +87,11 @@ export const millingDocumentProcessFn = async (args: { data: any }) => {
     bagsOut: args.data.bagsOut ?? 0,
     kgOut: args.data.kgOut ?? 0,
     outputs: args.data.outputs ?? [],
-    dieselProductId: args.data.dieselProductId ?? null,
+    dieselProductId: args.data.dieselProductId || null,
     dieselQuantity: args.data.dieselQuantity ?? 0,
     directLaborCost: args.data.directLaborCost ?? 0,
     notes: args.data.notes ?? null,
+    requestId: args.data.idempotencyKey ?? args.data.requestId ?? undefined,
   });
   return { ok: true as const, id: res.referenceNumber };
 };

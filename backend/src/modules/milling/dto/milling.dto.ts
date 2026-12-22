@@ -21,8 +21,9 @@ export const custodyMillingSchema = z.object({
   kgIn: z.number().positive({ message: "وزن الحبوب المطحونة يجب أن يكون موجباً" }),
   bagsOut: z.number().min(0).default(0),
   kgOut: z.number().positive({ message: "وزن النواتج يجب أن يكون موجباً" }),
-  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
-  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
+  dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
+  dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
   /** مفتاح تكرار اختياري من الواجهة: يعيد العملية الأصلية بدل إنشاء عملية ثانية. */
@@ -76,17 +77,49 @@ export const custodyIntakeMultiSchema = z.object({
 
 export class CustodyIntakeMultiDto extends createZodDto(custodyIntakeMultiSchema) {}
 
+/** أجور الطحن والدفع على عملية الطحن نفسها (بعد نقلها من الاستلام). */
+export const millingOperationFeeSchema = z.object({
+  serviceItemId: z.string().uuid({ message: "صنف خدمة الطحن مطلوب" }),
+  billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_BAG"),
+  feePerUnit: z.number().positive({ message: "لا يُسمح بالطحن بأجور صفرية" }),
+  discount: z.number().min(0).default(0),
+  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
+  paid: z.number().min(0).default(0),
+  paymentSplits: z
+    .array(
+      z.object({
+        method: z.string().min(1),
+        amount: z.number().positive(),
+        payment_method_id: z.string().nullable().optional(),
+        paymentMethodId: z.string().nullable().optional(),
+        cashboxId: z.string().uuid().nullable().optional(),
+        bankAccountId: z.string().uuid().nullable().optional(),
+        reference: z.string().nullable().optional(),
+      }),
+    )
+    .nullable()
+    .optional(),
+});
+
 export const custodyMillingMultiSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
-  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
-  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
+  dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
+  dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
   /** مفتاح تكرار اختياري من الواجهة: يعيد رقم العملية الأصلية بدل إنشاء عملية ثانية. */
   requestId: z.string().min(8).max(120).nullable().optional(),
+  /** أجور الطحن والدفع — مطلوبة متى وُجدت كمية غير مدفوعة الأجور مسبقاً. */
+  fee: millingOperationFeeSchema.nullable().optional(),
+  documentDate: z.string().nullable().optional(),
 });
 
 export class CustodyMillingMultiDto extends createZodDto(custodyMillingMultiSchema) {}
@@ -134,8 +167,9 @@ export const millingDocumentProcessSchema = z.object({
   bagsOut: z.number().min(0).default(0),
   kgOut: z.number().min(0).default(0),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
-  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
-  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
+  dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
+  dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
   requestId: z.string().min(8).max(120).nullable().optional(),
@@ -147,10 +181,11 @@ export const millingServiceDocumentSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
-  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن مطلوب" }),
+  // اختياريان في سند الاستلام العيني (الأجور تُسجَّل في شاشة الطحن).
+  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن غير صالح" }).nullable().optional(),
   serviceTotal: z.number().min(0).default(0),
   discount: z.number().min(0).default(0),
-  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  paymentMethod: z.string().min(1).default("cash"),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
@@ -182,10 +217,11 @@ export const updateMillingIntakeSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
-  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن مطلوب" }),
+  // اختياريان في سند الاستلام العيني (الأجور تُسجَّل في شاشة الطحن).
+  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن غير صالح" }).nullable().optional(),
   serviceTotal: z.number().min(0).default(0),
   discount: z.number().min(0).default(0),
-  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  paymentMethod: z.string().min(1).default("cash"),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
@@ -231,8 +267,9 @@ export class UpdateMillingDeliveryDto extends createZodDto(updateMillingDelivery
 export const updateMillingOperationSchema = z.object({
   grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
   outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
-  dieselProductId: z.string().uuid({ message: "صنف الديزل مطلوب لكل عملية طحن" }),
-  dieselQuantity: z.number().positive({ message: "كمية الديزل يجب أن تكون أكبر من صفر" }),
+  // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
+  dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
+  dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
   editReason: z.string().trim().min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
