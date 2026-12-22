@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
+import { journalBalance } from "../../../core/database/journal-balance.test-helper";
 import { TreasuryService } from "./treasury.service";
 import type { ServerSession } from "../../../core/auth/session-context";
 
@@ -204,6 +205,7 @@ test("bounceCheque reverses payment allocations, ledger, and posts reversing ent
   assert.equal(entry.lines.find((l) => l.debit)?.account_code, "1211");
   assert.equal(entry.lines.find((l) => l.credit)?.account_code, "1221");
   assert.ok(repoCalls.some((c) => c.includes('"BOUNCED"')));
+  assert.equal(journalBalance(entry.lines).balanced, true);
 });
 
 test("bounceCheque for legacy invoice-only cheque reduces paid and updates payment_status", async () => {
@@ -242,4 +244,105 @@ test("bounceCheque for legacy invoice-only cheque reduces paid and updates payme
 
   const entry = journalCalls[0] as { sourceType: string };
   assert.equal(entry.sourceType, "cheque_bounce");
+});
+
+test("bounceCheque rejects a cheque that is already cleared or bounced", async () => {
+  for (const status of ["CLEARED", "BOUNCED", "RETURNED"]) {
+    const { service, journalCalls, repoCalls } = makeService({
+      cheque: {
+        id: CHEQUE_ID,
+        cheque_number: "CHQ-X",
+        amount: "300.00",
+        status,
+        drawer: null,
+        bank_name: "Bank",
+        due_date: "2026-12-20",
+        customer_id: CUSTOMER_ID,
+        invoice_id: INVOICE_ID,
+        payment_id: PAYMENT_ID,
+        journal_entry_id: null,
+      },
+    });
+
+    await assert.rejects(
+      () => service.bounceCheque(session, { chequeId: CHEQUE_ID } as never),
+      BusinessRuleError,
+    );
+    assert.equal(journalCalls.length, 0);
+    assert.equal(repoCalls.length, 0);
+  }
+});
+
+test("bounceCheque rejects an unknown cheque id", async () => {
+  const { service, journalCalls } = makeService({ cheque: null as never });
+
+  await assert.rejects(
+    () => service.bounceCheque(session, { chequeId: CHEQUE_ID } as never),
+    (err: Error) => err.name === "NotFoundError" || /not found/i.test(err.message),
+  );
+  assert.equal(journalCalls.length, 0);
+});
+
+test("clearCheque rejects a cheque in a non-collectable status", async () => {
+  const { service, journalCalls } = makeService({
+    cheque: {
+      id: CHEQUE_ID,
+      cheque_number: "CHQ-9",
+      amount: "500.00",
+      status: "BOUNCED",
+      drawer: null,
+      bank_name: "Bank",
+      due_date: "2026-12-20",
+      customer_id: CUSTOMER_ID,
+      invoice_id: null,
+      payment_id: PAYMENT_ID,
+      journal_entry_id: null,
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      service.clearCheque(session, {
+        chequeId: CHEQUE_ID,
+        clearingBankAccountId: BANK_ID,
+      } as never),
+    BusinessRuleError,
+  );
+  assert.equal(journalCalls.length, 0);
+});
+
+test("bounceCheque uses the actual ledger net when it differs from the cheque amount (partial/advance receipt)", async () => {
+  const { service, queries, journalCalls } = makeService({
+    cheque: {
+      id: CHEQUE_ID,
+      cheque_number: "CHQ-NET",
+      amount: "300.00",
+      status: "UNDER_COLLECTION",
+      drawer: null,
+      bank_name: "Bank",
+      due_date: "2026-12-20",
+      customer_id: CUSTOMER_ID,
+      invoice_id: INVOICE_ID,
+      payment_id: PAYMENT_ID,
+      journal_entry_id: null,
+    },
+    txQuery: async (sql: string) => {
+      if (sql.includes("sum(credit - debit)")) return { rows: [{ net: "250.00" }] };
+      return { rows: [] };
+    },
+  });
+
+  await service.bounceCheque(session, { chequeId: CHEQUE_ID } as never);
+
+  const ledgerInsert = queries.find((q) => q.sql.includes("INSERT INTO public.customer_ledger"));
+  assert.ok(ledgerInsert);
+  // The cancellation uses the ledger's actual net credit, not the cheque face amount.
+  assert.equal(ledgerInsert?.params?.[4], "250");
+  // Journal entry still uses the cheque face amount and remains balanced.
+  const entry = journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(entry.lines.find((l) => l.debit)?.debit, 300);
+  assert.equal(entry.lines.find((l) => l.credit)?.credit, 300);
+  assert.equal(journalBalance(entry.lines).balanced, true);
 });

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
+import { journalBalance } from "../../../core/database/journal-balance.test-helper";
 import { ExpensesService } from "./expenses.service";
 import type { ServerSession } from "../../../core/auth/session-context";
 
@@ -251,4 +253,93 @@ test("reverseExpense fallback preserves non-recoverable tax in expense and credi
   assert.equal(expenseLine?.credit, 115);
   const payableLine = entry.lines.find((l) => l.account_code === "2111");
   assert.equal(payableLine?.debit, 115);
+});
+
+test("reverseExpense rejects a paid or partially-paid expense", async () => {
+  for (const paid of ["50.00", "115.00"]) {
+    const { service, journalCalls } = makeService({
+      repo: {
+        lockExpenseById: async () => ({
+          id: ENTRY_ID,
+          entry_number: "EXP-1",
+          status: paid === "115.00" ? "PARTIALLY_PAID" : "POSTED",
+          expense_date: "2026-12-01",
+          total_amount: "115.00",
+          tax_amount: "15.00",
+          paid_amount: paid,
+          payment_method_id: null,
+          tax_recoverable: true,
+          supplier_id: null,
+          created_by: USER_ID,
+          version: 1,
+        }),
+      },
+    });
+
+    await assert.rejects(
+      () => service.reverseExpense(session, { entryId: ENTRY_ID } as never),
+      BusinessRuleError,
+    );
+    assert.equal(journalCalls.length, 0);
+  }
+});
+
+test("reverseExpense rejects an expense that was never posted", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status: "APPROVED",
+        expense_date: "2026-12-01",
+        total_amount: "115.00",
+        tax_amount: "15.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: true,
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+    },
+  });
+
+  await assert.rejects(
+    () => service.reverseExpense(session, { entryId: ENTRY_ID } as never),
+    BusinessRuleError,
+  );
+  assert.equal(journalCalls.length, 0);
+});
+
+test("reverseExpense fallback with recoverable tax credits 1316 and remains balanced", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      findPostedExpenseJournal: async () => null,
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status: "POSTED",
+        expense_date: "2026-12-01",
+        total_amount: "115.00",
+        tax_amount: "15.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: true,
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+      getExpenseDebitBreakdown: async () => [{ accountCode: "5411", netAmount: 100 }],
+    },
+  });
+
+  await service.reverseExpense(session, { entryId: ENTRY_ID } as never);
+
+  const entry = journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(journalBalance(entry.lines).balanced, true);
+  assert.equal(entry.lines.find((l) => l.account_code === "1316")?.credit, 15);
+  assert.equal(entry.lines.find((l) => l.account_code === "5411")?.credit, 100);
+  assert.equal(entry.lines.find((l) => l.account_code === "2111")?.debit, 115);
 });

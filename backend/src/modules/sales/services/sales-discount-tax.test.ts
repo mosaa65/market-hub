@@ -84,3 +84,19 @@ test("sales invoice tax is computed after allocating the header discount (avoids
   const credit = captured.journal.lines.reduce((s: number, l: any) => s + (l.credit ?? 0), 0);
   assert.equal(debit, credit);
 });
+
+test("sales invoice rejects a discount larger than the subtotal", async () => {
+  const { service, captured } = buildService();
+
+  await assert.rejects(
+    () =>
+      service.createSale(session, {
+        warehouseId: "11111111-1111-4111-8111-111111111111",
+        paymentMethod: "cash",
+        items: [{ quantity: 1, unitPrice: 100, taxRate: 10, name: "A" }],
+        discount: 150,
+      } as never),
+    (err: Error) => /الخصم/.test(err.message),
+  );
+  assert.equal(captured.invoice, undefined);
+});
