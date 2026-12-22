@@ -24,6 +24,7 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { computeDiscountedLineTaxes } from "../../../core/database/tax-discount";
 import {
   CreateSaleDto,
   UpdateSaleDto,
@@ -152,26 +153,18 @@ export class SalesService {
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
-      const processedLines = input.items.map((item) => {
+      const baseLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
         const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
         const originalLineSubtotal = round2(item.quantity * originalUnitPrice);
         const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
         return {
-          ...item,
-          unitPrice: baseUnitPrice,
+          item,
           originalUnitPrice,
+          baseUnitPrice,
           originalLineSubtotal,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
+          lineSubtotal,
         };
       });
 
@@ -179,6 +172,30 @@ export class SalesService {
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      // الضريبة تُحسب على الوعاء الصافي بعد توزيع خصم رأس الفاتورة نسبيًا.
+      const taxed = computeDiscountedLineTaxes(
+        baseLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          unitPrice: l.baseUnitPrice,
+          originalUnitPrice: l.originalUnitPrice,
+          originalLineSubtotal: l.originalLineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
@@ -1068,27 +1085,36 @@ export class SalesService {
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
-      const processedLines = input.items.map((item) => {
+      const baseUpdateLines = input.items.map((item) => {
         const lineSubtotal = round2(item.quantity * item.unitPrice);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
-        return {
-          ...item,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
-        };
+        return { item, lineSubtotal };
       });
 
       const discount = round2(input.discount ?? 0);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      const taxed = computeDiscountedLineTaxes(
+        baseUpdateLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseUpdateLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);

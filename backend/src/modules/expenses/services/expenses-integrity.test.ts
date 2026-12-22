@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ExpensesService } from "./expenses.service";
+import type { ServerSession } from "../../../core/auth/session-context";
+
+const USER_ID = "33333333-3333-4333-8333-333333333333";
+const ENTRY_ID = "77777777-7777-4777-8777-777777777777";
+const SUPPLIER_ID = "88888888-8888-4888-8888-888888888888";
+const JOURNAL_ID = "99999999-9999-4999-8999-999999999999";
+
+const session: ServerSession = {
+  userId: USER_ID,
+  role: "accountant",
+  claims: {},
+};
+
+function makeService(overrides: {
+  repo?: Record<string, unknown>;
+  journal?: (arg: unknown) => void;
+  queries?: Array<{ sql: string; params?: unknown[] }>;
+} = {}) {
+  const queries = overrides.queries ?? [];
+  const tx = {
+    query: async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      return { rows: [] };
+    },
+  };
+  const txRunner = {
+    withTransaction: (run: (tx: unknown) => Promise<unknown>) => run(tx),
+  };
+  const expensesRepo = {
+    nextExpenseNumber: async () => "EXP-1",
+    insertExpenseEntry: async (_tx: unknown, _e: unknown) => ENTRY_ID,
+    updateExpenseHeader: async () => undefined,
+    insertExpenseLine: async () => undefined,
+    lockExpenseById: async () => ({
+      id: ENTRY_ID,
+      entry_number: "EXP-1",
+      status: "DRAFT",
+      expense_date: "2026-12-01",
+      total_amount: "100.00",
+      tax_amount: "15.00",
+      paid_amount: "0.00",
+      payment_method_id: null,
+      tax_recoverable: true,
+      supplier_id: null,
+      created_by: USER_ID,
+      version: 1,
+    }),
+    deleteExpenseLines: async () => undefined,
+    updateExpenseStatus: async () => undefined,
+    updateExpenseStatusVersioned: async () => 2,
+    logExpenseAction: async () => undefined,
+    insertExpensePayment: async () => "payment-1",
+    hasPostedJournal: async () => true,
+    getExpenseDebitBreakdown: async () => [{ accountCode: "5411", netAmount: 85 }],
+    findPostedExpenseJournal: async () => ({
+      id: JOURNAL_ID,
+      entry_number: "JE-1",
+      entry_date: "2026-12-01",
+    }),
+    ...(overrides.repo ?? {}),
+  };
+  const identityRepo = { hasRole: async () => true };
+  const journalCalls: unknown[] = [];
+  const accountingService = {
+    createJournalEntryInner: async (_tx: unknown, _s: unknown, arg: unknown) => {
+      journalCalls.push(arg);
+      overrides.journal?.(arg);
+      return { entryId: "entry-1", entryNumber: "JE-2" };
+    },
+    reverseJournalEntryInner: async (_tx: unknown, _s: unknown, arg: unknown) => {
+      journalCalls.push({ reversed: arg });
+      return { reversalId: "rev-1", reversalNumber: "JE-REV-1" };
+    },
+  };
+
+  const service = new ExpensesService(
+    txRunner as never,
+    expensesRepo as never,
+    identityRepo as never,
+    accountingService as never,
+  );
+
+  return { service, queries, journalCalls };
+}
+
+test("createExpense persists taxRecoverable, idempotency, taxMode, entryType, payee fields", async () => {
+  let inserted: Record<string, unknown> | null = null;
+  const { service, queries } = makeService({
+    repo: {
+      insertExpenseEntry: async (_tx: unknown, e: Record<string, unknown>) => {
+        inserted = e;
+        return ENTRY_ID;
+      },
+      findExpenseByIdempotencyKey: async () => null,
+    },
+  });
+
+  await service.createExpense(session, {
+    lines: [{ quantity: 1, unit_price: 100, tax_rate: 15 }],
+    taxRecoverable: true,
+    idempotencyKey: "create-key-1",
+    taxMode: "EXCLUSIVE",
+    entryType: "DIRECT",
+    payeeType: "SUPPLIER",
+    payeeName: "Supplier A",
+    supplierId: SUPPLIER_ID,
+  } as never);
+
+  assert.ok(inserted);
+  assert.equal((inserted as Record<string, unknown>).taxRecoverable, true);
+  assert.equal((inserted as Record<string, unknown>).idempotencyKey, "create-key-1");
+  assert.equal((inserted as Record<string, unknown>).taxMode, "EXCLUSIVE");
+  assert.equal((inserted as Record<string, unknown>).entryType, "DIRECT");
+  assert.equal((inserted as Record<string, unknown>).payeeType, "SUPPLIER");
+  assert.equal((inserted as Record<string, unknown>).payeeName, "Supplier A");
+  assert.equal((inserted as Record<string, unknown>).taxAmount, 15);
+  assert.ok(queries.length >= 0);
+});
+
+test("createExpense returns the first entry when the idempotency key is replayed", async () => {
+  const { service } = makeService({
+    repo: {
+      findExpenseByIdempotencyKey: async (_tx: unknown, key: string, by: string) => {
+        assert.equal(key, "dup-key");
+        assert.equal(by, USER_ID);
+        return { id: ENTRY_ID, reference: "EXP-EXISTING" };
+      },
+    },
+  });
+
+  const res = await service.createExpense(session, {
+    lines: [{ quantity: 1, unit_price: 100, tax_rate: 0 }],
+    idempotencyKey: "dup-key",
+  } as never);
+
+  assert.equal(res.entryId, ENTRY_ID);
+  assert.equal(res.entryNumber, "EXP-EXISTING");
+});
+
+test("updateExpense updates tax_amount together with total_amount", async () => {
+  const queries: Array<{ sql: string; params?: unknown[] }> = [];
+  const { service } = makeService({ queries });
+
+  await service.updateExpense(session, {
+    entryId: ENTRY_ID,
+    lines: [{ quantity: 2, unit_price: 100, tax_rate: 10 }],
+  } as never);
+
+  const update = queries.find((q) => q.sql.includes("SET total_amount"));
+  assert.ok(update);
+  assert.match(update!.sql, /tax_amount/);
+  assert.equal(update!.params?.[1], "220");
+  assert.equal(update!.params?.[2], "20");
+});
+
+test("postExpense uses expense_date as the journal entry date, not payment date", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status: "APPROVED",
+        expense_date: "2026-12-01",
+        total_amount: "115.00",
+        tax_amount: "15.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: true,
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+    },
+  });
+
+  await service.postExpense(session, {
+    entryId: ENTRY_ID,
+    payNow: false,
+    paymentDate: "2026-12-31",
+  } as never);
+
+  const entry = journalCalls[0] as { entryDate: string };
+  assert.equal(entry.entryDate, "2026-12-01");
+});
+
+test("reverseExpense reverses the original journal entry instead of building a hardcoded tax line", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status: "POSTED",
+        expense_date: "2026-12-01",
+        total_amount: "115.00",
+        tax_amount: "15.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: true,
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+      getExpenseDebitBreakdown: async () => {
+        throw new Error("should not rebuild lines when original journal exists");
+      },
+    },
+  });
+
+  await service.reverseExpense(session, { entryId: ENTRY_ID, reason: "خطأ" } as never);
+
+  const reversed = journalCalls.find((c) => (c as { reversed?: unknown }).reversed) as
+    | { reversed: { entryId: string; reason: string } }
+    | undefined;
+  assert.ok(reversed);
+  assert.equal(reversed!.reversed.entryId, JOURNAL_ID);
+});
+
+test("reverseExpense fallback preserves non-recoverable tax in expense and credits the correct account", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      findPostedExpenseJournal: async () => null,
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status: "POSTED",
+        expense_date: "2026-12-01",
+        total_amount: "115.00",
+        tax_amount: "15.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: false,
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+      getExpenseDebitBreakdown: async () => [{ accountCode: "5411", netAmount: 100 }],
+    },
+  });
+
+  await service.reverseExpense(session, { entryId: ENTRY_ID } as never);
+
+  const entry = journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  // Non-recoverable tax is folded into the expense credit, not 1316.
+  assert.equal(entry.lines.find((l) => l.account_code === "1316"), undefined);
+  const expenseLine = entry.lines.find((l) => l.account_code === "5411");
+  assert.equal(expenseLine?.credit, 115);
+  const payableLine = entry.lines.find((l) => l.account_code === "2111");
+  assert.equal(payableLine?.debit, 115);
+});

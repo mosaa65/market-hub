@@ -29,6 +29,7 @@ import {
   partitionSplitPayment,
   settleAdvanceAndDeferred,
 } from "../../../core/database/payment-settlement";
+import { computeDiscountedLineTaxes } from "../../../core/database/tax-discount";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { CurrencyService } from "../../currency/services/currency.service";
 import {
@@ -123,7 +124,7 @@ export class PurchasingService {
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item, index) => {
+      const baseLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -135,22 +136,43 @@ export class PurchasingService {
         const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
         const originalLineSubtotal = round2(quantity * originalUnitCost);
         const lineSubtotal = round2(quantity * unitCost);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
         return {
-          ...item,
+          item,
           quantity,
           unitCost,
           originalUnitCost,
           originalLineSubtotal,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
+          lineSubtotal,
+        };
+      });
+
+      const discount = round2(input.discount ?? 0);
+      if (discount > subtotal) {
+        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
+      }
+
+      // الضريبة تُحسب على الوعاء الصافي بعد توزيع خصم رأس الفاتورة نسبيًا.
+      const taxed = computeDiscountedLineTaxes(
+        baseLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+          originalUnitCost: l.originalUnitCost,
+          originalLineSubtotal: l.originalLineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
         };
       });
 
@@ -165,10 +187,6 @@ export class PurchasingService {
         if (snapshot) lineUomSnapshots.set(i, snapshot);
       }
 
-      const discount = round2(input.discount ?? 0);
-      if (discount > subtotal) {
-        throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
-      }
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
@@ -1131,7 +1149,7 @@ export class PurchasingService {
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
       let subtotal = 0;
       let totalTax = 0;
-      const processedLines = input.items.map((item, index) => {
+      const baseUpdateLines = input.items.map((item, index) => {
         // مخطط Zod يشترط الكمية والتكلفة، لكن نوع CreateZodDto يضعهما كاختياريتين.
         // نتحقق هنا وننسخ القيم إلى حقول مطلوبة كي يطابق السطر AllocationLine.
         if (item.quantity == null || item.unitCost == null) {
@@ -1141,27 +1159,36 @@ export class PurchasingService {
         const unitCost = item.unitCost;
         assertPurchaseCostPositive(unitCost, index);
         const lineSubtotal = round2(quantity * unitCost);
-        const taxRate = item.taxRate ?? 0;
-        const lineTax = round2(lineSubtotal * (taxRate / 100));
-        const lineTotal = round2(lineSubtotal + lineTax);
-
         subtotal = round2(subtotal + lineSubtotal);
-        totalTax = round2(totalTax + lineTax);
-
-        return {
-          ...item,
-          quantity,
-          unitCost,
-          taxRate,
-          taxAmount: lineTax,
-          total: lineTotal,
-        };
+        return { item, quantity, unitCost, lineSubtotal };
       });
 
       const discount = round2(input.discount ?? 0);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
+
+      const taxed = computeDiscountedLineTaxes(
+        baseUpdateLines.map((l) => ({
+          lineSubtotal: l.lineSubtotal,
+          taxRate: l.item.taxRate ?? 0,
+        })),
+        discount,
+      );
+      totalTax = taxed.totalTax;
+
+      const processedLines = baseUpdateLines.map((l, index) => {
+        const t = taxed.results[index];
+        return {
+          ...l.item,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+          taxRate: l.item.taxRate ?? 0,
+          taxAmount: t.taxAmount,
+          total: t.total,
+        };
+      });
+
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remainingBeforeAdvance = round2(total - cashPaid);

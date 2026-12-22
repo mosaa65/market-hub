@@ -16,6 +16,8 @@ export interface ChequeLockRow {
   bank_name: string | null;
   due_date: string;
   customer_id: string | null;
+  invoice_id: string | null;
+  payment_id: string | null;
   journal_entry_id: string | null;
 }
 
@@ -535,7 +537,8 @@ export class TreasuryRepository {
   async lockChequeById(tx: PoolClient, chequeId: string): Promise<ChequeLockRow | null> {
     const { rows } = await tx.query<ChequeLockRow>(
       `SELECT id::text, cheque_number, amount::text, status::text, drawer_name AS drawer,
-              bank_name, due_date::text, customer_id::text, clearing_journal_entry_id::text AS journal_entry_id
+              bank_name, due_date::text, customer_id::text, invoice_id::text, payment_id::text,
+              clearing_journal_entry_id::text AS journal_entry_id
          FROM public.cheques_register WHERE id = $1::uuid FOR UPDATE`,
       [chequeId],
     );
@@ -547,14 +550,30 @@ export class TreasuryRepository {
     chequeId: string,
     status: string,
     clearedDate?: string | null,
+    clearingBankAccountId?: string | null,
+    clearingJournalEntryId?: string | null,
   ): Promise<void> {
     await tx.query(
       `UPDATE public.cheques_register
           SET status = $2,
               cleared_at = CASE WHEN $2 = 'CLEARED' THEN coalesce($3::timestamptz, now()) ELSE cleared_at END,
+              clearing_bank_account_id = CASE
+                WHEN $4::uuid IS NOT NULL THEN $4::uuid
+                ELSE clearing_bank_account_id
+              END,
+              clearing_journal_entry_id = CASE
+                WHEN $5::uuid IS NOT NULL THEN $5::uuid
+                ELSE clearing_journal_entry_id
+              END,
               updated_at = now()
         WHERE id = $1::uuid`,
-      [chequeId, status, clearedDate ? resolveBusinessTimestamp(clearedDate) : null],
+      [
+        chequeId,
+        status,
+        clearedDate ? resolveBusinessTimestamp(clearedDate) : null,
+        clearingBankAccountId ?? null,
+        clearingJournalEntryId ?? null,
+      ],
     );
   }
   /* ================= تخصيصات سندات الصرف ================= */

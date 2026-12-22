@@ -83,16 +83,42 @@ export class ExpensesService {
 
       const computed = computeExpenseLines(input.lines);
       const totalAmount = computed.totalAmount;
-      const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
       const todayStr = businessTodayKey();
       const expenseDate = input.expenseDate ?? todayStr;
       const initialStatus = input.submit ? "SUBMITTED" : "DRAFT";
+
+      // Idempotency: إعادة إرسال نفس الطلب (نقر مزدوج/شبكة) تُرجع المصروف الأول
+      // بدل إنشاء مصروف مكرر. الفهرس الفريد في القاعدة هو خط الدفاع الأخير.
+      if (input.idempotencyKey && input.idempotencyKey.trim()) {
+        const existing = await this.expensesRepo.findExpenseByIdempotencyKey(
+          tx,
+          input.idempotencyKey.trim(),
+          session.userId,
+        );
+        if (existing) {
+          return {
+            entryId: existing.id,
+            entryNumber: existing.reference,
+            totalAmount,
+            status: initialStatus,
+            version: 1,
+          };
+        }
+      }
+
+      const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
 
       const entryId = await this.expensesRepo.insertExpenseEntry(tx, {
         entryNumber,
         expenseDate,
         dueDate: input.dueDate ?? null,
         status: initialStatus,
+        entryType: input.entryType ?? null,
+        payeeType: input.payeeType ?? null,
+        payeeName: input.payeeName ?? null,
+        taxMode: input.taxMode ?? null,
+        taxRecoverable: input.taxRecoverable ?? null,
+        idempotencyKey: input.idempotencyKey?.trim() || null,
         supplierId: input.supplierId ?? null,
         employeeId: input.employeeId ?? null,
         warehouseId: input.warehouseId ?? null,
@@ -107,7 +133,7 @@ export class ExpensesService {
         companyId: resolveCompanyContext(session).companyId,
       });
 
-      // supplier_invoice_number كان يُقبل في DTO ثم يُهمل — يُحفظ الآن.
+      // supplier_invoice_number وحقول أخرى كانت تُقبل في DTO ثم تُهمل — تُحفظ الآن.
       if (input.supplierInvoiceNumber) {
         await this.expensesRepo.updateExpenseHeader(tx, entryId, {
           expenseDate,
@@ -120,6 +146,11 @@ export class ExpensesService {
           description: input.description ?? null,
           note: input.note ?? null,
           supplierInvoiceNumber: input.supplierInvoiceNumber,
+          entryType: input.entryType ?? null,
+          payeeType: input.payeeType ?? null,
+          payeeName: input.payeeName ?? null,
+          taxMode: input.taxMode ?? null,
+          taxRecoverable: input.taxRecoverable ?? null,
         });
       }
 
@@ -304,12 +335,15 @@ export class ExpensesService {
       });
 
       const todayStr = businessTodayKey();
+      // تاريخ الترحيل يعتمد تاريخ المصروف (الاستحقاق) لا تاريخ الدفع؛
+      // فالمصروف المستحق يُسجَّل في شهره المحاسبي الصحيح.
+      const entryDate = expense.expense_date || input.paymentDate || todayStr;
       const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
         tx,
         session,
         {
           memo: `ترحيل مصروف ${expense.entry_number}`,
-          entryDate: input.paymentDate ?? todayStr,
+          entryDate,
           sourceType: "expense_entry",
           sourceId: input.entryId,
           isSystem: true,
@@ -459,12 +493,16 @@ export class ExpensesService {
         description: input.description ?? null,
         note: input.note ?? null,
         supplierInvoiceNumber: input.supplierInvoiceNumber ?? null,
+        entryType: input.entryType ?? null,
+        payeeType: input.payeeType ?? null,
+        payeeName: input.payeeName ?? null,
       });
       await this.expensesRepo.deleteExpenseLines(tx, input.entryId);
       await this.insertComputedLines(tx, input.entryId, computed);
+      // تحديث الإجمالي والضريبة معًا — كان tax_amount يُترك بقيمته القديمة.
       await tx.query(
-        "UPDATE public.expense_entries SET total_amount = $2::numeric WHERE id = $1::uuid",
-        [input.entryId, String(computed.totalAmount)],
+        "UPDATE public.expense_entries SET total_amount = $2::numeric, tax_amount = $3::numeric WHERE id = $1::uuid",
+        [input.entryId, String(computed.totalAmount), String(computed.totalTax)],
       );
 
       const version = await this.expensesRepo.updateExpenseStatusVersioned(
@@ -590,47 +628,77 @@ export class ExpensesService {
         );
       }
 
-      const tax = round2(Number(expense.tax_amount));
-      const net = round2(total - tax);
-      const lines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string }> =
-        [];
-      const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
-      if (debitBreakdown.length > 0) {
-        for (const row of debitBreakdown) {
+      // عكس القيد الأصلي نفسه (يعكس حساباته الفعلية — بما فيها الوعاء الصحيح
+      // والضريبة المستردة وغير المستردة — ويعلّم القيد الأصلي REVERSED).
+      const postedJournal = await this.expensesRepo.findPostedExpenseJournal(tx, input.entryId);
+      if (postedJournal) {
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: postedJournal.id,
+          reason: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
+          reversalDate: businessTodayKey(),
+        });
+      } else {
+        // احتياطي للمستندات القديمة التي لا تحمل قيدًا مرحّلًا مطابقًا.
+        const tax = round2(Number(expense.tax_amount));
+        const net = round2(total - tax);
+        const lines: Array<{
+          account_code: string;
+          debit?: number;
+          credit?: number;
+          memo?: string;
+        }> = [];
+        const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
+        if (debitBreakdown.length > 0) {
+          for (const row of debitBreakdown) {
+            lines.push({
+              account_code: row.accountCode,
+              credit: round2(row.netAmount),
+              memo: `عكس مصروف ${expense.entry_number}`,
+            });
+          }
+        } else if (net > 0) {
           lines.push({
-            account_code: row.accountCode,
-            credit: round2(row.netAmount),
+            account_code: "5411",
+            credit: net,
             memo: `عكس مصروف ${expense.entry_number}`,
           });
         }
-      } else if (net > 0) {
+        if (tax > 0) {
+          if (expense.tax_recoverable) {
+            lines.push({
+              account_code: "1316",
+              credit: tax,
+              memo: `عكس ضريبة مدخلات ${expense.entry_number}`,
+            });
+          } else {
+            const firstCredit = lines.find((l) => (l.credit ?? 0) > 0);
+            if (firstCredit) {
+              firstCredit.credit = round2((firstCredit.credit ?? 0) + tax);
+              firstCredit.memo = `${firstCredit.memo ?? ""} + ضريبة غير مستردة`;
+            } else {
+              lines.push({
+                account_code: "5411",
+                credit: tax,
+                memo: `عكس ضريبة غير مستردة ${expense.entry_number}`,
+              });
+            }
+          }
+        }
         lines.push({
-          account_code: "5411",
-          credit: net,
-          memo: `عكس مصروف ${expense.entry_number}`,
+          account_code: "2111",
+          debit: total,
+          memo: `عكس استحقاق مصروف ${expense.entry_number}`,
         });
-      }
-      if (tax > 0) {
-        lines.push({
-          account_code: "1316",
-          credit: tax,
-          memo: `عكس ضريبة مدخلات ${expense.entry_number}`,
-        });
-      }
-      lines.push({
-        account_code: "2111",
-        debit: total,
-        memo: `عكس استحقاق مصروف ${expense.entry_number}`,
-      });
 
-      await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
-        entryDate: businessTodayKey(),
-        sourceType: "expense_reversal",
-        sourceId: input.entryId,
-        isSystem: true,
-        lines,
-      });
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
+          entryDate: businessTodayKey(),
+          sourceType: "expense_reversal",
+          sourceId: input.entryId,
+          isSystem: true,
+          lines,
+        });
+      }
 
       await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "REVERSED");
       await this.expensesRepo.logExpenseAction(tx, {

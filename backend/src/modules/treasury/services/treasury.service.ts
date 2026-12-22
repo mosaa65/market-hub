@@ -1204,17 +1204,21 @@ export class TreasuryService {
         throw new BusinessRuleError(`لا يمكن تحصيل شيك حالته الحالية: ${cheque.status}`);
       }
 
-      await this.treasuryRepo.updateChequeStatus(
+      // حساب البنك الفعلي الذي أُودع فيه الشيك (لا نعتمد الكود العام 1111).
+      const clearingAccountCode = await this.bankAccountCode(
         tx,
-        input.chequeId,
-        "CLEARED",
-        input.clearedDate || null,
+        input.clearingBankAccountId,
       );
+      if (!clearingAccountCode) {
+        throw new BusinessRuleError(
+          "الحساب البنكي المختار لتحصيل الشيك غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
+        );
+      }
 
-      // قيد تحصيل الشيك: Dr البنك 1111 / Cr شيكات تحت التحصيل 1221
+      // قيد تحصيل الشيك: Dr البنك الفعلي / Cr شيكات تحت التحصيل 1221
       const amount = Number(cheque.amount);
       const todayStr = businessTodayKey();
-      await this.accountingService.createJournalEntryInner(tx, session, {
+      const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `تحصيل شيك رقم ${cheque.cheque_number}`,
         entryDate: input.clearedDate ?? todayStr,
         sourceType: "cheque_clear",
@@ -1222,7 +1226,7 @@ export class TreasuryService {
         isSystem: true,
         lines: [
           {
-            account_code: "1111",
+            account_code: clearingAccountCode,
             debit: amount,
             memo: `إيداع شيك ${cheque.cheque_number} في البنك`,
           },
@@ -1234,12 +1238,28 @@ export class TreasuryService {
         ],
       });
 
+      await this.treasuryRepo.updateChequeStatus(
+        tx,
+        input.chequeId,
+        "CLEARED",
+        input.clearedDate || null,
+        input.clearingBankAccountId,
+        entryId,
+      );
+
       return { ok: true };
     });
   }
 
   /**
    * ارتداد شيك (Bounce Cheque)
+   *
+   * يُلغي أثر الشيك على الفاتورة/السند والذمة والأستاذ العام:
+   *   - إن كان الشيك مرتبطاً بسند قبض (payment_id): تُعكس تخصيصات السند
+   *     (تُخفّض paid وتُحدّث payment_status لكل فاتورة) ويُعكس أثر السند على
+   *     دفتر العميل والقيد المحاسبي.
+   *   - إن كان الشيك قديماً مرتبطاً بفاتورة فقط (invoice_id): يُخفَّض paid
+   *     للفاتورة ويُحدّث payment_status.
    */
   async bounceCheque(session: ServerSession, input: BounceChequeDto): Promise<{ ok: boolean }> {
     return this.txRunner.withTransaction(async (tx) => {
@@ -1251,24 +1271,93 @@ export class TreasuryService {
         throw new BusinessRuleError(`لا يمكن ارتداد شيك حالته الحالية: ${cheque.status}`);
       }
 
-      await this.treasuryRepo.updateChequeStatus(tx, input.chequeId, "BOUNCED");
+      const amount = Number(cheque.amount);
+      const reason = input.reason?.trim() || "ارتداد";
+      const todayStr = businessTodayKey();
 
-      // إعادة تسجيل المبلغ في ذمة العميل
-      if (cheque.customer_id) {
-        await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
-          customerId: cheque.customer_id,
-          amount: -Number(cheque.amount), // سالب لإلغاء أثر السداد
-          referenceId: input.chequeId,
-          notes: `ارتداد شيك رقم: ${cheque.cheque_number} — ${input.reason ?? "ارتداد"}`,
-        });
-        await this.treasuryRepo.recalculateCustomerBalance(tx, cheque.customer_id);
+      // 1) عكس التخصيصات وتحديث المسدد وحالة السداد على الفواتير.
+      if (cheque.payment_id) {
+        await this.treasuryRepo.lockAllocatedInvoices(tx, "customer", cheque.payment_id);
+        await this.treasuryRepo.reverseCustomerPaymentAllocations(tx, cheque.payment_id);
+        await tx.query(
+          `UPDATE public.customer_payments
+              SET note = coalesce(nullif(btrim(note), ''), '') || ' | ارتداد شيك: ' || $2,
+                  updated_at = now()
+            WHERE id = $1::uuid`,
+          [cheque.payment_id, reason],
+        );
+      } else if (cheque.invoice_id) {
+        await tx.query(
+          `SELECT id FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
+          [cheque.invoice_id],
+        );
+        const { rows } = await tx.query<{ paid: string; invoice_number: string }>(
+          `UPDATE public.sales_invoices
+              SET paid = greatest(round(paid - $2::numeric, 2), 0),
+                  payment_status = public.derive_payment_status(
+                    greatest(round(paid - $2::numeric, 2), 0), total),
+                  updated_at = now()
+            WHERE id = $1::uuid
+            RETURNING paid::text, invoice_number`,
+          [cheque.invoice_id, String(amount)],
+        );
+        if (!rows[0] || Number(rows[0].paid) < -0.005) {
+          throw new BusinessRuleError(
+            `تعذر عكس أثر الشيك على الفاتورة ${rows[0]?.invoice_number ?? cheque.invoice_id}: المسدد أقل من مبلغ الشيك`,
+          );
+        }
       }
 
-      // قيد ارتداد الشيك: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
-      const amount = Number(cheque.amount);
-      const todayStr = businessTodayKey();
+      await this.treasuryRepo.updateChequeStatus(tx, input.chequeId, "BOUNCED");
+
+      // 2) عكس أثر السداد على دفتر العميل (إعادة المبلغ إلى ذمته).
+      if (cheque.customer_id) {
+        if (cheque.payment_id) {
+          // إلغاء صافي أثر السند في دفتر العميل (قد يختلف عن مبلغ الشيك عند وجود فائض/فرق عملة).
+          const { rows: netRows } = await tx.query<{ net: string }>(
+            `SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS net
+               FROM public.customer_ledger
+              WHERE customer_id = $1::uuid
+                AND reference_type = 'customer_payment'
+                AND reference_id = $2::uuid`,
+            [cheque.customer_id, cheque.payment_id],
+          );
+          const netCredit = Number(netRows[0]?.net ?? 0);
+          if (Math.abs(netCredit) >= 0.005) {
+            await tx.query(
+              `INSERT INTO public.customer_ledger
+                 (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
+                  debit, credit, source_key)
+               VALUES ($1::uuid, 'adjustment', 'customer_payment', $2::uuid, $3,
+                       coalesce($4::timestamptz, now()),
+                       CASE WHEN $5::numeric > 0 THEN $5::numeric ELSE 0 END,
+                       CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
+                       $6)`,
+              [
+                cheque.customer_id,
+                cheque.payment_id,
+                `ارتداد شيك رقم: ${cheque.cheque_number} — ${reason}`,
+                resolveBusinessTimestamp(todayStr),
+                String(netCredit),
+                `cheque_bounce:${cheque.id}`,
+              ],
+            );
+          }
+        } else {
+          await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
+            customerId: cheque.customer_id,
+            amount: -amount, // سالب لإلغاء أثر السداد
+            referenceId: cheque.id,
+            notes: `ارتداد شيك رقم: ${cheque.cheque_number} — ${reason}`,
+          });
+        }
+        await this.treasuryRepo.recalculateCustomerBalance(tx, cheque.customer_id);
+        this.cacheService.delete("catalog:customers");
+      }
+
+      // 3) قيد ارتداد الشيك: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
       await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${input.reason ?? "ارتداد"}`,
+        memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${reason}`,
         entryDate: todayStr,
         sourceType: "cheque_bounce",
         sourceId: input.chequeId,
