@@ -793,6 +793,31 @@ export class SalesRepository {
     return "1101";
   }
 
+  /**
+   * عملة الوعاء المالي (صندوق/حساب بنكي) الثابتة — أو null إن لم تحدد أو لم يوجد الوعاء.
+   * تُستخدم للتحقق من أن عملة الدفع تطابق عملة الوعاء (بند 1.5).
+   */
+  async resolveVesselCurrency(
+    tx: PoolClient,
+    opts: { cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<string | null> {
+    if (opts.cashboxId) {
+      const { rows } = await tx.query<{ c: string | null }>(
+        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
+        [opts.cashboxId],
+      );
+      return rows?.[0]?.c?.trim().toUpperCase() || null;
+    }
+    if (opts.bankAccountId) {
+      const { rows } = await tx.query<{ c: string | null }>(
+        "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
+        [opts.bankAccountId],
+      );
+      return rows?.[0]?.c?.trim().toUpperCase() || null;
+    }
+    return null;
+  }
+
   async lockSalesInvoiceForEdit(tx: PoolClient, invoiceId: string) {
     const { rows } = await tx.query<{
       id: string;
@@ -894,9 +919,14 @@ export class SalesRepository {
       bank_account_id: string | null;
       amount: string;
       reference_no: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_amount: string | null;
     }>(
       `SELECT id::text, method::text, payment_method_id, cashbox_id::text, bank_account_id::text,
-              amount::text, reference_no
+              amount::text, reference_no,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
+              original_amount::text AS original_amount
          FROM public.customer_payment_splits
         WHERE invoice_id = $1::uuid
         ORDER BY id ASC`,

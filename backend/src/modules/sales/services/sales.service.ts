@@ -107,6 +107,35 @@ export class SalesService {
     }
   }
 
+  /**
+   * بند 1.5: عملة الدفع يجب أن تطابق عملة الوعاء (صندوق/بنك) المختار.
+   * يُطبّق على كل قسط له عملة محددة ووعاء محدد؛ إن لم تكن الدالة متاحة
+   * في المستودع (اختبارات وهمية) يتم تجاوزها بهدوء للتوافق.
+   */
+  private async assertTenderVesselCurrency(
+    tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
+    tenders: ReadonlyArray<{
+      currencyCode?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+    }>,
+  ): Promise<void> {
+    if (typeof this.salesRepo.resolveVesselCurrency !== "function") return;
+    for (const t of tenders) {
+      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
+      if (!ccy || !(t.cashboxId || t.bankAccountId)) continue;
+      const vesselCcy = await this.salesRepo.resolveVesselCurrency(tx, {
+        cashboxId: t.cashboxId ?? null,
+        bankAccountId: t.bankAccountId ?? null,
+      });
+      if (vesselCcy && vesselCcy !== ccy) {
+        throw new BusinessRuleError(
+          `عملة الوعاء ${vesselCcy} لا تطابق عملة الدفع ${ccy}`,
+        );
+      }
+    }
+  }
+
   async createSale(
     session: ServerSession,
     input: CreateSaleDto,
@@ -260,6 +289,8 @@ export class SalesService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      // بند 1.5: كل سطر دفع بعملة يجب أن يطابق عملة وعائه (صندوق/بنك).
+      await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
       let advanceApplied = 0;
       let effectivePaid = cashPaid;
@@ -1212,6 +1243,8 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      // بند 1.5: عملة الدفع لكل قسط يجب أن تطابق عملة وعائه.
+      await this.assertTenderVesselCurrency(tx, tenderSplits);
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits] = await Promise.all([

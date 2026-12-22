@@ -295,6 +295,7 @@ export function SalesInvoiceComposer({
       currencyCode?: string | null;
       exchangeRate?: number | null;
       baseAmount?: number | null;
+      originalAmount?: number | null;
     }[]
   >([]);
   const splitNavScopeRef = useRef<HTMLDivElement | null>(null);
@@ -622,6 +623,10 @@ export function SalesInvoiceComposer({
           reference: s.reference_no || undefined,
           cashboxId: s.cashbox_id || null,
           bankAccountId: s.bank_account_id || null,
+          // عملة القسط وسعره ومبلغه الأصلي (إن كانت مخزنة).
+          currencyCode: s.currency_code ?? null,
+          exchangeRate: s.exchange_rate != null ? Number(s.exchange_rate) : null,
+          originalAmount: s.original_amount != null ? Number(s.original_amount) : null,
         })),
       );
       splitWasConfirmedRef.current = false;
@@ -1343,7 +1348,9 @@ export function SalesInvoiceComposer({
         return;
       }
       // الخصم يُرسل بعملة الفاتورة (عملة المستند) والخادم يحوّله للأساسي بسعر الفاتورة.
+      // `paid` يُرسل بالأساسية (تعاقد الخادم: total بالأساسية).
       const toBase = (value: number) => Math.round(value * 100) / 100;
+      const cashBase = isForeignCurrency ? toBase(cashPaid * fxRate) : cashPaid;
       const result = await createSalesInvoice({
         warehouseId,
         customerId: partyId || null,
@@ -1353,16 +1360,16 @@ export function SalesInvoiceComposer({
         paymentMethod: toLegacyPaymentValue(
           paymentMethod === "split" ? "split" : paymentMethod,
         ) as PaymentMethod,
-        paid: isForeignCurrency ? toBase(cashPaid) : cashPaid,
+        paid: cashBase,
         discount: discountN,
-        // عملة الفاتورة وسعر الصرف المجمّد (بند المرحلة 7 — اختصار محرر الفاتورة).
-        // تُرسل العملة الفعلية دائماً (ولو كانت الأساسية) حتى لا يحلّ الخادم عملة
-        // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.
-        currencyCode: baseCurrency,
-        exchangeRate: 1,
+        // عملة الفاتورة الحقيقية التي أُدخلت بها الأسعار في الواجهة (لا يُفرض الأساسية).
+        // الخادم يحلّ العقد: الأسعار والخصم بعملة الفاتورة → الأساسي بسعرها.
+        currencyCode: effectiveCurrency,
+        exchangeRate: isForeignCurrency ? fxRate : 1,
+        // الدفع مستقل عن عملة الفاتورة: عملة الدفع وسعرها ومبلغه الأصلي المنفصل.
         paymentCurrencyCode: cashPaid > 0 ? effectiveCurrency : null,
         paymentExchangeRate: cashPaid > 0 ? fxRate : null,
-        paymentOriginalAmount: cashPaid > 0 ? Math.round((cashPaid / fxRate) * 100) / 100 : null,
+        paymentOriginalAmount: cashPaid > 0 ? Math.round(cashPaid * 100) / 100 : null,
         paymentSplits:
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
@@ -1582,7 +1589,8 @@ export function SalesInvoiceComposer({
         walkInName: activeWalkInName || null,
         saleDate: invoiceDate,
         paymentMethod: resolvedLegacyMethod,
-        paid: cashPaid,
+        // المدفوع يُرسل بالأساسية (في وضع التعديل يُملأ الحقل بعملة الفاتورة، فنحوّله).
+        paid: isForeignCurrency ? Math.round(cashPaid * fxRate * 100) / 100 : cashPaid,
         discount: discountN,
         note: composedNote,
         cashboxId: settlement.cashboxId || null,
@@ -1595,7 +1603,7 @@ export function SalesInvoiceComposer({
               amount: s.baseAmount ?? s.amount,
               currencyCode: s.currencyCode ?? null,
               exchangeRate: s.exchangeRate ?? 1,
-              originalAmount: s.amount,
+              originalAmount: s.originalAmount ?? s.amount,
               paymentMethodId: s.payment_method_id,
               cashboxId: s.cashboxId ?? null,
               bankAccountId: s.bankAccountId ?? null,

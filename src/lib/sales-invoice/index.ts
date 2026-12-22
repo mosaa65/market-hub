@@ -117,6 +117,10 @@ export interface CreateSalesInvoiceInput {
         cashboxId?: string | null;
         bankAccountId?: string | null;
         reference?: string | null;
+        /** عملة قسط الدفع وسعره ومبلغه الأصلي (مستقلة عن عملة الفاتورة). */
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
+        originalAmount?: number | null;
       }[]
     | null;
 }
@@ -436,6 +440,9 @@ export async function createSalesInvoice(
         cashboxId: line.cashboxId || null,
         bankAccountId: line.bankAccountId || null,
         reference: line.reference || null,
+        currencyCode: line.currencyCode ?? null,
+        exchangeRate: line.exchangeRate ?? null,
+        originalAmount: line.originalAmount ?? null,
       })),
       items,
     };

@@ -82,6 +82,33 @@ export class PurchasingService {
   }
 
   /**
+   * بند 1.5: عملة الدفع يجب أن تطابق عملة الوعاء (صندوق/بنك) المختار.
+   * يُطبّق على كل قسط له عملة محددة ووعاء محدد؛ إن لم تكن الدالة متاحة
+   * في المستودع (اختبارات وهمية) يتم تجاوزها بهدوء للتوافق.
+   */
+  private async assertTenderVesselCurrency(
+    tx: any,
+    tenders: ReadonlyArray<{
+      currencyCode?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+    }>,
+  ): Promise<void> {
+    if (typeof this.purchasingRepo.resolveVesselCurrency !== "function") return;
+    for (const t of tenders) {
+      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
+      if (!ccy || !(t.cashboxId || t.bankAccountId)) continue;
+      const vesselCcy = await this.purchasingRepo.resolveVesselCurrency(tx, {
+        cashboxId: t.cashboxId ?? null,
+        bankAccountId: t.bankAccountId ?? null,
+      });
+      if (vesselCcy && vesselCcy !== ccy) {
+        throw new BusinessRuleError(`عملة الوعاء ${vesselCcy} لا تطابق عملة الدفع ${ccy}`);
+      }
+    }
+  }
+
+  /**
    * حراسة المورد النقدي: لا شراء آجل منه ولا تكلفة إضافية آجلة عليه.
    * المستودع الجزئي في اختبارات الوحدة قد لا يوفر الاستعلام، فيُتجاوز الفحص هناك.
    */
@@ -268,6 +295,8 @@ export class PurchasingService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      // بند 1.5: كل سطر دفع بعملة يجب أن يطابق عملة وعائه.
+      await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
       // المورد النقدي: الفاتورة تُسدد بالكامل فورًا، ولا آجل عليه في الفاتورة ولا في تكاليفها.
       await this.assertCashSupplierPurchaseRules(tx, {
@@ -1339,6 +1368,8 @@ export class PurchasingService {
       const tenderSplits = splitSettlement?.tenders ?? [];
 
       // المورد النقدي: لا يُسمح بتعديل الفاتورة لتصبح آجلة عليه.
+      // بند 1.5: عملة الدفع لكل قسط يجب أن تطابق عملة وعائه.
+      await this.assertTenderVesselCurrency(tx, tenderSplits);
       await this.assertCashSupplierPurchaseRules(tx, {
         supplierId: input.supplierId,
         total,

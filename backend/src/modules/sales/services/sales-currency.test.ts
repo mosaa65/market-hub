@@ -12,7 +12,7 @@ function makeSession(): ServerSession {
   } as unknown as ServerSession;
 }
 
-function buildService() {
+function buildService(overrides: { vesselCurrency?: string | null } = {}) {
   const captured: {
     invoice?: any;
     item?: any;
@@ -36,6 +36,7 @@ function buildService() {
     },
     revenueAccountCodeForProduct: async () => "4111",
     resolveVesselAccountCode: async () => "1101",
+    resolveVesselCurrency: async () => overrides.vesselCurrency ?? null,
     getSalesCogsByInventoryAccount: async () => [],
     recalculateCustomerBalance: async () => 0,
     findZeroCostProducts: async () => [],
@@ -181,5 +182,32 @@ test("createSale in USD rejects a discount larger than the invoice subtotal", as
     threw = /يتجاوز الخصم/.test(String(e?.message ?? ""));
   }
   assert.equal(threw, true);
+  assert.equal(captured.invoice, undefined);
+});
+
+test("createSale rejects a payment currency that differs from its vessel currency (item 1.5)", async () => {
+  // الصندوق بعملة USD؛ محاولة الدفع بعملة YER عبر نفس الصندوق ⇒ رفض واضح.
+  const { service, captured } = buildService({ vesselCurrency: "USD" });
+  const cashboxId = "44444444-4444-4444-8444-444444444444";
+  const customerId = "11111111-1111-4111-8111-111111111111";
+  let message = "";
+  try {
+    await service.createSale(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      customerId,
+      paymentMethod: "cash",
+      cashboxId,
+      currencyCode: "USD",
+      exchangeRate: 2650,
+      paid: 265000,
+      paymentCurrencyCode: "YER",
+      paymentExchangeRate: 1,
+      paymentOriginalAmount: 265000,
+      items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+    } as never);
+  } catch (e: any) {
+    message = String(e?.message ?? "");
+  }
+  assert.match(message, /لا تطابق عملة الدفع/);
   assert.equal(captured.invoice, undefined);
 });

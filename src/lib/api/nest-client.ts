@@ -511,6 +511,9 @@ export const nestApi = {
           bank_account_id: string | null;
           amount: string;
           reference_no: string | null;
+          currency_code?: string | null;
+          exchange_rate?: string | null;
+          original_amount?: string | null;
         }>;
         canEdit: boolean;
         blockers: string[];
@@ -578,6 +581,9 @@ export const nestApi = {
           method: string;
           amount: number;
           paymentMethodId?: string | null;
+          currencyCode?: string | null;
+          exchangeRate?: number | null;
+          originalAmount?: number | null;
           cashboxId?: string | null;
           bankAccountId?: string | null;
           reference?: string | null;
@@ -906,6 +912,9 @@ export const nestApi = {
         method: string;
         amount: number;
         paymentMethodId?: string | null;
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
+        originalAmount?: number | null;
         cashboxId?: string | null;
         bankAccountId?: string | null;
         reference?: string | null;
@@ -1097,6 +1106,9 @@ export const nestApi = {
           method: string;
           amount: number;
           paymentMethodId?: string | null;
+          currencyCode?: string | null;
+          exchangeRate?: number | null;
+          originalAmount?: number | null;
           cashboxId?: string | null;
           bankAccountId?: string | null;
           reference?: string | null;

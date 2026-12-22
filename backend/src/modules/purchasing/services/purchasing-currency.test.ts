@@ -12,7 +12,7 @@ function makeSession(): ServerSession {
   } as unknown as ServerSession;
 }
 
-function buildService() {
+function buildService(overrides: { vesselCurrency?: string | null } = {}) {
   const captured: {
     invoice?: any;
     item?: any;
@@ -49,6 +49,7 @@ function buildService() {
     },
     purchaseDebitAccountForProduct: async () => "1311",
     resolveVesselAccountCode: async () => "1101",
+    resolveVesselCurrency: async () => overrides.vesselCurrency ?? null,
     insertSupplierLedgerEntry: async () => "sl-1",
     addSupplierBalance: async () => undefined,
     getSupplierBalanceForUpdate: async () => 0,
@@ -175,4 +176,37 @@ test("createPurchase in USD converts discount and landed costs from invoice curr
     (l: any) => l.account_code === "1101" && l.credit === 13250,
   );
   assert.equal(landedCashLine.length, 1);
+});
+
+test("createPurchase rejects a payment currency that differs from its vessel currency (item 1.5)", async () => {
+  // الصندوق بعملة USD؛ محاولة الدفع بعملة YER عبر نفس الصندوق ⇒ رفض واضح.
+  const { service, captured } = buildService({ vesselCurrency: "USD" });
+  const cashboxId = "44444444-4444-4444-8444-444444444444";
+  let message = "";
+  try {
+    await service.createPurchase(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      supplierId: "33333333-3333-4333-8333-333333333333",
+      paymentMethod: "cash",
+      cashboxId,
+      currencyCode: "USD",
+      exchangeRate: 2650,
+      paid: 265000,
+      paymentCurrencyCode: "YER",
+      paymentExchangeRate: 1,
+      paymentOriginalAmount: 265000,
+      items: [
+        {
+          productId: "22222222-2222-4222-8222-222222222222",
+          quantity: 1,
+          unitCost: 100,
+          taxRate: 0,
+        },
+      ],
+    } as never);
+  } catch (e: any) {
+    message = String(e?.message ?? "");
+  }
+  assert.match(message, /لا تطابق عملة الدفع/);
+  assert.equal(captured.invoice, undefined);
 });

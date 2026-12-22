@@ -1385,13 +1385,16 @@ export function PurchaseInvoiceComposer({
             bankAccountId: settlement.bankAccountId || null,
             paymentReference: settlement.reference || settlement.paymentReference || null,
             paymentMethodId: settlement.paymentMethodId || paymentMethod,
-            paid: isForeignCurrency ? toBase(paidNum) : paidNum,
-            discount: isForeignCurrency ? toBase(discountNum) : discountNum,
-            currencyCode: baseCurrency,
-            exchangeRate: 1,
+            paid: isForeignCurrency ? toBase(paidNum * fxRate) : paidNum,
+            // الخصم يُرسل بعملة الفاتورة (عقد 1.1) — الخادم يحوّله للأساسي.
+            discount: discountNum,
+            // عملة الفاتورة الحقيقية التي أُدخلت بها التكاليف في الواجهة (لا تُفرض الأساسية).
+            currencyCode: effectiveCurrency,
+            exchangeRate: isForeignCurrency ? fxRate : 1,
+            // الدفع مستقل عن عملة الفاتورة.
             paymentCurrencyCode: paidNum > 0 ? effectiveCurrency : null,
             paymentExchangeRate: paidNum > 0 ? fxRate : null,
-            paymentOriginalAmount: paidNum > 0 ? Math.round((paidNum / fxRate) * 100) / 100 : null,
+            paymentOriginalAmount: paidNum > 0 ? Math.round(paidNum * 100) / 100 : null,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1538,7 +1541,7 @@ export function PurchaseInvoiceComposer({
         walkInName: activeWalkInName || null,
         invoiceDate,
         paymentMethod: toLegacyPaymentValue(paymentMethod),
-        paid: paidNum,
+        paid: isForeignCurrency ? Math.round(paidNum * fxRate * 100) / 100 : paidNum,
         discount: discountNum,
         note: note || null,
         cashboxId: settlement.cashboxId || null,
