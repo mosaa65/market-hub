@@ -324,7 +324,9 @@ export function eventChannelEnabled(
   channel: "whatsapp" | "sms",
 ): boolean {
   const config = settings.events[canonicalEventKey(eventKey)];
-  if (config?.channelOverrides?.[channel] === false) return false;
+  if (typeof config?.channelOverrides?.[channel] === "boolean") {
+    return config.channelOverrides[channel] as boolean;
+  }
   return settings.channels[channel];
 }
 

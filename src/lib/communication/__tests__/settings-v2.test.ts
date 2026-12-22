@@ -143,6 +143,25 @@ describe("عزل إعدادات الحقول حسب الحدث", () => {
   });
 });
 
+describe("عزل قنوات الإرسال حسب الحدث", () => {
+  it("يطبق override واتساب على الحدث المحدد فقط", () => {
+    const v2 = defaultSettingsV2();
+    v2.events.sales_invoice_share.channelOverrides = { whatsapp: false };
+
+    expect(eventChannelEnabled(v2, "sales_invoice_share", "whatsapp")).toBe(false);
+    expect(eventChannelEnabled(v2, "purchase_invoice_share", "whatsapp")).toBe(true);
+  });
+
+  it("يسمح بإعادة القناة إلى الإعداد العام", () => {
+    const v2 = defaultSettingsV2();
+    v2.channels.sms = false;
+    v2.events.sales_invoice_share.channelOverrides = { sms: true };
+
+    expect(eventChannelEnabled(v2, "sales_invoice_share", "sms")).toBe(true);
+    expect(eventChannelEnabled(v2, "purchase_invoice_share", "sms")).toBe(false);
+  });
+});
+
 /* ─────────────────────── فصل الأرصدة (سيناريوهات ١-٧) ──────────────────── */
 
 describe("فصل أرصدة الأحداث", () => {

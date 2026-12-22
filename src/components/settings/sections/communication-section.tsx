@@ -1319,6 +1319,61 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                           </div>
                         </div>
 
+                        {/* قنوات مستقلة لهذا الحدث */}
+                        <div className="grid gap-2 border-t border-border/50 pt-2 sm:grid-cols-2">
+                          {(["whatsapp", "sms"] as const).map((channel) => {
+                            const override = v2Config?.channelOverrides?.[channel];
+                            const mode =
+                              override === undefined ? "inherit" : override ? "on" : "off";
+                            const label = channel === "whatsapp" ? t("واتساب", "WhatsApp") : "SMS";
+                            return (
+                              <div
+                                key={channel}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-2 py-1.5"
+                              >
+                                <span className="text-[11px] font-medium text-foreground">
+                                  {label}
+                                </span>
+                                <div className="inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/50 p-0.5">
+                                  {(
+                                    [
+                                      { key: "inherit", ar: "موروث", en: "Inherit" },
+                                      { key: "on", ar: "مفعّل", en: "On" },
+                                      { key: "off", ar: "متوقف", en: "Off" },
+                                    ] as const
+                                  ).map((option) => (
+                                    <button
+                                      key={option.key}
+                                      type="button"
+                                      aria-pressed={mode === option.key}
+                                      disabled={disabled}
+                                      onClick={() =>
+                                        updateEventConfig(eventKey, {
+                                          channelOverrides: {
+                                            ...v2Config?.channelOverrides,
+                                            [channel]:
+                                              option.key === "inherit"
+                                                ? undefined
+                                                : option.key === "on",
+                                          },
+                                        })
+                                      }
+                                      className={cn(
+                                        "h-5 rounded px-1.5 text-[10px] font-medium disabled:opacity-50",
+                                        mode === option.key
+                                          ? "bg-card text-foreground shadow-sm ring-1 ring-border/60"
+                                          : "text-muted-foreground hover:text-foreground",
+                                      )}
+                                    >
+                                      {t(option.ar, option.en)}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
                         {/* تحية وخاتمة مستقلة لهذا الحدث */}
                         <div className="grid gap-2 border-t border-border/50 pt-2 sm:grid-cols-2">
                           {(
