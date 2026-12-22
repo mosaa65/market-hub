@@ -2798,19 +2798,11 @@ function PurchasePOSPage() {
                     value={effectiveCurrency}
                     onChange={setCurrencyCode}
                     baseCurrency={baseCurrency}
+                    rateDate={purchaseDate}
                     disabled={loading}
-                    aria-label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
-                    className="h-9 w-full rounded-xl text-[11px]"
+                    size="sm"
+                    label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   />
-                  {isForeignCurrency && (
-                    <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">
-                      {fx.rateReady
-                        ? `1 ${effectiveCurrency} = ${fxRate} ${baseCurrency}`
-                        : lang === "ar"
-                          ? "جارٍ تحميل السعر…"
-                          : "Loading rate…"}
-                    </span>
-                  )}
                 </PosLabeledField>
                 <PosLabeledField
                   label={lang === "ar" ? "طريقة الدفع" : "Payment method"}

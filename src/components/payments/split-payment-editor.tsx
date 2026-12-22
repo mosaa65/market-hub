@@ -435,7 +435,8 @@ export function SplitPaymentEditor({
                       );
                   }}
                   aria-label={isAr ? `عملة الدفعة ${index + 1}` : `Payment currency ${index + 1}`}
-                  className="h-11 rounded-xl border-border bg-background px-2 text-xs font-bold"
+                  variant="compact"
+                  triggerClassName="h-11 rounded-xl"
                 />
               </div>
               {row.currencyCode && row.currencyCode !== baseCurrency && (

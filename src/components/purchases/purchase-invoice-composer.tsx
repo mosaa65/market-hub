@@ -1347,7 +1347,7 @@ export function PurchaseInvoiceComposer({
       if (isForeignCurrency && !fx.rateReady) {
         toast.error(
           isRtl
-            ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ أضف سعراً من شاشة أسعار الصرف`
+            ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ حدّث سعر اليوم من زر التحديث في قائمة العملات أو من شاشة أسعار الصرف`
             : `No effective rate for ${effectiveCurrency}; add one in exchange rates`,
         );
         return;
@@ -2000,32 +2000,14 @@ export function PurchaseInvoiceComposer({
                 onDateChange={setInvoiceDate}
                 warehouseLabel={warehouseLabel}
                 currencySlot={
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold text-muted-foreground">
-                      {isRtl ? "عملة الدفع" : "Payment currency"}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <CurrencySelect
-                        value={currencyCode}
-                        onChange={setCurrencyCode}
-                        baseCurrency={baseCurrency}
-                        disabled={submitting}
-                        aria-label={isRtl ? "عملة الدفع" : "Payment currency"}
-                        className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-medium"
-                      />
-                      {isForeignCurrency && (
-                        <span className="whitespace-nowrap text-[10px] text-muted-foreground">
-                          {fx.rateReady
-                            ? `1 ${effectiveCurrency} = ${toSystemDigits(
-                                fxRate.toLocaleString("en-US", { maximumFractionDigits: 4 }),
-                              )} ${baseCurrency}`
-                            : isRtl
-                              ? "جارٍ جلب السعر…"
-                              : "Loading rate…"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  <CurrencySelect
+                    value={currencyCode}
+                    onChange={setCurrencyCode}
+                    baseCurrency={baseCurrency}
+                    rateDate={invoiceDate}
+                    disabled={submitting}
+                    label={isRtl ? "عملة الدفع" : "Payment currency"}
+                  />
                 }
                 baseEquivalentHint={
                   isForeignCurrency && fx.rateReady

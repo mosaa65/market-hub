@@ -548,7 +548,8 @@ export function BankAccountsManagement() {
                 onChange={setCurrency}
                 includeBaseOption={false}
                 aria-label={isAr ? "عملة الحساب البنكي" : "Bank account currency"}
-                className="h-10 w-full rounded-xl border border-input/80 bg-background px-3 outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                showRate={false}
+                className="w-full"
               />
               <p className="mt-1 text-[10px] text-muted-foreground">
                 {isAr

@@ -392,30 +392,6 @@ export function PartyVoucherForm({
           containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
         />
         {amountHint}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div className="space-y-1">
-            <label className="block text-[11px] font-bold text-muted-foreground">عملة الدفع</label>
-            <CurrencySelect
-              value={settlement.currencyCode}
-              baseCurrency={baseCurrency}
-              onChange={(code) =>
-                setSettlement((current) => ({
-                  ...current,
-                  currencyCode: code || null,
-                  exchangeRate: code ? null : 1,
-                }))
-              }
-              disabled={lockFinancial || isSubmitting}
-              aria-label="عملة الدفع"
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-medium"
-            />
-          </div>
-          <div className="flex items-end rounded-xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
-            {settlement.currencyCode
-              ? `سعر الصرف: ${effectiveRate.isLoading ? "جارٍ التحميل" : effectiveRate.rate}`
-              : `العملة الأساسية: ${baseCurrency} (سعر 1)`}
-          </div>
-        </div>
         {balancePreview && (amountValue ?? 0) > 0 && (
           <div
             className={cn(
@@ -465,6 +441,24 @@ export function PartyVoucherForm({
           className="w-full min-w-0"
           triggerClassName="h-10"
         />
+        <div className="space-y-1 pt-0.5">
+          <label className="block text-[11px] font-bold text-muted-foreground">عملة الدفع</label>
+          <CurrencySelect
+            value={settlement.currencyCode}
+            baseCurrency={baseCurrency}
+            rateDate={date}
+            onChange={(code) =>
+              setSettlement((current) => ({
+                ...current,
+                currencyCode: code || null,
+                exchangeRate: code ? null : 1,
+              }))
+            }
+            disabled={lockFinancial || isSubmitting}
+            label="عملة الدفع"
+            className="w-full"
+          />
+        </div>
       </section>
 
       {/* ── التاريخ والملاحظات ─────────────────────────────────────── */}
