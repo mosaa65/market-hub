@@ -1,13 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
-import type { SidebarViewMode } from "./sidebar-views";
+import type { SidebarGrouping, SidebarLayout, SidebarViewMode } from "./sidebar-views";
 
 const STORAGE_PREFIX = "vortex_sidebar_preferences_v1:";
-const VALID_MODES = new Set<SidebarViewMode>(["daily", "activity", "focus", "explorer"]);
+const VALID_LEGACY_MODES = new Set<SidebarViewMode>(["daily", "activity", "focus", "explorer"]);
+const VALID_GROUPINGS = new Set<SidebarGrouping>(["daily", "activity"]);
+const VALID_LAYOUTS = new Set<SidebarLayout>(["accordion", "explorer", "focus"]);
 const VALID_ICON_SHAPES = new Set(["rounded", "circle"]);
 const VALID_ICON_COLOR_MODES = new Set(["system", "activity", "custom"]);
+const VALID_SURFACES = new Set(["default", "tinted", "brand", "midnight"]);
+const VALID_DENSITIES = new Set(["comfortable", "compact"]);
+
+/**
+ * خلفية القائمة الجانبية:
+ *  - default  : لون السطح الافتراضي للثيم (فاتح/داكن).
+ *  - tinted   : لمسة خفيفة من لون النظام.
+ *  - brand    : القائمة كاملة بلون النظام (مثلاً أزرق) مع نص فاتح.
+ *  - midnight : قائمة داكنة أنيقة حتى في الوضع الفاتح.
+ */
+export type SidebarSurface = "default" | "tinted" | "brand" | "midnight";
+export type SidebarDensity = "comfortable" | "compact";
 
 export interface SidebarPreferences {
-  mode: SidebarViewMode;
+  grouping: SidebarGrouping;
+  layout: SidebarLayout;
   focusGroup: string;
   explorerGroup: string | null;
   favorites: string[];
@@ -19,11 +34,22 @@ export interface SidebarPreferences {
   showFavorites: boolean;
   showRecent: boolean;
   defaultExpanded: "active" | "all" | "none";
+  /** Accordion: opening one section closes the others. */
+  singleExpand: boolean;
+  /** Daily grouping: items/catalogue in their own section, apart from stock. */
+  splitCatalog: boolean;
+  /** Screen count next to each section title. */
+  showCounts: boolean;
+  /** Explorer: the row of module icons for jumping between modules. */
+  showModuleSwitcher: boolean;
+  surface: SidebarSurface;
+  density: SidebarDensity;
 }
 
 export const DEFAULT_SIDEBAR_PREFERENCES: SidebarPreferences = {
-  mode: "daily",
-  focusGroup: "sales",
+  grouping: "daily",
+  layout: "accordion",
+  focusGroup: "sales_customers",
   explorerGroup: null,
   favorites: [],
   recentIds: [],
@@ -34,11 +60,45 @@ export const DEFAULT_SIDEBAR_PREFERENCES: SidebarPreferences = {
   showFavorites: true,
   showRecent: true,
   defaultExpanded: "active",
+  singleExpand: false,
+  splitCatalog: false,
+  showCounts: true,
+  showModuleSwitcher: true,
+  surface: "default",
+  density: "comfortable",
 };
+
+/** Settings the user can restore without losing favourites and history. */
+export function resetSidebarAppearance(current: SidebarPreferences): SidebarPreferences {
+  return {
+    ...DEFAULT_SIDEBAR_PREFERENCES,
+    favorites: current.favorites,
+    recentIds: current.recentIds,
+  };
+}
 
 function storageKey(userId?: string | null) {
   return `${STORAGE_PREFIX}${userId ?? "anon"}`;
 }
+
+/**
+ * v1 stored one `mode` that mixed grouping with layout. Map it onto the two
+ * independent choices so nobody loses their setup after the update.
+ */
+function legacyModeToView(mode: SidebarViewMode): Pick<SidebarPreferences, "grouping" | "layout"> {
+  switch (mode) {
+    case "daily":
+      return { grouping: "daily", layout: "accordion" };
+    case "activity":
+      return { grouping: "activity", layout: "accordion" };
+    case "focus":
+      return { grouping: "activity", layout: "focus" };
+    case "explorer":
+      return { grouping: "activity", layout: "explorer" };
+  }
+}
+
+const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
 
 export function parseSidebarPreferences(raw: string | null): SidebarPreferences {
   if (!raw) return { ...DEFAULT_SIDEBAR_PREFERENCES };
@@ -48,6 +108,7 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
       return { ...DEFAULT_SIDEBAR_PREFERENCES };
     }
     const value = parsed as Record<string, unknown>;
+    const D = DEFAULT_SIDEBAR_PREFERENCES;
     const collapsedSections: Record<string, boolean> = {};
     const customIconColors: Record<string, string> = {};
     if (typeof value.collapsedSections === "object" && value.collapsedSections !== null) {
@@ -60,36 +121,43 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
         if (typeof color === "string" && /^[a-z]+$/.test(color)) customIconColors[key] = color;
       }
     }
+    const legacy = VALID_LEGACY_MODES.has(value.mode as SidebarViewMode)
+      ? legacyModeToView(value.mode as SidebarViewMode)
+      : null;
     return {
-      mode: VALID_MODES.has(value.mode as SidebarViewMode)
-        ? (value.mode as SidebarViewMode)
-        : DEFAULT_SIDEBAR_PREFERENCES.mode,
-      focusGroup:
-        typeof value.focusGroup === "string"
-          ? value.focusGroup
-          : DEFAULT_SIDEBAR_PREFERENCES.focusGroup,
+      grouping: VALID_GROUPINGS.has(value.grouping as SidebarGrouping)
+        ? (value.grouping as SidebarGrouping)
+        : (legacy?.grouping ?? D.grouping),
+      layout: VALID_LAYOUTS.has(value.layout as SidebarLayout)
+        ? (value.layout as SidebarLayout)
+        : (legacy?.layout ?? D.layout),
+      focusGroup: typeof value.focusGroup === "string" ? value.focusGroup : D.focusGroup,
       explorerGroup: typeof value.explorerGroup === "string" ? value.explorerGroup : null,
-      favorites: uniqueStrings(value.favorites),
+      favorites: uniqueStrings(value.favorites).slice(0, 12),
       recentIds: uniqueStrings(value.recentIds).slice(0, 5),
       collapsedSections,
       iconShape: VALID_ICON_SHAPES.has(value.iconShape as string)
         ? (value.iconShape as "rounded" | "circle")
-        : DEFAULT_SIDEBAR_PREFERENCES.iconShape,
+        : D.iconShape,
       iconColorMode: VALID_ICON_COLOR_MODES.has(value.iconColorMode as string)
         ? (value.iconColorMode as "system" | "activity" | "custom")
-        : DEFAULT_SIDEBAR_PREFERENCES.iconColorMode,
+        : D.iconColorMode,
       customIconColors,
-      showFavorites:
-        typeof value.showFavorites === "boolean"
-          ? value.showFavorites
-          : DEFAULT_SIDEBAR_PREFERENCES.showFavorites,
-      showRecent:
-        typeof value.showRecent === "boolean"
-          ? value.showRecent
-          : DEFAULT_SIDEBAR_PREFERENCES.showRecent,
+      showFavorites: bool(value.showFavorites, D.showFavorites),
+      showRecent: bool(value.showRecent, D.showRecent),
       defaultExpanded: ["active", "all", "none"].includes(value.defaultExpanded as string)
         ? (value.defaultExpanded as "active" | "all" | "none")
-        : DEFAULT_SIDEBAR_PREFERENCES.defaultExpanded,
+        : D.defaultExpanded,
+      singleExpand: bool(value.singleExpand, D.singleExpand),
+      splitCatalog: bool(value.splitCatalog, D.splitCatalog),
+      showCounts: bool(value.showCounts, D.showCounts),
+      showModuleSwitcher: bool(value.showModuleSwitcher, D.showModuleSwitcher),
+      surface: VALID_SURFACES.has(value.surface as string)
+        ? (value.surface as SidebarSurface)
+        : D.surface,
+      density: VALID_DENSITIES.has(value.density as string)
+        ? (value.density as SidebarDensity)
+        : D.density,
     };
   } catch {
     return { ...DEFAULT_SIDEBAR_PREFERENCES };
@@ -157,9 +225,16 @@ export function useSidebarPreferences(userId?: string | null) {
   }, [userId]);
 
   const update = useCallback(
-    (change: Partial<SidebarPreferences>) => {
+    (
+      change:
+        | Partial<SidebarPreferences>
+        | ((current: SidebarPreferences) => Partial<SidebarPreferences>),
+    ) => {
       setPreferences((current) => {
-        const next = { ...current, ...change };
+        const next = {
+          ...current,
+          ...(typeof change === "function" ? change(current) : change),
+        };
         writeSidebarPreferences(userId, next);
         return next;
       });
@@ -172,7 +247,7 @@ export function useSidebarPreferences(userId?: string | null) {
       setPreferences((current) => {
         const favorites = current.favorites.includes(routeId)
           ? current.favorites.filter((id) => id !== routeId)
-          : [...current.favorites, routeId];
+          : [...current.favorites, routeId].slice(-12);
         const next = { ...current, favorites };
         writeSidebarPreferences(userId, next);
         return next;
@@ -184,6 +259,8 @@ export function useSidebarPreferences(userId?: string | null) {
   const recordRecent = useCallback(
     (routeId: string) => {
       setPreferences((current) => {
+        // Already first: skip the write (and the cross-instance event) entirely.
+        if (current.recentIds[0] === routeId) return current;
         const next = {
           ...current,
           recentIds: [routeId, ...current.recentIds.filter((id) => id !== routeId)].slice(0, 5),

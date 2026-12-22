@@ -1,6 +1,6 @@
 import { getSidebarSections } from "../route-registry";
-import { buildSidebarView } from "../sidebar-views";
-import { parseSidebarPreferences } from "../sidebar-preferences";
+import { buildSidebarView, resolveSidebarGroupKey } from "../sidebar-views";
+import { parseSidebarPreferences, resetSidebarAppearance } from "../sidebar-preferences";
 
 let passed = 0;
 const failures: string[] = [];
@@ -12,112 +12,197 @@ function check(label: string, condition: boolean) {
 
 const sections = getSidebarSections();
 const sourceIds = sections.flatMap((section) => section.entries.map((entry) => entry.id));
+const keysOf = (groups: { key: string }[]) => groups.map((g) => g.key);
+const idsIn = (groups: { key: string; entries: { id: string }[] }[], key: string) =>
+  groups.find((g) => g.key === key)?.entries.map((e) => e.id) ?? [];
 
-for (const mode of ["daily", "activity"] as const) {
-  const { groups } = buildSidebarView(sections, mode);
-  const shownIds = groups.flatMap((group) => group.entries.map((entry) => entry.id));
-  check(
-    `${mode} mode keeps every visible route`,
-    sourceIds.every((id) => shownIds.includes(id)),
-  );
-  // «سندات القبض» مشتركة عمدًا: في السندات وبجوار العملاء والديون.
-  const intentionallyShared = new Set(["payments"]);
-  const uniqueIds = shownIds.filter((id) => !intentionallyShared.has(id));
-  check(`${mode} mode does not duplicate routes`, new Set(uniqueIds).size === uniqueIds.length);
-  const paymentGroups = groups.filter((group) => group.entries.some((e) => e.id === "payments"));
-  check(
-    `${mode} mode shows receipt vouchers with customers/sales`,
-    !sourceIds.includes("payments") ||
-      paymentGroups.some((group) => group.key === "sales" || group.key === "customers"),
-  );
+/* ── 1) the full list shows every route exactly once, in both groupings ── */
+for (const grouping of ["daily", "activity"] as const) {
+  for (const splitCatalog of [false, true]) {
+    const { groups } = buildSidebarView(sections, { grouping, layout: "accordion", splitCatalog });
+    const shown = groups.flatMap((g) => g.entries.map((e) => e.id));
+    const label = `${grouping}${splitCatalog ? "+split" : ""}`;
+    check(
+      `${label}: keeps every visible route`,
+      sourceIds.every((id) => shown.includes(id)),
+    );
+    check(`${label}: no route appears twice`, new Set(shown).size === shown.length);
+  }
 }
 
-const daily = buildSidebarView(sections, "daily").groups;
-const dailyKeys = daily.map((group) => group.key);
-check("daily view places milling after home", dailyKeys.indexOf("milling") === 1);
+/* ── 2) «مختصر يومي» combines what is used together, with honest titles ── */
+const daily = buildSidebarView(sections, { grouping: "daily", layout: "accordion" }).groups;
+check("daily: milling comes right after home", keysOf(daily).indexOf("milling") === 1);
+const salesCustomers = daily.find((g) => g.key === "sales_customers");
+check("daily: sales and customers share one section", Boolean(salesCustomers));
 check(
-  "daily view keeps reports and statements after operations",
-  dailyKeys.indexOf("reports") > dailyKeys.indexOf("finance") &&
-    dailyKeys.indexOf("statements") > dailyKeys.indexOf("reports"),
+  "daily: the combined section is titled «المبيعات والعملاء»",
+  salesCustomers?.titleAr === "المبيعات والعملاء",
+);
+check(
+  "daily: sales section holds customers, debts and receipts",
+  ["pos", "customers", "debts", "payments"].every((id) =>
+    idsIn(daily, "sales_customers").includes(id),
+  ),
+);
+check(
+  "daily: purchases section holds suppliers and payment vouchers",
+  ["purchases", "suppliers", "payment-vouchers"].every((id) =>
+    idsIn(daily, "purchases_suppliers").includes(id),
+  ),
+);
+check("daily: no separate customers/suppliers sections", !keysOf(daily).includes("customers"));
+check(
+  "daily: reports and statements come after accounting",
+  keysOf(daily).indexOf("reports_statements") > keysOf(daily).indexOf("accounting"),
+);
+check(
+  "daily: stock and items combined by default",
+  idsIn(daily, "inventory_items").includes("products") &&
+    idsIn(daily, "inventory_items").includes("stock-settlement"),
+);
+const dailySplit = buildSidebarView(sections, {
+  grouping: "daily",
+  layout: "accordion",
+  splitCatalog: true,
+}).groups;
+check(
+  "daily split: catalogue is its own section",
+  idsIn(dailySplit, "catalog").includes("products") &&
+    !idsIn(dailySplit, "inventory").includes("products") &&
+    idsIn(dailySplit, "inventory").includes("stock-settlement"),
 );
 
-const activity = buildSidebarView(sections, "activity").groups;
-const customerGroup = activity.find((group) => group.key === "customers");
+/* ── 3) «حسب النشاط» keeps each activity separate ── */
+const activity = buildSidebarView(sections, { grouping: "activity", layout: "accordion" }).groups;
 check(
-  "activity view gives customers a dedicated group",
-  Boolean(customerGroup?.entries.some((entry) => entry.id === "customers")),
+  "activity: customers have a dedicated section",
+  idsIn(activity, "customers").includes("customers"),
 );
 check(
-  "activity view keeps statements in a dedicated group",
-  Boolean(activity.find((group) => group.key === "statements")?.entries.length),
+  "activity: sales section does not hold customers",
+  !idsIn(activity, "sales").includes("customers"),
+);
+check(
+  "activity: suppliers have a dedicated section",
+  idsIn(activity, "suppliers").includes("suppliers"),
+);
+check(
+  "activity: vouchers section owns both voucher types",
+  idsIn(activity, "vouchers").includes("payments") &&
+    idsIn(activity, "vouchers").includes("payment-vouchers"),
+);
+check(
+  "activity: stock and catalogue are separate",
+  idsIn(activity, "catalog").includes("units") && !idsIn(activity, "inventory").includes("units"),
+);
+check("activity: statements keep a dedicated section", idsIn(activity, "statements").length > 0);
+
+/* ── 4) layouts ── */
+const focus = buildSidebarView(sections, {
+  grouping: "activity",
+  layout: "focus",
+  focusGroup: "inventory",
+});
+check(
+  "focus: home and the chosen module only",
+  keysOf(focus.groups).join(",") === "command_center,inventory",
+);
+const focusAlias = buildSidebarView(sections, {
+  grouping: "daily",
+  layout: "focus",
+  focusGroup: "inventory",
+});
+check(
+  "focus: a saved key follows the grouping switch",
+  focusAlias.selectedKey === "inventory_items",
+);
+const focusUnknown = buildSidebarView(sections, {
+  grouping: "daily",
+  layout: "focus",
+  focusGroup: "nope",
+});
+check("focus: unknown key falls back to the first module", focusUnknown.groups.length === 2);
+
+const explorerHome = buildSidebarView(sections, { grouping: "activity", layout: "explorer" });
+check(
+  "explorer home lists modules without routes",
+  explorerHome.groups.length === 0 && explorerHome.modules.length > 1,
+);
+const explorerCustomers = buildSidebarView(sections, {
+  grouping: "activity",
+  layout: "explorer",
+  explorerGroup: "customers",
+});
+check(
+  "explorer: customers module also offers receipt vouchers",
+  idsIn(explorerCustomers.groups, "customers").includes("payments"),
+);
+const explorerSuppliers = buildSidebarView(sections, {
+  grouping: "activity",
+  layout: "explorer",
+  explorerGroup: "suppliers",
+});
+check(
+  "explorer: suppliers module also offers payment vouchers",
+  idsIn(explorerSuppliers.groups, "suppliers").includes("payment-vouchers"),
+);
+const explorerCatalog = buildSidebarView(sections, {
+  grouping: "activity",
+  layout: "explorer",
+  explorerGroup: "catalog",
+});
+check(
+  "explorer: catalogue module holds only catalogue screens",
+  !idsIn(explorerCatalog.groups, "catalog").includes("stock-settlement"),
+);
+check(
+  "aliases map activity keys onto daily keys",
+  resolveSidebarGroupKey("suppliers", daily) === "purchases_suppliers",
 );
 
-const focus = buildSidebarView(sections, "focus", "inventory");
-check(
-  "focus mode keeps home and the selected unit only",
-  focus.groups.map((group) => group.key).join(",") === "command_center,inventory",
+/* ── 5) preferences ── */
+const migrated = parseSidebarPreferences(
+  JSON.stringify({ mode: "explorer", focusGroup: "inventory" }),
 );
-check("focus mode exposes groups available for selection", focus.availableFocusGroups.length > 1);
-
-const explorerHome = buildSidebarView(sections, "explorer", null);
 check(
-  "explorer home exposes units without displaying their routes",
-  explorerHome.groups.length === 0 && explorerHome.availableFocusGroups.length > 1,
+  "v1 «explorer» mode migrates to activity + explorer",
+  migrated.grouping === "activity" && migrated.layout === "explorer",
 );
-const explorerUnit = buildSidebarView(sections, "explorer", "inventory");
+const migratedDaily = parseSidebarPreferences(JSON.stringify({ mode: "daily" }));
 check(
-  "explorer opens only the selected unit navigation",
-  explorerUnit.groups.length === 1 && explorerUnit.groups[0]?.key === "inventory",
+  "v1 «daily» mode migrates to daily + accordion",
+  migratedDaily.grouping === "daily" && migratedDaily.layout === "accordion",
 );
-const explorerHomeUnit = buildSidebarView(sections, "explorer", "command_center");
-check(
-  "explorer can open the home group",
-  explorerHomeUnit.groups.length === 1 && explorerHomeUnit.groups[0]?.key === "command_center",
-);
-
-const explorerCustomers = buildSidebarView(sections, "explorer", "customers");
-const explorerCustomerIds = explorerCustomers.groups[0]?.entries.map((e) => e.id) ?? [];
-check(
-  "explorer customers group includes payments (collection of customer payments)",
-  explorerCustomerIds.includes("payments") &&
-    explorerCustomerIds.includes("customers") &&
-    explorerCustomerIds.includes("debts"),
-);
-
-const explorerSuppliers = buildSidebarView(sections, "explorer", "suppliers");
-const explorerSupplierIds = explorerSuppliers.groups[0]?.entries.map((e) => e.id) ?? [];
-check(
-  "explorer suppliers group includes payment-vouchers (disbursements to suppliers)",
-  explorerSupplierIds.includes("suppliers") && explorerSupplierIds.includes("payment-vouchers"),
-);
-
-const explorerVouchers = buildSidebarView(sections, "explorer", "vouchers");
-const explorerVoucherIds = explorerVouchers.groups[0]?.entries.map((e) => e.id) ?? [];
-check(
-  "explorer vouchers group includes both receipt and payment vouchers",
-  explorerVoucherIds.includes("payments") && explorerVoucherIds.includes("payment-vouchers"),
-);
-
 const preferences = parseSidebarPreferences(
   JSON.stringify({
-    mode: "focus",
-    focusGroup: "inventory",
+    grouping: "activity",
+    layout: "focus",
     favorites: ["inventory", "inventory", 3],
     recentIds: ["sales", "customers", "inventory", "finance", "reports", "settings"],
     collapsedSections: { inventory: false, sales: "open" },
+    surface: "brand",
+    density: "nope",
   }),
 );
-check("preferences keep a supported view mode", preferences.mode === "focus");
 check(
-  "preferences deduplicate valid favorite ids",
-  preferences.favorites.join(",") === "inventory",
+  "preferences keep valid grouping/layout",
+  preferences.grouping === "activity" && preferences.layout === "focus",
 );
-check("preferences limit recent routes to five valid ids", preferences.recentIds.length === 5);
+check("preferences deduplicate favourites", preferences.favorites.join(",") === "inventory");
+check("preferences limit recent routes to five", preferences.recentIds.length === 5);
 check(
   "preferences ignore invalid collapsed values",
   preferences.collapsedSections.inventory === false && !("sales" in preferences.collapsedSections),
 );
-check("corrupt preferences fall back safely", parseSidebarPreferences("{").mode === "daily");
+check("preferences keep a valid surface", preferences.surface === "brand");
+check("preferences reject an invalid density", preferences.density === "comfortable");
+check("corrupt preferences fall back safely", parseSidebarPreferences("{").grouping === "daily");
+const reset = resetSidebarAppearance(preferences);
+check(
+  "reset restores defaults but keeps favourites",
+  reset.surface === "default" && reset.favorites.join(",") === "inventory",
+);
 
 if (failures.length > 0) {
   throw new Error(`Sidebar view tests failed:\n - ${failures.join("\n - ")}`);

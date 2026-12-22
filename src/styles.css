@@ -1879,3 +1879,55 @@ tr.vortex-record-highlight > td:first-child {
     animation: none;
   }
 }
+
+/* ============================================================
+ * Sidebar surfaces & scrolling — see src/components/navigation/sidebar-theme.ts
+ * ========================================================== */
+.vx-sidebar.dark {
+  /* `.dark` resets tokens to the default dark palette; keep the user's colour. */
+  --primary: inherit;
+  --primary-foreground: inherit;
+  --ring: inherit;
+  --sidebar-primary: inherit;
+  --sidebar-primary-foreground: inherit;
+}
+.vx-sidebar[data-surface="tinted"] {
+  --sidebar: color-mix(in oklab, var(--primary) 7%, var(--background));
+  --sidebar-accent: color-mix(in oklab, var(--primary) 13%, var(--background));
+  --sidebar-border: color-mix(in oklab, var(--primary) 18%, transparent);
+}
+.vx-sidebar[data-surface="brand"] {
+  --sidebar: color-mix(in oklab, var(--primary) 74%, oklch(0.17 0.03 265));
+  --sidebar-accent: oklch(1 0 0 / 0.1);
+  --sidebar-border: oklch(1 0 0 / 0.14);
+  --sidebar-foreground: oklch(0.99 0 0);
+  --foreground: oklch(0.99 0 0);
+  --muted-foreground: oklch(0.99 0 0 / 0.74);
+  background-image:
+    radial-gradient(120% 55% at 100% 0%, oklch(1 0 0 / 0.14), transparent 62%),
+    linear-gradient(180deg, transparent 40%, oklch(0 0 0 / 0.2));
+}
+.vx-sidebar[data-surface="midnight"] {
+  --sidebar: oklch(0.175 0.025 262);
+  --sidebar-accent: oklch(1 0 0 / 0.07);
+  --sidebar-border: oklch(1 0 0 / 0.08);
+  background-image: radial-gradient(
+    110% 50% at 100% 0%,
+    color-mix(in oklab, var(--primary) 22%, transparent),
+    transparent 65%
+  );
+}
+/* Scroll stays inside the sidebar (no chaining into the page or the drawer)
+ * and layout/paint of the list is isolated from the rest of the page. */
+.vx-sidebar-scroll {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  contain: layout paint;
+  scrollbar-gutter: stable;
+}
+.vx-hide-scrollbar {
+  scrollbar-width: none;
+}
+.vx-hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
