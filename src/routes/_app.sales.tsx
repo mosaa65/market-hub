@@ -102,7 +102,7 @@ import {
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
-import { PartyAvatar } from "@/components/commerce/party-picker";
+import { PartyAvatar, WalkInAvatar, WalkInBadge } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/sales")({
   validateSearch: (
@@ -139,6 +139,8 @@ const WALK_IN_FALLBACK = { ar: "عميل نقدي", en: "Walk-in" } as const;
 
 interface Invoice {
   id: string;
+  /** اسم عابر مكتوب على فاتورة العميل النقدي. */
+  walk_in_name?: string | null;
   invoice_number: string;
   status: string;
   payment_status?: string | null;
@@ -194,7 +196,7 @@ const INVOICES_PAGE_SIZE = 50;
 const SUMMARY_BATCH_SIZE = 1000;
 const ID_IN_CHUNK = 80;
 const SALES_INVOICE_SELECT =
-  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
+  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
 
 const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
   metrics: {
@@ -333,19 +335,26 @@ export function SalesPage() {
 
   /** Party name + whether it is the seeded cash party (walk-in). */
   const party = useCallback(
-    (inv: Invoice): { name: string; isCash: boolean; isLinked: boolean } => {
+    (inv: Invoice): { name: string; isCash: boolean; isLinked: boolean; walkIn: boolean } => {
       const linked = inv.customers;
+      const walkInName = (inv.walk_in_name ?? "").trim();
+      if (walkInName && (!linked || linked.is_system)) {
+        // اسم عابر: الفاتورة على العميل النقدي، والاسم للعرض فقط.
+        return { name: walkInName, isCash: true, isLinked: true, walkIn: true };
+      }
       if (linked) {
         return {
           name: linked.name,
           isCash: Boolean(linked.is_system),
           isLinked: true,
+          walkIn: false,
         };
       }
       return {
         name: isRtl ? WALK_IN_FALLBACK.ar : WALK_IN_FALLBACK.en,
         isCash: true,
         isLinked: false,
+        walkIn: false,
       };
     },
     [isRtl],
@@ -1355,10 +1364,12 @@ export function SalesPage() {
         width: "w-[220px]",
         sortValue: (inv) => party(inv).name,
         cell: (inv) => {
-          const { name, isCash, isLinked } = party(inv);
+          const { name, isCash, isLinked, walkIn } = party(inv);
           return (
             <div className="flex items-center gap-2 py-0.5">
-              {isCash ? (
+              {walkIn ? (
+                <WalkInAvatar name={name} className="size-7 text-[10px]" />
+              ) : isCash ? (
                 <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
                   <ShoppingBag className="size-3.5" />
                 </span>
@@ -1372,7 +1383,15 @@ export function SalesPage() {
                   {name}
                 </span>
                 <span className="block truncate text-[10px] text-muted-foreground">
-                  {isCash ? (isRtl ? "بيع نقدي" : "Cash sale") : (inv.customers?.phone ?? "")}
+                  {walkIn
+                    ? isRtl
+                      ? "اسم عابر · بيع نقدي"
+                      : "Walk-in · cash sale"
+                    : isCash
+                      ? isRtl
+                        ? "بيع نقدي"
+                        : "Cash sale"
+                      : (inv.customers?.phone ?? "")}
                 </span>
               </div>
             </div>
@@ -1880,7 +1899,7 @@ export function SalesPage() {
             const bd = breakdownOf(inv);
             const { originalTotal, returnsTotal, netAfterReturn, netSettled, remainingDue } =
               bd.financials;
-            const { name: customerName, isCash } = party(inv);
+            const { name: customerName, isCash, walkIn } = party(inv);
 
             return (
               <div
@@ -1933,7 +1952,9 @@ export function SalesPage() {
                   {/* Customer */}
                   <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      {isCash ? (
+                      {walkIn ? (
+                        <WalkInAvatar name={customerName} className="size-6 text-[10px]" />
+                      ) : isCash ? (
                         <div className="grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary">
                           <ShoppingBag className="size-3" />
                         </div>
@@ -1943,10 +1964,14 @@ export function SalesPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 truncate font-medium text-foreground">
                           <span className="truncate">{customerName}</span>
-                          {isCash && (
-                            <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
-                              {isRtl ? "نقدي" : "Cash"}
-                            </span>
+                          {walkIn ? (
+                            <WalkInBadge lang={isRtl ? "ar" : "en"} />
+                          ) : (
+                            isCash && (
+                              <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
+                                {isRtl ? "نقدي" : "Cash"}
+                              </span>
+                            )
                           )}
                         </div>
                         {inv.customers?.phone && (
@@ -2135,7 +2160,7 @@ export function SalesPage() {
           renderListRow={(inv) => {
             const bd = breakdownOf(inv);
             const { originalTotal, returnsTotal, netAfterReturn, remainingDue } = bd.financials;
-            const { name: customerName, isCash } = party(inv);
+            const { name: customerName, isCash, walkIn } = party(inv);
             const barKey =
               bd.documentStatus === "fully_returned"
                 ? "returned"
@@ -2197,6 +2222,7 @@ export function SalesPage() {
                         {isCash && <ShoppingBag className="size-2.5" />}
                         {customerName}
                       </span>
+                      {walkIn && <WalkInBadge lang={isRtl ? "ar" : "en"} />}
                       {inv.customers?.phone && (
                         <span className="dir-ltr truncate font-mono text-muted-foreground/80">
                           {toSystemDigits(inv.customers.phone)}
@@ -2382,7 +2408,7 @@ export function SalesPage() {
             });
           }}
           party={{
-            name: selected?.customers?.name ?? (isRtl ? "عميل نقدي" : "Walk-in"),
+            name: selected ? party(selected).name : isRtl ? "عميل نقدي" : "Walk-in",
             phone: selected?.customers?.phone,
             roleLabel: isRtl ? "العميل" : "Customer",
           }}
@@ -2468,7 +2494,7 @@ export function SalesPage() {
             documentType="customer_invoice"
             title={isRtl ? "معاينة وطباعة فاتورة المبيعات" : "Sales Invoice Print Preview"}
             customerPhone={selected?.customers?.phone || undefined}
-            customerName={selected?.customers?.name || undefined}
+            customerName={selected ? party(selected).name : undefined}
           />
         )}
 

@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  documentPartyName,
+  normalizeWalkInName,
+  walkInNamesQueryKey,
+} from "@/lib/parties/walk-in-names";
 import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useNavigate } from "@tanstack/react-router";
@@ -129,6 +134,8 @@ export function PurchaseInvoiceComposer({
   // States
   const [suppliers, setSuppliers] = useState<SummarySupplier[]>([]);
   const [supplierId, setSupplierId] = useState(initialSupplierId ?? "");
+  /** اسم عابر مكتوب على فاتورة المورد النقدي (بدون حساب). */
+  const [walkInName, setWalkInName] = useState("");
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [products, setProducts] = useState<PurchasableProduct[]>([]);
@@ -570,6 +577,7 @@ export function PurchaseInvoiceComposer({
 
     if (inv.warehouse_id) setWarehouseId(inv.warehouse_id);
     if (inv.supplier_id) setSupplierId(inv.supplier_id);
+    setWalkInName(inv.walk_in_name ?? "");
 
     const rawDate = inv.invoice_date || inv.created_at || todayKey();
     setInvoiceDate(String(rawDate).slice(0, 10));
@@ -1202,6 +1210,8 @@ export function PurchaseInvoiceComposer({
 
   // Selected supplier & warehouse objects
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
+  // الاسم العابر صالح فقط مع المورد النقدي.
+  const activeWalkInName = selectedSupplier?.is_system ? normalizeWalkInName(walkInName) : "";
   const selectedWarehouse = warehouses.find((w) => w.id === warehouseId);
   const cashSupplier = suppliers.find((s) => s.is_system);
 
@@ -1213,7 +1223,11 @@ export function PurchaseInvoiceComposer({
     const origPaid = Number(inv.paid || 0);
     const origRemaining = Math.max(0, Math.round((origTotal - origPaid) * 100) / 100);
     return {
-      partyName: origSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      partyName: documentPartyName(
+        inv.walk_in_name,
+        origSupplier?.name,
+        isRtl ? "مورد غير محدد" : "Supplier",
+      ),
       date: (inv.invoice_date || inv.created_at || "").slice(0, 10),
       paymentLabel: paymentMethodLabel(
         inv.payment_method_id || inv.payment_method || "cash",
@@ -1230,7 +1244,11 @@ export function PurchaseInvoiceComposer({
 
   const afterSnapshotSummary = useMemo<EditSnapshotSummary>(() => {
     return {
-      partyName: selectedSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      partyName: documentPartyName(
+        activeWalkInName,
+        selectedSupplier?.name,
+        isRtl ? "مورد غير محدد" : "Supplier",
+      ),
       date: invoiceDate,
       paymentLabel: paymentMethodLabel(paymentMethod, isRtl ? "ar" : "en"),
       lineCount: cart.length,
@@ -1349,6 +1367,7 @@ export function PurchaseInvoiceComposer({
           await executePurchase({
             warehouseId,
             supplierId,
+            walkInName: activeWalkInName || null,
             invoiceDate,
             paymentMethod: toLegacyPaymentValue(paymentMethod),
             cashboxId: settlement.cashboxId || null,
@@ -1404,7 +1423,7 @@ export function PurchaseInvoiceComposer({
         number: invoiceNumber,
         date: new Date().toISOString(),
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName: selectedSupplier?.name || "",
+        partyName: documentPartyName(activeWalkInName, selectedSupplier?.name),
         partyPhone: selectedSupplier?.phone || undefined,
         warehouse: isRtl
           ? selectedWarehouse?.name_ar || selectedWarehouse?.name
@@ -1466,6 +1485,10 @@ export function PurchaseInvoiceComposer({
 
       // Reset cart, costs and inputs
       setCart([]);
+      if (activeWalkInName) {
+        setWalkInName("");
+        void queryClient.invalidateQueries({ queryKey: walkInNamesQueryKey("supplier") });
+      }
       setLandedCosts([]);
       setManualShares({});
       setDiscount("");
@@ -1500,6 +1523,8 @@ export function PurchaseInvoiceComposer({
       const updated = await executeUpdatePurchase(editInvoiceId, {
         warehouseId,
         supplierId,
+        // null يمسح الاسم القديم صراحةً عند تحويل الفاتورة لمورد مسجّل.
+        walkInName: activeWalkInName || null,
         invoiceDate,
         paymentMethod: toLegacyPaymentValue(paymentMethod),
         paid: paidNum,
@@ -1540,7 +1565,7 @@ export function PurchaseInvoiceComposer({
         number: updated.invoiceNumber,
         date: invoiceDate,
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName: selectedSupplier?.name || "",
+        partyName: documentPartyName(activeWalkInName, selectedSupplier?.name),
         partyPhone: selectedSupplier?.phone || undefined,
         warehouse: isRtl
           ? selectedWarehouse?.name_ar || selectedWarehouse?.name
@@ -1666,8 +1691,11 @@ export function PurchaseInvoiceComposer({
         number: isRtl ? "عرض أسعار" : "QUOTE",
         date: invoiceDate,
         partyLabel: isRtl ? "المورد" : "Supplier",
-        partyName:
-          selectedSupplier?.name ?? (isRtl ? "لم يتم اختيار مورد" : "No supplier selected"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          selectedSupplier?.name,
+          isRtl ? "لم يتم اختيار مورد" : "No supplier selected",
+        ),
         status: isRtl ? "معاينة فقط" : "Preview only",
         currency: "",
         subtotal,
@@ -1934,6 +1962,8 @@ export function PurchaseInvoiceComposer({
                 suppliers={suppliers}
                 supplierId={supplierId}
                 onSupplierChange={setSupplierId}
+                walkInName={walkInName}
+                onWalkInNameChange={setWalkInName}
                 onNewSupplier={() => setSupplierDialogOpen(true)}
                 paymentMethod={paymentMethod}
                 onPaymentMethodChange={(method) => {

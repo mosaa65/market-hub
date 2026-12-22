@@ -822,6 +822,8 @@ export class SalesRepository {
       last_edited_at: string | null;
       last_edited_by: string | null;
       last_edit_reason: string | null;
+      /** اسم عابر على مستند الجهة النقدية (قبل الترحيل: null). */
+      walk_in_name: string | null;
     }>(
       `SELECT id::text, invoice_number, customer_id::text, warehouse_id::text,
               status::text, payment_status::text,
@@ -832,7 +834,8 @@ export class SalesRepository {
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
               currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               coalesce(revision_count, 1) AS revision_count,
-              last_edited_at::text, last_edited_by::text, last_edit_reason
+              last_edited_at::text, last_edited_by::text, last_edit_reason,
+              (to_jsonb(sales_invoices) ->> 'walk_in_name') AS walk_in_name
          FROM public.sales_invoices
         WHERE id = $1::uuid
         FOR UPDATE`,

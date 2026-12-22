@@ -33,6 +33,11 @@ import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  documentPartyName,
+  normalizeWalkInName,
+  walkInNamesQueryKey,
+} from "@/lib/parties/walk-in-names";
 import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
 import type { DueReminderDraft } from "@/lib/payment-reminders/schedule";
@@ -265,6 +270,8 @@ export function SalesInvoiceComposer({
    */
   const [cashCustomerId, setCashCustomerId] = useState("");
   const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
+  /** اسم عابر مكتوب على فاتورة العميل النقدي (بدون حساب). */
+  const [walkInName, setWalkInName] = useState("");
 
   //
   // Holds a CATALOGUE id (e.g. 'kuraimi_bank'), because that is what the picker
@@ -581,6 +588,7 @@ export function SalesInvoiceComposer({
     prevSalesTotalRef.current = Number(inv.total || 0);
 
     setCustomerId(inv.customer_id || cashCustomerId || "");
+    setWalkInName(inv.walk_in_name ?? "");
     const rawDate = inv.sale_date || inv.created_at || todayKey();
     setInvoiceDate(String(rawDate).slice(0, 10));
 
@@ -1080,6 +1088,8 @@ export function SalesInvoiceComposer({
    */
   const partyId = customerId;
   const selectedCustomer = customers.find((c) => c.id === partyId) || null;
+  // الاسم العابر صالح فقط مع العميل النقدي.
+  const activeWalkInName = selectedCustomer?.is_system ? normalizeWalkInName(walkInName) : "";
   const isCashParty = Boolean(selectedCustomer?.is_system);
   const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
 
@@ -1150,7 +1160,11 @@ export function SalesInvoiceComposer({
     const origPaid = Number(inv.paid || 0);
     const origRemaining = Math.max(0, Math.round((origTotal - origPaid) * 100) / 100);
     return {
-      partyName: origCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in"),
+      partyName: documentPartyName(
+        inv.walk_in_name,
+        origCustomer?.name,
+        isRtl ? "عميل نقدي" : "Walk-in",
+      ),
       date: (inv.sale_date || inv.created_at || "").slice(0, 10),
       paymentLabel: pmLabel(inv.payment_method_id || inv.payment_method || "cash", isRtl),
       lineCount: editContext.items.length,
@@ -1175,7 +1189,11 @@ export function SalesInvoiceComposer({
             : pmLabel(paymentMethod, isRtl);
 
     return {
-      partyName: selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in"),
+      partyName: documentPartyName(
+        activeWalkInName,
+        selectedCustomer?.name,
+        isRtl ? "عميل نقدي" : "Walk-in",
+      ),
       date: invoiceDate,
       paymentLabel: resolvedMethodLabel,
       lineCount: lines.length,
@@ -1328,6 +1346,7 @@ export function SalesInvoiceComposer({
       const result = await createSalesInvoice({
         warehouseId,
         customerId: partyId || null,
+        walkInName: activeWalkInName || null,
         // تاريخ المستند كما اختاره المستخدم — وليس "الآن" دائمًا.
         saleDate: invoiceDate,
         paymentMethod: toLegacyPaymentValue(
@@ -1396,7 +1415,11 @@ export function SalesInvoiceComposer({
 
       // The name on the document is the party actually booked on the invoice —
       // never a second, made-up "عميل نقدي" when the real cash row exists.
-      const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
+      const customerName = documentPartyName(
+        activeWalkInName,
+        selectedCustomer?.name,
+        isRtl ? "عميل نقدي" : "Walk-in",
+      );
       const warehouse = warehouses.find((w) => w.id === warehouseId);
       // الخادم يعيد الإجمالي بالأساسي؛ نعيده لعملة الفاتورة لعرض مستند النجاح.
       const actualTotal = result.total ?? total;
@@ -1491,6 +1514,10 @@ export function SalesInvoiceComposer({
       // Reset the form but keep the warehouse and the mode, so a counter that
       // serves several customers in a row does not re-select them each time.
       setCart([]);
+      if (activeWalkInName) {
+        setWalkInName("");
+        void queryClient.invalidateQueries({ queryKey: walkInNamesQueryKey("customer") });
+      }
       setPaid("");
       setPaymentSplits([]);
       if (paymentMethod === "split") {
@@ -1550,6 +1577,8 @@ export function SalesInvoiceComposer({
       const updated = await executeUpdateSale(editInvoiceId, {
         warehouseId,
         customerId: partyId || null,
+        // null يمسح الاسم القديم صراحةً عند تحويل الفاتورة لعميل مسجّل.
+        walkInName: activeWalkInName || null,
         saleDate: invoiceDate,
         paymentMethod: resolvedLegacyMethod,
         paid: cashPaid,
@@ -1593,7 +1622,11 @@ export function SalesInvoiceComposer({
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.costLayers });
 
-      const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
+      const customerName = documentPartyName(
+        activeWalkInName,
+        selectedCustomer?.name,
+        isRtl ? "عميل نقدي" : "Walk-in",
+      );
       const warehouse = warehouses.find((w) => w.id === warehouseId);
       const doc: InvoiceDoc = {
         title: isRtl ? "فاتورة مبيعات (معدّلة)" : "Sales Invoice (Revised)",
@@ -1729,7 +1762,11 @@ export function SalesInvoiceComposer({
         number: isRtl ? "عرض سعر" : "QUOTE",
         date: invoiceDate,
         partyLabel: isRtl ? "العميل" : "Customer",
-        partyName: selectedCustomer?.name ?? (isRtl ? "عميل نقدي" : "Cash customer"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          selectedCustomer?.name,
+          isRtl ? "عميل نقدي" : "Cash customer",
+        ),
         status: isRtl ? "معاينة فقط" : "Preview only",
         currency: currencySymbol,
         subtotal,
@@ -1996,6 +2033,8 @@ export function SalesInvoiceComposer({
                   cashCustomerId={cashCustomerId}
                   customerId={customerId}
                   onCustomerChange={setCustomerId}
+                  walkInName={walkInName}
+                  onWalkInNameChange={setWalkInName}
                   paymentMethod={paymentMethod}
                   paymentSplits={splitInitialLines}
                   onPaymentSplitsChange={(splits) => {

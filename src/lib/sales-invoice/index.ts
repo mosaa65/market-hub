@@ -87,6 +87,8 @@ export type InvoiceLine = CatalogLine | ServiceLineInput;
 export interface CreateSalesInvoiceInput {
   warehouseId: string;
   customerId?: string | null;
+  /** اسم عابر على فاتورة العميل النقدي — بلا حساب ولا رصيد. */
+  walkInName?: string | null;
   saleDate?: string;
   paymentMethod: PaymentMethod;
   paid: number;
@@ -412,6 +414,7 @@ export async function createSalesInvoice(
     const saleArgs = {
       warehouseId: input.warehouseId,
       customerId: input.customerId || null,
+      walkInName: input.walkInName || null,
       paymentMethod: paymentSplits.length > 1 ? "split" : input.paymentMethod,
       cashboxId: paymentSplits.length > 1 ? null : input.cashboxId || null,
       bankAccountId: paymentSplits.length > 1 ? null : input.bankAccountId || null,

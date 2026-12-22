@@ -8,6 +8,8 @@ import {
   ChevronDown,
   Clock,
   Flame,
+  History,
+  PenLine,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -41,6 +43,14 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { money } from "@/lib/format";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
+import { toSystemDigits } from "@/lib/format-preferences";
+import {
+  findRegisteredMatch,
+  normalizeWalkInName,
+  useWalkInNameSuggestions,
+  walkInKey,
+  type WalkInSuggestion,
+} from "@/lib/parties/walk-in-names";
 
 export type PartyOption = {
   id: string;
@@ -80,6 +90,12 @@ interface PartyPickerProps {
   defaultSort?: PartySortId;
   /** أنواع الفرز المتاحة (الافتراضي حسب نوع الجهة). */
   sortOptions?: PartySortId[];
+  /**
+   * الاسم العابر المكتوب على المستند (مع الجهة النقدية فقط).
+   * تمرير `onWalkInNameChange` يفعّل كتابة اسم حر من خانة البحث نفسها.
+   */
+  walkInName?: string | null;
+  onWalkInNameChange?: (name: string) => void;
 }
 
 const SORT_ICONS: Record<PartySortId, typeof Flame> = {
@@ -149,6 +165,69 @@ export function PartyAvatar({ name, className }: { name: string; className?: str
       {nameInitial(name)}
     </span>
   );
+}
+
+/**
+ * أفاتار الاسم العابر: نفس لون الجهة النقدية (نقد فوري) مع إطار متقطّع
+ * يميّزه بنظرة واحدة عن العملاء المسجّلين أصحاب الحسابات.
+ */
+export function WalkInAvatar({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br text-[11px] font-extrabold text-white shadow-sm outline-dashed outline-[1.5px] outline-offset-2 outline-emerald-500/60",
+        CASH_PARTY_COLOR,
+        className,
+      )}
+      aria-hidden="true"
+    >
+      {nameInitial(name)}
+    </span>
+  );
+}
+
+/** شارة «عابر» الموحّدة: اسم مكتوب على مستند نقدي بلا حساب. */
+export function WalkInBadge({ lang, className }: { lang: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-md border border-dashed border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300",
+        className,
+      )}
+      title={
+        lang === "ar"
+          ? "اسم مكتوب على مستند نقدي — بدون حساب أو رصيد"
+          : "Typed name on a cash document — no account or balance"
+      }
+    >
+      <PenLine className="size-2.5" />
+      {lang === "ar" ? "عابر" : "Walk-in"}
+    </span>
+  );
+}
+
+function walkInUsageLabel(item: WalkInSuggestion, isArabic: boolean): string {
+  const days = item.lastUsedAt
+    ? Math.max(0, Math.floor((Date.now() - new Date(item.lastUsedAt).getTime()) / 86_400_000))
+    : null;
+  const when =
+    days == null
+      ? ""
+      : days === 0
+        ? isArabic
+          ? "اليوم"
+          : "today"
+        : days === 1
+          ? isArabic
+            ? "أمس"
+            : "yesterday"
+          : isArabic
+            ? `قبل ${toSystemDigits(days)} يوم`
+            : `${days}d ago`;
+  const uses = isArabic
+    ? `${toSystemDigits(item.uses)} ${item.uses === 1 ? "مرة" : item.uses === 2 ? "مرتان" : "مرات"}`
+    : `${item.uses}×`;
+  return when ? `${uses} · ${isArabic ? "آخر مرة" : "last"} ${when}` : uses;
 }
 
 /** شارة الرصيد المُحسّنة: أيقونة محفظة + تدرّج لوني معبّر عن حالة الحساب. */
@@ -250,6 +329,8 @@ export function PartyPicker({
   sortScope,
   defaultSort,
   sortOptions,
+  walkInName,
+  onWalkInNameChange,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -263,6 +344,10 @@ export function PartyPicker({
   const returnFocusRef = useRef(false);
   const isArabic = lang === "ar";
   const selected = options.find((option) => option.id === value);
+  // ── الاسم العابر: يُكتب في خانة البحث نفسها ويُحجز على الجهة النقدية ──
+  const cashParty = options.find((option) => option.is_system);
+  const walkInEnabled = Boolean(onWalkInNameChange && cashParty);
+  const activeWalkIn = walkInEnabled && selected?.is_system ? normalizeWalkInName(walkInName) : "";
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
   const PartyIcon = kind === "customer" ? UserRound : Truck;
   const compact = useIsCompactViewport();
@@ -291,7 +376,19 @@ export function PartyPicker({
   );
   const { usage, record: recordUsage, refresh: refreshUsage } = usePartyUsage(entity);
   const createdAt = usePartyCreatedAt(entity, open && sort === "newest");
-
+  const walkInHistory = useWalkInNameSuggestions(kind, walkInEnabled && open);
+  const typedName = normalizeWalkInName(search);
+  const registeredMatch = useMemo(
+    () => (typedName ? findRegisteredMatch(typedName, options) : undefined),
+    [typedName, options],
+  );
+  const walkInSuggestions = useMemo(() => {
+    const list = walkInHistory.data ?? [];
+    if (!search.trim()) return list.slice(0, 5);
+    return list.filter((item) => partyCommandFilter(item.name, search) > 0).slice(0, 6);
+  }, [walkInHistory.data, search]);
+  const typedIsSuggestion = walkInSuggestions.some((item) => item.key === walkInKey(typedName));
+  const showWalkInCompose = walkInEnabled && typedName.length >= 2 && !typedIsSuggestion;
   /**
    * Where the cursor starts when the list opens: on the party already chosen,
    * otherwise on the system cash party (the default for a counter sale).
@@ -418,11 +515,47 @@ export function PartyPicker({
     );
     return { pinned: pinnedOptions, regular: rest };
   }, [options, sort, usage, createdAt.data]);
-  const isPinnedSelected = Boolean(selected?.is_system);
+  const isPinnedSelected = Boolean(selected?.is_system) && !activeWalkIn;
+
+  /** لا شيء في القائمة يطابق البحث ⇒ Enter يكتب الاسم العابر مباشرة. */
+  const nothingMatches = useMemo(() => {
+    if (!search.trim()) return false;
+    const hit = (v: string) => partyCommandFilter(v, search) > 0;
+    return (
+      !pinned.some((o) => hit(pinnedItemValue(o))) &&
+      !regular.some((o) => hit(regularItemValue(o))) &&
+      walkInSuggestions.length === 0
+    );
+  }, [search, pinned, regular, walkInSuggestions]);
+
+  const moveForward = () => {
+    if (onSelectForward) {
+      setTimeout(() => {
+        onSelectForward();
+      }, 60);
+      return;
+    }
+    if (triggerRef.current) {
+      const trigger = triggerRef.current;
+      setTimeout(() => {
+        if (trigger.isConnected) moveFieldFocus(trigger, "next");
+      }, 60);
+    }
+  };
+
+  const selectWalkIn = (name: string) => {
+    const clean = normalizeWalkInName(name);
+    if (!clean || !cashParty || !onWalkInNameChange) return;
+    onChange(cashParty.id);
+    onWalkInNameChange(clean);
+    setPickerOpen(false);
+    moveForward();
+  };
 
   const select = (nextValue: string) => {
     recordUsage(nextValue);
     onChange(nextValue);
+    if (onWalkInNameChange && walkInName) onWalkInNameChange("");
     setPickerOpen(false);
     if (onSelectForward) {
       setTimeout(() => {
@@ -460,6 +593,107 @@ export function PartyPicker({
     </>
   ) : null;
 
+  const walkInGroup =
+    walkInEnabled && walkInSuggestions.length > 0 ? (
+      <CommandGroup
+        heading={
+          <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-700/90 dark:text-emerald-300/90">
+            <History className="size-3" />
+            {isArabic ? "أسماء عابرة سابقة" : "Previous walk-in names"}
+            <span className="font-normal text-muted-foreground">
+              {isArabic ? "· نقدي بلا حساب" : "· cash, no account"}
+            </span>
+          </span>
+        }
+        className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+      >
+        {walkInSuggestions.map((item) => {
+          const active = Boolean(activeWalkIn) && walkInKey(activeWalkIn) === item.key;
+          return (
+            <CommandItem
+              key={item.key}
+              value={`__walkin__ ${item.name}`}
+              onSelect={() => selectWalkIn(item.name)}
+              className={cn(
+                "min-h-12 gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors",
+                active
+                  ? "bg-emerald-500/[0.09] ring-emerald-500/30"
+                  : "ring-transparent hover:bg-emerald-500/[0.05] data-[selected=true]:bg-emerald-500/[0.07]",
+              )}
+            >
+              <WalkInAvatar name={item.name} className="size-8" />
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-xs font-semibold text-foreground">
+                    {item.name}
+                  </span>
+                  <WalkInBadge lang={lang} />
+                </span>
+                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                  {walkInUsageLabel(item, isArabic)}
+                </span>
+              </span>
+              <Check
+                className={`size-4 shrink-0 text-emerald-600 ${active ? "opacity-100" : "opacity-0"}`}
+              />
+            </CommandItem>
+          );
+        })}
+      </CommandGroup>
+    ) : null;
+
+  const walkInVerb =
+    kind === "supplier"
+      ? isArabic
+        ? "شراء نقدي باسم"
+        : "Cash purchase as"
+      : isArabic
+        ? "بيع نقدي باسم"
+        : "Cash sale as";
+
+  const walkInCompose = showWalkInCompose ? (
+    <div className="shrink-0 border-t border-border/60 bg-gradient-to-t from-emerald-500/[0.06] to-transparent p-2">
+      <button
+        type="button"
+        tabIndex={-1}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => selectWalkIn(typedName)}
+        className="group flex w-full items-center gap-2.5 rounded-xl border border-dashed border-emerald-500/45 bg-background/70 px-2.5 py-2 text-start transition hover:border-emerald-500/70 hover:bg-emerald-500/[0.08] active:scale-[0.99]"
+      >
+        <WalkInAvatar name={typedName} className="size-8 text-xs" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-bold text-foreground">
+            {walkInVerb}{" "}
+            <span className="text-emerald-700 dark:text-emerald-300">«{typedName}»</span>
+          </span>
+          <span
+            className={cn(
+              "mt-0.5 block truncate text-[10px]",
+              registeredMatch
+                ? "font-semibold text-amber-700 dark:text-amber-300"
+                : "text-muted-foreground",
+            )}
+          >
+            {registeredMatch
+              ? kind === "supplier"
+                ? isArabic
+                  ? "يوجد مورد مسجّل بنفس الاسم — اختره من القائمة إن كان له حساب"
+                  : "A registered supplier has this name — pick it to use their account"
+                : isArabic
+                  ? "يوجد عميل مسجّل بنفس الاسم — اختره من القائمة إن كان له حساب"
+                  : "A registered customer has this name — pick it to use their account"
+              : isArabic
+                ? "نقدي فقط · لا يُفتح له حساب ولا يُسجَّل عليه رصيد"
+                : "Cash only · no account, no balance"}
+          </span>
+        </span>
+        <kbd className="hidden shrink-0 rounded-md border border-border/70 bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground sm:inline">
+          {nothingMatches ? "Enter" : "Alt+Enter"}
+        </kbd>
+      </button>
+    </div>
+  ) : null;
+
   const panel = (
     <>
       {/* الهدر: تدرّج أنيق بلون الـ primary يتلاشى تدريجياً بعد الهدر — بلا رمادي */}
@@ -471,7 +705,13 @@ export function PartyPicker({
           <span className="min-w-0">
             <span className="block truncate text-sm font-bold text-foreground">{label}</span>
             <span className="block text-[11px] text-muted-foreground">
-              {isArabic ? "اختر من القائمة أو ابحث" : "Select or search"}
+              {walkInEnabled
+                ? isArabic
+                  ? "اختر من القائمة أو اكتب اسماً عابراً"
+                  : "Pick from the list or type a walk-in name"
+                : isArabic
+                  ? "اختر من القائمة أو ابحث"
+                  : "Select or search"}
             </span>
           </span>
         </div>
@@ -540,7 +780,28 @@ export function PartyPicker({
           value={search}
           onValueChange={setSearch}
           autoFocus
-          placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
+          maxLength={walkInEnabled ? 80 : undefined}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              showWalkInCompose &&
+              (e.altKey || nothingMatches) &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              e.stopPropagation();
+              selectWalkIn(typedName);
+            }
+          }}
+          placeholder={
+            walkInEnabled
+              ? isArabic
+                ? "ابحث أو اكتب اسماً عابراً..."
+                : "Search or type a walk-in name..."
+              : isArabic
+                ? "ابحث بالاسم أو الهاتف..."
+                : "Search name or phone..."
+          }
           className="h-11 text-xs"
         />
         <CommandList
@@ -561,7 +822,7 @@ export function PartyPicker({
                 className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
               >
                 {pinned.map((option) => {
-                  const active = value === option.id;
+                  const active = value === option.id && !activeWalkIn;
                   return (
                     <CommandItem
                       key={option.id}
@@ -598,8 +859,15 @@ export function PartyPicker({
               <CommandSeparator className="my-1 bg-border/50" />
             </>
           )}
+          {!search.trim() && walkInGroup}
           <CommandEmpty className="py-8 text-xs text-muted-foreground">
-            {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
+            {showWalkInCompose
+              ? isArabic
+                ? "لا يوجد مطابق في القائمة — اضغط Enter لكتابة الاسم على الفاتورة"
+                : "No match — press Enter to use this name on the document"
+              : isArabic
+                ? "لا توجد نتائج مطابقة"
+                : "No matching results"}
           </CommandEmpty>
           {showEmptyItem && !alwaysShowEmpty && emptyItem}
           {regular.length > 0 && (
@@ -660,8 +928,10 @@ export function PartyPicker({
               })}
             </CommandGroup>
           )}
+          {search.trim() !== "" && walkInGroup}
         </CommandList>
       </Command>
+      {walkInCompose}
     </>
   );
 
@@ -727,7 +997,9 @@ export function PartyPicker({
           {showShortcutBadge && <ShortcutKeyBadge keyLabel="*" tone="primary" />}
           {/* الجانب الأيمن: الأفاتار + اسم العميل/المورد موزون في المنتصف تماماً دون أي تشويش */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            {selected?.is_system ? (
+            {activeWalkIn ? (
+              <WalkInAvatar name={activeWalkIn} className="size-7 text-[11px]" />
+            ) : selected?.is_system ? (
               <SystemPartyIcon name={selected.name} className="size-7 text-[11px]" />
             ) : selected ? (
               <PartyAvatar name={selected.name} className="size-7 text-[11px]" />
@@ -737,13 +1009,15 @@ export function PartyPicker({
               </span>
             )}
             <span className="truncate text-xs font-bold text-foreground leading-normal">
-              {selected?.name ?? fallbackLabel}
+              {activeWalkIn || selected?.name || fallbackLabel}
             </span>
           </div>
 
           {/* الجانب الأيسر: شارة افتراضي (للجهة النقدية بدون رصيد) أو الرصيد للعملاء العاديين + سهم منسدل أنيق */}
           <div className="flex shrink-0 items-center gap-1.5">
-            {isPinnedSelected ? (
+            {activeWalkIn ? (
+              <WalkInBadge lang={lang} />
+            ) : isPinnedSelected ? (
               <span className="rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary shadow-2xs">
                 {isArabic ? "افتراضي" : "Default"}
               </span>

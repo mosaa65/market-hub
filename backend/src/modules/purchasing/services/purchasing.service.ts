@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
@@ -7,6 +8,12 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../../core/errors/domain-error";
+import {
+  assertWalkInFullyPaid,
+  normalizeWalkInName,
+  resolveWalkInParty,
+  setWalkInName,
+} from "../../../core/parties/walk-in-party";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
@@ -126,6 +133,12 @@ export class PurchasingService {
         throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
       }
 
+      // الاسم العابر: يُحجز المستند على المورد النقدي النظامي دائماً.
+      const walkInName = normalizeWalkInName(input.walkInName);
+      if (walkInName) {
+        input.supplierId = await resolveWalkInParty(tx, "suppliers", input.supplierId);
+      }
+
       // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من المورد أو الأساسية ───
       // unitCost المُدخل بعملة الفاتورة؛ نحوّله للأساسي (المخزون يُقيّم بالأساسي دائماً)
       // ونحفظ الأصل في originalUnitCost/originalLineSubtotal.
@@ -226,6 +239,9 @@ export class PurchasingService {
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
+      if (walkInName) {
+        assertWalkInFullyPaid("suppliers", { remaining, paymentMethod: input.paymentMethod });
+      }
       const partitioned =
         input.paymentMethod === "split" ? partitionSplitPayment(input.paymentSplits, paid) : null;
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
@@ -313,6 +329,7 @@ export class PurchasingService {
         // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
         companyId: resolveCompanyContext(session).companyId,
       });
+      if (walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, walkInName);
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
       if (advanceApplied > 0) {
@@ -1172,6 +1189,31 @@ export class PurchasingService {
    * فحص الصلاحية والأهلية والفترات المالية -> لقطة قبل -> عكس القيد والمخزون والدفعات وتكاليف الشراء المدمجة ودفتر المورد ->
    * تحديث الفاتورة وإعادة الترحيل -> حفظ سجل المراجعة والتدقيق
    */
+  /** يحسم الاسم العابر عند تعديل فاتورة شراء (undefined = إبقاء الحالي). */
+  private async resolveEditWalkInName(
+    tx: PoolClient,
+    invoiceId: string,
+    input: UpdatePurchaseDto,
+  ): Promise<string | null> {
+    let name: string | null;
+    if (input.walkInName === undefined) {
+      if (typeof (tx as { query?: unknown }).query !== "function") return null;
+      const { rows } = await tx.query<{ walk_in_name: string | null; is_system: boolean }>(
+        `SELECT (to_jsonb(pi) ->> 'walk_in_name') AS walk_in_name, coalesce(s.is_system, false) AS is_system
+           FROM public.purchase_invoices pi
+           LEFT JOIN public.suppliers s ON s.id = $2::uuid
+          WHERE pi.id = $1::uuid`,
+        [invoiceId, input.supplierId],
+      );
+      const row = rows?.[0];
+      name = row?.walk_in_name && row.is_system ? row.walk_in_name : null;
+    } else {
+      name = normalizeWalkInName(input.walkInName);
+    }
+    if (name) input.supplierId = await resolveWalkInParty(tx, "suppliers", input.supplierId);
+    return name;
+  }
+
   async updatePurchase(
     session: ServerSession,
     invoiceId: string,
@@ -1262,6 +1304,13 @@ export class PurchasingService {
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remainingBeforeAdvance = round2(total - cashPaid);
+      const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
+      if (walkInName) {
+        assertWalkInFullyPaid("suppliers", {
+          remaining: remainingBeforeAdvance,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       const partitioned =
         input.paymentMethod === "split"
@@ -1423,6 +1472,8 @@ export class PurchasingService {
       const taxRecoverable = input.taxRecoverable !== false;
 
       // ٦. تحديث رأس الفاتورة وإدراج تقسيمات الدفع الجديدة
+      // يُزال الاسم قبل تغيير الجهة حتى لا يرفض حارس القاعدة الانتقال لمورد مسجّل.
+      if (!walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, null);
       await this.purchasingRepo.updatePurchaseInvoiceHeader(tx, {
         invoiceId,
         supplierId: input.supplierId,
@@ -1447,6 +1498,7 @@ export class PurchasingService {
         editedBy: session.userId,
         editReason,
       });
+      if (walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, walkInName);
 
       if (input.paymentMethod === "split") {
         for (const s of tenderSplits) {

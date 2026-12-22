@@ -54,6 +54,13 @@ export const inlineLandedCostsSchema = z.object({
 export const createPurchaseSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
+  /** اسم عابر مكتوب على فاتورة المورد النقدي (بدون حساب ولا رصيد). */
+  walkInName: z
+    .string()
+    .trim()
+    .max(80, { message: "الاسم العابر طويل جداً" })
+    .nullable()
+    .optional(),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   /** عملة الفاتورة (ISO 4217) — اختيارية (افتراضي: عملة المورد ثم العملة الأساسية). */
   currencyCode: z.string().trim().length(3).nullable().optional(),

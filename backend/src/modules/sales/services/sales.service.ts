@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
@@ -32,6 +33,12 @@ import {
   AdjustLoyaltyDto,
 } from "../dto/sales.dto";
 import { CurrencyService } from "../../currency/services/currency.service";
+import {
+  assertWalkInFullyPaid,
+  normalizeWalkInName,
+  resolveWalkInParty,
+  setWalkInName,
+} from "../../../core/parties/walk-in-party";
 import {
   findPartyDefaultCurrency,
   resolveDocumentCurrency,
@@ -119,6 +126,12 @@ export class SalesService {
         throw new ValidationError("يجب أن تحتوي الفاتورة على سطر واحد على الأقل");
       }
 
+      // الاسم العابر: يُحجز المستند على العميل النقدي النظامي دائماً.
+      const walkInName = normalizeWalkInName(input.walkInName);
+      if (walkInName) {
+        input.customerId = await resolveWalkInParty(tx, "customers", input.customerId);
+      }
+
       // ─── العملة وسعر الصرف: عملة الفاتورة افتراضياً من العميل أو الأساسية ───
       // unitPrice المُدخل بعملة الفاتورة؛ نحوّله للأساسي للقياس والتقارير،
       // ونحفظ الأصل في originalUnitPrice/originalTotal.
@@ -199,6 +212,12 @@ export class SalesService {
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
+      if (walkInName) {
+        assertWalkInFullyPaid("customers", {
+          remaining: remainingBeforeCredit,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       // فحص حد الائتمان إذا كان هناك متبقٍ آجل
       // عقد القاعدة (reject_paid_credit_sale_creation): فاتورة بائتمان لا تقبل مبلغًا مدفوعًا.
@@ -312,6 +331,7 @@ export class SalesService {
         // سياق الشركة (المرحلة 10): توسم الفاتورة بشركة الجلسة إن وُجدت (NULL = مشترك).
         companyId: resolveCompanyContext(session).companyId,
       });
+      if (walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, walkInName);
 
       if (advanceApplied > 0) {
         await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, advanceApplied);
@@ -1040,6 +1060,33 @@ export class SalesService {
    * فحص الصلاحية والأهلية -> لقطة قبل -> عكس القيد والمخزون والدفعات والدفتر ->
    * تحديث الفاتورة وإعادة الترحيل -> حفظ سجل المراجعة والتدقيق
    */
+  /** يحسم الاسم العابر عند تعديل فاتورة بيع (انظر updateSale). */
+  private async resolveEditWalkInName(
+    tx: PoolClient,
+    invoiceId: string,
+    input: UpdateSaleDto,
+  ): Promise<string | null> {
+    let name: string | null;
+    if (input.walkInName === undefined) {
+      // اختبارات الوحدة تمرر معاملة وهمية بلا query.
+      if (typeof (tx as { query?: unknown }).query !== "function") return null;
+      const { rows } = await tx.query<{ walk_in_name: string | null; is_system: boolean }>(
+        `SELECT (to_jsonb(si) ->> 'walk_in_name') AS walk_in_name, coalesce(c.is_system, false) AS is_system
+           FROM public.sales_invoices si
+           LEFT JOIN public.customers c ON c.id = $2::uuid
+          WHERE si.id = $1::uuid`,
+        [invoiceId, input.customerId ?? null],
+      );
+      const row = rows?.[0];
+      // الاسم القديم يبقى فقط إن بقيت الفاتورة على العميل النقدي (أو بلا عميل).
+      name = row?.walk_in_name && (!input.customerId || row.is_system) ? row.walk_in_name : null;
+    } else {
+      name = normalizeWalkInName(input.walkInName);
+    }
+    if (name) input.customerId = await resolveWalkInParty(tx, "customers", input.customerId);
+    return name;
+  }
+
   async updateSale(
     session: ServerSession,
     invoiceId: string,
@@ -1080,6 +1127,10 @@ export class SalesService {
       await this.accountingService.assertPeriodOpen(tx, header.sale_date);
       await this.accountingService.assertPeriodOpen(tx, targetSaleDate);
 
+      // الاسم العابر: undefined = إبقاء الاسم الحالي (واجهات التعديل القديمة)،
+      // null/فارغ = إزالته، نص = تعيينه وحجز الفاتورة على العميل النقدي.
+      const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
+
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع
       let subtotal = 0;
       let totalTax = 0;
@@ -1118,6 +1169,12 @@ export class SalesService {
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
       const remainingBeforeCredit = round2(total - cashPaid);
+      if (walkInName) {
+        assertWalkInFullyPaid("customers", {
+          remaining: remainingBeforeCredit,
+          paymentMethod: input.paymentMethod,
+        });
+      }
 
       if (input.paymentMethod === "credit" && cashPaid > 0) {
         throw new BusinessRuleError(
@@ -1265,6 +1322,8 @@ export class SalesService {
           .join(" — ") || null;
 
       // ٥. تحديث رأس الفاتورة بالقيم الجديدة
+      // يُزال الاسم قبل تغيير الجهة حتى لا يرفض حارس القاعدة الانتقال لعميل مسجّل.
+      if (!walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, null);
       await this.salesRepo.updateSalesInvoiceHeader(tx, {
         invoiceId,
         customerId: input.customerId ?? null,
@@ -1286,6 +1345,7 @@ export class SalesService {
         editedBy: session.userId,
         editReason,
       });
+      if (walkInName) await setWalkInName(tx, "sales_invoices", invoiceId, walkInName);
 
       // ٦. إعادة إدراج البنود وتخصيص الدفعات وصرف المخزون الجديد
       // تحويل وحدة السطر إلى وحدة الأساس — نفس عقد createSale.

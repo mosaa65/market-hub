@@ -39,6 +39,9 @@ export interface PurchaseSummaryPanelProps {
   suppliers: SummarySupplier[];
   supplierId: string;
   onSupplierChange: (id: string) => void;
+  /** اسم عابر على فاتورة المورد النقدي. */
+  walkInName?: string;
+  onWalkInNameChange?: (name: string) => void;
   onNewSupplier?: () => void;
   paymentMethod: string;
   onPaymentMethodChange: (methodId: string) => void;
@@ -89,6 +92,8 @@ export function PurchaseSummaryPanel({
   suppliers,
   supplierId,
   onSupplierChange,
+  walkInName,
+  onWalkInNameChange,
   onNewSupplier,
   paymentMethod,
   onPaymentMethodChange,
@@ -208,6 +213,8 @@ export function PurchaseSummaryPanel({
               options={suppliers}
               value={supplierId}
               onChange={onSupplierChange}
+              walkInName={walkInName}
+              onWalkInNameChange={onWalkInNameChange}
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "المورد" : "Supplier"}
               emptyLabel={isRtl ? "اختر المورد…" : "Select supplier…"}

@@ -51,7 +51,13 @@ import { AmountInput } from "@/components/commerce/amount-input";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { FiscalLockHint } from "@/components/fiscal/fiscal-lock-hint";
+import { useQueryClient } from "@tanstack/react-query";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import {
+  documentPartyName,
+  normalizeWalkInName,
+  walkInNamesQueryKey,
+} from "@/lib/parties/walk-in-names";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import {
@@ -359,6 +365,14 @@ function PurchasePOSPage() {
   const [warehouseId, setWarehouseId] = useState<string>("");
   const { supplierId: preselectedSupplierId } = Route.useSearch();
   const [supplierId, setSupplierId] = useState<string>(preselectedSupplierId ?? "");
+  /** اسم عابر مكتوب على فاتورة المورد النقدي (بدون حساب). */
+  const [walkInName, setWalkInName] = useState("");
+  const walkInQueryClient = useQueryClient();
+  // الاسم العابر صالح فقط مع المورد النقدي.
+  const activeWalkInName = useMemo(() => {
+    const party = suppliers.find((s) => s.id === supplierId);
+    return party?.is_system ? normalizeWalkInName(walkInName) : "";
+  }, [suppliers, supplierId, walkInName]);
   const [search, setSearch] = useState("");
   const [catalogSort, setCatalogSort] = useState("name_asc");
   const [catalogTableSort, setCatalogTableSort] = useState<{
@@ -1610,6 +1624,7 @@ function PurchasePOSPage() {
         res = await executePurchase({
           warehouseId,
           supplierId,
+          walkInName: activeWalkInName || null,
           currencyCode: baseCurrency,
           exchangeRate: 1,
           paymentCurrencyCode: paidN > 0 ? effectiveCurrency : null,
@@ -1709,7 +1724,11 @@ function PurchasePOSPage() {
             }
           : {
               id: supplierId || "cash",
-              name: selectedSupplier?.name || (lang === "ar" ? "مورد نقدي" : "Cash Supplier"),
+              name: documentPartyName(
+                activeWalkInName,
+                selectedSupplier?.name,
+                lang === "ar" ? "مورد نقدي" : "Cash Supplier",
+              ),
               phone: null,
               balance: 0,
             },
@@ -1759,7 +1778,11 @@ function PurchasePOSPage() {
           number: finalInvoiceNumber,
           date: purchaseDate,
           partyLabel: lang === "ar" ? "المورد" : "Supplier",
-          partyName: currentSup?.name ?? (lang === "ar" ? "مورد نقدي" : "Cash Supplier"),
+          partyName: documentPartyName(
+            activeWalkInName,
+            currentSup?.name,
+            lang === "ar" ? "مورد نقدي" : "Cash Supplier",
+          ),
           partyPhone: currentSup?.phone ?? undefined,
           warehouse: warehouses.find((w) => w.id === warehouseId)?.name ?? undefined,
           payment:
@@ -1813,6 +1836,10 @@ function PurchasePOSPage() {
 
       // Reset cart and payment
       setCart([]);
+      if (activeWalkInName) {
+        setWalkInName("");
+        void walkInQueryClient.invalidateQueries({ queryKey: walkInNamesQueryKey("supplier") });
+      }
       setPaid("");
       setPaidManuallyEdited(false);
       setDiscount("");
@@ -1847,8 +1874,11 @@ function PurchasePOSPage() {
         number: lang === "ar" ? "عرض أسعار" : "QUOTE",
         date: purchaseDate,
         partyLabel: lang === "ar" ? "المورد" : "Supplier",
-        partyName:
-          selectedSupplier?.name ?? (lang === "ar" ? "لم يتم اختيار مورد" : "No supplier selected"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          selectedSupplier?.name,
+          lang === "ar" ? "لم يتم اختيار مورد" : "No supplier selected",
+        ),
         status: lang === "ar" ? "معاينة فقط" : "Preview only",
         currency: selectedCurrency?.symbol ?? effectiveCurrency,
         subtotal,
@@ -1889,6 +1919,8 @@ function PurchasePOSPage() {
                 options={suppliers}
                 value={supplierId}
                 onChange={setSupplierId}
+                walkInName={walkInName}
+                onWalkInNameChange={setWalkInName}
                 lang={lang}
                 label={lang === "ar" ? "المورد" : "Supplier"}
                 kind="supplier"
@@ -1996,6 +2028,8 @@ function PurchasePOSPage() {
                         options={suppliers}
                         value={supplierId}
                         onChange={setSupplierId}
+                        walkInName={walkInName}
+                        onWalkInNameChange={setWalkInName}
                         lang={lang}
                         label={lang === "ar" ? "المورد" : "Supplier"}
                         kind="supplier"
