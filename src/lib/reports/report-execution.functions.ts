@@ -15,6 +15,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { applyCostVisibility, COST_VIEWER_ROLES } from "./cost-visibility";
 import {
   InventoryMovementsFilterSchema,
   PurchaseRegisterFilterSchema,
@@ -134,6 +135,58 @@ async function fetchAllReportRows<T>(createQuery: () => any, errorContext: strin
   return rows;
 }
 
+/** هل يملك المستخدم صلاحية رؤية التكلفة والهامش؟ نفس قاعدة الواجهة، وتُفحص في قاعدة البيانات. */
+async function canViewReportCost(supabase: any, userId: string | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const checks = await Promise.all([
+    ...COST_VIEWER_ROLES.map((role) => supabase.rpc("has_role", { _user_id: userId, _role: role })),
+    supabase.rpc("is_platform_admin", { p_user_id: userId }),
+  ]);
+  return checks.some((check: any) => !check.error && check.data === true);
+}
+
+const IN_FILTER_CHUNK_SIZE = 200;
+
+/**
+ * أسماء المستودعات الحقيقية لكل فاتورة. سجلات البنود لا تحمل المستودع، فنقرأه من رأس الفاتورة
+ * بدل اسم «المستودع الرئيسي» الثابت الذي كان يُطبع لكل البنود.
+ */
+async function resolveInvoiceWarehouses(
+  supabase: any,
+  invoiceTable: "sales_invoices" | "purchase_invoices",
+  invoiceIds: string[],
+): Promise<Map<string, { id: string | null; name: string }>> {
+  const result = new Map<string, { id: string | null; name: string }>();
+  const ids = [...new Set(invoiceIds.filter(Boolean))];
+  const warehouseByInvoice = new Map<string, string | null>();
+  for (let i = 0; i < ids.length; i += IN_FILTER_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + IN_FILTER_CHUNK_SIZE);
+    const { data, error } = await supabase
+      .from(invoiceTable)
+      .select("id,warehouse_id")
+      .in("id", chunk);
+    if (error) throw new Error(`[${invoiceTable} warehouses] ${error.message}`);
+    for (const invoice of data ?? []) warehouseByInvoice.set(invoice.id, invoice.warehouse_id);
+  }
+  const warehouseIds = [...new Set([...warehouseByInvoice.values()].filter(Boolean))] as string[];
+  const names = new Map<string, string>();
+  if (warehouseIds.length) {
+    const { data, error } = await supabase
+      .from("warehouses")
+      .select("id,name")
+      .in("id", warehouseIds);
+    if (error) throw new Error(`[warehouses] ${error.message}`);
+    for (const warehouse of data ?? []) names.set(warehouse.id, warehouse.name);
+  }
+  for (const [invoiceId, warehouseId] of warehouseByInvoice) {
+    result.set(invoiceId, {
+      id: warehouseId,
+      name: warehouseId ? (names.get(warehouseId) ?? "مستودع غير معروف") : "بدون مستودع",
+    });
+  }
+  return result;
+}
+
 export const executeSalesRegisterReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => salesRequestSchema.parse(data))
@@ -149,9 +202,6 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     const supabase: any = (context as any).supabase;
 
     let pageQuery = supabase.from("sales_register").select("*", { count: "exact" });
-    const metricsQuery = supabase
-      .from("sales_register")
-      .select("quantity,unit_price,discount,tax,total,line_cost");
     const applyFilters = (query: any) => {
       if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
       if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
@@ -188,19 +238,21 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     pageQuery = applyFilters(pageQuery)
       .order(sortField, { ascending })
       .range((page - 1) * pageSize, page * pageSize - 1);
-    let pageResult: any;
-    let metricsResult: any;
-    try {
-      [pageResult, metricsResult] = await Promise.all([pageQuery, metricsQuery]);
-    } catch {
-      pageResult = { data: null, error: true };
-      metricsResult = { data: null, error: true };
-    }
-
-    if (pageResult.error || !pageResult.data) {
-      pageResult = { data: [], count: 0 };
-      metricsResult = { data: [] };
-    }
+    // الإجماليات بنفس فلاتر الصفوف ولكل الصفحات (كانت بلا فلاتر وتتوقف عند 1000 صف).
+    const [pageResult, metricRows] = await Promise.all([
+      pageQuery,
+      fetchAllReportRows<any>(
+        () =>
+          applyFilters(
+            supabase
+              .from("sales_register")
+              .select("invoice_item_id,quantity,unit_price,discount,tax,total,line_cost"),
+          ).order("invoice_item_id", { ascending: true }),
+        "SalesRegister metrics",
+      ),
+    ]);
+    if (pageResult.error) throw new Error(`[SalesRegister] ${pageResult.error.message}`);
+    const metricsResult = { data: metricRows };
 
     let grossSales = 0,
       itemDiscounts = 0,
@@ -241,7 +293,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     totalCost = round2(totalCost);
     totalQuantity = round2(totalQuantity);
 
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
@@ -255,10 +307,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
         totalTax,
         totalCost,
         grossMargin: calculateGrossMargin(netSales, totalCost),
-        marginPercentage: calculateMarginPercentage(
-          calculateGrossMargin(netSales, totalCost),
-          netSales,
-        ),
+        marginPercentage: calculateMarginPercentage(netSales, totalCost),
       },
       meta: {
         appliedFilters: filters,
@@ -268,7 +317,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
@@ -286,9 +335,6 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
     const supabase: any = (context as any).supabase;
 
     let pageQuery = supabase.from("purchase_register").select("*", { count: "exact" });
-    let metricsQuery = supabase
-      .from("purchase_register")
-      .select("quantity,unit_cost,discount,tax,total");
     const applyFilters = (query: any) => {
       if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
       if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
@@ -324,11 +370,20 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
     pageQuery = applyFilters(pageQuery)
       .order(sortField, { ascending })
       .range((page - 1) * pageSize, page * pageSize - 1);
-    metricsQuery = applyFilters(metricsQuery);
-    const [pageResult, metricsResult] = await Promise.all([pageQuery, metricsQuery]);
+    const [pageResult, metricRows] = await Promise.all([
+      pageQuery,
+      fetchAllReportRows<any>(
+        () =>
+          applyFilters(
+            supabase
+              .from("purchase_register")
+              .select("purchase_item_id,quantity,unit_cost,discount,tax,total"),
+          ).order("purchase_item_id", { ascending: true }),
+        "PurchaseRegister metrics",
+      ),
+    ]);
     if (pageResult.error) throw new Error(`[PurchaseRegister] ${pageResult.error.message}`);
-    if (metricsResult.error)
-      throw new Error(`[PurchaseRegister metrics] ${metricsResult.error.message}`);
+    const metricsResult = { data: metricRows };
 
     let grossPurchases = 0,
       itemDiscounts = 0,
@@ -382,64 +437,60 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
     const supabase: any = (context as any).supabase;
 
-    let query = supabase
-      .from("sales_register")
-      .select(
-        "invoice_id,customer_id,product_id,sku,item_name,item_name_ar,quantity,unit_price,discount,tax,total,line_cost,payment_method,base_uom_name_ar",
-      );
-    if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-    if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-    if (filters.customerIds && filters.customerIds.length > 0) {
-      query = query.in("customer_id", filters.customerIds);
-    } else if (filters.customerId) {
-      query = query.eq("customer_id", filters.customerId);
-    }
-    if (filters.productIds && filters.productIds.length > 0) {
-      query = query.in("product_id", filters.productIds);
-    } else if (filters.productId) {
-      query = query.eq("product_id", filters.productId);
-    }
-    if (filters.statuses && filters.statuses.length > 0) {
-      query = query.in("status", filters.statuses);
-    } else if (filters.status) {
-      query = query.eq("status", filters.status);
-    } else {
-      query = query.neq("status", "cancelled");
-    }
-    if (filters.paymentMethods && filters.paymentMethods.length > 0) {
-      query = query.in("payment_method", filters.paymentMethods);
-    } else if (filters.paymentMethod) {
-      query = query.eq("payment_method", filters.paymentMethod);
-    }
-    const term = searchTerm(filters.search);
-    if (term)
-      query = query.or(
-        `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
-      );
+    const buildQuery = () => {
+      let query = supabase
+        .from("sales_register")
+        .select(
+          "invoice_item_id,invoice_id,customer_id,product_id,sku,item_name,item_name_ar,quantity,unit_price,discount,tax,total,line_cost,payment_method,base_uom_name_ar",
+        );
+      if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
+      if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
+      if (filters.customerIds && filters.customerIds.length > 0) {
+        query = query.in("customer_id", filters.customerIds);
+      } else if (filters.customerId) {
+        query = query.eq("customer_id", filters.customerId);
+      }
+      if (filters.productIds && filters.productIds.length > 0) {
+        query = query.in("product_id", filters.productIds);
+      } else if (filters.productId) {
+        query = query.eq("product_id", filters.productId);
+      }
+      if (filters.statuses && filters.statuses.length > 0) {
+        query = query.in("status", filters.statuses);
+      } else if (filters.status) {
+        query = query.eq("status", filters.status);
+      } else {
+        query = query.neq("status", "cancelled");
+      }
+      if (filters.paymentMethods && filters.paymentMethods.length > 0) {
+        query = query.in("payment_method", filters.paymentMethods);
+      } else if (filters.paymentMethod) {
+        query = query.eq("payment_method", filters.paymentMethod);
+      }
+      const term = searchTerm(filters.search);
+      if (term)
+        query = query.or(
+          `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
+        );
 
-    let sourceRows: any;
-    let queryError: any;
-    try {
-      const res = await query;
-      sourceRows = res.data;
-      queryError = res.error;
-    } catch {
-      queryError = true;
-    }
+      return query.order("invoice_item_id", { ascending: true });
+    };
 
-    if (queryError || !sourceRows || sourceRows.length === 0) {
-      sourceRows = [];
-    }
-    const rawRows = (sourceRows ?? []) as Array<Record<string, any>>;
+    // كل صفوف المصدر لا أول 1000 فقط، والخطأ يظهر للمستخدم بدل تقرير فارغ صامت.
+    const rawRows = await fetchAllReportRows<Record<string, any>>(buildQuery, "SalesGrouped");
+    const warehouseByInvoice = activeDimensions.includes("warehouse" as any)
+      ? await resolveInvoiceWarehouses(
+          supabase,
+          "sales_invoices",
+          rawRows.map((row) => row.invoice_id),
+        )
+      : new Map<string, { id: string | null; name: string }>();
     const customerIds = [...new Set(rawRows.map((row) => row.customer_id).filter(Boolean))];
-    let customersResult: any;
-    try {
-      customersResult = customerIds.length
-        ? await supabase.from("customers").select("id,name").in("id", customerIds)
-        : { data: [], error: null };
-    } catch {
-      customersResult = { data: [], error: null };
-    }
+    const customersResult: any = customerIds.length
+      ? await supabase.from("customers").select("id,name").in("id", customerIds)
+      : { data: [], error: null };
+    if (customersResult.error)
+      throw new Error(`[SalesGrouped customers] ${customersResult.error.message}`);
     const customerNames = new Map(
       (customersResult?.data ?? []).map((customer: any) => [customer.id, customer.name]),
     );
@@ -454,6 +505,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     const pmLabel = (value: string | null | undefined) =>
       value ? paymentMethodLabel(value, "ar") : "—";
 
+    const allInvoiceIds = new Set<string>();
     let grossSales = 0,
       itemDiscounts = 0,
       netSales = 0,
@@ -481,7 +533,8 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       const compositeParts = activeDimensions.map((dim) => {
         if (dim === "customer") return row.customer_id || "walk-in";
         if (dim === "branch") return row.branch_id || "main";
-        if (dim === "warehouse") return row.warehouse_id || "main";
+        if (dim === "warehouse")
+          return warehouseByInvoice.get(row.invoice_id)?.id || "no-warehouse";
         if (dim === "payment_method") return row.payment_method || "cash";
         return row.product_id || row.item_name_ar || row.item_name || "other";
       });
@@ -522,8 +575,9 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
             base.branch_name = "الفرع الرئيسي";
           }
           if (activeDimensions.includes("warehouse")) {
-            base.warehouse_id = row.warehouse_id || "main";
-            base.warehouse_name = "المستودع الرئيسي";
+            const warehouse = warehouseByInvoice.get(row.invoice_id);
+            base.warehouse_id = warehouse?.id ?? null;
+            base.warehouse_name = warehouse?.name ?? "بدون مستودع";
           }
 
           return base;
@@ -534,6 +588,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       existing.discounts += discount;
       existing.net_sales += total;
       existing.total_cost += cost;
+      if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
       groups.set(key, existing);
@@ -552,7 +607,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         net_sales: groupedNetSales,
         total_cost: groupedCost,
         gross_margin: grossMargin,
-        margin_percentage: calculateMarginPercentage(grossMargin, groupedNetSales),
+        margin_percentage: calculateMarginPercentage(groupedNetSales, groupedCost),
       };
     });
 
@@ -576,13 +631,15 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     const roundedNetSales = round2(netSales);
     const roundedTotalCost = round2(totalCost);
     const grossMargin = calculateGrossMargin(roundedNetSales, roundedTotalCost);
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
       rows: rows.slice((page - 1) * pageSize, page * pageSize),
       metrics: {
         totalRowCount,
+        // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
+        invoiceCount: allInvoiceIds.size,
         totalQuantity: round2(totalQuantity),
         grossSales: round2(grossSales),
         itemDiscounts: round2(itemDiscounts),
@@ -590,7 +647,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         totalTax: round2(totalTax),
         totalCost: roundedTotalCost,
         grossMargin,
-        marginPercentage: calculateMarginPercentage(grossMargin, roundedNetSales),
+        marginPercentage: calculateMarginPercentage(roundedNetSales, roundedTotalCost),
       },
       meta: {
         appliedFilters: filters,
@@ -600,7 +657,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 /** يجمع سجلات المشتريات في الخادم ويدعم التجميع متعدد الأبعاد. */
@@ -617,64 +674,60 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
     const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
     const supabase: any = (context as any).supabase;
 
-    let query = supabase
-      .from("purchase_register")
-      .select(
-        "invoice_id,supplier_id,product_id,sku,item_name,item_name_ar,quantity,unit_cost,discount,tax,total,payment_method,base_uom_name_ar",
-      );
-    if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-    if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-    if (filters.supplierIds && filters.supplierIds.length > 0) {
-      query = query.in("supplier_id", filters.supplierIds);
-    } else if (filters.supplierId) {
-      query = query.eq("supplier_id", filters.supplierId);
-    }
-    if (filters.productIds && filters.productIds.length > 0) {
-      query = query.in("product_id", filters.productIds);
-    } else if (filters.productId) {
-      query = query.eq("product_id", filters.productId);
-    }
-    if (filters.statuses && filters.statuses.length > 0) {
-      query = query.in("status", filters.statuses);
-    } else if (filters.status) {
-      query = query.eq("status", filters.status);
-    } else {
-      query = query.neq("status", "cancelled");
-    }
-    if (filters.paymentMethods && filters.paymentMethods.length > 0) {
-      query = query.in("payment_method", filters.paymentMethods);
-    } else if (filters.paymentMethod) {
-      query = query.eq("payment_method", filters.paymentMethod);
-    }
-    const term = searchTerm(filters.search);
-    if (term)
-      query = query.or(
-        `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
-      );
+    const buildQuery = () => {
+      let query = supabase
+        .from("purchase_register")
+        .select(
+          "purchase_item_id,invoice_id,supplier_id,product_id,sku,item_name,item_name_ar,quantity,unit_cost,discount,tax,total,payment_method,base_uom_name_ar",
+        );
+      if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
+      if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
+      if (filters.supplierIds && filters.supplierIds.length > 0) {
+        query = query.in("supplier_id", filters.supplierIds);
+      } else if (filters.supplierId) {
+        query = query.eq("supplier_id", filters.supplierId);
+      }
+      if (filters.productIds && filters.productIds.length > 0) {
+        query = query.in("product_id", filters.productIds);
+      } else if (filters.productId) {
+        query = query.eq("product_id", filters.productId);
+      }
+      if (filters.statuses && filters.statuses.length > 0) {
+        query = query.in("status", filters.statuses);
+      } else if (filters.status) {
+        query = query.eq("status", filters.status);
+      } else {
+        query = query.neq("status", "cancelled");
+      }
+      if (filters.paymentMethods && filters.paymentMethods.length > 0) {
+        query = query.in("payment_method", filters.paymentMethods);
+      } else if (filters.paymentMethod) {
+        query = query.eq("payment_method", filters.paymentMethod);
+      }
+      const term = searchTerm(filters.search);
+      if (term)
+        query = query.or(
+          `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
+        );
 
-    let sourceRows: any;
-    let queryError: any;
-    try {
-      const res = await query;
-      sourceRows = res.data;
-      queryError = res.error;
-    } catch {
-      queryError = true;
-    }
+      return query.order("purchase_item_id", { ascending: true });
+    };
 
-    if (queryError || !sourceRows || sourceRows.length === 0) {
-      sourceRows = [];
-    }
-    const rawRows = (sourceRows ?? []) as Array<Record<string, any>>;
+    // كل صفوف المصدر لا أول 1000 فقط، والخطأ يظهر للمستخدم بدل تقرير فارغ صامت.
+    const rawRows = await fetchAllReportRows<Record<string, any>>(buildQuery, "PurchasesGrouped");
+    const warehouseByInvoice = activeDimensions.includes("warehouse" as any)
+      ? await resolveInvoiceWarehouses(
+          supabase,
+          "purchase_invoices",
+          rawRows.map((row) => row.invoice_id),
+        )
+      : new Map<string, { id: string | null; name: string }>();
     const supplierIds = [...new Set(rawRows.map((row) => row.supplier_id).filter(Boolean))];
-    let suppliersResult: any;
-    try {
-      suppliersResult = supplierIds.length
-        ? await supabase.from("suppliers").select("id,name").in("id", supplierIds)
-        : { data: [], error: null };
-    } catch {
-      suppliersResult = { data: [], error: null };
-    }
+    const suppliersResult: any = supplierIds.length
+      ? await supabase.from("suppliers").select("id,name").in("id", supplierIds)
+      : { data: [], error: null };
+    if (suppliersResult.error)
+      throw new Error(`[PurchasesGrouped suppliers] ${suppliersResult.error.message}`);
     const supplierNames = new Map(
       (suppliersResult?.data ?? []).map((supplier: any) => [supplier.id, supplier.name]),
     );
@@ -682,6 +735,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
     const pmLabel = (value: string | null | undefined) =>
       value ? paymentMethodLabel(value, "ar") : "—";
 
+    const allInvoiceIds = new Set<string>();
     let grossPurchases = 0,
       itemDiscounts = 0,
       netPurchases = 0,
@@ -703,7 +757,8 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       // بناء مفتاح تجميع مركب يضم كل الأبعاد المفعلة
       const compositeParts = activeDimensions.map((dim) => {
         if (dim === "supplier") return row.supplier_id || "unknown";
-        if (dim === "warehouse") return row.warehouse_id || "main";
+        if (dim === "warehouse")
+          return warehouseByInvoice.get(row.invoice_id)?.id || "no-warehouse";
         if (dim === "payment_method") return row.payment_method || "credit";
         return row.product_id || row.item_name_ar || row.item_name || "other";
       });
@@ -739,8 +794,9 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
             base.payment_method_name = pmLabel(row.payment_method);
           }
           if (activeDimensions.includes("warehouse")) {
-            base.warehouse_id = row.warehouse_id || "main";
-            base.warehouse_name = "المستودع الرئيسي";
+            const warehouse = warehouseByInvoice.get(row.invoice_id);
+            base.warehouse_id = warehouse?.id ?? null;
+            base.warehouse_name = warehouse?.name ?? "بدون مستودع";
           }
 
           return base;
@@ -750,6 +806,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       existing.gross_purchases += quantity * unitCost;
       existing.discounts += discount;
       existing.net_purchases += total;
+      if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
       groups.set(key, existing);
@@ -790,6 +847,8 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       rows: rows.slice((page - 1) * pageSize, page * pageSize),
       metrics: {
         totalRowCount,
+        // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
+        invoiceCount: allInvoiceIds.size,
         totalQuantity: round2(totalQuantity),
         grossPurchases: round2(grossPurchases),
         itemDiscounts: round2(itemDiscounts),
@@ -966,7 +1025,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
     const closingBalance = round3(
       [...closingByWarehouse.values()].reduce((sum, balance) => sum + balance, 0),
     );
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
@@ -985,7 +1044,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 /**
@@ -1138,7 +1197,7 @@ const executeComparisonReport = createServerFn({ method: "POST" })
         netSales: round2(netSales),
         totalCost: round2(totalCost),
         grossMargin: margin,
-        marginPercentage: calculateMarginPercentage(margin, round2(netSales)),
+        marginPercentage: calculateMarginPercentage(round2(netSales), round2(totalCost)),
       };
     };
 
