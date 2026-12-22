@@ -56,6 +56,13 @@ import { QUERY_KEYS } from "@/lib/query-keys";
 import { useStockMovementsRealtime } from "@/domains/inventory/realtime/stock-movements-realtime";
 import { SETTLEMENTS_COLUMNS } from "@/lib/records/registries";
 import { resolveMovementDocumentNumbers } from "@/domains/inventory/services/stock-movement-documents";
+import {
+  isMissingMovementUnitSchema,
+  MOVEMENT_UNIT_SELECT,
+  resolveMovementUnit,
+  type MovementUnitDisplay,
+} from "@/lib/units/movement-unit";
+import { MovementUnitCell } from "@/components/stock/inventory-item-details";
 
 export const Route = createFileRoute("/_app/settlements")({
   head: () => ({ meta: [{ title: "حركة المخزون — فورتيكس ERP" }] }),
@@ -79,8 +86,19 @@ type SettlementRow = {
   source_type: string | null;
   source_id: string | null;
   production_order_id: string | null;
-  products: { id: string; name: string; name_ar: string | null; sku: string | null } | null;
+  products: {
+    id: string;
+    name: string;
+    name_ar: string | null;
+    sku: string | null;
+    /** الوحدة الأساسية للصنف — كمية الحركة مسجلة بها دائمًا. */
+    unit?: { name: string | null; name_ar: string | null; short_name: string | null } | null;
+  } | null;
   warehouses: { id: string; name: string; name_ar: string | null; code: string | null } | null;
+  /** لقطة وحدة سطر المستند (ترحيل وحدة الحركة) — تغيب قبل تطبيق الترحيل. */
+  entered_quantity?: number | null;
+  uom_conversion_factor?: number | null;
+  uom?: { name: string | null; name_ar: string | null; short_name: string | null } | null;
   /** رقم المستند الحقيقي المرتبط بالحركة (فاتورة/سند) — يُحل بالتجميع بعد الجلب. */
   resolvedDocumentNumber: string | null;
   profiles: { full_name: string | null } | null;
@@ -358,12 +376,16 @@ function SettlementsPage() {
     queryFn: async (): Promise<SettlementRow[]> => {
       // جلب كافة حركات المخزون بلا استثناء (تسويات، مشتريات، مبيعات، تحويلات، رصيد أول مدة، إنتاج)
       // production_order_id غير موجود في الأنواع المولّدة، لذا يُقرأ الاستعلام بلا تنميط.
-      const { data, error } = await (supabase.from("stock_movements") as any)
-        .select(
-          "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, total_cost, reference, reference_type, reference_id, source_type, source_id, production_order_id, products(id,name,name_ar,sku), warehouses(id,name,name_ar,code)",
-        )
-        .order("created_at", { ascending: false })
-        .limit(300);
+      const baseSelect =
+        "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, total_cost, reference, reference_type, reference_id, source_type, source_id, production_order_id, products(id,name,name_ar,sku,unit:units!products_unit_id_fkey(name,name_ar,short_name)), warehouses(id,name,name_ar,code)";
+      const load = (select: string) =>
+        (supabase.from("stock_movements") as any)
+          .select(select)
+          .order("created_at", { ascending: false })
+          .limit(300);
+      // وحدة الحركة (كرتون/علبة…) من لقطة سطر المستند؛ قبل تطبيق الترحيل تُعرض وحدة الأساس.
+      let { data, error } = await load(`${baseSelect}, ${MOVEMENT_UNIT_SELECT}`);
+      if (error && isMissingMovementUnitSchema(error)) ({ data, error } = await load(baseSelect));
       if (error) throw error;
 
       const rows = (data ?? []) as Array<
@@ -499,6 +521,11 @@ function SettlementsPage() {
 
   const reasonLabel = useCallback(
     (row: SettlementRow) => formatMovementReason(row.note, row.reference, isRtl),
+    [isRtl],
+  );
+
+  const movementUnit = useCallback(
+    (row: SettlementRow) => resolveMovementUnit(row, isRtl, row.products?.unit ?? null),
     [isRtl],
   );
 
@@ -722,6 +749,15 @@ function SettlementsPage() {
         sortValue: (row) => Number(row.quantity),
         cell: (row) => <MovementQuantity quantity={row.quantity} />,
       },
+      {
+        /* عمود الوحدة: الوحدة التي تمت بها الحركة في المستند (كرتون × 12…)،
+           أو الوحدة الأساسية للحركات المسجلة بها. الكمية بجانبه بالوحدة الأساسية. */
+        key: "unit",
+        header: isRtl ? "الوحدة" : "Unit",
+        align: "center",
+        width: "w-[120px]",
+        cell: (row) => <MovementUnitCell unit={movementUnit(row)} />,
+      },
       ...(canSeeCost
         ? [
             {
@@ -804,6 +840,7 @@ function SettlementsPage() {
     movementLabel,
     reasonLabel,
     sourceLabel,
+    movementUnit,
     user?.email,
   ]);
 
@@ -820,6 +857,7 @@ function SettlementsPage() {
     movementName: movementLabel(row.movement_type),
     sourceName: sourceLabel(row.source_type ?? row.reference_type),
     reasonName: reasonLabel(row),
+    unit: movementUnit(row),
     userName: row.profiles?.full_name ?? user?.email ?? (isRtl ? "غير معروف" : "Unknown"),
     onViewDetails: () => setSelectedMovement(row),
   });
@@ -1077,6 +1115,22 @@ function SettlementsPage() {
                       {Number(selectedMovement.quantity) >= 0 ? "+" : ""}
                       {formatQuantity(selectedMovement.quantity)}
                     </p>
+                    {(() => {
+                      const unit = movementUnit(selectedMovement);
+                      if (!unit) return null;
+                      return (
+                        <p className="text-[11px] font-semibold text-muted-foreground">
+                          {isRtl ? "الوحدة: " : "Unit: "}
+                          <span className="text-foreground">{unit.unitName}</span>
+                          {unit.enteredQuantity != null && unit.factor != null ? (
+                            <span className="ms-1 font-mono" dir="ltr">
+                              ({formatQuantity(unit.enteredQuantity)} ×{" "}
+                              {formatQuantity(unit.factor)})
+                            </span>
+                          ) : null}
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   {selectedMovement.unit_cost != null && (
@@ -1292,6 +1346,7 @@ interface SettlementRendererProps {
   movementName: string;
   sourceName: string;
   reasonName: string;
+  unit: MovementUnitDisplay | null;
   userName: string;
   onViewDetails?: () => void;
 }
@@ -1304,6 +1359,7 @@ function SettlementCard({
   movementName,
   sourceName,
   reasonName,
+  unit,
   userName,
   onViewDetails,
 }: SettlementRendererProps) {
@@ -1368,6 +1424,7 @@ function SettlementCard({
       <div className="mt-3 flex items-end justify-between border-t border-border/60 pt-2.5">
         <span className="truncate text-[10px] text-muted-foreground">{userName}</span>
         <div className="flex items-center gap-2">
+          <MovementUnitCell unit={unit} />
           <MovementQuantity quantity={row.quantity} className="text-base" />
         </div>
       </div>
@@ -1382,6 +1439,7 @@ function SettlementListRow({
   warehouseName,
   movementName,
   sourceName,
+  unit,
   userName,
   onViewDetails,
 }: SettlementRendererProps) {
@@ -1438,6 +1496,7 @@ function SettlementListRow({
           <MovementQuantity quantity={row.quantity} className="block text-base tracking-tight" />
           <p className="text-[10px] text-muted-foreground">{isRtl ? "الكمية" : "Qty"}</p>
         </div>
+        <MovementUnitCell unit={unit} />
         <button
           type="button"
           onClick={(e) => {

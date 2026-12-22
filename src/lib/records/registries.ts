@@ -327,6 +327,7 @@ export const SETTLEMENTS_COLUMNS: ColumnRegistry = {
       defaultVisible: false,
     },
     { key: "quantity", labelAr: "الكمية", labelEn: "Quantity", defaultVisible: true },
+    { key: "unit", labelAr: "الوحدة", labelEn: "Unit", defaultVisible: true },
     { key: "unit_cost", labelAr: "تكلفة الوحدة", labelEn: "Unit cost", defaultVisible: true },
     { key: "total_cost", labelAr: "إجمالي التكلفة", labelEn: "Total cost", defaultVisible: true },
     { key: "reason", labelAr: "السبب", labelEn: "Reason", defaultVisible: true },

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatMovementUnit, isMissingMovementUnitSchema, movementUnitInfo } from "./movement-unit";
+import {
+  formatMovementUnit,
+  isMissingMovementUnitSchema,
+  movementUnitInfo,
+  resolveMovementUnit,
+} from "./movement-unit";
 
 const carton = { name: "Carton", name_ar: "كرتون", short_name: "ctn" };
 
@@ -60,5 +65,39 @@ describe("isMissingMovementUnitSchema", () => {
       false,
     );
     expect(isMissingMovementUnitSchema(null)).toBe(false);
+  });
+});
+
+describe("resolveMovementUnit", () => {
+  const piece = { name: "Piece", name_ar: "حبة", short_name: "pc" };
+
+  it("يعرض وحدة المستند وكميتها بالإشارة", () => {
+    expect(
+      resolveMovementUnit(
+        { quantity: -24, entered_quantity: 2, uom_conversion_factor: 12, uom: carton },
+        true,
+        piece,
+      ),
+    ).toEqual({ unitName: "كرتون", enteredQuantity: -2, factor: 12, fromSnapshot: true });
+  });
+
+  it("لا يكرر الكمية عندما تكون الحركة بوحدة الأساس", () => {
+    expect(
+      resolveMovementUnit(
+        { quantity: 5, entered_quantity: 5, uom_conversion_factor: 1, uom: piece },
+        true,
+        piece,
+      ),
+    ).toEqual({ unitName: "حبة", enteredQuantity: null, factor: null, fromSnapshot: true });
+  });
+
+  it("يرجع إلى وحدة الأساس للحركات القديمة بلا لقطة", () => {
+    expect(resolveMovementUnit({ quantity: 7 }, false, piece)).toEqual({
+      unitName: "Piece",
+      enteredQuantity: null,
+      factor: null,
+      fromSnapshot: false,
+    });
+    expect(resolveMovementUnit({ quantity: 7 }, true, null)).toBeNull();
   });
 });
