@@ -1,10 +1,4 @@
 import { useModules } from "@/lib/modules";
-import {
-  formatMovementUnit,
-  isMissingMovementUnitSchema,
-  MOVEMENT_UNIT_SELECT,
-  movementUnitInfo,
-} from "@/lib/units/movement-unit";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +30,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
-import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Modal } from "@/components/ui/modal";
@@ -55,20 +48,21 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 import { qtyCell } from "@/lib/format";
-import {
-  decomposeStock,
-  formatDecomposed,
-  formatInUnit,
-  type DecomposeUnit,
-} from "@/lib/stock-decompose";
+import { decomposeStock, formatDecomposed, type DecomposeUnit } from "@/lib/stock-decompose";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
-import { cn } from "@/lib/utils";
 import { money as formatMoney } from "@/lib/format";
 import { ItemRoleBadge } from "@/components/item-role-badge";
-import { formatFormalDateTime } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { InventoryItemDetailsSheet } from "@/components/stock/inventory-item-details";
+import {
+  fetchInventoryItemRow,
+  INVENTORY_ITEM_SELECT,
+  PRODUCT_UOM_SELECT,
+  toInventoryItemRow,
+  uomLabel,
+  type InventoryItemRow,
+} from "@/components/stock/inventory-item-data";
 
 export const Route = createFileRoute("/_app/inventory")({
   head: () => ({ meta: [{ title: "Inventory — Vortex ERP" }] }),
@@ -94,25 +88,7 @@ type StockState = "negative" | "out" | "low" | "near" | "healthy" | "untracked";
  * supply presentation metadata (category, brand, barcode, shelf, min stock),
  * so the stock engine and the UI stay decoupled.
  */
-type Row = {
-  id: string;
-  name: string;
-  name_ar: string | null;
-  sku: string | null;
-  barcode: string | null;
-  cost_price: number;
-  min_stock: number;
-  shelf_location: string | null;
-  category?: { name: string; name_ar: string | null } | null;
-  brand?: { name: string; name_ar: string | null } | null;
-  unit?: { name?: string; short_name: string; name_ar: string | null } | null;
-  /** Role columns, used to colour-code the row (see item-role-badge). */
-  item_nature?: string | null;
-  item_class?: string | null;
-  inventory_policy?: string | null;
-  byWarehouse: Record<string, number>;
-  uoms?: DecomposeUnit[];
-};
+type Row = InventoryItemRow;
 
 /** The shape public.stock_positions returns for one item/warehouse/owner. */
 type StockPosition = {
@@ -244,9 +220,7 @@ function InventoryPage() {
 
       // 1. Fetch metadata for this page's products
       const { data: detailRows, error: detailsError } = await (supabase.from("products") as any)
-        .select(
-          "id, name, name_ar, sku, barcode, min_stock, cost_price, shelf_location, item_nature, item_class, inventory_policy, category:categories(name, name_ar), brand:brands!products_brand_id_fkey(name, name_ar), unit:units!products_unit_id_fkey(name, short_name, name_ar)",
-        )
+        .select(INVENTORY_ITEM_SELECT)
         .in("id", pageIds);
       if (detailsError) throw detailsError;
 
@@ -295,22 +269,16 @@ function InventoryPage() {
       const uomsByItem: Record<string, DecomposeUnit[]> = {};
       try {
         const { data: uomData } = await (supabase.from("product_uoms") as any)
-          .select(
-            "product_id, unit_id, factor_to_base, unit:units!product_uoms_unit_id_fkey(name, name_ar, short_name)",
-          )
+          .select(PRODUCT_UOM_SELECT)
           .in("product_id", pageIds)
           .eq("is_active", true);
 
         if (Array.isArray(uomData)) {
           for (const u of uomData) {
             if (!uomsByItem[u.product_id]) uomsByItem[u.product_id] = [];
-            const label =
-              lang === "ar"
-                ? u.unit?.name_ar || u.unit?.name || u.unit?.short_name || ""
-                : u.unit?.name || u.unit?.name_ar || u.unit?.short_name || "";
             uomsByItem[u.product_id].push({
               unit_id: u.unit_id,
-              label,
+              label: uomLabel(u.unit, lang),
               factor_to_base: Number(u.factor_to_base),
             });
           }
@@ -324,24 +292,11 @@ function InventoryPage() {
         .map((id): Row | null => {
           const meta = metaById.get(id);
           if (!meta) return null;
-          return {
-            id: meta.id,
-            name: meta.name || meta.name_ar || "",
-            name_ar: meta.name_ar || meta.name || null,
-            sku: meta.sku ?? null,
-            barcode: meta.barcode ?? null,
-            min_stock: Number(meta.min_stock ?? 0),
-            cost_price: Number(meta.cost_price ?? 0),
-            shelf_location: meta.shelf_location ?? null,
-            category: meta.category ?? null,
-            brand: meta.brand ?? null,
-            unit: meta.unit ?? null,
-            item_nature: meta.item_nature ?? null,
-            item_class: meta.item_class ?? null,
-            inventory_policy: meta.inventory_policy ?? null,
-            byWarehouse: byWarehouseByItem[meta.id] ?? {},
-            uoms: uomsByItem[meta.id] ?? [],
-          };
+          return toInventoryItemRow(
+            meta,
+            byWarehouseByItem[meta.id] ?? {},
+            uomsByItem[meta.id] ?? [],
+          );
         })
         .filter((r): r is Row => Boolean(r));
 
@@ -412,45 +367,9 @@ function InventoryPage() {
     }
     void (async () => {
       try {
-        const { data: meta } = await (supabase.from("products") as any)
-          .select(
-            "id, name, name_ar, sku, barcode, min_stock, cost_price, shelf_location, item_nature, item_class, inventory_policy, category:categories(name, name_ar), brand:brands!products_brand_id_fkey(name, name_ar), unit:units!products_unit_id_fkey(name, short_name, name_ar)",
-          )
-          .eq("id", id)
-          .maybeSingle();
-        if (!meta) return;
-        const byWarehouse: Record<string, number> = {};
-        try {
-          const { data: posData } = await positionsTable()
-            .select("item_id, warehouse_id, quantity")
-            .eq("owner_type", "COMPANY")
-            .eq("inventory_policy", "TRACKED")
-            .in("item_id", [id]);
-          for (const pos of (posData ?? []) as StockPosition[]) {
-            byWarehouse[pos.warehouse_id] =
-              (byWarehouse[pos.warehouse_id] ?? 0) + Number(pos.quantity ?? 0);
-          }
-        } catch {
-          // الأرصدة اختيارية هنا؛ تفتح اللوحة ببيانات المنتج على الأقل.
-        }
-        setDetailsRow({
-          id: meta.id,
-          name: meta.name || meta.name_ar || "",
-          name_ar: meta.name_ar || meta.name || null,
-          sku: meta.sku ?? null,
-          barcode: meta.barcode ?? null,
-          min_stock: Number(meta.min_stock ?? 0),
-          cost_price: Number(meta.cost_price ?? 0),
-          shelf_location: meta.shelf_location ?? null,
-          category: meta.category ?? null,
-          brand: meta.brand ?? null,
-          unit: meta.unit ?? null,
-          item_nature: meta.item_nature ?? null,
-          item_class: meta.item_class ?? null,
-          inventory_policy: meta.inventory_policy ?? null,
-          byWarehouse,
-          uoms: [],
-        });
+        // نفس بيانات صف القائمة كاملة، بما فيها وحدات التعبئة (كانت تُفقد هنا).
+        const item = await fetchInventoryItemRow(id, lang);
+        if (item) setDetailsRow(item);
       } catch {
         // صامت: تبقى شاشة المخزون قابلة للاستخدام.
       } finally {
@@ -1294,444 +1213,5 @@ function InventoryPage() {
         />
       )}
     </div>
-  );
-}
-
-/* ──────────────────────────────────────────────────────────────────────────── */
-/*  بطاقة تفاصيل الصنف — نفس نمط شيت تفاصيل الأرصدة الافتتاحية               */
-/*  تعرض كل معلومات الصنف + التكلفة الذكية (المتوسط المرجح) + أحدث الحركات   */
-/* ──────────────────────────────────────────────────────────────────────────── */
-
-type MovementLite = {
-  id: string;
-  movement_type: string;
-  quantity: number;
-  unit_cost: number | null;
-  total_cost: number | null;
-  note: string | null;
-  created_at: string;
-  warehouses: { name: string; name_ar: string | null } | null;
-  /** لقطة وحدة الإدخال (قد تغيب قبل تطبيق ترحيل 20261231000002). */
-  entered_quantity?: number | null;
-  uom_conversion_factor?: number | null;
-  uom?: { name: string | null; name_ar: string | null; short_name: string | null } | null;
-};
-
-function InventoryItemDetailsSheet({
-  row,
-  warehouseId,
-  onClose,
-  onAdjust,
-}: {
-  row: Row;
-  warehouseId: string;
-  onClose: () => void;
-  onAdjust: () => void;
-}) {
-  const { lang } = useI18n();
-  const { hasRole, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
-  const isRtl = lang === "ar";
-  const canSeeCost =
-    isPlatformAdmin ||
-    isPlatformSuperadmin ||
-    hasRole("owner") ||
-    hasRole("manager") ||
-    hasRole("accountant");
-
-  const qty = (() => {
-    if (!warehouseId) return Object.values(row.byWarehouse).reduce((sum, v) => sum + v, 0);
-    return row.byWarehouse[warehouseId] ?? 0;
-  })();
-
-  /* التكلفة الذكية: المتوسط المرجح الفعلي من طبقات التكلفة (حركات الشراء)،
-     وليس السعر المبدئي/التقديري في بطاقة الصنف. يُحسب محرك التكلفة فعلياً
-     بنفس المعادلة عند كل حركة، وهنا نقرأ النتيجة للعرض فقط. */
-  const avgCost = useQuery<{ avg_cost: number | null; fallback: number | null }>({
-    queryKey: [...QUERY_KEYS.costLayers, "item", row.id],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
-        .select("quantity, total_value")
-        .eq("product_id", row.id)
-        .eq("owner_type", "COMPANY");
-      if (error) throw error;
-      const rows = (data ?? []) as { quantity: number | string; total_value: number | string }[];
-      let totalQty = 0;
-      let totalValue = 0;
-      for (const layer of rows) {
-        totalQty += Number(layer.quantity ?? 0);
-        totalValue += Number(layer.total_value ?? 0);
-      }
-      return {
-        avg_cost: totalQty > 0 ? totalValue / totalQty : null,
-        fallback: Number(row.cost_price) || null,
-      };
-    },
-    staleTime: 15_000,
-  });
-
-  const smartCost = avgCost.data?.avg_cost ?? avgCost.data?.fallback ?? null;
-  const stockValue = canSeeCost && smartCost != null ? qty * smartCost : null;
-  const unitLabel =
-    (isRtl ? row.unit?.name_ar || row.unit?.name : row.unit?.name || row.unit?.name_ar) ??
-    row.unit?.short_name ??
-    "";
-  const minimum = Number(row.min_stock) || 0;
-  const stockTone =
-    qty < 0 || qty <= 0 ? "danger" : minimum > 0 && qty <= minimum * 1.2 ? "warning" : "success";
-  const stockLabel =
-    qty < 0
-      ? isRtl
-        ? "رصيد سالب"
-        : "Negative stock"
-      : qty <= 0
-        ? isRtl
-          ? "نفد المخزون"
-          : "Out of stock"
-        : minimum > 0 && qty <= minimum
-          ? isRtl
-            ? "أقل من الحد الأدنى"
-            : "Below minimum"
-          : minimum > 0 && qty <= minimum * 1.2
-            ? isRtl
-              ? "قريب من الحد الأدنى"
-              : "Near minimum"
-            : isRtl
-              ? "متوفر"
-              : "In stock";
-  const quantityParts = row.uoms?.length ? decomposeStock(qty, row.uoms, unitLabel) : [];
-  const hasPackaging =
-    quantityParts.length > 1 || (quantityParts.length === 1 && quantityParts[0].factor > 1);
-  /* اختيار وحدة العرض: تفكيك مرتّب (الافتراضي) أو وحدة واحدة يحددها المستخدم */
-  const [displayUnitId, setDisplayUnitId] = useState<string | null>(null);
-  const displayUnits: { id: string; label: string }[] = [
-    { id: "", label: unitLabel || (isRtl ? "الوحدة الأساسية" : "Base") },
-    ...(row.uoms ?? []).map((u) => ({ id: u.unit_id, label: u.label })),
-  ];
-  const displayText =
-    displayUnitId != null && row.uoms?.length
-      ? formatInUnit(qty, row.uoms, displayUnitId, unitLabel)
-      : hasPackaging
-        ? formatDecomposed(quantityParts, isRtl ? "ar" : "en")
-        : qtyCell(qty);
-
-  /* أحدث حركات الصنف (كل المستودعات أو المستودع المحدد) */
-  const movements = useQuery<MovementLite[]>({
-    queryKey: ["inventory", "item-movements", row.id, warehouseId],
-    queryFn: async () => {
-      const baseSelect =
-        "id, movement_type, quantity, unit_cost, total_cost, note, created_at, warehouses(name, name_ar)";
-      const load = (select: string) => {
-        let q = (supabase.from("stock_movements") as any)
-          .select(select)
-          .eq("product_id", row.id)
-          .order("created_at", { ascending: false })
-          .limit(12);
-        if (warehouseId) q = q.eq("warehouse_id", warehouseId);
-        return q;
-      };
-      let { data, error } = await load(`${baseSelect}, ${MOVEMENT_UNIT_SELECT}`);
-      // قاعدة لم يُطبَّق عليها ترحيل وحدة الحركة بعد: نعرض الحركات بوحدة الأساس.
-      if (error && isMissingMovementUnitSchema(error)) ({ data, error } = await load(baseSelect));
-      if (error) throw error;
-      return (data ?? []) as MovementLite[];
-    },
-    staleTime: 10_000,
-  });
-
-  const movementLabel = (type: string) => {
-    const map: Record<string, { ar: string; en: string }> = {
-      purchase: { ar: "شراء / توريد", en: "Purchase" },
-      sale: { ar: "بيع / صرف", en: "Sale" },
-      adjustment: { ar: "تسوية جردية", en: "Adjustment" },
-      opening: { ar: "رصيد أول المدة", en: "Opening" },
-      transfer_in: { ar: "تحويل وارد", en: "Transfer in" },
-      transfer_out: { ar: "تحويل صادر", en: "Transfer out" },
-      return_in: { ar: "مرتجع وارد", en: "Return in" },
-      return_out: { ar: "مرتجع صادر", en: "Return out" },
-      purchase_return: { ar: "مرتجع مشتريات", en: "Purchase return" },
-      sale_return: { ar: "مرتجع مبيعات", en: "Sales return" },
-      production_in: { ar: "ناتج إنتاج", en: "Production out" },
-      production_out: { ar: "صرف إنتاج", en: "Production issue" },
-    };
-    const entry = map[type];
-    return entry ? (isRtl ? entry.ar : entry.en) : type;
-  };
-
-  const infoRows: { label: string; value: string }[] = [
-    { label: isRtl ? "الرمز (SKU)" : "SKU", value: row.sku ?? "—" },
-    { label: isRtl ? "الباركود" : "Barcode", value: row.barcode ?? "—" },
-    {
-      label: isRtl ? "التصنيف" : "Category",
-      value:
-        (isRtl
-          ? row.category?.name_ar || row.category?.name
-          : row.category?.name || row.category?.name_ar) ?? "—",
-    },
-    {
-      label: isRtl ? "الماركة" : "Brand",
-      value:
-        (isRtl ? row.brand?.name_ar || row.brand?.name : row.brand?.name || row.brand?.name_ar) ??
-        "—",
-    },
-    {
-      label: isRtl ? "وحدة القياس" : "Unit",
-      value:
-        (isRtl ? row.unit?.name_ar || row.unit?.name : row.unit?.name || row.unit?.name_ar) ??
-        row.unit?.short_name ??
-        "—",
-    },
-    { label: isRtl ? "موقع الرف" : "Shelf", value: row.shelf_location ?? "—" },
-    {
-      label: isRtl ? "الحد الأدنى" : "Minimum",
-      value: qtyCell(row.min_stock),
-    },
-    { label: isRtl ? "الرصيد الحالي" : "On hand", value: `${qtyCell(qty)}` },
-  ];
-
-  return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        side="left"
-        dir={isRtl ? "rtl" : "ltr"}
-        className="flex h-dvh w-full flex-col gap-0 overflow-hidden border-s border-border/80 bg-background/95 p-0 shadow-2xl backdrop-blur-xl sm:max-w-xl"
-      >
-        <div className="shrink-0 border-b border-border/60 bg-muted/20 p-5 pe-14 sm:p-6 sm:pe-14">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-xs">
-              <Package className="size-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <SheetTitle className="min-w-0 text-base font-black text-foreground sm:text-lg">
-                  {isRtl ? row.name_ar || row.name : row.name || row.name_ar}
-                </SheetTitle>
-                <StatusBadge tone={stockTone} dot>
-                  {stockLabel}
-                </StatusBadge>
-              </div>
-              <SheetDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                {row.sku ? <span className="font-mono">{row.sku}</span> : null}
-                {row.sku && row.barcode ? <span aria-hidden>·</span> : null}
-                {row.barcode ? <span className="font-mono">{row.barcode}</span> : null}
-                {!row.sku && !row.barcode
-                  ? isRtl
-                    ? "تفاصيل الرصيد والتكلفة والحركات"
-                    : "Stock, cost and movement details"
-                  : null}
-              </SheetDescription>
-            </div>
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 custom-scrollbar sm:p-6">
-          <section className="rounded-2xl border border-primary/20 bg-primary/[0.045] p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-muted-foreground">
-                  {isRtl ? "الرصيد المتاح" : "Available stock"}
-                </p>
-                <p
-                  className="mt-1 font-mono text-3xl font-black leading-tight text-foreground"
-                  dir="rtl"
-                >
-                  {displayText}
-                </p>
-                {row.uoms?.length ? (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {displayUnits.map((u) => (
-                      <button
-                        key={u.id || "base"}
-                        type="button"
-                        onClick={() => setDisplayUnitId((prev) => (prev === u.id ? null : u.id))}
-                        className={cn(
-                          "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
-                          displayUnitId === u.id
-                            ? "border-primary/50 bg-primary/15 text-primary"
-                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
-                        )}
-                      >
-                        {u.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {displayUnitId
-                    ? (row.uoms?.find((u) => u.unit_id === displayUnitId)?.label ?? unitLabel)
-                    : unitLabel || (isRtl ? "الوحدة الأساسية" : "Base unit")}
-                  <span className="mx-1.5" aria-hidden>
-                    ·
-                  </span>
-                  {isRtl ? "في المستودع المحدد" : "in selected warehouse"}
-                </p>
-              </div>
-              <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/15 bg-background/70 text-primary">
-                <Warehouse className="size-5" />
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between gap-3 border-t border-primary/10 pt-3 text-xs">
-              <span className="text-muted-foreground">
-                {isRtl ? "الحد الأدنى" : "Minimum level"}
-              </span>
-              <span className="font-mono font-bold text-foreground" dir="rtl">
-                {qtyCell(minimum)} {unitLabel}
-              </span>
-            </div>
-          </section>
-
-          {canSeeCost ? (
-            <section className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-2xl border border-border/70 bg-card p-3.5">
-                <p className="text-[11px] font-semibold text-muted-foreground">
-                  {isRtl ? "متوسط تكلفة الوحدة" : "Weighted unit cost"}
-                </p>
-                <p className="mt-2 font-mono text-base font-black text-emerald-600 dark:text-emerald-400">
-                  {avgCost.isLoading ? "…" : smartCost != null ? formatMoney(smartCost) : "—"}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.045] p-3.5">
-                <p className="text-[11px] font-semibold text-muted-foreground">
-                  {isRtl ? "قيمة الرصيد" : "Stock value"}
-                </p>
-                <p className="mt-2 font-mono text-base font-black text-emerald-600 dark:text-emerald-400">
-                  {stockValue != null ? formatMoney(stockValue) : "—"}
-                </p>
-              </div>
-            </section>
-          ) : null}
-
-          <section>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-foreground">
-                {isRtl ? "بيانات الصنف" : "Item information"}
-              </h4>
-              <ItemRoleBadge
-                itemClass={row.item_class}
-                itemNature={row.item_nature}
-                inventoryPolicy={row.inventory_policy}
-                isRtl={isRtl}
-              />
-            </div>
-            <dl className="grid grid-cols-2 gap-2">
-              {infoRows.map((info) => (
-                <div
-                  key={info.label}
-                  className="min-w-0 rounded-xl border border-border/60 bg-card px-3 py-2.5"
-                >
-                  <dt className="text-[10px] font-medium text-muted-foreground">{info.label}</dt>
-                  <dd className="mt-1 truncate text-xs font-semibold text-foreground" dir="auto">
-                    {info.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <section>
-            <div className="mb-2 flex items-center justify-between">
-              <h4 className="text-sm font-bold text-foreground">
-                {isRtl ? "آخر الحركات" : "Recent movements"}
-              </h4>
-              <span className="text-[10px] text-muted-foreground">
-                {movements.data?.length ?? 0}
-              </span>
-            </div>
-            {movements.isLoading ? (
-              <div
-                className="space-y-2"
-                aria-label={isRtl ? "جارٍ تحميل الحركات" : "Loading movements"}
-              >
-                {[0, 1, 2].map((item) => (
-                  <div key={item} className="h-14 animate-pulse rounded-xl bg-muted/60" />
-                ))}
-              </div>
-            ) : !movements.data?.length ? (
-              <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-xs text-muted-foreground">
-                {isRtl ? "لا توجد حركات مسجلة لهذا الصنف بعد." : "No movements recorded yet."}
-              </div>
-            ) : (
-              <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card">
-                {movements.data.map((movement) => {
-                  const positive = Number(movement.quantity) >= 0;
-                  const total =
-                    movement.total_cost != null
-                      ? Number(movement.total_cost)
-                      : movement.unit_cost != null
-                        ? Math.abs(Number(movement.quantity) * Number(movement.unit_cost))
-                        : null;
-                  const movementUnitText = formatMovementUnit(movementUnitInfo(movement, isRtl));
-                  const movementWarehouse = isRtl
-                    ? movement.warehouses?.name_ar || movement.warehouses?.name
-                    : movement.warehouses?.name || movement.warehouses?.name_ar;
-                  return (
-                    <div
-                      key={movement.id}
-                      className="flex items-center justify-between gap-3 px-3 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "inline-flex rounded-md px-2 py-1 text-[10px] font-bold",
-                              positive
-                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : "bg-rose-500/10 text-rose-700 dark:text-rose-300",
-                            )}
-                          >
-                            {movementLabel(movement.movement_type)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 truncate text-[10px] text-muted-foreground">
-                            <MapPin className="size-3 shrink-0" />
-                            {movementWarehouse ?? "—"}
-                          </span>
-                        </div>
-                        <p className="mt-1 truncate text-[10px] text-muted-foreground">
-                          {formatFormalDateTime(movement.created_at, { isRtl }).full}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-end" dir="rtl">
-                        <p
-                          className={cn(
-                            "font-mono text-sm font-bold tabular-nums",
-                            positive
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-rose-600 dark:text-rose-400",
-                          )}
-                        >
-                          {positive ? "+" : ""}
-                          {qtyCell(Number(movement.quantity))}
-                        </p>
-                        {movementUnitText ? (
-                          <p
-                            className="mt-0.5 text-[10px] font-semibold text-muted-foreground"
-                            title={
-                              isRtl ? "الوحدة التي تمت بها الحركة" : "Unit used on the document"
-                            }
-                          >
-                            {movementUnitText}
-                          </p>
-                        ) : null}
-                        {canSeeCost && total != null ? (
-                          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                            {formatMoney(total)}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <div className="shrink-0 border-t border-border/60 bg-background/95 p-4 sm:px-6">
-          <Button className="w-full" onClick={onAdjust}>
-            <ArrowUpDown className="size-4" />
-            {isRtl ? "تسوية المخزون" : "Adjust stock"}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
   );
 }

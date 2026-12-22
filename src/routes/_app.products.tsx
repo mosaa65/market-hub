@@ -20,6 +20,7 @@ import { PackagePlus as PackagePlusIcon } from "lucide-react";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
+import { InventoryItemPreview } from "@/components/stock/inventory-item-details";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useCatalogModules } from "@/lib/catalog-modules";
@@ -331,6 +332,11 @@ function ProductsPage() {
   const qc = useQueryClient();
   const searchParams = Route.useSearch();
   const navigateTo = useNavigate();
+  /** ينتقل إلى شاشة المخزون ويفتح بطاقة الصنف مباشرة. */
+  const openProductInInventory = (productId: string) => {
+    setSelectedProductDetail(null);
+    void navigateTo({ to: "/inventory", search: { productId } } as never);
+  };
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -350,6 +356,14 @@ function ProductsPage() {
    */
   const [viewMode, setViewMode] = usePersistedViewMode("products", "table");
   const [selectedProductDetail, setSelectedProductDetail] = useState<ProductRow | null>(null);
+  /* معاينة مخزون الصنف داخل شيت المنتج (بدل الانتقال لشاشة المخزون). */
+  const [inventoryPeekId, setInventoryPeekId] = useState<string | null>(null);
+  const [peekReturn, setPeekReturn] = useState(false);
+  const selectedProductDetailId = selectedProductDetail?.id ?? null;
+  useEffect(() => {
+    setInventoryPeekId(null);
+    setPeekReturn(false);
+  }, [selectedProductDetailId]);
   const [copiedBarcode, setCopiedBarcode] = useState<string | null>(null);
   const {
     visibility,
@@ -2090,8 +2104,32 @@ function ProductsPage() {
           className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
           dir={lang === "ar" ? "rtl" : "ltr"}
         >
-          {selectedProductDetail && (
-            <>
+          {selectedProductDetail && inventoryPeekId === selectedProductDetail.id ? (
+            /* معاينة المخزون: البطاقة تقترب وتنزلق إلى مكانها، وبنفس تفاصيل شاشة المخزون */
+            <div
+              key="inventory-peek"
+              className="relative flex h-full min-h-0 flex-col animate-in fade-in-0 zoom-in-95 slide-in-from-right-10 duration-300 ease-out motion-reduce:animate-none"
+            >
+              <InventoryItemPreview
+                productId={selectedProductDetail.id}
+                backLabel={lang === "ar" ? "رجوع لتفاصيل المنتج" : "Back to product"}
+                onBack={() => {
+                  setPeekReturn(true);
+                  setInventoryPeekId(null);
+                }}
+                onClose={() => setSelectedProductDetail(null)}
+                onOpenInInventory={() => openProductInInventory(selectedProductDetail.id)}
+              />
+            </div>
+          ) : selectedProductDetail ? (
+            <div
+              key="product-details"
+              className={cn(
+                "relative flex h-full min-h-0 flex-col",
+                peekReturn &&
+                  "animate-in fade-in-0 slide-in-from-left-10 duration-300 ease-out motion-reduce:animate-none",
+              )}
+            >
               {/* Ambient top glow */}
               <div className="absolute -top-12 -right-12 size-48 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
 
@@ -2262,171 +2300,108 @@ function ProductsPage() {
                   </div>
                 </div>
 
-                {/* 2. Identity & Barcode Card */}
+                {/* 2. Identity & Codes — tiles side by side instead of one field per row */}
                 <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between text-muted-foreground border-b border-border/40 pb-2">
+                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
                     <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                       <Tag className="size-4 text-primary" />
                       {lang === "ar" ? "البيانات التعريفية والرموز" : "Identity & Codes"}
                     </span>
                   </div>
-
-                  <div className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {selectedProductDetail.name_ar && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "الاسم بالعربية" : "Arabic Name"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {selectedProductDetail.name_ar}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "الاسم بالعربية" : "Arabic Name"}>
+                        {selectedProductDetail.name_ar}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.name && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "الاسم بالإنجليزية" : "English Name"}
-                        </span>
-                        <span className="font-semibold text-foreground" dir="ltr">
-                          {selectedProductDetail.name}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "الاسم بالإنجليزية" : "English Name"}>
+                        <span dir="ltr">{selectedProductDetail.name}</span>
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.sku && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "رمز SKU" : "SKU Code"}
-                        </span>
-                        <div className="flex items-center gap-1.5 font-mono font-bold text-foreground">
-                          <span>{selectedProductDetail.sku}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(selectedProductDetail.sku!);
-                              toast.success(lang === "ar" ? "تم نسخ رمز SKU" : "SKU copied");
-                            }}
-                            className="p-1 rounded text-muted-foreground hover:text-foreground"
-                            title={lang === "ar" ? "نسخ رمز SKU" : "Copy SKU"}
-                          >
-                            <Copy className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                      <DetailTile
+                        label={lang === "ar" ? "رمز SKU" : "SKU Code"}
+                        mono
+                        onCopy={() => {
+                          void navigator.clipboard.writeText(selectedProductDetail.sku!);
+                          toast.success(lang === "ar" ? "تم نسخ رمز SKU" : "SKU copied");
+                        }}
+                        copyLabel={lang === "ar" ? "نسخ رمز SKU" : "Copy SKU"}
+                      >
+                        {selectedProductDetail.sku}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.barcode && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "الباركود" : "Barcode"}
-                        </span>
-                        <div className="flex items-center gap-1.5 font-mono font-bold text-foreground">
-                          <span>{selectedProductDetail.barcode}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(selectedProductDetail.barcode!);
-                              toast.success(lang === "ar" ? "تم نسخ الباركود" : "Barcode copied");
-                            }}
-                            className="p-1 rounded text-muted-foreground hover:text-foreground"
-                            title={lang === "ar" ? "نسخ الباركود" : "Copy barcode"}
-                          >
-                            <Copy className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                      <DetailTile
+                        label={lang === "ar" ? "الباركود" : "Barcode"}
+                        mono
+                        onCopy={() => {
+                          void navigator.clipboard.writeText(selectedProductDetail.barcode!);
+                          toast.success(lang === "ar" ? "تم نسخ الباركود" : "Barcode copied");
+                        }}
+                        copyLabel={lang === "ar" ? "نسخ الباركود" : "Copy barcode"}
+                      >
+                        {selectedProductDetail.barcode}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.shelf_location && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "موقع الرف" : "Shelf Location"}
-                        </span>
-                        <span className="font-mono text-foreground font-semibold">
-                          {selectedProductDetail.shelf_location}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "موقع الرف" : "Shelf Location"} mono>
+                        {selectedProductDetail.shelf_location}
+                      </DetailTile>
                     )}
                   </div>
                 </div>
 
-                {/* 3. Category & Classification Card */}
+                {/* 3. Classification & Specs */}
                 <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between text-muted-foreground border-b border-border/40 pb-2">
+                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
                     <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                       <Layers className="size-4 text-primary" />
                       {lang === "ar" ? "التصنيف والمواصفات" : "Classification & Specs"}
                     </span>
                   </div>
-
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">
-                        {lang === "ar" ? "التصنيف" : "Category"}
-                      </span>
-                      <span className="font-semibold text-foreground">
-                        {categoryLabel(selectedProductDetail.category) ??
-                          (lang === "ar" ? "بدون تصنيف" : "Uncategorized")}
-                      </span>
-                    </div>
-
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <DetailTile label={lang === "ar" ? "التصنيف" : "Category"}>
+                      {categoryLabel(selectedProductDetail.category) ??
+                        (lang === "ar" ? "بدون تصنيف" : "Uncategorized")}
+                    </DetailTile>
                     {selectedProductDetail.brand && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "العلامة التجارية" : "Brand"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {label(
-                            selectedProductDetail.brand.name,
-                            selectedProductDetail.brand.name_ar,
-                          )}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "العلامة التجارية" : "Brand"}>
+                        {label(
+                          selectedProductDetail.brand.name,
+                          selectedProductDetail.brand.name_ar,
+                        )}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.unit && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "وحدة القياس" : "Unit"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {selectedProductDetail.unit.name_ar ||
+                      <DetailTile label={lang === "ar" ? "وحدة القياس" : "Unit"}>
+                        {lang === "ar"
+                          ? selectedProductDetail.unit.name_ar ||
                             selectedProductDetail.unit.name ||
+                            selectedProductDetail.unit.short_name
+                          : selectedProductDetail.unit.name ||
+                            selectedProductDetail.unit.name_ar ||
                             selectedProductDetail.unit.short_name}
-                        </span>
-                      </div>
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.origin && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "بلد المنشأ" : "Country of Origin"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {selectedProductDetail.origin.name_ar ||
-                            selectedProductDetail.origin.name}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "بلد المنشأ" : "Country of Origin"}>
+                        {selectedProductDetail.origin.name_ar || selectedProductDetail.origin.name}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.quality && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "درجة الجودة" : "Quality Grade"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {selectedProductDetail.quality.name_ar ||
-                            selectedProductDetail.quality.name}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "درجة الجودة" : "Quality Grade"}>
+                        {selectedProductDetail.quality.name_ar ||
+                          selectedProductDetail.quality.name}
+                      </DetailTile>
                     )}
                   </div>
                 </div>
 
-                {/* 4. Policies & Operations Card */}
+                {/* 4. Policies & Operations */}
                 <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between text-muted-foreground border-b border-border/40 pb-2">
+                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
                     <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                       <ShieldCheck className="size-4 text-primary" />
                       {lang === "ar"
@@ -2434,141 +2409,133 @@ function ProductsPage() {
                         : "Item Policies & Operations"}
                     </span>
                   </div>
-
-                  <div className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {selectedProductDetail.item_nature && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "طبيعة الصنف" : "Item Nature"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {ITEM_NATURE_LABELS[selectedProductDetail.item_nature]?.[
-                            lang === "ar" ? "ar" : "en"
-                          ] || selectedProductDetail.item_nature}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "طبيعة الصنف" : "Item Nature"}>
+                        {ITEM_NATURE_LABELS[selectedProductDetail.item_nature]?.[
+                          lang === "ar" ? "ar" : "en"
+                        ] || selectedProductDetail.item_nature}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.inventory_policy && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "سياسة المخزون" : "Inventory Policy"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {INVENTORY_POLICY_LABELS[selectedProductDetail.inventory_policy]?.[
-                            lang === "ar" ? "ar" : "en"
-                          ] || selectedProductDetail.inventory_policy}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "سياسة المخزون" : "Inventory Policy"}>
+                        {INVENTORY_POLICY_LABELS[selectedProductDetail.inventory_policy]?.[
+                          lang === "ar" ? "ar" : "en"
+                        ] || selectedProductDetail.inventory_policy}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.tracking && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar" ? "طريقة التتبع" : "Tracking Method"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {TRACKING_LABELS[selectedProductDetail.tracking]?.[
-                            lang === "ar" ? "ar" : "en"
-                          ] || selectedProductDetail.tracking}
-                        </span>
-                      </div>
+                      <DetailTile label={lang === "ar" ? "طريقة التتبع" : "Tracking Method"}>
+                        {TRACKING_LABELS[selectedProductDetail.tracking]?.[
+                          lang === "ar" ? "ar" : "en"
+                        ] || selectedProductDetail.tracking}
+                      </DetailTile>
                     )}
-
                     {selectedProductDetail.inventory_policy === "TRACKED" && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {lang === "ar"
+                      <DetailTile
+                        label={
+                          lang === "ar"
                             ? "تقييم المخزون (إعداد الشركة)"
-                            : "Stock valuation (company setting)"}
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {COSTING_METHOD_LABELS[companyCostingMethod]?.[
-                            lang === "ar" ? "ar" : "en"
-                          ] || companyCostingMethod}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between pt-1 border-t border-border/40">
-                      <span className="text-muted-foreground">
-                        {lang === "ar" ? "قابل للبيع في المبيعات" : "Sellable"}
-                      </span>
-                      <span
-                        className={cn(
-                          "font-bold text-xs",
-                          selectedProductDetail.is_sellable !== false
-                            ? "text-emerald-500"
-                            : "text-muted-foreground",
-                        )}
+                            : "Stock valuation (company setting)"
+                        }
                       >
-                        {selectedProductDetail.is_sellable !== false
-                          ? lang === "ar"
-                            ? "نعم"
-                            : "Yes"
-                          : lang === "ar"
-                            ? "لا"
-                            : "No"}
+                        {COSTING_METHOD_LABELS[companyCostingMethod]?.[
+                          lang === "ar" ? "ar" : "en"
+                        ] || companyCostingMethod}
+                      </DetailTile>
+                    )}
+                    <DetailTile
+                      label={lang === "ar" ? "قابل للبيع في المبيعات" : "Sellable"}
+                      tone={selectedProductDetail.is_sellable !== false ? "success" : "muted"}
+                    >
+                      {selectedProductDetail.is_sellable !== false
+                        ? lang === "ar"
+                          ? "نعم"
+                          : "Yes"
+                        : lang === "ar"
+                          ? "لا"
+                          : "No"}
+                    </DetailTile>
+                    <DetailTile
+                      label={lang === "ar" ? "قابل للشراء في المشتريات" : "Purchasable"}
+                      tone={selectedProductDetail.is_purchasable !== false ? "success" : "muted"}
+                    >
+                      {selectedProductDetail.is_purchasable !== false
+                        ? lang === "ar"
+                          ? "نعم"
+                          : "Yes"
+                        : lang === "ar"
+                          ? "لا"
+                          : "No"}
+                    </DetailTile>
+                  </div>
+                </div>
+
+                {/* 5. Inventory — preview here (animated) or open the inventory screen */}
+                {selectedProductDetail.inventory_policy === "TRACKED" && (
+                  <div className="rounded-2xl border border-primary/25 bg-primary/[0.045] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                        <Boxes className="size-4 text-primary" />
+                        {lang === "ar" ? "المخزون" : "Inventory"}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {lang === "ar"
+                          ? "الرصيد والتكلفة وآخر الحركات بالوحدة"
+                          : "Stock, cost and recent movements by unit"}
                       </span>
                     </div>
-
-                    {selectedProductDetail.inventory_policy === "TRACKED" && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <button
                         type="button"
                         onClick={() => {
-                          setSelectedProductDetail(null);
-                          void navigateTo({
-                            to: "/inventory",
-                            search: { productId: selectedProductDetail.id },
-                          } as never);
+                          setPeekReturn(false);
+                          setInventoryPeekId(selectedProductDetail.id);
                         }}
-                        className="mt-1 flex w-full items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.06] px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-primary/10"
+                        className="group flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-card px-3 py-2.5 text-start transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          <Boxes className="size-4 shrink-0 text-primary" />
+                          <Eye className="size-4 shrink-0 text-primary" />
                           <span className="min-w-0">
                             <span className="block text-xs font-bold text-foreground">
-                              {lang === "ar" ? "تفاصيل المخزون" : "Inventory details"}
+                              {lang === "ar" ? "عرض تفاصيل المخزون هنا" : "Show inventory here"}
                             </span>
                             <span className="block text-[10px] text-muted-foreground">
                               {lang === "ar"
-                                ? "الرصيد والتكلفة وآخر الحركات"
-                                : "Stock, cost and recent movements"}
+                                ? "بطاقة المخزون دون مغادرة المنتج"
+                                : "Stock card without leaving the product"}
                             </span>
                           </span>
                         </span>
                         <ArrowLeft
                           className={cn(
-                            "size-4 shrink-0 text-primary",
-                            lang === "ar" ? "" : "rotate-180",
+                            "size-4 shrink-0 text-primary transition-transform group-hover:-translate-x-0.5 motion-reduce:transition-none",
+                            lang === "ar" ? "" : "rotate-180 group-hover:translate-x-0.5",
                           )}
                         />
                       </button>
-                    )}
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">
-                        {lang === "ar" ? "قابل للشراء في المشتريات" : "Purchasable"}
-                      </span>
-                      <span
-                        className={cn(
-                          "font-bold text-xs",
-                          selectedProductDetail.is_purchasable !== false
-                            ? "text-emerald-500"
-                            : "text-muted-foreground",
-                        )}
+                      <button
+                        type="button"
+                        onClick={() => openProductInInventory(selectedProductDetail.id)}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3 py-2.5 text-start transition-colors hover:border-primary/40 hover:bg-primary/[0.06]"
                       >
-                        {selectedProductDetail.is_purchasable !== false
-                          ? lang === "ar"
-                            ? "نعم"
-                            : "Yes"
-                          : lang === "ar"
-                            ? "لا"
-                            : "No"}
-                      </span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <ExternalLink className="size-4 shrink-0 text-primary" />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold text-foreground">
+                              {lang === "ar" ? "فتح في شاشة المخزون" : "Open in Inventory"}
+                            </span>
+                            <span className="block text-[10px] text-muted-foreground">
+                              {lang === "ar"
+                                ? "ينتقل للمخزون ويفتح الصنف مباشرة"
+                                : "Goes to Inventory with this item open"}
+                            </span>
+                          </span>
+                        </span>
+                      </button>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* ─── Adaptive Action Footer ─── */}
@@ -2639,8 +2606,8 @@ function ProductsPage() {
                   </div>
                 </div>
               </div>
-            </>
-          )}
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
 
@@ -2795,6 +2762,56 @@ function ProductsPage() {
       </Modal>
 
       {/* Catalog Modules Customization Dialog */}
+    </div>
+  );
+}
+
+/** حقل مضغوط ضمن شبكة تفاصيل المنتج: العنوان فوق القيمة، مع نسخ اختياري. */
+function DetailTile({
+  label,
+  children,
+  mono,
+  tone,
+  onCopy,
+  copyLabel,
+}: {
+  label: string;
+  children: React.ReactNode;
+  mono?: boolean;
+  tone?: "success" | "muted";
+  onCopy?: () => void;
+  copyLabel?: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
+      <span className="block truncate text-[10px] font-medium text-muted-foreground">{label}</span>
+      <div className="mt-1 flex min-w-0 items-center gap-1">
+        <span
+          className={cn(
+            "min-w-0 truncate text-xs font-semibold",
+            mono && "font-mono font-bold",
+            tone === "success"
+              ? "text-emerald-600 dark:text-emerald-400"
+              : tone === "muted"
+                ? "text-muted-foreground"
+                : "text-foreground",
+          )}
+          dir="auto"
+        >
+          {children}
+        </span>
+        {onCopy ? (
+          <button
+            type="button"
+            onClick={onCopy}
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+            title={copyLabel}
+            aria-label={copyLabel}
+          >
+            <Copy className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
