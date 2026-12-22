@@ -15,6 +15,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { applyCostVisibility, COST_VIEWER_ROLES } from "./cost-visibility";
 import {
   InventoryMovementsFilterSchema,
   PurchaseRegisterFilterSchema,
@@ -132,6 +133,16 @@ async function fetchAllReportRows<T>(createQuery: () => any, errorContext: strin
   }
 
   return rows;
+}
+
+/** هل يملك المستخدم صلاحية رؤية التكلفة والهامش؟ نفس قاعدة الواجهة، وتُفحص في قاعدة البيانات. */
+async function canViewReportCost(supabase: any, userId: string | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const checks = await Promise.all([
+    ...COST_VIEWER_ROLES.map((role) => supabase.rpc("has_role", { _user_id: userId, _role: role })),
+    supabase.rpc("is_platform_admin", { p_user_id: userId }),
+  ]);
+  return checks.some((check: any) => !check.error && check.data === true);
 }
 
 const IN_FILTER_CHUNK_SIZE = 200;
@@ -282,7 +293,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     totalCost = round2(totalCost);
     totalQuantity = round2(totalQuantity);
 
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
@@ -306,7 +317,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
@@ -620,7 +631,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     const roundedNetSales = round2(netSales);
     const roundedTotalCost = round2(totalCost);
     const grossMargin = calculateGrossMargin(roundedNetSales, roundedTotalCost);
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
@@ -646,7 +657,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 /** يجمع سجلات المشتريات في الخادم ويدعم التجميع متعدد الأبعاد. */
@@ -1014,7 +1025,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
     const closingBalance = round3(
       [...closingByWarehouse.values()].reduce((sum, balance) => sum + balance, 0),
     );
-    return {
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
@@ -1033,7 +1044,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         pageSize,
         totalPages: Math.ceil(totalRowCount / pageSize) || 1,
       },
-    };
+    });
   });
 
 /**
