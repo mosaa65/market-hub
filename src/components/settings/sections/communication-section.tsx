@@ -43,6 +43,7 @@ import {
   COMMUNICATION_EVENT_KEYS,
   EVENT_DEFINITIONS,
   FIELD_LABELS,
+  getCommunicationTemplateKey,
   isFieldAllowed,
   type CommunicationEventKey,
 } from "@/lib/communication/event-registry";
@@ -655,6 +656,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const [previewStyle, setPreviewStyle] = useState<MessageStyle | "auto">("auto");
   const [previewChannel, setPreviewChannel] = useState<"whatsapp" | "sms">("whatsapp");
   const [expandedEvent, setExpandedEvent] = useState<CommunicationEventKey | null>(null);
+  const [eventSearch, setEventSearch] = useState("");
   const scenarioListRef = useRef<HTMLDivElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
 
@@ -1217,6 +1219,20 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             }
             bodyClassName="p-2"
           >
+            <div className="mb-2 flex items-center gap-2">
+              <Input
+                value={eventSearch}
+                onChange={(event) => setEventSearch(event.target.value)}
+                placeholder={t("ابحث عن صفحة أو رسالة…", "Search pages or messages…")}
+                aria-label={t("بحث في صفحات الرسائل", "Search communication pages")}
+                className="h-8 bg-card text-xs"
+              />
+              {eventSearch.trim() ? (
+                <TextAction onClick={() => setEventSearch("")} disabled={disabled}>
+                  {t("مسح", "Clear")}
+                </TextAction>
+              ) : null}
+            </div>
             <p className="mb-2 px-1 text-[11px] text-muted-foreground">
               {t(
                 "إيقاف القالب يخفي زر إرساله من شاشته فقط دون التأثير على بقية العمليات.",
@@ -1224,9 +1240,15 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               )}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {COMMUNICATION_EVENT_KEYS.filter(
-                (eventKey) => isMillingActive || !eventKey.startsWith("milling_"),
-              ).map((eventKey) => {
+              {COMMUNICATION_EVENT_KEYS.filter((eventKey) => {
+                if (!isMillingActive && eventKey.startsWith("milling_")) return false;
+                if (!eventSearch.trim()) return true;
+                const def = EVENT_DEFINITIONS[eventKey];
+                const query = eventSearch.trim().toLocaleLowerCase();
+                return `${def.ar} ${def.en} ${getCommunicationTemplateKey(eventKey)}`
+                  .toLocaleLowerCase()
+                  .includes(query);
+              }).map((eventKey) => {
                 const def = EVENT_DEFINITIONS[eventKey];
                 const enabled = draft.events[eventKey] !== false;
                 const v2Config = draft.v2Events?.[eventKey];
@@ -1266,7 +1288,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                                     ? "قياسية"
                                     : "موجزة"
                             }`,
-                            `${def.fields.length} fields · ${
+                            `${def.fields.length} fields · ${getCommunicationTemplateKey(eventKey)} · ${
                               v2Config?.style === "inherit" || !v2Config
                                 ? "inherit style"
                                 : v2Config.style
