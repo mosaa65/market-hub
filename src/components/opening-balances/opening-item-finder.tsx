@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { ledgerKindLabel } from "@/lib/payments/payment-methods";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { ItemRoleBadge } from "@/components/item-role-badge";
 import type {
@@ -194,13 +195,9 @@ export function OpeningItemFinder({
         section: "BANK",
         id: bank.id,
         title: `${bank.bank_name} — ${bank.name_ar}`,
-        subtitle: isWallet
-          ? isRtl
-            ? `محفظة إلكترونية${bank.account_number ? ` · ${bank.account_number}` : ""}`
-            : `Wallet${bank.account_number ? ` · ${bank.account_number}` : ""}`
-          : isRtl
-            ? `حساب بنكي${bank.account_number ? ` · ${bank.account_number}` : ""}`
-            : `Bank account${bank.account_number ? ` · ${bank.account_number}` : ""}`,
+        subtitle: `${ledgerKindLabel(isWallet ? "WALLET" : "BANK", isRtl ? "ar" : "en")}${
+          bank.account_number ? ` · ${bank.account_number}` : ""
+        }`,
         accountCode: linkedCode,
         bankAccountId: bank.id,
         searchBlob: [
@@ -208,7 +205,7 @@ export function OpeningItemFinder({
           bank.name_ar,
           bank.account_number,
           linkedCode,
-          isWallet ? "محفظة إلكترونية" : "بنك مصرف",
+          ledgerKindLabel(isWallet ? "WALLET" : "BANK", "ar"),
         ]
           .filter(Boolean)
           .join(" "),

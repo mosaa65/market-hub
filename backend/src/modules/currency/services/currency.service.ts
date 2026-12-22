@@ -64,7 +64,12 @@ export class CurrencyService {
       const base = await this.currencyRepo.getBaseCurrency(tx);
       const company = resolveCompanyContext(session);
       const isolated = await isFxRateIsolated(tx);
-      const currencies = await this.currencyRepo.listCurrencies(tx, base, company.companyId, isolated);
+      const currencies = await this.currencyRepo.listCurrencies(
+        tx,
+        base,
+        company.companyId,
+        isolated,
+      );
       return { baseCurrency: base, currencies };
     });
   }
@@ -106,7 +111,14 @@ export class CurrencyService {
         symbol: input.symbol,
         decimal_places: input.decimal_places ?? 2,
       });
-      await this.currencyRepo.insertAudit(tx, "currency.created", "currency", null, session.userId, { ...input });
+      await this.currencyRepo.insertAudit(
+        tx,
+        "currency.created",
+        "currency",
+        null,
+        session.userId,
+        { ...input },
+      );
       return currency;
     });
   }
@@ -116,7 +128,8 @@ export class CurrencyService {
       await this.assertAdmin(tx, session);
       const currency = await this.currencyRepo.findCurrency(tx, code);
       if (!currency) throw new NotFoundError("currency", code);
-      if (!currency.is_active) throw new BusinessRuleError("لا يمكن تحديد عملة غير نشطة كعملة أساسية");
+      if (!currency.is_active)
+        throw new BusinessRuleError("لا يمكن تحديد عملة غير نشطة كعملة أساسية");
       const previous = await this.currencyRepo.getBaseCurrency(tx);
       if (previous !== code) {
         const { rows } = await tx.query<{ count: string }>(
@@ -131,10 +144,17 @@ export class CurrencyService {
         }
       }
       await this.currencyRepo.setBaseCurrency(tx, code);
-      await this.currencyRepo.insertAudit(tx, "currency.base_changed", "company_settings", null, session.userId, {
-        previous,
-        next: code,
-      });
+      await this.currencyRepo.insertAudit(
+        tx,
+        "currency.base_changed",
+        "company_settings",
+        null,
+        session.userId,
+        {
+          previous,
+          next: code,
+        },
+      );
       return { baseCurrency: code };
     });
   }

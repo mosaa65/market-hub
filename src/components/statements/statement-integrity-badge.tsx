@@ -221,7 +221,9 @@ export function StatementIntegrityBadge({
     );
   }
 
-  const toneBorder = isSignInversion ? "border-rose-500/45 bg-rose-500/5" : "border-amber-500/40 bg-amber-500/5";
+  const toneBorder = isSignInversion
+    ? "border-rose-500/45 bg-rose-500/5"
+    : "border-amber-500/40 bg-amber-500/5";
   const toneText = isSignInversion ? "text-rose-700" : "text-amber-700";
 
   return (
@@ -251,7 +253,12 @@ export function StatementIntegrityBadge({
             </span>
           </div>
 
-          <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]", toneText)}>
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]",
+              toneText,
+            )}
+          >
             <span>
               {ar ? "رصيد الدفتر" : "Ledger"}: <b dir="ltr">{ledger}</b>
             </span>

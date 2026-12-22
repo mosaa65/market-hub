@@ -9,6 +9,8 @@ import { nestApi } from "@/lib/api/nest-client";
 export interface RefundCustomerCreditInput {
   customerId: string;
   amount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   paymentMethod?: string | null;
   paymentMethodId?: string | null;
   cashboxId?: string | null;

@@ -395,7 +395,11 @@ export class StockRepository {
       [key],
     );
     return rows[0]
-      ? { id: rows[0].id, documentNumber: rows[0].document_number, requestHash: rows[0].request_hash }
+      ? {
+          id: rows[0].id,
+          documentNumber: rows[0].document_number,
+          requestHash: rows[0].request_hash,
+        }
       : null;
   }
 

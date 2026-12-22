@@ -233,9 +233,14 @@ test("split customer receipt posts realized FX per tender and remains balanced",
 
   const lines = captured.journal.lines as any[];
   const gain = lines.filter((line) => line.account_code === "4913");
-  assert.equal(gain.reduce((sum, line) => sum + (line.credit ?? 0), 0), 2000);
   assert.equal(
-    lines.filter((line) => line.account_code === "1211").reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    gain.reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    2000,
+  );
+  assert.equal(
+    lines
+      .filter((line) => line.account_code === "1211")
+      .reduce((sum, line) => sum + (line.credit ?? 0), 0),
     50000,
   );
   assert.equal(
@@ -275,7 +280,9 @@ test("split receipt in base currency against a foreign invoice records realized 
     txQuery: async (sql) => {
       if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
       if (sql.includes("sales_invoices")) {
-        return { rows: [{ currency_code: "USD", exchange_rate: "500", total: "50000", paid: "0" }] };
+        return {
+          rows: [{ currency_code: "USD", exchange_rate: "500", total: "50000", paid: "0" }],
+        };
       }
       return { rows: [] };
     },
@@ -303,7 +310,9 @@ test("split receipt in base currency against a foreign invoice records realized 
 
   const lines = captured.journal.lines as any[];
   assert.equal(
-    lines.filter((line) => line.account_code === "4913").reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    lines
+      .filter((line) => line.account_code === "4913")
+      .reduce((sum, line) => sum + (line.credit ?? 0), 0),
     2000,
   );
   assert.equal(

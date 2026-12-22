@@ -562,7 +562,11 @@ export function StatementPage() {
     });
 
   const isResultAligned = Boolean(
-    result && partyId && isPartyIdValidFor(partyType, partyId) && result.entity?.id === partyId && !isLoading,
+    result &&
+    partyId &&
+    isPartyIdValidFor(partyType, partyId) &&
+    result.entity?.id === partyId &&
+    !isLoading,
   );
 
   const currencySymbol = useMemo(
@@ -1478,7 +1482,7 @@ export function StatementPage() {
             onReconciled={() => void refetch()}
           />
         )}
-        {isResultAligned && result && result.informationalCount > 0 && (
+        {isResultAligned && result && (result.informationalCount ?? 0) > 0 && (
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 px-3.5 py-2.5 text-[11px] text-sky-900 dark:text-sky-100 space-y-1.5">
             <div className="font-bold">
               {ar
@@ -1491,15 +1495,22 @@ export function StatementPage() {
                 : "Displayed for reference only and excluded from ledger totals and closing balance."}
             </p>
             <div className="max-h-32 overflow-y-auto divide-y divide-border/50 rounded-lg border border-border/50 bg-background/60">
-              {result.informationalRows.slice(0, 20).map((row) => (
-                <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+              {(result.informationalRows ?? []).slice(0, 20).map((row) => (
+                <div
+                  key={row.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5"
+                >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[10px] text-primary">{row.reference ?? "—"}</span>
+                    <span className="font-mono text-[10px] text-primary">
+                      {row.reference ?? "—"}
+                    </span>
                     <span className="truncate text-[11px]">{row.description ?? "—"}</span>
                   </div>
                   <div className="flex items-center gap-2 font-mono text-[10px]">
                     {row.debit > 0 && <span className="text-rose-600">{fmtAmount(row.debit)}</span>}
-                    {row.credit > 0 && <span className="text-emerald-600">{fmtAmount(row.credit)}</span>}
+                    {row.credit > 0 && (
+                      <span className="text-emerald-600">{fmtAmount(row.credit)}</span>
+                    )}
                   </div>
                 </div>
               ))}

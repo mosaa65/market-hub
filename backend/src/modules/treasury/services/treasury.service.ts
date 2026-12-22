@@ -922,39 +922,58 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
-      const lines = (await Promise.all(
-        postedSplits.map(async ({ source: s, fx, baseAmount, originalAmount, arAmount, gainLoss }) => {
-          const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
-          const accountCode = await this.resolveVesselAccount(tx, {
-            cashboxId: s.cashboxId,
-            bankAccountId: s.bankAccountId,
-            paymentMethodId: s.paymentMethodId,
-            method: splitMethod,
-          });
-          const lines: any[] = [{
-            account_code: accountCode,
-            debit: baseAmount,
-            currency_code: fx.currencyCode,
-            exchange_rate: fx.exchangeRate,
-            original_debit: originalAmount,
-            memo: `تحصيل مجزأ ${receiptNumber}`,
-          }, {
-            account_code: "1211",
-            credit: arAmount,
-            partner_type: "customer",
-            partner_id: input.customerId,
-            currency_code: fx.baseCurrencyCode,
-            exchange_rate: 1,
-            original_credit: arAmount,
-          }];
-          if (gainLoss !== 0) {
-            lines.push(gainLoss > 0
-              ? { account_code: FX_GAIN_ACCOUNT_CODE, credit: Math.abs(gainLoss), currency_code: fx.baseCurrencyCode, exchange_rate: 1 }
-              : { account_code: FX_LOSS_ACCOUNT_CODE, debit: Math.abs(gainLoss), currency_code: fx.baseCurrencyCode, exchange_rate: 1 });
-          }
-          return lines;
-        }),
-      )).flat();
+      const lines = (
+        await Promise.all(
+          postedSplits.map(
+            async ({ source: s, fx, baseAmount, originalAmount, arAmount, gainLoss }) => {
+              const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
+              const accountCode = await this.resolveVesselAccount(tx, {
+                cashboxId: s.cashboxId,
+                bankAccountId: s.bankAccountId,
+                paymentMethodId: s.paymentMethodId,
+                method: splitMethod,
+              });
+              const lines: any[] = [
+                {
+                  account_code: accountCode,
+                  debit: baseAmount,
+                  currency_code: fx.currencyCode,
+                  exchange_rate: fx.exchangeRate,
+                  original_debit: originalAmount,
+                  memo: `تحصيل مجزأ ${receiptNumber}`,
+                },
+                {
+                  account_code: "1211",
+                  credit: arAmount,
+                  partner_type: "customer",
+                  partner_id: input.customerId,
+                  currency_code: fx.baseCurrencyCode,
+                  exchange_rate: 1,
+                  original_credit: arAmount,
+                },
+              ];
+              if (gainLoss !== 0) {
+                lines.push(
+                  gainLoss > 0
+                    ? {
+                        account_code: FX_GAIN_ACCOUNT_CODE,
+                        credit: Math.abs(gainLoss),
+                        currency_code: fx.baseCurrencyCode,
+                        exchange_rate: 1,
+                      }
+                    : {
+                        account_code: FX_LOSS_ACCOUNT_CODE,
+                        debit: Math.abs(gainLoss),
+                        currency_code: fx.baseCurrencyCode,
+                        exchange_rate: 1,
+                      },
+                );
+              }
+              return lines;
+            },
+          ),
+        )
+      ).flat();
       const journalResult = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض مجزأ ${receiptNumber}`,
         entryDate: paymentDate,

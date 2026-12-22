@@ -131,10 +131,10 @@ export class TreasuryRepository {
         args.referenceId,
         args.notes,
         resolveBusinessTimestamp(args.createdAt),
-         String(args.amount),
-         args.currencyCode ?? null,
-         args.exchangeRate ?? 1,
-         args.originalAmount != null ? String(args.originalAmount) : null,
+        String(args.amount),
+        args.currencyCode ?? null,
+        args.exchangeRate ?? 1,
+        args.originalAmount != null ? String(args.originalAmount) : null,
       ],
     );
     return rows[0].id;

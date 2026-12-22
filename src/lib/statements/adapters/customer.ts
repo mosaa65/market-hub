@@ -62,7 +62,9 @@ function mapLedgerEntryType(entryType: string): {
   sourceKind: StatementSourceKind;
   unclassifiedType?: string;
 } {
-  const normalized = String(entryType ?? "").trim().toLowerCase();
+  const normalized = String(entryType ?? "")
+    .trim()
+    .toLowerCase();
   const mapped = ENTRY_TYPE_MAP[normalized];
   if (mapped) {
     return { kind: mapped, sourceKind: "ledger" };
@@ -173,7 +175,9 @@ async function enrichReferences(
     paymentIds.length > 0
       ? supabase
           .from("customer_payments")
-          .select("id, payment_method, invoice_id, cashbox_id, bank_account_id, sales_invoices(invoice_number)")
+          .select(
+            "id, payment_method, invoice_id, cashbox_id, bank_account_id, sales_invoices(invoice_number)",
+          )
           .eq("customer_id", customerId)
           .in("id", paymentIds)
       : Promise.resolve({ data: [], error: null }),

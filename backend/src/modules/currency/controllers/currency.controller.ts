@@ -69,7 +69,10 @@ export class CurrencyController {
   @HttpCode(HttpStatus.OK)
   async listAudit(@CurrentUser() session: ServerSession, @Query("limit") limit?: string) {
     const parsedLimit = limit ? Number(limit) : undefined;
-    const rows = await this.currencyService.listAudit(session, Number.isFinite(parsedLimit) ? parsedLimit : undefined);
+    const rows = await this.currencyService.listAudit(
+      session,
+      Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+    );
     return { ok: true, audit: rows };
   }
 

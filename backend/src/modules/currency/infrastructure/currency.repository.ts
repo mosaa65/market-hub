@@ -113,13 +113,16 @@ export class CurrencyRepository {
     return rows[0] ?? null;
   }
 
-  async createCurrency(tx: PoolClient, input: {
-    code: string;
-    name_ar: string;
-    name_en: string;
-    symbol: string;
-    decimal_places: number;
-  }): Promise<CurrencyRow> {
+  async createCurrency(
+    tx: PoolClient,
+    input: {
+      code: string;
+      name_ar: string;
+      name_en: string;
+      symbol: string;
+      decimal_places: number;
+    },
+  ): Promise<CurrencyRow> {
     const { rows } = await tx.query<CurrencyRow>(
       `INSERT INTO public.currencies (code, name_ar, name_en, symbol, decimal_places, is_active, is_system)
        VALUES ($1::char(3), $2, $3, $4, $5, true, false)

@@ -4,7 +4,11 @@ import type { ServerSession } from "../../../core/auth/session-context";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
 import { CurrencyService } from "./currency.service";
 
-const session: ServerSession = { userId: "11111111-1111-4111-8111-111111111111", role: "owner", claims: {} };
+const session: ServerSession = {
+  userId: "11111111-1111-4111-8111-111111111111",
+  role: "owner",
+  claims: {},
+};
 
 test("setBaseCurrency rejects changing the base after posted financial entries exist", async () => {
   let changed = false;

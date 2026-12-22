@@ -400,7 +400,9 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
       reference = row.note ?? null;
     }
 
-    const normalizedType = String(row.entry_type ?? "").trim().toLowerCase();
+    const normalizedType = String(row.entry_type ?? "")
+      .trim()
+      .toLowerCase();
     const isKnownEntryType = [
       "sale",
       "payment",

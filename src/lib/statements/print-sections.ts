@@ -220,8 +220,10 @@ function renderIntegrityWarning(result: StatementResult, lang: "ar" | "en"): str
     detailEn =
       "Critical: suspected balance sign inversion (opposite signs). Do not run automatic recalculation before auditing entries.";
   } else if (status === "ledger_empty") {
-    detailAr = "الدفتر فارغ مع وجود رصيد مخزَّن غير صفري. تحقّق من الترحيل التاريخي أو الأرصدة الافتتاحية.";
-    detailEn = "Ledger is empty while cached balance is non-zero. Verify historical postings or opening balances.";
+    detailAr =
+      "الدفتر فارغ مع وجود رصيد مخزَّن غير صفري. تحقّق من الترحيل التاريخي أو الأرصدة الافتتاحية.";
+    detailEn =
+      "Ledger is empty while cached balance is non-zero. Verify historical postings or opening balances.";
   } else if (status === "orphan_reference") {
     detailAr = "يوجد مراجع دفترية غير مرتبطة بمستندات قائمة. يُرجى مراجعة المستندات المرجعية.";
     detailEn = "Ledger references missing source documents. Please audit document references.";

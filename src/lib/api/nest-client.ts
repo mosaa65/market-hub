@@ -1265,6 +1265,8 @@ export const nestApi = {
     refundCustomerCredit: (dto: {
       customerId: string;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       paymentMethod?: string | null;
       paymentMethodId?: string | null;
       cashboxId?: string | null;
@@ -1284,6 +1286,8 @@ export const nestApi = {
     recordCustomerAdvancePayment: (dto: {
       customerId: string;
       amount: number;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       method: string;
       paymentMethodId?: string | null;
       cashboxId?: string | null;

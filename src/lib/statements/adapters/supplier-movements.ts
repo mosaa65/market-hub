@@ -287,7 +287,11 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
   ]);
 
   for (const l of ledgerRows) {
-    if (l.reference_type && l.reference_id && existingDocRefs.has(`${l.reference_type}:${l.reference_id}`)) {
+    if (
+      l.reference_type &&
+      l.reference_id &&
+      existingDocRefs.has(`${l.reference_type}:${l.reference_id}`)
+    ) {
       continue;
     }
     const debit = round2(Number(l.debit ?? 0));
@@ -361,7 +365,8 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
 
   const totalReturns = round2(
     returnRows.reduce(
-      (sum, r) => sum + Number(r.party_settled_amount != null ? r.party_settled_amount : (r.total ?? 0)),
+      (sum, r) =>
+        sum + Number(r.party_settled_amount != null ? r.party_settled_amount : (r.total ?? 0)),
       0,
     ),
   );

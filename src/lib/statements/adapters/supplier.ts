@@ -162,10 +162,8 @@ export function purchaseReturnToEntries(
   lang: "ar" | "en" = "ar",
 ): LedgerEntry {
   const total = Number(row.total ?? 0);
-  const settled =
-    row.party_settled_amount != null ? Number(row.party_settled_amount) : total;
-  const cashRefund =
-    row.cash_refund_amount != null ? Number(row.cash_refund_amount) : 0;
+  const settled = row.party_settled_amount != null ? Number(row.party_settled_amount) : total;
+  const cashRefund = row.cash_refund_amount != null ? Number(row.cash_refund_amount) : 0;
   const isCashOnly = settled <= 0.004 && cashRefund > 0;
 
   return {
@@ -338,8 +336,12 @@ function supplierLedgerEntryKind(row: SupplierLedgerRow): {
   kind: LedgerEntry["kind"];
   sourceKind: LedgerEntry["sourceKind"];
 } {
-  const entryType = String(row.entry_type ?? "").trim().toUpperCase();
-  const refType = String(row.reference_type ?? "").trim().toLowerCase();
+  const entryType = String(row.entry_type ?? "")
+    .trim()
+    .toUpperCase();
+  const refType = String(row.reference_type ?? "")
+    .trim()
+    .toLowerCase();
 
   if (refType === "purchase_invoice" || entryType === "PURCHASE_INVOICE") {
     return { kind: "sale", sourceKind: "ledger" };
@@ -536,8 +538,7 @@ export async function loadSupplierStatement(
           ret.party_settled_amount != null
             ? Number(ret.party_settled_amount)
             : Number(ret.total ?? 0);
-        meta.cashRefundAmount =
-          ret.cash_refund_amount != null ? Number(ret.cash_refund_amount) : 0;
+        meta.cashRefundAmount = ret.cash_refund_amount != null ? Number(ret.cash_refund_amount) : 0;
       }
     } else if (row.reference_type === "supplier_payment" && row.reference_id) {
       const payment = paymentById.get(row.reference_id);

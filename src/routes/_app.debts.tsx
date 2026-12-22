@@ -116,6 +116,7 @@ type DebtRow = Customer & {
     cachedBalance: number | null;
     difference: number | null;
     hasGap: boolean;
+    status: import("@/lib/statements/types").StatementIntegrityStatus;
   } | null;
 };
 
@@ -235,20 +236,23 @@ function DebtsPage() {
         const ledgerRow = ledgerIndex.get(r.id);
         const ledgerBalance = ledgerRow ? ledgerRow.ledgerBalance : Number(r.balance);
         const creditLimit = Number(r.credit_limit);
+        const difference = ledgerRow?.difference ?? null;
+        const integrity = ledgerRow
+          ? {
+              ledgerBalance: ledgerRow.ledgerBalance,
+              cachedBalance: ledgerRow.cachedBalance,
+              difference,
+              hasGap: ledgerRow.hasGap,
+              status: ledgerRow.integrityStatus ?? "unclassified",
+            }
+          : null;
         return {
           ...r,
           ledgerBalance,
           creditLimit,
           overLimit: creditLimit > 0 && ledgerBalance > creditLimit,
           hasGap: Boolean(ledgerRow?.hasGap),
-          integrity: ledgerRow
-            ? {
-                ledgerBalance: ledgerRow.ledgerBalance,
-                cachedBalance: ledgerRow.cachedBalance,
-                difference: ledgerRow.difference,
-                hasGap: ledgerRow.hasGap,
-              }
-            : null,
+          integrity,
         };
       }),
     [rows, ledgerIndex],
@@ -377,6 +381,7 @@ function DebtsPage() {
         cachedBalance: selectedLedgerRow.cachedBalance,
         difference: selectedLedgerRow.difference,
         hasGap: selectedLedgerRow.hasGap,
+        status: selectedLedgerRow.integrityStatus ?? "unclassified",
       }
     : null;
 

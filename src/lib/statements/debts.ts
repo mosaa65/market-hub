@@ -13,7 +13,7 @@ import { loadAllCustomerLedgerEntries } from "./adapters/customer";
 import { loadAllSupplierEntries } from "./adapters/supplier";
 import { supabase } from "@/integrations/supabase/client";
 import type { LedgerEntry, StatementEntityType } from "./types";
-import { EPSILON } from "./engine";
+import { EPSILON, classifyIntegrityStatus } from "./engine";
 import { todayKey } from "@/lib/time/business-date";
 
 export interface DebtRow {
@@ -30,6 +30,8 @@ export interface DebtRow {
   difference: number | null;
   /** هل يوجد فرق يستدعي تحذيرًا؟ */
   hasGap: boolean;
+  /** تصنيف حالة المطابقة — يحسبه محرك الكشف نفسه في `loadDebtsOverview` */
+  integrityStatus?: import("./types").StatementIntegrityStatus;
   creditLimit: number | null;
   isActive: boolean;
   /** تاريخ آخر حركة */
@@ -143,6 +145,11 @@ export async function loadDebtsOverview(
       cachedBalance,
       difference,
       hasGap: difference !== null && Math.abs(difference) > EPSILON,
+      integrityStatus: classifyIntegrityStatus({
+        ledgerBalance,
+        cachedBalance,
+        entryCount: entries.length,
+      }).status,
       creditLimit,
       isActive: customer.is_active !== false,
       lastMovementAt: lastMovement(entries),
@@ -202,6 +209,11 @@ async function loadSupplierOverview(asOfKey: string, lang: "ar" | "en"): Promise
       cachedBalance,
       difference,
       hasGap: difference !== null && Math.abs(difference) > EPSILON,
+      integrityStatus: classifyIntegrityStatus({
+        ledgerBalance: supplierBalance,
+        cachedBalance,
+        entryCount: entries.length,
+      }).status,
       creditLimit: null,
       isActive: supplier.is_active !== false,
       lastMovementAt: lastMovement(entries),

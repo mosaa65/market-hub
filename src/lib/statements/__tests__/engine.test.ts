@@ -566,7 +566,11 @@ suite("21 · تصنيف حالات المطابقة");
   });
   eq("عدم تطابق الأستاذ العام", gl.status, "gl_mismatch");
 
-  const matched = classifyIntegrityStatus({ ledgerBalance: 300, cachedBalance: 300, entryCount: 1 });
+  const matched = classifyIntegrityStatus({
+    ledgerBalance: 300,
+    cachedBalance: 300,
+    entryCount: 1,
+  });
   eq("تطابق تام", matched.status, "matched");
 }
 
