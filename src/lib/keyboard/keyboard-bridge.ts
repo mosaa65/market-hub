@@ -19,6 +19,12 @@
  *   Tab داخل القائمة   تُغلق القائمة وتنتقل للحقل التالي (الاختيار كما هو).
  *   Shift+Enter أو ↑   في أول بند من جدول البنود: رجوع إلى ما قبل الجدول
  *                      (حقل البحث عن الأصناف عادةً).
+ *   ← / →              الحقل السابق/التالي حسب اتجاه الصفحة (في العربية → رجوع):
+ *                      على الأزرار والقوائم مباشرة، وفي حقول الكتابة والمبالغ
+ *                      عندما يكون المؤشر على طرف القيمة أو القيمة محددة كلها.
+ *                      ومن خانة البحث الفارغة داخل قائمة منبثقة: تُغلق وتنتقل.
+ *   Enter على اختيار   في مجموعة (أسباب التسوية مثلًا) أو زر «إظهار/إخفاء»
+ *                      الموسوم `data-form-nav-advance`: يختار ثم يتقدم.
  *   «/»                من أي مكان في شاشة مستند: إلى حقل البحث عن الأصناف
  *                      الأقرب (الشاشة التي فيها بحثان — الإنتاج — تختار بحث
  *                      القسم الذي فيه المؤشر).
@@ -29,7 +35,15 @@
  */
 
 import { isDocumentFinderSlash } from "./document-shortcuts";
-import { DOCUMENT_FINDER_ATTRIBUTE, isNavigationSkipped, moveFieldFocus } from "./form-navigation";
+import { arrowMovesTowardEnd, caretAtEdge, inputOwnsHorizontalArrows } from "./caret";
+import {
+  DOCUMENT_FINDER_ATTRIBUTE,
+  FORM_NAVIGATION_GROUP_ATTRIBUTE,
+  isNavigationSkipped,
+  moveFieldFocus,
+  moveFocusPastGroup,
+  navigationScope,
+} from "./form-navigation";
 import {
   LINE_CELL_ATTRIBUTE,
   LINE_GRID_ATTRIBUTE,
@@ -115,6 +129,17 @@ function focusField(el: HTMLElement) {
   }
 }
 
+/** في صفحة عربية → يعني «السابق» و ← «التالي»؛ والعكس في الإنجليزية. */
+function horizontalDirection(
+  from: HTMLElement,
+  key: "ArrowLeft" | "ArrowRight",
+): "next" | "previous" {
+  const scope = navigationScope(from) ?? from;
+  const rtl = getComputedStyle(scope).direction === "rtl";
+  const forward = rtl ? key === "ArrowLeft" : key === "ArrowRight";
+  return forward ? "next" : "previous";
+}
+
 function plainModifiers(event: KeyboardEvent) {
   return !event.ctrlKey && !event.metaKey && !event.altKey;
 }
@@ -156,6 +181,18 @@ export function handleBridgeKey(event: KeyboardEvent): boolean {
       if (!moveFieldFocus(trigger, direction)) trigger.focus();
       return true;
     }
+    // سهم أفقي في خانة بحث فارغة داخل القائمة: خروج إلى الحقل المجاور.
+    if (
+      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      !event.shiftKey &&
+      target instanceof HTMLInputElement &&
+      target.value === ""
+    ) {
+      const direction = horizontalDirection(trigger, event.key);
+      consume(event);
+      if (!moveFieldFocus(trigger, direction)) trigger.focus();
+      return true;
+    }
     return false;
   }
 
@@ -179,6 +216,40 @@ export function handleBridgeKey(event: KeyboardEvent): boolean {
       }
     }
     return false;
+  }
+
+  /* ── ← / → بين الحقول الموسومة ───────────────────────────────────────── */
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !event.shiftKey) {
+    const field = target.closest<HTMLElement>("[data-form-nav]");
+    if (!field || isNavigationSkipped(field)) return false;
+    if (target.getAttribute("aria-expanded") === "true") return false; // قائمة مفتوحة تخصها الأسهم
+    if (inputOwnsHorizontalArrows(target)) return false;
+    if (target instanceof HTMLInputElement) {
+      if (!caretAtEdge(target, arrowMovesTowardEnd(target, event.key))) return false;
+    }
+    if (moveFieldFocus(field, horizontalDirection(field, event.key))) {
+      consume(event);
+      return true;
+    }
+    return false;
+  }
+
+  /* ── Enter على اختيار في مجموعة / زر إظهار: اختر ثم تقدّم ─────────────── */
+  if (event.key === "Enter" && !event.shiftKey && target instanceof HTMLButtonElement) {
+    const advance =
+      target.hasAttribute("data-form-nav-advance") ||
+      Boolean(target.closest(`[${FORM_NAVIGATION_GROUP_ATTRIBUTE}]`));
+    if (advance && target.hasAttribute("data-form-nav") && !target.disabled) {
+      consume(event);
+      target.click();
+      // بعد أن ترسم الشاشة نتيجة الاختيار (حقل الملاحظة الذي ظهر مثلًا).
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (target.isConnected) moveFocusPastGroup(target);
+        }),
+      );
+      return true;
+    }
   }
 
   /* ── Shift+Enter = السابق، في أي حقل موسوم ───────────────────────────── */

@@ -16,6 +16,7 @@
  * الـ DOM، فعمود يُضاف لاحقًا يدخل التسلسل تلقائيًا بلا كود إضافي.
  */
 
+import { arrowMovesTowardEnd, caretAtEdge } from "./caret";
 import { formFields, navigationScope } from "./form-navigation";
 
 export const LINE_GRID_ATTRIBUTE = "data-line-grid";
@@ -133,24 +134,6 @@ export function isFirstLineRow(cell: HTMLElement): boolean {
   return rows.length > 0 && row <= Math.min(...rows);
 }
 
-/** هل المؤشر على طرف القيمة في الاتجاه المطلوب (أو القيمة كلها محددة)؟ */
-function caretAtEdge(el: HTMLElement, towardEnd: boolean): boolean {
-  if (!(el instanceof HTMLInputElement)) return true;
-  let start: number | null = null;
-  let end: number | null = null;
-  try {
-    start = el.selectionStart;
-    end = el.selectionEnd;
-  } catch {
-    return true;
-  }
-  if (start == null || end == null) return true;
-  const length = el.value.length;
-  if (start === 0 && end === length) return true; // القيمة كلها محددة (بعد الدخول للخلية)
-  if (start !== end) return false;
-  return towardEnd ? end === length : start === 0;
-}
-
 /**
  * يعالج مفاتيح التنقل لخلية بند. يعيد true إن تعامل مع الضغطة (ونقل التركيز)،
  * وإلا يترك الشاشة تكمل منطقها الخاص (الخروج للعميل، إضافة بند...).
@@ -199,9 +182,11 @@ export function handleLineCellNavigation(event: {
     if (!grid) return false;
     const rtl = getComputedStyle(grid).direction === "rtl";
     const forward = rtl ? event.key === "ArrowLeft" : event.key === "ArrowRight";
-    // الأرقام تُعرض LTR داخل الحقل، فطرف المؤشر يُحسب حسب اتجاه الحقل نفسه.
-    const fieldLtr = getComputedStyle(el).direction !== "rtl";
-    const towardEnd = fieldLtr ? event.key === "ArrowRight" : event.key === "ArrowLeft";
+    // الأرقام تُعرض LTR داخل الحقل حتى في صفحة عربية، فطرف المؤشر يُحسب من القيمة.
+    const towardEnd =
+      el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        ? arrowMovesTowardEnd(el, event.key)
+        : event.key === "ArrowRight";
     if (!caretAtEdge(el, towardEnd)) return false;
     if (!moveLineCell(el, forward ? 1 : -1)) return false;
     event.preventDefault();

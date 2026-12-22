@@ -150,6 +150,8 @@ export function SettlementSummaryPanel({
             </span>
           </div>
           <div
+            data-form-nav-group
+            role="group"
             className={cn(
               "grid gap-1 rounded-xl border border-border/75 bg-surface-2/60 p-1",
               reasonValues.length === 2 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
@@ -315,6 +317,8 @@ export function SettlementSummaryPanel({
         <div className="border-t border-border/60 px-3 py-1.5">
           <button
             type="button"
+            data-form-nav
+            data-form-nav-advance
             onClick={() => setShowNote((v) => !v)}
             aria-expanded={showNote}
             className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
