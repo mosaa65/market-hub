@@ -7,8 +7,19 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
-import { hasTrackedStock, type PosCartLine } from "@/components/sales/invoice-pos-types";
+import {
+  hasTrackedStock,
+  lineUnitCost,
+  type PosCartLine,
+} from "@/components/sales/invoice-pos-types";
 import { ItemRoleBadge } from "@/components/item-role-badge";
+import {
+  computeProfit,
+  formatPct,
+  profitTone,
+  PROFIT_TONE_SURFACE,
+  PROFIT_TONE_TEXT,
+} from "@/lib/pricing/profit";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
@@ -60,6 +71,8 @@ export interface InvoiceLinesGridProps {
    * Enter بعد آخر سعر: ينتقل إلى اختيار العميل بدل الرجوع لبحث المنتجات.
    */
   onExitForward?: () => void;
+  /** عمود الربح — للمالك والمدير فقط (يتطلب تحميل التكلفة). */
+  showProfit?: boolean;
 }
 
 interface CellHandle {
@@ -73,6 +86,7 @@ interface InvoiceLineRowProps {
   index: number;
   active: boolean;
   isRtl: boolean;
+  showProfit: boolean;
   unitOptions: UnitOption[];
   registerCell: (row: number, field: "qty" | "price", el: HTMLInputElement | null) => void;
   onFocusRow: (index: number) => void;
@@ -91,6 +105,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   index,
   active,
   isRtl,
+  showProfit,
   unitOptions,
   registerCell,
   onFocusRow,
@@ -99,7 +114,11 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   onRemove,
   onCellKeyDown,
 }: InvoiceLineRowProps) {
-  const lineAmount = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
+  const lineQty = Number(line.quantity) || 0;
+  const lineAmount = lineQty * (Number(line.unitPrice) || 0);
+  const unitCost = lineUnitCost(line);
+  const lineProfit = unitCost == null ? null : computeProfit(lineAmount, unitCost * lineQty);
+  const lineTone = profitTone(lineProfit?.marginPct ?? null);
   const qtyRef = React.useCallback(
     (el: HTMLInputElement | null) => registerCell(index, "qty", el),
     [registerCell, index],
@@ -140,15 +159,18 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
             {isRtl ? "دفعة" : "Batch"}: {line.batchNumber}
           </span>
         )}
-        {line.product.cost_price != null && (
-          <span className="mt-1 block text-center rounded bg-muted/40 py-0.5 px-1.5 text-[10px] text-muted-foreground">
-            {isRtl ? "سعر الشراء" : "Purchase price"}:{" "}
-            <span className="font-mono font-semibold text-foreground/80">
-              {money(
-                line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)?.cost_price ??
-                  line.product.cost_price * (line.uomFactor ?? 1),
-              )}
+        {unitCost != null && (
+          <span className="mt-1 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            <span>
+              {isRtl ? "سعر الشراء" : "Purchase price"}:{" "}
+              <span className="font-mono font-semibold text-foreground/80">{money(unitCost)}</span>
             </span>
+            {showProfit && lineQty > 0 && Number(line.unitPrice) > 0 && (
+              <span className={cn("font-semibold", PROFIT_TONE_TEXT[lineTone])}>
+                {isRtl ? "ربح الوحدة" : "Unit profit"}:{" "}
+                <span className="font-mono">{money(Number(line.unitPrice) - unitCost)}</span>
+              </span>
+            )}
           </span>
         )}
         <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -253,6 +275,40 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
         </span>
       </td>
 
+      {showProfit && (
+        <td className="px-2 py-2 align-middle text-center">
+          {lineProfit && lineAmount > 0 ? (
+            <span
+              className={cn(
+                "inline-flex min-w-20 flex-col items-center rounded-lg border px-1.5 py-0.5 leading-tight",
+                PROFIT_TONE_SURFACE[lineTone],
+              )}
+              title={
+                isRtl
+                  ? `التكلفة ${money(lineProfit.cost)} — هامش ${formatPct(lineProfit.marginPct)}`
+                  : `Cost ${money(lineProfit.cost)} — margin ${formatPct(lineProfit.marginPct)}`
+              }
+            >
+              <span
+                className={cn(
+                  "font-mono text-[12px] font-bold tabular-nums",
+                  PROFIT_TONE_TEXT[lineTone],
+                )}
+              >
+                {toSystemDigits(money(lineProfit.profit))}
+              </span>
+              <span
+                className={cn("font-mono text-[9px] font-semibold", PROFIT_TONE_TEXT[lineTone])}
+              >
+                {toSystemDigits(formatPct(lineProfit.marginPct))}
+              </span>
+            </span>
+          ) : (
+            <span className="text-[11px] text-muted-foreground/60">—</span>
+          )}
+        </td>
+      )}
+
       <td className="px-2 py-2 text-center align-middle">
         <button
           type="button"
@@ -284,6 +340,7 @@ export function InvoiceLinesGrid({
   onAppend,
   onRequestAdd,
   onExitForward,
+  showProfit = false,
 }: InvoiceLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
   const gridRef = React.useRef<HTMLDivElement>(null);
@@ -404,15 +461,24 @@ export function InvoiceLinesGrid({
   const totals = React.useMemo(() => {
     let qty = 0;
     let amount = 0;
+    let costedAmount = 0;
+    let cost = 0;
+    let uncosted = 0;
     const units = new Set<string>();
     for (const line of lines) {
       const lineQty = Number(line.quantity) || 0;
       const price = Number(line.unitPrice) || 0;
       qty += lineQty;
       amount += lineQty * price;
+      const unitCost = lineUnitCost(line);
+      if (unitCost == null) uncosted += 1;
+      else {
+        costedAmount += lineQty * price;
+        cost += lineQty * unitCost;
+      }
       units.add(line.uomLabel || line.product.default_unit_label || "");
     }
-    return { qty, amount, units };
+    return { qty, amount, units, profit: computeProfit(costedAmount, cost), uncosted };
   }, [lines]);
 
   if (lines.length === 0) {
@@ -427,7 +493,12 @@ export function InvoiceLinesGrid({
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] border-collapse text-right text-xs">
+        <table
+          className={cn(
+            "w-full border-collapse text-right text-xs",
+            showProfit ? "min-w-[720px]" : "min-w-[620px]",
+          )}
+        >
           <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">م</th>
@@ -438,6 +509,11 @@ export function InvoiceLinesGrid({
               <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Quantity"}</th>
               <th className="w-32 px-2 py-2.5 text-center">{isRtl ? "سعر البيع" : "Sale Price"}</th>
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
+              {showProfit && (
+                <th className="w-28 px-2 py-2.5 text-center">
+                  {isRtl ? "الربح / الهامش" : "Profit / Margin"}
+                </th>
+              )}
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
           </thead>
@@ -449,6 +525,7 @@ export function InvoiceLinesGrid({
                 index={index}
                 active={activeRow === index}
                 isRtl={isRtl}
+                showProfit={showProfit}
                 unitOptions={unitOptionsFor?.(line) ?? EMPTY_UNIT_OPTIONS}
                 registerCell={registerCell}
                 onFocusRow={setActiveRow}
@@ -479,6 +556,32 @@ export function InvoiceLinesGrid({
               <td className="px-3 py-2 text-end font-mono text-sm font-black text-foreground">
                 {toSystemDigits(money(totals.amount))}
               </td>
+              {showProfit && (
+                <td className="px-2 py-2 text-center">
+                  {totals.profit.revenue > 0 ? (
+                    <span className="flex flex-col items-center leading-tight">
+                      <span
+                        className={cn(
+                          "font-mono text-sm font-black tabular-nums",
+                          PROFIT_TONE_TEXT[profitTone(totals.profit.marginPct)],
+                        )}
+                      >
+                        {toSystemDigits(money(totals.profit.profit))}
+                      </span>
+                      <span
+                        className={cn(
+                          "font-mono text-[9px] font-semibold",
+                          PROFIT_TONE_TEXT[profitTone(totals.profit.marginPct)],
+                        )}
+                      >
+                        {toSystemDigits(formatPct(totals.profit.marginPct))}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground/60">—</span>
+                  )}
+                </td>
+              )}
               <td>
                 <button
                   type="button"

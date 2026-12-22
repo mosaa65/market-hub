@@ -4,11 +4,10 @@ import pg from "pg";
 
 const { Client } = pg;
 const projectRef = process.argv[2];
-const includeDemoData = process.argv.includes("--include-demo");
 const connectionString = process.env.SUPABASE_MIGRATION_DB_URL || process.env.SUPABASE_DB_URL;
 
 if (!projectRef) {
-  throw new Error("Usage: node scripts/db/apply-cloud-seeds.mjs <project-ref> [--include-demo]");
+  throw new Error("Usage: node scripts/db/apply-cloud-seeds.mjs <project-ref>");
 }
 
 if (!connectionString) {
@@ -34,6 +33,7 @@ const systemSeeds = [
   "03_chart_of_accounts.sql",
   "04_units.sql",
   "05_expense_categories.sql",
+  "06_platform_admins.sql",
   "07_document_numbering.sql",
   "08_payment_methods.sql",
   "09_essential_partners.sql",
@@ -41,18 +41,12 @@ const systemSeeds = [
   "11_accounting_periods.sql",
   "12_milling_reference.sql",
   "13_storage_buckets.sql",
+  "14_currencies.sql",
 ];
 const seeds = systemSeeds.map((name) => ({
   name,
   path: resolve(repoRoot, "supabase", "seeds", "01_system", name),
 }));
-
-if (includeDemoData) {
-  seeds.push({
-    name: "06_platform_admins.sql",
-    path: resolve(repoRoot, "supabase", "seeds", "01_system", "06_platform_admins.sql"),
-  });
-}
 
 const client = new Client({
   connectionString,

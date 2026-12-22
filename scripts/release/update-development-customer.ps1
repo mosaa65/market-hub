@@ -164,8 +164,11 @@ try {
         $confirmation = (Read-Host "Pending migrations were found. Type yes to create a full backup and apply them").Trim()
         if ($confirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled before backup or database changes. New images remain built but are not active." }
         Invoke-PowerShellScript $BackupRunner @("-DestinationRoot", $BackupRoot) | ForEach-Object { Write-Host $_ }
-        Invoke-PowerShellScript $MigrationRunner @("-Yes") | ForEach-Object { Write-Host $_ }
+        Invoke-PowerShellScript $MigrationRunner @("-Yes", "-ApplySystemSeeds") | ForEach-Object { Write-Host $_ }
         $migrationApplied = $true
+    } else {
+        Write-Host "No migrations are pending; refreshing essential system seeds..." -ForegroundColor Cyan
+        Invoke-PowerShellScript $MigrationRunner @("-Yes", "-ApplySystemSeeds") | ForEach-Object { Write-Host $_ }
     }
 
     Write-Host "Starting backend and frontend and waiting for health checks..." -ForegroundColor Cyan

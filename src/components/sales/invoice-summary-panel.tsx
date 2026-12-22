@@ -1,4 +1,5 @@
 import * as React from "react";
+import { formatPct, profitTone, PROFIT_TONE_TEXT, type ProfitFigures } from "@/lib/pricing/profit";
 import {
   AlertCircle,
   CalendarDays,
@@ -110,6 +111,8 @@ export interface InvoiceSummaryPanelProps {
   currencySlot?: React.ReactNode;
   /** تلميح الإجمالي بالأساسي عندما تكون عملة الفاتورة أجنبية. */
   baseEquivalentHint?: string | null;
+  /** الربح المتوقع بعد الخصم — يُمرَّر للمالك والمدير فقط. */
+  profitSummary?: ProfitFigures | null;
   isEditMode?: boolean;
   submitLabel?: string;
   className?: string;
@@ -164,6 +167,7 @@ export function InvoiceSummaryPanel({
   warehouseLabel,
   currencySlot,
   baseEquivalentHint,
+  profitSummary = null,
   isEditMode = false,
   submitLabel,
 }: InvoiceSummaryPanelProps) {
@@ -496,6 +500,20 @@ export function InvoiceSummaryPanel({
               { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
               ...(discountN > 0
                 ? [{ label: isRtl ? "الخصم" : "Discount", value: `−${money(discountN)}` }]
+                : []),
+              ...(profitSummary && profitSummary.revenue > 0
+                ? [
+                    {
+                      label: isRtl ? "الربح المتوقع · الهامش" : "Expected profit · margin",
+                      value: `${toSystemDigits(money(profitSummary.profit))} · ${toSystemDigits(
+                        formatPct(profitSummary.marginPct),
+                      )}`,
+                      className: cn(
+                        "font-semibold",
+                        PROFIT_TONE_TEXT[profitTone(profitSummary.marginPct)],
+                      ),
+                    },
+                  ]
                 : []),
             ]}
             highlightRows={[

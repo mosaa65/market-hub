@@ -99,12 +99,15 @@ import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
 import { productCatalogKeys, useSellableProducts } from "@/hooks/use-product-catalog";
 import { InvoiceLinesGrid, type UnitOption } from "@/components/sales/invoice-lines-grid";
+import { useCanViewProfit } from "@/hooks/use-can-view-profit";
+import { computeProfit } from "@/lib/pricing/profit";
 import { InvoiceSummaryPanel } from "@/components/sales/invoice-summary-panel";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import {
   hasTrackedStock,
   isServiceProduct,
+  lineUnitCost,
   newLineKey,
   type PosCartLine,
 } from "@/components/sales/invoice-pos-types";
@@ -1075,6 +1078,29 @@ export function SalesInvoiceComposer({
   );
   const discountN = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, Math.round((subtotal - discountN) * 100) / 100);
+  const canViewProfit = useCanViewProfit();
+  /**
+   * الربح المتوقع: إيراد البنود معروفة التكلفة ناقص تكلفتها، بعد توزيع خصم
+   * الفاتورة عليها نسبيًا. لا يُحسب ولا يُعرض لغير المالك والمدير.
+   */
+  const profitSummary = useMemo(() => {
+    if (!canViewProfit || !canViewCost) return null;
+    let revenue = 0;
+    let cost = 0;
+    let gross = 0;
+    for (const line of cart) {
+      const qty = Number(line.quantity) || 0;
+      const amount = qty * (Number(line.unitPrice) || 0);
+      gross += amount;
+      const unitCost = lineUnitCost(line);
+      if (unitCost == null) continue;
+      revenue += amount;
+      cost += qty * unitCost;
+    }
+    if (!(revenue > 0)) return null;
+    const discountShare = gross > 0 ? Math.min(discountN, gross) * (revenue / gross) : 0;
+    return computeProfit(revenue - discountShare, cost);
+  }, [canViewProfit, canViewCost, cart, discountN]);
 
   /**
    * The party the invoice is booked to — the selected party, defaulting to the
@@ -1328,8 +1354,8 @@ export function SalesInvoiceComposer({
 
     setSubmitting(true);
     try {
-      // العملة الأجنبية: الأسعار مُدخلة بعملة الفاتورة، والخادم يحوّلها للأساسي
-      // بسعر الصرف؛ أما المبالغ النقدية المرسلة (الخصم/المدفوع/التوزيع) فبالأساسي.
+      // العملة الأجنبية: الأسعار والخصم مُدخلان بعملة الفاتورة، والخادم يحوّل الاثنين
+      // إلى الأساسي بسعر الصرف. المدفوع والمبالغ النقدية الأخرى تبقى بالأساسية.
       if (isForeignCurrency && !fx.rateReady) {
         toast.error(
           isRtl
@@ -1338,6 +1364,7 @@ export function SalesInvoiceComposer({
         );
         return;
       }
+      // الخصم يُرسل بعملة الفاتورة (عملة المستند) والخادم يحوّله للأساسي بسعر الفاتورة.
       const toBase = (value: number) => Math.round(value * 100) / 100;
       const result = await createSalesInvoice({
         warehouseId,
@@ -1349,7 +1376,7 @@ export function SalesInvoiceComposer({
           paymentMethod === "split" ? "split" : paymentMethod,
         ) as PaymentMethod,
         paid: isForeignCurrency ? toBase(cashPaid) : cashPaid,
-        discount: isForeignCurrency ? toBase(discountN) : discountN,
+        discount: discountN,
         // عملة الفاتورة وسعر الصرف المجمّد (بند المرحلة 7 — اختصار محرر الفاتورة).
         // تُرسل العملة الفعلية دائماً (ولو كانت الأساسية) حتى لا يحلّ الخادم عملة
         // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.
@@ -1992,6 +2019,7 @@ export function SalesInvoiceComposer({
                         onMove={moveLine}
                         onAppend={focusFinder}
                         onRequestAdd={focusFinder}
+                        showProfit={canViewProfit && canViewCost}
                         onExitForward={() =>
                           // Enter بعد آخر بند: إلى عمود القرار (المدفوع) بلا فأرة.
                           rootRef.current
@@ -2094,6 +2122,7 @@ export function SalesInvoiceComposer({
                       label={isRtl ? "عملة الدفع" : "Payment currency"}
                     />
                   }
+                  profitSummary={profitSummary}
                   baseEquivalentHint={
                     isForeignCurrency && fx.rateReady
                       ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(

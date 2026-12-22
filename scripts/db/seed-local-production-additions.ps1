@@ -31,7 +31,7 @@ if ($PostgresPassword -notmatch '^[A-Fa-f0-9]{32}$') {
     throw "The generated Postgres password is missing or has an unexpected format. No seed was applied."
 }
 
-Write-Host "This applies platform administrator, document numbering, milling catalog, and company default seeds to the existing local Docker database. It does not reset data or rerun migrations."
+Write-Host "This applies essential currency and document-numbering references, platform administrator, milling catalog, and company-default seeds to the existing local Docker database. It does not reset data or rerun migrations."
 $confirmation = Read-Host "Type SEED LOCAL PRODUCTION ADDITIONS to continue"
 if ($confirmation -cne "SEED LOCAL PRODUCTION ADDITIONS") {
     throw "Cancelled; no local production seed was applied."
@@ -50,10 +50,9 @@ try {
         throw "Local production PostgreSQL is not healthy; no seed was applied."
     }
 
-    $baselineVersions = (1..17 | ForEach-Object { "'{0:D3}'" -f $_ }) -join ","
-    $ledger = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version IN ($baselineVersions)")
-    if ($LASTEXITCODE -ne 0 -or $ledger.Count -ne 1 -or $ledger[0].Trim() -ne "17") {
-        throw "Refusing local seed: expected baseline migration versions 001 through 017. Found: $($ledger -join ', ')"
+    $currencyCatalog = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT to_regclass('public.currencies') IS NOT NULL")
+    if ($LASTEXITCODE -ne 0 -or $currencyCatalog.Count -ne 1 -or $currencyCatalog[0].Trim() -ne "t") {
+        throw "Refusing local seed: apply the migration that creates public.currencies before seeding system currency references."
     }
 
     Push-Location $RepoRoot

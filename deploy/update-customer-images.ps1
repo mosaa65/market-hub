@@ -21,6 +21,7 @@ $StackDirectory = Join-Path $DeployDirectory "supabase-stack"
 $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrations.ps1"
 $BackupRunner = Join-Path $InstallDirectory "scripts/backup-local-production.ps1"
 $MigrationDirectory = Join-Path $InstallDirectory "supabase/migrations"
+$SystemSeedDirectory = Join-Path $InstallDirectory "supabase/seeds/01_system"
 
 foreach ($path in @($ManifestPath, $HashPath, $InstalledEnv, (Join-Path $StackDirectory ".env"), (Join-Path $StackDirectory "docker-compose.yml"))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -92,8 +93,12 @@ foreach ($sourceMigration in Get-ChildItem -LiteralPath (Join-Path $ReleaseDirec
     }
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDirectory "scripts") | Out-Null
+New-Item -ItemType Directory -Force -Path $SystemSeedDirectory | Out-Null
 Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "scripts/push-local-admin-migrations.ps1") -Destination $MigrationRunner -Force
 Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "scripts/backup-local-production.ps1") -Destination $BackupRunner -Force
+foreach ($sourceSeed in Get-ChildItem -LiteralPath (Join-Path $ReleaseDirectory "supabase/seeds/01_system") -Filter "*.sql" -File) {
+    Copy-Item -LiteralPath $sourceSeed.FullName -Destination (Join-Path $SystemSeedDirectory $sourceSeed.Name) -Force
+}
 
 $previousRelease = $env:VORTEX_RELEASE
 $env:VORTEX_RELEASE = $ReleaseTag
@@ -152,8 +157,12 @@ if ($hasPendingMigrations) {
         throw "Cancelled. The images were loaded, but database and running application were not changed."
     }
     Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
-        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes") `
+        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes", "-ApplySystemSeeds") `
         -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog | Out-Null
+} else {
+    Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
+        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes", "-ApplySystemSeeds") `
+        -Description "Refreshing essential customer system seeds" -LogPath $OperationLog | Out-Null
 }
 
 Write-VortexCustomerProgress -Stage "APPLICATION" -Message "Starting the selected app and backend images." -LogPath $OperationLog

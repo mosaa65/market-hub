@@ -46,6 +46,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Layers,
+  Coins,
+  TrendingUp,
   Tag,
   Barcode,
   MapPin,
@@ -120,6 +122,14 @@ import { useProductFieldVisibility } from "@/hooks/use-product-field-visibility"
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { PRODUCTS_COLUMNS } from "@/lib/records/registries";
+import { useCanViewProfit } from "@/hooks/use-can-view-profit";
+import {
+  computeProfit,
+  formatPct,
+  profitTone,
+  PROFIT_TONE_SURFACE,
+  PROFIT_TONE_TEXT,
+} from "@/lib/pricing/profit";
 import type { ProductFieldKey } from "@/lib/product-field-visibility";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
@@ -329,6 +339,7 @@ function ProductsPage() {
     hasRole("owner") ||
     hasRole("manager") ||
     hasRole("accountant");
+  const canViewProfit = useCanViewProfit() && canViewCost;
   const qc = useQueryClient();
   const searchParams = Route.useSearch();
   const navigateTo = useNavigate();
@@ -1183,22 +1194,6 @@ function ProductsPage() {
       });
     }
 
-    if (canViewCost && col.cost_price) {
-      cols.push({
-        key: "cost_price",
-        header: t("common.cost"),
-        align: "end",
-        sortable: true,
-        width: "w-[124px]",
-        sortValue: (p) => Number(p.cost_price),
-        cell: (p) => (
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {moneyCell(p.cost_price)}
-          </span>
-        ),
-      });
-    }
-
     /*
      * Brand, unit, SKU and barcode were previously drawn unconditionally or not
      * at all. They are now real columns gated by the registry, so an operator
@@ -1268,6 +1263,50 @@ function ProductsPage() {
             {moneyCell(p.sale_price)}
           </span>
         ),
+      });
+    }
+
+    if (canViewCost && col.cost_price) {
+      cols.push({
+        key: "cost_price",
+        header: lang === "ar" ? "التكلفة" : "Cost",
+        align: "end",
+        sortable: true,
+        width: "w-[118px]",
+        sortValue: (p) => Number(p.cost_price) || 0,
+        cell: (p) => (
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+            {p.cost_price != null && Number(p.cost_price) > 0 ? moneyCell(p.cost_price) : "—"}
+          </span>
+        ),
+      });
+    }
+
+    if (canViewProfit && col.profit) {
+      cols.push({
+        key: "profit",
+        header: lang === "ar" ? "الربح" : "Profit",
+        align: "end",
+        sortable: true,
+        width: "w-[128px]",
+        sortValue: (p) => productProfit(p)?.profit ?? Number.NEGATIVE_INFINITY,
+        cell: (p) => {
+          const figures = productProfit(p);
+          if (!figures) return <span className="text-xs text-muted-foreground/60">—</span>;
+          const tone = profitTone(figures.marginPct);
+          return (
+            <span className="inline-flex flex-col items-end leading-tight">
+              <span
+                className={cn("font-mono text-xs font-bold tabular-nums", PROFIT_TONE_TEXT[tone])}
+              >
+                {moneyCell(figures.profit)}
+              </span>
+              <span className={cn("font-mono text-[10px] font-semibold", PROFIT_TONE_TEXT[tone])}>
+                {toSystemDigits(formatPct(figures.marginPct))}
+              </span>
+            </span>
+          );
+        },
       });
     }
 
@@ -1345,7 +1384,7 @@ function ProductsPage() {
      * only and are recreated per render, which is why they are not listed.
      */
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, canViewCost, lang, t, visibility, productColumns.visibility]);
+  }, [config, canViewCost, canViewProfit, lang, t, visibility, productColumns.visibility]);
 
   /*
    * The single entry point for creating a product.
@@ -2072,7 +2111,7 @@ function ProductsPage() {
             loadingMore={isFetchingNextPage}
             pageSize={PRODUCTS_PAGE_SIZE}
             totalCount={productCount}
-            minWidth={canViewCost ? 1050 : 930}
+            minWidth={canViewProfit ? 1180 : canViewCost ? 1050 : 930}
             horizontalScroll={tableUsesHorizontalScroll}
             stickyHeader
             onRowClick={(product) => {
@@ -2220,6 +2259,44 @@ function ProductsPage() {
                     </div>
                   )}
 
+                  {canViewProfit &&
+                    (() => {
+                      const figures = productProfit(selectedProductDetail);
+                      const tone = profitTone(figures?.marginPct ?? null);
+                      return (
+                        <div
+                          className={cn(
+                            "rounded-2xl border p-3.5 space-y-0.5",
+                            PROFIT_TONE_SURFACE[tone],
+                          )}
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
+                            <TrendingUp className={cn("size-3.5", PROFIT_TONE_TEXT[tone])} />
+                            {lang === "ar" ? "هامش الربح" : "Profit margin"}
+                          </span>
+                          <p
+                            className={cn(
+                              "font-mono text-lg sm:text-xl font-black",
+                              PROFIT_TONE_TEXT[tone],
+                            )}
+                          >
+                            {figures ? moneyCell(figures.profit) : "—"}
+                          </p>
+                          {figures && (
+                            <span
+                              className={cn(
+                                "block font-mono text-[10px] font-semibold",
+                                PROFIT_TONE_TEXT[tone],
+                              )}
+                            >
+                              {toSystemDigits(formatPct(figures.marginPct))}{" "}
+                              {lang === "ar" ? "من سعر البيع" : "of sale price"}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                   {selectedProductDetail.inventory_policy === "TRACKED" && (
                     <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
                       <span className="text-[11px] font-bold text-muted-foreground block">
@@ -2300,152 +2377,143 @@ function ProductsPage() {
                   </div>
                 </div>
 
-                {/* 2. Identity & Codes — tiles side by side instead of one field per row */}
-                <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                      <Tag className="size-4 text-primary" />
-                      {lang === "ar" ? "البيانات التعريفية والرموز" : "Identity & Codes"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {/*
+                 * 2–4. بطاقات الحقائق — على نمط تفاصيل الفاتورة: بطاقتان متجاورتان في كل
+                 * صف، وداخل كل بطاقة جدول «اسم الحقل ← القيمة» بأسطر مفصولة، بدل شبكة
+                 * مربعات تملأ عرض الشاشة لحقول قصيرة.
+                 */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <DetailFactsCard
+                    icon={<Tag className="size-4 text-primary" />}
+                    title={lang === "ar" ? "البيانات التعريفية والرموز" : "Identity & Codes"}
+                  >
                     {selectedProductDetail.name_ar && (
-                      <DetailTile label={lang === "ar" ? "الاسم بالعربية" : "Arabic Name"}>
+                      <FactRow label={lang === "ar" ? "الاسم بالعربية" : "Arabic name"}>
                         {selectedProductDetail.name_ar}
-                      </DetailTile>
+                      </FactRow>
                     )}
                     {selectedProductDetail.name && (
-                      <DetailTile label={lang === "ar" ? "الاسم بالإنجليزية" : "English Name"}>
+                      <FactRow label={lang === "ar" ? "الاسم بالإنجليزية" : "English name"}>
                         <span dir="ltr">{selectedProductDetail.name}</span>
-                      </DetailTile>
+                      </FactRow>
                     )}
-                    {selectedProductDetail.sku && (
-                      <DetailTile
-                        label={lang === "ar" ? "رمز SKU" : "SKU Code"}
-                        mono
-                        onCopy={() => {
-                          void navigator.clipboard.writeText(selectedProductDetail.sku!);
-                          toast.success(lang === "ar" ? "تم نسخ رمز SKU" : "SKU copied");
-                        }}
-                        copyLabel={lang === "ar" ? "نسخ رمز SKU" : "Copy SKU"}
-                      >
-                        {selectedProductDetail.sku}
-                      </DetailTile>
-                    )}
-                    {selectedProductDetail.barcode && (
-                      <DetailTile
-                        label={lang === "ar" ? "الباركود" : "Barcode"}
-                        mono
-                        onCopy={() => {
-                          void navigator.clipboard.writeText(selectedProductDetail.barcode!);
-                          toast.success(lang === "ar" ? "تم نسخ الباركود" : "Barcode copied");
-                        }}
-                        copyLabel={lang === "ar" ? "نسخ الباركود" : "Copy barcode"}
-                      >
-                        {selectedProductDetail.barcode}
-                      </DetailTile>
-                    )}
+                    <FactRow
+                      label={lang === "ar" ? "رمز الصنف SKU" : "SKU"}
+                      mono
+                      onCopy={
+                        selectedProductDetail.sku
+                          ? () => {
+                              void navigator.clipboard.writeText(selectedProductDetail.sku!);
+                              toast.success(lang === "ar" ? "تم نسخ رمز SKU" : "SKU copied");
+                            }
+                          : undefined
+                      }
+                      copyLabel={lang === "ar" ? "نسخ رمز SKU" : "Copy SKU"}
+                    >
+                      {selectedProductDetail.sku || "—"}
+                    </FactRow>
+                    <FactRow
+                      label={lang === "ar" ? "الباركود" : "Barcode"}
+                      mono
+                      onCopy={
+                        selectedProductDetail.barcode
+                          ? () => {
+                              void navigator.clipboard.writeText(selectedProductDetail.barcode!);
+                              toast.success(lang === "ar" ? "تم نسخ الباركود" : "Barcode copied");
+                            }
+                          : undefined
+                      }
+                      copyLabel={lang === "ar" ? "نسخ الباركود" : "Copy barcode"}
+                    >
+                      {selectedProductDetail.barcode || "—"}
+                    </FactRow>
                     {selectedProductDetail.shelf_location && (
-                      <DetailTile label={lang === "ar" ? "موقع الرف" : "Shelf Location"} mono>
+                      <FactRow label={lang === "ar" ? "موقع الرف" : "Shelf location"} mono>
                         {selectedProductDetail.shelf_location}
-                      </DetailTile>
+                      </FactRow>
                     )}
-                  </div>
-                </div>
+                  </DetailFactsCard>
 
-                {/* 3. Classification & Specs */}
-                <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                      <Layers className="size-4 text-primary" />
-                      {lang === "ar" ? "التصنيف والمواصفات" : "Classification & Specs"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    <DetailTile label={lang === "ar" ? "التصنيف" : "Category"}>
+                  <DetailFactsCard
+                    icon={<Layers className="size-4 text-primary" />}
+                    title={lang === "ar" ? "التصنيف والمواصفات" : "Classification & Specs"}
+                  >
+                    <FactRow label={lang === "ar" ? "التصنيف" : "Category"}>
                       {categoryLabel(selectedProductDetail.category) ??
                         (lang === "ar" ? "بدون تصنيف" : "Uncategorized")}
-                    </DetailTile>
-                    {selectedProductDetail.brand && (
-                      <DetailTile label={lang === "ar" ? "العلامة التجارية" : "Brand"}>
-                        {label(
-                          selectedProductDetail.brand.name,
-                          selectedProductDetail.brand.name_ar,
-                        )}
-                      </DetailTile>
-                    )}
-                    {selectedProductDetail.unit && (
-                      <DetailTile label={lang === "ar" ? "وحدة القياس" : "Unit"}>
-                        {lang === "ar"
+                    </FactRow>
+                    <FactRow label={lang === "ar" ? "العلامة التجارية" : "Brand"}>
+                      {selectedProductDetail.brand
+                        ? label(
+                            selectedProductDetail.brand.name,
+                            selectedProductDetail.brand.name_ar,
+                          )
+                        : "—"}
+                    </FactRow>
+                    <FactRow label={lang === "ar" ? "وحدة القياس" : "Unit"}>
+                      {selectedProductDetail.unit
+                        ? lang === "ar"
                           ? selectedProductDetail.unit.name_ar ||
                             selectedProductDetail.unit.name ||
                             selectedProductDetail.unit.short_name
                           : selectedProductDetail.unit.name ||
                             selectedProductDetail.unit.name_ar ||
-                            selectedProductDetail.unit.short_name}
-                      </DetailTile>
-                    )}
+                            selectedProductDetail.unit.short_name
+                        : "—"}
+                    </FactRow>
                     {selectedProductDetail.origin && (
-                      <DetailTile label={lang === "ar" ? "بلد المنشأ" : "Country of Origin"}>
+                      <FactRow label={lang === "ar" ? "بلد المنشأ" : "Country of origin"}>
                         {selectedProductDetail.origin.name_ar || selectedProductDetail.origin.name}
-                      </DetailTile>
+                      </FactRow>
                     )}
                     {selectedProductDetail.quality && (
-                      <DetailTile label={lang === "ar" ? "درجة الجودة" : "Quality Grade"}>
+                      <FactRow label={lang === "ar" ? "درجة الجودة" : "Quality grade"}>
                         {selectedProductDetail.quality.name_ar ||
                           selectedProductDetail.quality.name}
-                      </DetailTile>
+                      </FactRow>
                     )}
-                  </div>
+                  </DetailFactsCard>
                 </div>
 
-                {/* 4. Policies & Operations */}
-                <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-border/40 pb-2">
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                      <ShieldCheck className="size-4 text-primary" />
-                      {lang === "ar"
-                        ? "سياسات الصنف والمخزون والعمليات"
-                        : "Item Policies & Operations"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <DetailFactsCard
+                    icon={<ShieldCheck className="size-4 text-primary" />}
+                    title={lang === "ar" ? "سياسة الصنف والمخزون" : "Item & Stock Policy"}
+                    className={canViewCost ? undefined : "sm:col-span-2"}
+                  >
                     {selectedProductDetail.item_nature && (
-                      <DetailTile label={lang === "ar" ? "طبيعة الصنف" : "Item Nature"}>
+                      <FactRow label={lang === "ar" ? "طبيعة الصنف" : "Item nature"}>
                         {ITEM_NATURE_LABELS[selectedProductDetail.item_nature]?.[
                           lang === "ar" ? "ar" : "en"
                         ] || selectedProductDetail.item_nature}
-                      </DetailTile>
+                      </FactRow>
                     )}
                     {selectedProductDetail.inventory_policy && (
-                      <DetailTile label={lang === "ar" ? "سياسة المخزون" : "Inventory Policy"}>
+                      <FactRow label={lang === "ar" ? "سياسة المخزون" : "Inventory policy"}>
                         {INVENTORY_POLICY_LABELS[selectedProductDetail.inventory_policy]?.[
                           lang === "ar" ? "ar" : "en"
                         ] || selectedProductDetail.inventory_policy}
-                      </DetailTile>
+                      </FactRow>
                     )}
                     {selectedProductDetail.tracking && (
-                      <DetailTile label={lang === "ar" ? "طريقة التتبع" : "Tracking Method"}>
+                      <FactRow label={lang === "ar" ? "طريقة التتبع" : "Tracking"}>
                         {TRACKING_LABELS[selectedProductDetail.tracking]?.[
                           lang === "ar" ? "ar" : "en"
                         ] || selectedProductDetail.tracking}
-                      </DetailTile>
+                      </FactRow>
                     )}
                     {selectedProductDetail.inventory_policy === "TRACKED" && (
-                      <DetailTile
-                        label={
-                          lang === "ar"
-                            ? "تقييم المخزون (إعداد الشركة)"
-                            : "Stock valuation (company setting)"
-                        }
+                      <FactRow
+                        label={lang === "ar" ? "تقييم المخزون" : "Stock valuation"}
+                        hint={lang === "ar" ? "إعداد الشركة" : "Company setting"}
                       >
                         {COSTING_METHOD_LABELS[companyCostingMethod]?.[
                           lang === "ar" ? "ar" : "en"
                         ] || companyCostingMethod}
-                      </DetailTile>
+                      </FactRow>
                     )}
-                    <DetailTile
-                      label={lang === "ar" ? "قابل للبيع في المبيعات" : "Sellable"}
+                    <FactRow
+                      label={lang === "ar" ? "قابل للبيع" : "Sellable"}
                       tone={selectedProductDetail.is_sellable !== false ? "success" : "muted"}
                     >
                       {selectedProductDetail.is_sellable !== false
@@ -2455,9 +2523,9 @@ function ProductsPage() {
                         : lang === "ar"
                           ? "لا"
                           : "No"}
-                    </DetailTile>
-                    <DetailTile
-                      label={lang === "ar" ? "قابل للشراء في المشتريات" : "Purchasable"}
+                    </FactRow>
+                    <FactRow
+                      label={lang === "ar" ? "قابل للشراء" : "Purchasable"}
                       tone={selectedProductDetail.is_purchasable !== false ? "success" : "muted"}
                     >
                       {selectedProductDetail.is_purchasable !== false
@@ -2467,8 +2535,59 @@ function ProductsPage() {
                         : lang === "ar"
                           ? "لا"
                           : "No"}
-                    </DetailTile>
-                  </div>
+                    </FactRow>
+                  </DetailFactsCard>
+
+                  {canViewCost && (
+                    <DetailFactsCard
+                      icon={<Coins className="size-4 text-primary" />}
+                      title={lang === "ar" ? "التسعير والربحية" : "Pricing & Profitability"}
+                    >
+                      <FactRow label={lang === "ar" ? "سعر البيع" : "Sale price"} mono>
+                        {moneyCell(selectedProductDetail.sale_price)}
+                      </FactRow>
+                      <FactRow
+                        label={lang === "ar" ? "التكلفة" : "Cost"}
+                        hint={lang === "ar" ? "متوسط تكلفة المشتريات" : "Average purchase cost"}
+                        mono
+                      >
+                        {Number(selectedProductDetail.cost_price) > 0
+                          ? moneyCell(selectedProductDetail.cost_price)
+                          : "—"}
+                      </FactRow>
+                      {canViewProfit &&
+                        (() => {
+                          const figures = productProfit(selectedProductDetail);
+                          const tone = profitTone(figures?.marginPct ?? null);
+                          return (
+                            <>
+                              <FactRow
+                                label={lang === "ar" ? "ربح الوحدة" : "Unit profit"}
+                                mono
+                                valueClassName={PROFIT_TONE_TEXT[tone]}
+                              >
+                                {figures ? moneyCell(figures.profit) : "—"}
+                              </FactRow>
+                              <FactRow
+                                label={lang === "ar" ? "هامش الربح" : "Profit margin"}
+                                hint={
+                                  figures?.markupPct != null
+                                    ? `${lang === "ar" ? "فوق التكلفة" : "Markup"} ${toSystemDigits(formatPct(figures.markupPct))}`
+                                    : undefined
+                                }
+                                mono
+                                valueClassName={PROFIT_TONE_TEXT[tone]}
+                              >
+                                {figures ? toSystemDigits(formatPct(figures.marginPct)) : "—"}
+                              </FactRow>
+                            </>
+                          );
+                        })()}
+                      <FactRow label={lang === "ar" ? "نسبة الضريبة" : "Tax rate"} mono>
+                        {toSystemDigits(`${selectedProductDetail.tax_rate || 0}%`)}
+                      </FactRow>
+                    </DetailFactsCard>
+                  )}
                 </div>
 
                 {/* 5. Inventory — preview here (animated) or open the inventory screen */}
@@ -2767,34 +2886,67 @@ function ProductsPage() {
 }
 
 /** حقل مضغوط ضمن شبكة تفاصيل المنتج: العنوان فوق القيمة، مع نسخ اختياري. */
-function DetailTile({
+/** بطاقة حقائق على نمط بطاقات تفاصيل الفاتورة: رأس ثم جدول «الحقل ← القيمة». */
+function DetailFactsCard({
+  icon,
+  title,
+  children,
+  className,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={cn("min-w-0 rounded-2xl border border-border/70 bg-card px-3.5 py-3", className)}
+    >
+      <h3 className="flex items-center gap-1.5 pb-2 text-xs font-bold text-foreground">
+        {icon}
+        {title}
+      </h3>
+      <dl className="divide-y divide-border/40 border-t border-border/40">{children}</dl>
+    </section>
+  );
+}
+
+function FactRow({
   label,
   children,
+  hint,
   mono,
   tone,
+  valueClassName,
   onCopy,
   copyLabel,
 }: {
   label: string;
   children: React.ReactNode;
+  hint?: string;
   mono?: boolean;
   tone?: "success" | "muted";
+  valueClassName?: string;
   onCopy?: () => void;
   copyLabel?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
-      <span className="block truncate text-[10px] font-medium text-muted-foreground">{label}</span>
-      <div className="mt-1 flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center justify-between gap-3 py-1.5 text-xs">
+      <dt className="min-w-0 shrink-0 text-muted-foreground">
+        <span className="block truncate">{label}</span>
+        {hint && <span className="block truncate text-[9px] text-muted-foreground/70">{hint}</span>}
+      </dt>
+      <dd className="flex min-w-0 items-center justify-end gap-1">
         <span
           className={cn(
-            "min-w-0 truncate text-xs font-semibold",
-            mono && "font-mono font-bold",
+            "min-w-0 truncate text-end font-semibold",
+            mono && "font-mono tabular-nums",
             tone === "success"
               ? "text-emerald-600 dark:text-emerald-400"
               : tone === "muted"
                 ? "text-muted-foreground"
                 : "text-foreground",
+            valueClassName,
           )}
           dir="auto"
         >
@@ -2811,9 +2963,17 @@ function DetailTile({
             <Copy className="size-3.5" />
           </button>
         ) : null}
-      </div>
+      </dd>
     </div>
   );
+}
+
+/** ربح الوحدة الأساسية من سعر البيع وسعر التكلفة الحالي (متوسط التكلفة). */
+function productProfit(p: Pick<ProductRow, "sale_price" | "cost_price">) {
+  const sale = Number(p.sale_price);
+  const cost = Number(p.cost_price);
+  if (!(sale > 0) || !(cost > 0)) return null;
+  return computeProfit(sale, cost);
 }
 
 function ProductDialog({
