@@ -69,6 +69,9 @@ export interface InvoiceSummaryPanelProps {
   cashCustomerId: string;
   customerId: string;
   onCustomerChange: (id: string) => void;
+  /** اسم عابر على فاتورة العميل النقدي. */
+  walkInName?: string;
+  onWalkInNameChange?: (name: string) => void;
   paymentMethod: string;
   onPaymentMethodChange: (methodId: string) => void;
   paymentSplits: SplitPaymentEditorLine[];
@@ -126,6 +129,8 @@ export function InvoiceSummaryPanel({
   cashCustomerId,
   customerId,
   onCustomerChange,
+  walkInName,
+  onWalkInNameChange,
   paymentMethod,
   onPaymentMethodChange,
   paymentSplits,
@@ -268,6 +273,8 @@ export function InvoiceSummaryPanel({
               options={customers}
               value={customerId}
               onChange={onCustomerChange}
+              walkInName={walkInName}
+              onWalkInNameChange={onWalkInNameChange}
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "العميل" : "Customer"}
               emptyLabel={isRtl ? "اختر العميل…" : "Select customer…"}

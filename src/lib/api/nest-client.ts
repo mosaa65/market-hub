@@ -395,6 +395,8 @@ export const nestApi = {
     createSale: (dto: {
       warehouseId: string;
       customerId?: string | null;
+      /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+      walkInName?: string | null;
       paymentMethod: string;
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
@@ -452,6 +454,7 @@ export const nestApi = {
           id: string;
           invoice_number: string;
           customer_id: string | null;
+          walk_in_name?: string | null;
           warehouse_id: string;
           status: string;
           payment_status: string;
@@ -559,6 +562,8 @@ export const nestApi = {
       dto: {
         warehouseId: string;
         customerId?: string | null;
+        /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+        walkInName?: string | null;
         paymentMethod: string;
         cashboxId?: string | null;
         bankAccountId?: string | null;
@@ -859,6 +864,8 @@ export const nestApi = {
     createPurchase: (dto: {
       warehouseId: string;
       supplierId: string;
+      /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+      walkInName?: string | null;
       paymentMethod: string;
       /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
       currencyCode?: string | null;
@@ -932,6 +939,7 @@ export const nestApi = {
           id: string;
           invoice_number: string;
           supplier_id: string | null;
+          walk_in_name?: string | null;
           warehouse_id: string;
           status: string;
           payment_status: string;
@@ -1055,6 +1063,8 @@ export const nestApi = {
       dto: {
         warehouseId: string;
         supplierId: string;
+        /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
+        walkInName?: string | null;
         paymentMethod: string;
         invoiceDate?: string | null;
         paid?: number | null;

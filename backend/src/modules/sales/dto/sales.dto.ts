@@ -28,6 +28,13 @@ export const paymentSplitSchema = z.object({
 export const createSaleSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   customerId: z.string().uuid().nullable().optional(),
+  /** اسم عابر مكتوب على فاتورة العميل النقدي (بدون حساب ولا رصيد). */
+  walkInName: z
+    .string()
+    .trim()
+    .max(80, { message: "الاسم العابر طويل جداً" })
+    .nullable()
+    .optional(),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   /** عملة الفاتورة (ISO 4217) — اختيارية (افتراضي: عملة العميل ثم العملة الأساسية). */
   currencyCode: z.string().trim().length(3).nullable().optional(),

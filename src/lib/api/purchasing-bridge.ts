@@ -14,6 +14,8 @@ import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-r
 export interface CreatePurchaseUnifiedArgs {
   warehouseId: string;
   supplierId: string;
+  /** اسم عابر على فاتورة المورد النقدي — بلا حساب ولا رصيد. */
+  walkInName?: string | null;
   paymentMethod: string;
   /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
   currencyCode?: string | null;

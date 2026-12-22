@@ -10,6 +10,8 @@ import { nestApi } from "@/lib/api/nest-client";
 export interface CreateSaleUnifiedArgs {
   warehouseId: string;
   customerId?: string | null;
+  /** اسم عابر على فاتورة العميل النقدي — بلا حساب ولا رصيد. */
+  walkInName?: string | null;
   paymentMethod: string;
   /** عملة الفاتورة (ISO 4217) وسعر الصرف المجمّد مقابل العملة الأساسية. */
   currencyCode?: string | null;

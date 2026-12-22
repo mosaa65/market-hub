@@ -112,6 +112,11 @@ import {
   POS_FIELD_EMPHASIS_CLASS,
 } from "@/components/commerce/pos-labeled-field";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import {
+  documentPartyName,
+  normalizeWalkInName,
+  walkInNamesQueryKey,
+} from "@/lib/parties/walk-in-names";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
@@ -376,6 +381,8 @@ function POSPage() {
   const [warehouseDialogOpen, setWarehouseDialogOpen] = useState(false);
   const { customerId: preselectedCustomerId } = Route.useSearch();
   const [customerId, setCustomerId] = useState<string>(preselectedCustomerId ?? "");
+  /** اسم عابر مكتوب على فاتورة العميل النقدي (بدون حساب). */
+  const [walkInName, setWalkInName] = useState("");
   const [search, setSearch] = useState("");
   const [catalogSort, setCatalogSort] = useState("name_asc");
   const [catalogTableSort, setCatalogTableSort] = useState<DataTableSort>({
@@ -389,6 +396,11 @@ function POSPage() {
   const [sortOpen, setSortOpen] = useState(false);
   /* Unified records vocabulary: cards (was "grid"), list (was "compact"), table. */
   const [viewMode, setViewMode] = usePersistedViewMode("pos-catalog", "cards");
+  // الاسم العابر صالح فقط مع العميل النقدي.
+  const activeWalkInName = useMemo(() => {
+    const party = customers.find((c) => c.id === customerId);
+    return party?.is_system ? normalizeWalkInName(walkInName) : "";
+  }, [customers, customerId, walkInName]);
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === customerId) || null,
     [customers, customerId],
@@ -2204,6 +2216,7 @@ function POSPage() {
         const res = await executeSale({
           warehouseId: warehouseId,
           customerId: (customerId || null) as any,
+          walkInName: activeWalkInName || null,
           paymentMethod: finalMethod as any,
           cashboxId:
             selectedSingleMethod?.ledgerKind === "CASH"
@@ -2291,7 +2304,11 @@ function POSPage() {
         number: invoiceNumber,
         date: saleDate,
         partyLabel: lang === "ar" ? "العميل" : "Bill To",
-        partyName: customer?.name ?? (lang === "ar" ? "عميل نقدي" : "Walk-in Customer"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          customer?.name,
+          lang === "ar" ? "عميل نقدي" : "Walk-in Customer",
+        ),
         partyPhone: customer?.phone || undefined,
         warehouse: lang === "ar" ? (warehouse as any)?.name_ar || warehouse?.name : warehouse?.name,
         //
@@ -2368,7 +2385,11 @@ function POSPage() {
             }
           : {
               id: customerId || "walkin",
-              name: selectedCustomer?.name || (lang === "ar" ? "عميل نقدي" : "Cash Customer"),
+              name: documentPartyName(
+                activeWalkInName,
+                selectedCustomer?.name,
+                lang === "ar" ? "عميل نقدي" : "Cash Customer",
+              ),
               phone: null,
               balance: 0,
             },
@@ -2471,6 +2492,11 @@ function POSPage() {
       }
 
       setCart([]);
+      if (activeWalkInName) {
+        // الفاتورة التالية لزبون آخر: يعود الحقل للعميل النقدي، والاسم يُقترح لاحقاً.
+        setWalkInName("");
+        void reminderQueryClient.invalidateQueries({ queryKey: walkInNamesQueryKey("customer") });
+      }
       setPaid("");
       setPaidManuallyEdited(false);
       setDiscount("");
@@ -2511,7 +2537,11 @@ function POSPage() {
         number: lang === "ar" ? "عرض أسعار" : "QUOTE",
         date: saleDate,
         partyLabel: lang === "ar" ? "العميل" : "Bill To",
-        partyName: customer?.name ?? (lang === "ar" ? "عميل نقدي" : "Walk-in Customer"),
+        partyName: documentPartyName(
+          activeWalkInName,
+          customer?.name,
+          lang === "ar" ? "عميل نقدي" : "Walk-in Customer",
+        ),
         partyPhone: customer?.phone || undefined,
         warehouse:
           lang === "ar"
@@ -2579,6 +2609,8 @@ function POSPage() {
                 options={customers}
                 value={customerId}
                 onChange={setCustomerId}
+                walkInName={walkInName}
+                onWalkInNameChange={setWalkInName}
                 lang={lang}
                 label={lang === "ar" ? "العميل" : "Customer"}
                 emptyLabel={t("pos.walkin")}
@@ -2699,6 +2731,8 @@ function POSPage() {
                         options={customers}
                         value={customerId}
                         onChange={setCustomerId}
+                        walkInName={walkInName}
+                        onWalkInNameChange={setWalkInName}
                         lang={lang}
                         label={lang === "ar" ? "العميل" : "Customer"}
                         emptyLabel={t("pos.walkin")}
