@@ -1931,3 +1931,22 @@ tr.vortex-record-highlight > td:first-child {
 .vx-hide-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* ── Sidebar resize (drag the sidebar edge) ─────────────────────────────── */
+.vx-sidebar-resizing,
+.vx-sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.vx-sidebar-resizing [data-desktop-sidebar] {
+  transition: none !important;
+}
+[data-desktop-sidebar] {
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-desktop-sidebar] {
+    transition: none;
+  }
+}

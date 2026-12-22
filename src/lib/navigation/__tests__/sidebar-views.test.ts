@@ -18,16 +18,17 @@ const idsIn = (groups: { key: string; entries: { id: string }[] }[], key: string
 
 /* ── 1) the full list shows every route exactly once, in both groupings ── */
 for (const grouping of ["daily", "activity"] as const) {
-  for (const splitCatalog of [false, true]) {
-    const { groups } = buildSidebarView(sections, { grouping, layout: "accordion", splitCatalog });
-    const shown = groups.flatMap((g) => g.entries.map((e) => e.id));
-    const label = `${grouping}${splitCatalog ? "+split" : ""}`;
-    check(
-      `${label}: keeps every visible route`,
-      sourceIds.every((id) => shown.includes(id)),
-    );
-    check(`${label}: no route appears twice`, new Set(shown).size === shown.length);
-  }
+  const { groups } = buildSidebarView(sections, { grouping, layout: "accordion" });
+  const shown = groups.flatMap((g) => g.entries.map((e) => e.id));
+  check(
+    `${grouping}: keeps every visible route`,
+    sourceIds.every((id) => shown.includes(id)),
+  );
+  check(`${grouping}: no route appears twice`, new Set(shown).size === shown.length);
+  check(
+    `${grouping}: items & catalogue is always its own section`,
+    keysOf(groups).includes("catalog"),
+  );
 }
 
 /* ── 2) «مختصر يومي» combines what is used together, with honest titles ── */
@@ -57,20 +58,16 @@ check(
   keysOf(daily).indexOf("reports_statements") > keysOf(daily).indexOf("accounting"),
 );
 check(
-  "daily: stock and items combined by default",
-  idsIn(daily, "inventory_items").includes("products") &&
-    idsIn(daily, "inventory_items").includes("stock-settlement"),
+  "daily: catalogue is its own section, apart from stock",
+  idsIn(daily, "catalog").includes("products") &&
+    idsIn(daily, "catalog").includes("units") &&
+    !idsIn(daily, "inventory").includes("products") &&
+    idsIn(daily, "inventory").includes("stock-settlement"),
 );
-const dailySplit = buildSidebarView(sections, {
-  grouping: "daily",
-  layout: "accordion",
-  splitCatalog: true,
-}).groups;
+check("daily: no combined stock & items section", !keysOf(daily).includes("inventory_items"));
 check(
-  "daily split: catalogue is its own section",
-  idsIn(dailySplit, "catalog").includes("products") &&
-    !idsIn(dailySplit, "inventory").includes("products") &&
-    idsIn(dailySplit, "inventory").includes("stock-settlement"),
+  "daily: old saved «inventory_items» key still opens stock",
+  resolveSidebarGroupKey("inventory_items", daily) === "inventory",
 );
 
 /* ── 3) «حسب النشاط» keeps each activity separate ── */
@@ -111,11 +108,11 @@ check(
 const focusAlias = buildSidebarView(sections, {
   grouping: "daily",
   layout: "focus",
-  focusGroup: "inventory",
+  focusGroup: "sales",
 });
 check(
   "focus: a saved key follows the grouping switch",
-  focusAlias.selectedKey === "inventory_items",
+  focusAlias.selectedKey === "sales_customers",
 );
 const focusUnknown = buildSidebarView(sections, {
   grouping: "daily",
@@ -202,6 +199,21 @@ const reset = resetSidebarAppearance(preferences);
 check(
   "reset restores defaults but keeps favourites",
   reset.surface === "default" && reset.favorites.join(",") === "inventory",
+);
+
+/* ── width & long labels ── */
+const legacy = parseSidebarPreferences(JSON.stringify({ splitCatalog: true }));
+check("prefs: old splitCatalog flag is ignored", !("splitCatalog" in legacy));
+check("prefs: default width", legacy.width === 256 && legacy.labelOverflow === "wrap");
+check("prefs: width clamped high", parseSidebarPreferences('{"width":9999}').width === 400);
+check("prefs: width clamped low", parseSidebarPreferences('{"width":10}').width === 224);
+check(
+  "prefs: label overflow kept",
+  parseSidebarPreferences('{"labelOverflow":"truncate"}').labelOverflow === "truncate",
+);
+check(
+  "prefs: invalid label overflow falls back",
+  parseSidebarPreferences('{"labelOverflow":"x"}').labelOverflow === "wrap",
 );
 
 if (failures.length > 0) {

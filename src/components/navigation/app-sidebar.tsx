@@ -12,7 +12,15 @@
  *  - the scroll container isolates layout/paint and never chains scrolling.
  */
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   Calculator,
   ChevronDown,
@@ -94,6 +102,19 @@ const SHAPE: Record<SidebarPreferences["iconShape"], string> = {
 
 /* ───────────────────────────── row ───────────────────────────── */
 
+/** Two-line clamp for long labels, or a single truncated line. */
+function sidebarLabelClass(wrap: boolean) {
+  return wrap ? "line-clamp-2 break-words [overflow-wrap:anywhere] leading-[1.3]" : "truncate";
+}
+
+/** Shows the full label as a hover hint only when it is actually clipped. */
+function revealClippedLabel(event: ReactPointerEvent<HTMLElement>) {
+  const el = event.currentTarget;
+  const clipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+  if (clipped) el.title = el.textContent ?? "";
+  else el.removeAttribute("title");
+}
+
 interface SidebarLinkProps {
   entry: RouteSearchEntry;
   title: string;
@@ -102,6 +123,7 @@ interface SidebarLinkProps {
   shape: string;
   compact: boolean;
   collapsed: boolean;
+  wrap: boolean;
   favorite: boolean;
   favoriteLabel: string;
   hintSide: "left" | "right";
@@ -117,6 +139,7 @@ const SidebarLink = memo(function SidebarLink({
   shape,
   compact,
   collapsed,
+  wrap,
   favorite,
   favoriteLabel,
   hintSide,
@@ -181,7 +204,12 @@ const SidebarLink = memo(function SidebarLink({
         >
           <Icon className={compact ? "size-3.5" : "size-[15px]"} />
         </span>
-        <span className="min-w-0 flex-1 truncate leading-5">{title}</span>
+        <span
+          onPointerEnter={revealClippedLabel}
+          className={cn("min-w-0 flex-1", sidebarLabelClass(wrap), !wrap && "leading-5")}
+        >
+          {title}
+        </span>
       </Link>
       {onToggleFavorite && (
         <button
@@ -286,10 +314,11 @@ export const AppSidebar = memo(function AppSidebar({
   const allEntries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
   const entryById = useMemo(() => new Map(allEntries.map((e) => [e.id, e])), [allEntries]);
 
-  const { grouping, layout, focusGroup, explorerGroup, splitCatalog } = preferences;
+  const { grouping, layout, focusGroup, explorerGroup } = preferences;
+  const wrapLabels = preferences.labelOverflow === "wrap";
   const view = useMemo(
-    () => buildSidebarView(sections, { grouping, layout, focusGroup, explorerGroup, splitCatalog }),
-    [sections, grouping, layout, focusGroup, explorerGroup, splitCatalog],
+    () => buildSidebarView(sections, { grouping, layout, focusGroup, explorerGroup }),
+    [sections, grouping, layout, focusGroup, explorerGroup],
   );
 
   const activeEntry = useMemo(
@@ -304,10 +333,10 @@ export const AppSidebar = memo(function AppSidebar({
     const owners =
       layout === "accordion"
         ? view.groups
-        : buildSidebarView(sections, { grouping, layout: "accordion", splitCatalog }).groups;
+        : buildSidebarView(sections, { grouping, layout: "accordion" }).groups;
     for (const group of owners) for (const entry of group.entries) map.set(entry.id, group);
     return map;
-  }, [layout, view.groups, sections, grouping, splitCatalog]);
+  }, [layout, view.groups, sections, grouping]);
 
   const activeGroupKey = activeId ? (groupByEntry.get(activeId)?.key ?? null) : null;
   const activeModuleKey = useMemo(() => {
@@ -407,6 +436,7 @@ export const AppSidebar = memo(function AppSidebar({
         shape={shape}
         compact={compact}
         collapsed={collapsed}
+        wrap={wrapLabels}
         favorite={favorite}
         favoriteLabel={favoriteLabelFor(favorite)}
         hintSide={hintSide}
@@ -499,8 +529,10 @@ export const AppSidebar = memo(function AppSidebar({
             <Icon className="size-4" />
           </span>
           <span
+            onPointerEnter={revealClippedLabel}
             className={cn(
-              "min-w-0 flex-1 truncate text-[13px] font-semibold",
+              "min-w-0 flex-1 text-[13px] font-semibold",
+              sidebarLabelClass(wrapLabels),
               holdsActive ? "text-foreground" : "text-foreground/80",
             )}
           >
@@ -593,7 +625,15 @@ export const AppSidebar = memo(function AppSidebar({
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
-                <span className="truncate text-[13px] font-semibold text-foreground">{title}</span>
+                <span
+                  onPointerEnter={revealClippedLabel}
+                  className={cn(
+                    "text-[13px] font-semibold text-foreground",
+                    sidebarLabelClass(wrapLabels),
+                  )}
+                >
+                  {title}
+                </span>
                 {holdsActive && (
                   <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
                 )}
@@ -665,7 +705,14 @@ export const AppSidebar = memo(function AppSidebar({
               <Icon className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13.5px] font-bold leading-5 text-foreground">
+              <p
+                onPointerEnter={revealClippedLabel}
+                className={cn(
+                  "text-[13.5px] font-bold text-foreground",
+                  sidebarLabelClass(wrapLabels),
+                  !wrapLabels && "leading-5",
+                )}
+              >
                 {groupTitle(group, isAr)}
               </p>
               <p className="truncate text-[11px] leading-4 text-muted-foreground">
