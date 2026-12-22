@@ -1538,6 +1538,19 @@ export function formatConfiguredMessage(
   const eventKey = canonicalEventKey(context.event);
   const storedRawShared = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
     ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const eventTemplate = storedV2Shared.events[eventKey]?.template;
+  const greetingText =
+    eventTemplate?.greeting === "custom" && eventTemplate.greetingText != null
+      ? eventTemplate.greetingText
+      : eventTemplate?.greeting === "none"
+        ? ""
+        : settings.customGreeting;
+  const closingText =
+    eventTemplate?.closing === "custom" && eventTemplate.closingText != null
+      ? eventTemplate.closingText
+      : eventTemplate?.closing === "none"
+        ? ""
+        : settings.customClosing;
   const fields = {
     ...settings.fields,
     ...resolveEventFields(
@@ -1562,7 +1575,7 @@ export function formatConfiguredMessage(
     if (fields.showGreeting) {
       parts.push(
         localizedCustomText(
-          settings.customGreeting,
+          greetingText,
           language,
           ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
         ),
@@ -1613,7 +1626,7 @@ export function formatConfiguredMessage(
     if (fields.showClosing) {
       parts.push(
         localizedCustomText(
-          settings.customClosing,
+          closingText,
           language,
           ar ? "نسعد بخدمتكم دائماً ✨" : "Happy to serve you ✨",
         ),
@@ -1635,7 +1648,7 @@ export function formatConfiguredMessage(
 
     if (fields.showGreeting) {
       const greeting = localizedCustomText(
-        settings.customGreeting,
+        greetingText,
         language,
         ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
       );
@@ -1715,7 +1728,7 @@ export function formatConfiguredMessage(
 
     if (fields.showClosing) {
       const closing = localizedCustomText(
-        settings.customClosing,
+        closingText,
         language,
         ar ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨" : "Thank you for your business ✨",
       );
@@ -1741,7 +1754,7 @@ export function formatConfiguredMessage(
   // Top Greeting (if enabled)
   if (fields.showGreeting) {
     const greeting = localizedCustomText(
-      settings.customGreeting,
+      greetingText,
       language,
       ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.",
     );
@@ -1860,7 +1873,7 @@ export function formatConfiguredMessage(
   // Closing & Signature
   if (fields.showClosing) {
     const closing = localizedCustomText(
-      settings.customClosing,
+      closingText,
       language,
       ar
         ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"

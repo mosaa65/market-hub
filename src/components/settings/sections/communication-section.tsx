@@ -1062,7 +1062,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           <div className="grid gap-3 md:grid-cols-2">
             <Panel
               icon={<Sliders />}
-              title={t("البيانات الظاهرة في الرسالة", "Message content")}
+              title={t("الافتراضيات العامة للمحتوى", "Default content settings")}
               meta={
                 <div className="flex items-center gap-1">
                   <CountPill value={activeFields} total={ALL_FIELD_KEYS.length} />
@@ -1078,6 +1078,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               }
               bodyClassName="space-y-2.5"
             >
+              <p className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-2 py-1.5 text-[11px] leading-4 text-muted-foreground">
+                {t(
+                  "هذه القيم افتراضية فقط. لتعديل رسالة صفحة محددة افتح الصفحة من قائمة القوالب وعدّل حقولها؛ التعديل هناك يطبق على تلك الصفحة فقط.",
+                  "These values are defaults only. Expand a page in the templates list to customize its fields; that change applies to that page only.",
+                )}
+              </p>
               {FIELD_GROUPS.map((group) => (
                 <div key={group.en}>
                   <div className="mb-1 px-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1311,6 +1317,76 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                               </button>
                             ))}
                           </div>
+                        </div>
+
+                        {/* تحية وخاتمة مستقلة لهذا الحدث */}
+                        <div className="grid gap-2 border-t border-border/50 pt-2 sm:grid-cols-2">
+                          {(
+                            [
+                              {
+                                key: "greeting" as const,
+                                textKey: "greetingText" as const,
+                                label: t("تحية الصفحة", "Page greeting"),
+                              },
+                              {
+                                key: "closing" as const,
+                                textKey: "closingText" as const,
+                                label: t("خاتمة الصفحة", "Page closing"),
+                              },
+                            ] as const
+                          ).map((row) => {
+                            const template =
+                              v2Config?.template ?? defaultEventConfig(eventKey).template;
+                            const mode = template[row.key];
+                            return (
+                              <div
+                                key={row.key}
+                                className="rounded-lg border border-border/60 bg-muted/20 p-2"
+                              >
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-medium text-foreground">
+                                    {row.label}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      updateEventConfig(eventKey, {
+                                        template: {
+                                          ...template,
+                                          [row.key]: mode === "inherit" ? "custom" : "inherit",
+                                        },
+                                      })
+                                    }
+                                    className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                  >
+                                    {mode === "inherit"
+                                      ? t("تخصيص", "Customize")
+                                      : t("استخدام الافتراضي", "Use default")}
+                                  </button>
+                                </div>
+                                <Input
+                                  value={
+                                    template[row.textKey] ??
+                                    (row.key === "greeting"
+                                      ? draft.customGreeting
+                                      : draft.customClosing)
+                                  }
+                                  disabled={disabled || mode === "inherit" || mode === "none"}
+                                  onChange={(event) =>
+                                    updateEventConfig(eventKey, {
+                                      template: {
+                                        ...template,
+                                        [row.key]: "custom",
+                                        [row.textKey]: event.target.value,
+                                      },
+                                    })
+                                  }
+                                  className="h-8 bg-card text-xs"
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
 
                         {/* حقول هذا الحدث فقط — من سجل الحدث */}
