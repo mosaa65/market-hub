@@ -7,10 +7,6 @@ ALTER TABLE public.payment_splits
   ADD COLUMN IF NOT EXISTS exchange_rate numeric(24,10) NOT NULL DEFAULT 1,
   ADD COLUMN IF NOT EXISTS original_amount numeric(18,2);
 
-UPDATE public.payment_splits
-   SET original_amount = COALESCE(original_amount, amount)
- WHERE original_amount IS NULL;
-
 DO $checks$
 BEGIN
   IF NOT EXISTS (
@@ -25,6 +21,10 @@ $checks$;
 
 CREATE INDEX IF NOT EXISTS ix_payment_splits_currency
   ON public.payment_splits (currency_code, created_at);
+
+UPDATE public.payment_splits
+   SET original_amount = COALESCE(original_amount, amount)
+ WHERE original_amount IS NULL;
 
 COMMENT ON COLUMN public.payment_splits.amount IS
   'القيمة بالعملة الأساسية المستخدمة في التسوية والقيد.';

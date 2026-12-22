@@ -229,17 +229,17 @@ BEGIN
   -- journal_entries
   UPDATE public.journal_entries
      SET currency_code = v_base, base_currency_code = v_base
-   WHERE status <> 'POSTED'
+   WHERE status NOT IN ('POSTED', 'REVERSED')
      AND currency_code = 'YER'
      AND base_currency_code = 'YER';
-  -- journal_lines: الأصل = الأساسي؛ لا نُعدّل سطور القيود المرحّلة
+  -- journal_lines: الأصل = الأساسي؛ لا نُعدّل سطور القيود المرحّلة أو المعكوسة
   UPDATE public.journal_lines jl
      SET currency_code = v_base,
          original_debit = CASE WHEN jl.debit <> 0 THEN jl.debit ELSE jl.original_debit END,
          original_credit = CASE WHEN jl.credit <> 0 THEN jl.credit ELSE jl.original_credit END
    FROM public.journal_entries je
    WHERE je.id = jl.entry_id
-     AND je.status <> 'POSTED'
+     AND je.status NOT IN ('POSTED', 'REVERSED')
      AND jl.original_debit = 0
      AND jl.original_credit = 0;
 

@@ -44,6 +44,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.guard_sales_invoice_walk_in_name() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_sales_invoice_walk_in_name() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.guard_purchase_invoice_walk_in_name()
 RETURNS trigger
@@ -61,6 +63,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.guard_purchase_invoice_walk_in_name() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guard_purchase_invoice_walk_in_name() TO service_role;
 
 DROP TRIGGER IF EXISTS trg_sales_invoice_walk_in_name ON public.sales_invoices;
 CREATE TRIGGER trg_sales_invoice_walk_in_name
