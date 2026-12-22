@@ -296,10 +296,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
         totalTax,
         totalCost,
         grossMargin: calculateGrossMargin(netSales, totalCost),
-        marginPercentage: calculateMarginPercentage(
-          calculateGrossMargin(netSales, totalCost),
-          netSales,
-        ),
+        marginPercentage: calculateMarginPercentage(netSales, totalCost),
       },
       meta: {
         appliedFilters: filters,
@@ -597,7 +594,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         net_sales: groupedNetSales,
         total_cost: groupedCost,
         gross_margin: grossMargin,
-        margin_percentage: calculateMarginPercentage(grossMargin, groupedNetSales),
+        margin_percentage: calculateMarginPercentage(groupedNetSales, groupedCost),
       };
     });
 
@@ -635,7 +632,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         totalTax: round2(totalTax),
         totalCost: roundedTotalCost,
         grossMargin,
-        marginPercentage: calculateMarginPercentage(grossMargin, roundedNetSales),
+        marginPercentage: calculateMarginPercentage(roundedNetSales, roundedTotalCost),
       },
       meta: {
         appliedFilters: filters,
@@ -1181,7 +1178,7 @@ const executeComparisonReport = createServerFn({ method: "POST" })
         netSales: round2(netSales),
         totalCost: round2(totalCost),
         grossMargin: margin,
-        marginPercentage: calculateMarginPercentage(margin, round2(netSales)),
+        marginPercentage: calculateMarginPercentage(round2(netSales), round2(totalCost)),
       };
     };
 
