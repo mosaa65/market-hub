@@ -210,6 +210,7 @@ interface PurchaseUomOption {
 interface Supplier {
   id: string;
   name: string;
+  is_system?: boolean | null;
 }
 
 interface Warehouse {
@@ -2424,7 +2425,7 @@ function CreateDialog({
           .eq("is_custody_item", false)
           .order("name")
           .limit(500),
-        supabase.from("suppliers").select("id,name").eq("is_active", true).order("name"),
+        supabase.from("suppliers").select("id,name,is_system").eq("is_active", true).order("name"),
         supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
       ]);
       const productRows = (ps ?? []) as Product[];
@@ -2714,6 +2715,8 @@ function CreateDialog({
     })),
   );
   const paidN = paymentMethod === "split" ? splitPaid : Number(paid || 0);
+  // المورد النقدي لا يحمل رصيدًا: لا يظهر «آجل» معه، والفاتورة تُسدَّد بالكامل.
+  const isCashSupplierSelected = Boolean(suppliers.find((s) => s.id === supplierId)?.is_system);
   const purchaseSplits = splitPaymentLines
     .map((line) => {
       const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
@@ -2734,6 +2737,13 @@ function CreateDialog({
     if (loading) return;
     if (!warehouseId || !supplierId) return toast.error(t("purchases.select_ws"));
     if (cart.length === 0) return toast.error(t("purchases.add_items"));
+    if (isCashSupplierSelected && Math.round((total - (Number(paidN) || 0)) * 100) / 100 > 0) {
+      return toast.error(
+        lang === "ar"
+          ? "لا يمكن الشراء بالآجل من المورد النقدي؛ سدّد كامل قيمة الفاتورة أو اختر موردًا مسجّلًا"
+          : "Cash supplier purchases cannot be on credit; pay in full or pick a registered supplier",
+      );
+    }
 
     const invalidLine = cart.find(
       (line) =>
@@ -3221,7 +3231,7 @@ function CreateDialog({
               }}
               settlement={paymentSelection}
               onSettlementChange={setPaymentSelection}
-              includeCredit={true}
+              includeCredit={!isCashSupplierSelected}
               onChooseSplit={chooseSplitPayment}
               isSplitMode={paymentMethod === "split"}
               splitSummary={

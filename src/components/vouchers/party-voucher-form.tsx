@@ -3,6 +3,7 @@
  *   • سند قبض عميل       (customer_receipt)
  *   • سند صرف عميل       (customer_payment) — صرف من الرصيد الدائن
  *   • سند صرف مورد       (supplier_payment)
+ *   • سند قبض من مورد    (supplier_receipt) — استرداد رصيد مدفوع له مقدمًا
  *
  * يوحّد الشكل والترتيب والتنقل فقط؛ الترحيل المحاسبي يبقى عند كل شاشة.
  *
@@ -26,7 +27,8 @@ import { cn } from "@/lib/utils";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 
-export type PartyVoucherKind = "customer_receipt" | "customer_payment" | "supplier_payment";
+export type PartyVoucherKind =
+  "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
 
 type VoucherPaymentContext = "customer_collection" | "purchases";
 
@@ -34,6 +36,7 @@ const CONTEXT_BY_KIND: Record<PartyVoucherKind, VoucherPaymentContext> = {
   customer_receipt: "customer_collection",
   customer_payment: "customer_collection",
   supplier_payment: "purchases",
+  supplier_receipt: "purchases",
 };
 
 const EMPTY_SETTLEMENT: PaymentSettlementSelection = { method: "cash", paymentMethodId: "cash" };
@@ -274,6 +277,12 @@ const COPY: Record<
     method: "طريقة ومصدر الصرف",
     notes: "مثال: سداد دفعة من حساب المورد...",
     tone: "out",
+  },
+  supplier_receipt: {
+    amount: "المبلغ المسترد من المورد",
+    method: "طريقة الاستلام والوعاء المستلِم",
+    notes: "مثال: استرداد الدفعة المقدمة بعد إلغاء الطلبية...",
+    tone: "in",
   },
 };
 

@@ -106,6 +106,30 @@ export const refundCustomerCreditSchema = z.object({
 
 export class RefundCustomerCreditDto extends createZodDto(refundCustomerCreditSchema) {}
 
+/** سند قبض من مورد: استرداد رصيد مدفوع له مقدمًا (رصيده المدين لدينا). */
+export const refundSupplierAdvanceSchema = z.object({
+  supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
+  amount: z
+    .number()
+    .positive({ message: "مبلغ الاسترداد يجب أن يكون أكبر من صفر" })
+    .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, {
+      message: "مبلغ الاسترداد يقبل خانتين عشريتين كحد أقصى",
+    }),
+  paymentMethod: z.string().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  refundDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  reference: z.string().trim().max(100).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export class RefundSupplierAdvanceDto extends createZodDto(refundSupplierAdvanceSchema) {}
+
 export const recordCustomerAdvancePaymentSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   amount: z.number().positive({ message: "مبلغ الدفعة المقدمة يجب أن يكون أكبر من صفر" }),

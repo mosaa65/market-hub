@@ -19,6 +19,7 @@ import {
   BounceChequeDto,
   RecalcCustomerBalanceDto,
   RefundCustomerCreditDto,
+  RefundSupplierAdvanceDto,
   RecordCustomerAdvancePaymentDto,
   RecordCustomerPaymentSplitsDto,
 } from "../dto/treasury.dto";
@@ -139,6 +140,18 @@ export class TreasuryController {
     @Body() dto: RefundCustomerCreditDto,
   ) {
     const result = await this.treasuryService.refundCustomerCredit(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("supplier-refunds")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "سند قبض من مورد لاسترداد رصيد مدفوع له مقدمًا" })
+  @ApiResponse({ status: 201, description: "تم تسجيل سند استرداد المورد بنجاح" })
+  async refundSupplierAdvance(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RefundSupplierAdvanceDto,
+  ) {
+    const result = await this.treasuryService.refundSupplierAdvance(session, dto);
     return { ok: true, ...result };
   }
 

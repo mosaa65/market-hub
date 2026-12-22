@@ -450,6 +450,57 @@ function supplierVoucherToCashEntry(
   };
 }
 
+interface SupplierRefundRow {
+  id: string;
+  voucher_number: string | null;
+  supplier_id: string | null;
+  amount: number | null;
+  payment_method: string | null;
+  refund_date: string;
+  notes: string | null;
+  created_at?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  suppliers?: { name: string } | null;
+}
+
+/** سند قبض استرداد دفعة مقدمة من مورد → وارد إلى الصندوق/البنك المستلم. */
+function supplierRefundToCashEntry(
+  row: SupplierRefundRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry | null {
+  const amt = Number(row.amount ?? 0);
+  if (amt <= 0) return null;
+  const who = row.suppliers?.name ?? (lang === "ar" ? "مورد" : "Supplier");
+  const ref = row.voucher_number?.trim() || null;
+  const settlementId = movementSettlementId(row);
+  return {
+    id: `sr-cash:${row.id}`,
+    occurredAt: row.created_at || `${row.refund_date}T00:00:00Z`,
+    kind: "payment",
+    debit: amt,
+    credit: 0,
+    reference: ref,
+    description:
+      row.notes ||
+      (lang === "ar"
+        ? `استرداد دفعة مقدمة من المورد ${who} (${ref})`
+        : `Prepayment refund from ${who} (${ref})`),
+    referenceId: row.id,
+    referenceType: "supplier_refund",
+    meta: {
+      entitySource: "supplier_refunds",
+      paymentMethod: row.payment_method,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: who,
+      voucherNumber: row.voucher_number,
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
 /** تحويل مصروف إلى صادر صندوق */
 export interface TreasuryVoucherRow {
   id: string;
@@ -730,6 +781,7 @@ export async function loadCashStatement(
     treasuryTransfersRes,
     salesReturnsInitialRes,
     purchaseReturnsInitialRes,
+    supplierRefundsRes,
   ] = await Promise.all([
     // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
     (supabase as any).from("cashboxes").select("id,name_ar,code,is_active,is_default"),
@@ -834,6 +886,13 @@ export async function loadCashStatement(
           "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, suppliers(name)",
         ),
     ).order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("supplier_refunds")
+        .select(
+          "id, voucher_number, supplier_id, amount, payment_method, refund_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
+        ),
+    ).order("created_at", { ascending: true }),
   ]);
 
   let salesReturnsRes = salesReturnsInitialRes;
@@ -887,6 +946,15 @@ export async function loadCashStatement(
     ["sales_returns", salesReturnsRes, false],
     ["purchase_returns", purchaseReturnsRes, false],
   ];
+  // جدول الاستردادات قد لا يوجد قبل تطبيق ترحيله؛ لا يُعد ذلك نقصًا في البيانات.
+  if (
+    supplierRefundsRes?.error &&
+    !/supplier_refunds|does not exist|schema cache/i.test(
+      String(supplierRefundsRes.error.message ?? ""),
+    )
+  ) {
+    namedResults.push(["supplier_refunds", supplierRefundsRes, false]);
+  }
 
   let coreTotal = 0;
   let coreFailed = 0;
@@ -1134,6 +1202,14 @@ export async function loadCashStatement(
     entry.sourceKind = "derived";
     entries.push(entry);
   }
+  for (const row of (supplierRefundsRes?.error
+    ? []
+    : (supplierRefundsRes?.data ?? [])) as unknown as SupplierRefundRow[]) {
+    const entry = supplierRefundToCashEntry(row, lang);
+    if (!entry) continue;
+    entry.sourceKind = "derived";
+    entries.push(entry);
+  }
   for (const row of (treasuryVouchersRes?.error
     ? []
     : (treasuryVouchersRes?.data ?? [])) as unknown as TreasuryVoucherRow[]) {
@@ -1278,7 +1354,8 @@ export async function loadCashStatement(
         (row) =>
           row.debit > 0 &&
           row.referenceType !== "treasury_transfer" &&
-          row.referenceType !== "purchase_return",
+          row.referenceType !== "purchase_return" &&
+          row.referenceType !== "supplier_refund",
       )
       .reduce((sum, row) => sum + row.debit, 0),
   );
@@ -1301,7 +1378,9 @@ export async function loadCashStatement(
   );
   const purchaseRefunds = round2(
     filteredEntries
-      .filter((row) => row.referenceType === "purchase_return")
+      .filter(
+        (row) => row.referenceType === "purchase_return" || row.referenceType === "supplier_refund",
+      )
       .reduce((sum, row) => sum + row.debit, 0),
   );
   const expenses = round2(

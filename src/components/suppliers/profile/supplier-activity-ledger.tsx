@@ -7,6 +7,7 @@
  */
 import { Fragment, useMemo, useState } from "react";
 import {
+  HandCoins,
   ArrowDownUp,
   Banknote,
   ChevronDown,
@@ -38,6 +39,12 @@ const KIND_META: Record<
     en: "Payment",
     tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
     icon: Banknote,
+  },
+  refund: {
+    ar: "سند قبض استرداد",
+    en: "Refund receipt",
+    tint: "bg-teal-500/10 text-teal-600 dark:text-teal-300",
+    icon: HandCoins,
   },
   return: {
     ar: "مرتجع",
@@ -119,7 +126,7 @@ export function SupplierActivityLedger({
       all: rows.length,
       invoice: rows.filter((r) => r.kind === "invoice").length,
       open: rows.filter(isOpen).length,
-      payment: rows.filter((r) => r.kind === "payment").length,
+      payment: rows.filter((r) => r.kind === "payment" || r.kind === "refund").length,
       return: rows.filter((r) => r.kind === "return").length,
       opening: rows.filter((r) => r.kind === "opening" || r.kind === "adjustment").length,
     }),
@@ -131,7 +138,7 @@ export function SupplierActivityLedger({
     let list = rows.filter((r) => {
       if (tab === "invoice" && r.kind !== "invoice") return false;
       if (tab === "open" && !isOpen(r)) return false;
-      if (tab === "payment" && r.kind !== "payment") return false;
+      if (tab === "payment" && r.kind !== "payment" && r.kind !== "refund") return false;
       if (tab === "return" && r.kind !== "return") return false;
       if (tab === "opening" && r.kind !== "opening" && r.kind !== "adjustment") return false;
       if (!q) return true;
@@ -162,6 +169,7 @@ export function SupplierActivityLedger({
         g.paid += invoicePaidAtIssue(r);
       }
       if (r.kind === "payment") g.paid += r.amount;
+      if (r.kind === "refund") g.paid -= r.amount;
     }
     return out;
   }, [visible]);
@@ -170,7 +178,7 @@ export function SupplierActivityLedger({
     { key: "all", ar: "الكل", en: "All", count: counts.all },
     { key: "invoice", ar: "الفواتير", en: "Invoices", count: counts.invoice },
     { key: "open", ar: "غير مسددة", en: "Unpaid", count: counts.open, hideEmpty: true },
-    { key: "payment", ar: "سندات الصرف", en: "Payments", count: counts.payment },
+    { key: "payment", ar: "السندات", en: "Vouchers", count: counts.payment },
     { key: "return", ar: "المرتجعات", en: "Returns", count: counts.return, hideEmpty: true },
     {
       key: "opening",
@@ -352,7 +360,7 @@ function LedgerRow({
       ? row.paymentMethod && row.paymentMethod !== "—"
         ? row.paymentMethod
         : (row.description ?? "")
-      : row.kind === "payment"
+      : row.kind === "payment" || row.kind === "refund"
         ? [row.paymentMethod !== "—" ? row.paymentMethod : null, row.description]
             .filter(Boolean)
             .join(" · ")

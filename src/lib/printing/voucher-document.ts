@@ -152,3 +152,73 @@ export function buildSupplierVoucherDocument(
     },
   };
 }
+
+export interface SupplierRefundVoucherData {
+  id: string;
+  voucherNumber: string;
+  date: string;
+  amount: number;
+  currency?: string;
+  method: string;
+  supplier: VoucherPartyData;
+  cashboxName?: string | null;
+  bankAccountName?: string | null;
+  notes?: string | null;
+  /** رصيد المورد بعد الاسترداد (سالب = ما بقي مدفوعًا مقدمًا لدينا عنده). */
+  remainingBalance?: number | null;
+  reference?: string | null;
+}
+
+/**
+ * سند قبض من مورد — استرداد رصيد مدفوع له مقدمًا.
+ * قبض فعلي يدخل الخزينة، فيُطبع كسند قبض برقم سلسلة سندات القبض.
+ */
+export function buildSupplierRefundVoucherDocument(
+  data: SupplierRefundVoucherData,
+  companyName = "Vortex ERP",
+  currency = "ر.ي",
+): UnifiedDocumentData {
+  const methodDesc = data.bankAccountName
+    ? `${data.method} (${data.bankAccountName})`
+    : data.cashboxName
+      ? `${data.method} (${data.cashboxName})`
+      : data.method;
+
+  const memo = data.notes?.trim() || "استرداد دفعة مقدمة من المورد";
+  const remainingAdvance = Math.max(0, -(Number(data.remainingBalance) || 0));
+
+  return {
+    docType: "payment_receipt",
+    title: "سند قبض — استرداد من مورد (Supplier Refund Receipt)",
+    number: data.voucherNumber,
+    relatedRef: data.reference ? `مرجع ${data.reference}` : undefined,
+    date: data.date ? new Date(data.date).toISOString() : new Date().toISOString(),
+    partyLabel: "استلمنا من المورد:",
+    partyName: data.supplier.name,
+    partyPhone: data.supplier.phone || undefined,
+    warehouse: data.cashboxName || data.bankAccountName || "الخزينة الرئيسية",
+    payment: methodDesc,
+    status: "معتمد ومرحل",
+    subtotal: data.amount,
+    tax: 0,
+    discount: 0,
+    total: data.amount,
+    paid: data.amount,
+    balance: remainingAdvance,
+    currency: data.currency || currency,
+    notes: memo,
+    lines: [
+      {
+        product: memo,
+        qty: 1,
+        unit: "سند",
+        price: data.amount,
+        total: data.amount,
+        code: data.voucherNumber,
+      },
+    ],
+    company: {
+      name: companyName,
+    },
+  };
+}

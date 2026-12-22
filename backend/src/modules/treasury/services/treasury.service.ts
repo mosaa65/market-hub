@@ -20,6 +20,7 @@ import {
   RecalcCustomerBalanceDto,
   RecordCustomerPaymentSplitsDto,
   RefundCustomerCreditDto,
+  RefundSupplierAdvanceDto,
   RecordCustomerAdvancePaymentDto,
   RecordTreasuryTransferDto,
 } from "../dto/treasury.dto";
@@ -30,6 +31,10 @@ import { resolveDocumentCurrency } from "../../currency/services/currency-wiring
 import { computeRealizedFx } from "../../currency/services/fx-calculator";
 import { FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "../../currency/services/fx.service";
 import { randomUUID } from "node:crypto";
+import {
+  assertNotCreditTender,
+  resolveWritablePaymentMethod,
+} from "../../../core/database/payment-method-resolver";
 
 function round2(num: number): number {
   return Math.round(num * 100) / 100;
@@ -669,6 +674,143 @@ export class TreasuryService {
   }
 
   /**
+   * سند قبض من مورد — استرداد رصيد مدفوع له مقدمًا.
+   *
+   * الرصيد المدين للمورد (دفعنا له أكثر من مستحقاته) أصلٌ لنا عنده. الاسترداد:
+   *   - دفتر المورد: حركة دائنة بالمبلغ (يقترب رصيده المدين من الصفر).
+   *   - القيد: مدين الصندوق أو البنك المختار / دائن ذمم الموردين 2111 (طرف: المورد).
+   *   - الرقم: من تسلسل سند القبض العام، لأنه قبض فعلي يدخل الخزينة.
+   * الرصيد المتاح يُقرأ من دفتر المورد داخل قفل صفه، فلا يمكن استرداد أكثر منه،
+   * ومشغّل قاعدة البيانات يعيد الفحص نفسه كخط دفاع ثانٍ.
+   */
+  async refundSupplierAdvance(
+    session: ServerSession,
+    input: RefundSupplierAdvanceDto,
+  ): Promise<{
+    refundId: string;
+    voucherNumber: string;
+    journalEntryId: string;
+    newBalance: number;
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+
+      const supplier = await this.treasuryRepo.getSupplierForPayment(tx, input.supplierId);
+      if (!supplier) {
+        throw new NotFoundError("المورد المحدد غير موجود");
+      }
+      if (supplier.is_system || supplier.system_key === "CASH_SUPPLIER") {
+        throw new BusinessRuleError(
+          "لا يمكن استرداد رصيد من المورد النقدي؛ المورد النقدي لا يحمل رصيدًا",
+        );
+      }
+
+      const amount = round2(input.amount);
+      const balanceBefore = await this.treasuryRepo.supplierLedgerBalance(tx, input.supplierId);
+      const availableAdvance = Math.max(0, round2(-balanceBefore));
+      if (availableAdvance <= 0) {
+        throw new BusinessRuleError("لا يوجد رصيد مدفوع مقدمًا لدى هذا المورد لاسترداده");
+      }
+      if (amount > availableAdvance + 0.001) {
+        throw new BusinessRuleError(
+          `مبلغ الاسترداد (${amount}) يتجاوز الرصيد المدفوع مقدمًا لدى المورد (${availableAdvance})`,
+        );
+      }
+
+      const rawMethod = (input.paymentMethodId || input.paymentMethod || "cash").trim() || "cash";
+      if (rawMethod === "cheque" || input.paymentMethod === "cheque") {
+        throw new BusinessRuleError(
+          "استرداد رصيد المورد يكون نقدًا أو تحويلًا بنكيًا أو محفظة؛ الشيكات تُسجّل من سجل الشيكات",
+        );
+      }
+      const method = await resolveWritablePaymentMethod(tx, rawMethod, "purchases");
+      assertNotCreditTender(method, "سند استرداد المورد");
+      if (method === "cheque") {
+        throw new BusinessRuleError(
+          "استرداد رصيد المورد يكون نقدًا أو تحويلًا بنكيًا أو محفظة؛ الشيكات تُسجّل من سجل الشيكات",
+        );
+      }
+      if (input.cashboxId && input.bankAccountId) {
+        throw new BusinessRuleError("اختر وعاءً ماليًا واحدًا: صندوقًا أو حسابًا بنكيًا");
+      }
+
+      const refundDate = input.refundDate ?? businessTodayKey();
+      // يتأكد من الوعاء وحسابه المحاسبي قبل حجز رقم السند.
+      const debitAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        paymentMethodId: input.paymentMethodId,
+        method,
+      });
+
+      const voucherNumber = await this.treasuryRepo.nextTreasuryReceiptVoucherNumber(tx);
+      const balanceAfter = round2(balanceBefore + amount);
+      const reference = input.reference?.trim() || null;
+      const notes = input.notes?.trim() || null;
+
+      const refundId = await this.treasuryRepo.insertSupplierRefund(tx, {
+        supplierId: input.supplierId,
+        voucherNumber,
+        amount,
+        refundDate,
+        paymentMethod: method,
+        paymentMethodId: input.paymentMethodId ?? null,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        reference,
+        notes,
+        balanceBefore,
+        balanceAfter,
+        createdBy: session.userId,
+      });
+
+      const ledgerNote = [
+        notes,
+        reference ? `مرجع: ${reference}` : null,
+        `سند قبض استرداد من مورد رقم: ${voucherNumber}`,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+      await this.treasuryRepo.insertSupplierLedgerRefund(tx, {
+        supplierId: input.supplierId,
+        refundId,
+        amount,
+        notes: ledgerNote,
+        createdBy: session.userId,
+        refundDate,
+      });
+
+      const newBalance = await this.treasuryRepo.recalculateSupplierBalance(tx, input.supplierId);
+      this.cacheService.delete("catalog:suppliers");
+
+      const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `سند قبض ${voucherNumber} — استرداد دفعة مقدمة من المورد ${supplier.name}`,
+        entryDate: refundDate,
+        sourceType: "supplier_refund",
+        sourceId: refundId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: debitAccount,
+            debit: amount,
+            memo: `قبض استرداد من المورد — سند ${voucherNumber}`,
+          },
+          {
+            account_code: "2111",
+            credit: amount,
+            partner_type: "supplier",
+            partner_id: input.supplierId,
+            memo: `استرداد دفعة مقدمة من المورد — سند ${voucherNumber}`,
+          },
+        ],
+      });
+      await this.treasuryRepo.setSupplierRefundJournal(tx, refundId, entryId);
+
+      return { refundId, voucherNumber, journalEntryId: entryId, newBalance };
+    });
+  }
+
+  /**
    * تسجيل دفعة مقدمة من عميل (Customer Advance Payment)
    *
    * تقوم بتوزيع المبلغ تلقائياً على أقدم الفواتير المفتوحة أولاً ثم تعجز البقية كدفعة مقدمة،
@@ -1205,10 +1347,7 @@ export class TreasuryService {
       }
 
       // حساب البنك الفعلي الذي أُودع فيه الشيك (لا نعتمد الكود العام 1111).
-      const clearingAccountCode = await this.bankAccountCode(
-        tx,
-        input.clearingBankAccountId,
-      );
+      const clearingAccountCode = await this.bankAccountCode(tx, input.clearingBankAccountId);
       if (!clearingAccountCode) {
         throw new BusinessRuleError(
           "الحساب البنكي المختار لتحصيل الشيك غير نشط أو غير مربوط بحساب محاسبي قابل للترحيل",
@@ -1287,10 +1426,9 @@ export class TreasuryService {
           [cheque.payment_id, reason],
         );
       } else if (cheque.invoice_id) {
-        await tx.query(
-          `SELECT id FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
-          [cheque.invoice_id],
-        );
+        await tx.query(`SELECT id FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`, [
+          cheque.invoice_id,
+        ]);
         const { rows } = await tx.query<{ paid: string; invoice_number: string }>(
           `UPDATE public.sales_invoices
               SET paid = greatest(round(paid - $2::numeric, 2), 0),

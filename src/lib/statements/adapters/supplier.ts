@@ -348,6 +348,7 @@ function supplierLedgerEntryKind(row: SupplierLedgerRow): {
   }
   if (
     refType === "supplier_payment" ||
+    refType === "supplier_refund" ||
     refType === "purchase_invoice_payment" ||
     entryType === "PAYMENT" ||
     entryType === "ADVANCE"
@@ -409,7 +410,7 @@ export async function loadSupplierStatement(
   const warnings: string[] = [];
   let partialData = false;
 
-  const [supplierRes, documentsResult, ledgerRes, paymentsRes] = await Promise.all([
+  const [supplierRes, documentsResult, ledgerRes, paymentsRes, refundsRes] = await Promise.all([
     supabase
       .from("suppliers")
       .select("id, name, phone, email, address, balance")
@@ -428,6 +429,10 @@ export async function loadSupplierStatement(
       .order("id", { ascending: true }),
     (supabase as any)
       .from("supplier_payments")
+      .select("id, voucher_number, payment_method, cashbox_id, bank_account_id")
+      .eq("supplier_id", supplierId),
+    (supabase as any)
+      .from("supplier_refunds")
       .select("id, voucher_number, payment_method, cashbox_id, bank_account_id")
       .eq("supplier_id", supplierId),
   ]);
@@ -507,6 +512,19 @@ export async function loadSupplierStatement(
     ).map((row) => [row.id, row]),
   );
 
+  // سندات قبض استرداد الدفعات المقدمة (قد لا يوجد الجدول قبل تطبيق ترحيله).
+  const refundById = new Map(
+    (
+      (refundsRes.error ? [] : (refundsRes.data ?? [])) as Array<{
+        id: string;
+        voucher_number: string | null;
+        payment_method: string | null;
+        cashbox_id?: string | null;
+        bank_account_id?: string | null;
+      }>
+    ).map((row) => [row.id, row]),
+  );
+
   const ledgerRows = (ledgerRes.data ?? []) as SupplierLedgerRow[];
   const entries = ledgerRows.map((row) => {
     let reference: string | null = null;
@@ -547,6 +565,15 @@ export async function loadSupplierStatement(
         meta.paymentMethod = payment.payment_method ?? undefined;
         cashboxId = payment.cashbox_id ?? null;
         bankAccountId = payment.bank_account_id ?? null;
+      }
+    } else if (row.reference_type === "supplier_refund" && row.reference_id) {
+      const refund = refundById.get(row.reference_id);
+      meta.isSupplierRefund = true;
+      if (refund) {
+        reference = refund.voucher_number;
+        meta.paymentMethod = refund.payment_method ?? undefined;
+        cashboxId = refund.cashbox_id ?? null;
+        bankAccountId = refund.bank_account_id ?? null;
       }
     } else if (row.reference_type === "purchase_invoice_payment" && row.reference_id) {
       const invoice = invoiceById.get(row.reference_id);
