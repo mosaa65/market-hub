@@ -29,7 +29,6 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
-import { formatUnitLabel } from "@/lib/unit-label";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -63,11 +62,7 @@ import {
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { Button } from "@/components/ui/button";
 import { purchaseKeys, QUERY_KEYS } from "@/lib/query-keys";
-import {
-  PurchaseProductFinder,
-  type PurchasableProduct,
-  type PurchasableUom,
-} from "./purchase-product-finder";
+import { PurchaseProductFinder, type PurchasableProduct } from "./purchase-product-finder";
 import { PurchaseLinesGrid, type PurchaseCartLine, type UnitOption } from "./purchase-lines-grid";
 import { PurchaseSummaryPanel, type SummarySupplier } from "./purchase-summary-panel";
 import {
@@ -85,6 +80,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
+import { usePurchasableProducts } from "@/hooks/use-product-catalog";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -138,7 +134,6 @@ export function PurchaseInvoiceComposer({
   const [walkInName, setWalkInName] = useState("");
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
-  const [products, setProducts] = useState<PurchasableProduct[]>([]);
   const [cart, setCart] = useState<PurchaseCartLine[]>([]);
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const [focusLineRequest, setFocusLineRequest] = useState(0);
@@ -234,7 +229,22 @@ export function PurchaseInvoiceComposer({
   }
 
   // Loading & Edit state
-  const [loading, setLoading] = useState(true);
+  const [lookupsLoading, setLoading] = useState(true);
+  /**
+   * الأصناف من كاش الكتالوج المشترك مع تحديث لحظي (Realtime) للأسعار والوحدات
+   * والباركود — تُجلب بالتوازي مع الموردين والمستودعات لا بعدها.
+   */
+  const {
+    products,
+    isLoading: productsLoading,
+    error: productsError,
+    refetch: refetchProducts,
+  } = usePurchasableProducts(isRtl ? "ar" : "en");
+  const loading = lookupsLoading || productsLoading;
+  useEffect(() => {
+    if (!productsError) return;
+    toast.error(isRtl ? "تعذر تحميل الأصناف" : "Failed to load products");
+  }, [productsError, isRtl]);
   const [submitting, setSubmitting] = useState(false);
   const [editContext, setEditContext] = useState<PurchaseEditContext | null>(null);
   const [editLoading, setEditLoading] = useState(false);
@@ -319,23 +329,8 @@ export function PurchaseInvoiceComposer({
           ]),
         );
       }
-      const productsRes = (await (supabase as any)
-        .from("products")
-        .select(
-          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, item_class, item_nature, inventory_policy, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
-        )
-        .eq("is_active", true)
-        .eq("is_custody_item", false)
-        .eq("is_purchasable", true)
-        .order("name")
-        .limit(1000)) as unknown as {
-        data: Array<Record<string, unknown>> | null;
-        error: { message: string } | null;
-      };
-
       if (suppliersRes.error) throw suppliersRes.error;
       if (whRes.error) throw whRes.error;
-      if (productsRes.error) throw productsRes.error;
 
       const supplierRows = (suppliersRes.data ?? []) as SummarySupplier[];
       setSuppliers(supplierRows);
@@ -349,141 +344,6 @@ export function PurchaseInvoiceComposer({
       if (whRows.length) {
         setWarehouseId((current) => current || whRows[0].id);
       }
-
-      // Fetch product UOMs and company costs
-      const rawProducts = (productsRes.data ?? []) as any[];
-      const pIds = rawProducts.map((p) => p.id);
-      const productCostMap = new Map<string, number>(
-        rawProducts.map((p) => [p.id, Number(p.cost_price || 0)]),
-      );
-
-      const uomMap = new Map<string, PurchasableUom[]>();
-      const baseCosts = new Map<string, number>();
-
-      if (pIds.length > 0) {
-        const [uomsRes, companyItemsRes] = await Promise.all([
-          (supabase as any)
-            .from("product_uoms")
-            .select(
-              "id, product_id, unit_id, factor_to_base, quantity_increment, can_purchase, is_default_purchase, unit:units!product_uoms_unit_id_fkey(short_name, name, name_ar)",
-            )
-            .in("product_id", pIds)
-            .eq("is_active", true),
-          (supabase as any)
-            .from("company_items")
-            .select("item_id, default_cost")
-            .eq("company_id", 1)
-            .eq("is_active", true)
-            .in("item_id", pIds),
-        ]);
-
-        if (companyItemsRes.data) {
-          for (const item of companyItemsRes.data) {
-            if (item.default_cost != null) {
-              baseCosts.set(item.item_id, Number(item.default_cost));
-            }
-          }
-        }
-
-        if (uomsRes.data && !uomsRes.error) {
-          const uomList = uomsRes.data as any[];
-          const uomIds = uomList.map((u) => u.id);
-
-          const [pricesRes, barcodesRes] = uomIds.length
-            ? await Promise.all([
-                (supabase as any)
-                  .from("product_uom_prices")
-                  .select("product_uom_id, purchase_price")
-                  .in("product_uom_id", uomIds)
-                  .eq("company_id", 1),
-                (supabase as any)
-                  .from("product_uom_barcodes")
-                  .select("product_uom_id, barcode")
-                  .in("product_uom_id", uomIds),
-              ])
-            : [{ data: [] }, { data: [] }];
-
-          const priceByUom = new Map<string, number>();
-          for (const p of pricesRes.data ?? []) {
-            if (p.purchase_price != null)
-              priceByUom.set(p.product_uom_id, Number(p.purchase_price));
-          }
-
-          const barcodesByUom = new Map<string, string[]>();
-          for (const b of barcodesRes.data ?? []) {
-            const arr = barcodesByUom.get(b.product_uom_id) ?? [];
-            arr.push(b.barcode);
-            barcodesByUom.set(b.product_uom_id, arr);
-          }
-
-          for (const row of uomList) {
-            if (row.can_purchase === false) continue;
-            const companyCost = baseCosts.get(row.product_id);
-            const productCost = productCostMap.get(row.product_id) ?? 0;
-            const bCost = companyCost != null && companyCost > 0 ? companyCost : productCost;
-            const factor = Number(row.factor_to_base) || 1;
-            const uomPrice = priceByUom.get(row.id);
-            const list = uomMap.get(row.product_id) ?? [];
-            const unit = row.unit;
-            list.push({
-              unit_id: row.unit_id,
-              factor_to_base: factor,
-              cost_price: uomPrice != null && uomPrice > 0 ? uomPrice : bCost * factor,
-              quantity_increment: Number(row.quantity_increment) || 1,
-              label: unit
-                ? formatUnitLabel(
-                    isRtl ? unit.name_ar || unit.name : unit.name || unit.name_ar,
-                    unit.short_name,
-                  )
-                : "",
-              is_default_purchase: row.is_default_purchase === true,
-              barcodes: barcodesByUom.get(row.id) ?? [],
-            });
-            uomMap.set(row.product_id, list);
-          }
-        }
-      }
-
-      // Map to PurchasableProduct
-      const purchasableProducts: PurchasableProduct[] = rawProducts.map((p) => {
-        const uoms = uomMap.get(p.id) ?? [];
-        const companyCost = baseCosts.get(p.id);
-        const baseCost =
-          companyCost != null && companyCost > 0 ? companyCost : Number(p.cost_price || 0);
-        const baseUnitLabel = p.unit
-          ? p.unit.short_name ||
-            (isRtl ? p.unit.name_ar || p.unit.name : p.unit.name || p.unit.name_ar)
-          : null;
-        const defaultUom = uoms.find((u) => u.is_default_purchase) ?? uoms[0];
-        const effectiveCost =
-          defaultUom && defaultUom.cost_price > 0
-            ? defaultUom.cost_price
-            : baseCost * (defaultUom?.factor_to_base ?? 1);
-
-        return {
-          id: p.id,
-          sku: p.sku,
-          barcode: p.barcode,
-          name: (isRtl ? p.name_ar || p.name : p.name || p.name_ar) as string,
-          cost_price: effectiveCost,
-          base_cost_price: baseCost,
-          tax_rate: Number(p.tax_rate || 0),
-          unit_id: p.unit_id,
-          item_class: p.item_class ?? null,
-          item_nature: p.item_nature ?? null,
-          inventory_policy: p.inventory_policy ?? null,
-          package_weight_kg: p.package_weight_kg ? Number(p.package_weight_kg) : null,
-          on_hand: 0,
-          base_unit_label: baseUnitLabel,
-          purchase_uoms: uoms,
-          default_purchase_uom_id: defaultUom?.unit_id ?? p.unit_id,
-          default_purchase_factor: defaultUom?.factor_to_base ?? 1,
-          default_unit_label: defaultUom?.label ?? baseUnitLabel,
-          tracking: p.tracking,
-        };
-      });
-
-      setProducts(purchasableProducts);
     } catch (err: any) {
       console.error(err);
       toast.error(isRtl ? "تعذر تحميل بيانات الفاتورة" : "Failed to load purchase data");
@@ -1843,7 +1703,8 @@ export function PurchaseInvoiceComposer({
                   <PurchaseProductFinder
                     products={products}
                     isRtl={isRtl}
-                    disabled={loading || (isEditMode && !editHydrated)}
+                    disabled={lookupsLoading || (isEditMode && !editHydrated)}
+                    loading={productsLoading}
                     onPick={handlePickProduct}
                     onTabForward={() => {
                       const firstInput = scopeRef.current?.querySelector(
@@ -2055,6 +1916,7 @@ export function PurchaseInvoiceComposer({
               setSupplierId(created.id);
             }
             void loadData();
+            void refetchProducts();
           }}
         />
 
@@ -2075,6 +1937,7 @@ export function PurchaseInvoiceComposer({
               setWarehouseId(created.id);
             }
             void loadData();
+            void refetchProducts();
           }}
         />
 

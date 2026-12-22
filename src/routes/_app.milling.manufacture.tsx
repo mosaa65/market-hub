@@ -58,6 +58,8 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import { useProductCatalogRealtime } from "@/hooks/use-product-catalog";
+import { useRealtimeSubscription } from "@/domains/realtime/realtime-subscriptions";
 import type { SellableProduct } from "@/lib/sales-invoice";
 import { ProductionLinesGrid } from "@/components/production/production-lines-grid";
 import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
@@ -168,6 +170,18 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     queryKey: ["company-production"],
     queryFn: loadProductionLookups,
     staleTime: 60_000,
+  });
+  /*
+   * تحديث لحظي لباحث المواد والنواتج: تغيّر صنف أو سعر أو وحدة، أو أي حركة
+   * مخزون (بيع من نقطة بيع، شراء، تسوية)، يحدّث القوائم والأرصدة دون إعادة فتح
+   * الشاشة. مدير Realtime يجمع الأحداث المتلاحقة في طلب واحد.
+   */
+  useProductCatalogRealtime(["company-production"]);
+  useRealtimeSubscription({
+    domain: "production",
+    table: "inventory",
+    queryKeys: [["company-production"]],
+    mode: "invalidate",
   });
   /* بنود المصروفات المؤهلة في استعلام مستقل خفيف — إضافة مصروف لا تعيد جلب كل الشاشة. */
   const expenseSourcesQuery = useQuery({
@@ -1259,6 +1273,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                 <InvoiceProductFinder
                   products={materialFinderProducts}
                   isRtl
+                  loading={query.isPending}
                   inputRef={materialSearchInputRef}
                   listId="production-material-results"
                   placeholder="ابحث عن مادة خام أو مواد تعبئة وتغليف… ( / )"
@@ -1342,6 +1357,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                 <InvoiceProductFinder
                   products={outputFinderProducts}
                   isRtl
+                  loading={query.isPending}
                   inputRef={outputSearchInputRef}
                   listId="production-output-results"
                   placeholder="ابحث عن منتج تام أو ناتج جانبي…"

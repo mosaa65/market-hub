@@ -327,7 +327,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
       >
         <span
           className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-lg",
+            "grid size-8 shrink-0 place-items-center rounded-full ring-1 ring-current/15",
             SelectedTone?.iconClass ?? "bg-muted/60 text-muted-foreground",
           )}
         >
@@ -441,7 +441,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
                       >
                         <span
                           className={cn(
-                            "grid size-7 shrink-0 place-items-center rounded-lg",
+                            "grid size-7 shrink-0 place-items-center rounded-full ring-1 ring-current/15",
                             tone.iconClass,
                           )}
                         >

@@ -5,6 +5,7 @@
  * على الشاشات الصغيرة تتحول البنود إلى بطاقات مدمجة بنفس المعلومات.
  */
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
 import {
   CheckCircle2,
   GripVertical,
@@ -454,28 +455,19 @@ export function SettlementLinesGrid({
 
   if (lines.length === 0) {
     return (
-      <div className="flex h-full min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
-        <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-border/70 bg-surface-2 text-muted-foreground">
-          <Scale className="size-6" />
-        </div>
-        <h3 className="text-sm font-bold text-foreground">
-          {isRtl ? "سلة الجرد فارغة" : "Count basket is empty"}
-        </h3>
-        <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-          {isRtl
-            ? "ابحث عن الصنف أعلاه وأضفه، ثم أدخل الكمية الفعلية على الرف — يُحسب الفرق تلقائياً مقابل رصيد النظام."
-            : "Search an item above, then enter the shelf count — the difference is computed against the system balance."}
-        </p>
-        {onRequestAdd && (
-          <button
-            type="button"
-            onClick={onRequestAdd}
-            className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-          >
-            {isRtl ? "ابدأ البحث والإضافة (F2)" : "Search & add (F2)"}
-          </button>
-        )}
-      </div>
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        onRequestAdd={onRequestAdd}
+        icon={Scale}
+        title={isRtl ? "أضف أول صنف للجرد" : "Add the first counted item"}
+        hint={
+          isRtl
+            ? "ابحث عن الصنف ثم أدخل الكمية الفعلية — يُحسب الفرق تلقائياً"
+            : "Search an item, then enter the shelf count — the difference is computed"
+        }
+        actionLabel={isRtl ? "أضف صنفاً للجرد" : "Add count item"}
+        className="min-h-[240px] [&>div]:h-full [&>div]:justify-center"
+      />
     );
   }
 

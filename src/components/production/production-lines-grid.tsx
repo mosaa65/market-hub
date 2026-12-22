@@ -9,7 +9,8 @@
  * Shift+Enter للسابق، وبعد آخر خلية ينتقل التركيز إلى القسم التالي (onExitForward).
  */
 import * as React from "react";
-import { GripVertical, Package, Trash2 } from "lucide-react";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
+import { GripVertical, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
@@ -276,26 +277,13 @@ export function ProductionLinesGrid({
 
   if (lines.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border/80 bg-surface/40">
-        <button
-          type="button"
-          onClick={onRequestAdd}
-          className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl px-4 py-8 text-center transition hover:bg-surface/70"
-        >
-          <span className="grid size-11 place-items-center rounded-2xl border border-border/70 bg-surface text-muted-foreground">
-            <Package className="size-5" />
-          </span>
-          <span className="text-sm font-semibold text-foreground">
-            {emptyTitle ?? (isRtl ? "لا توجد بنود بعد" : "No lines yet")}
-          </span>
-          <span className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
-            {emptyHint ??
-              (isRtl
-                ? "ابدأ الكتابة في حقل البحث أعلاه — الأسهم ↑/↓ للتنقل، و Enter لإضافة البند."
-                : "Start typing in the search field above — ↑/↓ to move, Enter to add.")}
-          </span>
-        </button>
-      </div>
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        onRequestAdd={onRequestAdd}
+        title={emptyTitle}
+        hint={emptyHint}
+        shortcut={null}
+      />
     );
   }
 

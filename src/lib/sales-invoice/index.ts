@@ -35,6 +35,7 @@ import { formatUnitLabel } from "@/lib/unit-label";
 import { todayKey } from "@/lib/time/business-date";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { fetchAllRows } from "@/lib/catalog/fetch-all-rows";
 
 const db = supabase as any;
 
@@ -132,143 +133,151 @@ export interface SalesInvoiceResult {
 
 /* ------------------------------------------------------------------ reads */
 
-/** Products the mill can actually sell: sellable, active, company-owned. */
-export async function fetchSellableProducts(
-  warehouseId?: string,
+/**
+ * Products the mill can actually sell: sellable, active, company-owned.
+ *
+ * السرعة: كل الجداول تُطلب معاً في جولة شبكة واحدة متوازية، بدل أربع جولات
+ * متتابعة كانت تنتظر كل منها نتيجة سابقتها (الأصناف ← الرصيد ← الوحدات ←
+ * الأسعار والباركود). ولا تُمرَّر قوائم المعرّفات في الرابط (`in(...)`):
+ * مع بضع مئات من الأصناف يتجاوز الرابط حدود الخادم ويفشل الطلب. التصفية تتم
+ * في الذاكرة بخرائط (Map) بدل البحث الخطي داخل الحلقات.
+ *
+ * الكتالوج (أسماء/أسعار/وحدات) منفصل عن رصيد المستودع: الرصيد يتغير مع كل
+ * بيع، فيُحدَّث وحده بطلب خفيف دون إعادة جلب الكتالوج كاملاً.
+ */
+export async function fetchSellableCatalog(
   lang: "ar" | "en" = "ar",
   includeCost = false,
-) {
-  const { data, error } = await db
-    .from("products")
-    .select(
-      `id, sku, barcode, name, name_ar, sale_price, ${includeCost ? "cost_price, " : ""}tax_rate, unit_id, item_class, item_nature, inventory_policy, tracking, batch_dispatch_strategy, is_service, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)`,
-    )
-    .eq("is_active", true)
-    .eq("is_sellable", true)
-    .order("name_ar");
+): Promise<SellableProduct[]> {
+  const [productResult, uomResult, companyPriceResult, priceResult, barcodeResult] =
+    await Promise.all([
+      fetchAllRows<any>((from, to) =>
+        db
+          .from("products")
+          .select(
+            `id, sku, barcode, name, name_ar, sale_price, ${includeCost ? "cost_price, " : ""}tax_rate, unit_id, item_class, item_nature, inventory_policy, tracking, batch_dispatch_strategy, is_service, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)`,
+          )
+          .eq("is_active", true)
+          .eq("is_sellable", true)
+          .order("name_ar")
+          .order("id")
+          .range(from, to),
+      ),
+      fetchAllRows<any>((from, to) =>
+        db
+          .from("product_uoms")
+          .select(
+            "id, product_id, unit_id, factor_to_base, quantity_increment, can_sell, is_default_sale, unit:units!product_uoms_unit_id_fkey(name, name_ar, short_name)",
+          )
+          .eq("is_active", true)
+          .eq("can_sell", true)
+          .order("id")
+          .range(from, to),
+      ),
+      fetchAllRows<any>((from, to) =>
+        db
+          .from("company_items")
+          .select(`item_id, default_sale_price${includeCost ? ", default_cost" : ""}`)
+          .eq("company_id", 1)
+          .eq("is_active", true)
+          .order("item_id")
+          .range(from, to),
+      ),
+      fetchAllRows<any>((from, to) =>
+        db
+          .from("product_uom_prices")
+          .select(`product_uom_id, sale_price${includeCost ? ", purchase_price" : ""}`)
+          .eq("company_id", 1)
+          .order("product_uom_id")
+          .range(from, to),
+      ),
+      fetchAllRows<any>((from, to) =>
+        db
+          .from("product_uom_barcodes")
+          .select("product_uom_id, barcode")
+          .eq("company_id", 1)
+          .eq("is_active", true)
+          .order("product_uom_id")
+          .order("barcode")
+          .range(from, to),
+      ),
+    ]);
 
-  if (error) throw new Error(`تعذّر تحميل الأصناف القابلة للبيع: ${error.message}`);
-  const rows = (data ?? []) as any[];
+  if (productResult.error)
+    throw new Error(`تعذّر تحميل الأصناف القابلة للبيع: ${productResult.error.message}`);
+  const rows = (productResult.data ?? []) as any[];
+  const productById = new Map<string, any>(rows.map((row) => [row.id, row]));
 
-  // Stock on hand, when a warehouse is known, so the operator sees what can
-  // actually leave today rather than discovering it at posting time.
-  const onHand: Record<string, number> = {};
-  if (warehouseId) {
-    const { data: inv, error: inventoryError } = await db
-      .from("stock_positions")
-      .select("item_id, quantity, is_company_owned")
-      .eq("warehouse_id", warehouseId);
-    if (inventoryError) {
-      throw new Error(`تعذّر تحميل رصيد المستودع: ${inventoryError.message}`);
+  const missingUomSchema =
+    uomResult.error && ["42P01", "PGRST205"].includes(uomResult.error.code ?? "");
+  if (uomResult.error && !missingUomSchema)
+    throw new Error(`تعذّر تحميل وحدات البيع: ${uomResult.error.message}`);
+  if (companyPriceResult.error)
+    throw new Error(`تعذّر تحميل أسعار المنشأة: ${companyPriceResult.error.message}`);
+
+  const basePrices = new Map<string, number>();
+  const baseCosts = new Map<string, number>();
+  for (const row of companyPriceResult.data ?? []) {
+    if (!productById.has(row.item_id)) continue;
+    if (row.default_sale_price != null) basePrices.set(row.item_id, Number(row.default_sale_price));
+    if (includeCost) {
+      const cost = row.default_cost ?? productById.get(row.item_id)?.cost_price;
+      if (cost != null) baseCosts.set(row.item_id, Number(cost));
     }
-    for (const r of (inv ?? []) as any[]) {
-      if (r.is_company_owned) {
-        onHand[r.item_id] = (onHand[r.item_id] ?? 0) + Number(r.quantity ?? 0);
-      }
+  }
+  if (includeCost) {
+    for (const product of rows) {
+      if (!baseCosts.has(product.id) && product.cost_price != null)
+        baseCosts.set(product.id, Number(product.cost_price));
     }
   }
 
   const saleUomsByProduct = new Map<string, SellableUom[]>();
-  const barcodeByUom = new Map<string, string[]>();
-  const basePrices = new Map<string, number>();
-  const baseCosts = new Map<string, number>();
-  if (rows.length) {
-    const ids = rows.map((row) => row.id);
-    const [uomResult, companyPriceResult] = await Promise.all([
-      db
-        .from("product_uoms")
-        .select(
-          "id, product_id, unit_id, factor_to_base, quantity_increment, can_sell, is_default_sale, unit:units!product_uoms_unit_id_fkey(name, name_ar, short_name)",
-        )
-        .in("product_id", ids)
-        .eq("is_active", true)
-        .eq("can_sell", true),
-      db
-        .from("company_items")
-        .select(`item_id, default_sale_price${includeCost ? ", default_cost" : ""}`)
-        .eq("company_id", 1)
-        .eq("is_active", true)
-        .in("item_id", ids),
-    ]);
-    const missingUomSchema =
-      uomResult.error && ["42P01", "PGRST205"].includes(uomResult.error.code ?? "");
-    if (uomResult.error && !missingUomSchema)
-      throw new Error(`تعذّر تحميل وحدات البيع: ${uomResult.error.message}`);
-    if (companyPriceResult.error)
-      throw new Error(`تعذّر تحميل أسعار المنشأة: ${companyPriceResult.error.message}`);
-    for (const row of companyPriceResult.data ?? []) {
-      if (row.default_sale_price != null)
-        basePrices.set(row.item_id, Number(row.default_sale_price));
+  const uomRows = missingUomSchema
+    ? []
+    : ((uomResult.data ?? []) as any[]).filter((row) => productById.has(row.product_id));
+  if (uomRows.length) {
+    if (priceResult.error)
+      throw new Error(`تعذّر تحميل أسعار وحدات البيع: ${priceResult.error.message}`);
+    if (barcodeResult.error)
+      throw new Error(`تعذّر تحميل باركودات وحدات البيع: ${barcodeResult.error.message}`);
+    const prices = new Map<string, number>();
+    const costs = new Map<string, number>();
+    for (const row of priceResult.data ?? []) {
+      if (row.sale_price != null) prices.set(row.product_uom_id, Number(row.sale_price));
+      if (includeCost && row.purchase_price != null)
+        costs.set(row.product_uom_id, Number(row.purchase_price));
     }
-    if (includeCost) {
-      for (const row of companyPriceResult.data ?? []) {
-        const cost =
-          row.default_cost ?? rows.find((product) => product.id === row.item_id)?.cost_price;
-        if (cost != null) baseCosts.set(row.item_id, Number(cost));
-      }
-      for (const product of rows) {
-        if (!baseCosts.has(product.id) && product.cost_price != null)
-          baseCosts.set(product.id, Number(product.cost_price));
-      }
+    const barcodeByUom = new Map<string, string[]>();
+    for (const row of barcodeResult.data ?? []) {
+      const list = barcodeByUom.get(row.product_uom_id) ?? [];
+      list.push(row.barcode);
+      barcodeByUom.set(row.product_uom_id, list);
     }
-    if (!missingUomSchema && uomResult.data?.length) {
-      const uomIds = uomResult.data.map((row: any) => row.id);
-      const [priceResult, barcodeResult] = await Promise.all([
-        db
-          .from("product_uom_prices")
-          .select(`product_uom_id, sale_price${includeCost ? ", purchase_price" : ""}`)
-          .in("product_uom_id", uomIds)
-          .eq("company_id", 1),
-        db
-          .from("product_uom_barcodes")
-          .select("product_uom_id, barcode")
-          .in("product_uom_id", uomIds)
-          .eq("company_id", 1)
-          .eq("is_active", true),
-      ]);
-      if (priceResult.error)
-        throw new Error(`تعذّر تحميل أسعار وحدات البيع: ${priceResult.error.message}`);
-      if (barcodeResult.error)
-        throw new Error(`تعذّر تحميل باركودات وحدات البيع: ${barcodeResult.error.message}`);
-      const prices = new Map<string, number>();
-      const costs = new Map<string, number>();
-      for (const row of priceResult.data ?? [])
-        if (row.sale_price != null) prices.set(row.product_uom_id, Number(row.sale_price));
-      if (includeCost) {
-        for (const row of priceResult.data ?? [])
-          if (row.purchase_price != null) costs.set(row.product_uom_id, Number(row.purchase_price));
-      }
-      for (const row of barcodeResult.data ?? []) {
-        const list = barcodeByUom.get(row.product_uom_id) ?? [];
-        list.push(row.barcode);
-        barcodeByUom.set(row.product_uom_id, list);
-      }
-      for (const row of uomResult.data as any[]) {
-        const basePrice =
-          basePrices.get(row.product_id) ??
-          Number(rows.find((product) => product.id === row.product_id)?.sale_price ?? 0);
-        const baseCost = baseCosts.get(row.product_id);
-        const unit = row.unit;
-        const list = saleUomsByProduct.get(row.product_id) ?? [];
-        list.push({
-          unit_id: row.unit_id,
-          factor_to_base: Number(row.factor_to_base),
-          sale_price: prices.get(row.id) ?? basePrice * Number(row.factor_to_base),
-          ...(includeCost
-            ? { cost_price: costs.get(row.id) ?? (baseCost ?? 0) * Number(row.factor_to_base) }
-            : {}),
-          quantity_increment: Number(row.quantity_increment ?? 1),
-          label: unit
-            ? formatUnitLabel(
-                lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar,
-                unit.short_name,
-              )
-            : "",
-          is_default_sale: row.is_default_sale === true,
-          barcodes: barcodeByUom.get(row.id) ?? [],
-        });
-        saleUomsByProduct.set(row.product_id, list);
-      }
+    for (const row of uomRows) {
+      const basePrice =
+        basePrices.get(row.product_id) ?? Number(productById.get(row.product_id)?.sale_price ?? 0);
+      const baseCost = baseCosts.get(row.product_id);
+      const unit = row.unit;
+      const list = saleUomsByProduct.get(row.product_id) ?? [];
+      list.push({
+        unit_id: row.unit_id,
+        factor_to_base: Number(row.factor_to_base),
+        sale_price: prices.get(row.id) ?? basePrice * Number(row.factor_to_base),
+        ...(includeCost
+          ? { cost_price: costs.get(row.id) ?? (baseCost ?? 0) * Number(row.factor_to_base) }
+          : {}),
+        quantity_increment: Number(row.quantity_increment ?? 1),
+        label: unit
+          ? formatUnitLabel(
+              lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar,
+              unit.short_name,
+            )
+          : "",
+        is_default_sale: row.is_default_sale === true,
+        barcodes: barcodeByUom.get(row.id) ?? [],
+      });
+      saleUomsByProduct.set(row.product_id, list);
     }
   }
 
@@ -288,7 +297,6 @@ export async function fetchSellableProducts(
       ...(includeCost ? { cost_price: baseCost } : {}),
       quantity_increment: 1,
       label: baseUnitLabel || (lang === "ar" ? "وحدة الأساس" : "Base unit"),
-      ...(includeCost ? { cost_price: baseCost } : {}),
       is_default_sale: !hasSecondaryDefault,
       barcodes: r.barcode ? [r.barcode] : [],
     };
@@ -317,9 +325,58 @@ export async function fetchSellableProducts(
       is_service: r.is_service as boolean | null,
       tracking: r.tracking as string | null,
       batch_dispatch_strategy: r.batch_dispatch_strategy as "FEFO" | "FIFO" | "MANUAL" | null,
-      on_hand: onHand[r.id] ?? 0,
+      on_hand: 0,
     };
   });
+}
+
+/**
+ * رصيد المنشأة في مستودع واحد لكل صنف — طلب خفيف يُعاد عند كل حركة مخزون.
+ * يقرأ جدول `inventory` مباشرة (المنشور على Realtime) بنفس شرط
+ * `stock_positions.is_company_owned`.
+ */
+export async function fetchWarehouseOnHand(warehouseId: string): Promise<Record<string, number>> {
+  const { data, error } = await fetchAllRows<any>((from, to) =>
+    db
+      .from("inventory")
+      .select("product_id, quantity")
+      .eq("warehouse_id", warehouseId)
+      .eq("owner_type", "COMPANY")
+      .order("product_id")
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw new Error(`تعذّر تحميل رصيد المستودع: ${error.message}`);
+  const onHand: Record<string, number> = {};
+  for (const row of data ?? []) {
+    onHand[row.product_id] = (onHand[row.product_id] ?? 0) + Number(row.quantity ?? 0);
+  }
+  return onHand;
+}
+
+/** يدمج الرصيد مع الكتالوج دون نسخ الأصناف التي لم يتغير رصيدها. */
+export function applyOnHand(
+  products: SellableProduct[],
+  onHand: Record<string, number> | null | undefined,
+): SellableProduct[] {
+  if (!onHand) return products;
+  return products.map((product) => {
+    const qty = onHand[product.id] ?? 0;
+    return product.on_hand === qty ? product : { ...product, on_hand: qty };
+  });
+}
+
+/** واجهة متوافقة للاستدعاءات القديمة: الكتالوج والرصيد بطلبين متوازيين. */
+export async function fetchSellableProducts(
+  warehouseId?: string,
+  lang: "ar" | "en" = "ar",
+  includeCost = false,
+): Promise<SellableProduct[]> {
+  const [catalog, onHand] = await Promise.all([
+    fetchSellableCatalog(lang, includeCost),
+    warehouseId ? fetchWarehouseOnHand(warehouseId) : Promise.resolve(null),
+  ]);
+  return applyOnHand(catalog, onHand);
 }
 
 export interface SellableUom {
