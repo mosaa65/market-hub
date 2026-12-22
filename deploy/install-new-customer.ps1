@@ -97,7 +97,6 @@ $StackOverride = Join-Path $StackDirectory "docker-compose.local-production.over
 $StackEnv = Join-Path $StackDirectory ".env"
 $MigrationRunner = Join-Path $InstallDirectory "scripts/push-local-admin-migrations.ps1"
 $SeedRunner = Join-Path $InstallDirectory "scripts/apply-customer-system-seeds.ps1"
-$PlatformAdminCredentials = Join-Path $DataDirectory "platform-admin-credentials.txt"
 $hasDockerProjectSuffix = -not [string]::IsNullOrWhiteSpace($DockerProjectSuffix)
 $StackProjectName = if ($hasDockerProjectSuffix) { "supabase-$DockerProjectSuffix" } else { "supabase" }
 $AppProjectName = if ($hasDockerProjectSuffix) { "vortex-erp-$DockerProjectSuffix" } else { "vortex-erp" }
@@ -337,7 +336,7 @@ $seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLAT
 if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
 Write-VortexCustomerProgress -Stage "SEEDS" -Message "Applying system references and platform-admin accounts." -LogPath $OperationLog
 Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
-    -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $SeedRunner, "-Yes", "-IncludePlatformAdmins", "-PlatformAdminCredentialsPath", $PlatformAdminCredentials) `
+    -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $SeedRunner, "-Yes") `
     -Description "Applying system references and creating platform-admin accounts" -LogPath $OperationLog -ProgressPercent 92 | Out-Null
 
 $appArgs = @(
@@ -354,7 +353,7 @@ Write-VortexCustomerProgress -Stage "COMPLETE" -Message "Vortex ERP and its appl
 Write-Host "New customer installation is ready at http://localhost:$AppPort." -ForegroundColor Green
 Write-Host "Persistent PostgreSQL data: $dataPath/supabase-postgres"
 Write-Host "Persistent Supabase Storage: $dataPath/supabase-storage"
-Write-Host "Initial platform-admin credentials: $PlatformAdminCredentials (keep private; change after first sign-in)."
+Write-Host "Initial platform-admin password: Super#2004 (keep private)."
 Write-Host "Create the store owner by signing in as a platform administrator and using the in-app user-management screen."
 Write-Host "These data directories are outside the image archive; back them up with scripts/backup-local-production.ps1."
 Write-Host "Installation progress and command output: $OperationLog"

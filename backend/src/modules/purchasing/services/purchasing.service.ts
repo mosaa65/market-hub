@@ -196,7 +196,10 @@ export class PurchasingService {
         };
       });
 
-      const discount = round2(input.discount ?? 0);
+      // الخصم يُرسل بعملة الفاتورة (عملة المستند)؛ الخادم يحوّله للأساسي بسعر الفاتورة المجمّد.
+      // إذا كانت الفاتورة بالأساسية فإن السعر = 1 فلا تغيير على السلوك القديم.
+      const discountOriginal = round2(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -337,7 +340,13 @@ export class PurchasingService {
       }
 
       // حساب تكاليف المشتريات الإضافية وتوزيعها على السطور (Landed Costs)
-      const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      // مبالغ تكاليف الوصول تُرسل بعملة الفاتورة (عملة المستند)؛ نحوّلها للأساسي
+      // بنفس سعر الفاتورة المجمّد (الخادم هو المصدر الوحيد للحساب).
+      const rawLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      const inlineLandedCostItems = rawLandedCostItems.map((c) => ({
+        ...c,
+        amount: fxRate === 1 ? Number(c.amount) || 0 : round2((Number(c.amount) || 0) * fxRate),
+      }));
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
@@ -1259,6 +1268,12 @@ export class PurchasingService {
       await this.accountingService.assertPeriodOpen(tx, targetInvoiceDate);
 
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
+      // عملة الفاتورة وسعرها المجمّد من رأس الفاتورة (لا تتغير عملة الفاتورة عند التعديل).
+      // التكاليف والخصم والمبالغ المرسلة بعملة المستند تُحوّل للأساسي بنفس سعر الفاتورة.
+      const editRateRaw = Number(
+        (header as { exchange_rate?: string | number | null }).exchange_rate ?? 1,
+      );
+      const fxRate = editRateRaw > 0 ? editRateRaw : 1;
       let subtotal = 0;
       let totalTax = 0;
       const baseUpdateLines = input.items.map((item, index) => {
@@ -1268,14 +1283,16 @@ export class PurchasingService {
           throw new ValidationError("كمية الصنف وسعر تكلفته مطلوبان");
         }
         const quantity = item.quantity;
-        const unitCost = item.unitCost;
-        assertPurchaseCostPositive(unitCost, index);
+        const originalUnitCost = item.unitCost;
+        assertPurchaseCostPositive(originalUnitCost, index);
+        const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
         const lineSubtotal = round2(quantity * unitCost);
         subtotal = round2(subtotal + lineSubtotal);
-        return { item, quantity, unitCost, lineSubtotal };
+        return { item, quantity, unitCost, originalUnitCost, lineSubtotal };
       });
 
-      const discount = round2(input.discount ?? 0);
+      const discountOriginal = round2(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -1295,6 +1312,7 @@ export class PurchasingService {
           ...l.item,
           quantity: l.quantity,
           unitCost: l.unitCost,
+          originalUnitCost: l.originalUnitCost,
           taxRate: l.item.taxRate ?? 0,
           taxAmount: t.taxAmount,
           total: t.total,
@@ -1436,7 +1454,12 @@ export class PurchasingService {
           .join(" — ") || null;
 
       // ٥. حساب تكاليف المشتريات الإضافية المدمجة الجديدة
-      const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      // مبالغ تكاليف الوصول تُرسل بعملة الفاتورة؛ نحوّلها للأساسي بنفس سعر الفاتورة المجمّد.
+      const rawUpdateLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      const inlineLandedCostItems = rawUpdateLandedCostItems.map((c) => ({
+        ...c,
+        amount: fxRate === 1 ? Number(c.amount) || 0 : round2((Number(c.amount) || 0) * fxRate),
+      }));
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
@@ -1554,8 +1577,12 @@ export class PurchasingService {
           enteredQuantity: factor !== 1 ? line.quantity : null,
           baseQuantity: factor !== 1 ? baseQuantity : null,
           uomConversionFactor: factor !== 1 ? factor : null,
-          enteredUnitCost: factor !== 1 ? line.unitCost : null,
+          enteredUnitCost: factor !== 1 ? (line.originalUnitCost ?? line.unitCost) : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
+          currencyCode: header.currency_code ?? null,
+          exchangeRate: fxRate,
+          originalUnitCost: line.originalUnitCost ?? line.unitCost,
+          originalTotal: round2((line.originalUnitCost ?? line.unitCost) * line.quantity),
         });
         insertedItemIds.push(itemId);
 
@@ -1740,6 +1767,8 @@ export class PurchasingService {
           sourceType: "purchase_invoice",
           sourceId: invoiceId,
           isSystem: true,
+          currencyCode: header.currency_code ?? undefined,
+          exchangeRate: fxRate,
           lines: journalLines,
         });
         newJournalEntryId = je.entryId;

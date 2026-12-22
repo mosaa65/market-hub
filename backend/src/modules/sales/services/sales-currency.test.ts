@@ -120,3 +120,66 @@ test("createSale in base currency keeps rate 1 and original equals base", async 
   assert.equal(captured.journal.currencyCode, "YER");
   assert.equal(captured.journal.exchangeRate, 1);
 });
+
+test("createSale in USD converts discount from invoice currency to base (item 1.1)", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    // الخصم يُرسل بعملة الفاتورة (USD): 10 USD → 26,500 YER
+    discount: 10,
+    items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  assert.equal(captured.invoice.currencyCode, "USD");
+  assert.equal(captured.invoice.exchangeRate, 2650);
+  // الإجمالي = 100 USD * 2650 − 10 USD * 2650 = 265000 - 26500 = 238500
+  assert.equal(captured.invoice.subtotal, 265000);
+  assert.equal(captured.invoice.discount, 26500);
+  assert.equal(captured.invoice.total, 238500);
+
+  // القيد متوازن بالعملة الأساسية: المدين (النقد 238500) = الدائن (الإيراد 265000؟)
+  // الإيراد الصافي بعد الخصم = 238500
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  const revLine = captured.journal.lines.find((l: any) => l.account_code === "4111");
+  assert.equal(cashLine.debit, 238500);
+  assert.equal(revLine.credit, 238500);
+});
+
+test("createSale in base currency converts discount identically (no double conversion)", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    discount: 10,
+    items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  assert.equal(captured.invoice.currencyCode, "YER");
+  assert.equal(captured.invoice.discount, 10);
+  assert.equal(captured.invoice.total, 90);
+});
+
+test("createSale in USD rejects a discount larger than the invoice subtotal", async () => {
+  const { service, captured } = buildService();
+  let threw = false;
+  try {
+    await service.createSale(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      paymentMethod: "cash",
+      currencyCode: "USD",
+      exchangeRate: 2650,
+      // الخصم 200 USD أكبر من المجموع 100 USD
+      discount: 200,
+      items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+    } as never);
+  } catch (e: any) {
+    threw = /يتجاوز الخصم/.test(String(e?.message ?? ""));
+  }
+  assert.equal(threw, true);
+  assert.equal(captured.invoice, undefined);
+});

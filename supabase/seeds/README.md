@@ -26,7 +26,7 @@ supabase/seeds/
 │   ├── 03_chart_of_accounts.sql دليل الحسابات
 │   ├── 04_units.sql             وحدات القياس
 │   ├── 05_expense_categories.sql تصنيفات المصروفات (مربوطة بحساباتها)
-│   ├── 06_platform_admins.sql   إعداد إداري منفصل، مستثنى من التشغيل التلقائي
+│   ├── 06_platform_admins.sql   حسابات المنصة الأربعة الأساسية بكلمة Super#2004
 │   ├── 07_document_numbering.sql إعداد ترقيم المستندات
 │   ├── 08_payment_methods.sql   طرق الدفع + إعداد المنشأة الافتراضي
 │   ├── 09_essential_partners.sql شركاء النظام الأساسيون
@@ -207,44 +207,7 @@ SKU. **لا** على UUID عشوائي، لأن الصفّ المكرر يظهر
 
 ### حساب المنصة (سوبر أدمن / دعم)
 
-حسابات المنصة **ليست** حسابات متجر، ولا تُزرع تلقائيًا بواسطة Supabase CLI. الملف
-`01_system/06_platform_admins.sql` مستثنى من قائمة `supabase/config.toml` ومن
-بذور التشغيل التلقائي. حزمة تثبيت العميل الكاملة تشغّله صراحةً بعد الترحيلات؛
-تُولّد كلمات مرور جديدة لكل تثبيت وتُحفظ في ملف محمي على جهاز العميل. بعد
-**إعادة ضبط كاملة لقاعدة التطوير السحابية**، استعد حسابات مسؤولي المنصة فقط بالأمر:
-
-```powershell
-npx supabase db query --linked --file supabase/seeds/01_system/06_platform_admins.sql
-```
-
-هذا الأمر يعيد حسابات المنصة الأربعة وبيانات هويتها وصلاحياتها، ولا يمنحها دور
-`owner` في `user_roles` ولا يعيد بيانات المطحنة التجريبية. لا تشغّله كجزء من
-`db push` أو على قاعدة عميل؛ إعادة ضبط قاعدة
-البيانات تحذف حسابات Auth، أما دفع الترحيلات فلا يحذفها ولا يحتاج هذا الأمر.
-
-#### Docker المحلي
-
-الأمر `scripts/db/push-local-admin-migrations.ps1 -ApplySystemSeeds` لا يزرع
-مدراء المنصة؛ إنه مخصص لمراجع النظام الأساسية فقط. لإضافة مدراء المنصة إلى
-قاعدة Docker محلية قائمة استخدم المشغّل المحروس التالي من جذر المشروع، مع
-مسار اعتماد خارج المستودع:
-
-```powershell
-$credentialDirectory = Join-Path $env:USERPROFILE 'MarketHubCredentials'
-New-Item -ItemType Directory -Force -Path $credentialDirectory | Out-Null
-$credentialFile = Join-Path $credentialDirectory 'platform-admins-local.txt'
-
-.\scripts\db\apply-customer-system-seeds.ps1 `
-    -IncludePlatformAdmins `
-    -PlatformAdminCredentialsPath $credentialFile
-```
-
-اكتب `APPLY VORTEX CUSTOMER SYSTEM SEEDS` وحدها عند التأكيد. السكربت يتحقق من
-سجل migrations والهدف المحلي، ثم يولّد كلمات مرور عشوائية جديدة ويكتبها في
-الملف المحمي. كل تشغيل يعيد تعيين كلمات مرور حسابات المنصة؛ لا تشغّله لمجرد
-تحديث مراجع النظام، ولا تشارك ملف الاعتماد أو تضعه في Git. هذه الحسابات تضاف
-إلى `auth.users` و`auth.identities` و`public.profiles` و`public.platform_admins`،
-ولا تحصل على دور متجر في `public.user_roles`.
+حسابات المنصة **جزء أساسي من البذور** وليست حسابات متجر ولا خيارًا تجريبيًا. يُزرع `06_platform_admins.sql` في reset وpush وDocker والسحابة والتثبيت والحزم، وبنفس الحسابات الأربعة وكلمة التطوير الموحدة `Super#2004`. الكلمة تُخزن مشفرة bcrypt ولا تُكتب نصًا في قاعدة البيانات.
 
 ---
 
@@ -253,3 +216,5 @@ $credentialFile = Join-Path $credentialDirectory 'platform-admins-local.txt'
 - `supabase/MIGRATIONS_RULES.md` — قانون الترحيلات والبيانات (ملزم)
 - `supabase/migrations/README.md` — دليل البنية
 - `../docs/database/README.md` — فهرس قاعدة البيانات
+
+> قاعدة إلزامية جديدة: `06_platform_admins.sql` بذرة نظام أساسية، وينفّذ في كل reset وpush وتثبيت حزمة وسحابة. تستخدم الحسابات الأربع وكلمة `Super#2004` نفسها في كل هذه المسارات؛ لا خيار demo ولا password عشوائي.

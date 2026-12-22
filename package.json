@@ -28,6 +28,7 @@
     "db:selfhosted:seed:additions:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/seed-local-production-additions.ps1",
     "db:selfhosted:bootstrap:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/bootstrap-local-production.ps1",
     "db:selfhosted:owner:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/bootstrap-local-owner.ps1",
+    "db:selfhosted:restore-platform-admins:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/restore-local-platform-admins.ps1",
     "db:selfhosted:protect:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/protect-local-production-env.ps1",
     "db:rebuild": "node scripts/db/db-rebuild-local.mjs",
     "mobile:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/start-local-mobile-access.ps1",

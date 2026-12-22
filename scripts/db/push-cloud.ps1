@@ -1,6 +1,5 @@
 ﻿param(
-  [string]$ProjectRef,
-  [switch]$IncludeDemoData
+  [string]$ProjectRef
 )
 
 $ErrorActionPreference = "Stop"
@@ -193,16 +192,7 @@ FROM migration_state CROSS JOIN public_state;
   # Use the validated direct connection URI for migration work.
   Invoke-Supabase db push --db-url $migrationDbUrl
 
-  if ($IncludeDemoData) {
-    Write-Host "WARNING: this adds test platform accounts and fictitious mill business data." -ForegroundColor Red
-    $demoConfirmation = Read-Host "Type DEMO DATA $linkedRef to continue"
-    if ($demoConfirmation -cne "DEMO DATA $linkedRef") {
-      throw "Demo seed cancelled. Migrations and safe reference seeds remain applied."
-    }
-  }
-
   $seedArgs = @("scripts/db/apply-cloud-seeds.mjs", $linkedRef)
-  if ($IncludeDemoData) { $seedArgs += "--include-demo" }
   node @seedArgs
   if ($LASTEXITCODE -ne 0) { throw "Cloud seed application failed. The database URL was not printed." }
 

@@ -1361,6 +1361,8 @@ export function PurchaseInvoiceComposer({
         );
         return;
       }
+      // الخصم وتكاليف الوصول تُرسل بعملة الفاتورة (عملة المستند) والخادم يحوّلهما للأساسي
+      // بسعر الفاتورة. المدفوع يبقى بالأساسية (عقد قائم).
       const toBase = (value: number) => Math.round(value * 100) / 100;
       const validLandedCosts = activeLandedCosts.filter((c) => Number(c.amount) > 0);
       const costBuild = buildInlineCostItems();

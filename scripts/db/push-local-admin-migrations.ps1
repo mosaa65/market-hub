@@ -32,6 +32,7 @@ $EssentialSystemSeeds = @(
     "03_chart_of_accounts.sql",
     "04_units.sql",
     "05_expense_categories.sql",
+    "06_platform_admins.sql",
     "07_document_numbering.sql",
     "08_payment_methods.sql",
     "09_essential_partners.sql",

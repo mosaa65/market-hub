@@ -181,7 +181,10 @@ export class SalesService {
         };
       });
 
-      const discount = round2(input.discount ?? 0);
+      // الخصم يُرسل بعملة الفاتورة (عملة المستند)؛ الخادم يحوّله للأساسي بسعر الفاتورة المجمّد.
+      // إذا كانت الفاتورة بالأساسية فإن السعر = 1 فلا تغيير على السلوك القديم.
+      const discountOriginal = round2(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -1132,21 +1135,36 @@ export class SalesService {
       const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
 
       // حساب الإجماليات الجديدة والتحقق من شروط الدفع
+      // عملة الفاتورة وسعرها: عند التعديل تُحفظ عملة المستند وسعره كما هما (لا تتغير عملة الفاتورة
+      // بعد إنشائها). نستخدم السعر المجمّد للفاتورة لتحويل الأسعار والخصم المرسلين بعملة المستند
+      // إلى الأساسي، مطابقةً لعقد الإنشاء. القيمة الأساسية القديمة للفواتير الحالية لا تُعاد صياغتها.
+      const editRateRaw = Number(header.exchange_rate ?? 1);
+      const fxRate = editRateRaw > 0 ? editRateRaw : 1;
       let subtotal = 0;
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
       const baseUpdateLines = input.items.map((item) => {
-        const lineSubtotal = round2(item.quantity * item.unitPrice);
+        const originalUnitPrice = item.unitPrice;
+        const baseUnitPrice =
+          fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
+        const lineSubtotal = round2(item.quantity * baseUnitPrice);
         subtotal = round2(subtotal + lineSubtotal);
-        return { item, lineSubtotal };
+        return {
+          item,
+          originalUnitPrice,
+          baseUnitPrice,
+          lineSubtotal,
+        };
       });
 
-      const discount = round2(input.discount ?? 0);
+      const discountOriginal = round2(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
 
+      // الضريبة تُحسب على الوعاء الصافي بعد توزيع خصم رأس الفاتورة نسبيًا.
       const taxed = computeDiscountedLineTaxes(
         baseUpdateLines.map((l) => ({
           lineSubtotal: l.lineSubtotal,
@@ -1160,6 +1178,8 @@ export class SalesService {
         const t = taxed.results[index];
         return {
           ...l.item,
+          unitPrice: l.baseUnitPrice,
+          originalUnitPrice: l.originalUnitPrice,
           taxRate: l.item.taxRate ?? 0,
           taxAmount: t.taxAmount,
           total: t.total,
@@ -1383,11 +1403,17 @@ export class SalesService {
           enteredQuantity: factor !== 1 ? line.quantity : null,
           baseQuantity: factor !== 1 ? baseQuantity : null,
           uomConversionFactor: factor !== 1 ? factor : null,
-          enteredUnitPrice: factor !== 1 ? line.unitPrice : null,
+          enteredUnitPrice: factor !== 1 ? (line.originalUnitPrice ?? line.unitPrice) : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
           description: line.productId ? null : (line.name ?? null),
+          currencyCode: header.currency_code ?? null,
+          exchangeRate: fxRate,
+          originalUnitPrice: line.originalUnitPrice ?? line.unitPrice,
+          originalTotal: round2(
+            (line.originalUnitPrice ?? line.unitPrice) * line.quantity,
+          ),
         });
 
         const revenueCode = await this.salesRepo.revenueAccountCodeForProduct(
@@ -1545,6 +1571,8 @@ export class SalesService {
           sourceType: "sales_invoice",
           sourceId: invoiceId,
           isSystem: true,
+          currencyCode: header.currency_code ?? undefined,
+          exchangeRate: fxRate,
           lines: journalLines,
         });
         newJournalEntryId = je.entryId;

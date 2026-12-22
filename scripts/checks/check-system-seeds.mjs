@@ -10,6 +10,7 @@ const essentialSeeds = [
   "03_chart_of_accounts.sql",
   "04_units.sql",
   "05_expense_categories.sql",
+  "06_platform_admins.sql",
   "07_document_numbering.sql",
   "08_payment_methods.sql",
   "09_essential_partners.sql",
@@ -73,7 +74,8 @@ const migrationRunnerSeeds = declaredArray(
   await source("scripts/db/push-local-admin-migrations.ps1"),
   "$EssentialSystemSeeds",
 );
-assert.ok(!migrationRunnerSeeds.includes("06_platform_admins.sql"));
+assert.ok(migrationRunnerSeeds.includes("06_platform_admins.sql"));
+assert.ok(!await source("scripts/db/push-local-admin-migrations.ps1").then((text) => text.includes('const platformAdminSeeds')));
 
 const localPush = await source("scripts/db/push-local-production-migrations.ps1");
 assert.match(

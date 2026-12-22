@@ -37,6 +37,7 @@ const systemSeeds = [
   "03_chart_of_accounts.sql",
   "04_units.sql",
   "05_expense_categories.sql",
+  "06_platform_admins.sql",
   "07_document_numbering.sql",
   "08_payment_methods.sql",
   "09_essential_partners.sql",
@@ -46,7 +47,7 @@ const systemSeeds = [
   "13_storage_buckets.sql",
   "14_currencies.sql",
 ];
-const platformAdminSeeds = ["06_platform_admins.sql"];
+const platformAdminSeeds = [];
 const localProductionSeeds = [
   "05_local_production/01_milling_catalog.sql",
   "05_local_production/03_milling_product_uoms.sql",

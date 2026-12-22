@@ -1332,8 +1332,8 @@ export function SalesInvoiceComposer({
 
     setSubmitting(true);
     try {
-      // العملة الأجنبية: الأسعار مُدخلة بعملة الفاتورة، والخادم يحوّلها للأساسي
-      // بسعر الصرف؛ أما المبالغ النقدية المرسلة (الخصم/المدفوع/التوزيع) فبالأساسي.
+      // العملة الأجنبية: الأسعار والخصم مُدخلان بعملة الفاتورة، والخادم يحوّل الاثنين
+      // إلى الأساسي بسعر الصرف. المدفوع والمبالغ النقدية الأخرى تبقى بالأساسية.
       if (isForeignCurrency && !fx.rateReady) {
         toast.error(
           isRtl
@@ -1342,6 +1342,7 @@ export function SalesInvoiceComposer({
         );
         return;
       }
+      // الخصم يُرسل بعملة الفاتورة (عملة المستند) والخادم يحوّله للأساسي بسعر الفاتورة.
       const toBase = (value: number) => Math.round(value * 100) / 100;
       const result = await createSalesInvoice({
         warehouseId,
@@ -1353,7 +1354,7 @@ export function SalesInvoiceComposer({
           paymentMethod === "split" ? "split" : paymentMethod,
         ) as PaymentMethod,
         paid: isForeignCurrency ? toBase(cashPaid) : cashPaid,
-        discount: isForeignCurrency ? toBase(discountN) : discountN,
+        discount: discountN,
         // عملة الفاتورة وسعر الصرف المجمّد (بند المرحلة 7 — اختصار محرر الفاتورة).
         // تُرسل العملة الفعلية دائماً (ولو كانت الأساسية) حتى لا يحلّ الخادم عملة
         // افتراضية للعميل تختلف عن العملة التي حُسبت بها الأسعار في الواجهة.

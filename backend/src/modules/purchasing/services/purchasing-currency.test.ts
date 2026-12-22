@@ -13,9 +13,27 @@ function makeSession(): ServerSession {
 }
 
 function buildService() {
-  const captured: { invoice?: any; item?: any; journal?: any } = {};
+  const captured: {
+    invoice?: any;
+    item?: any;
+    journal?: any;
+    stockCalls?: any[];
+    additionalCostsTotal?: string | number;
+  } = {};
   const txRunner = {
-    withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
+    withTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        query: async (sql: string, params?: unknown[]) => {
+          if (/fn_next_document_number/.test(sql)) return { rows: [{ num: "LC-0001" }] };
+          if (/INSERT INTO public\.landed_cost_vouchers/.test(sql)) {
+            return { rows: [{ id: "lcv-1" }] };
+          }
+          if (/UPDATE public\.purchase_invoices/.test(sql) && /additional_costs_total/.test(sql)) {
+            captured.additionalCostsTotal = (params?.[1] ?? "") as string;
+          }
+          return { rows: [] };
+        },
+      }),
   };
   const purchasingRepo = {
     getBaseCurrency: async () => "YER",
@@ -33,9 +51,16 @@ function buildService() {
     resolveVesselAccountCode: async () => "1101",
     insertSupplierLedgerEntry: async () => "sl-1",
     addSupplierBalance: async () => undefined,
+    getSupplierBalanceForUpdate: async () => 0,
   };
   const identityRepo = { hasRole: async () => true };
-  const stockEngine = { postStockDelta: async () => ({ layerDelta: 265000 }) };
+  const stockEngine = {
+    postStockDelta: async (_tx: unknown, args: any) => {
+      captured.stockCalls = captured.stockCalls ?? [];
+      captured.stockCalls.push(args);
+      return { layerDelta: 265000 };
+    },
+  };
   const accountingService = {
     assertPeriodOpen: async () => undefined,
     createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
@@ -93,4 +118,61 @@ test("createPurchase in USD converts unit cost to base and preserves original", 
   // Journal carries invoice currency/rate
   assert.equal(captured.journal.currencyCode, "USD");
   assert.equal(captured.journal.exchangeRate, 2650);
+});
+
+test("createPurchase in USD converts discount and landed costs from invoice currency to base (item 1.1)", async () => {
+  const { service, captured } = buildService();
+
+  await service.createPurchase(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    supplierId: "33333333-3333-4333-8333-333333333333",
+    paymentMethod: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    // السداد بالأساسية: المجموع (100 USD − 10 USD خصم) * 2650 = 238,500 (لا متبقي آجل)
+    paid: 238500,
+    // الخصم 10 USD → 26,500 YER
+    discount: 10,
+    // تكلفة وصول 5 USD → 13,250 YER، سداد نقدي (تخصم من الصندوق)
+    inlineLandedCosts: {
+      splitMethod: "BY_VALUE",
+      costItems: [
+        {
+          description: "شحن",
+          amount: 5,
+          paymentMethod: "cash",
+          targetLineIndex: null,
+        },
+      ],
+    },
+    items: [
+      {
+        productId: "22222222-2222-4222-8222-222222222222",
+        quantity: 1,
+        unitCost: 100,
+        taxRate: 0,
+      },
+    ],
+  } as never);
+
+  // الرأس: المجموع قبل الخصم 265,000؛ الخصم 26,500؛ الصافي 238,500
+  assert.equal(captured.invoice.currencyCode, "USD");
+  assert.equal(captured.invoice.exchangeRate, 2650);
+  assert.equal(captured.invoice.discount, 26500);
+  assert.equal(captured.invoice.total, 238500);
+  // إجمالي تكاليف الوصول المخزّن بالأساسي = 13,250
+  assert.equal(Number(captured.additionalCostsTotal), 13250);
+
+  // القيد متوازن بالأساسي (المدين = الدائن)
+  const debit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.debit) || 0), 0);
+  const credit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.credit) || 0), 0);
+  assert.equal(Math.round(debit * 100) / 100, Math.round(credit * 100) / 100);
+
+  // سطر خصم المشتريات 4911 دائن 26,500؛ وسطر اختلاف عملية 1101 دائن 13,250
+  const discountLine = captured.journal.lines.find((l: any) => l.account_code === "4911");
+  assert.equal(discountLine.credit, 26500);
+  const landedCashLine = captured.journal.lines.filter(
+    (l: any) => l.account_code === "1101" && l.credit === 13250,
+  );
+  assert.equal(landedCashLine.length, 1);
 });
