@@ -39,6 +39,48 @@ export const COMMUNICATION_EVENT_KEYS = [
 
 export type CommunicationEventKey = (typeof COMMUNICATION_EVENT_KEYS)[number];
 
+/** عائلة القالب البصرية التي تشترك فيها الأحداث المتشابهة. */
+export type CommunicationTemplateKey =
+  | "sales_invoice"
+  | "purchase_invoice"
+  | "customer_payment"
+  | "supplier_payment"
+  | "expense_voucher"
+  | "customer_account"
+  | "milling_document"
+  | "general_notice"
+  | "payroll_payment"
+  | "employee_payment";
+
+/**
+ * يثبت أن الصفحات المتشابهة تستخدم عائلة قالب واحدة، مع بقاء إعدادات الحدث
+ * وحقوله وقنواته مستقلة.
+ */
+export const EVENT_TEMPLATE_KEYS: Record<CommunicationEventKey, CommunicationTemplateKey> = {
+  sales_invoice_created: "sales_invoice",
+  sales_invoice_share: "sales_invoice",
+  purchase_invoice_share: "purchase_invoice",
+  customer_payment_received: "customer_payment",
+  supplier_payment_voucher: "supplier_payment",
+  expense_voucher_share: "expense_voucher",
+  milling_intake: "milling_document",
+  milling_processing: "milling_document",
+  milling_delivery: "milling_document",
+  milling_document_share: "milling_document",
+  payment_request: "customer_account",
+  debt_reminder: "customer_account",
+  payment_due_reminder: "customer_account",
+  customer_statement_share: "customer_account",
+  supplier_notice: "customer_account",
+  general_customer_notice: "general_notice",
+  payroll_payment: "payroll_payment",
+  employee_payment: "employee_payment",
+};
+
+export function getCommunicationTemplateKey(eventKey: string): CommunicationTemplateKey {
+  return EVENT_TEMPLATE_KEYS[canonicalEventKey(eventKey)] ?? "general_notice";
+}
+
 /** خريطة المفاتيح القديمة (V1) إلى المفاتيح الرسمية (V2). */
 export const EVENT_KEY_MIGRATION: Record<string, CommunicationEventKey> = {
   invoice_created: "sales_invoice_created",

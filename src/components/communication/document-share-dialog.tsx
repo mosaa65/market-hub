@@ -16,6 +16,8 @@ import {
   canShareFiles,
   buildUnifiedContext,
   renderMessage,
+  isEventChannelEnabled,
+  getCommunicationSettings,
   type CustomerContext,
   type InvoiceContext,
   type StatementContext,
@@ -103,6 +105,9 @@ export function DocumentShareDialog({
         recipientPhone: customer?.phone,
         file: documentBlob,
         filename: filename || `${documentType}.pdf`,
+        communicationAllowed:
+          rendered.eventEnabled &&
+          isEventChannelEnabled(messageContext, getCommunicationSettings(), "whatsapp"),
       });
 
       if (res.status === "opened" || res.status === "shared") {

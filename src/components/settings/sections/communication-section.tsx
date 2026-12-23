@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   AlignJustify,
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Eye,
   FileText,
@@ -43,12 +44,15 @@ import {
   COMMUNICATION_EVENT_KEYS,
   EVENT_DEFINITIONS,
   FIELD_LABELS,
+  getCommunicationTemplateKey,
   isFieldAllowed,
   type CommunicationEventKey,
 } from "@/lib/communication/event-registry";
 import {
   defaultEventConfig,
+  clearEventFieldOverrides,
   eventFieldValue,
+  resolveEventFields,
   syncV1Mirrors,
   type EventCommunicationConfig,
 } from "@/lib/communication/settings-v2";
@@ -655,6 +659,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const [previewStyle, setPreviewStyle] = useState<MessageStyle | "auto">("auto");
   const [previewChannel, setPreviewChannel] = useState<"whatsapp" | "sms">("whatsapp");
   const [expandedEvent, setExpandedEvent] = useState<CommunicationEventKey | null>(null);
+  const [eventSearch, setEventSearch] = useState("");
+  const scenarioListRef = useRef<HTMLDivElement>(null);
+  const messageScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -694,7 +701,10 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   };
 
   const setField = (key: FieldKey, value: boolean) =>
-    update({ fields: { ...draft.fields, [key]: value } });
+    update({
+      fields: { ...draft.fields, [key]: value },
+      v2Events: clearEventFieldOverrides(draft, key),
+    });
 
   const setAllFields = (value: boolean) =>
     update({
@@ -702,6 +712,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
         ...draft.fields,
         ...Object.fromEntries(ALL_FIELD_KEYS.map((key) => [key, value])),
       },
+      v2Events: clearEventFieldOverrides(draft),
     });
 
   const setEvent = (key: CommunicationEventType, value: boolean) =>
@@ -1060,7 +1071,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           <div className="grid gap-3 md:grid-cols-2">
             <Panel
               icon={<Sliders />}
-              title={t("البيانات الظاهرة في الرسالة", "Message content")}
+              title={t("الافتراضيات العامة للمحتوى", "Default content settings")}
               meta={
                 <div className="flex items-center gap-1">
                   <CountPill value={activeFields} total={ALL_FIELD_KEYS.length} />
@@ -1076,6 +1087,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               }
               bodyClassName="space-y-2.5"
             >
+              <p className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-2 py-1.5 text-[11px] leading-4 text-muted-foreground">
+                {t(
+                  "هذه القيم افتراضية فقط. لتعديل رسالة صفحة محددة افتح الصفحة من قائمة القوالب وعدّل حقولها؛ التعديل هناك يطبق على تلك الصفحة فقط.",
+                  "These values are defaults only. Expand a page in the templates list to customize its fields; that change applies to that page only.",
+                )}
+              </p>
               {FIELD_GROUPS.map((group) => (
                 <div key={group.en}>
                   <div className="mb-1 px-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1209,6 +1226,20 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             }
             bodyClassName="p-2"
           >
+            <div className="mb-2 flex items-center gap-2">
+              <Input
+                value={eventSearch}
+                onChange={(event) => setEventSearch(event.target.value)}
+                placeholder={t("ابحث عن صفحة أو رسالة…", "Search pages or messages…")}
+                aria-label={t("بحث في صفحات الرسائل", "Search communication pages")}
+                className="h-8 bg-card text-xs"
+              />
+              {eventSearch.trim() ? (
+                <TextAction onClick={() => setEventSearch("")} disabled={disabled}>
+                  {t("مسح", "Clear")}
+                </TextAction>
+              ) : null}
+            </div>
             <p className="mb-2 px-1 text-[11px] text-muted-foreground">
               {t(
                 "إيقاف القالب يخفي زر إرساله من شاشته فقط دون التأثير على بقية العمليات.",
@@ -1216,9 +1247,15 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
               )}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {COMMUNICATION_EVENT_KEYS.filter(
-                (eventKey) => isMillingActive || !eventKey.startsWith("milling_"),
-              ).map((eventKey) => {
+              {COMMUNICATION_EVENT_KEYS.filter((eventKey) => {
+                if (!isMillingActive && eventKey.startsWith("milling_")) return false;
+                if (!eventSearch.trim()) return true;
+                const def = EVENT_DEFINITIONS[eventKey];
+                const query = eventSearch.trim().toLocaleLowerCase();
+                return `${def.ar} ${def.en} ${getCommunicationTemplateKey(eventKey)}`
+                  .toLocaleLowerCase()
+                  .includes(query);
+              }).map((eventKey) => {
                 const def = EVENT_DEFINITIONS[eventKey];
                 const enabled = draft.events[eventKey] !== false;
                 const v2Config = draft.v2Events?.[eventKey];
@@ -1241,11 +1278,23 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                       />
                       <button
                         type="button"
-                        onClick={() => setExpandedEvent(expanded ? null : eventKey)}
-                        className="min-w-0 flex-1 text-start"
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          setExpandedEvent(expanded ? null : eventKey);
+                          setPreviewTab(eventKey);
+                        }}
+                        className="group min-w-0 flex-1 text-start"
                       >
-                        <span className="block truncate text-xs font-semibold text-foreground">
-                          {t(def.ar, def.en)}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="block min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                            {t(def.ar, def.en)}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-500 ease-out group-hover:text-foreground",
+                              expanded && "rotate-180 text-primary",
+                            )}
+                          />
                         </span>
                         <span className="block truncate text-[10px] text-muted-foreground">
                           {t(
@@ -1258,7 +1307,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                                     ? "قياسية"
                                     : "موجزة"
                             }`,
-                            `${def.fields.length} fields · ${
+                            `${def.fields.length} fields · ${getCommunicationTemplateKey(eventKey)} · ${
                               v2Config?.style === "inherit" || !v2Config
                                 ? "inherit style"
                                 : v2Config.style
@@ -1276,8 +1325,61 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                       </button>
                     </div>
 
-                    {expanded && (
-                      <div className="space-y-2 border-t border-border/50 p-2">
+                    <div
+                      aria-hidden={!expanded}
+                      className={cn(
+                        "overflow-hidden border-t border-border/50 transition-[max-height,opacity] duration-500 ease-out",
+                        expanded
+                          ? "max-h-[1600px] opacity-100"
+                          : "max-h-0 border-t-transparent opacity-0",
+                      )}
+                    >
+                      <div className="space-y-2 p-2">
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-gradient-to-l from-muted/70 via-muted/30 to-transparent p-1.5 shadow-sm">
+                          <div className="min-w-0 px-1">
+                            <span className="block text-[11px] font-semibold text-foreground">
+                              {t("حالة العملية", "Operation status")}
+                            </span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {enabled
+                                ? t("الرسالة مفعلة لهذه الصفحة", "Message is enabled for this page")
+                                : t(
+                                    "الرسالة متوقفة لهذه الصفحة",
+                                    "Message is disabled for this page",
+                                  )}
+                            </span>
+                          </div>
+                          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-card/80 p-1">
+                            <button
+                              type="button"
+                              aria-pressed={enabled}
+                              disabled={disabled}
+                              onClick={() => updateEventConfig(eventKey, { enabled: true })}
+                              className={cn(
+                                "h-7 rounded-md px-2.5 text-[10.5px] font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                                enabled
+                                  ? "bg-emerald-500 text-white shadow-[0_4px_14px_-4px_rgba(16,185,129,0.8)]"
+                                  : "text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-600",
+                              )}
+                            >
+                              {t("تشغيل", "Enable")}
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={!enabled}
+                              disabled={disabled}
+                              onClick={() => updateEventConfig(eventKey, { enabled: false })}
+                              className={cn(
+                                "h-7 rounded-md px-2.5 text-[10.5px] font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                                !enabled
+                                  ? "bg-rose-500 text-white shadow-[0_4px_14px_-4px_rgba(244,63,94,0.8)]"
+                                  : "text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600",
+                              )}
+                            >
+                              {t("إيقاف", "Disable")}
+                            </button>
+                          </div>
+                        </div>
                         {/* نمط الحدث */}
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] text-muted-foreground">
@@ -1311,12 +1413,142 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                           </div>
                         </div>
 
+                        {/* قنوات مستقلة لهذا الحدث */}
+                        <div className="grid gap-2 border-t border-border/50 pt-2 sm:grid-cols-2">
+                          {(["whatsapp", "sms"] as const).map((channel) => {
+                            const override = v2Config?.channelOverrides?.[channel];
+                            const mode =
+                              override === undefined ? "inherit" : override ? "on" : "off";
+                            const label = channel === "whatsapp" ? t("واتساب", "WhatsApp") : "SMS";
+                            return (
+                              <div
+                                key={channel}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-2 py-1.5"
+                              >
+                                <span className="text-[11px] font-medium text-foreground">
+                                  {label}
+                                </span>
+                                <div className="inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-muted/50 p-0.5">
+                                  {(
+                                    [
+                                      { key: "inherit", ar: "موروث", en: "Inherit" },
+                                      { key: "on", ar: "مفعّل", en: "On" },
+                                      { key: "off", ar: "متوقف", en: "Off" },
+                                    ] as const
+                                  ).map((option) => (
+                                    <button
+                                      key={option.key}
+                                      type="button"
+                                      aria-pressed={mode === option.key}
+                                      disabled={disabled}
+                                      onClick={() =>
+                                        updateEventConfig(eventKey, {
+                                          channelOverrides: {
+                                            ...v2Config?.channelOverrides,
+                                            [channel]:
+                                              option.key === "inherit"
+                                                ? undefined
+                                                : option.key === "on",
+                                          },
+                                        })
+                                      }
+                                      className={cn(
+                                        "h-5 rounded px-1.5 text-[10px] font-medium disabled:opacity-50",
+                                        mode === option.key
+                                          ? "bg-card text-foreground shadow-sm ring-1 ring-border/60"
+                                          : "text-muted-foreground hover:text-foreground",
+                                      )}
+                                    >
+                                      {t(option.ar, option.en)}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* تحية وخاتمة مستقلة لهذا الحدث */}
+                        <div className="grid gap-2 border-t border-border/50 pt-2 sm:grid-cols-2">
+                          {(
+                            [
+                              {
+                                key: "greeting" as const,
+                                textKey: "greetingText" as const,
+                                label: t("تحية الصفحة", "Page greeting"),
+                              },
+                              {
+                                key: "closing" as const,
+                                textKey: "closingText" as const,
+                                label: t("خاتمة الصفحة", "Page closing"),
+                              },
+                            ] as const
+                          ).map((row) => {
+                            const template =
+                              v2Config?.template ?? defaultEventConfig(eventKey).template;
+                            const mode = template[row.key];
+                            return (
+                              <div
+                                key={row.key}
+                                className="rounded-lg border border-border/60 bg-muted/20 p-2"
+                              >
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-medium text-foreground">
+                                    {row.label}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      updateEventConfig(eventKey, {
+                                        template: {
+                                          ...template,
+                                          [row.key]: mode === "inherit" ? "custom" : "inherit",
+                                        },
+                                      })
+                                    }
+                                    className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                  >
+                                    {mode === "inherit"
+                                      ? t("تخصيص", "Customize")
+                                      : t("استخدام الافتراضي", "Use default")}
+                                  </button>
+                                </div>
+                                <Input
+                                  value={
+                                    template[row.textKey] ??
+                                    (row.key === "greeting"
+                                      ? draft.customGreeting
+                                      : draft.customClosing)
+                                  }
+                                  disabled={disabled || mode === "inherit" || mode === "none"}
+                                  onChange={(event) =>
+                                    updateEventConfig(eventKey, {
+                                      template: {
+                                        ...template,
+                                        [row.key]: "custom",
+                                        [row.textKey]: event.target.value,
+                                      },
+                                    })
+                                  }
+                                  className="h-8 bg-card text-xs"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+
                         {/* حقول هذا الحدث فقط — من سجل الحدث */}
                         <div className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2">
                           {def.fields.map((fieldKey) => {
                             const checked =
                               v2Config?.fields?.[fieldKey] ??
-                              eventFieldValue(draftV2, eventKey, fieldKey);
+                              resolveEventFields(
+                                draftV2,
+                                eventKey,
+                                draft.fields as unknown as Record<string, unknown>,
+                                v2Config?.fields,
+                              )[fieldKey];
                             return (
                               <SwitchRow
                                 key={fieldKey}
@@ -1337,7 +1569,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                           })}
                         </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -1374,7 +1606,13 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             bodyClassName="space-y-2"
           >
             {/* Scenario — كل حدث له معاينة من سجل السيناريوهات */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-40 overflow-y-auto custom-scrollbar">
+            <div
+              ref={scenarioListRef}
+              tabIndex={0}
+              role="listbox"
+              aria-label={t("الصفحة التي ستتم معاينتها", "Page to preview")}
+              className="grid max-h-40 grid-cols-2 gap-1 overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar sm:grid-cols-3"
+            >
               {Object.values(COMMUNICATION_PREVIEW_SCENARIOS)
                 .filter((scenario) => isMillingActive || !scenario.event.startsWith("milling_"))
                 .map((scenario) => {
@@ -1383,7 +1621,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                     <button
                       key={scenario.event}
                       type="button"
+                      role="option"
                       aria-pressed={active}
+                      aria-selected={active}
                       onClick={() => setPreviewTab(scenario.event)}
                       className={cn(
                         "flex h-8 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition-all truncate",
@@ -1451,7 +1691,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                 </button>
               </div>
 
-              <div className="max-h-[52vh] min-h-48 overflow-y-auto bg-muted/30 p-2.5 custom-scrollbar">
+              <div
+                ref={messageScrollRef}
+                tabIndex={0}
+                className="max-h-[52vh] min-h-48 overflow-y-auto overscroll-contain touch-pan-y bg-muted/30 p-2.5 custom-scrollbar"
+                aria-label={t("نص الرسالة المعاينة", "Preview message text")}
+              >
                 {!previewChannelEnabled ? (
                   <div className="grid min-h-40 place-items-center text-center text-xs text-muted-foreground">
                     {previewChannel === "whatsapp"

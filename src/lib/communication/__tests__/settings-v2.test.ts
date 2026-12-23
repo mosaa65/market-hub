@@ -13,6 +13,7 @@ import {
 } from "../settings";
 import type { CommunicationSettings } from "../settings";
 import {
+  COMMUNICATION_EVENT_KEYS,
   DEFAULT_ENABLED_FIELDS,
   EVENT_DEFINITIONS,
   canonicalEventKey,
@@ -20,9 +21,11 @@ import {
 } from "../event-registry";
 import {
   defaultSettingsV2,
+  clearEventFieldOverrides,
   eventChannelEnabled,
   eventEffectiveStyle,
   eventFieldValue,
+  resolveEventFields,
   migrateV1ToV2,
 } from "../settings-v2";
 import { detectSettingsVersion, resolveSettingsSource, toSettingsV2 } from "../migrations";
@@ -34,6 +37,40 @@ import { prepareCommunicationSend } from "../send-policy";
 function settingsWith(patch: Partial<CommunicationSettings>): CommunicationSettings {
   return { ...DEFAULT_COMMUNICATION_SETTINGS, ...patch } as CommunicationSettings;
 }
+
+it("hides invoice totals when the V2 total field is disabled", () => {
+  const context = buildUnifiedContext({
+    event: "purchase_invoice_share",
+    customer: { id: "supplier-1", name: "Supplier", phone: "771234567" },
+    invoice: {
+      invoiceNumber: "PO-1",
+      date: "2026-12-22",
+      status: "paid",
+      total: 32800,
+      paid: 32800,
+      remaining: 0,
+      lines: [{ name: "Product", quantity: 1, unitPrice: 32800, total: 32800 }],
+    },
+    payment: { method: "bank_transfer" },
+  });
+  const settings = {
+    ...DEFAULT_COMMUNICATION_SETTINGS,
+    v2Events: {
+      purchase_invoice_share: {
+        enabled: true,
+        style: "inherit",
+        fields: { showTotals: false },
+        template: { greeting: "inherit", closing: "inherit" },
+      },
+    },
+  } as unknown as CommunicationSettings;
+
+  for (const forcedStyle of ["detailed", "standard", "compact"] as const) {
+    const rendered = renderMessage(context, { settings, forcedStyle });
+    expect(rendered.text).not.toContain("32,800");
+    expect(rendered.smsText ?? "").not.toContain("32,800");
+  }
+});
 
 function withField(
   base: CommunicationSettings,
@@ -66,6 +103,162 @@ describe("event registry", () => {
     expect(isFieldAllowed("expense_voucher_share", "showGrainLines")).toBe(false);
     expect(isFieldAllowed("milling_intake", "showGrainLines")).toBe(true);
     expect(isFieldAllowed("supplier_payment_voucher", "showInvoiceRemaining")).toBe(false);
+  });
+});
+
+describe("عزل إعدادات الحقول حسب الحدث", () => {
+  it("يعزل تعطيل الكميات في فاتورة المبيعات عن فاتورة المشتريات", () => {
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...defaultSettingsV2().events.sales_invoice_share,
+          fields: { showQuantities: false },
+        },
+      },
+    });
+    const v2 = toSettingsV2(settings);
+
+    expect(eventFieldValue(v2, "sales_invoice_share", "showQuantities")).toBe(false);
+    expect(eventFieldValue(v2, "purchase_invoice_share", "showQuantities")).toBe(true);
+  });
+
+  it("لا يحول الإعداد الافتراضي لحدث جديد إلى تخصيصات صريحة", () => {
+    const config = defaultSettingsV2().events.sales_invoice_share;
+
+    expect(config.fields).toEqual({});
+    expect(eventFieldValue(defaultSettingsV2(), "sales_invoice_share", "showQuantities")).toBe(
+      true,
+    );
+  });
+
+  it("يقرأ تخصيص الحدث عند استخدام الاسم القديم للحدث", () => {
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...defaultSettingsV2().events.sales_invoice_share,
+          fields: { showQuantities: false },
+        },
+      },
+    });
+    const context = buildUnifiedContext({
+      event: "invoice_share",
+      customer: { id: "c1", name: "عميل", phone: "771234567" },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-23",
+        total: 100,
+        paid: 0,
+        remaining: 100,
+        items: [{ name: "صنف", quantity: 3, unitPrice: 100, total: 300 }],
+      },
+    });
+
+    const rendered = renderMessage(context, { settings });
+    expect(rendered.text).not.toContain("الكمية");
+    expect(rendered.text).not.toContain("صنف");
+  });
+
+  it("لا يعيد التحية أو الخاتمة الافتراضية عند إخفائهما في حدث محدد", () => {
+    const base = defaultSettingsV2().events.sales_invoice_share;
+    const settings = settingsWith({
+      v2Events: {
+        sales_invoice_share: {
+          ...base,
+          fields: { showGreeting: true, showClosing: true },
+          template: { ...base.template, greeting: "none", closing: "none" },
+        },
+      },
+    });
+    const context = buildUnifiedContext({
+      event: "sales_invoice_share",
+      customer: { id: "c1", name: "عميل", phone: "771234567" },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-23",
+        total: 100,
+        paid: 0,
+        remaining: 100,
+      },
+    });
+
+    const rendered = renderMessage(context, { settings });
+    expect(rendered.text).not.toContain("السلام عليكم");
+    expect(rendered.text).not.toContain("شكراً لتعاملكم معنا");
+  });
+});
+
+describe("تطبيق الحقل العام على جميع الأحداث", () => {
+  it("يمسح تخصيص التحية القديم ويترك تخصيص الكميات المستقل", () => {
+    const base = defaultSettingsV2().events.sales_invoice_share;
+    const settings = settingsWith({
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showGreeting: false },
+      v2Events: {
+        sales_invoice_share: {
+          ...base,
+          fields: { showGreeting: true, showQuantities: false },
+          template: { ...base.template, greeting: "custom", greetingText: "تحية خاصة" },
+        },
+      },
+    });
+    expect(
+      resolveEventFields(
+        toSettingsV2(settings),
+        "sales_invoice_share",
+        settings.fields as unknown as Record<string, unknown>,
+        settings.v2Events?.sales_invoice_share?.fields,
+      ).showGreeting,
+    ).toBe(false);
+    const cleared = clearEventFieldOverrides(settings, "showGreeting");
+    const migrated = toSettingsV2({ ...settings, v2Events: cleared });
+
+    expect(
+      resolveEventFields(
+        migrated,
+        "sales_invoice_share",
+        settings.fields as unknown as Record<string, unknown>,
+        cleared?.sales_invoice_share?.fields,
+      ).showGreeting,
+    ).toBe(false);
+    expect(eventFieldValue(migrated, "sales_invoice_share", "showQuantities")).toBe(false);
+    expect(migrated.events.sales_invoice_share.template.greeting).toBe("inherit");
+  });
+});
+
+describe("عزل قنوات الإرسال حسب الحدث", () => {
+  it("يطبق override واتساب على الحدث المحدد فقط", () => {
+    const v2 = defaultSettingsV2();
+    v2.events.sales_invoice_share.channelOverrides = { whatsapp: false };
+
+    expect(eventChannelEnabled(v2, "sales_invoice_share", "whatsapp")).toBe(false);
+    expect(eventChannelEnabled(v2, "purchase_invoice_share", "whatsapp")).toBe(true);
+  });
+
+  it("يسمح بإعادة القناة إلى الإعداد العام", () => {
+    const v2 = defaultSettingsV2();
+    v2.channels.sms = false;
+    v2.events.sales_invoice_share.channelOverrides = { sms: true };
+
+    expect(eventChannelEnabled(v2, "sales_invoice_share", "sms")).toBe(true);
+    expect(eventChannelEnabled(v2, "purchase_invoice_share", "sms")).toBe(false);
+  });
+});
+
+describe("تغطية الصفحات والمعاينة", () => {
+  it("يوفر إعداداً ومعاينة مستقلة لكل حدث مسجل", () => {
+    const v2 = defaultSettingsV2();
+    const settings = settingsWith({ v2Events: v2.events });
+
+    for (const eventKey of COMMUNICATION_EVENT_KEYS) {
+      const scenario = COMMUNICATION_PREVIEW_SCENARIOS[eventKey];
+      expect(scenario?.event).toBe(eventKey);
+      expect(EVENT_DEFINITIONS[eventKey].fields.length).toBeGreaterThan(0);
+      expect(eventFieldValue(v2, eventKey, EVENT_DEFINITIONS[eventKey].fields[0])).toBe(true);
+      expect(
+        renderMessage(scenario.buildContext(), { settings }).text.trim().length,
+      ).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -502,7 +695,8 @@ describe("V2 field access", () => {
     for (const [key, config] of Object.entries(v2.events)) {
       for (const field of EVENT_DEFINITIONS[key as keyof typeof EVENT_DEFINITIONS].fields) {
         const expected = DEFAULT_ENABLED_FIELDS.includes(field);
-        expect(config.fields[field]).toBe(expected);
+        expect(eventFieldValue(v2, key as keyof typeof v2.events, field)).toBe(expected);
+        expect(config.fields[field]).toBeUndefined();
       }
     }
   });
