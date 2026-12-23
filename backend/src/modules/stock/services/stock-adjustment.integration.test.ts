@@ -163,7 +163,7 @@ describe("التسوية الجردية — تكامل PostgreSQL", { skip: !URL
       await pool.query(
         `SELECT je.entry_date::text AS day,
                 coalesce(sum(CASE WHEN a.code LIKE '131%' THEN jl.debit - jl.credit END), 0)::text AS inv,
-                coalesce(sum(CASE WHEN a.code = '5911' THEN jl.debit - jl.credit END), 0)::text AS diff,
+                coalesce(sum(CASE WHEN a.code IN ('5911', '5921') THEN jl.debit - jl.credit END), 0)::text AS diff,
                 coalesce(sum(CASE WHEN a.code = '5112' THEN jl.debit - jl.credit END), 0)::text AS reval,
                 sum(jl.debit)::text AS dr, sum(jl.credit)::text AS cr
            FROM public.journal_entries je

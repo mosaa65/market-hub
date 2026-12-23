@@ -573,15 +573,10 @@ export class StockRepository {
    */
   async stockItemClassCode(tx: PoolClient, productId: string): Promise<string> {
     const { rows } = await tx.query<{ code: string | null }>(
-      `SELECT case p.item_class::text
-                when 'RAW_MATERIAL' then '1311'
-                when 'BY_PRODUCT'   then '1314'
-                when 'PACKAGING'    then '1315'
-                else '1313'
-              end as code
+      `SELECT public.production_inventory_account_code(COALESCE(p.item_class, 'FINISHED_GOOD'::public.item_class)) AS code
          FROM public.products p WHERE p.id = $1::uuid`,
       [productId],
     );
-    return rows[0]?.code ?? "1311";
+    return rows[0]?.code ?? "1313";
   }
 }

@@ -11,6 +11,7 @@ import {
 } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
+import { inventoryAccountCodeForClass } from "../../stock/domain/inventory-account";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { CacheService } from "../../../core/cache/cache.service";
@@ -772,14 +773,7 @@ export class SalesService {
             : origin.item_class === "BY_PRODUCT"
               ? "4211"
               : "4111";
-        const inventoryCode =
-          origin.item_class === "RAW_MATERIAL"
-            ? "1311"
-            : origin.item_class === "BY_PRODUCT"
-              ? "1314"
-              : origin.item_class === "PACKAGING"
-                ? "1315"
-                : "1313";
+        const inventoryCode = inventoryAccountCodeForClass(origin.item_class);
         priced.push({
           item,
           baseQuantity,
@@ -913,16 +907,48 @@ export class SalesService {
           debit: tax,
           memo: `عكس ضريبة مبيعات ${returnNumber}`,
         });
-      if (settlement.partySettled > 0)
-        journalLines.push({
-          account_code: "1211",
-          credit: settlement.partySettled,
-          partner_type: "customer",
-          partner_id: customerId,
-          memo: toCustomerCredit
-            ? `رصيد دائن مرتجع ${returnNumber}`
-            : `تسوية ذمم مرتجع ${returnNumber}`,
-        });
+      if (settlement.partySettled > 0) {
+        if (
+          toCustomerCredit &&
+          customerId &&
+          typeof this.salesRepo.getCustomerBalance === "function"
+        ) {
+          // M-06: ما يغطي مديونية العميل يخفض 1211، وما يتجاوزها يُقيّد كدفعة مقدمة في 2121
+          const currentBalance = await this.salesRepo.getCustomerBalance(tx, customerId);
+          const appliedToReceivable = round2(
+            Math.min(settlement.partySettled, Math.max(0, currentBalance)),
+          );
+          const excessAdvance = round2(settlement.partySettled - appliedToReceivable);
+          if (appliedToReceivable > 0) {
+            journalLines.push({
+              account_code: "1211",
+              credit: appliedToReceivable,
+              partner_type: "customer",
+              partner_id: customerId,
+              memo: `تسوية ذمم مرتجع ${returnNumber}`,
+            });
+          }
+          if (excessAdvance > 0) {
+            journalLines.push({
+              account_code: "2121",
+              credit: excessAdvance,
+              partner_type: "customer",
+              partner_id: customerId,
+              memo: `رصيد دائن / دفعة مقدمة مرتجع ${returnNumber}`,
+            });
+          }
+        } else {
+          journalLines.push({
+            account_code: "1211",
+            credit: settlement.partySettled,
+            partner_type: "customer",
+            partner_id: customerId,
+            memo: toCustomerCredit
+              ? `رصيد دائن مرتجع ${returnNumber}`
+              : `تسوية ذمم مرتجع ${returnNumber}`,
+          });
+        }
+      }
       if (settlement.cashRefund > 0)
         journalLines.push({
           account_code: cashRefundAccount!,

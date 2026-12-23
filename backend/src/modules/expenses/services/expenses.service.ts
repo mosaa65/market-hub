@@ -278,13 +278,16 @@ export class ExpensesService {
       // إصلاح: كان السداد الفوري يخرج دائمًا على الصندوق/البنك الحقيقي،
       // والسداد المؤجل على ذمم 2111 — وهذا صحيح. لكن كان `payment_method_id`
       // يُهمل عند حفظ الدفعة فيظهر التقرير «نقدي» رغم اختيار البطاقة.
+      const isSupplierExpense = expense.payee_type === "SUPPLIER" && Boolean(expense.supplier_id);
       const creditAccount = input.payNow
         ? await this.expensesRepo.resolveVesselAccountCode(tx, {
             paymentMethodId: input.paymentMethodId,
             bankAccountId: input.bankAccountId,
             cashboxId: input.cashboxId,
           })
-        : "2111"; // ذمم موردين / دائنين
+        : isSupplierExpense
+          ? "2111" // ذمم موردين (متطابق مع supplier_ledger)
+          : "2221"; // مصروفات مستحقة الدفع (لغير الموردين)
 
       const lines: Array<{
         account_code: string;
@@ -374,6 +377,23 @@ export class ExpensesService {
           fromStatus: "POSTED",
           notes: `سداد فوري بمبلغ ‎${total.toFixed(2)} عند الترحيل`,
         });
+      } else if (!input.payNow && isSupplierExpense && expense.supplier_id && total > 0) {
+        // H-06: كتابة الالتزام في دفتر المورد ليطابق رصيد 2111 في الأستاذ العام
+        if (typeof this.expensesRepo.writeSupplierLedger === "function") {
+          await this.expensesRepo.writeSupplierLedger(tx, {
+            supplierId: expense.supplier_id,
+            entryType: "EXPENSE",
+            side: "CREDIT",
+            amount: total,
+            referenceType: "expense_entry",
+            referenceId: input.entryId,
+            sourceKey: `EXP-${input.entryId}`,
+            dueDate: expense.due_date ?? null,
+            occurredAt: entryDate,
+            note: `مصروف مستحق ${expense.entry_number}`,
+            actorId: session.userId,
+          });
+        }
       }
 
       return { ok: true, journalEntryId };
@@ -423,6 +443,25 @@ export class ExpensesService {
         createdBy: session.userId,
       });
 
+      if (
+        expense.payee_type === "SUPPLIER" &&
+        expense.supplier_id &&
+        typeof this.expensesRepo.writeSupplierLedger === "function"
+      ) {
+        await this.expensesRepo.writeSupplierLedger(tx, {
+          supplierId: expense.supplier_id,
+          entryType: "EXPENSE_PAYMENT",
+          side: "DEBIT",
+          amount: round2(input.amount),
+          referenceType: "expense_payment",
+          referenceId: paymentId,
+          sourceKey: `EXPPAY-${paymentId}`,
+          occurredAt: paymentDate,
+          note: `سداد مصروف ${expense.entry_number}`,
+          actorId: session.userId,
+        });
+      }
+
       // توثيق حدث السداد في دورة المصروف (عقد القاعدة: expense_log_action)
       await this.expensesRepo.logExpenseAction(tx, {
         entryId: input.entryId,
@@ -432,9 +471,9 @@ export class ExpensesService {
         notes: input.note?.trim() || `سداد بمبلغ ‎${round2(input.amount).toFixed(2)}`,
       });
 
-      // قيد تسوية السداد: Dr ذمم دائنة 2111 / Cr الوعاء المحلول
-      // إصلاح: كان يُحلّ الوعاء بدون هوية طريقة الدفع فلا تُحترم البطاقة/المحفظة،
-      // بل يُسقط إلى البنك أو الصندوق.
+      // قيد تسوية السداد: Dr ذمم موردين 2111 (للمورد) أو مصروفات مستحقة 2221 (لغير المورد) / Cr الوعاء المحلول
+      const isSupplierExpense = expense.payee_type === "SUPPLIER" && Boolean(expense.supplier_id);
+      const debitAccount = isSupplierExpense ? "2111" : "2221";
       const creditAccount = await this.expensesRepo.resolveVesselAccountCode(tx, {
         paymentMethodId: input.paymentMethodId,
         bankAccountId: input.bankAccountId,
@@ -448,7 +487,7 @@ export class ExpensesService {
         isSystem: true,
         lines: [
           {
-            account_code: "2111",
+            account_code: debitAccount,
             debit: input.amount,
             memo: `سداد ذمة مصروف ${expense.entry_number}`,
           },
@@ -630,6 +669,8 @@ export class ExpensesService {
         );
       }
 
+      const isSupplierExpense = expense.payee_type === "SUPPLIER" && Boolean(expense.supplier_id);
+
       // عكس القيد الأصلي نفسه (يعكس حساباته الفعلية — بما فيها الوعاء الصحيح
       // والضريبة المستردة وغير المستردة — ويعلّم القيد الأصلي REVERSED).
       const postedJournal = await this.expensesRepo.findPostedExpenseJournal(tx, input.entryId);
@@ -687,7 +728,7 @@ export class ExpensesService {
           }
         }
         lines.push({
-          account_code: "2111",
+          account_code: isSupplierExpense ? "2111" : "2221",
           debit: total,
           memo: `عكس استحقاق مصروف ${expense.entry_number}`,
         });
@@ -699,6 +740,27 @@ export class ExpensesService {
           sourceId: input.entryId,
           isSystem: true,
           lines,
+        });
+      }
+
+      // H-06: عكس قيد دفتر المورد ليطابق عكس 2111 في الأستاذ العام
+      if (
+        isSupplierExpense &&
+        expense.supplier_id &&
+        total > 0 &&
+        typeof this.expensesRepo.writeSupplierLedger === "function"
+      ) {
+        await this.expensesRepo.writeSupplierLedger(tx, {
+          supplierId: expense.supplier_id,
+          entryType: "EXPENSE_REVERSAL",
+          side: "DEBIT",
+          amount: total,
+          referenceType: "expense_entry",
+          referenceId: input.entryId,
+          sourceKey: `EXPREV-${input.entryId}`,
+          occurredAt: businessTodayKey(),
+          note: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
+          actorId: session.userId,
         });
       }
 

@@ -299,6 +299,44 @@ export class InventoryService {
     },
   ) {
     return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError(
+          "تعديل سياسة الصنف مقتصر على المالك أو المدير أو المحاسب",
+        );
+      }
+
+      const { rows: currentRows } = await tx.query<{
+        item_nature: string | null;
+        inventory_policy: string | null;
+        costing_method: string | null;
+        has_history: boolean;
+      }>(
+        `SELECT p.item_nature::text,
+                p.inventory_policy::text,
+                p.costing_method::text,
+                public.item_has_stock_history(p.id) AS has_history
+           FROM public.products p
+          WHERE p.id = $1::uuid
+          FOR UPDATE`,
+        [input.itemId],
+      );
+      const current = currentRows[0];
+      if (!current) {
+        throw new BusinessRuleError("الصنف غير موجود");
+      }
+      const policyChanged =
+        current.item_nature !== input.itemNature ||
+        current.inventory_policy !== input.inventoryPolicy ||
+        current.costing_method !== input.costingMethod;
+      if (policyChanged && current.has_history) {
+        throw new BusinessRuleError(
+          "لا يمكن تغيير طبيعة أو سياسة أو طريقة تكلفة صنف له حركات مخزنية سابقة دون إعادة تصنيف محاسبية صريحة",
+        );
+      }
+
       await tx.query(
         `UPDATE public.products
             SET item_nature = $2,
