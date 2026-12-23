@@ -362,6 +362,9 @@ export function ProductFormDialog({
         };
       }
       if (editing?.id) {
+        if (editing.item_class === itemClass) {
+          delete payload.item_class;
+        }
         const { error } = await db.from("products").update(payload).eq("id", editing.id);
         if (error) throw error;
         return editing.id;

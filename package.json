@@ -40,6 +40,7 @@
     "test:print-engine": "npx tsx src/lib/templates/__tests__/print-engine.test.ts",
     "test:reports-export": "npx tsx src/lib/reports/__tests__/reports-export.test.ts",
     "test:report-rules": "npx tsx src/lib/reports/__tests__/calculation-rules.test.ts",
+    "test:report-line-economics": "npx tsx src/lib/reports/__tests__/line-economics.test.ts",
     "test:report-providers": "npx tsx src/lib/reports/__tests__/data-providers-registry.test.ts",
     "test:report-pilot": "npx tsx src/lib/reports/__tests__/pilot-execution.test.ts",
     "test:report-export-engine": "npx tsx src/lib/reports/__tests__/export-engine.test.ts",

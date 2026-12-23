@@ -6,7 +6,9 @@
  * sessionStorage تحت معرّف قصير يُمرَّر في الرابط، فتقرؤه الشاشة التالية مرة
  * واحدة وتجهّز النموذج كاملاً.
  */
+import { createElement } from "react";
 import { toast } from "@/components/ui/sonner";
+import { MillingNextStepToast } from "@/components/milling/milling-next-step-toast";
 
 export type MillingHandoffTarget = "milling" | "delivery";
 
@@ -93,29 +95,30 @@ export function clearMillingHandoff(id: string | undefined | null) {
 
 /**
  * إشعار نجاح يبقى دقيقتين بزر للانتقال إلى المرحلة التالية وزر «إخفاء».
- * يظهر في موضع الإشعارات المعتمد في التطبيق (أعلى اليمين افتراضياً).
+ * يظهر في موضع الإشعارات المعتمد في التطبيق (أعلى اليمين افتراضياً) بتصميم أفقي
+ * مدمج: التفاصيل شرائح قصيرة، والأزرار في صف واحد أسفل البطاقة.
  */
 export function showMillingNextStepToast(opts: {
   id: string;
   title: string;
-  description?: string;
+  /** تفاصيل قصيرة تُعرض كشرائح (العميل، رقم السند...). */
+  details?: Array<string | null | undefined | false>;
   actionLabel: string;
   onAction: () => void;
 }) {
-  toast.success(opts.title, {
-    id: opts.id,
-    description: opts.description,
-    duration: MILLING_NEXT_STEP_TOAST_MS,
-    action: {
-      label: opts.actionLabel,
-      onClick: () => {
-        opts.onAction();
-        toast.dismiss(opts.id);
-      },
-    },
-    cancel: {
-      label: "إخفاء",
-      onClick: () => toast.dismiss(opts.id),
-    },
-  });
+  const details = (opts.details ?? []).filter((d): d is string => Boolean(d));
+  toast.custom(
+    (toastId) =>
+      createElement(MillingNextStepToast, {
+        title: opts.title,
+        details,
+        actionLabel: opts.actionLabel,
+        onAction: () => {
+          opts.onAction();
+          toast.dismiss(toastId);
+        },
+        onDismiss: () => toast.dismiss(toastId),
+      }),
+    { id: opts.id, duration: MILLING_NEXT_STEP_TOAST_MS, unstyled: true },
+  );
 }

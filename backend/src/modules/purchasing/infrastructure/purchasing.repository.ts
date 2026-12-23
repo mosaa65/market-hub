@@ -1,5 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import {
+  inventoryAccountCodeForClass,
+  nonTrackedPurchaseAccountCode,
+} from "../../stock/domain/inventory-account";
 import { resolveWritablePaymentMethod } from "../../../core/database/payment-method-resolver";
 import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
@@ -506,27 +510,23 @@ export class PurchasingRepository {
       item_class: string | null;
       item_nature: string | null;
       inventory_policy: string | null;
+      attributes: Record<string, unknown> | null;
     }>(
-      "SELECT item_class::text, item_nature::text, inventory_policy::text FROM public.products WHERE id = $1::uuid",
+      "SELECT item_class::text, item_nature::text, inventory_policy::text, attributes FROM public.products WHERE id = $1::uuid",
       [productId],
     );
     const r = rows[0];
     if (!r) return "5911";
     const isService = r.item_nature === "SERVICE" || r.item_class === "SERVICE";
     const isTracked = r.inventory_policy === "TRACKED";
-    // خدمة أو صنف غير مخزني ⇒ مصروف، لا يلمس المخزون (5911 = مصروف مشتريات غير مخزنية).
-    if (isService || !isTracked) return "5911";
-    switch (r.item_class) {
-      case "RAW_MATERIAL":
-        return "1311";
-      case "BY_PRODUCT":
-        return "1314";
-      case "PACKAGING":
-        return "1315";
-      case "FINISHED_GOOD":
-      default:
-        return "1313";
+    // H-01: خدمة أو صنف غير مخزني ⇒ حساب مصروف مخصص (مثل 5253 للتعبئة) وإلا 5911.
+    if (isService || !isTracked) {
+      return nonTrackedPurchaseAccountCode({
+        itemClass: r.item_class,
+        attributes: r.attributes,
+      });
     }
+    return inventoryAccountCodeForClass(r.item_class);
   }
 
   /**

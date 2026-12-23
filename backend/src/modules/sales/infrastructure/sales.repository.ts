@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import { inventoryAccountCodeForClass } from "../../stock/domain/inventory-account";
 import { BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
 import {
   resolveWritablePaymentMethod,
@@ -727,21 +728,8 @@ export class SalesRepository {
         GROUP BY p.item_class`,
       [invoiceId],
     );
-    const inventoryCodeFor = (itemClass: string | null): string => {
-      switch (itemClass) {
-        case "RAW_MATERIAL":
-          return "1311";
-        case "BY_PRODUCT":
-          return "1314";
-        case "PACKAGING":
-          return "1315";
-        case "FINISHED_GOOD":
-        default:
-          return "1313";
-      }
-    };
     return rows
-      .map((r) => ({ accountCode: inventoryCodeFor(r.item_class), cost: Number(r.cost) }))
+      .map((r) => ({ accountCode: inventoryAccountCodeForClass(r.item_class), cost: Number(r.cost) }))
       .filter((r) => r.cost > 0);
   }
 

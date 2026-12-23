@@ -45,6 +45,7 @@ import {
   type FilterValues,
   type SortOption,
 } from "@/components/ui/table-toolbar";
+import { partyFilterOptions, partyPicker } from "@/components/ui/filter-option-presets";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   Dialog,
@@ -183,6 +184,21 @@ function MillingOperationsPage() {
     return [...m.entries()];
   }, [rows]);
 
+  /** عملاء العمليات المعروضة — لفلتر العميل بالأفاتار الدائري. */
+  const filterCustomers = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; phone?: string | null }>();
+    for (const r of rows) {
+      if (r.customer_id && !map.has(r.customer_id)) {
+        map.set(r.customer_id, {
+          id: r.customer_id,
+          name: r.customer_name,
+          phone: r.customer_phone,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [rows]);
+
   const filterDefinitions: FilterDefinition[] = useMemo(() => {
     const defs: FilterDefinition[] = [
       {
@@ -205,6 +221,15 @@ function MillingOperationsPage() {
         ],
       },
     ];
+    if (filterCustomers.length) {
+      defs.push({
+        key: "customer_id",
+        label: "العميل",
+        type: "select",
+        options: partyFilterOptions(filterCustomers, "customer", true),
+        picker: partyPicker("customer", true),
+      });
+    }
     if (hasMultiWarehouse && warehouses.length > 1) {
       defs.push({
         key: "warehouse",
@@ -215,7 +240,7 @@ function MillingOperationsPage() {
     }
     defs.push({ key: "date", label: "تاريخ السند", type: "date-range" });
     return defs;
-  }, [hasMultiWarehouse, warehouses]);
+  }, [hasMultiWarehouse, warehouses, filterCustomers]);
 
   const sortOptions: SortOption[] = [
     { value: "", label: "الافتراضي (الأحدث)" },
@@ -256,6 +281,7 @@ function MillingOperationsPage() {
       {
         state: (r) => millingOperationStatus(r).key,
         source: (r) => (r.milling_document_id ? "service" : "direct"),
+        customer_id: (r) => r.customer_id,
         warehouse: (r) => r.warehouse_id,
       },
       { dateAccessors: { date: (r) => r.created_at } },

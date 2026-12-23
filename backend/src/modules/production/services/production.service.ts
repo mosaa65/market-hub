@@ -11,6 +11,7 @@ import {
 } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
+import { inventoryAccountCodeForClass } from "../../stock/domain/inventory-account";
 import { StockRepository, roundN } from "../../stock/infrastructure/stock.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { ProductionRepository } from "../infrastructure/production.repository";
@@ -194,7 +195,8 @@ export class ProductionService {
         massKg: mass,
         unitCost: 0,
         totalCost: 0,
-        inventoryAccountCode: product.inventory_account_code || "1311",
+        inventoryAccountCode:
+          product.inventory_account_code || inventoryAccountCodeForClass(product.item_class),
       });
 
       // إدارة دفعات المواد
@@ -279,13 +281,13 @@ export class ProductionService {
           ORDER BY created_at DESC, id DESC LIMIT 1`,
         [materialId],
       );
-      let lineCost = movRows[0]?.total_cost ? Number(movRows[0].total_cost) : 0;
-      let lineUnitCost = movRows[0]?.unit_cost ? Number(movRows[0].unit_cost) : 0;
+      const lineCost = movRows[0]?.total_cost ? Number(movRows[0].total_cost) : 0;
+      const lineUnitCost = movRows[0]?.unit_cost ? Number(movRows[0].unit_cost) : 0;
+      // H-04: رفض الصرف عند غياب تكلفة طبقة المخزون بدل قيد تكلفة بديلة لا تنقص الطبقة
       if (lineCost <= 0) {
-        const fallbackUnit =
-          (await this.stockRepo.productCostPrice(tx, product.id, warehouseId)) ?? 0;
-        lineCost = roundN(fallbackUnit * baseQty, 2);
-        lineUnitCost = fallbackUnit;
+        throw new BusinessRuleError(
+          `لا يمكن صرف المادة ${product.name_ar ?? product.name} للإنتاج لأن تكلفتها في المخزون صفر — سجّل تكلفة شراء أو رصيد افتتاحي أولًا`,
+        );
       }
 
       await this.productionRepo.updateMaterialCostAndMovement(
@@ -297,7 +299,8 @@ export class ProductionService {
       );
 
       totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
-      const invAccount = product.inventory_account_code || "1311";
+      const invAccount =
+        product.inventory_account_code || inventoryAccountCodeForClass(product.item_class);
       materialGroupTotals.set(
         invAccount,
         roundN((materialGroupTotals.get(invAccount) ?? 0) + lineCost, 2),
@@ -372,7 +375,12 @@ export class ProductionService {
       }
 
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
-      const entryDate = businessTodayKey();
+      // H-05: توحيد تاريخ قيد الدفع مع تاريخ التشغيلة وجلب العملة الأساسية من الإعدادات
+      const entryDate = productionDate;
+      const { rows: settingsRows } = await tx.query<{ base_currency_code: string | null }>(
+        `SELECT base_currency_code FROM public.company_settings WHERE id = 1 LIMIT 1`,
+      );
+      const baseCurrency = (settingsRows[0]?.base_currency_code ?? "YER").trim().toUpperCase();
       const { rows: entryRows } = await tx.query<{ id: string }>(
         `INSERT INTO public.expense_entries
            (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,
@@ -380,7 +388,7 @@ export class ProductionService {
             created_by, posted_by, posted_at)
          VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
                  'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $3::date,
-                 $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
+                 $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, $10,
                  $9::uuid, $9::uuid, now())
          RETURNING id::text AS id`,
         [
@@ -393,6 +401,7 @@ export class ProductionService {
           dc.note ?? null,
           String(amount),
           session.userId,
+          baseCurrency,
         ],
       );
       const entryId = entryRows[0].id;
@@ -566,9 +575,10 @@ export class ProductionService {
       throw new BusinessRuleError("لا يمكن إقفال تشغيلة بلا تكلفة مواد أو تحويل مسجلة");
     }
 
+    // M-01: نسبة الفاقد غير الطبيعي المحسوبة من كتلة المواد الأولية تُطبَّق على تكلفة المواد الأولية فقط
     let abnormalCost = 0;
     if (abnormalLossMass > 0 && totalInputMass > 0) {
-      abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
+      abnormalCost = roundN((totalMaterialCost * abnormalLossMass) / totalInputMass, 2);
     }
 
     const allocatableWip = roundN(totalWip - abnormalCost, 2);
@@ -581,12 +591,11 @@ export class ProductionService {
       baseQty: number;
       massKg: number | null;
       factor: number;
+      explicitValuePerBase: number | null;
       allocWeight: number;
       batchNumber: string | null;
       expiryDate: string | null;
     }> = [];
-
-    let totalAllocationWeight = 0;
 
     for (let i = 0; i < input.outputs.length; i++) {
       const out = input.outputs[i];
@@ -612,13 +621,10 @@ export class ProductionService {
       );
       const factor = out.quantity > 0 ? baseQty / out.quantity : 1;
       const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
-
-      const unitValue =
+      const explicitValuePerBase =
         out.allocation_value_per_base && out.allocation_value_per_base > 0
           ? out.allocation_value_per_base
-          : 1;
-      const weight = roundN(baseQty * unitValue, 4);
-      totalAllocationWeight = roundN(totalAllocationWeight + weight, 4);
+          : null;
 
       let batchNum = out.batch_number?.trim() || null;
       if (product.tracking === "BATCH" && !batchNum) {
@@ -632,10 +638,40 @@ export class ProductionService {
         baseQty,
         massKg: mass,
         factor,
-        allocWeight: weight,
+        explicitValuePerBase,
+        allocWeight: 0,
         batchNumber: batchNum,
         expiryDate: out.expiry_date ?? null,
       });
+    }
+
+    // C-03: إذا لم تُدخَل قيمة التوزيع لجميع النواتج، نوزّع افتراضيًا بالكتلة (massKg)،
+    // أو نرفض التوزيع الخام إذا اختلفت وحدات النواتج ولا توجد كتلة محسوبة.
+    const allHaveExplicitValue = preparedOutputs.every((po) => po.explicitValuePerBase !== null);
+    const allHaveMass = preparedOutputs.every((po) => po.massKg != null && po.massKg > 0);
+    const distinctBaseUoms = new Set(
+      preparedOutputs.map((po) => po.product.base_uom_id ?? po.product.unit_id ?? po.product.id),
+    );
+    if (
+      preparedOutputs.length > 1 &&
+      !allHaveExplicitValue &&
+      !allHaveMass &&
+      distinctBaseUoms.size > 1
+    ) {
+      throw new BusinessRuleError(
+        "تختلف وحدات النواتج ولا تتوفر أوزان بالكيلوغرام لكل ناتج — أدخل «قيمة التوزيع» لكل ناتج أو عرّف وزن العبوة لمنع تشويه التكلفة",
+      );
+    }
+
+    let totalAllocationWeight = 0;
+    for (const po of preparedOutputs) {
+      const weight = allHaveExplicitValue
+        ? roundN(po.baseQty * (po.explicitValuePerBase as number), 4)
+        : allHaveMass
+          ? roundN(po.massKg as number, 4)
+          : roundN(po.baseQty, 4);
+      po.allocWeight = weight;
+      totalAllocationWeight = roundN(totalAllocationWeight + weight, 4);
     }
 
     // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──
@@ -668,7 +704,8 @@ export class ProductionService {
         allocationValuePerBase: po.allocWeight > 0 ? po.allocWeight / po.baseQty : 1,
         allocatedCost: allocated,
         unitCost,
-        inventoryAccountCode: po.product.inventory_account_code || "1313",
+        inventoryAccountCode:
+          po.product.inventory_account_code || inventoryAccountCodeForClass(po.product.item_class),
         batchNumber: po.batchNumber,
         expiryDate: po.expiryDate,
       });
@@ -720,7 +757,8 @@ export class ProductionService {
       );
 
       actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
-      const invCode = po.product.inventory_account_code || "1313";
+      const invCode =
+        po.product.inventory_account_code || inventoryAccountCodeForClass(po.product.item_class);
       const invDelta = roundN(outStockVal?.layerDelta ?? allocated, 2);
       outputGroupTotals.set(invCode, roundN((outputGroupTotals.get(invCode) ?? 0) + invDelta, 2));
       outputLayerVariance = roundN(outputLayerVariance + roundN(allocated - invDelta, 2), 2);
@@ -771,13 +809,13 @@ export class ProductionService {
     const variance = roundN(totalWip - actualOutputTotal - abnormalCost, 2);
     if (variance > 0) {
       finalLines.push({
-        account_code: "5911",
+        account_code: "5112",
         debit: variance,
         memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}${revSuffix}`,
       });
     } else if (variance < 0) {
       finalLines.push({
-        account_code: "5911",
+        account_code: "5112",
         credit: Math.abs(variance),
         memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}${revSuffix}`,
       });
@@ -1264,7 +1302,7 @@ export class SmartManufactureService {
           qtyBase,
           cost: 0,
           inventoryAccountCode:
-            prod?.inventory_account_code || (prod?.item_class === "BY_PRODUCT" ? "1314" : "1313"),
+            prod?.inventory_account_code || inventoryAccountCodeForClass(prod?.item_class),
         });
       }
 

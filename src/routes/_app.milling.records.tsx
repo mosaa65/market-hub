@@ -48,6 +48,7 @@ import { RecordsView } from "@/components/ui/records-view";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { partyFilterOptions, partyPicker } from "@/components/ui/filter-option-presets";
 import {
   applyFilters,
   type FilterDefinition,
@@ -494,6 +495,21 @@ export function MillingRecordsPage() {
     return r.remaining > 0 ? "unpaid" : "paid";
   };
 
+  /** عملاء السندات المعروضة — لفلتر العميل بالأفاتار الدائري. */
+  const filterCustomers = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; phone?: string | null }>();
+    for (const r of records) {
+      if (r.customer_id && !map.has(r.customer_id)) {
+        map.set(r.customer_id, {
+          id: r.customer_id,
+          name: r.customer_name,
+          phone: r.customer_phone,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [records]);
+
   const millingFilterDefinitions: FilterDefinition[] = useMemo(() => {
     const definitions: FilterDefinition[] = [
       {
@@ -518,6 +534,16 @@ export function MillingRecordsPage() {
       },
     ];
 
+    if (filterCustomers.length) {
+      definitions.splice(1, 0, {
+        key: "customer_id",
+        label: isRtl ? "العميل" : "Customer",
+        type: "select",
+        options: partyFilterOptions(filterCustomers, "customer", isRtl),
+        picker: partyPicker("customer", isRtl),
+      });
+    }
+
     if (availableWarehouses.length) {
       definitions.push({
         key: "warehouse",
@@ -534,7 +560,7 @@ export function MillingRecordsPage() {
     });
 
     return definitions;
-  }, [isRtl, availableWarehouses]);
+  }, [isRtl, availableWarehouses, filterCustomers]);
 
   const millingSortOptions: SortOption[] = useMemo(
     () => [
@@ -594,6 +620,7 @@ export function MillingRecordsPage() {
       {
         kind: (r) => recordKindOf(r),
         payment_state: (r) => recordPaymentStateOf(r),
+        customer_id: (r) => r.customer_id,
         warehouse: (r) => r.warehouse_id,
       },
       { dateAccessors: { date: (r) => r.created_at } },

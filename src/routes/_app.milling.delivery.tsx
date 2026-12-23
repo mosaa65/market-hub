@@ -371,7 +371,15 @@ function MillingDeliveryPage() {
       .filter((l): l is { itemId: string; bags: string; kg: string } => l !== null);
     setAppliedHandoffId(handoffId);
     clearMillingHandoff(handoffId);
-    if (prepared.length > 0) setLines(prepared);
+    if (prepared.length > 0) {
+      setLines(prepared);
+      // الكمية المطحونة جاهزة للتسليم؛ يُحدَّد حقل الكمية الأول للمراجعة أو التعديل السريع.
+      setTimeout(() => {
+        const el = bagsInputRefs.current.get(0) ?? kgInputRefs.current.get(0);
+        el?.focus();
+        el?.select();
+      }, 120);
+    }
   }, [
     isEditMode,
     handoffId,

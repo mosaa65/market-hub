@@ -12,6 +12,7 @@ import { IdentityRepository } from "../../identity/infrastructure/identity.repos
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { StockRepository, roundN } from "../infrastructure/stock.repository";
 import { StockEngine } from "../domain/stock-engine";
+import { inventoryAccountCodeForClass } from "../domain/inventory-account";
 import {
   DirectStockInDto,
   StockTransferDto,
@@ -457,11 +458,11 @@ export class StockService {
         if (stockResult.layerDelta > 0) {
           journalLines.push(
             { account_code: stockAccount, debit: amount, memo: `زيادة جرد: ${p.item.productId}` },
-            { account_code: "5911", credit: amount, memo: `فروق جرد: ${p.item.productId}` },
+            { account_code: "5911", credit: amount, memo: `فروق جرد (زيادة): ${p.item.productId}` },
           );
         } else {
           journalLines.push(
-            { account_code: "5911", debit: amount, memo: `عجز جرد: ${p.item.productId}` },
+            { account_code: "5921", debit: amount, memo: `عجز جرد: ${p.item.productId}` },
             { account_code: stockAccount, credit: amount, memo: `نقص مخزون: ${p.item.productId}` },
           );
         }
@@ -669,9 +670,7 @@ export class StockService {
               "SELECT item_class FROM public.products WHERE id = $1::uuid",
               [l.product_id],
             );
-            const itemClass = prodRows[0]?.item_class;
-            accountCode =
-              itemClass === "RAW_MATERIAL" ? "1311" : itemClass === "BY_PRODUCT" ? "1314" : "1313";
+            accountCode = inventoryAccountCodeForClass(prodRows[0]?.item_class);
           }
           journalLines.push({
             account_code: accountCode,
@@ -1093,13 +1092,17 @@ export class StockConversionService {
       // معرف مستند لربط الحركات بالقيد — كان sourceId = null فلا يمكن ربط القيد بالحركة.
       const conversionId = randomUUID();
 
-      // 1. صرف المصدر
-      await this.stockEngine.postStockDelta(tx, {
+      // 1. صرف المصدر (الكمية المحوّلة فقط دون الفاقد حتى لا يُخصم الفاقد مرتين)
+      const outputQtyTotal = roundN(
+        outputs.reduce((s, o) => s + Number(o.qty), 0),
+        3,
+      );
+      const issueRes = await this.stockEngine.postStockDelta(tx, {
         productId: input.sourceItemId,
         warehouseId: input.warehouseId,
         ownerType: "COMPANY",
         ownerId: null,
-        signedQty: -input.sourceQty,
+        signedQty: -outputQtyTotal,
         unitCost: null,
         movementKind: "ISSUE",
         sourceType: "stock_conversion",
@@ -1109,7 +1112,7 @@ export class StockConversionService {
         movementTypeLegacy: "adjustment",
       });
 
-      // 2. الفاقد كخروج تسوية صريح
+      // 2. الفاقد الفعلي كخروج تسوية صريح (يُحمّل على 5921 عبر convMoves)
       if (lossQty > 0) {
         await this.stockEngine.postStockDelta(tx, {
           productId: input.sourceItemId,
@@ -1127,15 +1130,28 @@ export class StockConversionService {
         });
       }
 
-      // 3. توريد النواتج (تكلفة ثابتة لكل منتج يديرها المحرك بالمتوسط)
-      for (const o of outputs) {
+      // 3. توزيع تكلفة المصدر المحوّل على النواتج وتمرير unitCost صريح لكل ناتج (C-02)
+      const sourceTransferCost = roundN(Math.abs(issueRes.totalCost), 9);
+      let remainingTransferCost = sourceTransferCost;
+      for (let i = 0; i < outputs.length; i++) {
+        const o = outputs[i];
+        const qty = Number(o.qty);
+        const allocatedCost =
+          i === outputs.length - 1
+            ? roundN(remainingTransferCost, 9)
+            : outputQtyTotal > 0
+              ? roundN((sourceTransferCost * qty) / outputQtyTotal, 9)
+              : 0;
+        remainingTransferCost = roundN(remainingTransferCost - allocatedCost, 9);
+        const explicitUnitCost = qty > 0 ? roundN(allocatedCost / qty, 9) : 0;
+
         await this.stockEngine.postStockDelta(tx, {
           productId: o.itemId,
           warehouseId: input.warehouseId,
           ownerType: "COMPANY",
           ownerId: null,
-          signedQty: Number(o.qty),
-          unitCost: null,
+          signedQty: qty,
+          unitCost: explicitUnitCost,
           movementKind: "RECEIPT",
           sourceType: "stock_conversion",
           sourceId: conversionId,
@@ -1146,8 +1162,6 @@ export class StockConversionService {
       }
 
       // ── قيد التحويل المخزني: نقل القيمة بين حسابات المخزون حسب فئة الصنف ──
-      // كان التحويل لا يُرحّل أي قيد، فإن اختلفت فئة المصدر عن الناتج (مادة أولية ← منتج تام)
-      // ظلّ 1311 منتفخًا و1313 ناقصًا في الأستاذ رغم صحة الإجمالي. الآن ننقل القيمة صراحةً.
       const { rows: convMoves } = await tx.query<{
         direction: string;
         item_class: string | null;
@@ -1162,19 +1176,6 @@ export class StockConversionService {
           GROUP BY p.item_class, (sm.quantity > 0)`,
         [conversionId],
       );
-      const invCodeFor = (itemClass: string | null): string => {
-        switch (itemClass) {
-          case "RAW_MATERIAL":
-            return "1311";
-          case "BY_PRODUCT":
-            return "1314";
-          case "PACKAGING":
-            return "1315";
-          case "FINISHED_GOOD":
-          default:
-            return "1313";
-        }
-      };
       const journalLines: Array<{
         account_code: string;
         debit?: number;
@@ -1186,7 +1187,7 @@ export class StockConversionService {
       for (const row of convMoves) {
         const cost = Number(row.cost);
         if (cost <= 0) continue;
-        const code = invCodeFor(row.item_class);
+        const code = inventoryAccountCodeForClass(row.item_class);
         if (row.direction === "IN") {
           journalLines.push({ account_code: code, debit: cost, memo: `ناتج تحويل مخزني` });
           inTotal = roundN(inTotal + cost, 2);

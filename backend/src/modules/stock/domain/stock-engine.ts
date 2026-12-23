@@ -146,6 +146,11 @@ export class StockEngine {
       if (requestedReversalCost !== null) outCost = requestedReversalCost;
       else if (qty0 > 0) outCost = roundN(val0 / qty0, 9);
       else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
+      if (a.sourceType === "sales_invoice" && qty1 < 0 && qty0 <= 0 && (outCost ?? 0) <= 0) {
+        throw new BusinessRuleError(
+          "لا يمكن البيع بالسالب لصنف بلا تكلفة مسجّلة — سجّل فاتورة شراء أو رصيدًا افتتاحيًا بتكلفة قبل البيع لتفادي احتساب تكلفة مبيعات صفرية",
+        );
+      }
       val1 = roundN(val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 9), 9);
       if (requestedReversalCost !== null && qty1 > 0 && val1 < 0 && val1 >= -0.02) {
         val1 = 0;

@@ -266,7 +266,7 @@ test("reverseExpense fallback preserves non-recoverable tax in expense and credi
   );
   const expenseLine = entry.lines.find((l) => l.account_code === "5411");
   assert.equal(expenseLine?.credit, 115);
-  const payableLine = entry.lines.find((l) => l.account_code === "2111");
+  const payableLine = entry.lines.find((l) => l.account_code === "2221");
   assert.equal(payableLine?.debit, 115);
 });
 
@@ -356,5 +356,121 @@ test("reverseExpense fallback with recoverable tax credits 1316 and remains bala
   assert.equal(journalBalance(entry.lines).balanced, true);
   assert.equal(entry.lines.find((l) => l.account_code === "1316")?.credit, 15);
   assert.equal(entry.lines.find((l) => l.account_code === "5411")?.credit, 100);
-  assert.equal(entry.lines.find((l) => l.account_code === "2111")?.debit, 115);
+  assert.equal(entry.lines.find((l) => l.account_code === "2221")?.debit, 115);
+});
+
+test("H-06 supplier-linked expense credits 2111 and syncs supplier ledger on post, pay, and reverse", async () => {
+  const ledgerCalls: Array<Record<string, unknown>> = [];
+  const baseExpense = {
+    id: ENTRY_ID,
+    entry_number: "EXP-SUP-1",
+    expense_date: "2026-12-01",
+    due_date: "2026-12-15",
+    total_amount: "115.00",
+    tax_amount: "15.00",
+    paid_amount: "0.00",
+    payment_method_id: null,
+    tax_recoverable: true,
+    payee_type: "SUPPLIER",
+    supplier_id: SUPPLIER_ID,
+    created_by: USER_ID,
+    version: 1,
+  };
+
+  // Post
+  const postSvc = makeService({
+    repo: {
+      lockExpenseById: async () => ({ ...baseExpense, status: "APPROVED" }),
+      writeSupplierLedger: async (_tx: unknown, arg: Record<string, unknown>) => {
+        ledgerCalls.push(arg);
+      },
+    },
+  });
+  await postSvc.service.postExpense(session, { entryId: ENTRY_ID, payNow: false } as never);
+  const postEntry = postSvc.journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(postEntry.lines.find((l) => l.account_code === "2111")?.credit, 115);
+  assert.equal(ledgerCalls.length, 1);
+  assert.equal(ledgerCalls[0].entryType, "EXPENSE");
+  assert.equal(ledgerCalls[0].side, "CREDIT");
+  assert.equal(ledgerCalls[0].sourceKey, `EXP-${ENTRY_ID}`);
+
+  // Pay
+  const paySvc = makeService({
+    repo: {
+      lockExpenseById: async () => ({ ...baseExpense, status: "POSTED" }),
+      resolveVesselAccountCode: async () => "1101",
+      writeSupplierLedger: async (_tx: unknown, arg: Record<string, unknown>) => {
+        ledgerCalls.push(arg);
+      },
+    },
+  });
+  await paySvc.service.recordExpensePayment(session, {
+    entryId: ENTRY_ID,
+    amount: 50,
+    paymentMethod: "cash",
+  } as never);
+  const payEntry = paySvc.journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(payEntry.lines.find((l) => l.account_code === "2111")?.debit, 50);
+  assert.equal(ledgerCalls.length, 2);
+  assert.equal(ledgerCalls[1].entryType, "EXPENSE_PAYMENT");
+  assert.equal(ledgerCalls[1].side, "DEBIT");
+  assert.equal(ledgerCalls[1].sourceKey, "EXPPAY-payment-1");
+
+  // Reverse (unpaid)
+  const revSvc = makeService({
+    repo: {
+      findPostedExpenseJournal: async () => null,
+      lockExpenseById: async () => ({ ...baseExpense, status: "POSTED" }),
+      getExpenseDebitBreakdown: async () => [{ accountCode: "5411", netAmount: 100 }],
+      writeSupplierLedger: async (_tx: unknown, arg: Record<string, unknown>) => {
+        ledgerCalls.push(arg);
+      },
+    },
+  });
+  await revSvc.service.reverseExpense(session, { entryId: ENTRY_ID, reason: "خطأ" } as never);
+  const revEntry = revSvc.journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(revEntry.lines.find((l) => l.account_code === "2111")?.debit, 115);
+  assert.equal(ledgerCalls.length, 3);
+  assert.equal(ledgerCalls[2].entryType, "EXPENSE_REVERSAL");
+  assert.equal(ledgerCalls[2].side, "DEBIT");
+  assert.equal(ledgerCalls[2].sourceKey, `EXPREV-${ENTRY_ID}`);
+});
+
+test("H-06 non-supplier expense payment debits 2221 to match accrual credit", async () => {
+  const { service, journalCalls } = makeService({
+    repo: {
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-MISC-1",
+        status: "POSTED",
+        expense_date: "2026-12-01",
+        total_amount: "100.00",
+        tax_amount: "0.00",
+        paid_amount: "0.00",
+        payment_method_id: null,
+        tax_recoverable: true,
+        payee_type: "OTHER",
+        supplier_id: null,
+        created_by: USER_ID,
+        version: 1,
+      }),
+      resolveVesselAccountCode: async () => "1101",
+    },
+  });
+  await service.recordExpensePayment(session, {
+    entryId: ENTRY_ID,
+    amount: 100,
+    paymentMethod: "cash",
+  } as never);
+  const payEntry = journalCalls[0] as {
+    lines: Array<{ account_code: string; debit?: number; credit?: number }>;
+  };
+  assert.equal(payEntry.lines.find((l) => l.account_code === "2221")?.debit, 100);
+  assert.equal(payEntry.lines.find((l) => l.account_code === "2111"), undefined);
 });

@@ -918,10 +918,16 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
             policy.tracking === "BATCH" && dispatch !== "INHERIT" ? dispatch : null,
           is_custody_item: false,
         };
+        const finalPayload = editing
+          ? (() => {
+              const { cost_price: _ignoreCost, ...rest } = payload;
+              return rest;
+            })()
+          : payload;
         const { data: saved, error } = await (
           editing
-            ? (supabase.from("products") as any).update(payload).eq("id", productId)
-            : (supabase.from("products") as any).insert(payload)
+            ? (supabase.from("products") as any).update(finalPayload).eq("id", productId)
+            : (supabase.from("products") as any).insert(finalPayload)
         )
           .select("id")
           .single();
