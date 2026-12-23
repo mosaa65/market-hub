@@ -143,10 +143,12 @@ export function generateReportExcelXml(payload: ReportExportPayload): string {
 `;
 
   for (const m of definition.metrics) {
-    const val = metrics[m.key] ?? 0;
+    const val = metrics[m.key];
+    // قيمة غير محسوبة (مثل هامش بلا تكلفة) تُكتب نصًا لا صفرًا مضللًا.
+    const known = val !== undefined && val !== null && Number.isFinite(Number(val));
     xml += `   <Row>
     <Cell ss:StyleID="MetricLabelStyle"><Data ss:Type="String">${escapeXml(m.labelAr)}</Data></Cell>
-    <Cell ss:StyleID="MetricValueStyle"><Data ss:Type="${m.format === "integer" ? "Number" : "Number"}">${val}</Data></Cell>
+    <Cell ss:StyleID="MetricValueStyle"><Data ss:Type="${known ? "Number" : "String"}">${known ? val : "—"}</Data></Cell>
    </Row>
 `;
   }

@@ -112,7 +112,9 @@ export async function generateReportCSVChunked(
     parts.push(cell("--- ملخص ومؤشرات الأداء ---"));
     for (const metric of definition.metrics) {
       const val = metrics[metric.key];
-      parts.push(`${cell(metric.labelAr)},${cell(val !== undefined ? String(val) : "—")}`);
+      parts.push(
+        `${cell(metric.labelAr)},${cell(val !== undefined && val !== null ? String(val) : "—")}`,
+      );
     }
     parts.push('""');
   }

@@ -8,7 +8,7 @@ import type { ReportDefinition } from "../types";
 export interface ReportExportPayload {
   definition: ReportDefinition;
   rows: Record<string, any>[];
-  metrics: Record<string, number>;
+  metrics: Record<string, number | null>;
   appliedFilters: Record<string, any>;
   costBasisNotice?: "ACTUAL" | "REFERENCE_ONLY" | "MIXED";
   currencySymbol?: string;

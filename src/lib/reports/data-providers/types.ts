@@ -25,7 +25,7 @@ export interface ReportExecutionResult<TRow = Record<string, unknown>> {
   executedAt: string;
   totalRowCount: number;
   rows: TRow[];
-  metrics: Record<string, number>;
+  metrics: Record<string, number | null>;
   meta: {
     appliedFilters: Record<string, unknown>;
     costBasisNotice?: "ACTUAL" | "REFERENCE_ONLY" | "MIXED";

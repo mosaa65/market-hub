@@ -52,7 +52,7 @@ export function DetailedTableTemplate({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<any[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number>>({});
+  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
   const [totalRowCount, setTotalRowCount] = useState(0);
 
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
@@ -170,7 +170,16 @@ export function DetailedTableTemplate({
       <ReportHeader
         definition={definition}
         companyName={companyName}
-        costBasisNotice={definition.costBasisNotice}
+        costBasisNotice={
+          typeof metrics.uncostedLines === "number" && typeof metrics.costedLines === "number"
+            ? metrics.uncostedLines === 0
+              ? "ACTUAL"
+              : metrics.costedLines === 0
+                ? "REFERENCE_ONLY"
+                : "MIXED"
+            : definition.costBasisNotice
+        }
+        uncostedLines={metrics.uncostedLines ?? undefined}
       />
 
       <ReportFiltersBar

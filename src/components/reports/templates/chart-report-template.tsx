@@ -95,7 +95,7 @@ export function ChartReportTemplate({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number>>({});
+  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
   const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
     "ACTUAL",
   );
@@ -218,6 +218,7 @@ export function ChartReportTemplate({
         definition={definition}
         companyName={companyName}
         costBasisNotice={costBasisNotice}
+        uncostedLines={metrics.uncostedLines ?? undefined}
       />
 
       <ReportFiltersBar
