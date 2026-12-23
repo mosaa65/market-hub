@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { formatNumericParts, parseNumericText, type NumericTextParts } from "@/lib/animated-number";
+import { toSystemDigits } from "@/lib/format-preferences";
 
 /**
  * useCountUp — يحرّك رقمًا من قيمته السابقة إلى القيمة الجديدة بمنحنى تباطؤ
@@ -53,4 +55,37 @@ export function fractionDigitsOf(value: number, max = 4): number {
   if (dot < 0) return 0;
   // الأرقام الكسرية تُعرض بمنزلتين على الأقل كما يعرضها منسّق النظام النهائي.
   return Math.max(2, Math.min(max, text.length - dot - 1));
+}
+
+/**
+ * useAnimatedNumericText — نفس حركة العدّاد لكن لنص منسّق جاهز
+ * («12,500.50 ر.ي»، «٣٤ فاتورة»، «75%»). يحفظ البادئة واللاحقة ونمط الأرقام
+ * وعدد المنازل، وعند الاستقرار يعيد النص الأصلي حرفيًا.
+ *
+ *  • `active` = هل النص يُدار بالحركة (رقم واحد واضح، أو جارٍ التحميل بعد رقم سابق).
+ *  • أثناء `paused` (التحميل) يبقى آخر رقم معروض ثابتًا بلا شريط تحميل.
+ *  • النصوص غير الرقمية تُعرض كما هي و`active=false`.
+ */
+export function useAnimatedNumericText(
+  text: string,
+  { enabled = true, paused = false, duration = 900 } = {},
+): { text: string; active: boolean } {
+  const parts = useMemo(() => (enabled ? parseNumericText(text) : null), [enabled, text]);
+  const lastPartsRef = useRef<NumericTextParts | null>(null);
+  if (parts) lastPartsRef.current = parts;
+  const shape = parts ?? lastPartsRef.current;
+  const hold = paused || !parts;
+  const { value, settled } = useCountUp(parts?.value ?? 0, { duration, paused: hold });
+
+  if (!enabled) return { text, active: false };
+  if (parts && settled) return { text, active: true };
+  if (parts) return { text: formatNumericParts(parts, value), active: true };
+  // لا رقم في النص: أثناء التحميل نبقي آخر رقم ظاهرًا، وإلا نعرض النص كما هو.
+  if (paused) {
+    return {
+      text: shape ? formatNumericParts(shape, value) : toSystemDigits(String(Math.round(value))),
+      active: true,
+    };
+  }
+  return { text, active: false };
 }
