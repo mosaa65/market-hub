@@ -19,8 +19,11 @@ import {
   fmtMoney,
   fmtOrDash,
   fmtSignedAmount,
+  detailCellText,
+  paymentMethodLabel,
 } from "./format";
 import { kindLabel } from "./engine";
+import type { StatementFieldKey } from "./types";
 import { statementPrintStyles } from "./print-styles";
 import type { StatementLayout, StatementResult } from "./types";
 
@@ -335,9 +338,9 @@ function cellText(
     case "balance":
       return fmtAmount(row.runningBalance);
     case "paymentMethod":
-      return String(row.meta?.paymentMethod ?? "—");
+      return paymentMethodLabel(row.meta?.paymentMethod as string | undefined, lang);
     default:
-      return "—";
+      return detailCellText(row, column.key as StatementFieldKey, lang);
   }
 }
 

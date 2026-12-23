@@ -6,6 +6,7 @@
 
 import { money } from "@/lib/format";
 import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferences";
+import type { SettlementStatus } from "./details";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
 import { kindLabel } from "./engine";
 import type {
@@ -99,6 +100,58 @@ export function cellValue(
     case "paymentMethod":
       return paymentMethodLabel(row.meta?.paymentMethod as string | undefined, lang);
     default:
+      return detailCellText(row, column.key, lang);
+  }
+}
+
+/**
+ * نص الأعمدة التفصيلية (emad-fi-98) — مشترك بين التصدير والطباعة والشاشة.
+ * المصدر: `row.details` (من المستند الأصلي) ثم قيم الحركة نفسها كاحتياط.
+ */
+export function detailCellText(
+  row: StatementTransaction,
+  key: StatementColumn["key"],
+  lang: "ar" | "en",
+): string {
+  const d = row.details;
+  const money = (value: number | null | undefined) =>
+    value == null || Math.abs(value) < 0.005 ? "—" : fmtAmount(value);
+  switch (key) {
+    case "documentTotal":
+      return money(d?.documentTotal ?? row.documentTotal);
+    case "subtotal":
+      return money(d?.subtotal);
+    case "discount":
+      return money(d?.discount);
+    case "tax":
+      return money(d?.tax);
+    case "paidAmount":
+      return money(d?.paidAmount ?? row.paidAmount);
+    case "remainingAmount":
+      return money(d?.remainingAmount ?? row.remainingAmount);
+    case "settlementStatus":
+      return settlementLabel(d?.settlementStatus, lang);
+    case "ageDays":
+      return d?.ageDays == null ? "—" : String(d.ageDays);
+    case "itemsSummary":
+      return d?.itemsSummary ?? "—";
+    case "warehouse":
+      return d?.warehouse ?? "—";
+    case "treasury":
+      return d?.treasury ?? "—";
+    case "counterparty":
+      return d?.counterparty ?? (row.meta?.counterparty as string | undefined) ?? "—";
+    case "paymentReference":
+      return d?.paymentReference ?? "—";
+    case "relatedDocument":
+      return d?.relatedDocument ?? "—";
+    case "currency":
+      return d?.currency ?? row.currencyCode ?? "—";
+    case "createdBy":
+      return d?.createdBy ?? "—";
+    case "notes":
+      return d?.notes ?? "—";
+    default:
       return "—";
   }
 }
@@ -168,4 +221,12 @@ function directionTone(direction: StatementDirection): "positive" | "negative" |
 function rowCountLabel(count: number, lang: "ar" | "en"): string {
   if (lang === "ar") return `${count} حركة`;
   return count === 1 ? "1 entry" : `${count} entries`;
+}
+
+/** تسمية حالة السداد */
+export function settlementLabel(status: SettlementStatus | null | undefined, lang: "ar" | "en") {
+  if (!status) return "—";
+  const ar = { paid: "مسددة", partial: "مسددة جزئياً", unpaid: "غير مسددة" } as const;
+  const en = { paid: "Paid", partial: "Partially paid", unpaid: "Unpaid" } as const;
+  return (lang === "ar" ? ar : en)[status];
 }

@@ -7,6 +7,7 @@
  * قرار المستخدم #5: قالب طباعة مستقل (statement-print) لا توسيع printReport.
  */
 
+import { STATEMENT_DETAIL_FIELD_KEYS } from "./types";
 import type {
   StatementColumn,
   StatementEntityType,
@@ -54,6 +55,7 @@ const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
       "credit",
       "balance",
       "paymentMethod",
+      ...STATEMENT_DETAIL_FIELD_KEYS,
     ],
     showOpeningRow: true,
     showSummaryCards: true,
@@ -67,7 +69,16 @@ const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
     titleKey: "customer",
     subtitleAr: "كشف حساب مختصر",
     subtitleEn: "Compact Account Statement",
-    allowedFields: ["date", "reference", "description", "debit", "credit", "balance"],
+    allowedFields: [
+      "date",
+      "reference",
+      "description",
+      "debit",
+      "credit",
+      "balance",
+      "treasury",
+      "relatedDocument",
+    ],
     showOpeningRow: true,
     showSummaryCards: false,
     showSignatures: false,
@@ -90,6 +101,7 @@ const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
       "credit",
       "balance",
       "paymentMethod",
+      ...STATEMENT_DETAIL_FIELD_KEYS,
     ],
     showOpeningRow: true,
     showSummaryCards: true,
@@ -114,6 +126,7 @@ const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
       "credit",
       "balance",
       "paymentMethod",
+      ...STATEMENT_DETAIL_FIELD_KEYS,
     ],
     showOpeningRow: true,
     showSummaryCards: true,
@@ -128,7 +141,20 @@ const STATEMENT_TEMPLATES: Record<StatementTemplateId, TemplateDefinition> = {
     titleKey: "debts",
     subtitleAr: "كشف الديون والمستحقات",
     subtitleEn: "Outstanding Debts Statement",
-    allowedFields: ["index", "date", "reference", "description", "debit", "credit", "balance"],
+    allowedFields: [
+      "index",
+      "date",
+      "reference",
+      "description",
+      "debit",
+      "credit",
+      "balance",
+      "documentTotal",
+      "paidAmount",
+      "remainingAmount",
+      "settlementStatus",
+      "ageDays",
+    ],
     showOpeningRow: false,
     showSummaryCards: true,
     showSignatures: false,
@@ -160,6 +186,23 @@ const COLUMN_META: Record<
   credit: { align: "end", format: "money", width: "110px" },
   balance: { align: "end", format: "money", width: "118px" },
   paymentMethod: { align: "start", format: "text", width: "96px" },
+  documentTotal: { align: "end", format: "money", width: "110px" },
+  subtotal: { align: "end", format: "money", width: "104px" },
+  discount: { align: "end", format: "money", width: "92px" },
+  tax: { align: "end", format: "money", width: "92px" },
+  paidAmount: { align: "end", format: "money", width: "104px" },
+  remainingAmount: { align: "end", format: "money", width: "104px" },
+  settlementStatus: { align: "start", format: "text", width: "96px" },
+  ageDays: { align: "center", format: "number", width: "70px" },
+  itemsSummary: { align: "start", format: "text", width: "180px" },
+  warehouse: { align: "start", format: "text", width: "110px" },
+  treasury: { align: "start", format: "text", width: "130px" },
+  counterparty: { align: "start", format: "text", width: "130px" },
+  paymentReference: { align: "start", format: "text", width: "110px" },
+  relatedDocument: { align: "start", format: "text", width: "104px" },
+  currency: { align: "start", format: "text", width: "84px" },
+  createdBy: { align: "start", format: "text", width: "110px" },
+  notes: { align: "start", format: "text", width: "160px" },
 };
 
 export interface ResolveLayoutOptions {
@@ -167,6 +210,12 @@ export interface ResolveLayoutOptions {
   settings: StatementSettings;
   templateId?: StatementTemplateId;
   lang: "ar" | "en";
+  /**
+   * اختيار المستخدم من مكوّن «الأعمدة الظاهرة» على الشاشة. عند تمريره يحكم ظهور
+   * الأعمدة (عدا «م» و«المرجع» اللذين يبقيان بحسب الإعدادات لأنهما مدمجان في
+   * عمود العملية على الشاشة) — فتطابق الطباعة والتصدير ما يراه المستخدم.
+   */
+  columnVisibility?: Partial<Record<StatementFieldKey, boolean>>;
 }
 
 /**
@@ -179,7 +228,12 @@ export function resolveStatementLayout(options: ResolveLayoutOptions): Statement
   const template = STATEMENT_TEMPLATES[templateId] ?? STATEMENT_TEMPLATES.detailed;
 
   // 1) نأخذ الحقول المرئية من إعدادات المستخدم بترتيبها المخصص
-  const userFields = visibleFields(settings);
+  const override = options.columnVisibility;
+  const userFields = override
+    ? settings.fields.filter((f) =>
+        f.key === "index" || f.key === "reference" ? f.visible : (override[f.key] ?? f.visible),
+      )
+    : visibleFields(settings);
 
   // 2) نُبقي منها ما هو مسموح به في هذا القالب
   const columns: StatementColumn[] = userFields
