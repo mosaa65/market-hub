@@ -20,6 +20,30 @@ import { canonicalEventKey } from "./event-registry";
  */
 type ExtendedMessageFields = Record<string, boolean>;
 
+/**
+ * Keep the formatter's legacy field names synchronized with the V2 names.
+ * The settings UI uses `showTotals`, while older formatter branches still
+ * read `showPrices`; without this bridge a disabled V2 total could reappear.
+ */
+function applyCanonicalFieldAliases(fields: ExtendedMessageFields): ExtendedMessageFields {
+  const aliases: Record<string, string> = {
+    showPartyName: "showCustomerName",
+    showReference: "showReferences",
+    showDate: "showDates",
+    showCompanyHeader: "showCompanyName",
+    showPaymentMethod: "showPaymentMethods",
+    showTotals: "showPrices",
+    showItems: "showInvoiceItems",
+    showInvoiceRemaining: "showInvoiceRemainingBalance",
+    showPaymentRemaining: "showPaymentRemaining",
+  };
+
+  for (const [canonical, legacy] of Object.entries(aliases)) {
+    if (typeof fields[canonical] === "boolean") fields[legacy] = fields[canonical];
+  }
+  return fields;
+}
+
 const SEPARATOR_LINE = "━━━━━━━━━━━━━━━";
 
 const safeLine = (value: unknown): string =>
@@ -458,7 +482,7 @@ function extractMessageData(
   const eventKey = canonicalEventKey(context.event);
   const storedRawFields = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
     ?.fields ?? {}) as Partial<Record<string, boolean>>;
-  const fields = {
+  const fields = applyCanonicalFieldAliases({
     ...settings.fields,
     ...resolveEventFields(
       storedV2,
@@ -466,7 +490,7 @@ function extractMessageData(
       settings.fields as unknown as Record<string, unknown>,
       storedRawFields,
     ),
-  } as unknown as ExtendedMessageFields;
+  } as unknown as ExtendedMessageFields);
   const customer = context.customer;
   const invoice = context.invoice;
   const payment = context.payment;
@@ -1561,7 +1585,7 @@ export function formatConfiguredMessage(
       : eventTemplate?.closing === "none"
         ? ""
         : settings.customClosing;
-  const fields = {
+  const fields = applyCanonicalFieldAliases({
     ...settings.fields,
     ...resolveEventFields(
       storedV2Shared,
@@ -1569,7 +1593,7 @@ export function formatConfiguredMessage(
       settings.fields as unknown as Record<string, unknown>,
       storedRawShared,
     ),
-  } as unknown as ExtendedMessageFields;
+  } as unknown as ExtendedMessageFields);
   // النمط الفعلي: إعداد الحدث V2 أولاً ثم fallback القديم.
   const style = resolveEventStyle(context, settings, forcedStyle);
   const data = extractMessageData(context, language, settings);

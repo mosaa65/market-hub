@@ -38,6 +38,40 @@ function settingsWith(patch: Partial<CommunicationSettings>): CommunicationSetti
   return { ...DEFAULT_COMMUNICATION_SETTINGS, ...patch } as CommunicationSettings;
 }
 
+it("hides invoice totals when the V2 total field is disabled", () => {
+  const context = buildUnifiedContext({
+    event: "purchase_invoice_share",
+    customer: { id: "supplier-1", name: "Supplier", phone: "771234567" },
+    invoice: {
+      invoiceNumber: "PO-1",
+      date: "2026-12-22",
+      status: "paid",
+      total: 32800,
+      paid: 32800,
+      remaining: 0,
+      lines: [{ name: "Product", quantity: 1, unitPrice: 32800, total: 32800 }],
+    },
+    payment: { method: "bank_transfer" },
+  });
+  const settings = {
+    ...DEFAULT_COMMUNICATION_SETTINGS,
+    v2Events: {
+      purchase_invoice_share: {
+        enabled: true,
+        style: "inherit",
+        fields: { showTotals: false },
+        template: { greeting: "inherit", closing: "inherit" },
+      },
+    },
+  } as unknown as CommunicationSettings;
+
+  for (const forcedStyle of ["detailed", "standard", "compact"] as const) {
+    const rendered = renderMessage(context, { settings, forcedStyle });
+    expect(rendered.text).not.toContain("32,800");
+    expect(rendered.smsText ?? "").not.toContain("32,800");
+  }
+});
+
 function withField(
   base: CommunicationSettings,
   key: string,
