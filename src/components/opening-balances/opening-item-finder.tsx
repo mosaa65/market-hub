@@ -6,9 +6,9 @@ import {
   Landmark,
   Package,
   Search,
+  SearchX,
   Truck,
   Users,
-  Wallet,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -16,8 +16,12 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { ledgerKindLabel } from "@/lib/payments/payment-methods";
-import { formatUnitLabel } from "@/lib/unit-label";
-import { ItemRoleBadge } from "@/components/item-role-badge";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
+import { SettlementKindAvatar } from "@/components/documents/settlement-kind-avatar";
+import type { SettlementKind } from "@/components/documents/settlement-kind-visual";
+import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import { stockableToFinderProduct } from "./stock-finder-adapter";
 import type {
   BankAccountItem,
   CashboxItem,
@@ -76,13 +80,16 @@ export interface OpeningItemFinderProps {
   onTabForward?: () => void;
   limit?: number;
   className?: string;
-  /** حصر التبويبات المتاحة (مثلاً المخزون فقط في التسوية الجردية). تبويب واحد يخفي شريط التبويبات. */
-  categories?: OpeningFinderCategory[];
-  /** تكلفة مخصّصة لعرضها بجوار الصنف (مثل المتوسط المرجح في المستودع). */
-  stockCostOf?: (product: StockableItem) => number;
-  /** وسم التكلفة المعروضة بجوار الصنف. */
-  stockCostLabel?: string;
+  /** أول تحميل لبيانات التبويب الحالي: صفوف هيكلية متحركة بدل «لا توجد نتائج». */
+  loading?: Partial<Record<OpeningFinderCategory, boolean>>;
 }
+
+const TREASURY_AVATAR: Record<"CASHBOX" | "BANK" | "WALLET" | "GL", SettlementKind> = {
+  CASHBOX: "cashbox",
+  BANK: "bank",
+  WALLET: "wallet",
+  GL: "ledger",
+};
 
 interface TreasuryEntry {
   key: string;
@@ -142,13 +149,10 @@ export function OpeningItemFinder({
   onTabForward,
   limit = 50,
   className,
-  categories,
-  stockCostOf,
-  stockCostLabel,
+  loading,
 }: OpeningItemFinderProps) {
-  const visibleTabs = categories
-    ? CATEGORY_TABS.filter((tab) => categories.includes(tab.id))
-    : CATEGORY_TABS;
+  const visibleTabs = CATEGORY_TABS;
+  const categoryLoading = Boolean(loading?.[category]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = useState("");
@@ -161,6 +165,13 @@ export function OpeningItemFinder({
   const regularCustomers = useMemo(() => customers.filter((c) => !c.is_system), [customers]);
 
   const regularSuppliers = useMemo(() => suppliers.filter((s) => !s.is_system), [suppliers]);
+
+  /* باحث الأصناف الموحّد لتبويب المخزون — نفس مكوّن فاتورة المبيعات والمشتريات. */
+  const stockById = useMemo(() => new Map(stockItems.map((item) => [item.id, item])), [stockItems]);
+  const stockFinderProducts = useMemo(
+    () => stockItems.map((item) => stockableToFinderProduct(item, isRtl)),
+    [stockItems, isRtl],
+  );
 
   const treasuryEntries = useMemo<TreasuryEntry[]>(() => {
     const linkedAccountIds = new Set<string>();
@@ -234,24 +245,8 @@ export function OpeningItemFinder({
 
   const allMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (category === "STOCK") {
-      const list = !q
-        ? stockItems
-        : stockItems.filter((item) => {
-            const label = formatUnitLabel(
-              isRtl ? item.unit?.name_ar || item.unit?.name : item.unit?.name,
-              item.unit?.short_name,
-            );
-            return (
-              fuzzyMatch([item.name_ar, item.name, item.sku, label].filter(Boolean).join(" "), q) ||
-              (item.barcode ?? "").toLowerCase().includes(q)
-            );
-          });
-      return list.map((product) => ({
-        key: `stock:${product.id}`,
-        selection: { category: "STOCK" as const, product },
-      }));
-    }
+    // المخزون يُعرض بباحث الأصناف الموحّد (أدناه) لا بهذه القائمة.
+    if (category === "STOCK") return [];
 
     if (category === "RECEIVABLE") {
       const list = !q
@@ -294,7 +289,7 @@ export function OpeningItemFinder({
         bankAccountId: entry.bankAccountId,
       },
     }));
-  }, [category, query, stockItems, regularCustomers, regularSuppliers, treasuryEntries, isRtl]);
+  }, [category, query, regularCustomers, regularSuppliers, treasuryEntries]);
 
   useEffect(() => {
     setVisibleLimit(limit);
@@ -457,364 +452,306 @@ export function OpeningItemFinder({
         </div>
       )}
 
-      {/* حقل البحث الموحد المطابق لحقل البحث في إنشاء فاتورة المبيعات */}
-      <div className="relative">
-        <div
-          className={cn(
-            "flex h-11 items-center gap-2.5 rounded-xl border bg-surface px-3.5 transition",
-            open
-              ? "border-primary/60 ring-4 ring-primary/10"
-              : "border-border/80 hover:border-border",
-          )}
-        >
-          <Search className="size-4 shrink-0 text-muted-foreground" />
-          <input
-            data-document-finder=""
-            ref={inputRef}
-            data-opening-finder
-            data-form-nav-skip
-            value={query}
-            disabled={disabled}
-            dir={isRtl ? "rtl" : "ltr"}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOpen(true);
-              setActiveIndex(0);
-            }}
-            onFocus={() => setOpen(true)}
-            onBlur={() => {
-              window.setTimeout(() => setOpen(false), 120);
-            }}
-            onKeyDown={handleKeyDown}
-            role="combobox"
-            aria-expanded={open}
-            aria-controls="opening-finder-results"
-            aria-autocomplete="list"
-            aria-activedescendant={open && results[activeIndex] ? optionId(activeIndex) : undefined}
-            aria-label={placeholder}
-            placeholder={placeholder}
-            className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
-          />
-          {query && (
-            <span className="hidden shrink-0 rounded-md border border-border/60 bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
-              {toSystemDigits(results.length)} / {toSystemDigits(allMatches.length)}
-            </span>
-          )}
-          <kbd className="hidden shrink-0 items-center gap-0.5 rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
-            <CornerDownLeft className="size-2.5" />
-            {isRtl ? "إضافة" : "add"}
-          </kbd>
-        </div>
-
-        {open && (
+      {category === "STOCK" ? (
+        <InvoiceProductFinder
+          products={stockFinderProducts}
+          isRtl={isRtl}
+          disabled={disabled}
+          loading={categoryLoading}
+          showStock={false}
+          inputRef={inputRef}
+          listId="opening-stock-results"
+          placeholder={placeholder}
+          ariaLabel={placeholder}
+          priceOf={(product) => Number(product.cost_price ?? 0)}
+          priceHint={isRtl ? "سعر التكلفة" : "Cost"}
+          onTabForward={onTabForward}
+          onPick={(product) => {
+            const item = stockById.get(product.id);
+            if (item) onPick({ category: "STOCK", product: item });
+          }}
+        />
+      ) : (
+        /* حقل البحث الموحد المطابق لحقل البحث في إنشاء فاتورة المبيعات */
+        <div className="relative">
           <div
-            onMouseDown={(e) => e.preventDefault()}
-            className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl"
-          >
-            {results.length === 0 ? (
-              <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
-                <Package className="size-5 text-muted-foreground/50" />
-                <p className="text-xs font-semibold text-foreground">
-                  {isRtl ? "لا توجد نتائج مطابقة" : "No matching results"}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {isRtl
-                    ? "جرّب كلمة بحث أخرى أو اختر تبويباً آخر من الأعلى."
-                    : "Try another keyword or switch category above."}
-                </p>
-              </div>
-            ) : (
-              <ul
-                ref={listRef}
-                id="opening-finder-results"
-                role="listbox"
-                aria-label={isRtl ? "نتائج البحث" : "Search results"}
-                onWheel={(e) => e.stopPropagation()}
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  if (
-                    visibleLimit < allMatches.length &&
-                    el.scrollTop + el.clientHeight >= el.scrollHeight - 48
-                  ) {
-                    setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
-                  }
-                }}
-                className="max-h-[min(22rem,50dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
-              >
-                {results.map((entry, index) => {
-                  const active = index === activeIndex;
-                  const sel = entry.selection;
-
-                  if (sel.category === "STOCK") {
-                    const p = sel.product;
-                    const displayName = (isRtl ? p.name_ar || p.name : p.name) || p.name;
-                    const unitLabel = formatUnitLabel(
-                      isRtl ? p.unit?.name_ar || p.unit?.name : p.unit?.name,
-                      p.unit?.short_name,
-                    );
-                    return (
-                      <li
-                        key={entry.key}
-                        id={optionId(index)}
-                        data-option-index={index}
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => pick(sel)}
-                        className={cn(
-                          "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
-                          active ? "bg-primary/10" : "hover:bg-surface-2/70",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "grid size-8 shrink-0 place-items-center rounded-lg border",
-                            active
-                              ? "border-primary/40 bg-primary/20 text-primary"
-                              : "border-border/60 bg-surface-2 text-muted-foreground",
-                          )}
-                        >
-                          <Package className="size-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold text-foreground">
-                              {displayName}
-                            </span>
-                            {p.sku && (
-                              <span className="shrink-0 rounded border border-border/60 bg-surface-2/80 px-1 font-mono text-[10px] text-muted-foreground">
-                                {p.sku}
-                              </span>
-                            )}
-                            <ItemRoleBadge
-                              itemClass={p.item_class}
-                              itemNature={p.item_nature}
-                              inventoryPolicy={p.inventory_policy}
-                              isRtl={isRtl}
-                            />
-                          </div>
-                          <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
-                            <span>
-                              {isRtl ? "الوحدة:" : "Unit:"}{" "}
-                              <strong className="font-medium text-foreground/80">
-                                {unitLabel || "—"}
-                              </strong>
-                            </span>
-                            <span>
-                              {isRtl ? "الترحيل:" : "Ledger:"}{" "}
-                              <span className="font-medium text-foreground/80">
-                                {isRtl ? "حساب الصنف التلقائي" : "Item ledger account"}
-                              </span>
-                            </span>
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-end">
-                          <div className="font-mono text-xs font-bold tabular-nums text-foreground">
-                            {toSystemDigits(
-                              money(stockCostOf ? stockCostOf(p) : Number(p.cost_price ?? 0)),
-                            )}
-                          </div>
-                          <span className="text-[10px] text-muted-foreground">
-                            {stockCostLabel ?? (isRtl ? "سعر التكلفة" : "Cost")}
-                          </span>
-                        </div>
-                        {active && (
-                          <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
-                        )}
-                      </li>
-                    );
-                  }
-
-                  if (sel.category === "RECEIVABLE") {
-                    const c = sel.customer;
-                    const bal = Number(c.balance ?? 0);
-                    return (
-                      <li
-                        key={entry.key}
-                        id={optionId(index)}
-                        data-option-index={index}
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => pick(sel)}
-                        className={cn(
-                          "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
-                          active ? "bg-primary/10" : "hover:bg-surface-2/70",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "grid size-8 shrink-0 place-items-center rounded-lg border",
-                            active
-                              ? "border-primary/40 bg-primary/20 text-primary"
-                              : "border-border/60 bg-surface-2 text-muted-foreground",
-                          )}
-                        >
-                          <Users className="size-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold text-foreground">
-                              {c.name}
-                            </span>
-                            <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
-                              حـ/ 1211
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">
-                            {c.phone
-                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${c.phone}`
-                              : isRtl
-                                ? "ذمم عملاء — مدين افتراضياً"
-                                : "Customer receivable"}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-end">
-                          <div className="font-mono text-xs font-bold tabular-nums text-foreground">
-                            {toSystemDigits(money(bal))}
-                          </div>
-                          <span className="text-[10px] text-muted-foreground">
-                            {isRtl ? "الرصيد الحالي" : "Current bal."}
-                          </span>
-                        </div>
-                        {active && (
-                          <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
-                        )}
-                      </li>
-                    );
-                  }
-
-                  if (sel.category === "PAYABLE") {
-                    const s = sel.supplier;
-                    const bal = Number(s.balance ?? 0);
-                    return (
-                      <li
-                        key={entry.key}
-                        id={optionId(index)}
-                        data-option-index={index}
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => pick(sel)}
-                        className={cn(
-                          "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
-                          active ? "bg-primary/10" : "hover:bg-surface-2/70",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "grid size-8 shrink-0 place-items-center rounded-lg border",
-                            active
-                              ? "border-primary/40 bg-primary/20 text-primary"
-                              : "border-border/60 bg-surface-2 text-muted-foreground",
-                          )}
-                        >
-                          <Truck className="size-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold text-foreground">
-                              {s.name}
-                            </span>
-                            <span className="shrink-0 rounded border border-sky-500/25 bg-sky-500/10 px-1 font-mono text-[10px] text-sky-700 dark:text-sky-300">
-                              حـ/ 2111
-                            </span>
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">
-                            {s.phone
-                              ? `${isRtl ? "الهاتف:" : "Phone:"} ${s.phone}`
-                              : isRtl
-                                ? "ذمم موردين — دائن افتراضياً"
-                                : "Supplier payable"}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-end">
-                          <div className="font-mono text-xs font-bold tabular-nums text-foreground">
-                            {toSystemDigits(money(bal))}
-                          </div>
-                          <span className="text-[10px] text-muted-foreground">
-                            {isRtl ? "الرصيد الحالي" : "Current bal."}
-                          </span>
-                        </div>
-                        {active && (
-                          <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
-                        )}
-                      </li>
-                    );
-                  }
-
-                  const Icon = sel.treasuryKind === "CASHBOX" ? Wallet : Landmark;
-                  return (
-                    <li
-                      key={entry.key}
-                      id={optionId(index)}
-                      data-option-index={index}
-                      role="option"
-                      aria-selected={active}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => pick(sel)}
-                      className={cn(
-                        "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
-                        active ? "bg-primary/10" : "hover:bg-surface-2/70",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "grid size-8 shrink-0 place-items-center rounded-lg border",
-                          active
-                            ? "border-primary/40 bg-primary/20 text-primary"
-                            : "border-border/60 bg-surface-2 text-muted-foreground",
-                        )}
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-foreground">
-                            {sel.title}
-                          </span>
-                          <span className="shrink-0 rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
-                            حـ/ {sel.accountCode}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground">
-                          {sel.subtitle}
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        {isRtl ? "مدين" : "Debit"}
-                      </span>
-                      {active && (
-                        <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+            className={cn(
+              "flex h-11 items-center gap-2.5 rounded-xl border bg-surface px-3.5 transition",
+              open
+                ? "border-primary/60 ring-4 ring-primary/10"
+                : "border-border/80 hover:border-border",
             )}
-
-            <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <ArrowUp className="size-2.5" />
-                <ArrowDown className="size-2.5" />
-                {isRtl ? "تنقّل" : "move"}
+          >
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <input
+              data-document-finder=""
+              ref={inputRef}
+              data-form-nav-skip
+              value={query}
+              disabled={disabled}
+              dir={isRtl ? "rtl" : "ltr"}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setOpen(true);
+                setActiveIndex(0);
+              }}
+              onFocus={() => setOpen(true)}
+              onBlur={() => {
+                window.setTimeout(() => setOpen(false), 120);
+              }}
+              onKeyDown={handleKeyDown}
+              role="combobox"
+              aria-expanded={open}
+              aria-controls="opening-finder-results"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                open && results[activeIndex] ? optionId(activeIndex) : undefined
+              }
+              aria-label={placeholder}
+              placeholder={placeholder}
+              className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
+            />
+            {query && (
+              <span className="hidden shrink-0 rounded-md border border-border/60 bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
+                {toSystemDigits(results.length)} / {toSystemDigits(allMatches.length)}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <CornerDownLeft className="size-2.5" />
-                {isRtl ? "إضافة البند" : "add line"}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <kbd className="rounded border border-border/70 bg-surface px-1">Esc</kbd>
-                {isRtl ? "إغلاق" : "close"}
-              </span>
-            </div>
+            )}
+            <kbd className="hidden shrink-0 items-center gap-0.5 rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+              <CornerDownLeft className="size-2.5" />
+              {isRtl ? "إضافة" : "add"}
+            </kbd>
           </div>
-        )}
-      </div>
+
+          {open && (
+            <div
+              onMouseDown={(e) => e.preventDefault()}
+              className="absolute inset-x-0 top-[calc(100%+6px)] z-30 origin-top overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl animate-in fade-in-0 zoom-in-[0.98] slide-in-from-top-1 duration-150"
+            >
+              {results.length === 0 && categoryLoading ? (
+                <FinderLoadingRows isRtl={isRtl} label={isRtl ? "جارٍ التحميل…" : "Loading…"} />
+              ) : results.length === 0 ? (
+                <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center animate-in fade-in-0 zoom-in-95 duration-200">
+                  <span className="grid size-10 place-items-center rounded-full bg-muted/70 text-muted-foreground ring-1 ring-border/60">
+                    <SearchX className="size-4.5" />
+                  </span>
+                  <p className="text-xs font-semibold text-foreground">
+                    {isRtl ? "لا توجد نتائج مطابقة" : "No matching results"}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {isRtl
+                      ? "جرّب كلمة بحث أخرى أو اختر تبويباً آخر من الأعلى."
+                      : "Try another keyword or switch category above."}
+                  </p>
+                </div>
+              ) : (
+                <ul
+                  ref={listRef}
+                  id="opening-finder-results"
+                  role="listbox"
+                  aria-label={isRtl ? "نتائج البحث" : "Search results"}
+                  onWheel={(e) => e.stopPropagation()}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    if (
+                      visibleLimit < allMatches.length &&
+                      el.scrollTop + el.clientHeight >= el.scrollHeight - 48
+                    ) {
+                      setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
+                    }
+                  }}
+                  className="max-h-[min(22rem,50dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
+                >
+                  {results.map((entry, index) => {
+                    const active = index === activeIndex;
+                    const sel = entry.selection;
+
+                    if (sel.category === "RECEIVABLE") {
+                      const c = sel.customer;
+                      const bal = Number(c.balance ?? 0);
+                      return (
+                        <li
+                          key={entry.key}
+                          id={optionId(index)}
+                          data-option-index={index}
+                          role="option"
+                          aria-selected={active}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => pick(sel)}
+                          style={index < 8 ? { animationDelay: `${index * 18}ms` } : undefined}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
+                            active ? "bg-primary/10" : "hover:bg-surface-2/70",
+                          )}
+                        >
+                          <PartyAvatar
+                            name={c.name}
+                            className={cn(
+                              "size-9 text-xs transition-transform duration-200",
+                              active && "scale-105 ring-2 ring-primary/40",
+                            )}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm font-semibold text-foreground">
+                                {c.name}
+                              </span>
+                              <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
+                                حـ/ 1211
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {c.phone
+                                ? `${isRtl ? "الهاتف:" : "Phone:"} ${c.phone}`
+                                : isRtl
+                                  ? "ذمم عملاء — مدين افتراضياً"
+                                  : "Customer receivable"}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-end">
+                            <div className="font-mono text-xs font-bold tabular-nums text-foreground">
+                              {toSystemDigits(money(bal))}
+                            </div>
+                            <span className="text-[10px] text-muted-foreground">
+                              {isRtl ? "الرصيد الحالي" : "Current bal."}
+                            </span>
+                          </div>
+                          {active && (
+                            <CornerDownLeft
+                              className="size-3.5 shrink-0 text-primary"
+                              aria-hidden
+                            />
+                          )}
+                        </li>
+                      );
+                    }
+
+                    if (sel.category === "PAYABLE") {
+                      const s = sel.supplier;
+                      const bal = Number(s.balance ?? 0);
+                      return (
+                        <li
+                          key={entry.key}
+                          id={optionId(index)}
+                          data-option-index={index}
+                          role="option"
+                          aria-selected={active}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => pick(sel)}
+                          style={index < 8 ? { animationDelay: `${index * 18}ms` } : undefined}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
+                            active ? "bg-primary/10" : "hover:bg-surface-2/70",
+                          )}
+                        >
+                          <PartyAvatar
+                            name={s.name}
+                            className={cn(
+                              "size-9 text-xs transition-transform duration-200",
+                              active && "scale-105 ring-2 ring-primary/40",
+                            )}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm font-semibold text-foreground">
+                                {s.name}
+                              </span>
+                              <span className="shrink-0 rounded border border-sky-500/25 bg-sky-500/10 px-1 font-mono text-[10px] text-sky-700 dark:text-sky-300">
+                                حـ/ 2111
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {s.phone
+                                ? `${isRtl ? "الهاتف:" : "Phone:"} ${s.phone}`
+                                : isRtl
+                                  ? "ذمم موردين — دائن افتراضياً"
+                                  : "Supplier payable"}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-end">
+                            <div className="font-mono text-xs font-bold tabular-nums text-foreground">
+                              {toSystemDigits(money(bal))}
+                            </div>
+                            <span className="text-[10px] text-muted-foreground">
+                              {isRtl ? "الرصيد الحالي" : "Current bal."}
+                            </span>
+                          </div>
+                          {active && (
+                            <CornerDownLeft
+                              className="size-3.5 shrink-0 text-primary"
+                              aria-hidden
+                            />
+                          )}
+                        </li>
+                      );
+                    }
+
+                    return (
+                      <li
+                        key={entry.key}
+                        id={optionId(index)}
+                        data-option-index={index}
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pick(sel)}
+                        style={index < 8 ? { animationDelay: `${index * 18}ms` } : undefined}
+                        className={cn(
+                          "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
+                          active ? "bg-primary/10" : "hover:bg-surface-2/70",
+                        )}
+                      >
+                        <SettlementKindAvatar
+                          kind={TREASURY_AVATAR[sel.treasuryKind]}
+                          active={active}
+                          isRtl={isRtl}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-foreground">
+                              {sel.title}
+                            </span>
+                            <span className="shrink-0 rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
+                              حـ/ {sel.accountCode}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            {sel.subtitle}
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          {isRtl ? "مدين" : "Debit"}
+                        </span>
+                        {active && (
+                          <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1">
+                  <ArrowUp className="size-2.5" />
+                  <ArrowDown className="size-2.5" />
+                  {isRtl ? "تنقّل" : "move"}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <CornerDownLeft className="size-2.5" />
+                  {isRtl ? "إضافة البند" : "add line"}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="rounded border border-border/70 bg-surface px-1">Esc</kbd>
+                  {isRtl ? "إغلاق" : "close"}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -23,6 +23,10 @@ import { formatUnitLabel } from "@/lib/unit-label";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { ItemRoleBadge } from "@/components/item-role-badge";
+import { ItemRoleAvatar } from "@/components/products/item-role-avatar";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { SettlementKindAvatar } from "@/components/documents/settlement-kind-avatar";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
 import type {
   BankAccountItem,
   CashboxItem,
@@ -142,6 +146,37 @@ function resolvedAccountHint(line: OpeningGridDraftLine): string | null {
   }
 }
 
+/**
+ * طبيعة رصيد الجهة بحسب الطرف — نفس منطق الترحيل في الخادم دون أي تغيير:
+ *   عميل مدين  ← مستحق على العميل (1211)      عميل دائن ← دفعة مقدمة من العميل (2121)
+ *   مورد دائن  ← مستحق للمورد (2111)          مورد مدين ← سلفة/دفعة مقدمة للمورد (1132)
+ * الدفعات المقدمة لها لون بنفسجي مستقل حتى لا تُقرأ كذمة عادية.
+ */
+function openingBalanceNature(
+  section: OpeningSection,
+  side: "DEBIT" | "CREDIT" | null | undefined,
+): { advance: boolean; ar: string; en: string } | null {
+  const isDebit = side !== "CREDIT";
+  if (section === "RECEIVABLE") {
+    return isDebit
+      ? { advance: false, ar: "مستحق على العميل", en: "Owed by customer" }
+      : { advance: true, ar: "دفعة مقدمة من العميل", en: "Customer advance" };
+  }
+  if (section === "PAYABLE") {
+    return isDebit
+      ? { advance: true, ar: "سلفة مقدمة للمورد", en: "Supplier advance" }
+      : { advance: false, ar: "مستحق للمورد", en: "Owed to supplier" };
+  }
+  return null;
+}
+
+const ADVANCE_TONE = {
+  badge: "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  button:
+    "border-violet-500/30 bg-violet-500/10 text-violet-700 hover:bg-violet-500/15 dark:text-violet-300",
+  amount: "text-violet-700 dark:text-violet-300",
+};
+
 interface RowProps {
   line: OpeningGridDraftLine;
   index: number;
@@ -176,6 +211,8 @@ const OpeningLineRow = memo(function OpeningLineRow({
   const meta = SECTION_META[line.section] ?? SECTION_META.ASSET;
   const SectionIcon = meta.icon;
   const glCode = resolvedAccountHint(line);
+  const nature = openingBalanceNature(line.section, line.side);
+  const isAdvance = Boolean(nature?.advance);
   const unitLabel = product
     ? formatUnitLabel(
         isRtl ? product.unit?.name_ar || product.unit?.name : product.unit?.name,
@@ -219,46 +256,83 @@ const OpeningLineRow = memo(function OpeningLineRow({
 
       {/* البند والحساب / الجهة */}
       <td className="px-3 py-2 align-middle">
-        <div className="flex items-center gap-2">
-          <span className="max-w-[30ch] truncate text-[13px] font-semibold text-foreground">
-            {entityTitle}
-          </span>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold",
-              meta.badgeClass,
-            )}
-          >
-            <SectionIcon className="size-2.5" />
-            {isRtl ? meta.ar : meta.en}
-          </span>
-        </div>
+        <div className="flex items-center gap-2.5">
+          {isStock ? (
+            <ItemRoleAvatar
+              size="xs"
+              isRtl={isRtl}
+              active={active}
+              itemClass={product?.item_class}
+              itemNature={product?.item_nature}
+              inventoryPolicy={product?.inventory_policy}
+            />
+          ) : line.section === "RECEIVABLE" || line.section === "PAYABLE" ? (
+            <PartyAvatar name={entityTitle} className="size-7 text-[10px]" />
+          ) : (
+            <SettlementKindAvatar
+              size="xs"
+              isRtl={isRtl}
+              active={active}
+              kind={
+                line.section === "CASH" ? "cashbox" : line.section === "BANK" ? "bank" : "ledger"
+              }
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="max-w-[30ch] truncate text-[13px] font-semibold text-foreground">
+                {entityTitle}
+              </span>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold",
+                  meta.badgeClass,
+                )}
+              >
+                <SectionIcon className="size-2.5" />
+                {isRtl ? meta.ar : meta.en}
+              </span>
+            </div>
 
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-          {isStock && product && (
-            <>
-              <ItemRoleBadge
-                itemClass={product.item_class}
-                itemNature={product.item_nature}
-                inventoryPolicy={product.inventory_policy}
-                isRtl={isRtl}
-              />
-              {product.sku && <span className="font-mono">{product.sku}</span>}
-              {unitLabel && (
-                <span className="rounded border border-border/60 bg-surface-2 px-1 text-[9px] font-semibold text-foreground/80">
-                  {unitLabel}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+              {isStock && product && (
+                <>
+                  <ItemRoleBadge
+                    itemClass={product.item_class}
+                    itemNature={product.item_nature}
+                    inventoryPolicy={product.inventory_policy}
+                    isRtl={isRtl}
+                  />
+                  {product.sku && <span className="font-mono">{product.sku}</span>}
+                  {unitLabel && (
+                    <span className="rounded border border-border/60 bg-surface-2 px-1 text-[9px] font-semibold text-foreground/80">
+                      {unitLabel}
+                    </span>
+                  )}
+                </>
+              )}
+              {nature && (
+                <span
+                  className={cn(
+                    "rounded-full border px-1.5 py-px text-[9px] font-bold",
+                    isAdvance
+                      ? ADVANCE_TONE.badge
+                      : "border-border/60 bg-surface-2 text-muted-foreground",
+                  )}
+                >
+                  {isRtl ? nature.ar : nature.en}
                 </span>
               )}
-            </>
-          )}
-          {!isStock && glCode && (
-            <span className="font-mono text-[10px] text-muted-foreground">حـ/ {glCode}</span>
-          )}
-          {isStock && !glCode && (
-            <span className="text-[10px] text-muted-foreground">
-              {isRtl ? "حساب الصنف التلقائي" : "Item ledger"}
-            </span>
-          )}
+              {!isStock && glCode && (
+                <span className="font-mono text-[10px] text-muted-foreground">حـ/ {glCode}</span>
+              )}
+              {isStock && !glCode && (
+                <span className="text-[10px] text-muted-foreground">
+                  {isRtl ? "حساب الصنف التلقائي" : "Item ledger"}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </td>
 
@@ -286,9 +360,11 @@ const OpeningLineRow = memo(function OpeningLineRow({
             title={isRtl ? "تبديل الطرف (مدين / دائن)" : "Toggle Debit / Credit"}
             className={cn(
               "inline-flex h-8 min-w-24 cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition active:scale-[0.98]",
-              isDebit
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
-                : "border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300",
+              isAdvance
+                ? ADVANCE_TONE.button
+                : isDebit
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                  : "border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300",
             )}
           >
             <ArrowLeftRight className="size-3" />
@@ -372,7 +448,11 @@ const OpeningLineRow = memo(function OpeningLineRow({
         <span
           className={cn(
             "block font-mono text-[13px] font-bold tabular-nums",
-            isDebit ? "text-emerald-700 dark:text-emerald-400" : "text-sky-700 dark:text-sky-400",
+            isAdvance
+              ? ADVANCE_TONE.amount
+              : isDebit
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-sky-700 dark:text-sky-400",
           )}
         >
           {toSystemDigits(money(Number(line.amount) || 0))}
@@ -531,28 +611,17 @@ export function OpeningLinesGrid({
 
   if (lines.length === 0) {
     return (
-      <div className="flex h-full min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
-        <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-border/70 bg-surface-2 text-muted-foreground">
-          <Scale className="size-6" />
-        </div>
-        <h3 className="text-sm font-bold text-foreground">
-          {isRtl ? "القيد الافتتاحي فارغ" : "Opening entry is empty"}
-        </h3>
-        <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-          {isRtl
-            ? "اختر المخزون أو العملاء أو الموردين أو الصناديق والبنوك من البحث أعلاه لإدراج بنود الرصيد الافتتاحي."
-            : "Search stock, customers, suppliers, or cash & bank accounts above to add opening lines."}
-        </p>
-        {onRequestAdd && (
-          <button
-            type="button"
-            onClick={onRequestAdd}
-            className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-          >
-            {isRtl ? "ابدأ البحث والإضافة (F2)" : "Search & add (F2)"}
-          </button>
-        )}
-      </div>
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        onRequestAdd={onRequestAdd}
+        title={isRtl ? "أضف أول بند افتتاحي" : "Add the first opening line"}
+        hint={
+          isRtl
+            ? "صنف مخزون، عميل، مورد، صندوق أو بنك"
+            : "A stock item, customer, supplier, cashbox or bank"
+        }
+        actionLabel={isRtl ? "أضف بنداً" : "Add line"}
+      />
     );
   }
 

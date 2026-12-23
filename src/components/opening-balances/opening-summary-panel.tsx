@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  HandCoins,
   Landmark,
   Loader2,
   Package,
@@ -74,7 +75,9 @@ export function OpeningSummaryPanel({
   const breakdown = useMemo(() => {
     let stock = 0;
     let customers = 0;
+    let customerAdvances = 0;
     let suppliers = 0;
+    let supplierAdvances = 0;
     let treasury = 0;
     let other = 0;
 
@@ -84,11 +87,15 @@ export function OpeningSummaryPanel({
         case "STOCK":
           stock += amt;
           break;
+        // الدفعات المقدمة تُفصل عن الذمم العادية: عميل دائن = دفعة مقدمة منه،
+        // ومورد مدين = سلفة مقدمة له (نفس حسابات الترحيل 2121 و1132 دون تغيير).
         case "RECEIVABLE":
-          customers += amt;
+          if (line.side === "CREDIT") customerAdvances += amt;
+          else customers += amt;
           break;
         case "PAYABLE":
-          suppliers += amt;
+          if (line.side === "DEBIT") supplierAdvances += amt;
+          else suppliers += amt;
           break;
         case "CASH":
         case "BANK":
@@ -100,7 +107,7 @@ export function OpeningSummaryPanel({
           break;
       }
     }
-    return { stock, customers, suppliers, treasury, other };
+    return { stock, customers, customerAdvances, suppliers, supplierAdvances, treasury, other };
   }, [lines]);
 
   const grandBalanced = Math.max(totals.debit, totals.credit);
@@ -172,18 +179,40 @@ export function OpeningSummaryPanel({
               },
               {
                 key: "customers",
-                label: isRtl ? "ذمم العملاء" : "Customers",
+                label: isRtl ? "ذمم العملاء (مدين)" : "Customer receivables",
                 value: breakdown.customers,
                 icon: Users,
                 tone: "text-emerald-600 dark:text-emerald-400",
               },
+              ...(breakdown.customerAdvances > 0
+                ? [
+                    {
+                      key: "customer-advances",
+                      label: isRtl ? "دفعات مقدمة من العملاء (دائن)" : "Customer advances",
+                      value: breakdown.customerAdvances,
+                      icon: HandCoins,
+                      tone: "text-violet-600 dark:text-violet-300",
+                    },
+                  ]
+                : []),
               {
                 key: "suppliers",
-                label: isRtl ? "ذمم الموردين" : "Suppliers",
+                label: isRtl ? "ذمم الموردين (دائن)" : "Supplier payables",
                 value: breakdown.suppliers,
                 icon: Truck,
                 tone: "text-sky-600 dark:text-sky-400",
               },
+              ...(breakdown.supplierAdvances > 0
+                ? [
+                    {
+                      key: "supplier-advances",
+                      label: isRtl ? "سلف مقدمة للموردين (مدين)" : "Supplier advances",
+                      value: breakdown.supplierAdvances,
+                      icon: HandCoins,
+                      tone: "text-violet-600 dark:text-violet-300",
+                    },
+                  ]
+                : []),
               {
                 key: "treasury",
                 label: isRtl ? "الصناديق والبنوك" : "Cash & Banks",

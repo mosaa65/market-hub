@@ -5,25 +5,23 @@
  * حقل بحث دائم في المقدمة، وأسفله قائمة نتائج تتحرك بينها الأسهم ↑/↓ وتُختار
  * بـ Enter، والاختصار «/» أو F2 يركّز الحقل من أي مكان في الشاشة.
  *
- * يعرض كل الفواتير المؤهلة (أو فواتير الطرف المختار فقط إن وُجد)، ويُظهر في كل
- * نتيجة: الرقم، شارة حالة السداد، اسم العميل/المورد، التاريخ، والإجمالي.
+ * يعرض كل الفواتير المؤهلة (أو فواتير الطرف المختار فقط إن وُجد) بصف مدمج:
+ * أيقونة دائرية ملوّنة بطريقة السداد (نقد، آجل، مجزأ، بنك، محفظة…)، الرقم،
+ * صورة العميل/المورد الملوّنة واسمه، التاريخ والوقت، والإجمالي مع المتبقي.
  * البحث يُمرَّر للأب (debounce 250ms) ليُنفَّذ في الخادم.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  Calendar,
-  CornerDownLeft,
-  FileText,
-  Loader2,
-  Search,
-  User,
-  X,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownLeft, FileSearch, Loader2, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
-import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
+import {
+  SettlementKindAvatar,
+  SettlementKindBadge,
+} from "@/components/documents/settlement-kind-avatar";
+import { invoiceSettlementKind } from "@/components/documents/settlement-kind-visual";
 import type { ReturnInvoicePaymentState, ReturnSourceInvoice } from "@/lib/returns/create-return";
 
 export function PaymentStateBadge({
@@ -255,8 +253,13 @@ export function InvoicePicker({
         />
 
         {selected && !text ? (
-          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 py-0.5 pe-1 ps-2 text-primary">
-            <FileText className="size-3.5 shrink-0" />
+          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 py-0.5 pe-1 ps-0.5 text-primary animate-in fade-in-0 zoom-in-95 duration-200">
+            <SettlementKindAvatar
+              size="xs"
+              isRtl={isArabic}
+              className="size-5 [&_svg]:size-3"
+              kind={invoiceSettlementKind(selected.payment_method, selected.payment_state)}
+            />
             <span className="truncate font-mono text-xs font-bold">
               {toSystemDigits(selected.invoice_number)}
             </span>
@@ -286,31 +289,26 @@ export function InvoicePicker({
       {open && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl"
+          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 origin-top overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl animate-in fade-in-0 zoom-in-[0.98] slide-in-from-top-1 duration-150"
         >
-          {options.length === 0 ? (
-            <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
-              {loading ? (
-                <Loader2 className="size-5 animate-spin text-primary" />
-              ) : (
-                <FileText className="size-5 text-muted-foreground/50" />
-              )}
+          {options.length === 0 && loading ? (
+            <FinderLoadingRows
+              isRtl={isArabic}
+              label={isArabic ? "جارٍ تحميل الفواتير…" : "Loading invoices…"}
+            />
+          ) : options.length === 0 ? (
+            <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center animate-in fade-in-0 zoom-in-95 duration-200">
+              <span className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-muted to-muted/40 text-muted-foreground ring-1 ring-border/60">
+                <FileSearch className="size-4.5" />
+              </span>
               <p className="text-xs font-semibold text-foreground">
-                {loading
-                  ? isArabic
-                    ? "جارٍ البحث…"
-                    : "Searching…"
-                  : isArabic
-                    ? "لا توجد فاتورة مطابقة"
-                    : "No matching invoice"}
+                {isArabic ? "لا توجد فاتورة مطابقة" : "No matching invoice"}
               </p>
-              {!loading && (
-                <p className="text-[11px] text-muted-foreground">
-                  {isArabic
-                    ? `جرّب رقمًا آخر أو اسم ${partyLabel}.`
-                    : `Try another number or ${partyLabel.toLowerCase()} name.`}
-                </p>
-              )}
+              <p className="text-[11px] text-muted-foreground">
+                {isArabic
+                  ? `جرّب رقمًا آخر أو اسم ${partyLabel}.`
+                  : `Try another number or ${partyLabel.toLowerCase()} name.`}
+              </p>
             </div>
           ) : (
             <ul
@@ -327,6 +325,13 @@ export function InvoicePicker({
               {options.map((inv, index) => {
                 const active = index === activeIndex;
                 const isSelected = inv.id === value;
+                const kind = invoiceSettlementKind(inv.payment_method, inv.payment_state);
+                const when = formatFormalDateTime(inv.created_at, { isRtl: isArabic });
+                const open = Math.max(
+                  0,
+                  Math.round((Number(inv.total) - Number(inv.paid ?? 0)) * 100) / 100,
+                );
+                const partyName = inv.party_name ?? "—";
                 return (
                   <li
                     key={inv.id}
@@ -337,56 +342,72 @@ export function InvoicePicker({
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(inv)}
+                    style={{ animationDelay: `${Math.min(index, 8) * 25}ms` }}
                     className={cn(
-                      "flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 transition-colors",
+                      "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
                       active ? "bg-primary/10" : "hover:bg-surface-2/70",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "grid size-8 shrink-0 place-items-center rounded-lg border",
-                        active || isSelected
-                          ? "border-primary/40 bg-primary/20 text-primary"
-                          : "border-border/60 bg-surface-2 text-muted-foreground",
-                      )}
-                    >
-                      <FileText className="size-4" />
-                    </span>
+                    <SettlementKindAvatar
+                      kind={kind}
+                      active={active || isSelected}
+                      isRtl={isArabic}
+                    />
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-mono text-sm font-semibold text-foreground">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-mono text-sm font-bold text-foreground">
                           {toSystemDigits(inv.invoice_number)}
                         </span>
-                        <PaymentStateBadge state={inv.payment_state} isArabic={isArabic} />
+                        <SettlementKindBadge kind={kind} isRtl={isArabic} />
+                        {inv.payment_state === "partial" && (
+                          <PaymentStateBadge state="partial" isArabic={isArabic} />
+                        )}
                         {isSelected && (
-                          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
                             {isArabic ? "المختارة" : "Selected"}
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex min-w-0 items-center gap-3 text-[11px] text-muted-foreground">
-                        <span className="flex min-w-0 items-center gap-1 truncate">
-                          <User className="size-3 shrink-0" />
-                          <strong className="truncate font-medium text-foreground/80">
-                            {inv.party_name ?? "—"}
-                          </strong>
+                      <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <PartyAvatar name={partyName} className="size-4 text-[8px]" />
+                        <strong className="min-w-0 truncate font-semibold text-foreground/85">
+                          {partyName}
+                        </strong>
+                        <span aria-hidden className="text-border">
+                          •
                         </span>
-                        <span className="flex shrink-0 items-center gap-1">
-                          <Calendar className="size-3" />
-                          {formatFormalDate(inv.created_at, { isRtl: isArabic })}
+                        <span className="shrink-0 font-mono tabular-nums" dir="ltr">
+                          {when.date}
                         </span>
+                        {when.time && (
+                          <span
+                            className="hidden shrink-0 font-mono tabular-nums text-muted-foreground/75 sm:inline"
+                            dir="ltr"
+                          >
+                            {when.time}
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     <div className="shrink-0 text-end">
-                      <div className="font-mono text-xs font-bold text-foreground">
+                      <div className="font-mono text-xs font-bold tabular-nums text-foreground">
                         {toSystemDigits(money(Number(inv.total)))}
                       </div>
+                      {open > 0 && inv.payment_state !== "paid" && (
+                        <div className="mt-0.5 font-mono text-[10px] font-semibold tabular-nums text-amber-600 dark:text-amber-300">
+                          {isArabic ? "متبقٍ " : "Open "}
+                          {toSystemDigits(money(open))}
+                        </div>
+                      )}
                     </div>
 
                     {active && (
-                      <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
+                      <CornerDownLeft
+                        className="hidden size-3.5 shrink-0 text-primary sm:block"
+                        aria-hidden
+                      />
                     )}
                   </li>
                 );

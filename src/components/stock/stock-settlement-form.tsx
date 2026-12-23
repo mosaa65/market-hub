@@ -29,7 +29,12 @@ import { toast } from "@/components/ui/sonner";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
-import { OpeningItemFinder } from "@/components/opening-balances/opening-item-finder";
+import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import { stockableToFinderProduct } from "@/components/opening-balances/stock-finder-adapter";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { productCatalogKeys } from "@/hooks/use-product-catalog";
+import { fetchWarehouseOnHand } from "@/lib/sales-invoice";
 import { SettlementLinesGrid, type SettlementGridLine } from "./settlement-lines-grid";
 import { SettlementSummaryPanel, type SettlementStats } from "./settlement-summary-panel";
 
@@ -73,12 +78,12 @@ export function StockSettlementForm({
   const warehousesQ = useQuery({
     queryKey: ["opening", "warehouses"],
     queryFn: fetchStockWarehouses,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const stockItemsQ = useQuery({
     queryKey: ["opening", "stock-items"],
     queryFn: fetchStockableItems,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const warehouses = useMemo(() => warehousesQ.data ?? [], [warehousesQ.data]);
@@ -116,6 +121,35 @@ export function StockSettlementForm({
     enabled: Boolean(warehouseId) && productIdsKey !== "",
     placeholderData: keepPreviousData,
   });
+
+  /*
+   * رصيد المستودع كاملاً للباحث (نفس كاش فاتورة المبيعات المشترك)، وتحديث لحظي:
+   * أي بيع أو شراء أو تحويل في المستودع المفتوح يحدّث «رصيد النظام» في الباحث
+   * وفي بنود الجرد فوراً، وأي صنف جديد يظهر في البحث دون إعادة فتح الشاشة.
+   */
+  const finderStockQ = useQuery({
+    queryKey: productCatalogKeys.stock(warehouseId || null),
+    queryFn: () => fetchWarehouseOnHand(warehouseId),
+    enabled: Boolean(warehouseId),
+    staleTime: 20_000,
+  });
+  useRealtimeInvalidate(
+    "settlement:inventory",
+    ["inventory"],
+    [productCatalogKeys.stock(warehouseId || null), ["settlement_balances", warehouseId]],
+    { enabled: Boolean(warehouseId), filter: `warehouse_id=eq.${warehouseId}` },
+  );
+  useRealtimeInvalidate("settlement:products", ["products", "units"], [["opening", "stock-items"]]);
+  useRealtimeInvalidate("settlement:warehouses", ["warehouses"], [["opening", "warehouses"]]);
+
+  const finderProducts = useMemo(
+    () =>
+      products.map((p) => {
+        const product = stockableToFinderProduct(p, isRtl, finderStockQ.data?.[p.id] ?? 0);
+        return product;
+      }),
+    [products, isRtl, finderStockQ.data],
+  );
 
   /* الرصيد معروف فقط إذا جاءت البيانات لنفس المستودع ولم تكن قيد التحديث */
   const balancesReady =
@@ -187,7 +221,7 @@ export function StockSettlementForm({
 
   const focusFinder = useCallback(() => {
     window.setTimeout(() => {
-      rootRef.current?.querySelector<HTMLInputElement>("[data-opening-finder]")?.focus();
+      rootRef.current?.querySelector<HTMLInputElement>("[data-document-finder]")?.focus();
     }, 30);
   }, [rootRef]);
 
@@ -343,7 +377,7 @@ export function StockSettlementForm({
       if (
         isDocumentFinderSlash(
           event,
-          rootRef.current?.querySelector<HTMLElement>("[data-opening-finder]") ?? null,
+          rootRef.current?.querySelector<HTMLElement>("[data-document-finder]") ?? null,
         ) ||
         event.key === "F2"
       ) {
@@ -441,22 +475,23 @@ export function StockSettlementForm({
                 {/* البحث + جدول البنود */}
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
                   <div className="shrink-0">
-                    <OpeningItemFinder
-                      category="STOCK"
-                      onCategoryChange={() => undefined}
-                      categories={["STOCK"]}
-                      stockItems={products}
-                      customers={[]}
-                      suppliers={[]}
-                      cashboxes={[]}
-                      bankAccounts={[]}
-                      accounts={[]}
+                    <InvoiceProductFinder
+                      products={finderProducts}
                       isRtl={isRtl}
-                      disabled={dataLoading || !warehouseId}
-                      stockCostOf={(p) => unitCostOf(p.id)}
-                      stockCostLabel={isRtl ? "متوسط التكلفة" : "Avg. cost"}
-                      onPick={(sel) => {
-                        if (sel.category === "STOCK") addProduct(sel.product);
+                      loading={stockItemsQ.isPending}
+                      disabled={!warehouseId}
+                      listId="settlement-product-results"
+                      placeholder={
+                        isRtl
+                          ? "ابحث باسم الصنف أو الكود أو الباركود… ( / )"
+                          : "Search item, SKU or barcode… ( / )"
+                      }
+                      stockLabel={isRtl ? "رصيد النظام:" : "System:"}
+                      priceOf={(product) => unitCostOf(product.id)}
+                      priceHint={isRtl ? "متوسط التكلفة" : "Avg. cost"}
+                      onPick={(product) => {
+                        const item = productById.get(product.id);
+                        if (item) addProduct(item);
                       }}
                       onTabForward={() =>
                         rootRef.current
@@ -471,11 +506,12 @@ export function StockSettlementForm({
                     data-line-grid
                   >
                     {dataLoading ? (
-                      <div className="flex min-h-[240px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
-                        <Loader2 className="size-5 animate-spin text-primary" />
-                        <span className="text-sm">
-                          {isRtl ? "جارٍ تحميل البيانات…" : "Loading data…"}
-                        </span>
+                      <div className="rounded-2xl border border-border/80 bg-surface shadow-xs">
+                        <FinderLoadingRows
+                          isRtl={isRtl}
+                          rows={4}
+                          label={isRtl ? "جارٍ تحميل البيانات…" : "Loading data…"}
+                        />
                       </div>
                     ) : (
                       <SettlementLinesGrid

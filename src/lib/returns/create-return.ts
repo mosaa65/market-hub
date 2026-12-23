@@ -47,6 +47,8 @@ export interface ReturnSourceInvoice {
   party_name: string | null;
   party_phone?: string | null;
   payment_state: ReturnInvoicePaymentState;
+  /** طريقة السداد المخزّنة على الفاتورة (نقد/آجل/مجزأ/بنك…) — للأيقونة واللون فقط. */
+  payment_method?: string | null;
 }
 
 export function invoicePaymentState(total: number, paid: number): ReturnInvoicePaymentState {
@@ -87,6 +89,10 @@ export interface ReturnItemOption {
   /** الاسم البديل (إنجليزي عادةً) لعرضه في الواجهة الإنجليزية. */
   name_alt?: string | null;
   sku: string | null;
+  /** دور الصنف — لأيقونته الدائرية الملوّنة في سطر المرتجع. */
+  item_class?: string | null;
+  item_nature?: string | null;
+  inventory_policy?: string | null;
   unit_label: string;
   uom_id: string | null;
   /** الكمية المتاحة للإرجاع (بوحدة الفاتورة/الكتالوج). */
@@ -186,7 +192,7 @@ export async function fetchReturnSourceInvoices(
   let query = db
     .from(table)
     .select(
-      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,${partyColumn},party:${partyTable}(id,name,phone)`,
+      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,payment_method,${partyColumn},party:${partyTable}(id,name,phone)`,
     )
     .neq("status", "draft")
     .neq("status", "cancelled")
@@ -218,6 +224,7 @@ export async function fetchReturnSourceInvoices(
       party_name: row.party?.name ?? null,
       party_phone: row.party?.phone ?? null,
       payment_state: invoicePaymentState(total, paid),
+      payment_method: row.payment_method ?? null,
     } satisfies ReturnSourceInvoice;
   });
 }
@@ -233,7 +240,7 @@ export async function fetchReturnSourceInvoice(
   const { data, error } = await (supabase as any)
     .from(isSales ? "sales_invoices" : "purchase_invoices")
     .select(
-      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,${partyColumn},party:${partyTable}(id,name,phone)`,
+      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,payment_method,${partyColumn},party:${partyTable}(id,name,phone)`,
     )
     .eq("id", invoiceId)
     .maybeSingle();
@@ -256,6 +263,7 @@ export async function fetchReturnSourceInvoice(
     party_name: row.party?.name ?? null,
     party_phone: row.party?.phone ?? null,
     payment_state: invoicePaymentState(total, paid),
+    payment_method: row.payment_method ?? null,
   };
 }
 
@@ -290,7 +298,7 @@ export async function fetchInvoiceReturnItems(
   const priceColumn = kind === "sales" ? "unit_price" : "unit_cost";
   const enteredPriceColumn = kind === "sales" ? "entered_unit_price" : "entered_unit_cost";
   const landedColumn = kind === "purchase" ? ",allocated_additional_cost" : "";
-  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment${landedColumn},products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar,dimension_code))`;
+  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment${landedColumn},products(id,name,name_ar,sku,item_class,item_nature,inventory_policy),uom:units!${ITEM_FK[kind]}(name,name_ar,dimension_code))`;
   const response =
     kind === "sales"
       ? await (supabase as any)
@@ -371,6 +379,9 @@ export async function fetchInvoiceReturnItems(
         name: product.name_ar || product.name || product.sku || "—",
         name_alt: product.name || null,
         sku: product.sku ?? null,
+        item_class: product.item_class ?? null,
+        item_nature: product.item_nature ?? null,
+        inventory_policy: product.inventory_policy ?? null,
         unit_label: item.uom?.name_ar || item.uom?.name || "وحدة",
         uom_id: item.uom_id ?? null,
         available,
