@@ -3,6 +3,7 @@
 | المستند | الوصف |
 | :-- | :-- |
 | [`database-and-docker-commands.md`](./database-and-docker-commands.md) | المصدر الوحيد للأوامر التشغيلية وترتيبها. |
+| [`offline-image-build.md`](./offline-image-build.md) | بناء صور التطبيق الثلاث من الكاش وتشغيلها دون إنترنت. |
 | [`local-production-docker-runbook.md`](local-production-docker-runbook.md) | مرجع بيئة الإنتاج المحلية على Docker. |
 | [`docker-cache-policy.md`](docker-cache-policy.md) | سياسة كاش Docker والبناء بدون إنترنت. |
 | [`windows-customer-installation.md`](windows-customer-installation.md) | تجهيز العميل على Windows. |

@@ -29,6 +29,8 @@
 
 **كل أوامر PowerShell الخاصة بالتطوير وDocker وقاعدة البيانات موجودة في مرجع واحد:** [دليل أوامر قواعد البيانات وDocker](../deployment/database-and-docker-commands.md). يبدأ المرجع باختيار البيئة ثم يتدرج إلى التهيئة والتشغيل والنسخ الاحتياطي والترحيل وتحديث التطبيق.
 
+لبناء صور التطبيق الثلاث من كاش Docker وتشغيلها دون إنترنت، اتبع [الدليل المستقل](../deployment/offline-image-build.md).
+
 للتثبيت على جهاز عميل جديد، راجع [دليل تثبيت العميل على Windows](../deployment/windows-customer-installation.md). لفهم بنية الإنتاج المحلي وحدود الوصول، راجع [مرجع بيئة الإنتاج المحلية](../deployment/local-production-docker-runbook.md).
 
 لتصدير تحديث صور جاهزة، استخدم `scripts/release/export-customer-release.ps1` على جهاز البناء، ثم شغّل سكربت التحديث الموجود داخل الحزمة على جهاز عميل مهيأ. تفاصيل النقل والترحيلات في [مرجع أوامر قواعد البيانات وDocker](../deployment/database-and-docker-commands.md).
