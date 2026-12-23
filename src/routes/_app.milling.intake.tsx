@@ -928,6 +928,9 @@ function MillingIntakePage() {
       setDiscount("");
 
       void qc.invalidateQueries({ queryKey: ["milling"] });
+      // أرصدة الحبوب تُعاد جلبها فوراً حتى للاستعلامات غير النشطة (شاشة الطحن)
+      // لتظهر الحبوب المستلمة مباشرة عند اختيار العميل هناك.
+      void qc.invalidateQueries({ queryKey: ["milling", "balances"], refetchType: "all" });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });

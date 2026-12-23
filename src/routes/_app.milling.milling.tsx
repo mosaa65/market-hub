@@ -67,6 +67,7 @@ import {
 } from "@/components/milling/milling-fee-checkout";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
 import { QUERY_KEYS } from "@/lib/query-keys";
+import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
 
 export const Route = createFileRoute("/_app/milling/milling")({
   validateSearch: (
@@ -121,6 +122,7 @@ function MillingMillPage() {
   const [warehouseId, setWarehouseId] = useState(initialWarehouseId || "");
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [hydratedSearchKey, setHydratedSearchKey] = useState("");
+  const [hydratedPartyKey, setHydratedPartyKey] = useState("");
 
   // أسطر الحبوب المستهلكة من رصيد العميل
   const [grains, setGrains] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
@@ -212,12 +214,74 @@ function MillingMillPage() {
     queryFn: fetchOutputItems,
   });
 
-  // أرصدة حبوب العميل
+  // تحديث لحظي: أي استلام أو طحن أو تسليم (من هذا الجهاز أو غيره) يُبطل أرصدة الحبوب فوراً.
+  useMillingRealtime();
+
+  // أرصدة حبوب العميل في المستودع المحدد.
+  // تُجلب دائماً من القاعدة عند اختيار العميل (بلا كاش قديم ولا بيانات العميل السابق)
+  // حتى تظهر الحبوب المستلمة للتو في شاشة الاستلام مباشرة.
   const balances = useQuery({
     queryKey: ["milling", "balances", customerId, warehouseId],
     queryFn: () => fetchCustodyBalances(customerId || undefined, warehouseId || undefined),
     enabled: Boolean(customerId && warehouseId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    placeholderData: () => undefined,
   });
+
+  // أرصدة حبوب العميل في كل المستودعات — لاكتشاف استلام تم في مستودع غير المحدد هنا.
+  const customerAllBalances = useQuery({
+    queryKey: ["milling", "balances", customerId, "all-warehouses"],
+    queryFn: () => fetchCustodyBalances(customerId),
+    enabled: Boolean(customerId) && !isEditMode,
+    staleTime: 0,
+    refetchOnMount: "always",
+    placeholderData: () => undefined,
+  });
+
+  /** المستودعات التي يملك فيها العميل حبوباً خاماً قابلة للطحن (غير المستودع الحالي). */
+  const otherGrainWarehouses = useMemo(() => {
+    const rows = (customerAllBalances.data ?? []).filter(
+      (b) =>
+        b.item_class === "RAW_MATERIAL" &&
+        (Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0) &&
+        b.warehouse_id !== warehouseId,
+    );
+    const ids = Array.from(new Set(rows.map((b) => b.warehouse_id)));
+    return ids.map((id) => {
+      const wh = (warehouses.data ?? []).find((w) => w.id === id);
+      return { id, name: wh?.name_ar || wh?.name || "مستودع آخر" };
+    });
+  }, [customerAllBalances.data, warehouseId, warehouses.data]);
+
+  // إذا كان المستودع الافتراضي لا يحوي حبوب العميل بينما استُلمت حبوبه في مستودع آخر،
+  // يُنقل الاختيار تلقائياً لذلك المستودع (مرة واحدة لكل عميل) بدل إظهار «لا توجد حبوب».
+  const [autoWarehouseCustomer, setAutoWarehouseCustomer] = useState("");
+  useEffect(() => {
+    if (isEditMode || !customerId || autoWarehouseCustomer === customerId) return;
+    if (!customerAllBalances.isSuccess || !balances.isSuccess) return;
+    if (customerAllBalances.isFetching || balances.isFetching) return;
+    setAutoWarehouseCustomer(customerId);
+    const hasHere = (balances.data ?? []).some(
+      (b) =>
+        b.item_class === "RAW_MATERIAL" && (Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0),
+    );
+    if (hasHere || otherGrainWarehouses.length === 0) return;
+    const target = otherGrainWarehouses[0];
+    setWarehouseId(target.id);
+    setGrains([]);
+    toast.info(`حبوب هذا العميل مودعة في «${target.name}» — تم اختيار المستودع تلقائياً.`);
+  }, [
+    isEditMode,
+    customerId,
+    autoWarehouseCustomer,
+    customerAllBalances.isSuccess,
+    customerAllBalances.isFetching,
+    balances.isSuccess,
+    balances.isFetching,
+    balances.data,
+    otherGrainWarehouses,
+  ]);
 
   // سياق تعديل عملية طحن سابقة (عند الوصول من سجل الطحن بـ ?editId=)
   const editContext = useQuery({
@@ -282,7 +346,8 @@ function MillingMillPage() {
       }
     }
     return list.filter(
-      (b) => b.item_class === "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
+      (b) =>
+        b.item_class === "RAW_MATERIAL" && (Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0),
     );
   }, [balances.data, isEditMode, editContext.data, warehouseId, customerId]);
 
@@ -290,9 +355,13 @@ function MillingMillPage() {
   useEffect(() => {
     const key = `${initialCustomerId || ""}|${initialWarehouseId || ""}|${initialItemId || ""}`;
     if (!initialCustomerId && !initialWarehouseId && !initialItemId) return;
-    if (initialCustomerId && customerId !== initialCustomerId) setCustomerId(initialCustomerId);
-    if (initialWarehouseId && warehouseId !== initialWarehouseId)
-      setWarehouseId(initialWarehouseId);
+    // تُطبَّق قيم الرابط مرة واحدة لكل رابط — ولا تُعيد فرض العميل/المستودع
+    // إذا غيّرهما المستخدم يدوياً بعد الوصول (كان ذلك يُرجع العميل القديم ويخفي حبوب الجديد).
+    if (hydratedPartyKey !== key) {
+      if (initialCustomerId) setCustomerId(initialCustomerId);
+      if (initialWarehouseId) setWarehouseId(initialWarehouseId);
+      setHydratedPartyKey(key);
+    }
     if (initialItemId && grainBalances.length > 0 && hydratedSearchKey !== key) {
       const matched = grainBalances.find((b) => b.item_id === initialItemId);
       if (matched) {
@@ -319,6 +388,7 @@ function MillingMillPage() {
     warehouseId,
     grainBalances,
     hydratedSearchKey,
+    hydratedPartyKey,
   ]);
 
   const selectedCustomer = useMemo(
@@ -947,8 +1017,30 @@ function MillingMillPage() {
                     اختر العميل والمستودع أولاً لعرض الحبوب المتاحة للطحن.
                   </div>
                 ) : grainBalances.length === 0 ? (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-center text-xs text-amber-700 dark:text-amber-300 font-semibold">
-                    لا توجد حبوب خام مودعة باسم هذا العميل في هذا المستودع.
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-center text-xs text-amber-700 dark:text-amber-300 font-semibold space-y-2">
+                    <p>
+                      {balances.isFetching
+                        ? "جارٍ تحميل حبوب العميل…"
+                        : "لا توجد حبوب خام مودعة باسم هذا العميل في هذا المستودع."}
+                    </p>
+                    {!balances.isFetching && otherGrainWarehouses.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="font-medium">للعميل حبوب في:</span>
+                        {otherGrainWarehouses.map((w) => (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => {
+                              setWarehouseId(w.id);
+                              setGrains([]);
+                            }}
+                            className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-bold text-primary hover:bg-primary/15 cursor-pointer"
+                          >
+                            {w.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
