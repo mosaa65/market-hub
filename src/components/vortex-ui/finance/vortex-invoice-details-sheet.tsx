@@ -98,6 +98,11 @@ export interface VortexInvoiceDetailsSheetProps {
     note?: string | null;
     warehouseName?: string | null;
     vesselName?: string | null;
+    /**
+     * أجزاء الدفع المجزأ مع وعاء كل جزء. عند وجودها تُعرض بدل `vesselName`،
+     * لأن الفاتورة المجزأة لا تملك وعاءً واحدًا.
+     */
+    vesselLegs?: readonly { methodLabel: string; vesselName: string; amount: number }[] | null;
     revision_count?: number | null;
     last_edited_at?: string | null;
     last_edit_reason?: string | null;
@@ -908,14 +913,40 @@ export function VortexInvoiceDetailsSheet({
                 {pmInfo.icon}
                 <span className="text-xs font-bold text-foreground">{pmInfo.label}</span>
               </div>
-              {invoice.vesselName && (
+              {invoice.vesselLegs && invoice.vesselLegs.length > 0 ? (
+                <div className="pt-2 border-t border-border/40 space-y-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    {isRtl ? "الأوعية المالية:" : "Settlement vessels:"}
+                  </span>
+                  <ul className="space-y-1">
+                    {invoice.vesselLegs.map((leg, i) => (
+                      <li
+                        key={`${leg.vesselName}-${i}`}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-foreground">
+                            {leg.vesselName}
+                          </span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {leg.methodLabel}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono font-bold text-foreground">
+                          {toSystemDigits(formatSystemNumber(leg.amount))} {currencySymbol}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : invoice.vesselName ? (
                 <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
                   <span>{isRtl ? "الوعاء المالي:" : "Settlement Vessel:"}</span>
                   <span className="font-semibold text-foreground truncate max-w-[150px]">
                     {invoice.vesselName}
                   </span>
                 </div>
-              )}
+              ) : null}
               <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
                 <span>{isRtl ? "المستودع:" : "Warehouse:"}</span>
                 <span className="font-semibold text-foreground truncate max-w-[150px]">

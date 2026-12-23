@@ -964,5 +964,9 @@ export function isSplitPaymentValue(
 ): boolean {
   if (value === "split") return true;
   if (!note) return false;
-  return note.includes("[دفع مجزأ:") || note.includes("[Split:");
+  return (
+    note.includes("[الدفع بأكثر من طريقة") ||
+    note.includes("[دفع مجزأ:") ||
+    note.includes("[Split:")
+  );
 }
