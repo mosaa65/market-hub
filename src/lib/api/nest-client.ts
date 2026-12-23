@@ -2036,6 +2036,13 @@ export const nestApi = {
       requestId?: string;
       notes?: string | null;
       documentDate?: string | null;
+      packaging?: Array<{
+        productId: string;
+        quantity: number;
+        billing: "BILLED" | "INCLUDED";
+        unitPrice: number;
+      }>;
+      bagExchange?: { productId: string; quantity: number; unitValue: number } | null;
       fee?: {
         serviceItemId: string;
         billingBasis: "PER_BAG" | "PER_KG";
@@ -2331,6 +2338,17 @@ export const nestApi = {
         dieselQuantity: number;
         dieselTotalCost: number;
         directLaborCost: number;
+        packaging?: Array<{
+          productId: string;
+          productName: string;
+          direction: "ISSUED" | "RECEIVED";
+          billing: "BILLED" | "INCLUDED" | "EXCHANGE";
+          quantity: number;
+          unitCost: number;
+          totalCost: number;
+          unitPrice: number;
+          lineTotal: number;
+        }>;
         notes: string | null;
         createdAt: string;
         revisionCount: number;
@@ -2353,6 +2371,12 @@ export const nestApi = {
         dieselProductId: string;
         dieselQuantity: number;
         directLaborCost?: number;
+        packaging?: Array<{
+          productId: string;
+          quantity: number;
+          billing: "BILLED" | "INCLUDED";
+          unitPrice: number;
+        }>;
         notes?: string | null;
         editReason: string;
         expectedRevision?: number;

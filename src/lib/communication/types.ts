@@ -137,6 +137,12 @@ export interface MillingCommunicationContext {
   totalWeightKg?: number | null;
   /** بنود الأجور: تُعرض حسب «عرض الأصناف» و«أسعار الأصناف» في إعدادات الرسائل. */
   serviceLines?: MillingServiceLineContext[];
+  /** مواد التعبئة المفوترة (أكياس/شوالات) كبنود مستقلة في الفاتورة. */
+  packagingLines?: MillingServiceLineContext[];
+  /** قيمة أكياس العميل المستلمة مقايضةً — تُخصم من الفاتورة وليست دفعاً نقدياً. */
+  inKindCredit?: number | null;
+  /** وصف أكياس العميل المستلمة، مثل «100 كيس 25 كجم». */
+  inKindLines?: MillingServiceLineContext[];
   subtotal?: number | null;
   discount?: number | null;
   grandTotal?: number | null;

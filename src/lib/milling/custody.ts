@@ -1224,6 +1224,32 @@ export async function fetchMillingFeePrepaidBalances(
   return out;
 }
 
+export type MillingPackagingLinePayload = {
+  productId: string;
+  quantity: number;
+  billing: "BILLED" | "INCLUDED";
+  unitPrice: number;
+};
+
+export type MillingBagExchangePayload = {
+  productId: string;
+  quantity: number;
+  unitValue: number;
+};
+
+function cleanPackagingLines(
+  lines: MillingPackagingLinePayload[] | null | undefined,
+): MillingPackagingLinePayload[] {
+  return (lines ?? [])
+    .filter((l) => l.productId && Number(l.quantity) > 0)
+    .map((l) => ({
+      productId: l.productId,
+      quantity: Number(l.quantity),
+      billing: l.billing,
+      unitPrice: l.billing === "INCLUDED" ? 0 : Number(l.unitPrice) || 0,
+    }));
+}
+
 /**
  * طحن أمانات متعدد الأصناف: قد يطحن المشغّل أكثر من نوع حبوب في عملية واحدة
  * ويُنتج أكثر من ناتج — أسطر حبوب صادرة + أسطر نواتج واردة في سند واحد.
@@ -1246,6 +1272,10 @@ export async function custodyMillingMulti(input: {
   idempotencyKey?: string;
   notes?: string;
   documentDate?: string | null;
+  /** مواد التعبئة المصروفة من مخزون المنشأة (مفوترة أو ضمن الخدمة). */
+  packaging?: MillingPackagingLinePayload[];
+  /** أكياس فارغة يسلّمها العميل وتُخصم قيمتها من فاتورته. */
+  bagExchange?: MillingBagExchangePayload | null;
 }): Promise<OpResult & { fee?: MillingOperationFeeResult }> {
   if (!input.customerId) return { ok: false, message: "اختر العميل." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
@@ -1272,7 +1302,10 @@ export async function custodyMillingMulti(input: {
   const fee = input.fee ?? null;
   if (fee) {
     if (!fee.serviceItemId) return { ok: false, message: "اختر خدمة الطحن." };
-    if (!(Number(fee.feePerUnit) > 0)) {
+    const hasPackagingBill =
+      (input.packaging ?? []).some((l) => l.billing === "BILLED" && l.quantity > 0) ||
+      Boolean(input.bagExchange);
+    if (!(Number(fee.feePerUnit) > 0) && !hasPackagingBill) {
       return { ok: false, message: "لا يُسمح بالطحن بأجور صفرية — أدخل الأجر لكل وحدة." };
     }
     if ((fee.discount ?? 0) < 0 || (fee.paid ?? 0) < 0) {
@@ -1300,6 +1333,14 @@ export async function custodyMillingMulti(input: {
         idempotencyKey: input.idempotencyKey ?? null,
         notes: input.notes ?? null,
         documentDate: input.documentDate ?? null,
+        packaging: cleanPackagingLines(input.packaging),
+        bagExchange:
+          input.bagExchange &&
+          input.bagExchange.productId &&
+          input.bagExchange.quantity > 0 &&
+          input.bagExchange.unitValue > 0
+            ? input.bagExchange
+            : null,
         fee: fee
           ? {
               serviceItemId: fee.serviceItemId,
@@ -2241,6 +2282,8 @@ export async function executeUpdateMillingOperation(
     dieselProductId: string;
     dieselQuantity: number;
     directLaborCost?: number;
+    /** مواد التعبئة ضمن الخدمة؛ undefined يُبقي المواد السابقة كما هي. */
+    packaging?: MillingPackagingLinePayload[];
     notes?: string | null;
     editReason: string;
     expectedRevision?: number;
@@ -2267,6 +2310,7 @@ export async function executeUpdateMillingOperation(
       dieselProductId: input.dieselProductId,
       dieselQuantity: input.dieselQuantity,
       directLaborCost: input.directLaborCost ?? 0,
+      packaging: input.packaging ? cleanPackagingLines(input.packaging) : undefined,
       notes: input.notes ?? null,
       editReason: input.editReason.trim(),
       expectedRevision: input.expectedRevision,
@@ -2296,4 +2340,50 @@ export async function reverseMillingOperation(
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
   }
+}
+
+/** بنود مواد التعبئة ومقايضة الأكياس لعملية طحن (للعرض في التفاصيل). */
+export interface MillingOperationPackagingLine {
+  id: string;
+  product_id: string;
+  product_name: string;
+  direction: "ISSUED" | "RECEIVED";
+  billing: "BILLED" | "INCLUDED" | "EXCHANGE";
+  quantity: number;
+  unit_cost: number;
+  total_cost: number;
+  unit_price: number;
+  line_total: number;
+  reversed_at: string | null;
+}
+
+export async function fetchMillingOperationPackaging(
+  operationNumber: string,
+  includeReversed = false,
+): Promise<MillingOperationPackagingLine[]> {
+  if (!operationNumber) return [];
+  let q = db
+    .from("milling_operation_packaging")
+    .select(
+      "id, product_id, direction, billing, quantity, unit_cost, total_cost, unit_price, line_total, reversed_at, products(name, name_ar)",
+    )
+    .eq("operation_number", operationNumber)
+    .order("created_at", { ascending: true });
+  if (!includeReversed) q = q.is("reversed_at", null);
+  const { data, error } = await q;
+  // قبل تطبيق الترحيل لا يوجد الجدول: نعرض القسم فارغاً بدلاً من كسر اللوحة.
+  if (error) return [];
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.id,
+    product_id: r.product_id,
+    product_name: r.products?.name_ar || r.products?.name || "صنف",
+    direction: r.direction,
+    billing: r.billing,
+    quantity: Number(r.quantity) || 0,
+    unit_cost: Number(r.unit_cost) || 0,
+    total_cost: Number(r.total_cost) || 0,
+    unit_price: Number(r.unit_price) || 0,
+    line_total: Number(r.line_total) || 0,
+    reversed_at: r.reversed_at ?? null,
+  }));
 }

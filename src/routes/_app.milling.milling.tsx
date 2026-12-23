@@ -9,6 +9,15 @@ import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
 import {
+  EMPTY_PACKAGING,
+  MillingPackagingSection,
+  packagingBlockingReason,
+  packagingPayload,
+  packagingTotals,
+  usePackagingItems,
+  type MillingPackagingState,
+} from "@/components/milling/milling-packaging-section";
+import {
   Cog,
   UserPlus,
   Plus,
@@ -176,6 +185,8 @@ function MillingMillPage() {
     dieselQuantity: "",
     directLaborCost: "",
   });
+  // مواد التعبئة ومقايضة أكياس العميل (القسم الثالث تحت النواتج).
+  const [packaging, setPackaging] = useState<MillingPackagingState>(EMPTY_PACKAGING);
   // مفتاح منع التكرار: يتولّد عند كل إرسال فعلي ويُعاد مع أي إعادة إرسال للطلب نفسه.
   const submitRequestIdRef = useRef<string>("");
   const [notes, setNotes] = useState("");
@@ -322,6 +333,17 @@ function MillingMillPage() {
       dieselProductId: ctx.dieselProductId ?? "",
       dieselQuantity: ctx.dieselQuantity ? String(ctx.dieselQuantity) : "",
       directLaborCost: ctx.directLaborCost ? String(ctx.directLaborCost) : "",
+    });
+    setPackaging({
+      ...EMPTY_PACKAGING,
+      lines: (ctx.packaging ?? [])
+        .filter((p) => p.billing === "INCLUDED")
+        .map((p) => ({
+          productId: p.productId,
+          quantity: String(p.quantity),
+          billing: "INCLUDED" as const,
+          unitPrice: "",
+        })),
     });
     setNotes(ctx.notes ?? "");
     setEditReason("");
@@ -687,13 +709,19 @@ function MillingMillPage() {
   });
 
   const selectedFeeCustomer = (customers.data ?? []).find((c) => c.id === customerId) ?? null;
+  const feeEnabled = !isEditMode && (costsSettings.data?.feeStage ?? "milling") === "milling";
+  const packagingItems = usePackagingItems(warehouseId);
+  const pkgTotals = packagingTotals(packaging, packagingItems.items);
+  const packagingBlock = packagingBlockingReason(packaging, packagingItems.items, feeEnabled);
   // أجور الطحن والتجهيز والدفع — نُقلت من شاشة الاستلام إلى عملية الطحن نفسها.
   const feeCheckout = useMillingFeeCheckout({
-    enabled: !isEditMode && (costsSettings.data?.feeStage ?? "milling") === "milling",
+    enabled: feeEnabled,
     customerId,
     warehouseId,
     grains,
     customers: customers.data ?? [],
+    packagingTotal: pkgTotals.billedTotal,
+    inKindCredit: pkgTotals.exchangeValue,
   });
 
   const canSubmit = Boolean(
@@ -701,6 +729,7 @@ function MillingMillPage() {
     warehouseId &&
     !costsSettings.isLoading &&
     feeCheckout.isValid &&
+    !packagingBlock &&
     !overGrainLine &&
     grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
     outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)) &&
@@ -725,6 +754,7 @@ function MillingMillPage() {
           dieselProductId: operationCosts.dieselProductId || "",
           dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
           directLaborCost: Number(operationCosts.directLaborCost) || 0,
+          packaging: packagingPayload(packaging).packaging,
           notes: notes.trim() || null,
           editReason,
           expectedRevision: editContext.data?.revisionCount,
@@ -756,6 +786,7 @@ function MillingMillPage() {
         directLaborCost: Number(operationCosts.directLaborCost) || 0,
         requireOperatingCosts: operatingCostsEnabled,
         fee: feeCheckout.buildFeeInput(),
+        ...packagingPayload(packaging),
         idempotencyKey: submitRequestIdRef.current,
         notes: combinedNotes || undefined,
       });
@@ -848,6 +879,7 @@ function MillingMillPage() {
     setLossBags("");
     setShowExtra(false);
     setOperationCosts({ dieselProductId: "", dieselQuantity: "", directLaborCost: "" });
+    setPackaging(EMPTY_PACKAGING);
     submitRequestIdRef.current = "";
     setNotes("");
     setGrainSearchQuery("");
@@ -1775,6 +1807,17 @@ function MillingMillPage() {
                   </div>
                 )}
               </div>
+
+              {/* ─── 3. مواد التعبئة + مقايضة أكياس العميل (مطوي افتراضياً) ─── */}
+              <MillingPackagingSection
+                warehouseId={warehouseId}
+                outputBags={totalProducedBags}
+                value={packaging}
+                onChange={setPackaging}
+                billingAllowed={feeEnabled}
+                currency={currencySymbol}
+                disabled={submit.isPending}
+              />
             </div>
 
             {/* شريط الإجماليات المصغر السفلي */}
@@ -1977,6 +2020,24 @@ function MillingMillPage() {
                     value: `${fmtNum(totalProducedKg)} كجم · ${fmtNum(totalProducedBags)} كيس`,
                     className: "text-emerald-700 dark:text-emerald-300",
                   },
+                  ...(pkgTotals.issuedQty > 0
+                    ? [
+                        {
+                          label: "مواد تعبئة مصروفة من مخزوننا",
+                          value: `${fmtNum(pkgTotals.issuedQty)}`,
+                          className: "text-violet-700 dark:text-violet-300",
+                        },
+                      ]
+                    : []),
+                  ...(pkgTotals.exchangeValue > 0
+                    ? [
+                        {
+                          label: "أكياس مستلمة من العميل",
+                          value: `${fmtNum(Number(packaging.exchange.quantity) || 0)}`,
+                          className: "text-sky-700 dark:text-sky-300",
+                        },
+                      ]
+                    : []),
                   ...(actualLossKg > 0
                     ? [{ label: "الفاقد التشغيلي", value: `${fmtNum(actualLossKg)} كجم` }]
                     : []),
@@ -2020,6 +2081,13 @@ function MillingMillPage() {
                 }
                 showTotal={feeCheckout.enabled || Boolean(costsSettings.data?.enabled)}
               />
+
+              {packagingBlock && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 p-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{packagingBlock}</span>
+                </div>
+              )}
 
               {/* تنبيه تجاوز الرصيد المتاح */}
               {overGrainLine && (

@@ -146,6 +146,22 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         unitPrice: line.unitPrice == null ? null : Number(line.unitPrice),
         total: line.total == null ? null : Number(line.total),
       })),
+      packagingLines: options.milling.packagingLines?.map((line) => ({
+        name: line.name || "",
+        quantity: line.quantity == null ? null : Number(line.quantity),
+        unit: line.unit ?? null,
+        unitPrice: line.unitPrice == null ? null : Number(line.unitPrice),
+        total: line.total == null ? null : Number(line.total),
+      })),
+      inKindLines: options.milling.inKindLines?.map((line) => ({
+        name: line.name || "",
+        quantity: line.quantity == null ? null : Number(line.quantity),
+        unit: line.unit ?? null,
+        unitPrice: line.unitPrice == null ? null : Number(line.unitPrice),
+        total: line.total == null ? null : Number(line.total),
+      })),
+      inKindCredit:
+        options.milling.inKindCredit == null ? null : Number(options.milling.inKindCredit),
       subtotal: options.milling.subtotal == null ? null : Number(options.milling.subtotal),
       discount: options.milling.discount == null ? null : Number(options.milling.discount),
       advanceApplied:
