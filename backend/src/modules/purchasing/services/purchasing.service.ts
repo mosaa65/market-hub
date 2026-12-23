@@ -1391,6 +1391,45 @@ export class PurchasingService {
         inlineLandedCosts: oldInlineLandedCosts,
       };
 
+      // الدفع بطريقة واحدة يُسجَّل عند الإنشاء كصف في payment_splits (بالعملة وسعر الصرف)،
+      // والتعديل يحذف كل الصفوف القديمة. إن لم نُعِد إنشاءه يرفض مُشغّل القاعدة المؤجَّل
+      // الحفظ: «مجموع قنوات الدفع (0.00) لا يطابق المبلغ المدفوع». نبنيه بنفس منطق الإنشاء،
+      // والعملة من الطلب ثم من الصف القديم ثم من عملة الفاتورة.
+      const previousSingleSplit = oldSplits.length === 1 ? oldSplits[0] : null;
+      const directPaymentCurrency =
+        input.paymentCurrencyCode ??
+        previousSingleSplit?.currency_code ??
+        header.currency_code ??
+        null;
+      const previousRate = Number(previousSingleSplit?.exchange_rate ?? 0);
+      const directPaymentRate =
+        input.paymentExchangeRate ??
+        (input.paymentCurrencyCode == null && previousRate > 0
+          ? previousRate
+          : directPaymentCurrency != null && directPaymentCurrency === header.currency_code
+            ? fxRate
+            : 1);
+      const directTenderSplits =
+        input.paymentMethod !== "split" && cashPaid > 0 && directPaymentCurrency
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: cashPaid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: directPaymentCurrency,
+                exchangeRate: directPaymentRate,
+                originalAmount: input.paymentOriginalAmount ?? round2(cashPaid / directPaymentRate),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      if (directTenderSplits.length > 0) {
+        await this.assertTenderVesselCurrency(tx, directTenderSplits);
+      }
+
       const nextRevision = currentRevision + 1;
       const editReason = input.editReason.trim();
 
@@ -1554,8 +1593,8 @@ export class PurchasingService {
       });
       if (walkInName) await setWalkInName(tx, "purchase_invoices", invoiceId, walkInName);
 
-      if (input.paymentMethod === "split") {
-        for (const s of tenderSplits) {
+      if (recordedTenderSplits.length > 0) {
+        for (const s of recordedTenderSplits) {
           await this.purchasingRepo.insertPaymentSplit(tx, {
             documentId: invoiceId,
             method: s.method,

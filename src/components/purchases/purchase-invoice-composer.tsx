@@ -1402,6 +1402,10 @@ export function PurchaseInvoiceComposer({
         invoiceDate,
         paymentMethod: toLegacyPaymentValue(paymentMethod),
         paid: isForeignCurrency ? Math.round(paidNum * fxRate * 100) / 100 : paidNum,
+        // مثل الإنشاء: عملة الدفع وسعره ليعيد الخادم صف الدفع بنفس العملة.
+        paymentCurrencyCode: paidNum > 0 ? effectiveCurrency : null,
+        paymentExchangeRate: paidNum > 0 ? fxRate : null,
+        paymentOriginalAmount: paidNum > 0 ? Math.round(paidNum * 100) / 100 : null,
         discount: discountNum,
         note: note || null,
         cashboxId: settlement.cashboxId || null,

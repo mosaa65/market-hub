@@ -713,9 +713,13 @@ export class PurchasingRepository {
       bank_account_id: string | null;
       amount: string;
       reference: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_amount: string | null;
     }>(
       `SELECT id::text, method::text, payment_method_id, cashbox_id::text, bank_account_id::text,
-              amount::text, reference
+              amount::text, reference, currency_code::text AS currency_code,
+              exchange_rate::text AS exchange_rate, original_amount::text AS original_amount
          FROM public.payment_splits
         WHERE document_type = 'purchase_invoice' AND document_id = $1::uuid
         ORDER BY id ASC`,
