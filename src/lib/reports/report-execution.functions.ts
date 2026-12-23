@@ -34,6 +34,13 @@ import {
   round3,
   type RawStockMovement,
 } from "./rules";
+import {
+  PurchaseAccumulator,
+  purchaseLineFigures,
+  SalesAccumulator,
+  salesCostBasis,
+  salesLineFigures,
+} from "./line-economics";
 
 const paginationSchema = z
   .object({
@@ -246,7 +253,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
           applyFilters(
             supabase
               .from("sales_register")
-              .select("invoice_item_id,quantity,unit_price,discount,tax,total,line_cost"),
+              .select("invoice_item_id,quantity,unit_price,tax,total,net_amount,line_cost"),
           ).order("invoice_item_id", { ascending: true }),
         "SalesRegister metrics",
       ),
@@ -254,23 +261,10 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     if (pageResult.error) throw new Error(`[SalesRegister] ${pageResult.error.message}`);
     const metricsResult = { data: metricRows };
 
-    let grossSales = 0,
-      itemDiscounts = 0,
-      netSales = 0,
-      totalTax = 0,
-      totalCost = 0,
-      totalQuantity = 0,
-      actualCostRows = 0;
-    for (const row of metricsResult.data ?? []) {
-      const quantity = toNumber(row.quantity);
-      grossSales += quantity * toNumber(row.unit_price);
-      itemDiscounts += toNumber(row.discount);
-      netSales += toNumber(row.total);
-      totalTax += toNumber(row.tax);
-      totalCost += toNumber(row.line_cost);
-      totalQuantity += quantity;
-      if (toNumber(row.line_cost) > 0) actualCostRows += 1;
-    }
+    // نفس معادلات قيد الإيراد وقيد تكلفة البضاعة المباعة (انظر line-economics).
+    const salesTotals = new SalesAccumulator();
+    for (const row of metricsResult.data ?? []) salesTotals.addRow(row);
+    const totals = salesTotals.result();
     const pageRows = (pageResult.data ?? []) as Array<Record<string, any>>;
     const customerIds = [...new Set(pageRows.map((row) => row.customer_id).filter(Boolean))];
     const customersResult = customerIds.length
@@ -281,17 +275,24 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
     const customerNames = new Map(
       (customersResult.data ?? []).map((customer: any) => [customer.id, customer.name]),
     );
-    const rows = pageRows.map((row) => ({
-      ...row,
-      customer_name: row.customer_id ? (customerNames.get(row.customer_id) ?? null) : null,
-    }));
+    const rows = pageRows.map((row) => {
+      const figures = salesLineFigures(row);
+      const margin = figures.cost === null ? null : round2(figures.net - figures.cost);
+      return {
+        ...row,
+        customer_name: row.customer_id ? (customerNames.get(row.customer_id) ?? null) : null,
+        gross_sales: figures.gross,
+        discount: figures.discount,
+        discounts: figures.discount,
+        net_sales: figures.net,
+        line_cost: figures.cost,
+        total_cost: figures.cost,
+        gross_margin: margin,
+        margin_percentage:
+          margin === null || figures.net <= 0 ? null : round2((margin / figures.net) * 100),
+      };
+    });
     const totalRowCount = pageResult.count ?? 0;
-    grossSales = round2(grossSales);
-    itemDiscounts = round2(itemDiscounts);
-    netSales = round2(netSales);
-    totalTax = round2(totalTax);
-    totalCost = round2(totalCost);
-    totalQuantity = round2(totalQuantity);
 
     return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
@@ -300,18 +301,14 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
       rows,
       metrics: {
         totalRowCount,
-        totalQuantity,
-        grossSales,
-        itemDiscounts,
-        netSales,
-        totalTax,
-        totalCost,
-        grossMargin: calculateGrossMargin(netSales, totalCost),
-        marginPercentage: calculateMarginPercentage(netSales, totalCost),
+        ...totals,
       },
+      costBasisNotice: salesCostBasis(totals),
       meta: {
         appliedFilters: filters,
-        costBasisNotice: classifyCostBasis(actualCostRows, false),
+        costBasisNotice: salesCostBasis(totals),
+        uncostedLines: totals.uncostedLines,
+        uncostedNetSales: totals.uncostedNetSales,
         currencySymbol: "ر.ي",
         page,
         pageSize,
@@ -377,7 +374,9 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
           applyFilters(
             supabase
               .from("purchase_register")
-              .select("purchase_item_id,quantity,unit_cost,discount,tax,total"),
+              .select(
+                "purchase_item_id,quantity,unit_cost,tax,total,net_amount,allocated_additional_cost",
+              ),
           ).order("purchase_item_id", { ascending: true }),
         "PurchaseRegister metrics",
       ),
@@ -385,32 +384,28 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
     if (pageResult.error) throw new Error(`[PurchaseRegister] ${pageResult.error.message}`);
     const metricsResult = { data: metricRows };
 
-    let grossPurchases = 0,
-      itemDiscounts = 0,
-      netPurchases = 0,
-      totalTax = 0,
-      totalQuantity = 0;
-    for (const row of metricsResult.data ?? []) {
-      const quantity = toNumber(row.quantity);
-      grossPurchases += quantity * toNumber(row.unit_cost);
-      itemDiscounts += toNumber(row.discount);
-      netPurchases += toNumber(row.total);
-      totalTax += toNumber(row.tax);
-      totalQuantity += quantity;
-    }
+    // نفس معادلات قيد الشراء: الصافي بلا ضريبة، والمخزون = الإجمالي + التكاليف الإضافية.
+    const purchaseTotals = new PurchaseAccumulator();
+    for (const row of metricsResult.data ?? []) purchaseTotals.addRow(row);
     const totalRowCount = pageResult.count ?? 0;
     return {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
       totalRowCount,
-      rows: pageResult.data ?? [],
+      rows: ((pageResult.data ?? []) as Array<Record<string, any>>).map((row) => {
+        const figures = purchaseLineFigures(row);
+        return {
+          ...row,
+          gross_purchases: figures.gross,
+          discount: figures.discount,
+          net_purchases: figures.net,
+          additional_costs: figures.additionalCosts,
+          inventory_cost: figures.inventoryCost,
+        };
+      }),
       metrics: {
         totalRowCount,
-        totalQuantity: round2(totalQuantity),
-        grossPurchases: round2(grossPurchases),
-        itemDiscounts: round2(itemDiscounts),
-        netPurchases: round2(netPurchases),
-        totalTax: round2(totalTax),
+        ...purchaseTotals.result(),
       },
       meta: {
         appliedFilters: filters,
@@ -441,7 +436,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       let query = supabase
         .from("sales_register")
         .select(
-          "invoice_item_id,invoice_id,customer_id,product_id,sku,item_name,item_name_ar,quantity,unit_price,discount,tax,total,line_cost,payment_method,base_uom_name_ar",
+          "invoice_item_id,invoice_id,customer_id,product_id,sku,item_name,item_name_ar,quantity,unit_price,tax,total,net_amount,line_cost,payment_method,base_uom_name_ar",
         );
       if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
       if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
@@ -506,28 +501,14 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
       value ? paymentMethodLabel(value, "ar") : "—";
 
     const allInvoiceIds = new Set<string>();
-    let grossSales = 0,
-      itemDiscounts = 0,
-      netSales = 0,
-      totalTax = 0,
-      totalCost = 0,
-      totalQuantity = 0,
-      actualCostRows = 0;
+    // نفس معادلات قيد الإيراد وقيد COGS (line-economics): الصافي بلا ضريبة،
+    // والتكلفة غير المحسوبة لا تُعامل صفرًا ولا تدخل وعاء الربح.
+    const overall = new SalesAccumulator();
     const groups = new Map<string, any>();
 
     for (const row of rawRows) {
-      const quantity = toNumber(row.quantity);
-      const unitPrice = toNumber(row.unit_price);
-      const discount = toNumber(row.discount);
-      const total = toNumber(row.total);
-      const cost = toNumber(row.line_cost);
-      grossSales += quantity * unitPrice;
-      itemDiscounts += discount;
-      netSales += total;
-      totalTax += toNumber(row.tax);
-      totalCost += cost;
-      totalQuantity += quantity;
-      if (cost > 0) actualCostRows += 1;
+      const figures = salesLineFigures(row);
+      overall.add(figures);
 
       // بناء مفتاح تجميع مركب يضم كل الأبعاد المفعلة
       const compositeParts = activeDimensions.map((dim) => {
@@ -546,11 +527,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
           const base: Record<string, any> = {
             id: key,
             invoice_ids: new Set<string>(),
-            quantity: 0,
-            gross_sales: 0,
-            discounts: 0,
-            net_sales: 0,
-            total_cost: 0,
+            acc: new SalesAccumulator(),
           };
 
           if (activeDimensions.includes("customer")) {
@@ -583,11 +560,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
           return base;
         })();
 
-      existing.quantity += quantity;
-      existing.gross_sales += quantity * unitPrice;
-      existing.discounts += discount;
-      existing.net_sales += total;
-      existing.total_cost += cost;
+      existing.acc.add(figures);
       if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
@@ -595,19 +568,22 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     }
 
     const rows = Array.from(groups.values()).map((group) => {
-      const groupedNetSales = round2(group.net_sales);
-      const groupedCost = round2(group.total_cost);
-      const grossMargin = calculateGrossMargin(groupedNetSales, groupedCost);
+      const { acc, invoice_ids, ...dimensions } = group;
+      const t = (acc as SalesAccumulator).result();
       return {
-        ...group,
-        invoice_count: group.invoice_ids ? group.invoice_ids.size : 0,
-        quantity: round2(group.quantity),
-        gross_sales: round2(group.gross_sales),
-        discounts: round2(group.discounts),
-        net_sales: groupedNetSales,
-        total_cost: groupedCost,
-        gross_margin: grossMargin,
-        margin_percentage: calculateMarginPercentage(groupedNetSales, groupedCost),
+        ...dimensions,
+        invoice_count: (invoice_ids as Set<string>).size,
+        quantity: t.totalQuantity,
+        gross_sales: t.grossSales,
+        discounts: t.itemDiscounts,
+        net_sales: t.netSales,
+        tax: t.totalTax,
+        total_with_tax: t.grandTotal,
+        total_cost: t.totalCost,
+        gross_margin: t.grossMargin,
+        margin_percentage: t.marginPercentage,
+        uncosted_lines: t.uncostedLines,
+        uncosted_net_sales: t.uncostedNetSales,
       };
     });
 
@@ -628,9 +604,7 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     });
 
     const totalRowCount = rows.length;
-    const roundedNetSales = round2(netSales);
-    const roundedTotalCost = round2(totalCost);
-    const grossMargin = calculateGrossMargin(roundedNetSales, roundedTotalCost);
+    const totals = overall.result();
     return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
       reportId: data.reportId,
       executedAt: new Date().toISOString(),
@@ -640,18 +614,14 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         totalRowCount,
         // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
         invoiceCount: allInvoiceIds.size,
-        totalQuantity: round2(totalQuantity),
-        grossSales: round2(grossSales),
-        itemDiscounts: round2(itemDiscounts),
-        netSales: roundedNetSales,
-        totalTax: round2(totalTax),
-        totalCost: roundedTotalCost,
-        grossMargin,
-        marginPercentage: calculateMarginPercentage(roundedNetSales, roundedTotalCost),
+        ...totals,
       },
+      costBasisNotice: salesCostBasis(totals),
       meta: {
         appliedFilters: filters,
-        costBasisNotice: classifyCostBasis(actualCostRows, false),
+        costBasisNotice: salesCostBasis(totals),
+        uncostedLines: totals.uncostedLines,
+        uncostedNetSales: totals.uncostedNetSales,
         currencySymbol: "ر.ي",
         page,
         pageSize,
@@ -678,7 +648,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       let query = supabase
         .from("purchase_register")
         .select(
-          "purchase_item_id,invoice_id,supplier_id,product_id,sku,item_name,item_name_ar,quantity,unit_cost,discount,tax,total,payment_method,base_uom_name_ar",
+          "purchase_item_id,invoice_id,supplier_id,product_id,sku,item_name,item_name_ar,quantity,unit_cost,tax,total,net_amount,allocated_additional_cost,payment_method,base_uom_name_ar",
         );
       if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
       if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
@@ -736,23 +706,13 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       value ? paymentMethodLabel(value, "ar") : "—";
 
     const allInvoiceIds = new Set<string>();
-    let grossPurchases = 0,
-      itemDiscounts = 0,
-      netPurchases = 0,
-      totalTax = 0,
-      totalQuantity = 0;
+    // نفس معادلات قيد الشراء (line-economics).
+    const overall = new PurchaseAccumulator();
     const groups = new Map<string, any>();
 
     for (const row of rawRows) {
-      const quantity = toNumber(row.quantity);
-      const unitCost = toNumber(row.unit_cost);
-      const discount = toNumber(row.discount);
-      const total = toNumber(row.total);
-      grossPurchases += quantity * unitCost;
-      itemDiscounts += discount;
-      netPurchases += total;
-      totalTax += toNumber(row.tax);
-      totalQuantity += quantity;
+      const figures = purchaseLineFigures(row);
+      overall.add(figures);
 
       // بناء مفتاح تجميع مركب يضم كل الأبعاد المفعلة
       const compositeParts = activeDimensions.map((dim) => {
@@ -770,10 +730,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
           const base: Record<string, any> = {
             id: key,
             invoice_ids: new Set<string>(),
-            quantity: 0,
-            gross_purchases: 0,
-            discounts: 0,
-            net_purchases: 0,
+            acc: new PurchaseAccumulator(),
           };
 
           if (activeDimensions.includes("supplier")) {
@@ -802,10 +759,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
           return base;
         })();
 
-      existing.quantity += quantity;
-      existing.gross_purchases += quantity * unitCost;
-      existing.discounts += discount;
-      existing.net_purchases += total;
+      existing.acc.add(figures);
       if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
       if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
 
@@ -813,13 +767,19 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
     }
 
     const rows = Array.from(groups.values()).map((group) => {
+      const { acc, invoice_ids, ...dimensions } = group;
+      const t = (acc as PurchaseAccumulator).result();
       return {
-        ...group,
-        invoice_count: group.invoice_ids ? group.invoice_ids.size : 0,
-        quantity: round2(group.quantity),
-        gross_purchases: round2(group.gross_purchases),
-        discounts: round2(group.discounts),
-        net_purchases: round2(group.net_purchases),
+        ...dimensions,
+        invoice_count: (invoice_ids as Set<string>).size,
+        quantity: t.totalQuantity,
+        gross_purchases: t.grossPurchases,
+        discounts: t.itemDiscounts,
+        net_purchases: t.netPurchases,
+        tax: t.totalTax,
+        total_with_tax: t.grandTotal,
+        additional_costs: t.additionalCosts,
+        inventory_cost: t.inventoryCost,
       };
     });
 
@@ -849,11 +809,7 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
         totalRowCount,
         // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
         invoiceCount: allInvoiceIds.size,
-        totalQuantity: round2(totalQuantity),
-        grossPurchases: round2(grossPurchases),
-        itemDiscounts: round2(itemDiscounts),
-        netPurchases: round2(netPurchases),
-        totalTax: round2(totalTax),
+        ...overall.result(),
       },
       meta: {
         appliedFilters: filters,
@@ -1159,7 +1115,7 @@ const executeComparisonReport = createServerFn({ method: "POST" })
     const buildQuery = (startIso: string, endIso: string) => {
       let query = supabase
         .from("sales_register")
-        .select("quantity,unit_price,discount,tax,total,line_cost");
+        .select("invoice_item_id,quantity,unit_price,tax,total,net_amount,line_cost");
       query = query.gte("created_at", startIso).lte("created_at", endIso);
       if (filters.customerId) query = query.eq("customer_id", filters.customerId);
       if (filters.productId) query = query.eq("product_id", filters.productId);
@@ -1167,38 +1123,27 @@ const executeComparisonReport = createServerFn({ method: "POST" })
         ? query.eq("status", filters.status)
         : query.neq("status", "cancelled");
       if (filters.paymentMethod) query = query.eq("payment_method", filters.paymentMethod);
-      return query;
+      return query.order("invoice_item_id", { ascending: true });
     };
 
-    const [currentResult, previousResult] = await Promise.all([
-      buildQuery(current.startIso, current.endIso),
-      buildQuery(previous.startIso, previous.endIso),
+    // كل الصفوف لا أول 1000 فقط (حد PostgREST الافتراضي).
+    const [currentRows, previousRows] = await Promise.all([
+      fetchAllReportRows<any>(
+        () => buildQuery(current.startIso, current.endIso),
+        "Comparison current",
+      ),
+      fetchAllReportRows<any>(
+        () => buildQuery(previous.startIso, previous.endIso),
+        "Comparison previous",
+      ),
     ]);
-    if (currentResult.error) throw new Error(`[Comparison current] ${currentResult.error.message}`);
-    if (previousResult.error)
-      throw new Error(`[Comparison previous] ${previousResult.error.message}`);
+    const currentResult = { data: currentRows };
+    const previousResult = { data: previousRows };
 
     const aggregate = (rows: Array<Record<string, any>>) => {
-      let grossSales = 0;
-      let itemDiscounts = 0;
-      let netSales = 0;
-      let totalCost = 0;
-      for (const row of rows) {
-        const quantity = toNumber(row.quantity);
-        grossSales += quantity * toNumber(row.unit_price);
-        itemDiscounts += toNumber(row.discount);
-        netSales += toNumber(row.total);
-        totalCost += toNumber(row.line_cost);
-      }
-      const margin = calculateGrossMargin(round2(netSales), round2(totalCost));
-      return {
-        grossSales: round2(grossSales),
-        itemDiscounts: round2(itemDiscounts),
-        netSales: round2(netSales),
-        totalCost: round2(totalCost),
-        grossMargin: margin,
-        marginPercentage: calculateMarginPercentage(round2(netSales), round2(totalCost)),
-      };
+      const acc = new SalesAccumulator();
+      for (const row of rows) acc.addRow(row);
+      return acc.result();
     };
 
     const currentAggregate = aggregate((currentResult.data ?? []) as Array<Record<string, any>>);

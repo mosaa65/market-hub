@@ -151,21 +151,22 @@ export const REPORT_SALES_PRODUCT: ReportDefinition = {
       labelAr: "إجمالي تكلفة المبيعات",
       labelEn: "Total COGS",
       format: "money",
-      calculationRuleAr: "مجموع تكلفة البنود من sales_register.line_cost",
+      calculationRuleAr:
+        "التكلفة الفعلية لحركة صرف المخزون للفاتورة (نفس قيد تكلفة البضاعة المباعة)؛ البنود بلا تكلفة محسوبة لا تُعدّ صفرًا",
     },
     {
       key: "grossMargin",
       labelAr: "هامش المساهمة الإجمالي",
       labelEn: "Gross Margin",
       format: "money",
-      calculationRuleAr: "صافي المبيعات - تكلفة المبيعات",
+      calculationRuleAr: "صافي مبيعات البنود محسوبة التكلفة − تكلفتها",
     },
     {
       key: "marginPercentage",
       labelAr: "متوسط نسبة الهامش",
       labelEn: "Margin %",
       format: "percentage",
-      calculationRuleAr: "(هامش المساهمة / صافي المبيعات) × 100",
+      calculationRuleAr: "(الربح ÷ صافي المبيعات محسوبة التكلفة) × 100",
     },
   ],
 
@@ -936,14 +937,14 @@ const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
       labelAr: "صافي المبيعات",
       labelEn: "Net Sales",
       format: "money",
-      calculationRuleAr: "مجموع صافي بنود المبيعات",
+      calculationRuleAr: "مجموع صافي بنود المبيعات بعد الخصم وبدون ضريبة",
     },
     {
       key: "grossMargin",
       labelAr: "هامش الربح",
       labelEn: "Gross Margin",
       format: "money",
-      calculationRuleAr: "صافي المبيعات ناقص تكلفة البنود",
+      calculationRuleAr: "صافي مبيعات البنود محسوبة التكلفة ناقص تكلفتها الفعلية",
     },
   ],
   exportCapabilities: {
@@ -1047,7 +1048,7 @@ const REPORT_SALES_PERIOD_COMPARISON: ReportDefinition = {
       labelAr: "هامش الربح الحالي",
       labelEn: "Current Gross Margin",
       format: "money",
-      calculationRuleAr: "صافي المبيعات ناقص تكلفة البنود",
+      calculationRuleAr: "صافي مبيعات البنود محسوبة التكلفة ناقص تكلفتها الفعلية",
     },
   ],
   comparison: {
@@ -1305,7 +1306,7 @@ export const REPORT_PURCHASES_REGISTER: ReportDefinition = {
       labelAr: "صافي المشتريات",
       labelEn: "Net Purchases",
       format: "money",
-      calculationRuleAr: "إجمالي المشتريات بعد الخصم",
+      calculationRuleAr: "إجمالي المشتريات بعد الخصم وبدون ضريبة",
     },
   ],
 
@@ -1469,11 +1470,11 @@ export const REPORT_SUPPLIERS_PAYABLES: ReportDefinition = {
       calculationRuleAr: "إجمالي فواتير التوريد",
     },
     {
-      key: "netPurchases",
+      key: "grandTotal",
       labelAr: "إجمالي المستحقات",
       labelEn: "Total Payables",
       format: "money",
-      calculationRuleAr: "صافي التزامات التوريد",
+      calculationRuleAr: "إجمالي فواتير التوريد شاملة الضريبة بعد الخصم",
     },
   ],
 
