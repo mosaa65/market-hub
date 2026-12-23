@@ -36,7 +36,13 @@ import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
 import { Ltr } from "@/components/ltr-value";
-import { fmtAmount, fmtOrDash } from "@/lib/statements/format";
+import { detailCellText, fmtAmount, fmtOrDash } from "@/lib/statements/format";
+import {
+  defaultStatementColumnVisibility,
+  scopeStatementColumnVisibility,
+  statementColumnDefinitions,
+} from "@/lib/statements/column-definitions";
+import { StatementAccountInsights } from "@/components/statements/account-insights";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
 import { kindLabel } from "@/lib/statements/engine";
@@ -75,7 +81,6 @@ import {
   matchesNumberRange,
   parseNumberRange,
 } from "@/lib/records/number-range";
-import type { ColumnDefinition } from "@/lib/records/column-registry";
 import { DocumentShareDialog } from "@/components/communication";
 import { statementToContext } from "@/lib/communication";
 import { getReportPreferences, saveReportPreferences } from "@/lib/statements/local-storage";
@@ -125,68 +130,6 @@ interface PartyOption {
   phone?: string | null;
   balance?: number;
 }
-
-const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
-  {
-    key: "date",
-    labelAr: "العملية والتاريخ",
-    labelEn: "Operation & date",
-    defaultVisible: true,
-    essential: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
-    key: "kind",
-    labelAr: "نوع الحركة",
-    labelEn: "Type",
-    defaultVisible: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
-    key: "description",
-    labelAr: "البيان",
-    labelEn: "Description",
-    defaultVisible: true,
-    essential: true,
-    groupAr: "الحركة",
-    groupEn: "Movement",
-  },
-  {
-    key: "debit",
-    labelAr: "مدين",
-    labelEn: "Debit",
-    defaultVisible: true,
-    groupAr: "المبالغ",
-    groupEn: "Amounts",
-  },
-  {
-    key: "credit",
-    labelAr: "دائن",
-    labelEn: "Credit",
-    defaultVisible: true,
-    groupAr: "المبالغ",
-    groupEn: "Amounts",
-  },
-  {
-    key: "balance",
-    labelAr: "الرصيد",
-    labelEn: "Balance",
-    defaultVisible: true,
-    essential: true,
-    groupAr: "المبالغ",
-    groupEn: "Amounts",
-  },
-  {
-    key: "paymentMethod",
-    labelAr: "طريقة الدفع",
-    labelEn: "Payment method",
-    defaultVisible: true,
-    groupAr: "تفاصيل إضافية",
-    groupEn: "Additional details",
-  },
-];
 
 type StatementSortField = "date" | "debit" | "credit" | "balance" | "amount" | "reference";
 
@@ -343,18 +286,17 @@ export function StatementPage() {
   const [includeZero, setIncludeZero] = useState(
     savedPreferences.includeZeroRows || settings.includeZeroRowsDefault,
   );
-  const [visibleColumns, setVisibleColumns] = useState<Record<StatementFieldKey, boolean>>({
-    index: true,
-    date: true,
-    reference: true,
-    kind: true,
-    description: true,
-    debit: true,
-    credit: true,
-    balance: true,
-    paymentMethod: true,
-    ...savedPreferences.visibleColumns,
-  });
+  // الأعمدة الظاهرة: الافتراضي بحسب نوع الكشف + اختيار المستخدم المحفوظ
+  // `columnChoices` اختيارات المستخدم الخام (تُحفظ كما هي)، و`visibleColumns` نسختها
+  // المقيّدة بنوع الكشف الحالي — فلا يضيع اختيار عمود خاص بالصندوق عند فتح كشف عميل.
+  const [columnChoices, setVisibleColumns] = useState<Partial<Record<StatementFieldKey, boolean>>>(
+    () => ({ ...(savedPreferences.visibleColumns ?? {}) }),
+  );
+  const visibleColumns = useMemo(
+    () => scopeStatementColumnVisibility(partyType, columnChoices),
+    [partyType, columnChoices],
+  );
+  const statementColumnDefs = useMemo(() => statementColumnDefinitions(partyType), [partyType]);
 
   useEffect(() => {
     saveReportPreferences({
@@ -365,9 +307,9 @@ export function StatementPage() {
       to,
       preset: activePreset,
       includeZeroRows: includeZero,
-      visibleColumns,
+      visibleColumns: columnChoices,
     });
-  }, [partyType, partyId, from, to, activePreset, includeZero, visibleColumns]);
+  }, [partyType, partyId, from, to, activePreset, includeZero, columnChoices]);
 
   // مسح أي نافذة تفاصيل أو مشاركة أو بحث/فلتر سريع عند تغيّر الحساب المختار لمنع اختلاط البيانات.
   useEffect(() => {
@@ -511,15 +453,26 @@ export function StatementPage() {
   ]);
 
   // استدعاء محرك كشف الحساب
-  const { result, layout, company, warnings, partialData, isLoading, isError, error, refetch } =
-    useStatement({
-      entityType: partyType,
-      entityId: partyId,
-      from: from || null,
-      to: to || null,
-      includeZeroRows: includeZero,
-      enabled: isPartyIdValidFor(partyType, partyId),
-    });
+  const {
+    result,
+    layout,
+    company,
+    warnings,
+    partialData,
+    isLoading,
+    detailsLoading,
+    isError,
+    error,
+    refetch,
+  } = useStatement({
+    columnVisibility: visibleColumns,
+    entityType: partyType,
+    entityId: partyId,
+    from: from || null,
+    to: to || null,
+    includeZeroRows: includeZero,
+    enabled: isPartyIdValidFor(partyType, partyId),
+  });
 
   const isResultAligned = Boolean(
     result &&
@@ -1019,8 +972,79 @@ export function StatementPage() {
           </span>
         );
       }
-      default:
-        return "—";
+      case "settlementStatus": {
+        const status = row.details?.settlementStatus;
+        if (!status) return <span className="text-xs text-muted-foreground">—</span>;
+        const tone =
+          status === "paid"
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+            : status === "partial"
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-600"
+              : "border-rose-500/30 bg-rose-500/10 text-rose-600";
+        return (
+          <span
+            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${tone}`}
+          >
+            {detailCellText(row, key, lang)}
+          </span>
+        );
+      }
+      case "documentTotal":
+      case "subtotal":
+      case "discount":
+      case "tax":
+      case "paidAmount":
+      case "remainingAmount":
+        return (
+          <Ltr
+            className={`font-mono text-xs ${
+              key === "remainingAmount" && (row.details?.remainingAmount ?? 0) > 0.004
+                ? "font-bold text-amber-600"
+                : "text-foreground"
+            }`}
+          >
+            {detailCellText(row, key, lang)}
+          </Ltr>
+        );
+      case "ageDays": {
+        const age = row.details?.ageDays;
+        return (
+          <Ltr
+            className={`font-mono text-xs ${
+              age == null
+                ? "text-muted-foreground"
+                : age > 90
+                  ? "font-bold text-rose-600"
+                  : age > 30
+                    ? "text-amber-600"
+                    : ""
+            }`}
+          >
+            {detailCellText(row, key, lang)}
+          </Ltr>
+        );
+      }
+      case "relatedDocument":
+      case "paymentReference":
+        return (
+          <Ltr className="font-mono text-xs text-primary">{detailCellText(row, key, lang)}</Ltr>
+        );
+      default: {
+        const text = detailCellText(row, key, lang);
+        if (text === "—" && detailsLoading) {
+          return (
+            <span className="inline-block h-3 w-14 animate-pulse rounded bg-muted" aria-hidden />
+          );
+        }
+        return (
+          <span
+            className={`block max-w-[16rem] truncate text-xs ${text === "—" ? "text-muted-foreground" : "text-foreground"}`}
+            title={text !== "—" ? text : undefined}
+          >
+            {text}
+          </span>
+        );
+      }
     }
   };
 
@@ -1029,7 +1053,17 @@ export function StatementPage() {
     header: column.label,
     align: column.align,
     width: column.width,
-    sortable: ["date", "debit", "credit", "balance", "reference"].includes(column.key),
+    sortable: [
+      "date",
+      "debit",
+      "credit",
+      "balance",
+      "reference",
+      "documentTotal",
+      "paidAmount",
+      "remainingAmount",
+      "ageDays",
+    ].includes(column.key),
     sortValue: (row) => {
       switch (column.key) {
         case "date":
@@ -1042,6 +1076,14 @@ export function StatementPage() {
           return row.runningBalance;
         case "reference":
           return row.reference ?? "";
+        case "documentTotal":
+          return row.details?.documentTotal ?? row.documentTotal ?? 0;
+        case "paidAmount":
+          return row.details?.paidAmount ?? row.paidAmount ?? 0;
+        case "remainingAmount":
+          return row.details?.remainingAmount ?? row.remainingAmount ?? 0;
+        case "ageDays":
+          return row.details?.ageDays ?? -1;
         default:
           return "";
       }
@@ -1419,6 +1461,15 @@ export function StatementPage() {
           />
         </div>
 
+        {isResultAligned && result ? (
+          <StatementAccountInsights
+            result={result}
+            entityType={partyType}
+            lang={ar ? "ar" : "en"}
+            currencySymbol={currencySymbol}
+          />
+        ) : null}
+
         {partialData && warnings.length > 0 && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
             <div className="font-bold">
@@ -1598,20 +1649,16 @@ export function StatementPage() {
                   sortActive={sortValue !== "date-desc"}
                   onSortOpen={() => setSortOpen(true)}
                   sortLabel={ar ? "ترتيب" : "Sort"}
-                  columns={STATEMENT_COLUMN_DEFINITIONS}
+                  columns={statementColumnDefs}
                   columnVisibility={visibleColumns}
                   onToggleColumn={(key) =>
                     setVisibleColumns((current) => ({
                       ...current,
-                      [key]: !current[key as StatementFieldKey],
+                      [key]: !visibleColumns[key as StatementFieldKey],
                     }))
                   }
                   onResetColumns={() =>
-                    setVisibleColumns(
-                      Object.fromEntries(
-                        STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true]),
-                      ) as Record<StatementFieldKey, boolean>,
-                    )
+                    setVisibleColumns(defaultStatementColumnVisibility(partyType))
                   }
                 >
                   <QuickFilterBar

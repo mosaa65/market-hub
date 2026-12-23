@@ -36,9 +36,17 @@ export function ColumnVisibilityMenu({
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[220px] p-1.5">
-        <div className="border-b border-border/60 px-2 py-1.5 text-xs font-semibold">{title}</div>
-        <div className="space-y-0.5 pt-1">
+      <PopoverContent
+        align="end"
+        collisionPadding={12}
+        onWheel={(event) => event.stopPropagation()}
+        style={{ maxHeight: "min(28rem, var(--radix-popover-content-available-height, 70dvh))" }}
+        className="flex w-[220px] flex-col overflow-hidden p-1.5"
+      >
+        <div className="shrink-0 border-b border-border/60 px-2 py-1.5 text-xs font-semibold">
+          {title}
+        </div>
+        <div className="min-h-0 flex-1 touch-pan-y space-y-0.5 overflow-y-auto overscroll-contain pt-1 custom-scrollbar">
           {columns.map((column) => (
             <button
               key={column.key}
