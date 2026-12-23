@@ -501,7 +501,12 @@ function MillingMillPage() {
     clearMillingHandoff(handoffId);
     if (prepared.length > 0) {
       setGrains(prepared);
-      setTimeout(() => outputSearchInputRef.current?.focus(), 80);
+      // ينتقل المؤشر مباشرة إلى حقل الكمية لأول صنف مستلم ليحدد المشغّل عدد ما سيطحنه.
+      setTimeout(() => {
+        const el = grainBagsInputRefs.current.get(0) ?? grainKgInputRefs.current.get(0);
+        el?.focus();
+        el?.select();
+      }, 120);
     }
   }, [
     isEditMode,
@@ -784,13 +789,11 @@ function MillingMillPage() {
       showMillingNextStepToast({
         id: `milling-mill-next:${docNumber || Date.now()}`,
         title: "تم طحن الأصناف المطلوبة",
-        description: [
+        details: [
           handoffCustomerName ? `العميل: ${handoffCustomerName}` : null,
           docNumber ? `مرجع تشغيل ${docNumber}` : null,
           fee?.invoiceNumber ? `فاتورة أجور الطحن ${fee.invoiceNumber}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        ],
         actionLabel: "الانتقال إلى التسليم",
         onAction: () => {
           const handoff = saveMillingHandoff({

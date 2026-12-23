@@ -824,13 +824,14 @@ function MillingIntakePage() {
       showMillingNextStepToast({
         id: `milling-intake-next:${created?.document_id ?? Date.now()}`,
         title: "تم استلام الحبوب بنجاح",
-        description: [
+        details: [
           handoffCustomerName ? `العميل: ${handoffCustomerName}` : null,
           created?.document_number ? `سند ${created.document_number}` : null,
-          receiptOnlyMode ? "تُسجَّل أجور الطحن والدفع عند الطحن." : "تم إصدار الفاتورة الرسمية.",
-        ]
-          .filter(Boolean)
-          .join(" · "),
+          handoffLines.length > 0
+            ? `${handoffLines.length} ${handoffLines.length === 1 ? "صنف" : "أصناف"}`
+            : null,
+          receiptOnlyMode ? "الأجور عند الطحن" : "صدرت فاتورة الأجور",
+        ],
         actionLabel: "الانتقال إلى الطحن",
         onAction: () => {
           const handoff = saveMillingHandoff({
