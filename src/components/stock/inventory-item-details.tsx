@@ -387,13 +387,18 @@ export function InventoryItemDetailsView({
                 {stockLabel}
               </StatusBadge>
             </div>
-            <ItemRoleBadge
-              itemClass={row.item_class}
-              itemNature={row.item_nature}
-              inventoryPolicy={row.inventory_policy}
-              isRtl={isRtl}
-              compact
-            />
+            {/* في التفاصيل المساحة كافية: يظهر نص الدور كاملًا لا الرمز وحده. */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-muted-foreground">
+                {isRtl ? "دور الصنف:" : "Role:"}
+              </span>
+              <ItemRoleBadge
+                itemClass={row.item_class}
+                itemNature={row.item_nature}
+                inventoryPolicy={row.inventory_policy}
+                isRtl={isRtl}
+              />
+            </div>
           </div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
             <Warehouse className="size-3.5 text-primary" />

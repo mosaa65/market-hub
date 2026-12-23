@@ -135,16 +135,22 @@ export function ItemRoleBadge({
   const label = isRtl ? style.labelAr : style.labelEn;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${style.chip}`}
+      className={`inline-flex items-center gap-1 rounded-full border text-[10px] font-semibold whitespace-nowrap ${
+        compact ? "size-6 justify-center p-0 sm:size-auto sm:px-2 sm:py-0.5" : "px-2 py-0.5"
+      } ${style.chip}`}
       title={label}
+      aria-label={label}
+      role="img"
     >
-      <span className="text-[9px] leading-none">{style.mark}</span>
+      <span className="text-[9px] leading-none" aria-hidden>
+        {style.mark}
+      </span>
       {/*
         على البطاقات يُرسَل compact لتوفير المساحة، لكن إخفاء النص تماماً
         يترك رمزاً ملوّناً لا يُعرف معناه إلا بتمرير المؤشر. الرمز يبقى،
         والنص يظهر على الشاشات العرضية حيث تسمح المساحة بالقراءة.
       */}
-      <span className={compact ? "hidden sm:inline" : undefined}>{label}</span>
+      <span className={compact ? "sr-only sm:not-sr-only" : undefined}>{label}</span>
     </span>
   );
 }

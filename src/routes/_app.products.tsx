@@ -2371,7 +2371,6 @@ function ProductsPage() {
                         itemNature={selectedProductDetail.item_nature}
                         inventoryPolicy={selectedProductDetail.inventory_policy}
                         isRtl={lang === "ar"}
-                        compact
                       />
                     </div>
                   </div>
