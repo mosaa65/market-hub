@@ -22,7 +22,10 @@ import {
   FileText,
   Phone,
   StickyNote,
+  Package,
+  Repeat2,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Sheet,
   SheetContent,
@@ -37,7 +40,12 @@ import { CopyNumberButton, VoucherRevisionBadge } from "@/components/vouchers/vo
 import { toSystemDigits, formatFormalDateTime } from "@/lib/format-preferences";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { MillingOperationLine, MillingOperationRecord } from "@/lib/milling/custody";
+import {
+  fetchMillingOperationPackaging,
+  type MillingOperationLine,
+  type MillingOperationPackagingLine,
+  type MillingOperationRecord,
+} from "@/lib/milling/custody";
 
 export function fmtQty(n: number): string {
   const v = Math.round((Number(n) || 0) * 1000) / 1000;
@@ -167,6 +175,89 @@ export interface MillingOperationDetailsSheetProps {
   onPrint?: (r: MillingOperationRecord) => void;
   onViewRevisions?: (r: MillingOperationRecord) => void;
   onOpenServiceDocument?: (r: MillingOperationRecord) => void;
+}
+
+function PackagingDetails({ record }: { record: MillingOperationRecord }) {
+  const { data: lines = [] } = useQuery({
+    queryKey: ["milling-operation-packaging", record.operation_number, !!record.reversed_at],
+    queryFn: () => fetchMillingOperationPackaging(record.operation_number, !!record.reversed_at),
+  });
+  if (lines.length === 0) return null;
+  const issued = lines.filter((l) => l.direction === "ISSUED");
+  const received = lines.filter((l) => l.direction === "RECEIVED");
+  const billedTotal = issued.reduce((s, l) => s + l.line_total, 0);
+  const exchangeTotal = received.reduce((s, l) => s + l.line_total, 0);
+  const costTotal = issued.reduce((s, l) => s + l.total_cost, 0);
+  const row = (l: MillingOperationPackagingLine) => {
+    const badge =
+      l.billing === "BILLED"
+        ? { t: "مفوترة", c: "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400" }
+        : l.billing === "INCLUDED"
+          ? { t: "ضمن الخدمة", c: "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400" }
+          : { t: "من العميل", c: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" };
+    const value = l.billing === "INCLUDED" ? l.total_cost : l.line_total;
+    return (
+      <div key={l.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-semibold text-foreground">{l.product_name}</span>
+            <span className={cn("rounded-full border px-1.5 py-0.5 text-[10px] font-bold", badge.c)}>
+              {badge.t}
+            </span>
+          </div>
+          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+            {fmtQty(l.quantity)} ×{" "}
+            {toSystemDigits(money(l.billing === "INCLUDED" ? l.unit_cost : l.unit_price))}
+          </div>
+        </div>
+        <span
+          className={cn(
+            "font-mono font-bold tabular-nums",
+            l.direction === "RECEIVED" && "text-emerald-600 dark:text-emerald-400",
+          )}
+        >
+          {l.direction === "RECEIVED" ? "−" : ""}
+          {toSystemDigits(money(value))}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border/80 bg-surface/40">
+      <div className="flex items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5 text-sm font-bold text-foreground">
+        <Package className="size-4 text-sky-500" />
+        مواد التعبئة
+      </div>
+      <div className="divide-y divide-border/50 text-xs">
+        {issued.map(row)}
+        {received.length > 0 && (
+          <div className="flex items-center gap-2 bg-emerald-500/[0.04] px-4 py-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+            <Repeat2 className="size-3.5" />
+            أكياس مستلمة من العميل (تُخصم من الفاتورة وتدخل المخزون)
+          </div>
+        )}
+        {received.map(row)}
+        {billedTotal > 0 && (
+          <div className="flex items-center justify-between px-4 py-2.5">
+            <span className="text-muted-foreground">إجمالي التعبئة المفوترة</span>
+            <span className="font-mono font-bold tabular-nums">{toSystemDigits(money(billedTotal))}</span>
+          </div>
+        )}
+        {exchangeTotal > 0 && (
+          <div className="flex items-center justify-between px-4 py-2.5">
+            <span className="text-muted-foreground">قيمة أكياس العميل المخصومة</span>
+            <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+              −{toSystemDigits(money(exchangeTotal))}
+            </span>
+          </div>
+        )}
+        <div className="flex items-center justify-between px-4 py-2 text-[11px] text-muted-foreground">
+          <span>تكلفة المواد المصروفة من المخزون</span>
+          <span className="font-mono tabular-nums">{toSystemDigits(money(costTotal))}</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function MillingOperationDetailsSheet({
@@ -436,6 +527,8 @@ export function MillingOperationDetailsSheet({
               totalBags={record.output_bags}
               totalKg={record.output_kg}
             />
+
+            <PackagingDetails record={record} />
 
             {/* التكاليف */}
             <div className="overflow-hidden rounded-2xl border border-border/80 bg-surface/40">

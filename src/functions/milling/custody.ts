@@ -31,6 +31,8 @@ export const custodyMillingMultiFn = async (args: { data: any }) => {
     dieselQuantity: data.dieselQuantity ?? 0,
     directLaborCost: data.directLaborCost ?? 0,
     fee: data.fee ?? null,
+    packaging: data.packaging ?? [],
+    bagExchange: data.bagExchange ?? null,
     documentDate: data.documentDate ?? null,
   });
   return {

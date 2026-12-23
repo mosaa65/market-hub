@@ -41,6 +41,10 @@ export interface MillingFeeCheckoutArgs {
   warehouseId: string;
   grains: Array<{ itemId: string; bags: string | number; kg: string | number }>;
   customers: PaymentCustomer[];
+  /** إجمالي مواد التعبئة المفوترة كبنود بضاعة في الفاتورة نفسها. */
+  packagingTotal?: number;
+  /** قيمة أكياس العميل المستلمة — تسوية عينية تُخصم قبل الدفع. */
+  inKindCredit?: number;
 }
 
 export function useMillingFeeCheckout({
@@ -49,6 +53,8 @@ export function useMillingFeeCheckout({
   warehouseId,
   grains,
   customers,
+  packagingTotal: packagingTotalRaw = 0,
+  inKindCredit: inKindCreditRaw = 0,
 }: MillingFeeCheckoutArgs) {
   const serviceItem = useQuery({
     queryKey: ["milling", "service-item"],
@@ -123,19 +129,27 @@ export function useMillingFeeCheckout({
 
   const billableQty = round3(Math.max(0, milledQty - prepaidApplied));
   const rate = Number(feePerUnit) || 0;
+  /** أجور الخدمة وحدها (يُطبَّق عليها الخصم). */
   const subtotal = round2(billableQty * rate);
+  const packagingTotal = enabled ? round2(Math.max(0, packagingTotalRaw)) : 0;
+  const inKindCredit = enabled ? round2(Math.max(0, inKindCreditRaw)) : 0;
+  const invoiceGross = round2(subtotal + packagingTotal);
   const currentDiscount = Number(discount) || 0;
   const discountInvalid = currentDiscount > 0 && currentDiscount >= subtotal;
-  const grandTotal = Math.max(0, round2(subtotal - currentDiscount));
-  const needsFee = enabled && billableQty > 0;
+  /** صافي الفاتورة (أجور + مواد تعبئة − خصم). */
+  const grandTotal = Math.max(0, round2(invoiceGross - currentDiscount));
+  const inKindExceeds = inKindCredit > grandTotal + 0.004;
+  /** المستحق نقداً/آجلاً بعد خصم أكياس العميل. */
+  const cashDue = Math.max(0, round2(grandTotal - inKindCredit));
+  const needsFee = enabled && (billableQty > 0 || packagingTotal > 0 || inKindCredit > 0);
 
   const payment = usePaymentPanel({
-    total: grandTotal,
+    total: cashDue,
     state: { method: paymentMethod, paidRaw: paid, customerId },
     customers,
   });
   const splitPayment = usePaymentPanel({
-    total: grandTotal,
+    total: cashDue,
     state: { method: "split", paidRaw: String(splitCashTenderTotal(splitPayments)), customerId },
     customers,
     splitLines: splitPayments.map((line) => ({
@@ -150,19 +164,25 @@ export function useMillingFeeCheckout({
   const advanceApplied = activePayment.advanceApplied;
   const cashPaid = Math.max(0, round2(currentPaid - advanceApplied));
   const remainingDue = activePayment.remaining;
-  const isOverpaid = !isCredit && currentPaid > grandTotal;
+  const isOverpaid = !isCredit && currentPaid > cashDue;
 
   useEffect(() => {
     if (isCredit) return;
-    if (paidAuto) setPaid(grandTotal > 0 ? String(grandTotal) : "");
-  }, [grandTotal, isCredit, paidAuto]);
+    if (paidAuto) setPaid(cashDue > 0 ? String(cashDue) : "");
+  }, [cashDue, isCredit, paidAuto]);
 
   let blockingReason: string | null = null;
   if (needsFee) {
     if (serviceItem.isLoading) blockingReason = "جارٍ تحميل خدمة أجور الطحن…";
     else if (!serviceItem.data?.id) blockingReason = "لم يُعثر على صنف خدمة أجور الطحن.";
-    else if (!(rate > 0)) blockingReason = "لا يُسمح بالطحن بأجور صفرية — أدخل الأجر لكل وحدة.";
-    else if (discountInvalid) blockingReason = "يجب أن يبقى صافي الأجور أكبر من صفر بعد الخصم.";
+    else if (billableQty > 0 && !(rate > 0))
+      blockingReason = "لا يُسمح بالطحن بأجور صفرية — أدخل الأجر لكل وحدة.";
+    else if (billableQty > 0 && discountInvalid)
+      blockingReason = "يجب أن يبقى صافي الأجور أكبر من صفر بعد الخصم.";
+    else if (billableQty <= 0 && packagingTotal <= 0 && inKindCredit > 0)
+      blockingReason = "لا توجد فاتورة يُخصم منها ثمن أكياس العميل — أضف مواد تعبئة مفوترة.";
+    else if (inKindExceeds)
+      blockingReason = "قيمة أكياس العميل تتجاوز صافي الفاتورة — خفّض العدد أو قيمة الكيس.";
     else if (!activePayment.isPayable)
       blockingReason = activePayment.blockingReason ?? "بيانات الدفع غير صالحة.";
   } else if (enabled && prepaid.isLoading && customerId && warehouseId) {
@@ -175,7 +195,7 @@ export function useMillingFeeCheckout({
       serviceItemId: serviceItem.data.id,
       billingBasis,
       feePerUnit: rate,
-      discount: currentDiscount,
+      discount: billableQty > 0 ? currentDiscount : 0,
       paymentMethod: toLegacyPaymentValue(paymentMethod),
       cashboxId: settlement.cashboxId ?? null,
       bankAccountId: settlement.bankAccountId ?? null,
@@ -197,7 +217,7 @@ export function useMillingFeeCheckout({
   }
 
   function payFull() {
-    setPaid(String(grandTotal));
+    setPaid(String(cashDue));
     setPaidAuto(true);
     if (getPaymentMethodDefinition(paymentMethod)?.isCreditTerm || paymentMethod === "credit")
       setPaymentMethod("cash");
@@ -238,6 +258,10 @@ export function useMillingFeeCheckout({
     prepaidApplied,
     billableQty,
     subtotal,
+    packagingTotal,
+    inKindCredit,
+    invoiceGross,
+    cashDue,
     currentDiscount,
     discountInvalid,
     grandTotal,
@@ -262,13 +286,37 @@ export type MillingFeeCheckout = ReturnType<typeof useMillingFeeCheckout>;
 /** صفوف بطاقة الإجماليات في أسفل السلة — بيانات فاتورة الأجور فقط. */
 export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
   const rows = [
-    { label: "المجموع قبل الخصم", value: `${fmtNum(c.subtotal)} ${currency}` },
+    ...(c.packagingTotal > 0
+      ? [
+          { label: "أجور خدمة الطحن", value: `${fmtNum(c.subtotal)} ${currency}` },
+          {
+            label: "مواد التعبئة المفوترة",
+            value: `${fmtNum(c.packagingTotal)} ${currency}`,
+            className: "text-violet-600 dark:text-violet-400 font-semibold",
+          },
+        ]
+      : []),
+    { label: "المجموع قبل الخصم", value: `${fmtNum(c.invoiceGross)} ${currency}` },
     ...(c.currentDiscount > 0
       ? [
           {
             label: "الخصم الممنوح",
             value: `− ${fmtNum(c.currentDiscount)} ${currency}`,
             className: "text-rose-600 dark:text-rose-400 font-semibold",
+          },
+        ]
+      : []),
+    ...(c.inKindCredit > 0
+      ? [
+          {
+            label: "خصم أكياس العميل (تسوية عينية)",
+            value: `− ${fmtNum(c.inKindCredit)} ${currency}`,
+            className: "text-sky-600 dark:text-sky-400 font-semibold",
+          },
+          {
+            label: "المستحق بعد خصم الأكياس",
+            value: `${fmtNum(c.cashDue)} ${currency}`,
+            className: "font-bold",
           },
         ]
       : []),

@@ -81,7 +81,9 @@ export class CustodyIntakeMultiDto extends createZodDto(custodyIntakeMultiSchema
 export const millingOperationFeeSchema = z.object({
   serviceItemId: z.string().uuid({ message: "صنف خدمة الطحن مطلوب" }),
   billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_BAG"),
-  feePerUnit: z.number().positive({ message: "لا يُسمح بالطحن بأجور صفرية" }),
+  // قد يكون صفراً حين تكون كل الكمية مدفوعة مسبقاً والفاتورة لمواد التعبئة فقط؛
+  // الخادم يرفض الأجر الصفري متى وُجدت كمية مفوترة.
+  feePerUnit: z.number().min(0),
   discount: z.number().min(0).default(0),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
   cashboxId: z.string().uuid().nullable().optional(),
@@ -105,6 +107,28 @@ export const millingOperationFeeSchema = z.object({
     .optional(),
 });
 
+
+/**
+ * مواد التعبئة المصروفة من مخزون المنشأة في عملية الطحن (أكياس، شوالات، خيوط…).
+ * BILLED: تُفوتر للعميل كبند بضاعة في فاتورة الطحن. INCLUDED: ضمن الخدمة بلا سعر.
+ */
+export const millingPackagingLineSchema = z.object({
+  productId: z.string().uuid({ message: "صنف مادة التعبئة غير صالح" }),
+  quantity: z.number().positive({ message: "كمية مادة التعبئة يجب أن تكون أكبر من صفر" }),
+  billing: z.enum(["BILLED", "INCLUDED"]).default("BILLED"),
+  unitPrice: z.number().min(0).default(0),
+});
+
+/** مقايضة الأكياس: أكياس فارغة يسلّمها العميل تدخل مخزوننا وتُخصم قيمتها من فاتورته. */
+export const millingBagExchangeSchema = z.object({
+  productId: z.string().uuid({ message: "صنف أكياس العميل غير صالح" }),
+  quantity: z.number().positive({ message: "عدد أكياس العميل يجب أن يكون أكبر من صفر" }),
+  unitValue: z.number().positive({ message: "قيمة الكيس المستلم يجب أن تكون أكبر من صفر" }),
+});
+
+export type MillingPackagingLineInput = z.infer<typeof millingPackagingLineSchema>;
+export type MillingBagExchangeInput = z.infer<typeof millingBagExchangeSchema>;
+
 export const custodyMillingMultiSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
@@ -119,6 +143,8 @@ export const custodyMillingMultiSchema = z.object({
   requestId: z.string().min(8).max(120).nullable().optional(),
   /** أجور الطحن والدفع — مطلوبة متى وُجدت كمية غير مدفوعة الأجور مسبقاً. */
   fee: millingOperationFeeSchema.nullable().optional(),
+  packaging: z.array(millingPackagingLineSchema).max(30).optional(),
+  bagExchange: millingBagExchangeSchema.nullable().optional(),
   documentDate: z.string().nullable().optional(),
 });
 
@@ -271,6 +297,8 @@ export const updateMillingOperationSchema = z.object({
   dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
   dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
   directLaborCost: z.number().min(0).optional(),
+  /** مواد التعبئة ضمن الخدمة فقط (العملية المفوترة لا تُعدّل — تُعكس ثم يعاد تسجيلها). */
+  packaging: z.array(millingPackagingLineSchema).max(30).optional(),
   notes: z.string().nullable().optional(),
   editReason: z.string().trim().min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
   expectedRevision: z.number().int().min(1).optional(),

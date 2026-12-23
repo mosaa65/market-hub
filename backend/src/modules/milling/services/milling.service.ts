@@ -24,6 +24,20 @@ import { StockEngine } from "../../stock/domain/stock-engine";
 import { StockRepository } from "../../stock/infrastructure/stock.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
 import { MillingSchemaRepairService } from "../infrastructure/milling-schema-repair.service";
+import type { MillingBagExchangeInput, MillingPackagingLineInput } from "../dto/milling.dto";
+import {
+  assertPackagingSchema,
+  bagExchangeValue,
+  insertPackagingRows,
+  issueBilledPackaging,
+  loadActivePackagingRows,
+  normalizePackagingLines,
+  packagingBilledTotal,
+  postIncludedPackaging,
+  receiveExchangeBags,
+  reversePackaging,
+  type PackagingPostedLine,
+} from "./milling-packaging";
 import {
   CustodyIntakeDto,
   CustodyMillingDto,
@@ -71,6 +85,10 @@ interface MillingFeeInvoiceInput {
   notes?: string | null;
   feeQuantity: number;
   documentDate?: string | null;
+  /** مواد تعبئة مفوترة كبنود بضاعة في الفاتورة نفسها. */
+  packaging?: MillingPackagingLineInput[];
+  /** أكياس العميل المستلمة: قيمتها تسوية عينية تُخصم من الفاتورة. */
+  bagExchange?: MillingBagExchangeInput | null;
 }
 
 @Injectable()
@@ -87,6 +105,15 @@ export class MillingService {
     private readonly stockRepo: StockRepository,
     private readonly schemaRepair: MillingSchemaRepairService,
   ) {}
+
+  private packagingDeps() {
+    return {
+      stockEngine: this.stockEngine,
+      accountingService: this.accountingService,
+      markSalesMovementsSuperseded: (tx: any, invoiceId: string) =>
+        this.salesRepo.markSalesMovementsSuperseded(tx, invoiceId),
+    };
+  }
 
   /**
    * يضمن جاهزية مخطط أجور الطحن قبل فتح معاملة العمل. أي فشل هنا (صلاحيات
@@ -567,6 +594,15 @@ export class MillingService {
       });
       reversedEntryIds.push(e.id);
     }
+    // مواد التعبئة: تعود بالتكلفة الحرفية المحفوظة، وتخرج أكياس العميل، ويُعكس قيد 5354.
+    const packagingReversal = await reversePackaging(
+      this.packagingDeps(),
+      tx,
+      session,
+      op,
+      reason,
+    );
+    reversedEntryIds.push(...packagingReversal.reversedEntryIds);
     return { fuelRestocked, reversedEntryIds };
   }
 
@@ -638,6 +674,17 @@ export class MillingService {
         dieselQuantity: Number(op.diesel_quantity),
         dieselTotalCost: Number(op.diesel_total_cost),
         directLaborCost: Number(op.direct_labor_cost),
+        packaging: (await loadActivePackagingRows(tx, op.operation_id)).map((r) => ({
+          productId: r.product_id,
+          productName: r.product_name,
+          direction: r.direction,
+          billing: r.billing,
+          quantity: Number(r.quantity),
+          unitCost: Number(r.unit_cost),
+          totalCost: Number(r.total_cost),
+          unitPrice: Number(r.unit_price),
+          lineTotal: Number(r.line_total),
+        })),
         notes: op.notes ?? null,
         createdAt: op.created_at,
         revisionCount: Number(op.revision_count ?? 1),
@@ -831,6 +878,30 @@ export class MillingService {
       const before = await this.loadOperationLines(tx, op.operation_number, true);
       const beforeSnapshot = this.operationSnapshot(op, before);
 
+      // مواد التعبئة: التعديل يقبل «ضمن الخدمة» فقط (المفوترة جزء من فاتورة تُعكس لا تُعدّل).
+      // إن لم يرسل العميل القديم الحقل نحتفظ بالمواد السابقة كما هي (تُعكس ثم يُعاد صرفها).
+      const previousPackaging = await loadActivePackagingRows(tx, op.operation_id);
+      if (previousPackaging.some((r) => r.billing !== "INCLUDED")) {
+        throw new BusinessRuleError(
+          `عملية الطحن ${op.operation_number} فيها مواد تعبئة مفوترة أو أكياس عميل — اعكس العملية ثم أعد تسجيلها`,
+        );
+      }
+      const nextPackaging = normalizePackagingLines(
+        input.packaging ??
+          previousPackaging.map((r) => ({
+            productId: r.product_id,
+            quantity: Number(r.quantity),
+            billing: "INCLUDED" as const,
+            unitPrice: 0,
+          })),
+      );
+      if (nextPackaging.some((l) => l.billing !== "INCLUDED")) {
+        throw new BusinessRuleError(
+          "لا يمكن إضافة مواد تعبئة مفوترة عند التعديل — اجعلها «ضمن الخدمة» أو اعكس العملية وأعد تسجيلها",
+        );
+      }
+      if (nextPackaging.length > 0) await assertPackagingSchema(tx);
+
       // 1) عكس التكاليف السابقة
       const { reversedEntryIds } = await this.undoOperationCosts(
         session,
@@ -880,6 +951,22 @@ export class MillingService {
       });
       if (!costs.productId || costs.quantity <= 0) {
         throw new BusinessRuleError("يجب اختيار صنف الديزل وتحديد الكمية المصروفة لكل عملية طحن");
+      }
+      if (nextPackaging.length > 0) {
+        const included = await postIncludedPackaging(this.packagingDeps(), tx, session, {
+          operationId: op.operation_id,
+          operationNumber: op.operation_number,
+          warehouseId: op.warehouse_id,
+          lines: nextPackaging,
+          entryDate: op.created_at ? String(op.created_at).slice(0, 10) : null,
+        });
+        await insertPackagingRows(tx, session, {
+          operationId: op.operation_id,
+          operationNumber: op.operation_number,
+          customerId,
+          warehouseId: op.warehouse_id,
+          lines: included,
+        });
       }
 
       // 4) سطور الأمانة الجديدة بنفس الرقم والتاريخ الأصلي
@@ -1391,6 +1478,8 @@ export class MillingService {
       prepaidApplied: number;
       notes?: string | null;
       documentDate?: string | null;
+      packaging?: MillingPackagingLineInput[];
+      bagExchange?: MillingBagExchangeInput | null;
     },
   ): Promise<{
     invoiceId: string | null;
@@ -1400,6 +1489,8 @@ export class MillingService {
     paid: number;
     advanceApplied: number;
     remaining: number;
+    packagingTotal: number;
+    inKindApplied: number;
   }> {
     const feeQuantity = round3(Math.max(0, args.milledQty - args.prepaidApplied));
     const basis = args.fee.billingBasis;
@@ -1415,9 +1506,17 @@ export class MillingService {
     let paid = 0;
     let advanceApplied = 0;
     let remaining = 0;
-    if (feeQuantity > 0) {
-      gross = round2(feePerUnit * feeQuantity);
-      if (!(gross > 0)) {
+    let inKindApplied = 0;
+    const billedPackaging = (args.packaging ?? []).filter((l) => l.billing === "BILLED");
+    const packagingTotal = packagingBilledTotal(billedPackaging);
+    if (feeQuantity <= 0 && packagingTotal <= 0 && args.bagExchange) {
+      throw new BusinessRuleError(
+        "لا توجد فاتورة يُخصم منها ثمن أكياس العميل — كل الكمية مدفوعة الأجور مسبقاً ولا مواد تعبئة مفوترة",
+      );
+    }
+    if (feeQuantity > 0 || packagingTotal > 0) {
+      gross = feeQuantity > 0 ? round2(feePerUnit * feeQuantity) : 0;
+      if (feeQuantity > 0 && !(gross > 0)) {
         throw new BusinessRuleError("لا يُسمح بالطحن بأجور صفرية — إجمالي الأجور يجب أن يكون أكبر من صفر");
       }
       discount = round2(args.fee.discount ?? 0);
@@ -1442,22 +1541,59 @@ export class MillingService {
           .join(" — "),
         feeQuantity,
         documentDate: args.documentDate ?? null,
+        packaging: billedPackaging,
+        bagExchange: args.bagExchange ?? null,
       };
       const settlement = await this.prepareFeeSettlement(tx, feeInput);
       const inv = await this.insertFeeInvoice(tx, session, feeInput, settlement);
       invoiceId = inv.invoiceId;
       invoiceNumber = inv.invoiceNumber;
+      // المخزون قبل القيد: أكياس العميل تدخل أولاً ثم تُصرف المواد المفوترة بتكلفتها الفعلية.
+      const packagingPosted: PackagingPostedLine[] = [];
+      if (args.bagExchange) {
+        packagingPosted.push(
+          await receiveExchangeBags(this.packagingDeps(), tx, session, {
+            operationId: args.operationId,
+            operationNumber: args.operationNumber,
+            warehouseId: args.warehouseId,
+            exchange: args.bagExchange,
+          }),
+        );
+      }
+      if (billedPackaging.length > 0) {
+        packagingPosted.push(
+          ...(await issueBilledPackaging(this.packagingDeps(), tx, session, {
+            invoiceId,
+            invoiceNumber,
+            operationNumber: args.operationNumber,
+            warehouseId: args.warehouseId,
+            lines: billedPackaging,
+          })),
+        );
+      }
       await this.postFeeInvoiceEffects(tx, session, feeInput, settlement, {
         invoiceId,
         invoiceNumber,
         referenceNumber: args.operationNumber,
         journalSourceType: "sales_invoice",
         journalSourceId: invoiceId,
+        packagingPosted,
       });
+      if (packagingPosted.length > 0) {
+        await insertPackagingRows(tx, session, {
+          operationId: args.operationId,
+          operationNumber: args.operationNumber,
+          customerId: args.customerId,
+          warehouseId: args.warehouseId,
+          salesInvoiceId: invoiceId,
+          lines: packagingPosted,
+        });
+      }
       total = settlement.total;
-      paid = settlement.effectivePaid;
+      paid = settlement.totalSettled;
       advanceApplied = settlement.advanceApplied;
       remaining = settlement.finalRemaining;
+      inKindApplied = settlement.inKindApplied;
     }
     await tx.query(
       `INSERT INTO public.milling_operation_invoices
@@ -1484,7 +1620,25 @@ export class MillingService {
         session.userId,
       ],
     );
-    return { invoiceId, invoiceNumber, feeQuantity, total, paid, advanceApplied, remaining };
+    if (packagingTotal > 0 || inKindApplied > 0) {
+      await tx.query(
+        `UPDATE public.milling_operation_invoices
+            SET packaging_total = $2::numeric, in_kind_credit = $3::numeric
+          WHERE operation_id = $1::uuid`,
+        [args.operationId, String(packagingTotal), String(inKindApplied)],
+      );
+    }
+    return {
+      invoiceId,
+      invoiceNumber,
+      feeQuantity,
+      total,
+      paid,
+      advanceApplied,
+      remaining,
+      packagingTotal,
+      inKindApplied,
+    };
   }
 
   /** فاتورة أجور عملية طحن قائمة (غير معكوسة) إن وُجدت. */
@@ -1605,6 +1759,8 @@ export class MillingService {
     paid: number;
     advanceApplied: number;
     remaining: number;
+    packagingTotal?: number;
+    inKindApplied?: number;
   }> {
     await this.ensureFeeStageSchema();
     return this.txRunner
@@ -1630,6 +1786,19 @@ export class MillingService {
         };
       }
       const stage = await this.millingFeeStage(tx);
+
+      // مواد التعبئة ومقايضة الأكياس: تتحقق قبل أي ترحيل.
+      const packaging = normalizePackagingLines(input.packaging);
+      const bagExchange = input.bagExchange ?? null;
+      const billedPackagingTotal = packagingBilledTotal(packaging);
+      if (packaging.length > 0 || bagExchange) {
+        await assertPackagingSchema(tx);
+        if (stage !== "milling" && (billedPackagingTotal > 0 || bagExchange)) {
+          throw new BusinessRuleError(
+            "فوترة مواد التعبئة ومقايضة الأكياس متاحة فقط عندما تُحسب أجور الطحن عند الطحن — اجعل المواد «ضمن الخدمة»",
+          );
+        }
+      }
 
       // اجمع السطور المكررة للصنف نفسه قبل فحص الرصيد، مع الاحتفاظ بكل سطر في دفتر الحركة.
       const requestedByGrain = new Map<string, { bags: number; kg: number }>();
@@ -1673,6 +1842,24 @@ export class MillingService {
         await this.registerOperationRequest(tx, input.requestId, operationId);
       }
 
+      // مواد التعبئة ضمن الخدمة: صرف من المخزون + تكلفة خدمة طحن 5354.
+      if (packaging.some((l) => l.billing === "INCLUDED")) {
+        const included = await postIncludedPackaging(this.packagingDeps(), tx, session, {
+          operationId,
+          operationNumber: referenceNumber,
+          warehouseId: input.warehouseId,
+          lines: packaging,
+          entryDate: input.documentDate ?? null,
+        });
+        await insertPackagingRows(tx, session, {
+          operationId,
+          operationNumber: referenceNumber,
+          customerId: input.customerId,
+          warehouseId: input.warehouseId,
+          lines: included,
+        });
+      }
+
       // أجور الطحن: يُستهلك المدفوع مسبقاً أولاً (قبل صرف الحبوب)، ثم يُفوتر الباقي.
       const basis = input.fee?.billingBasis ?? "PER_KG";
       const { milledQty, prepaidApplied } = await this.consumePrepaidForMilling(tx, session, {
@@ -1691,10 +1878,12 @@ export class MillingService {
         paid: 0,
         advanceApplied: 0,
         remaining: 0,
+        packagingTotal: 0,
+        inKindApplied: 0,
       };
       if (stage === "milling") {
         const billable = round3(Math.max(0, milledQty - prepaidApplied));
-        if (billable > 0 && !input.fee) {
+        if ((billable > 0 || billedPackagingTotal > 0 || bagExchange) && !input.fee) {
           throw new BusinessRuleError(
             "أجور الطحن مطلوبة: أدخل الأجر لكل وحدة وطريقة الدفع قبل حفظ عملية الطحن",
           );
@@ -1710,6 +1899,8 @@ export class MillingService {
             prepaidApplied,
             notes: input.notes,
             documentDate: input.documentDate ?? null,
+            packaging,
+            bagExchange,
           });
         }
       }
@@ -2036,13 +2227,26 @@ export class MillingService {
    * منقول حرفياً من createServiceDocument دون أي تغيير في المعادلات.
    */
   private async prepareFeeSettlement(tx: any, input: MillingFeeInvoiceInput) {
-    const gross = round2(input.serviceTotal ?? 0);
+    const serviceGross = round2(input.serviceTotal ?? 0);
+    const packagingTotal = packagingBilledTotal(input.packaging ?? []);
+    const gross = round2(serviceGross + packagingTotal);
     const discount = round2(input.discount ?? 0);
+    if (discount > serviceGross) {
+      throw new BusinessRuleError("الخصم يُطبَّق على أجور الخدمة فقط ولا يتجاوزها");
+    }
     const total = round2(Math.max(0, gross - discount));
+    // التسوية العينية (أكياس العميل) تُطبَّق أولاً، ثم النقد على الباقي فقط.
+    const inKindApplied = bagExchangeValue(input.bagExchange);
+    if (inKindApplied > total + 0.004) {
+      throw new BusinessRuleError(
+        `قيمة أكياس العميل (${inKindApplied}) تتجاوز إجمالي الفاتورة (${total}) — خفّض العدد أو قيمة الكيس`,
+      );
+    }
+    const cashable = round2(Math.max(0, total - inKindApplied));
     // `paid` هنا هو النقد المحصَّل فعلياً فقط. الرصيد الدائن المسبق للعميل يُطبَّق
     // أدناه على الخادم — نفس عقد فاتورة المبيعات (SalesService.createSale).
-    const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
-    const remaining = round2(total - paid);
+    const paid = round2(Math.min(cashable, Math.max(0, input.paid ?? 0)));
+    const remaining = round2(cashable - paid);
 
     if (input.paymentMethod === "credit" && paid > 0) {
       throw new BusinessRuleError(
@@ -2067,7 +2271,7 @@ export class MillingService {
       await this.salesRepo.customerBalanceLock(tx, input.customerId);
       const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
       const settled = settleAdvanceAndDeferred({
-        total,
+        total: cashable,
         cashPaid: paid,
         currentBalance,
         customerCreditRequested: splitSettlement?.customerCreditRequested,
@@ -2096,12 +2300,16 @@ export class MillingService {
       [
         input.notes?.trim() || null,
         advanceApplied > 0 ? `[تسوية تلقائية من الرصيد الدائن: ${advanceApplied}]` : null,
+        inKindApplied > 0 ? `[تسوية عينية بأكياس العميل: ${inKindApplied}]` : null,
       ]
         .filter(Boolean)
         .join(" — ") || null;
 
     return {
       gross,
+      serviceGross,
+      packagingTotal,
+      inKindApplied,
       discount,
       total,
       paid,
@@ -2110,6 +2318,8 @@ export class MillingService {
       advanceApplied,
       effectivePaid,
       finalRemaining,
+      /** المسدد إجمالاً (نقد + رصيد دائن + عيني) كما يُحفظ في paid. */
+      totalSettled: round2(effectivePaid + inKindApplied),
       invoiceNote,
     };
   }
@@ -2151,18 +2361,53 @@ export class MillingService {
     if (s.advanceApplied > 0) {
       await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, s.advanceApplied);
     }
+    // التسوية العينية: تدخل paid (لتصح حالة السداد والمتبقي) وتُستثنى من قنوات الدفع.
+    if (s.inKindApplied > 0) {
+      await tx.query(
+        `UPDATE public.sales_invoices
+            SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
+                in_kind_applied = round(coalesce(in_kind_applied, 0) + $2::numeric, 2),
+                payment_status = public.derive_payment_status(
+                  round(coalesce(paid, 0) + $2::numeric, 2), total),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [invoiceId, String(s.inKindApplied)],
+      );
+    }
 
-    await this.salesRepo.insertSalesInvoiceItem(tx, {
-      invoiceId,
-      productId: input.serviceItemId,
-      quantity: input.feeQuantity ?? 0,
-      unitPrice: roundUnit9((input.feeQuantity ?? 0) > 0 ? s.gross / input.feeQuantity : s.gross),
-      taxRate: 0,
-      taxAmount: 0,
-      total: s.gross,
-      lineType: "SERVICE",
-      stockEffect: "NONE",
-    });
+    if (s.serviceGross > 0) {
+      await this.salesRepo.insertSalesInvoiceItem(tx, {
+        invoiceId,
+        productId: input.serviceItemId,
+        quantity: input.feeQuantity ?? 0,
+        unitPrice: roundUnit9(
+          (input.feeQuantity ?? 0) > 0 ? s.serviceGross / input.feeQuantity : s.serviceGross,
+        ),
+        taxRate: 0,
+        taxAmount: 0,
+        total: s.serviceGross,
+        lineType: "SERVICE",
+        stockEffect: "NONE",
+      });
+    }
+    for (const l of (input.packaging ?? []).filter((x) => x.billing === "BILLED")) {
+      const resolved = await this.salesRepo.resolveSaleLine(tx, {
+        productId: l.productId,
+        quantity: l.quantity,
+      });
+      await this.salesRepo.insertSalesInvoiceItem(tx, {
+        invoiceId,
+        productId: l.productId,
+        quantity: l.quantity,
+        unitPrice: roundUnit9(Number(l.unitPrice ?? 0)),
+        taxRate: 0,
+        taxAmount: 0,
+        total: round2(l.quantity * Number(l.unitPrice ?? 0)),
+        lineType: resolved?.lineType ?? "STOCKED_GOOD",
+        stockEffect: "STOCK_ISSUE",
+        description: "مواد تعبئة — طحن",
+      });
+    }
     return { invoiceId, invoiceNumber };
   }
 
@@ -2178,9 +2423,12 @@ export class MillingService {
       referenceNumber: string;
       journalSourceType: string;
       journalSourceId: string;
+      /** سطور التعبئة المرحّلة مخزنياً (المفوترة + أكياس العميل) لإدراجها في قيد الفاتورة. */
+      packagingPosted?: PackagingPostedLine[];
     },
   ): Promise<void> {
-    const { gross, discount, paid, remaining, splits, advanceApplied } = s;
+    const { discount, paid, remaining, splits, advanceApplied } = s;
+    const serviceGross = s.serviceGross;
     const { invoiceId, invoiceNumber, referenceNumber: documentNumber } = ref;
     // 4. دفتر العميل للمتبقي + القيد المحاسبي
     // يُسجَّل المتبقي كاملاً قبل خصم الرصيد الدائن (الرصيد الدائن مسجَّل مسبقاً كدائن في
@@ -2241,7 +2489,16 @@ export class MillingService {
         memo: `ذمم عميل — أجور طحن ${documentNumber}`,
       });
     }
-    const netRevenue = round2(Math.max(0, gross - discount));
+    // أكياس العميل: مدين مخزون الصنف بقيمة التسوية العينية (بدل نقد/ذمة).
+    const posted = ref.packagingPosted ?? [];
+    for (const x of posted.filter((l) => l.billing === "EXCHANGE" && l.lineTotal > 0)) {
+      lines.push({
+        account_code: x.inventoryAccountCode,
+        debit: round2(Math.min(x.lineTotal, s.inKindApplied)),
+        memo: `أكياس مستلمة من العميل (${x.quantity} × ${x.productName}) — تسوية عينية ${documentNumber}`,
+      });
+    }
+    const netRevenue = round2(Math.max(0, serviceGross - discount));
     if (netRevenue > 0) {
       lines.push({
         account_code: "4311",
@@ -2251,6 +2508,28 @@ export class MillingService {
             ? `إيراد خدمة طحن صافي (بعد خصم ${discount.toFixed(2)}) — ${documentNumber}`
             : `إيراد خدمة طحن ${documentNumber}`,
       });
+    }
+    // مواد التعبئة المفوترة: إيراد بضاعة 4111 + تكلفة بضاعة مباعة بتكلفتها الفعلية.
+    const billed = posted.filter((l) => l.billing === "BILLED");
+    const packagingRevenue = round2(billed.reduce((a, l) => a + l.lineTotal, 0));
+    if (packagingRevenue > 0) {
+      lines.push({
+        account_code: "4111",
+        credit: packagingRevenue,
+        memo: `إيراد مواد تعبئة — ${documentNumber}`,
+      });
+    }
+    const cogsByAccount = new Map<string, number>();
+    for (const l of billed) {
+      cogsByAccount.set(
+        l.inventoryAccountCode,
+        round2((cogsByAccount.get(l.inventoryAccountCode) ?? 0) + l.totalCost),
+      );
+    }
+    for (const [code, cost] of cogsByAccount) {
+      if (!(cost > 0)) continue;
+      lines.push({ account_code: "5111", debit: cost, memo: `تكلفة بضاعة مباعة — مواد تعبئة ${documentNumber}` });
+      lines.push({ account_code: code, credit: cost, memo: `صرف مخزون بضاعة مباعة — مواد تعبئة ${documentNumber}` });
     }
     if (lines.length >= 2) {
       await this.accountingService.createJournalEntryInner(tx, session, {
