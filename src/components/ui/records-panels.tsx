@@ -1,6 +1,10 @@
 import * as React from "react";
 import { FilterOptionPicker } from "@/components/ui/filter-option-picker";
 import {
+  autoEnrichFilterDefinition,
+  isSentinelFilterValue,
+} from "@/components/ui/filter-auto-enrich";
+import {
   ArrowRight,
   CalendarClock,
   CalendarDays,
@@ -324,92 +328,6 @@ export function RecordsFilterPanel({
   );
 }
 
-/**
- * قائمة منسدلة مغلقة افتراضياً — تُفتح مثل أي ليست عادي عند الضغط، وتُغلق عند
- * الاختيار أو النقر خارجها. نفس حبة حقل الفورم (controlClass) فلا يختل التصميم.
- * يستخدم للفلاتر التي خياراتها كثيرة (> 4) بدل جدار أزرار مفتوح دائماً.
- */
-function DropdownOptionList({
-  options,
-  current,
-  onSelect,
-  label,
-}: {
-  options: { value: string; label: string }[];
-  current: string;
-  onSelect: (value: string) => void;
-  label: string;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const selected = options.find((option) => option.value === current);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-label={label}
-          className={cn(
-            controlClass,
-            "flex cursor-pointer items-center justify-between gap-2 text-start",
-          )}
-        >
-          <span className={cn("truncate", !selected && "text-muted-foreground/70")}>
-            {selected?.label ?? label}
-          </span>
-          <ChevronDown
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-              open && "rotate-180",
-            )}
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="w-[var(--radix-popover-trigger-width)] min-w-48 rounded-2xl border border-border/60 bg-popover p-1.5 shadow-xl"
-      >
-        <div
-          data-vaul-no-drag
-          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto overscroll-y-contain touch-pan-y [webkit-overflow-scrolling:touch] custom-scrollbar"
-          role="listbox"
-          aria-label={label}
-        >
-          {options.map((option) => {
-            const isSelected = option.value === current;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                onClick={() => {
-                  onSelect(option.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex items-center justify-between gap-3 rounded-xl border border-transparent px-3 py-2 text-start text-sm transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                  isSelected
-                    ? "border-primary/25 bg-primary/10 font-medium text-primary"
-                    : "text-foreground hover:border-border/60 hover:bg-surface-2/60",
-                )}
-              >
-                <span className="truncate">{option.label}</span>
-                {isSelected ? <Check className="size-4 shrink-0" aria-hidden /> : null}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function FilterControl({
   def,
   value,
@@ -420,6 +338,10 @@ function FilterControl({
   onChange: (value: FilterValues[string]) => void;
 }) {
   const { t, lang } = useI18n();
+  const enrichedDef = React.useMemo(
+    () => (def.type === "select" ? autoEnrichFilterDefinition(def, lang === "ar") : null),
+    [def, lang],
+  );
 
   /** Segment chips — the elegant boolean-check pattern, for few options. */
   const optionChips = (
@@ -454,29 +376,17 @@ function FilterControl({
   );
 
   if (def.type === "select") {
-    const current = typeof value === "string" ? value : "";
-    if (def.picker) {
-      return (
-        <FilterOptionPicker
-          def={def}
-          value={current}
-          onChange={(v) => onChange(v || undefined)}
-          allLabel={t("common.all")}
-          isArabic={lang === "ar"}
-        />
-      );
-    }
-    const options = [{ value: "", label: t("common.all") }, ...(def.options ?? [])];
-    // ≤ 4 options render as chips; more render as a collapsed dropdown list
-    // (closed by default — opens like any normal list when tapped).
-    return options.length <= 4 ? (
-      optionChips(options, current, (v) => onChange(v || undefined))
-    ) : (
-      <DropdownOptionList
-        options={options}
-        current={current}
-        onSelect={(v) => onChange(v || undefined)}
-        label={def.label}
+    // كل فلاتر الاختيار تُعرض بالقائمة المنسدلة الغنية نفسها المستخدمة في
+    // المبيعات والمشتريات؛ ما ينقص الشاشة من أيقونات ورأس يُكمَّل تلقائياً.
+    const raw = typeof value === "string" ? value : "";
+    const current = isSentinelFilterValue(raw) ? "" : raw;
+    return (
+      <FilterOptionPicker
+        def={enrichedDef ?? def}
+        value={current}
+        onChange={(v) => onChange(v || undefined)}
+        allLabel={t("common.all")}
+        isArabic={lang === "ar"}
       />
     );
   }
