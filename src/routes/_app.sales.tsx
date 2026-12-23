@@ -29,8 +29,19 @@ import {
   Scale,
   ShoppingBag,
   Pencil,
+  Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  catalogPaymentMethodFilterOptions,
+  iconFilterOptions,
+  invoiceStatusFilterOptions,
+  invoiceStatusPicker,
+  partyFilterOptions,
+  partyPicker,
+  paymentMethodPicker,
+} from "@/components/ui/filter-option-presets";
+import { usePartyFilterOptions } from "@/hooks/use-party-filter-options";
 import { useAuth } from "@/lib/auth";
 import { useCanViewProfit } from "@/hooks/use-can-view-profit";
 import {
@@ -101,7 +112,6 @@ import {
 import {
   defaultVesselLabel,
   isSplitPaymentValue,
-  PAYMENT_METHOD_CATALOG,
   paymentMethodLabel,
 } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
@@ -236,7 +246,7 @@ function chunkIds(ids: readonly string[], size: number): string[][] {
 }
 
 export function SalesPage() {
-  const { customerId: searchCustomerId, invoiceId: searchInvoiceId } = useSearch({
+  const { customerId: routeCustomerId, invoiceId: searchInvoiceId } = useSearch({
     from: "/_app/sales",
   });
   const { t, lang } = useI18n();
@@ -261,6 +271,10 @@ export function SalesPage() {
   const [filters, setFilters] = useState<FilterValues>(() =>
     defaultDateFilterValues("sales", "created_at"),
   );
+  // فلتر «العميل» في شيت الفلترة يقدَّم على العميل القادم من الرابط
+  // (?customerId=…)، ويمرّ بنفس مسار الاستعلام في الخادم والتصفية المحلية.
+  const searchCustomerId =
+    (typeof filters.customer_id === "string" && filters.customer_id) || routeCustomerId;
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [viewMode, setViewMode] = usePersistedViewMode("sales", "table");
 
@@ -1267,6 +1281,7 @@ export function SalesPage() {
     return Array.from(map.entries());
   }, [warehousesList, rows, whName]);
 
+  const { data: filterCustomers = [] } = usePartyFilterOptions("customer");
   const salesFilterDefinitions: FilterDefinition[] = useMemo(() => {
     const defs: FilterDefinition[] = [
       {
@@ -1275,43 +1290,33 @@ export function SalesPage() {
         type: "date-range",
       },
       {
+        key: "customer_id",
+        label: isRtl ? "العميل" : "Customer",
+        type: "select",
+        options: partyFilterOptions(filterCustomers, "customer", isRtl),
+        picker: partyPicker("customer", isRtl),
+      },
+      {
         key: "status",
         label: isRtl ? "حالة الفاتورة والسداد" : "Invoice & Payment Status",
         type: "select",
-        options: [
-          { value: "paid", label: isRtl ? "مسددة بالكامل" : "Fully Paid" },
-          { value: "partial", label: isRtl ? "دفع جزئي" : "Partial Payment" },
-          { value: "unpaid", label: isRtl ? "غير مسددة (آجل)" : "Unpaid" },
-          { value: "partial_return", label: isRtl ? "مرتجع جزئي" : "Partial Return" },
-          { value: "returned", label: isRtl ? "مرتجعة بالكامل" : "Fully Returned" },
-          { value: "cancelled", label: isRtl ? "ملغاة" : "Cancelled" },
-          { value: "draft", label: isRtl ? "مسودة" : "Draft" },
-        ],
+        options: invoiceStatusFilterOptions(
+          ["paid", "partial", "unpaid", "partial_return", "returned", "cancelled", "draft"],
+          isRtl,
+        ),
+        picker: invoiceStatusPicker(isRtl),
       },
       {
         key: "payment_method",
         label: isRtl ? "طريقة السداد" : "Payment Method",
         type: "select",
-        //
-        // الخيارات من الكتالوج، لا قائمة مكتوبة هنا.
-        //
-        // القائمة اليدوية كانت خمسة عناصر تُكتب بصيغة تخالف بقية الشاشات
-        // («نقدي (كاش)» مقابل «نقدي»)، وتنسى الشيك تمامًا، فلا يمكن تصفية
-        // الشيكات في سجل الفواتير أبدًا. المستند يخزّن قيمة `legacyValue`،
-        // والخريطة منها إلى الاسم البشري موجودة في مكان واحد.
-        options: Array.from(
-          new Map(
-            PAYMENT_METHOD_CATALOG.filter(
-              (method) => method.id === "split" || method.legacyValue !== "split",
-            ).map((method) => [
-              method.legacyValue,
-              {
-                value: method.legacyValue,
-                label: isRtl ? method.nameAr : (method.nameEn ?? method.nameAr),
-              },
-            ]),
-          ).values(),
-        ),
+        // الخيارات من الكتالوج (قيمة `legacyValue` المخزّنة)، مع أيقونات وعائلات
+        // منتقي الدفع نفسه، و«دفع بأكثر من طريقة» للفواتير المجزأة.
+        options: catalogPaymentMethodFilterOptions(isRtl, {
+          includeSplit: true,
+          party: "customer",
+        }),
+        picker: paymentMethodPicker(isRtl),
       },
     ];
 
@@ -1320,12 +1325,22 @@ export function SalesPage() {
         key: "warehouse_id",
         label: isRtl ? "المستودع / المخزن" : "Warehouse",
         type: "select",
-        options: availableWarehouses.map(([id, name]) => ({ value: id, label: name })),
+        options: iconFilterOptions(
+          availableWarehouses.map(([id, name]) => ({ value: id, label: name })),
+          WarehouseIcon,
+          "from-indigo-500/90 to-violet-600/90",
+        ),
+        picker: {
+          title: isRtl ? "المستودع / المخزن" : "Warehouse",
+          subtitle: isRtl ? "اعرض فواتير مستودع محدد" : "Show one warehouse's invoices",
+          icon: <WarehouseIcon />,
+          allDescription: isRtl ? "كل المستودعات" : "All warehouses",
+        },
       });
     }
 
     return defs;
-  }, [isRtl, hasMultiWarehouse, availableWarehouses]);
+  }, [isRtl, hasMultiWarehouse, availableWarehouses, filterCustomers]);
 
   const salesSortOptions: SortOption[] = useMemo(
     () => [

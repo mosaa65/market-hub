@@ -2,10 +2,19 @@
  * صفوف هيكلية لقائمة نتائج باحث الأصناف أثناء أول تحميل للكتالوج — بدل قائمة
  * فارغة توحي بعدم وجود أصناف.
  */
-export function FinderLoadingRows({ isRtl, rows = 4 }: { isRtl: boolean; rows?: number }) {
+export function FinderLoadingRows({
+  isRtl,
+  rows = 4,
+  label,
+}: {
+  isRtl: boolean;
+  rows?: number;
+  /** نص قارئ الشاشة — افتراضياً «جارٍ تحميل الأصناف». */
+  label?: string;
+}) {
   return (
     <div className="p-1.5" role="status" aria-live="polite">
-      <span className="sr-only">{isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}</span>
+      <span className="sr-only">{label ?? (isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…")}</span>
       {Array.from({ length: rows }).map((_, index) => (
         <div
           key={index}

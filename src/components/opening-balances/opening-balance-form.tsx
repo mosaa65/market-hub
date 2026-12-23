@@ -50,6 +50,8 @@ import {
   type OpeningFinderSelection,
 } from "./opening-item-finder";
 import { OpeningLinesGrid } from "./opening-lines-grid";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
 import { OpeningSummaryPanel } from "./opening-summary-panel";
 
 export interface OpeningBalanceFormProps {
@@ -82,38 +84,50 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const stockItemsQ = useQuery({
     queryKey: ["opening", "stock-items"],
     queryFn: fetchStockableItems,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const warehousesQ = useQuery({
     queryKey: ["opening", "warehouses"],
     queryFn: fetchStockWarehouses,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const customersQ = useQuery({
     queryKey: ["opening", "customers"],
     queryFn: fetchCustomers,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const suppliersQ = useQuery({
     queryKey: ["opening", "suppliers"],
     queryFn: fetchSuppliers,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const cashboxesQ = useQuery({
     queryKey: ["opening", "cashboxes"],
     queryFn: fetchCashboxes,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const bankAccountsQ = useQuery({
     queryKey: ["opening", "bankAccounts"],
     queryFn: fetchBankAccounts,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
   const accountsQ = useQuery({
     queryKey: ["opening", "accounts"],
     queryFn: fetchAccounts,
     staleTime: 60_000,
   });
+
+  /*
+   * تحديث لحظي لمصادر الباحث: صنف جديد أو عميل/مورد/صندوق/بنك يُضاف أو يُعدَّل
+   * من أي جهاز يظهر فوراً في التبويب المفتوح دون إعادة تحميل الشاشة. كل جدول
+   * يبطل مفتاحه فقط حتى لا يُعاد تحميل المستند المفتوح أو بنوده.
+   */
+  useRealtimeInvalidate("opening:stock", ["products", "units"], [["opening", "stock-items"]]);
+  useRealtimeInvalidate("opening:warehouses", ["warehouses"], [["opening", "warehouses"]]);
+  useRealtimeInvalidate("opening:customers", ["customers"], [["opening", "customers"]]);
+  useRealtimeInvalidate("opening:suppliers", ["suppliers"], [["opening", "suppliers"]]);
+  useRealtimeInvalidate("opening:cashboxes", ["cashboxes"], [["opening", "cashboxes"]]);
+  useRealtimeInvalidate("opening:banks", ["company_bank_accounts"], [["opening", "bankAccounts"]]);
 
   const stockItems = useMemo(() => stockItemsQ.data ?? [], [stockItemsQ.data]);
   const warehouses = useMemo(() => warehousesQ.data ?? [], [warehousesQ.data]);
@@ -140,7 +154,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
 
   const focusFinder = useCallback(() => {
     window.setTimeout(() => {
-      const input = rootRef.current?.querySelector<HTMLInputElement>("[data-opening-finder]");
+      const input = rootRef.current?.querySelector<HTMLInputElement>("[data-document-finder]");
       input?.focus();
     }, 30);
   }, [rootRef]);
@@ -538,7 +552,14 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                       bankAccounts={bankAccounts}
                       accounts={accounts}
                       isRtl={isRtl}
-                      disabled={dataLoading || (isEditMode && !entry.editHydrated)}
+                      disabled={isEditMode && !entry.editHydrated}
+                      loading={{
+                        STOCK: stockItemsQ.isPending,
+                        RECEIVABLE: customersQ.isPending,
+                        PAYABLE: suppliersQ.isPending,
+                        TREASURY:
+                          cashboxesQ.isPending || bankAccountsQ.isPending || accountsQ.isPending,
+                      }}
                       onPick={handlePickFromFinder}
                       onTabForward={() =>
                         rootRef.current
@@ -553,11 +574,12 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                     data-line-grid
                   >
                     {dataLoading || (isEditMode && !entry.editHydrated && !entry.editLoadError) ? (
-                      <div className="flex min-h-[240px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
-                        <Loader2 className="size-5 animate-spin text-primary" />
-                        <span className="text-sm">
-                          {isRtl ? "جارٍ تحميل البيانات…" : "Loading data…"}
-                        </span>
+                      <div className="rounded-2xl border border-border/80 bg-surface shadow-xs">
+                        <FinderLoadingRows
+                          isRtl={isRtl}
+                          rows={4}
+                          label={isRtl ? "جارٍ تحميل البيانات…" : "Loading data…"}
+                        />
                       </div>
                     ) : (
                       <OpeningLinesGrid

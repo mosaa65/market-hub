@@ -1,4 +1,5 @@
 import * as React from "react";
+import { FilterOptionPicker } from "@/components/ui/filter-option-picker";
 import {
   ArrowRight,
   CalendarClock,
@@ -454,6 +455,17 @@ function FilterControl({
 
   if (def.type === "select") {
     const current = typeof value === "string" ? value : "";
+    if (def.picker) {
+      return (
+        <FilterOptionPicker
+          def={def}
+          value={current}
+          onChange={(v) => onChange(v || undefined)}
+          allLabel={t("common.all")}
+          isArabic={lang === "ar"}
+        />
+      );
+    }
     const options = [{ value: "", label: t("common.all") }, ...(def.options ?? [])];
     // ≤ 4 options render as chips; more render as a collapsed dropdown list
     // (closed by default — opens like any normal list when tapped).

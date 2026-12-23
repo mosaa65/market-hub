@@ -50,6 +50,7 @@ import { fmtNum } from "@/components/milling/milling-ui";
 import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { supabase } from "@/integrations/supabase/client";
+import { withoutCashCustomers } from "@/lib/milling/customers";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { fetchCustodyStatement, type CustodyStatementRow } from "@/lib/milling";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
@@ -144,7 +145,8 @@ function MillingBalancesPage() {
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
-      return data ?? [];
+      // العميل النقدي مستبعد من المطحنة.
+      return withoutCashCustomers(data ?? []);
     },
   });
 

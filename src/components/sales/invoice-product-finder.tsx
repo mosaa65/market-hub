@@ -58,6 +58,13 @@ export interface InvoiceProductFinderProps {
   emptyTitle?: string;
   /** أول تحميل للكتالوج: تظهر صفوف هيكلية بدل «لا يوجد صنف». */
   loading?: boolean;
+  /**
+   * إظهار «المتوفر» بجوار الصنف (افتراضياً نعم). الأرصدة الافتتاحية تخفيه لأن
+   * الكمية هناك رصيد بداية يُدخله المستخدم لا رصيد حالي.
+   */
+  showStock?: boolean;
+  /** نص «المتوفر» البديل (مثلاً «رصيد النظام» في التسوية الجردية). */
+  stockLabel?: string;
 }
 
 /** بحث بسيط في الاسم والكود والباركود — الأسرع للأرقام الكبيرة. */
@@ -98,6 +105,8 @@ export function InvoiceProductFinder({
   priceHint,
   emptyTitle,
   loading = false,
+  showStock = true,
+  stockLabel,
 }: InvoiceProductFinderProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const setInputRef = React.useCallback(
@@ -299,7 +308,7 @@ export function InvoiceProductFinder({
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
-                const tracksStock = hasTrackedStock(product);
+                const tracksStock = showStock && hasTrackedStock(product);
                 const outOfStock = tracksStock && product.on_hand <= 0 && !allowNegativeSales;
                 return (
                   <li
@@ -359,7 +368,7 @@ export function InvoiceProductFinder({
                         </span>
                         {tracksStock && (
                           <span>
-                            {isRtl ? "المتوفر:" : "Stock:"}{" "}
+                            {stockLabel ?? (isRtl ? "المتوفر:" : "Stock:")}{" "}
                             <span
                               className={cn(
                                 "font-mono font-medium",
