@@ -16,9 +16,11 @@ import { loadStatementSource } from "@/lib/statements/adapters";
 import { isValidTreasuryEntityId } from "@/lib/statements/adapters/cash";
 import { loadStatementCompany, STATEMENT_COMPANY } from "@/lib/statements/company";
 import { resolveStatementLayout, defaultTemplateFor } from "@/lib/statements/templates";
+import { loadStatementRowDetails } from "@/lib/statements/details";
 import { getStatementSettings, useStatementSettings } from "@/lib/statements/settings";
 import type {
   StatementEntityType,
+  StatementFieldKey,
   StatementLayout,
   StatementRequest,
   StatementResult,
@@ -36,6 +38,8 @@ export const statementKeys = {
   source: (entityType: StatementEntityType, entityId: string) =>
     [...statementKeys.all, "source", entityType, entityId] as const,
   company: () => [...statementKeys.all, "company"] as const,
+  details: (entityType: StatementEntityType, entityId: string) =>
+    [...statementKeys.all, "details", entityType, entityId] as const,
   debts: (entityType: StatementEntityType) => [...statementKeys.all, "debts", entityType] as const,
 };
 
@@ -53,6 +57,8 @@ export interface UseStatementOptions {
   templateId?: StatementTemplateId;
   /** تعطيل الجلب حتى يضغط المستخدم «إنشاء الكشف» */
   enabled?: boolean;
+  /** اختيار «الأعمدة الظاهرة» على الشاشة — لتطابق الطباعة والتصدير ما يُعرض */
+  columnVisibility?: Partial<Record<StatementFieldKey, boolean>>;
 }
 
 export interface UseStatementReturn {
@@ -74,6 +80,8 @@ export interface UseStatementReturn {
     transfersOut?: number;
   };
   isLoading: boolean;
+  /** جاري تحميل الأعمدة التفصيلية (لا يمنع عرض الكشف) */
+  detailsLoading: boolean;
   isError: boolean;
   error: Error | null;
   refetch: () => void;
@@ -103,6 +111,7 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     includeZeroRows,
     templateId,
     enabled = true,
+    columnVisibility,
   } = options;
 
   const effectiveIncludeZeroRows = includeZeroRows ?? settings.includeZeroRowsDefault;
@@ -136,7 +145,17 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     [entityType, entityId, from, to, effectiveIncludeZeroRows],
   );
 
-  const result = useMemo<StatementResult | null>(() => {
+  // 2-ب) تفاصيل المستندات الأصلية لكل حركة — طلب منفصل لا يؤخر الكشف ولا يكسره
+  const sourceEntries = sourceQuery.data?.entries;
+  const detailsQuery = useQuery({
+    queryKey: [...statementKeys.details(entityType, entityId), sourceEntries?.length ?? 0, lang],
+    queryFn: () => loadStatementRowDetails(entityType, sourceEntries ?? [], lang),
+    enabled: enabled && isValidId && Boolean(sourceEntries?.length),
+    staleTime: 60_000,
+    retry: 0,
+  });
+
+  const baseResult = useMemo<StatementResult | null>(() => {
     const source = sourceQuery.data;
     if (!source || !isValidId) return null;
     if (source.entity && source.entity.id !== entityId) return null;
@@ -151,13 +170,33 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     });
   }, [sourceQuery.data, isValidId, entityId, request, lang]);
 
+  const details = detailsQuery.data;
+  const result = useMemo<StatementResult | null>(() => {
+    if (!baseResult || !details) return baseResult;
+    const attach = (row: StatementResult["transactions"][number]) => {
+      const d = details.byEntryId[row.id];
+      return d ? { ...row, details: d } : row;
+    };
+    return {
+      ...baseResult,
+      transactions: baseResult.transactions.map(attach),
+      informationalRows: baseResult.informationalRows?.map(attach),
+    };
+  }, [baseResult, details]);
+
   // 4) الوصف البصري (Layout) — يستهلك نتيجة الحساب + إعدادات المستخدم
   const resolvedTemplate = templateId ?? settings.defaultTemplate ?? defaultTemplateFor(entityType);
 
   const layout = useMemo<StatementLayout | null>(() => {
     if (!result) return null;
-    return resolveStatementLayout({ result, settings, templateId: resolvedTemplate, lang });
-  }, [result, settings, resolvedTemplate, lang]);
+    return resolveStatementLayout({
+      result,
+      settings,
+      templateId: resolvedTemplate,
+      lang,
+      columnVisibility,
+    });
+  }, [result, settings, resolvedTemplate, lang, columnVisibility]);
 
   const alignedSource =
     sourceQuery.data && isValidId && sourceQuery.data.entity?.id === entityId
@@ -175,6 +214,7 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     informationalCount: result?.informationalCount ?? 0,
     breakdown: alignedSource?.breakdown,
     isLoading: isValidId && enabled ? sourceQuery.isLoading : false,
+    detailsLoading: isValidId && enabled ? detailsQuery.isFetching : false,
     isError: isValidId && enabled ? sourceQuery.isError : false,
     error: isValidId && enabled ? ((sourceQuery.error as Error | null) ?? null) : null,
     refetch: () => {

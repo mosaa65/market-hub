@@ -62,10 +62,9 @@ const DEFAULT_CLOSING = "شكراً لتعاملكم معنا — نسعد بخ�
 
 export function defaultEventConfig(eventKey: CommunicationEventKey): EventCommunicationConfig {
   const def = EVENT_DEFINITIONS[eventKey];
+  // الحقول الفارغة تعني «موروث من الإعداد العام/الافتراضي».
+  // لا نحول القيم الافتراضية إلى تخصيصات صريحة حتى لا تتغلب على إيقاف الحقل للجميع.
   const fields: Partial<Record<CommunicationFieldKey, boolean>> = {};
-  for (const field of def.fields) {
-    fields[field] = DEFAULT_ENABLED_FIELDS.includes(field);
-  }
   return {
     enabled: true,
     style: "inherit",
@@ -121,7 +120,7 @@ export function normalizeEventConfig(
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Record<string, unknown>;
 
-  const fields: Partial<Record<CommunicationFieldKey, boolean>> = { ...base.fields };
+  const fields: Partial<Record<CommunicationFieldKey, boolean>> = {};
   if (r.fields && typeof r.fields === "object") {
     for (const [key, value] of Object.entries(r.fields as Record<string, unknown>)) {
       // لا تُقبل مفاتيح حقول غير مسجّلة في سجل الحدث.
@@ -324,8 +323,40 @@ export function eventChannelEnabled(
   channel: "whatsapp" | "sms",
 ): boolean {
   const config = settings.events[canonicalEventKey(eventKey)];
-  if (config?.channelOverrides?.[channel] === false) return false;
+  if (typeof config?.channelOverrides?.[channel] === "boolean") {
+    return config.channelOverrides[channel] as boolean;
+  }
   return settings.channels[channel];
+}
+
+/** يمسح override حقل محدد من كل الأحداث عند تطبيق الإعداد العام على الكل. */
+export function clearEventFieldOverrides(
+  settings: CommunicationSettings,
+  field?: CommunicationFieldKey,
+): CommunicationSettings["v2Events"] {
+  const nextV2Events = Object.fromEntries(
+    Object.entries(settings.v2Events ?? {}).map(([eventKey, config]) => {
+      if (!config) return [eventKey, config];
+      const nextFields = { ...config.fields };
+      if (field) delete nextFields[field];
+      else {
+        Object.keys(nextFields).forEach((key) => delete nextFields[key as CommunicationFieldKey]);
+      }
+
+      const nextTemplate = { ...config.template };
+      if (!field || field === "showGreeting") {
+        nextTemplate.greeting = "inherit";
+        delete nextTemplate.greetingText;
+      }
+      if (!field || field === "showClosing") {
+        nextTemplate.closing = "inherit";
+        delete nextTemplate.closingText;
+      }
+
+      return [eventKey, { ...config, fields: nextFields, template: nextTemplate }];
+    }),
+  );
+  return nextV2Events as CommunicationSettings["v2Events"];
 }
 
 /* ────────────── حقول الحدث الفعلية — الجسر V2 → المولّد ────────────── */
@@ -374,6 +405,18 @@ export function resolveEventFields(
     // 1) إعداد الحدث V2 الصريح (المحفوظ في v2Events فقط) هو الأعلى.
     //    القيم المولدة افتراضيًا (غير المخزنة صراحةً) تترك المجال
     //    لمرآة V1 ثم للافتراضي المسجّل.
+    // الإيقاف العام قاطع: لا تسمح قيمة حدث قديمة true بإعادة تشغيل الحقل للجميع.
+    const globalDirectRaw = (legacy as Record<string, unknown> | undefined)?.[field];
+    const globalDirectValue = typeof globalDirectRaw === "boolean" ? globalDirectRaw : undefined;
+    const globalLegacyKey = (Object.entries(LEGACY_FIELD_ALIASES).find(([, v]) => v === field) ??
+      [])[0];
+    const globalLegacyValue = globalLegacyKey ? legacy[globalLegacyKey] : undefined;
+    if (globalDirectValue === false || globalLegacyValue === false) {
+      resolved[field] = false;
+      explicit.add(field);
+      continue;
+    }
+
     const storedValue = stored[field];
     // الإعداد المحفوظ صراحةً في v2Events هو الفيصل؛ وما عدا ذلك (توليد
     // defaultEventConfig التلقائي) يُتجاهل لصالح مرآة V1 ثم الافتراضي المسجّل.

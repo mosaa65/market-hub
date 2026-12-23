@@ -33,7 +33,46 @@ export type StatementFieldKey =
   | "debit"
   | "credit"
   | "balance"
-  | "paymentMethod";
+  | "paymentMethod"
+  // ── أعمدة تفصيلية (emad-fi-98): تُقرأ من مستند الحركة الأصلي، ولا تغيّر الأرقام ──
+  | "documentTotal"
+  | "subtotal"
+  | "discount"
+  | "tax"
+  | "paidAmount"
+  | "remainingAmount"
+  | "settlementStatus"
+  | "ageDays"
+  | "itemsSummary"
+  | "warehouse"
+  | "treasury"
+  | "counterparty"
+  | "paymentReference"
+  | "relatedDocument"
+  | "currency"
+  | "createdBy"
+  | "notes";
+
+/** الأعمدة التفصيلية المضافة — معلومات من المستند الأصلي وليست قيماً دفترية */
+export const STATEMENT_DETAIL_FIELD_KEYS = [
+  "documentTotal",
+  "subtotal",
+  "discount",
+  "tax",
+  "paidAmount",
+  "remainingAmount",
+  "settlementStatus",
+  "ageDays",
+  "itemsSummary",
+  "warehouse",
+  "treasury",
+  "counterparty",
+  "paymentReference",
+  "relatedDocument",
+  "currency",
+  "createdBy",
+  "notes",
+] as const satisfies readonly StatementFieldKey[];
 
 /** حالة الرصيد النهائي */
 export type StatementDirection = "debit" | "credit" | "zero";
@@ -138,6 +177,8 @@ export interface StatementTransaction extends LedgerEntry {
   runningBalance: number;
   /** تسلسل العرض داخل الفترة (يبدأ من 1) */
   index: number;
+  /** تفاصيل المستند الأصلي (تُحمَّل بعد الكشف للعرض فقط — لا تدخل في أي حساب) */
+  details?: import("./details").StatementRowDetails;
 }
 
 /** نتائج التحقق بين رصيد الدفتر والرصيد المخزَّن */

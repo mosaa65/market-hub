@@ -125,6 +125,7 @@ interface PurchasePaidRow {
   payment_method_id?: string | null;
   currency_code?: string | null;
   exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   suppliers?: { name: string } | null;
   customers?: { name: string } | null;
 }
@@ -1407,6 +1408,7 @@ export async function loadCashStatement(
     id: string;
     name_ar: string;
     name_en?: string | null;
+    account_id?: string | null;
     kind: string;
     is_active?: boolean | null;
   }>;

@@ -1,8 +1,9 @@
 import * as React from "react";
-import { Check, Columns3, Lock, RotateCcw } from "lucide-react";
+import { Check, Columns3, Lock, RotateCcw, Search, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import { PickerSurface, useIsCompactViewport } from "@/components/ui/picker-kit";
 import type { ColumnDefinition, ColumnVisibility } from "@/lib/records/column-registry";
 import { useI18n } from "@/lib/i18n";
 
@@ -18,6 +19,13 @@ import { useI18n } from "@/lib/i18n";
  *  - Reset restores the registry defaults and clears the stored preference.
  *  - The panel is a Popover (not a modal), because choosing columns is a
  *    side-task: the list must stay visible while you toggle a field.
+ *
+ * التمرير (إصلاح emad-fi-98): كانت القائمة بارتفاع ثابت `60vh` داخل منبثقة
+ * بلا حدّ لارتفاعها، فإذا فُتحت قرب أسفل الشاشة خرج جزؤها السفلي عن الشاشة
+ * ولم تتمرر العجلة داخلها. الآن تستخدم المنبثقة نفس سطح القوائم الموحّد
+ * (`PickerSurface`): ارتفاعها مقيّد بالمساحة المتاحة فعلياً، الرأس والبحث
+ * ثابتان والقائمة وحدها تتمرر، وعجلة الفأرة واللمس لا يتسربان للصفحة.
+ * وعلى الجوال تُفتح لوحةً ثابتة أعلى الشاشة. ومع كثرة الأعمدة يظهر حقل بحث.
  */
 export interface RecordsColumnPickerProps {
   columns: ColumnDefinition[];
@@ -49,6 +57,32 @@ export function RecordsColumnPicker({
     return Array.from(map.entries());
   }, [columns, isAr]);
 
+  const compact = useIsCompactViewport();
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const [query, setQuery] = React.useState("");
+  const showSearch = columns.length > 8;
+  const visibleCount = columns.filter((column) => visibility[column.key]).length;
+
+  React.useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
+  const filteredGroups = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map(
+        ([group, items]) =>
+          [
+            group,
+            items.filter((column) =>
+              `${column.labelAr} ${column.labelEn} ${group}`.toLowerCase().includes(q),
+            ),
+          ] as [string, ColumnDefinition[]],
+      )
+      .filter(([, items]) => items.length > 0);
+  }, [groups, query]);
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -69,32 +103,84 @@ export function RecordsColumnPicker({
         >
           <Columns3 className="size-3.5" aria-hidden />
           <span className="hidden sm:inline">{t("records.columns")}</span>
+          <span className="hidden font-mono text-[10px] text-muted-foreground sm:inline">
+            {visibleCount}/{columns.length}
+          </span>
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-[19rem] p-0">
-        <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        compact={compact}
+        title={t("records.columns.title")}
+        isArabic={isAr}
+        focusRef={showSearch ? searchRef : undefined}
+        widthClassName="w-[min(20rem,calc(100vw-1rem))]"
+        maxHeight="34rem"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2">
           <div className="min-w-0">
             <p className="text-xs font-bold">{t("records.columns.title")}</p>
             <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
               {t("records.columns.hint")}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <RotateCcw className="size-3" aria-hidden />
-            {t("records.columns.reset")}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <RotateCcw className="size-3" aria-hidden />
+              {t("records.columns.reset")}
+            </button>
+            {compact ? (
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label={isAr ? "إغلاق" : "Close"}
+                className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto p-1.5 custom-scrollbar">
-          {groups.map(([group, items]) => (
+        {showSearch ? (
+          <div className="shrink-0 border-b border-border/60 p-2">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={isAr ? "ابحث عن عمود…" : "Search columns…"}
+                className="h-8 w-full rounded-lg border border-border/70 bg-surface/60 ps-8 pe-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <div
+          className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
+          onWheel={(event) => event.stopPropagation()}
+          onTouchMove={(event) => event.stopPropagation()}
+          data-testid="records-column-picker-list"
+        >
+          {filteredGroups.length === 0 ? (
+            <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
+              {isAr ? "لا يوجد عمود مطابق" : "No matching column"}
+            </p>
+          ) : null}
+          {filteredGroups.map(([group, items]) => (
             <div key={group || "__default"} className="mb-2 last:mb-0">
               {group ? (
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                <div className="sticky top-0 z-[1] bg-popover/95 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur">
                   {group}
                 </div>
               ) : null}
@@ -141,7 +227,7 @@ export function RecordsColumnPicker({
             </div>
           ))}
         </div>
-      </PopoverContent>
+      </PickerSurface>
     </Popover>
   );
 }
