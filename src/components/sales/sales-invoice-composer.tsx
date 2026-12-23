@@ -28,6 +28,7 @@
  * documents. Posting custody through a sale would push customer grain into the
  * mill's revenue — the one outcome the custody design exists to prevent.
  */
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1928,6 +1929,22 @@ export function SalesInvoiceComposer({
             </div>
           )}
 
+          {/* آخر فاتورة على الجوال — نفس موضعها في فاتورة المشتريات */}
+          {lastInvoice?.number && (
+            <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setLuxuryPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
+              >
+                <Receipt className="size-3.5" />
+                <span>
+                  {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
+                </span>
+              </button>
+            </div>
+          )}
+
           <div
             ref={rootRef}
             data-form-nav-scope
@@ -1938,7 +1955,8 @@ export function SalesInvoiceComposer({
             <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
                 {/* ترويسة المستند */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
+                {/* على الجوال تختفي هذه الترويسة، ويحل محلها صف البحث + المستودع (مطابق للمشتريات). */}
+                <div className="hidden shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2 lg:flex">
                   <div className="flex items-center gap-2">
                     <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
                       <FileText className="size-3.5" />
@@ -1985,26 +2003,39 @@ export function SalesInvoiceComposer({
                 </div>
 
                 {/* البحث + البنود — الجسم الوحيد الذي يتمرّر */}
-                <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
-                  <div ref={finderRef} className="shrink-0">
-                    <InvoiceProductFinder
-                      products={effectiveProducts}
-                      isRtl={isRtl}
-                      allowNegativeSales={allowNegativeSales}
-                      disabled={loading || (isEditMode && !editHydrated)}
-                      loading={productsLoading}
-                      onPick={addProduct}
-                      onTabForward={() =>
-                        // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
-                        rootRef.current
-                          ?.querySelector<HTMLInputElement>("[data-line-grid] input")
-                          ?.focus()
-                      }
-                    />
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
+                  <div className="-mx-2.5 -mt-2.5 flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:-mx-3 sm:-mt-3 sm:p-3 lg:mx-0 lg:mt-0 lg:border-0 lg:bg-none lg:p-0">
+                    <div ref={finderRef} className="min-w-0 flex-1">
+                      <InvoiceProductFinder
+                        products={effectiveProducts}
+                        isRtl={isRtl}
+                        allowNegativeSales={allowNegativeSales}
+                        disabled={loading || (isEditMode && !editHydrated)}
+                        loading={productsLoading}
+                        onPick={addProduct}
+                        onTabForward={() =>
+                          // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
+                          rootRef.current
+                            ?.querySelector<HTMLInputElement>("[data-line-grid] input")
+                            ?.focus()
+                        }
+                      />
+                    </div>
+                    {hasMultiWarehouse && warehouses.length > 1 && (
+                      <WarehousePicker
+                        options={warehouses}
+                        value={warehouseId}
+                        onChange={setWarehouseId}
+                        lang={isRtl ? "ar" : "en"}
+                        disabled={loading || (isEditMode && !editHydrated)}
+                        compactOnSmall
+                        className="h-11 shrink-0 lg:hidden"
+                      />
+                    )}
                   </div>
 
                   <div
-                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar"
+                    className="min-h-0 flex-1 overflow-visible custom-scrollbar lg:overflow-y-auto lg:overscroll-contain"
                     data-line-grid
                   >
                     {loading || (isEditMode && !editHydrated && !editLoadError) ? (
@@ -2038,7 +2069,7 @@ export function SalesInvoiceComposer({
                     )}
                   </div>
 
-                  <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground">
+                  <p className="hidden shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground md:flex">
                     <span className="inline-flex items-center gap-0.5">
                       <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
                       {isRtl ? "بين البنود" : "lines"}
@@ -2246,7 +2277,7 @@ export function SalesInvoiceComposer({
           }}
         />
 
-        <div className="fixed inset-x-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
           <div className="min-w-0 flex-1">
             <span className="block text-[10px] text-muted-foreground">
               {isRtl ? "إجمالي الفاتورة" : "Invoice total"}

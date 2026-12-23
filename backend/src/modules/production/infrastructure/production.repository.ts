@@ -44,6 +44,15 @@ export interface ProductDetails {
 
 @Injectable()
 export class ProductionRepository {
+  /** العملة الأساسية للمنشأة — مخزّنة في company_settings.currency (كما في المشتريات). */
+  async getBaseCurrency(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ currency: string | null }>(
+      "SELECT currency FROM public.company_settings WHERE id = 1",
+    );
+    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+  }
+
   async nextProductionOrderNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('production_order') AS n",
@@ -990,7 +999,7 @@ export class ProductionRepository {
               ee.reference,
               ee.expense_date::text,
               ca.expense_account_code AS account_code,
-              coalesce(acc.name_ar, acc.name) AS account_name_ar,
+              acc.name_ar AS account_name_ar,
               coalesce(el.description, ee.description) AS description,
               coalesce(el.net_amount, ca.amount)::text AS net_amount,
               greatest(
@@ -1031,7 +1040,7 @@ export class ProductionRepository {
                   pm.id AS payment_method_id,
                   CASE
                     WHEN ba.id IS NOT NULL THEN 'bank_transfer'
-                    WHEN pm.id IS NOT NULL THEN coalesce(pm.method_type::text, 'cash')
+                    WHEN pm.id IS NOT NULL THEN coalesce(pm.legacy_id, 'cash')
                     ELSE 'cash'
                   END AS payment_method
              FROM public.journal_entries dcje
@@ -1039,11 +1048,12 @@ export class ProductionRepository {
              JOIN public.accounts va ON va.id = dcl.account_id
              LEFT JOIN public.cashboxes cb ON cb.account_id = va.id AND cb.is_active = true
              LEFT JOIN public.company_bank_accounts ba ON ba.account_id = va.id AND ba.is_active = true
-             LEFT JOIN public.payment_methods pm ON pm.account_id = va.id AND pm.is_active = true
+             LEFT JOIN public.payment_methods pm ON pm.default_account_code = va.code AND pm.is_active = true
+                  AND NOT pm.is_credit_term
             WHERE dcje.source_type = 'production_direct_cost_payment'
               AND dcje.source_id = ee.id
               AND dcje.status <> 'REVERSED'
-            ORDER BY dcl.id ASC
+            ORDER BY dcl.id ASC, pm.sort_order ASC NULLS LAST, pm.id ASC
             LIMIT 1
          ) vessel ON true
         WHERE ca.production_order_id = $1::uuid
@@ -1088,7 +1098,7 @@ export class ProductionRepository {
       source_type: string;
       status: string;
     }>(
-      `SELECT DISTINCT je.id::text, je.entry_number, je.entry_date::text, je.memo, je.source_type, je.status, je.created_at
+      `SELECT je.id::text, je.entry_number, je.entry_date::text, je.memo, je.source_type, je.status, je.created_at
          FROM public.journal_entries je
         WHERE (je.source_type IN ('production_order', 'production_material_issue', 'production_completion')
                AND je.source_id = $1::uuid)
@@ -1341,7 +1351,7 @@ export class ProductionRepository {
       source_type: string | null;
       source_id: string | null;
     }>(
-      `SELECT DISTINCT je.id::text, je.entry_date::text, je.source_type, je.source_id::text, je.created_at
+      `SELECT je.id::text, je.entry_date::text, je.source_type, je.source_id::text, je.created_at
          FROM public.journal_entries je
         WHERE je.status = 'POSTED'
           AND je.reverses_id IS NULL

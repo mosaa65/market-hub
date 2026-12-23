@@ -512,7 +512,11 @@ export class PurchasingRepository {
       inventory_policy: string | null;
       attributes: Record<string, unknown> | null;
     }>(
-      "SELECT item_class::text, item_nature::text, inventory_policy::text, attributes FROM public.products WHERE id = $1::uuid",
+      // to_jsonb بدل قراءة العمود مباشرة: يعيد NULL إن لم يُطبَّق ترحيل 20261231000029 بعد،
+      // فلا تتوقف كل المشتريات بالخطأ 42703 على قاعدة ينقصها العمود.
+      `SELECT p.item_class::text, p.item_nature::text, p.inventory_policy::text,
+              to_jsonb(p) -> 'attributes' AS attributes
+         FROM public.products p WHERE p.id = $1::uuid`,
       [productId],
     );
     const r = rows[0];

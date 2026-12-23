@@ -62,7 +62,11 @@ export function MillingSectionTitle({
         )}
         <div>
           <h2 className="text-sm font-bold text-foreground">{title}</h2>
-          {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+          {subtitle && (
+            <p data-section-subtitle className="text-xs text-muted-foreground">
+              {subtitle}
+            </p>
+          )}
         </div>
       </div>
       {action}

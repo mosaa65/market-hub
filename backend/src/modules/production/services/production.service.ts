@@ -377,10 +377,7 @@ export class ProductionService {
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
       // H-05: توحيد تاريخ قيد الدفع مع تاريخ التشغيلة وجلب العملة الأساسية من الإعدادات
       const entryDate = productionDate;
-      const { rows: settingsRows } = await tx.query<{ base_currency_code: string | null }>(
-        `SELECT base_currency_code FROM public.company_settings WHERE id = 1 LIMIT 1`,
-      );
-      const baseCurrency = (settingsRows[0]?.base_currency_code ?? "YER").trim().toUpperCase();
+      const baseCurrency = await this.productionRepo.getBaseCurrency(tx);
       const { rows: entryRows } = await tx.query<{ id: string }>(
         `INSERT INTO public.expense_entries
            (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,

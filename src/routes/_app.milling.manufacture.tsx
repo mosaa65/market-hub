@@ -1097,7 +1097,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     );
 
   /** نهاية قسم التكاليف: زر الإنتاج. */
-  const goToSubmit = () => focusElement(submitButtonRef.current);
+  const goToSubmit = () =>
+    focusElement(
+      submitButtonRef.current?.offsetParent
+        ? submitButtonRef.current
+        : document.querySelector<HTMLElement>("[data-mobile-summary-submit]"),
+    );
 
   /** حلقة Enter على قسم التكاليف: بند ← مبلغ ← طريقة السداد ← بيان ← بند تالٍ ← زر الإنتاج. */
   const advanceInCostRow = (index: number) => {
@@ -1138,13 +1143,13 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
          * (بلا تمرير متداخل)، بينما يبقى شريط الإجمالي والترحيل ثابتًا في الأسفل.
          * من lg وأعلى يعود التخطيط لعمودين بارتفاع الشاشة وتمرير داخلي لكل عمود.
          */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain scroll-smooth p-2 pb-28 sm:p-2.5 lg:overflow-hidden lg:pb-2.5 [-webkit-overflow-scrolling:touch]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1 pb-28 sm:p-2.5 sm:pb-28 lg:overflow-hidden lg:pb-2.5">
           {/* ─── الكاونتر الرئيسي: شبكة التشغيل (يمين) + سلة الملخص والترحيل (يسار) ─── */}
           <div className="grid shrink-0 grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-12 lg:gap-2.5 lg:overflow-hidden">
             {/* الجانب الأيمن: المواد المصروفة + النواتج المستلمة + التكاليف المباشرة + الفاقد */}
             <div className="lg:col-span-7 xl:col-span-8 flex flex-col rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden lg:h-full lg:min-h-0">
               {/* ترويسة بطاقة الإنتاج */}
-              <div className="flex flex-col gap-2 border-b border-border/70 px-3 py-2.5 bg-muted/20 shrink-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2.5 shrink-0 sm:px-4">
                 <div className="flex items-center gap-2 flex-wrap">
                   {isEditMode ? (
                     <Pencil className="size-4 text-amber-500" />
@@ -1162,8 +1167,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     </span>
                   )}
                 </div>
-                {/* أزرار الترويسة: صف واحد يتمرّر أفقيًا على الجوال بدل التفافها على عدة أسطر */}
-                <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+                {/* أزرار الترويسة: مختصرة على الجوال لتبقى في صف العنوان نفسه */}
+                <div className="flex flex-wrap items-center gap-1.5">
                   {isEditMode && editOrderId && (
                     <>
                       <button
@@ -1188,7 +1193,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted"
                   >
                     <ClipboardList className="size-3.5" />
-                    <span>سجل التشغيلات</span>
+                    <span>
+                      <span className="hidden sm:inline">سجل </span>التشغيلات
+                    </span>
                   </Link>
                   {!isEditMode && (
                     <>
@@ -1196,7 +1203,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         to="/milling/milling"
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
                       >
-                        <span>طحن حبوب العملاء</span>
+                        <span>
+                          طحن<span className="hidden sm:inline"> حبوب العملاء</span>
+                        </span>
                         <ArrowLeft className="size-3" />
                       </Link>
                       <button
@@ -1204,6 +1213,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         onClick={handleResetCounter}
                         className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
                         title="تفريغ الحقول وبدء تشغيلة جديدة"
+                        aria-label="عملية جديدة"
                       >
                         <RefreshCw className="size-3" />
                         <span className="hidden sm:inline">عملية جديدة</span>
@@ -1214,7 +1224,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
               </div>
 
               {/* منطقة العمل القابلة للتمرير الداخلي */}
-              <div className="p-3 space-y-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scrollbar">
+              <div className="space-y-3.5 p-2.5 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scrollbar">
                 {isEditMode && !canEditProduction && (
                   <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
                     <ShieldAlert className="size-4 shrink-0" />
@@ -1265,12 +1275,13 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   </div>
                 )}
                 {/* ─── 1. المواد المصروفة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
-                <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
+                <div className="space-y-2.5 border-b border-border/60 pb-3.5 lg:rounded-2xl lg:border lg:border-border/80 lg:bg-surface-2/30 lg:p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Wheat className="size-4 text-amber-500" />
                       <h4 className="text-xs font-bold text-foreground">
-                        المواد المصروفة (تُخصم من مخزون المنشأة)
+                        المواد المصروفة{" "}
+                        <span className="hidden sm:inline">(تُخصم من مخزون المنشأة)</span>
                       </h4>
                     </div>
                     <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
@@ -1349,12 +1360,15 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                 </div>
 
                 {/* ─── 2. النواتج المستلمة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
-                <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
+                <div className="space-y-2.5 border-b border-border/60 pb-3.5 lg:rounded-2xl lg:border lg:border-border/80 lg:bg-surface-2/30 lg:p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Package className="size-4 text-emerald-600" />
                       <h4 className="text-xs font-bold text-foreground">
-                        النواتج المستلمة (تنقل التكلفة للمخزون وتحدّث المتوسط المرجح)
+                        النواتج المستلمة{" "}
+                        <span className="hidden sm:inline">
+                          (تنقل التكلفة للمخزون وتحدّث المتوسط المرجح)
+                        </span>
                       </h4>
                     </div>
                     <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
@@ -1429,7 +1443,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   />
                 </div>
 
-                <MillingPanel>
+                <MillingPanel className="[&_[data-section-subtitle]]:hidden sm:[&_[data-section-subtitle]]:block">
                   <MillingSectionTitle
                     icon={<Coins className="h-4 w-4" />}
                     title="تكاليف مباشرة للتشغيلة"
@@ -1462,12 +1476,21 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       </div>
                     }
                   />
-                  <div className="space-y-4 p-3 sm:p-4">
+                  <div
+                    className={cn(
+                      "space-y-4 p-3 sm:p-4",
+                      // لا مساحة فارغة على الجوال ما دام لا يوجد بند تكلفة يُعرض.
+                      directCosts.length === 0 &&
+                        expenses.length === 0 &&
+                        !(canAllocateExpenses && expenseSources.length > 0) &&
+                        "hidden sm:block",
+                    )}
+                  >
                     {/* 1. المسار البسيط المباشر: اختر البند والمبلغ وطريقة السداد */}
                     {canDirectPostCosts && (
                       <div className="space-y-2.5">
                         {directCosts.length === 0 ? (
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border/80 bg-surface-2/30 p-3.5">
+                          <div className="hidden flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed sm:flex border-border/80 bg-surface-2/30 p-3.5">
                             <div className="space-y-0.5">
                               <p className="text-xs font-bold text-foreground">
                                 لا توجد تكاليف مباشرة مضافة بعد (اختياري)
@@ -1739,7 +1762,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   </div>
                 </MillingPanel>
 
-                <MillingPanel>
+                <MillingPanel className="[&_[data-section-subtitle]]:hidden sm:[&_[data-section-subtitle]]:block">
                   <MillingSectionTitle
                     icon={<Scale className="h-4 w-4" />}
                     title="الفاقد الإنتاجي"
@@ -1943,7 +1966,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   />
                 </div>
 
-                <div className="space-y-3 p-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto custom-scrollbar">
+                <div className="space-y-3 p-2.5 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scrollbar">
                   {/* بيانات التشغيلة مدمجة داخل السلة لتوفير المساحة */}
                   <div className="space-y-2.5 rounded-xl border border-border/70 bg-surface-2/40 p-3">
                     <MillingField label="المستودع / المخزن *">
@@ -1973,7 +1996,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       </div>
                     </MillingField>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 2xl:grid-cols-2">
                       <MillingField label="تاريخ الإنتاج *">
                         <PosDatePicker
                           value={productionDate}
@@ -2123,6 +2146,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           </div>
           <button
             type="button"
+            data-mobile-summary-submit
             disabled={
               !formValid ||
               submit.isPending ||
