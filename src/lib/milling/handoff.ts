@@ -1,14 +1,17 @@
 /**
  * تسليم السياق بين مراحل المطحنة: الاستلام ← الطحن ← التسليم.
  *
- * بعد الاستلام أو الطحن يظهر إشعار (دقيقتان) بزر للانتقال للمرحلة التالية.
+ * بعد الاستلام أو الطحن يظهر إشعار نظام عادي (دقيقتان) بزر أيقوني للانتقال.
  * عند الضغط تُحفظ بيانات المرحلة (العميل، المستودع، الأصناف والكميات) في
  * sessionStorage تحت معرّف قصير يُمرَّر في الرابط، فتقرؤه الشاشة التالية مرة
  * واحدة وتجهّز النموذج كاملاً.
  */
 import { createElement } from "react";
 import { toast } from "@/components/ui/sonner";
-import { MillingNextStepToast } from "@/components/milling/milling-next-step-toast";
+import {
+  MillingNextStepAction,
+  MillingNextStepIcon,
+} from "@/components/milling/milling-next-step-toast";
 
 export type MillingHandoffTarget = "milling" | "delivery";
 
@@ -94,31 +97,34 @@ export function clearMillingHandoff(id: string | undefined | null) {
 }
 
 /**
- * إشعار نجاح يبقى دقيقتين بزر للانتقال إلى المرحلة التالية وزر «إخفاء».
- * يظهر في موضع الإشعارات المعتمد في التطبيق (أعلى اليمين افتراضياً) بتصميم أفقي
- * مدمج: التفاصيل شرائح قصيرة، والأزرار في صف واحد أسفل البطاقة.
+ * إشعار نجاح عادي (نفس مقاس وتراكم إشعارات النظام) يبقى دقيقتين، بأيقونة
+ * المرحلة التالية وزر انتقال أيقوني صغير؛ الإغلاق بزر الإغلاق الموحّد أو السحب.
  */
 export function showMillingNextStepToast(opts: {
   id: string;
   title: string;
-  /** تفاصيل قصيرة تُعرض كشرائح (العميل، رقم السند...). */
+  /** تفاصيل قصيرة (العميل، رقم السند...) تُعرض في سطر الوصف مفصولة بنقطة. */
   details?: Array<string | null | undefined | false>;
   actionLabel: string;
   onAction: () => void;
+  /** المرحلة التالية لاختيار الأيقونة (افتراضياً الطحن). */
+  kind?: "milling" | "delivery";
 }) {
   const details = (opts.details ?? []).filter((d): d is string => Boolean(d));
-  toast.custom(
-    (toastId) =>
-      createElement(MillingNextStepToast, {
-        title: opts.title,
-        details,
-        actionLabel: opts.actionLabel,
-        onAction: () => {
-          opts.onAction();
-          toast.dismiss(toastId);
-        },
-        onDismiss: () => toast.dismiss(toastId),
-      }),
-    { id: opts.id, duration: MILLING_NEXT_STEP_TOAST_MS, unstyled: true },
-  );
+  const kind = opts.kind ?? "milling";
+  const id = opts.id;
+  toast.success(opts.title, {
+    id,
+    description: details.length ? details.join(" · ") : undefined,
+    duration: MILLING_NEXT_STEP_TOAST_MS,
+    icon: createElement(MillingNextStepIcon, { kind }),
+    className: "vortex-toast-next-step",
+    action: createElement(MillingNextStepAction, {
+      label: opts.actionLabel,
+      onClick: () => {
+        opts.onAction();
+        toast.dismiss(id);
+      },
+    }),
+  });
 }

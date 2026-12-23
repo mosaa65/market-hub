@@ -1216,17 +1216,17 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "milling-intake",
     path: "/milling/intake",
-    titleAr: "استلام الحبوب والأجور",
-    titleEn: "Grain Intake & Fees",
-    descriptionAr: "استلام أنواع الحبوب المتعددة بسند واحد وفاتورة أجور رسمية",
-    descriptionEn: "Receive multiple grain types with one document and fee invoice",
+    titleAr: "استلام الحبوب",
+    titleEn: "Grain Intake",
+    descriptionAr: "استلام حبوب العميل (أمانة) بأنواع متعددة في سند واحد؛ الأجور تُحتسب عند الطحن",
+    descriptionEn: "Receive customer-owned grain (custody) in one document; fees are charged at milling",
     keywords: withSynonyms(
-      ["استلام", "فاتورة أجور", "حبوب", "سند استلام", "intake"],
+      ["استلام", "أمانة", "حبوب", "سند استلام", "intake"],
       SEARCH_SYNONYMS.milling,
     ),
     category: "milling",
     moduleId: "milling_operations",
-    // الاستلام وفواتير الأجور: فاتورة عمل مالي — المحاسب يصدرها.
+    // استلام الأمانات (وفواتير أجور السندات القديمة عند تعديلها).
     requiredRoles: ["owner", "manager", "accountant", "warehouse"],
     i18nKey: "nav.milling_intake",
   },
