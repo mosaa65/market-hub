@@ -23,6 +23,7 @@ import { SalesRepository, round2 } from "../../sales/infrastructure/sales.reposi
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { StockRepository } from "../../stock/infrastructure/stock.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
+import { MillingSchemaRepairService } from "../infrastructure/milling-schema-repair.service";
 import {
   CustodyIntakeDto,
   CustodyMillingDto,
@@ -84,7 +85,16 @@ export class MillingService {
     private readonly cacheService: CacheService,
     private readonly stockEngine: StockEngine,
     private readonly stockRepo: StockRepository,
+    private readonly schemaRepair: MillingSchemaRepairService,
   ) {}
+
+  /**
+   * يضمن جاهزية مخطط أجور الطحن قبل فتح معاملة العمل. أي فشل هنا (صلاحيات
+   * قاعدة البيانات مثلاً) لا يُخفي السبب: الفحص داخل المعاملة يعرض رسالة واضحة.
+   */
+  private async ensureFeeStageSchema(): Promise<void> {
+    await this.schemaRepair.ensure().catch(() => undefined);
+  }
 
   private async millingCostsSettings(tx: any): Promise<{ enabled: boolean; ratePerBag: number }> {
     const { rows } = await tx.query(
@@ -369,6 +379,7 @@ export class MillingService {
     session: ServerSession,
     input: CustodyIntakeDto,
   ): Promise<{ entryId: string; receiptNumber: string }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -790,6 +801,7 @@ export class MillingService {
     dieselCost: number;
     laborCost: number;
   }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingEditRole(session, tx);
       const settings = await this.millingCostsSettings(tx);
@@ -1045,6 +1057,7 @@ export class MillingService {
     session: ServerSession,
     input: CustodyMillingDto,
   ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -1245,6 +1258,7 @@ export class MillingService {
     session: ServerSession,
     input: CustodyIntakeMultiDto,
   ): Promise<{ ok: boolean; receiptNumber: string; entryIds: string[] }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -1592,6 +1606,7 @@ export class MillingService {
     advanceApplied: number;
     remaining: number;
   }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner
       .withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
@@ -1858,6 +1873,7 @@ export class MillingService {
     session: ServerSession,
     input: MillingDocumentProcessDto,
   ): Promise<{ ok: boolean; referenceNumber: string; dieselCost: number; laborCost: number }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
@@ -1999,7 +2015,7 @@ export class MillingService {
     if (r.invoice_nullable !== "YES" || !r.has_prepaid || !r.has_op_invoices) {
       throw new BusinessRuleError(
         "قاعدة البيانات غير محدّثة: لم يُطبَّق ترحيل «أجور الطحن في مرحلة الطحن». " +
-          "طبّق الترحيل 20261231000024_repair_milling_fee_stage_schema.sql ثم أعد المحاولة.",
+          "طبّق الترحيل 20261231000025_repair_milling_fee_stage_schema.sql ثم أعد المحاولة.",
       );
     }
   }
@@ -2567,6 +2583,7 @@ export class MillingService {
     advanceApplied: number;
     remaining: number;
   }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner
       .withTransaction(async (tx) => {
         await this.assertMillingRole(session, tx);
@@ -2735,6 +2752,7 @@ export class MillingService {
     reversedJournalEntryId: string | null;
     newJournalEntryId: string | null;
   }> {
+    await this.ensureFeeStageSchema();
     return this.txRunner
       .withTransaction(async (tx) => {
         await this.assertMillingEditRole(session, tx);
