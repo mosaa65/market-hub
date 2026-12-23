@@ -405,6 +405,18 @@ export function resolveEventFields(
     // 1) إعداد الحدث V2 الصريح (المحفوظ في v2Events فقط) هو الأعلى.
     //    القيم المولدة افتراضيًا (غير المخزنة صراحةً) تترك المجال
     //    لمرآة V1 ثم للافتراضي المسجّل.
+    // الإيقاف العام قاطع: لا تسمح قيمة حدث قديمة true بإعادة تشغيل الحقل للجميع.
+    const globalDirectRaw = (legacy as Record<string, unknown> | undefined)?.[field];
+    const globalDirectValue = typeof globalDirectRaw === "boolean" ? globalDirectRaw : undefined;
+    const globalLegacyKey = (Object.entries(LEGACY_FIELD_ALIASES).find(([, v]) => v === field) ??
+      [])[0];
+    const globalLegacyValue = globalLegacyKey ? legacy[globalLegacyKey] : undefined;
+    if (globalDirectValue === false || globalLegacyValue === false) {
+      resolved[field] = false;
+      explicit.add(field);
+      continue;
+    }
+
     const storedValue = stored[field];
     // الإعداد المحفوظ صراحةً في v2Events هو الفيصل؛ وما عدا ذلك (توليد
     // defaultEventConfig التلقائي) يُتجاهل لصالح مرآة V1 ثم الافتراضي المسجّل.

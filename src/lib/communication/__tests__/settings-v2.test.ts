@@ -168,6 +168,14 @@ describe("تطبيق الحقل العام على جميع الأحداث", () =
         },
       },
     });
+    expect(
+      resolveEventFields(
+        toSettingsV2(settings),
+        "sales_invoice_share",
+        settings.fields as unknown as Record<string, unknown>,
+        settings.v2Events?.sales_invoice_share?.fields,
+      ).showGreeting,
+    ).toBe(false);
     const cleared = clearEventFieldOverrides(settings, "showGreeting");
     const migrated = toSettingsV2({ ...settings, v2Events: cleared });
 
