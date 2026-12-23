@@ -91,6 +91,9 @@ export class RecalcCustomerBalanceDto extends createZodDto(recalcCustomerBalance
 export const refundCustomerCreditSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   amount: z.number().positive({ message: "مبلغ الاسترداد يجب أن يكون أكبر من صفر" }),
+  /** عملة السند وسعر الصرف (اختياريان — افتراضي العملة الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
   paymentMethod: z.string().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
@@ -115,6 +118,9 @@ export const refundSupplierAdvanceSchema = z.object({
     .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, {
       message: "مبلغ الاسترداد يقبل خانتين عشريتين كحد أقصى",
     }),
+  /** عملة السند وسعر الصرف (اختياريان — افتراضي العملة الأساسية). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  exchangeRate: z.number().positive().nullable().optional(),
   paymentMethod: z.string().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),

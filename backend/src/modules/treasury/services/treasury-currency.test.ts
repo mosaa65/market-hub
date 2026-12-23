@@ -506,3 +506,49 @@ test("exchange transfer between two foreign currencies records both line rates a
   const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
   assert.equal(debit, credit);
 });
+
+test("customer refund in foreign currency honours the vessel currency and posts base amounts", async () => {
+  let capturedPayment: any = null;
+  const { service, captured } = buildService({
+    treasuryRepo: {
+      customerLedgerBalance: async () => -1000,
+      nextTreasuryPaymentVoucherNumber: async () => "CPV-1",
+      insertCustomerPayment: async (_tx: unknown, p: any) => {
+        capturedPayment = p;
+        return "refund-1";
+      },
+    },
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("JOIN public.accounts a ON a.id = c.account_id")) {
+        return { rows: [{ code: "1101" }] };
+      }
+      if (sql.includes("FROM public.cashboxes")) {
+        if (sql.includes("currency_code")) return { rows: [{ c: "USD" }] };
+        return { rows: [{ ok: true }] };
+      }
+      return { rows: [] };
+    },
+    currencyService: { resolveRateInner: async () => ({ rate: 2650, via: "DIRECT" }) },
+  });
+
+  // صرف رصيد دائن للعميل بعملة USD إلى صندوق USD: 100 USD × 2650 = 265,000 بالأساسي.
+  await service.refundCustomerCredit(session, {
+    customerId: CUSTOMER_ID,
+    amount: 100,
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    paymentMethod: "cash",
+    cashboxId: FROM_CASHBOX,
+  } as never);
+
+  assert.ok(capturedPayment, "payment should be inserted");
+  assert.equal(capturedPayment.currencyCode, "USD");
+  assert.equal(capturedPayment.exchangeRate, 2650);
+  assert.equal(capturedPayment.amount, 265000);
+  const lines = (captured.journal?.lines ?? []) as any[];
+  const debit = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credit = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  assert.equal(debit, credit);
+  assert.equal(debit, 265000);
+});

@@ -19,6 +19,17 @@ assert.equal(
   "INV-2026-11-0042",
 );
 
+assert.equal(
+  formatDocumentNumber(372, {
+    prefix: "INV",
+    format: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+    padding: 4,
+    separator: "-",
+    at: new Date("2026-12-23T12:00:00Z"),
+  }),
+  "INV-2026-12-0372",
+);
+
 // 2. Changing separator to "/" actually changes the formatted output
 assert.equal(
   formatDocumentNumber(42, {

@@ -18,9 +18,8 @@
 --   المصدر كان يضعها داخل الترحيل — نُقلت هنا عند الدمج.
 --
 -- ── القيم تعكس السلوك الحالي ────────────────────────────────────────────────
---   العمود `date_part` قيمته 'none' للجميع، والصيغة تحمل `{YYYY}{MM}` صراحةً.
---   هذا مقصود: العدد لا يُصفَّر شهريًا ولا سنويًا، والتاريخ عرضٌ في الاسم فقط.
---   فالترقيم متصل أبدًا، ولا يتكرر رقم أبدًا عبر السنوات.
+--   الصيغة تحمل السنة والشهر، بينما `reset_policy = 'never'` يبقي التسلسل
+--   متصلاً ولا يعيده شهريًا أو سنويًا.
 --
 -- ── ⚠️ لا تُغيَّر الأرقام بعد الإصدار ───────────────────────────────────────
 --   الرقم يُخزَّن نصًا على صف المستند عند إنشائه. فتعديل صف هنا يُغيّر
@@ -38,44 +37,44 @@ BEGIN;
 --   document_type  مفتاح النوع — يطابق ما تمرّره الدوال: 'sales_invoice'…
 --   section        تجميع للعرض في الشاشة الإدارية فقط، لا أثر تشغيلي
 --   label_ar/en    الاسم المعروض في الشاشة
---   prefix         البادئة: INV · SR · PO · JV …
+--   prefix         البادئة: INV · SRT · PIN · JRN …
 --   format_tokens  القالب. الرموز: {PREFIX} {SEQ} {YYYY} {YY} {MM} {DD}
 --   padding        عدد أصفار الحشو. 0 = بلا حشو
---   date_part      'none' — لا يُصفَّر العدّاد. التاريخ في القالب عرضٌ فقط
+--   date_part      أجزاء التاريخ المعروضة؛ إعادة العدّ يحددها reset_policy
 INSERT INTO public.document_numbering
   (document_type, section, label_ar, label_en, prefix, separator, format_tokens, padding, date_part)
 VALUES
   -- ── المبيعات ──────────────────────────────────────────────────────────────
-  ('sales_invoice',    'sales',      'فاتورة مبيعات',   'فاتورة مبيعات',     'INV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('sales_return',     'sales',      'مرتجع مبيعات',    'مرتجع مبيعات',      'SR',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('quotation',        'sales',      'عرض سعر',         'عرض سعر',           'QUO',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('sales_order',      'sales',      'أمر بيع',         'أمر بيع',           'SO',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('sales_invoice',    'sales',      'فاتورة مبيعات',   'فاتورة مبيعات',     'INV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('sales_return',     'sales',      'مرتجع مبيعات',    'مرتجع مبيعات',      'SRT',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('quotation',        'sales',      'عرض سعر',         'عرض سعر',           'QUO',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('sales_order',      'sales',      'أمر بيع',         'أمر بيع',           'SOR',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
 
   -- ── المشتريات ─────────────────────────────────────────────────────────────
-  ('purchase_invoice', 'purchase',   'فاتورة مشتريات',  'فاتورة مشتريات',    'PO',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('purchase_return',  'purchase',   'مرتجع مشتريات',   'مرتجع مشتريات',     'PR',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('purchase_order',   'purchase',   'أمر شراء',         'أمر شراء',          'PO',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('purchase_invoice', 'purchase',   'فاتورة مشتريات',  'فاتورة مشتريات',    'PIN',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('purchase_return',  'purchase',   'مرتجع مشتريات',   'مرتجع مشتريات',     'PRT',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('purchase_order',   'purchase',   'أمر شراء',         'أمر شراء',          'POR',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
 
   -- ── المخزون ───────────────────────────────────────────────────────────────
-  ('goods_receipt',    'inventory',  'سند استلام',      'سند استلام',        'GRN',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('stock_transfer',   'inventory',  'تحويل مخزني',     'تحويل مخزني',       'TR',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('stock_adjustment', 'inventory',  'تسوية مخزنية',    'تسوية مخزنية',      'ADJ',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('goods_receipt',    'inventory',  'سند استلام',      'سند استلام',        'GRN',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('stock_transfer',   'inventory',  'تحويل مخزني',     'تحويل مخزني',       'STR',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('stock_adjustment', 'inventory',  'تسوية مخزنية',    'تسوية مخزنية',     'ADJ',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
 
   -- ── المطحنة ──────────────────────────────────────────────────────
-  ('milling_intake',   'milling',    'سند استلام أمانات', 'سند استلام أمانات', 'MI',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('milling_service',  'milling',    'سند خدمة طحن',    'سند خدمة طحن',      'MS',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('milling_intake',   'milling',    'سند استلام أمانات', 'سند استلام أمانات', 'MIN',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('milling_service',  'milling',    'سند خدمة طحن',    'سند خدمة طحن',      'MSV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
 
   -- ── السندات والمالية ──────────────────────────────────────────────────────
-  ('customer_payment', 'receipts',   'سند قبض عميل',    'سند قبض عميل',      'RV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('supplier_payment', 'payments',   'سند صرف مورد',    'سند صرف مورد',      'PV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('expense',          'payments',   'سند مصروف',       'سند مصروف',         'EXP',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('journal_entry',    'finance',    'قيد يومية',       'قيد يومية',         'JV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('customer_payment', 'receipts',   'سند قبض عميل',    'سند قبض عميل',      'CRP',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('supplier_payment', 'payments',   'سند صرف مورد',   'سند صرف مورد',      'SPV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('expense',          'payments',   'سند مصروف',       'سند مصروف',         'EXP',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('journal_entry',    'finance',    'قيد يومية',       'قيد يومية',         'JRN',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
 
   -- ── سندات الخزينة والإنتاج والأمانات (تُستخدم من الباك اند مباشرة) ────────
-  ('customer_receipt', 'receipts',   'سند قبض عميل',    'Customer Receipt',  'CRV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('supplier_voucher', 'payments',   'سند صرف مورد',    'Supplier Voucher',  'SVV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('custody_receipt',  'milling',    'سند حركة أمانة',  'Custody Receipt',   'CR',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('production_order', 'production', 'أمر إنتاج',       'Production Order',  'PRO',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none')
+  ('customer_receipt', 'receipts',   'سند قبض عميل',    'Customer Receipt',  'CRV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('supplier_voucher', 'payments',   'سند صرف مورد',    'Supplier Voucher',  'SVV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('custody_receipt',  'milling',    'سند حركة أمانة',  'Custody Receipt',   'CTR',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month'),
+  ('production_order', 'production', 'أمر إنتاج',       'Production Order',  'PRO',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'year_month')
 -- ⚠️ صيغة ON CONFLICT تطابق فهرس التعبير في الترحيل 14 حرفيًا.
 -- لا نكتب (document_type, scope, scope_id) مجرّدة: scope_id = NULL لا يتعارض
 -- مع NULL في SQL، فيمرّ الصف مكررًا كل تشغيل. راجع الشرح في الترحيل 14.

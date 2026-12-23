@@ -692,10 +692,24 @@ export class TreasuryService {
       const paymentDate = input.paymentDate ?? businessTodayKey();
       const voucherNumber = await this.treasuryRepo.nextTreasuryPaymentVoucherNumber(tx);
 
+      // بند 2.3: عملة السند وسعرها — تطابق عملة الوعاء الثابتة (صندوق/بنك).
+      const fx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: paymentDate,
+        companyId: resolveCompanyContext(session).companyId,
+      });
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
+      const baseAmount = round2(amount * fx.exchangeRate);
+
       const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
         customerId: input.customerId,
         invoiceId: null,
-        amount,
+        amount: baseAmount,
         paymentMethod: input.paymentMethod ?? "cash",
         paymentDate,
         notes: input.notes ?? null,
@@ -707,6 +721,9 @@ export class TreasuryService {
         status: "COMPLETED",
         createdBy: session.userId,
         transactionType: "refund",
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: amount,
       });
 
       const ledgerNote = [input.notes?.trim() || null, `سند صرف عميل رقم: ${voucherNumber}`]
@@ -724,7 +741,7 @@ export class TreasuryService {
           paymentId,
           ledgerNote,
           resolveBusinessTimestamp(paymentDate),
-          String(amount),
+          String(baseAmount),
           session.userId,
           `customer_refund:${paymentId}`,
         ],
@@ -745,18 +762,26 @@ export class TreasuryService {
         sourceType: "customer_refund",
         sourceId: paymentId,
         isSystem: true,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
         lines: [
           {
             account_code: "1211",
-            debit: amount,
+            debit: baseAmount,
             partner_type: "customer",
             partner_id: input.customerId,
             memo: `صرف من رصيد العميل — سند ${voucherNumber}`,
+            currency_code: fx.currencyCode,
+            exchange_rate: fx.exchangeRate,
+            original_debit: amount,
           },
           {
             account_code: creditAccount,
-            credit: amount,
+            credit: baseAmount,
             memo: `سند صرف عميل ${voucherNumber}`,
+            currency_code: fx.currencyCode,
+            exchange_rate: fx.exchangeRate,
+            original_credit: amount,
           },
         ],
       });
