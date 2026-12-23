@@ -315,8 +315,14 @@ export function PurchaseSummaryPanel({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                // تخطي الحقول المخفية (الخصم والملاحظة) والقفز مباشرة لزر الإصدار
-                rootRef.current?.querySelector<HTMLElement>("[data-summary-submit]")?.focus();
+                // تخطي الحقول المخفية والقفز إلى زر التسجيل الظاهر في هذا المقاس.
+                const selector = window.matchMedia("(min-width: 1024px)").matches
+                  ? "[data-summary-submit]"
+                  : "[data-mobile-summary-submit]";
+                (
+                  rootRef.current?.querySelector<HTMLElement>(selector) ??
+                  document.querySelector<HTMLElement>(selector)
+                )?.focus();
               }
             }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
@@ -395,7 +401,7 @@ export function PurchaseSummaryPanel({
       </div>
 
       {/* ═══ بطاقة الإجمالي + التفصيل المالي + الإصدار — مثبّتة أسفل العمود ═══ */}
-      <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
+      <div className="hidden shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2 lg:block">
         <div className="mb-2">
           <PosTotalsCard
             countLabel={isRtl ? "عدد البنود" : "Line items"}
