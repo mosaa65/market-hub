@@ -5,13 +5,15 @@
  * والخادم يعيد حسابهما ولا يقبلهما من الواجهة.
  */
 import * as React from "react";
-import { Eraser, FileSearch, ListChecks, Package } from "lucide-react";
+import { Eraser, FileSearch, ListChecks, PackageX } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { quantityIncrementDecimals } from "@/lib/invoice-returnable-quantities";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
+import { ItemRoleAvatar } from "@/components/products/item-role-avatar";
 
 export interface ReturnGridLine {
   key: string;
@@ -19,6 +21,9 @@ export interface ReturnGridLine {
   product_id: string;
   name: string;
   sku: string | null;
+  item_class?: string | null;
+  item_nature?: string | null;
+  inventory_policy?: string | null;
   unit_label: string;
   uom_id: string | null;
   sold: number;
@@ -129,40 +134,39 @@ export function ReturnLinesGrid({
     }
   }
 
-  if (!hasInvoice || (!loading && lines.length === 0)) {
+  if (!hasInvoice) {
     return (
-      <div className="flex h-full min-h-[240px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
-        <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-border/70 bg-surface-2 text-muted-foreground">
-          {hasInvoice ? <Package className="size-6" /> : <FileSearch className="size-6" />}
-        </div>
-        <h3 className="text-sm font-bold text-foreground">
-          {hasInvoice
-            ? isRtl
-              ? "لا توجد أسطر مخزنية في هذه الفاتورة"
-              : "This invoice has no stock lines"
-            : isRtl
-              ? "ابدأ باختيار الفاتورة الأصلية"
-              : "Start by choosing the original invoice"}
-        </h3>
-        <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-          {hasInvoice
-            ? isRtl
-              ? "لا يمكن إنشاء مرتجع لفاتورة بلا أصناف."
-              : "A return needs at least one item line."
-            : isRtl
-              ? "ابحث برقم الفاتورة أو اسم الطرف من الحقل في الأعلى؛ يُحدَّد الطرف والمستودع وتُملأ الأسطر تلقائياً."
-              : "Search by invoice number or party above; the party, warehouse and lines fill in automatically."}
-        </p>
-        {!hasInvoice && onRequestInvoice && (
-          <button
-            type="button"
-            onClick={onRequestInvoice}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-          >
-            {isRtl ? "اختيار فاتورة (F2)" : "Choose invoice (F2)"}
-          </button>
-        )}
-      </div>
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        icon={FileSearch}
+        onRequestAdd={onRequestInvoice}
+        title={isRtl ? "اختر الفاتورة الأصلية" : "Choose the original invoice"}
+        hint={
+          isRtl
+            ? "ابحث بالرقم أو اسم الطرف؛ تُملأ الأسطر تلقائياً"
+            : "Search by number or party; lines fill in automatically"
+        }
+        actionLabel={isRtl ? "اختيار فاتورة" : "Choose invoice"}
+        className="flex-1"
+      />
+    );
+  }
+
+  if (!loading && lines.length === 0) {
+    return (
+      <DocumentLinesEmptyState
+        isRtl={isRtl}
+        icon={PackageX}
+        shortcut={null}
+        accentClassName="from-amber-400/25 to-amber-500/5 text-amber-600 ring-amber-500/25 dark:text-amber-300"
+        title={isRtl ? "لا توجد أسطر مخزنية في هذه الفاتورة" : "This invoice has no stock lines"}
+        hint={
+          isRtl
+            ? "لا يمكن إنشاء مرتجع لفاتورة بلا أصناف."
+            : "A return needs at least one item line."
+        }
+        className="flex-1"
+      />
     );
   }
 
@@ -244,54 +248,64 @@ export function ReturnLinesGrid({
                       {toSystemDigits(index + 1)}
                     </td>
                     <td className="px-3 py-2 align-middle">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-semibold text-foreground">{line.name}</span>
-                        {line.sku && (
-                          <span className="rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
-                            {line.sku}
-                          </span>
-                        )}
-                        <span
-                          className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-primary"
-                          title={
-                            isRtl
-                              ? "الكمية المسجلة لهذا البند في الفاتورة الأصلية"
-                              : "Quantity of this line on the original invoice"
-                          }
-                        >
-                          {isRtl ? "في الفاتورة:" : "On invoice:"}
-                          <span className="font-mono tabular-nums">
-                            {toSystemDigits(line.sold.toFixed(decimals))}
-                          </span>
-                          {line.unit_label}
-                        </span>
-                        {(line.sold_after_purchase ?? 0) > 0 && (
+                      <div className="flex items-center gap-2.5">
+                        <ItemRoleAvatar
+                          size="xs"
+                          isRtl={isRtl}
+                          active={line.quantity > 0}
+                          itemClass={line.item_class}
+                          itemNature={line.item_nature}
+                          inventoryPolicy={line.inventory_policy}
+                        />
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="font-semibold text-foreground">{line.name}</span>
+                          {line.sku && (
+                            <span className="rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
+                              {line.sku}
+                            </span>
+                          )}
                           <span
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                            className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-primary"
                             title={
                               isRtl
-                                ? "كمية بيعت من بضاعة هذه الفاتورة ولا يمكن إرجاعها للمورد"
-                                : "Quantity already sold from this invoice; it cannot be returned"
+                                ? "الكمية المسجلة لهذا البند في الفاتورة الأصلية"
+                                : "Quantity of this line on the original invoice"
                             }
                           >
-                            {isRtl ? "مباع:" : "Sold:"}
+                            {isRtl ? "في الفاتورة:" : "On invoice:"}
                             <span className="font-mono tabular-nums">
-                              {toSystemDigits((line.sold_after_purchase ?? 0).toFixed(decimals))}
+                              {toSystemDigits(line.sold.toFixed(decimals))}
                             </span>
                             {line.unit_label}
                           </span>
-                        )}
-                        {exhausted && (
-                          <span className="rounded bg-muted px-1 text-[9px] font-semibold text-muted-foreground">
-                            {(line.sold_after_purchase ?? 0) > 0
-                              ? isRtl
-                                ? "لا كمية متبقية للإرجاع"
-                                : "Nothing left to return"
-                              : isRtl
-                                ? "أُرجع بالكامل"
-                                : "Fully returned"}
-                          </span>
-                        )}
+                          {(line.sold_after_purchase ?? 0) > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                              title={
+                                isRtl
+                                  ? "كمية بيعت من بضاعة هذه الفاتورة ولا يمكن إرجاعها للمورد"
+                                  : "Quantity already sold from this invoice; it cannot be returned"
+                              }
+                            >
+                              {isRtl ? "مباع:" : "Sold:"}
+                              <span className="font-mono tabular-nums">
+                                {toSystemDigits((line.sold_after_purchase ?? 0).toFixed(decimals))}
+                              </span>
+                              {line.unit_label}
+                            </span>
+                          )}
+                          {exhausted && (
+                            <span className="rounded bg-muted px-1 text-[9px] font-semibold text-muted-foreground">
+                              {(line.sold_after_purchase ?? 0) > 0
+                                ? isRtl
+                                  ? "لا كمية متبقية للإرجاع"
+                                  : "Nothing left to return"
+                                : isRtl
+                                  ? "أُرجع بالكامل"
+                                  : "Fully returned"}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-2 py-2 text-center align-middle">

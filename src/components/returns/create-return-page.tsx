@@ -16,7 +16,6 @@ import { formatAmountNumber } from "@/lib/format-preferences";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 
 import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
@@ -24,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { returnKeys } from "@/lib/query-keys";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import type { UnifiedDocumentData } from "@/lib/templates";
@@ -110,18 +111,19 @@ export function CreateReturnPage({
   const partiesQuery = useQuery({
     queryKey: [...returnKeys.all, "parties", kind],
     queryFn: () => fetchReturnParties(kind),
-    staleTime: 30_000,
+    staleTime: 5 * 60_000,
   });
   const warehousesQuery = useQuery({
     queryKey: [...returnKeys.all, "warehouses"],
     queryFn: fetchReturnWarehouses,
-    staleTime: 60_000,
+    staleTime: 10 * 60_000,
   });
   const invoicesQuery = useQuery({
     queryKey: returnKeys.sourceInvoices(kind, partyId, invoiceSearch),
     queryFn: () =>
       fetchReturnSourceInvoices(kind, { partyId: partyId || null, search: invoiceSearch }),
-    staleTime: 15_000,
+    // الكاش يبقى صالحاً لأن Realtime يبطله لحظياً عند أي بيع/شراء/سداد/مرتجع.
+    staleTime: 5 * 60_000,
     placeholderData: (prev) => prev,
   });
   const deepLinkQuery = useQuery({
@@ -139,6 +141,31 @@ export function CreateReturnPage({
     queryFn: () => fetchInvoiceReturnsTotal(kind, invoiceId),
     enabled: Boolean(invoiceId),
   });
+
+  /*
+   * تحديث لحظي: أي فاتورة جديدة أو سداد أو مرتجع (من هذا الجهاز أو غيره) يبطل
+   * كاش الفواتير وأسطرها والكميات المتاحة للإرجاع، فتظهر الأرقام الصحيحة فوراً
+   * دون إعادة فتح الشاشة.
+   */
+  useRealtimeInvalidate(
+    `returns:${kind}`,
+    isSales
+      ? [
+          "sales_invoices",
+          "sales_invoice_items",
+          "sales_returns",
+          "sales_return_items",
+          "customers",
+        ]
+      : [
+          "purchase_invoices",
+          "purchase_invoice_items",
+          "purchase_returns",
+          "purchase_return_items",
+          "suppliers",
+        ],
+    [returnKeys.all],
+  );
 
   const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const warehouses = useMemo(() => warehousesQuery.data ?? [], [warehousesQuery.data]);
@@ -191,6 +218,22 @@ export function CreateReturnPage({
     }
   }, []);
 
+  // تحديث لحظي للفاتورة المختارة نفسها: إن تغيّر سدادها أو إجماليها (سند من جهاز
+  // آخر مثلاً) تُستبدل بالنسخة الحديثة من القائمة دون فقد الكميات المُدخلة.
+  useEffect(() => {
+    if (!invoice) return;
+    const fresh = invoicesQuery.data?.find((row) => row.id === invoice.id);
+    if (
+      fresh &&
+      (fresh.paid !== invoice.paid ||
+        fresh.total !== invoice.total ||
+        fresh.payment_method !== invoice.payment_method ||
+        fresh.party_name !== invoice.party_name)
+    ) {
+      setInvoice(fresh);
+    }
+  }, [invoicesQuery.data, invoice]);
+
   // رابط مباشر ?invoiceId=
   useEffect(() => {
     if (deepLinkHandled.current || !deepLinkQuery.data) return;
@@ -230,6 +273,9 @@ export function CreateReturnPage({
         product_id: item.product_id,
         name: isRtl ? item.name : item.name_alt || item.name,
         sku: item.sku,
+        item_class: item.item_class ?? null,
+        item_nature: item.item_nature ?? null,
+        inventory_policy: item.inventory_policy ?? null,
         unit_label: item.unit_label,
         uom_id: item.uom_id,
         sold: Number(item.sold ?? item.available),
@@ -574,9 +620,12 @@ export function CreateReturnPage({
               className={cn("flex min-h-0 flex-1 flex-col", itemsQuery.isFetching && "opacity-70")}
             >
               {invoice && itemsQuery.isLoading ? (
-                <div className="flex min-h-[240px] items-center justify-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin text-primary" />
-                  {isRtl ? "جارٍ تحميل أسطر الفاتورة..." : "Loading invoice lines..."}
+                <div className="rounded-2xl border border-border/80 bg-surface shadow-xs">
+                  <FinderLoadingRows
+                    isRtl={isRtl}
+                    rows={5}
+                    label={isRtl ? "جارٍ تحميل أسطر الفاتورة…" : "Loading invoice lines…"}
+                  />
                 </div>
               ) : itemsQuery.error ? (
                 <div className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.06] p-4 text-xs text-rose-700 dark:text-rose-300">
