@@ -130,6 +130,167 @@ export class FxService {
   }
 
   /**
+   * معاينة إعادة التقييم (قراءة فقط): تحسب الأرصدة بعملة أجنبية لكل (حساب، طرف، عملة)
+   * من سطور القيود المرحّلة حتى تاريخ المعاينة، وتُعيد السعر القديم (المجمّد/المتوسط)
+   * والسعر الجديد (السعر الفعّال لتاريخ المعاينة) والفرق المتوقع لكل بند (بالإشارة المحاسبية).
+   * لا تُنشئ أي قيد — للمعاينة والاعتماد لاحقاً عبر postRevaluation.
+   */
+  async previewRevaluation(
+    session: ServerSession,
+    input: { revaluationDate?: string },
+  ): Promise<{
+    revaluationDate: string;
+    baseCurrency: string;
+    items: Array<{
+      account_code: string;
+      account_name: string;
+      account_type: string | null;
+      side: RevaluationSide;
+      unclassified: boolean;
+      partner_type: string | null;
+      partner_id: string | null;
+      currency_code: string;
+      foreign_balance: number;
+      old_rate: number;
+      new_rate: number;
+      base_before: number;
+      base_after: number;
+      gain_loss: number;
+    }>;
+    totalGain: number;
+    totalLoss: number;
+    net: number;
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("إعادة تقييم فروق العملة متاحة للمالك/المدير/المحاسب فقط");
+      }
+      const date = input.revaluationDate ?? businessTodayKey();
+      const { rows: settings } = await tx.query<{ currency: string | null }>(
+        "SELECT currency FROM public.company_settings WHERE id = 1",
+      );
+      const rawBase = (settings?.[0]?.currency ?? "").trim().toUpperCase();
+      const baseCurrency = /^[A-Z]{3}$/.test(rawBase) ? rawBase : "YER";
+
+      // الأرصدة الأجنبية (أصلية) لكل (حساب، طرف، عملة) من القيود المرحّلة حتى التاريخ.
+      // نستبعد سطور فروق العملة نفسها (4913/5711) وحسابات الحد/حقوق الملكية.
+      const { rows: balances } = await tx.query<{
+        account_code: string;
+        account_name: string | null;
+        account_type: string | null;
+        partner_type: string | null;
+        partner_id: string | null;
+        currency_code: string;
+        foreign_balance: string;
+        base_balance: string;
+      }>(
+        `SELECT a.code AS account_code,
+                a.name_ar AS account_name,
+                a.account_type::text AS account_type,
+                jl.partner_type,
+                jl.partner_id::text AS partner_id,
+                jl.currency_code::text AS currency_code,
+                round(coalesce(sum(jl.original_debit - jl.original_credit), 0), 2)::text AS foreign_balance,
+                round(coalesce(sum(jl.debit - jl.credit), 0), 2)::text AS base_balance
+           FROM public.journal_lines jl
+           JOIN public.journal_entries je ON je.id = jl.entry_id
+           JOIN public.accounts a ON a.id = jl.account_id
+          WHERE je.status IN ('POSTED', 'REVERSED')
+            AND je.entry_date <= $1::date
+            AND jl.currency_code <> $2::char(3)
+            AND a.code NOT IN ('4913', '5711')
+          GROUP BY a.code, a.name_ar, a.account_type, jl.partner_type, jl.partner_id, jl.currency_code
+         HAVING round(coalesce(sum(jl.original_debit - jl.original_credit), 0), 2) <> 0
+          ORDER BY a.code, jl.currency_code`,
+        [date, baseCurrency],
+      );
+
+      const items: Array<{
+        account_code: string;
+        account_name: string;
+        account_type: string | null;
+        side: RevaluationSide;
+        unclassified: boolean;
+        partner_type: string | null;
+        partner_id: string | null;
+        currency_code: string;
+        foreign_balance: number;
+        old_rate: number;
+        new_rate: number;
+        base_before: number;
+        base_after: number;
+        gain_loss: number;
+      }> = [];
+
+      for (const b of balances) {
+        // المقدار المطلق للرصيد (اتجاه المدين/الدائن يحدده side من نوع الحساب،
+        // كما في postRevaluation: الرصيد موجب والجهة تقلب الإشارة للالتزام).
+        const foreignBalance = round2(Math.abs(Number(b.foreign_balance)));
+        const baseBalance = round2(Math.abs(Number(b.base_balance)));
+        if (foreignBalance === 0) continue;
+        // السعر القديم = متوسط السعر الفعّال على الرصيد (القيمة الأساسية ÷ الرصيد الأجنبي).
+        const oldRate = round2(baseBalance / foreignBalance) || 1;
+        // السعر الجديد = السعر الفعّال للعملة مقابل الأساسية في تاريخ المعاينة.
+        let newRate = 1;
+        try {
+          const r = await this.currencyService.resolveRateInner(
+            tx,
+            b.currency_code,
+            baseCurrency,
+            date,
+            resolveCompanyContext(session).companyId,
+          );
+          newRate = r.rate;
+        } catch {
+          continue;
+        }
+        if (!(newRate > 0)) continue;
+        const { baseBefore, baseAfter, gainLoss: rawGain } = computeUnrealizedFx({
+          foreignBalance,
+          oldRate,
+          newRate,
+        });
+        const { side, unclassified } = FxService.resolveRevaluationSide(b.account_type);
+        const gainLoss = FxService.accountingGainLoss(rawGain, side);
+        items.push({
+          account_code: b.account_code,
+          account_name: b.account_name ?? b.account_code,
+          account_type: b.account_type,
+          side,
+          unclassified,
+          partner_type: b.partner_type,
+          partner_id: b.partner_id,
+          currency_code: b.currency_code,
+          foreign_balance: foreignBalance,
+          old_rate: oldRate,
+          new_rate: newRate,
+          base_before: baseBefore,
+          base_after: baseAfter,
+          gain_loss: gainLoss,
+        });
+      }
+
+      const totalGain = round2(
+        items.filter((i) => i.gain_loss > 0).reduce((s, i) => s + i.gain_loss, 0),
+      );
+      const totalLoss = round2(
+        items.filter((i) => i.gain_loss < 0).reduce((s, i) => s - i.gain_loss, 0),
+      );
+      return {
+        revaluationDate: date,
+        baseCurrency,
+        items,
+        totalGain,
+        totalLoss,
+        net: round2(totalGain - totalLoss),
+      };
+    });
+  }
+
+  /**
    * إعادة تقييم الأرصدة بعملة أجنبية (Unrealized) — المرحلة 3: نجهّز الآلية
    * وتُستدعى فعلياً في المرحلة 8 (التقارير/نهاية الفترة). تُنشئ رأساً وسطوراً
    * وقيداً عند POST.

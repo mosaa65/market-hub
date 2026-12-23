@@ -295,6 +295,34 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    previewRevaluation: (date?: string | null) => {
+      const qs = date ? `?date=${encodeURIComponent(date)}` : "";
+      return request<{
+        ok: true;
+        revaluationDate: string;
+        baseCurrency: string;
+        items: Array<{
+          account_code: string;
+          account_name: string;
+          account_type: string | null;
+          side: "ASSET" | "LIABILITY";
+          unclassified: boolean;
+          partner_type: string | null;
+          partner_id: string | null;
+          currency_code: string;
+          foreign_balance: number;
+          old_rate: number;
+          new_rate: number;
+          base_before: number;
+          base_after: number;
+          gain_loss: number;
+        }>;
+        totalGain: number;
+        totalLoss: number;
+        net: number;
+      }>(`currency/revaluation${qs}`);
+    },
+
     postRevaluation: (dto: {
       revaluationDate?: string | null;
       notes?: string | null;

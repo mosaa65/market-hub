@@ -29,6 +29,7 @@ import { Route as AppFinanceRouteImport } from './routes/_app.finance'
 import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-periods'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
 import { Route as AppFxGainLossRouteImport } from './routes/_app.fx-gain-loss'
+import { Route as AppFxRevaluationRouteImport } from './routes/_app.fx-revaluation'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
 import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppHrRouteImport } from './routes/_app.hr'
@@ -225,6 +226,11 @@ const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
 const AppFxGainLossRoute = AppFxGainLossRouteImport.update({
   id: '/fx-gain-loss',
   path: '/fx-gain-loss',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFxRevaluationRoute = AppFxRevaluationRouteImport.update({
+  id: '/fx-revaluation',
+  path: '/fx-revaluation',
   getParentRoute: () => AppRoute,
 } as any)
 const AppGeneralLedgerRoute = AppGeneralLedgerRouteImport.update({
@@ -747,6 +753,7 @@ export interface FileRoutesByFullPath {
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/fx-gain-loss': typeof AppFxGainLossRoute
+  '/fx-revaluation': typeof AppFxRevaluationRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
@@ -866,6 +873,7 @@ export interface FileRoutesByTo {
   '/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/fx-gain-loss': typeof AppFxGainLossRoute
+  '/fx-revaluation': typeof AppFxRevaluationRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
   '/help': typeof AppHelpRouteWithChildren
   '/hr': typeof AppHrRouteWithChildren
@@ -987,6 +995,7 @@ export interface FileRoutesById {
   '/_app/fiscal-periods': typeof AppFiscalPeriodsRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
   '/_app/fx-gain-loss': typeof AppFxGainLossRoute
+  '/_app/fx-revaluation': typeof AppFxRevaluationRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
   '/_app/help': typeof AppHelpRouteWithChildren
   '/_app/hr': typeof AppHrRouteWithChildren
@@ -1108,6 +1117,7 @@ export interface FileRouteTypes {
     | '/fiscal-periods'
     | '/fixed-assets'
     | '/fx-gain-loss'
+    | '/fx-revaluation'
     | '/general-ledger'
     | '/help'
     | '/hr'
@@ -1227,6 +1237,7 @@ export interface FileRouteTypes {
     | '/fiscal-periods'
     | '/fixed-assets'
     | '/fx-gain-loss'
+    | '/fx-revaluation'
     | '/general-ledger'
     | '/help'
     | '/hr'
@@ -1347,6 +1358,7 @@ export interface FileRouteTypes {
     | '/_app/fiscal-periods'
     | '/_app/fixed-assets'
     | '/_app/fx-gain-loss'
+    | '/_app/fx-revaluation'
     | '/_app/general-ledger'
     | '/_app/help'
     | '/_app/hr'
@@ -1594,6 +1606,13 @@ declare module '@tanstack/react-router' {
       path: '/fx-gain-loss'
       fullPath: '/fx-gain-loss'
       preLoaderRoute: typeof AppFxGainLossRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/fx-revaluation': {
+      id: '/_app/fx-revaluation'
+      path: '/fx-revaluation'
+      fullPath: '/fx-revaluation'
+      preLoaderRoute: typeof AppFxRevaluationRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/general-ledger': {
@@ -2566,6 +2585,7 @@ interface AppRouteChildren {
   AppFiscalPeriodsRoute: typeof AppFiscalPeriodsRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
   AppFxGainLossRoute: typeof AppFxGainLossRoute
+  AppFxRevaluationRoute: typeof AppFxRevaluationRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
   AppHelpRoute: typeof AppHelpRouteWithChildren
   AppHrRoute: typeof AppHrRouteWithChildren
@@ -2628,6 +2648,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFiscalPeriodsRoute: AppFiscalPeriodsRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
   AppFxGainLossRoute: AppFxGainLossRoute,
+  AppFxRevaluationRoute: AppFxRevaluationRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
   AppHelpRoute: AppHelpRouteWithChildren,
   AppHrRoute: AppHrRouteWithChildren,

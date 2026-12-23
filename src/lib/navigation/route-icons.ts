@@ -148,6 +148,7 @@ const ICONS: Record<string, LucideIcon> = {
   "company-settings": Building2,
   "invoicing-settings": CircleDollarSign,
   "fx-gain-loss": ArrowRightLeft,
+  "fx-revaluation": ArrowRightLeft,
   "currencies-settings": CircleDollarSign,
   "exchange-rates-settings": ArrowRightLeft,
   "number-format-settings": Hash,
