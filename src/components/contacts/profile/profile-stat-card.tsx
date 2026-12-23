@@ -5,6 +5,7 @@
  * خانة رقم مجردة.
  */
 import { AutoFitText } from "@/components/ui/auto-fit-text";
+import { AnimatedNumericText } from "@/components/ui/animated-numeric-text";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -97,7 +98,11 @@ export function ProfileStatCard({
           VALUE_TONE[tone],
         )}
       >
-        {value}
+        {typeof value === "string" || typeof value === "number" ? (
+          <AnimatedNumericText>{value}</AnimatedNumericText>
+        ) : (
+          value
+        )}
       </AutoFitText>
 
       {meter !== undefined && (
