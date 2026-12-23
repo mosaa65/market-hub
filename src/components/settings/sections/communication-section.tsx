@@ -49,7 +49,9 @@ import {
 } from "@/lib/communication/event-registry";
 import {
   defaultEventConfig,
+  clearEventFieldOverrides,
   eventFieldValue,
+  resolveEventFields,
   syncV1Mirrors,
   type EventCommunicationConfig,
 } from "@/lib/communication/settings-v2";
@@ -698,7 +700,10 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   };
 
   const setField = (key: FieldKey, value: boolean) =>
-    update({ fields: { ...draft.fields, [key]: value } });
+    update({
+      fields: { ...draft.fields, [key]: value },
+      v2Events: clearEventFieldOverrides(draft, key),
+    });
 
   const setAllFields = (value: boolean) =>
     update({
@@ -706,6 +711,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
         ...draft.fields,
         ...Object.fromEntries(ALL_FIELD_KEYS.map((key) => [key, value])),
       },
+      v2Events: clearEventFieldOverrides(draft),
     });
 
   const setEvent = (key: CommunicationEventType, value: boolean) =>
@@ -1271,7 +1277,10 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                       />
                       <button
                         type="button"
-                        onClick={() => setExpandedEvent(expanded ? null : eventKey)}
+                        onClick={() => {
+                          setExpandedEvent(expanded ? null : eventKey);
+                          setPreviewTab(eventKey);
+                        }}
                         className="min-w-0 flex-1 text-start"
                       >
                         <span className="block truncate text-xs font-semibold text-foreground">
@@ -1471,7 +1480,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                           {def.fields.map((fieldKey) => {
                             const checked =
                               v2Config?.fields?.[fieldKey] ??
-                              eventFieldValue(draftV2, eventKey, fieldKey);
+                              resolveEventFields(
+                                draftV2,
+                                eventKey,
+                                draft.fields as unknown as Record<string, unknown>,
+                                v2Config?.fields,
+                              )[fieldKey];
                             return (
                               <SwitchRow
                                 key={fieldKey}

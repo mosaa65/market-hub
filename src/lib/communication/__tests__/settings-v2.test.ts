@@ -21,9 +21,11 @@ import {
 } from "../event-registry";
 import {
   defaultSettingsV2,
+  clearEventFieldOverrides,
   eventChannelEnabled,
   eventEffectiveStyle,
   eventFieldValue,
+  resolveEventFields,
   migrateV1ToV2,
 } from "../settings-v2";
 import { detectSettingsVersion, resolveSettingsSource, toSettingsV2 } from "../migrations";
@@ -86,6 +88,15 @@ describe("عزل إعدادات الحقول حسب الحدث", () => {
     expect(eventFieldValue(v2, "purchase_invoice_share", "showQuantities")).toBe(true);
   });
 
+  it("لا يحول الإعداد الافتراضي لحدث جديد إلى تخصيصات صريحة", () => {
+    const config = defaultSettingsV2().events.sales_invoice_share;
+
+    expect(config.fields).toEqual({});
+    expect(eventFieldValue(defaultSettingsV2(), "sales_invoice_share", "showQuantities")).toBe(
+      true,
+    );
+  });
+
   it("يقرأ تخصيص الحدث عند استخدام الاسم القديم للحدث", () => {
     const settings = settingsWith({
       v2Events: {
@@ -141,6 +152,35 @@ describe("عزل إعدادات الحقول حسب الحدث", () => {
     const rendered = renderMessage(context, { settings });
     expect(rendered.text).not.toContain("السلام عليكم");
     expect(rendered.text).not.toContain("شكراً لتعاملكم معنا");
+  });
+});
+
+describe("تطبيق الحقل العام على جميع الأحداث", () => {
+  it("يمسح تخصيص التحية القديم ويترك تخصيص الكميات المستقل", () => {
+    const base = defaultSettingsV2().events.sales_invoice_share;
+    const settings = settingsWith({
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showGreeting: false },
+      v2Events: {
+        sales_invoice_share: {
+          ...base,
+          fields: { showGreeting: true, showQuantities: false },
+          template: { ...base.template, greeting: "custom", greetingText: "تحية خاصة" },
+        },
+      },
+    });
+    const cleared = clearEventFieldOverrides(settings, "showGreeting");
+    const migrated = toSettingsV2({ ...settings, v2Events: cleared });
+
+    expect(
+      resolveEventFields(
+        migrated,
+        "sales_invoice_share",
+        settings.fields as unknown as Record<string, unknown>,
+        cleared?.sales_invoice_share?.fields,
+      ).showGreeting,
+    ).toBe(false);
+    expect(eventFieldValue(migrated, "sales_invoice_share", "showQuantities")).toBe(false);
+    expect(migrated.events.sales_invoice_share.template.greeting).toBe("inherit");
   });
 });
 
@@ -613,7 +653,8 @@ describe("V2 field access", () => {
     for (const [key, config] of Object.entries(v2.events)) {
       for (const field of EVENT_DEFINITIONS[key as keyof typeof EVENT_DEFINITIONS].fields) {
         const expected = DEFAULT_ENABLED_FIELDS.includes(field);
-        expect(config.fields[field]).toBe(expected);
+        expect(eventFieldValue(v2, key as keyof typeof v2.events, field)).toBe(expected);
+        expect(config.fields[field]).toBeUndefined();
       }
     }
   });
