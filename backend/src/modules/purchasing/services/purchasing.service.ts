@@ -408,18 +408,40 @@ export class PurchasingService {
       // تجميع مدين كل سطر حسب دور الصنف (مخزون أم مصروف) بدل 1311 دائمًا.
       const costByAccount = new Map<string, number>();
       let valuationVariance = 0;
+      const taxRecoverable = input.taxRecoverable !== false;
+      // C-05: توزيع خصم رأس الفاتورة تناسبيًا على السطور لتخفيض تكلفة المخزون (IAS 2) بدل 4911.
+      let remainingDiscount = discount;
+      const lineDiscounts: number[] = processedLines.map((line, i) => {
+        if (discount <= 0 || subtotal <= 0) return 0;
+        const lineGross = round2(line.quantity * line.unitCost);
+        if (i === processedLines.length - 1) {
+          return round2(Math.max(0, remainingDiscount));
+        }
+        const share = round2((discount * lineGross) / subtotal);
+        remainingDiscount = round2(remainingDiscount - share);
+        return share;
+      });
+      let nonRecoverableTaxCapitalized = 0;
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
+        const lineDiscount = lineDiscounts[i] ?? 0;
+        const lineNonRecoverableTax = !taxRecoverable ? round2(line.taxAmount ?? 0) : 0;
+        nonRecoverableTaxCapitalized = round2(
+          nonRecoverableTaxCapitalized + lineNonRecoverableTax,
+        );
         // تحويل وحدة السطر إلى وحدة الأساس — المصدر الموثوق هو product_uoms.
         const uomSnapshot = lineUomSnapshots.get(i);
         const factor = uomSnapshot?.factor ?? 1;
         const increment = uomSnapshot?.increment ?? 1;
         const baseQuantity = Number((line.quantity * factor).toFixed(6));
         const baseUnitCost = factor !== 1 ? line.unitCost / factor : line.unitCost;
-        // التكلفة الفعلية المحملة توزّع على وحدة الأساس عند وجود تحويل.
-        const effectiveBaseUnitCost =
-          factor !== 1 ? alloc.effectiveUnitCost / factor : alloc.effectiveUnitCost;
+        const lineGross = round2(line.quantity * line.unitCost);
+        // صافي تكلفة السطر: الإجمالي - الخصم التجاري الموزّع + التكاليف الإضافية + الضريبة غير المستردة (H-02)
+        const netLineCost = round2(
+          Math.max(0, lineGross - lineDiscount + alloc.allocatedCost + lineNonRecoverableTax),
+        );
+        const effectiveBaseUnitCost = baseQuantity > 0 ? netLineCost / baseQuantity : 0;
 
         const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
           invoiceId,
@@ -451,13 +473,8 @@ export class PurchasingService {
           tx,
           line.isService ? null : (line.productId ?? null),
         );
-        // تجميع التكلفة الإجمالية للسطر (قبل الخصم) + التكاليف الإضافية الموزعة.
-        // الخصم يُطبَّق على إجمالي البنود لاحقًا مرة واحدة لتجنّب فروق التقريب.
-        const lineGross = round2(line.quantity * line.unitCost);
-        const lineWithLanded = round2(lineGross + alloc.allocatedCost);
 
-        // توريد المخزون للأصناف المخزنية مع احتساب التكلفة الفعلية المحملة (Landed Unit Cost)
-        // بالكمية الأساسية (كمية × معامل الوحدة) وليس بالكمية المُدخلة.
+        // توريد المخزون للأصناف المخزنية بالتكلفة الصافية الفعلية (بعد الخصم ومع الشحن والضريبة غير المستردة)
         if (line.productId && !line.isService) {
           const stockVal = await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
@@ -476,11 +493,11 @@ export class PurchasingService {
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
-          valuationVariance = round2(valuationVariance + round2(lineWithLanded - layerDelta));
+          valuationVariance = round2(valuationVariance + round2(netLineCost - layerDelta));
         } else {
           costByAccount.set(
             debitCode,
-            round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded),
+            round2((costByAccount.get(debitCode) ?? 0) + netLineCost),
           );
         }
       }
@@ -549,16 +566,8 @@ export class PurchasingService {
           memo: `فروق تسوية تكلفة مخزون سالب / تقريب التقييم — ${invoiceNumber}`,
         });
       }
-      if (discount > 0) {
-        journalLines.push({
-          account_code: "4911",
-          credit: discount,
-          memo: `خصم مكتسب من فاتورة شراء ${invoiceNumber}`,
-        });
-      }
-      // الحسم الضريبي: قابلة للاسترداد ⇒ أصل ضريبي 1316، غير قابلة ⇒ تُرسمل في التكلفة.
-      // افتراضيًا true = السلوك السابق (لا تغيير للفواتير الحالية).
-      const taxRecoverable = input.taxRecoverable !== false;
+      // الحسم الضريبي: قابلة للاسترداد ⇒ أصل ضريبي 1316، غير قابلة ⇒ رُسمِلت بالفعل في تكلفة كل سطر (H-02).
+      // وخصم المشتريات التجاري رُخِّص مباشرة من تكلفة كل سطر (IAS 2 / C-05) فلا يُقيّد في 4911.
       if (totalTax > 0 && taxRecoverable) {
         journalLines.push({
           account_code: "1316",
@@ -566,16 +575,12 @@ export class PurchasingService {
           memo: `ضريبة مدخلات مشتريات ${invoiceNumber}`,
         });
       } else if (totalTax > 0) {
-        // ضريبة غير قابلة للاسترداد — تُضاف إلى أكبر بند تكلفة (مخزون/مصروف) لتبقى متوازنة.
-        const firstCostLine = journalLines.find((l) => (l.debit ?? 0) > 0);
-        if (firstCostLine) {
-          firstCostLine.debit = round2((firstCostLine.debit ?? 0) + totalTax);
-          firstCostLine.memo = `${firstCostLine.memo ?? ""} + ضريبة غير مستردة`;
-        } else {
+        const taxDiff = round2(totalTax - nonRecoverableTaxCapitalized);
+        if (Math.abs(taxDiff) >= 0.01) {
           journalLines.push({
-            account_code: "5911",
-            debit: totalTax,
-            memo: `ضريبة غير مستردة مشتريات ${invoiceNumber}`,
+            account_code: "5112",
+            ...(taxDiff > 0 ? { debit: taxDiff } : { credit: Math.abs(taxDiff) }),
+            memo: `فرق تقريب ضريبة غير مستردة مشتريات ${invoiceNumber}`,
           });
         }
       }
@@ -1615,9 +1620,26 @@ export class PurchasingService {
       const insertedItemIds: string[] = [];
       const costByAccount = new Map<string, number>();
       let valuationVariance = 0;
+      let remainingUpdateDiscount = discount;
+      const updateLineDiscounts: number[] = processedLines.map((line, i) => {
+        if (discount <= 0 || subtotal <= 0) return 0;
+        const lineGross = round2(line.quantity * line.unitCost);
+        if (i === processedLines.length - 1) {
+          return round2(Math.max(0, remainingUpdateDiscount));
+        }
+        const share = round2((discount * lineGross) / subtotal);
+        remainingUpdateDiscount = round2(remainingUpdateDiscount - share);
+        return share;
+      });
+      let updateNonRecoverableTaxCapitalized = 0;
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
+        const lineDiscount = updateLineDiscounts[i] ?? 0;
+        const lineNonRecoverableTax = !taxRecoverable ? round2(line.taxAmount ?? 0) : 0;
+        updateNonRecoverableTaxCapitalized = round2(
+          updateNonRecoverableTaxCapitalized + lineNonRecoverableTax,
+        );
         // تحويل وحدة السطر إلى وحدة الأساس — المصدر الموثوق هو product_uoms.
         const uomSnapshot = await this.purchasingRepo.getLineUomSnapshot(
           tx,
@@ -1628,8 +1650,11 @@ export class PurchasingService {
         const increment = uomSnapshot?.increment ?? 1;
         const baseQuantity = Number((line.quantity * factor).toFixed(6));
         const baseUnitCost = factor !== 1 ? line.unitCost / factor : line.unitCost;
-        const effectiveBaseUnitCost =
-          factor !== 1 ? alloc.effectiveUnitCost / factor : alloc.effectiveUnitCost;
+        const lineGross = round2(line.quantity * line.unitCost);
+        const netLineCost = round2(
+          Math.max(0, lineGross - lineDiscount + alloc.allocatedCost + lineNonRecoverableTax),
+        );
+        const effectiveBaseUnitCost = baseQuantity > 0 ? netLineCost / baseQuantity : 0;
 
         const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
           invoiceId,
@@ -1660,8 +1685,6 @@ export class PurchasingService {
           tx,
           line.isService ? null : (line.productId ?? null),
         );
-        const lineGross = round2(line.quantity * line.unitCost);
-        const lineWithLanded = round2(lineGross + alloc.allocatedCost);
 
         if (line.productId && !line.isService) {
           const stockVal = await this.stockEngine.postStockDelta(tx, {
@@ -1681,11 +1704,11 @@ export class PurchasingService {
           });
           const layerDelta = round2(stockVal.layerDelta);
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
-          valuationVariance = round2(valuationVariance + round2(lineWithLanded - layerDelta));
+          valuationVariance = round2(valuationVariance + round2(netLineCost - layerDelta));
         } else {
           costByAccount.set(
             debitCode,
-            round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded),
+            round2((costByAccount.get(debitCode) ?? 0) + netLineCost),
           );
         }
       }
@@ -1733,13 +1756,6 @@ export class PurchasingService {
           memo: `فروق تسوية تكلفة مخزون سالب / تقريب التقييم — ${header.invoice_number} (v${nextRevision})`,
         });
       }
-      if (discount > 0) {
-        journalLines.push({
-          account_code: "4911",
-          credit: discount,
-          memo: `خصم مكتسب من تعديل فاتورة شراء ${header.invoice_number} (v${nextRevision})`,
-        });
-      }
       if (totalTax > 0 && taxRecoverable) {
         journalLines.push({
           account_code: "1316",
@@ -1747,15 +1763,12 @@ export class PurchasingService {
           memo: `ضريبة مدخلات مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
         });
       } else if (totalTax > 0) {
-        const firstCostLine = journalLines.find((l) => (l.debit ?? 0) > 0);
-        if (firstCostLine) {
-          firstCostLine.debit = round2((firstCostLine.debit ?? 0) + totalTax);
-          firstCostLine.memo = `${firstCostLine.memo ?? ""} + ضريبة غير مستردة`;
-        } else {
+        const taxDiff = round2(totalTax - updateNonRecoverableTaxCapitalized);
+        if (Math.abs(taxDiff) >= 0.01) {
           journalLines.push({
-            account_code: "5911",
-            debit: totalTax,
-            memo: `ضريبة غير مستردة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+            account_code: "5112",
+            ...(taxDiff > 0 ? { debit: taxDiff } : { credit: Math.abs(taxDiff) }),
+            memo: `فرق تقريب ضريبة غير مستردة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
           });
         }
       }

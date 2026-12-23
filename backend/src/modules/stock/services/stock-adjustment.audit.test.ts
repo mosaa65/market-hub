@@ -274,13 +274,13 @@ function fixture(
 
 /* ───────────────────────────── S1 (سليم ويجب أن يبقى) */
 
-test("S1 عجز طبيعي: معدود 5 من 10 بمتوسط 10 → صرف 50 على 5911", async () => {
+test("S1 عجز طبيعي: معدود 5 من 10 بمتوسط 10 → صرف 50 على 5921", async () => {
   const f = fixture({ [P]: { qty: 10, layerVal: 100 } });
   const r = await f.post([{ productId: P, countedQty: 5, expectedQty: 10 }]);
   assert.equal(f.pos.get(P)!.qty, 5);
   assert.equal(f.pos.get(P)!.layerVal, 50);
   assert.equal(f.sum("1313"), -50);
-  assert.equal(f.sum("5911"), 50);
+  assert.equal(f.sum("5921"), 50);
   assert.equal(f.sum("5112"), 0);
   assert.equal(r.totalValue, 50);
   assert.equal(f.items[0].quantity, -5);
@@ -297,7 +297,7 @@ test("S2 تكلفة العجز من الطبقة لا من العميل: الم�
   // حقل unitCost القديم يُتجاهل (zod يحذف الحقول غير المعرفة)
   await f.post([{ productId: P, countedQty: 5, expectedQty: 10, unitCost: 2 }]);
   assert.equal(f.sum("1313"), -50);
-  assert.equal(f.sum("5911"), 50);
+  assert.equal(f.sum("5921"), 50);
   assert.equal(f.sum("5112"), 0, "لا فروق تقييم وهمية");
   assert.equal(f.docs[0].total_value, 50);
   assert.equal(f.items[0].unitCost, 10);

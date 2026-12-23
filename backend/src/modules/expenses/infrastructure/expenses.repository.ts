@@ -16,6 +16,8 @@ export interface ExpenseRow {
   paid_amount: string;
   payment_method_id: string | null;
   tax_recoverable: boolean;
+  payee_type?: string | null;
+  due_date?: string | null;
   supplier_id: string | null;
   created_by: string;
   version: number;
@@ -149,11 +151,50 @@ export class ExpensesRepository {
               coalesce(e.paid_amount, 0)::text AS paid_amount,
               (SELECT ep.payment_method_id FROM public.expense_payments ep WHERE ep.entry_id = e.id ORDER BY ep.payment_date DESC, ep.id DESC LIMIT 1) AS payment_method_id,
               coalesce(e.tax_recoverable, false) AS tax_recoverable,
+              e.payee_type::text AS payee_type,
+              e.due_date::text AS due_date,
               e.supplier_id::text, e.created_by::text, e.version
          FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
       [entryId],
     );
     return rows[0] ?? null;
+  }
+
+  async writeSupplierLedger(
+    tx: PoolClient,
+    args: {
+      supplierId: string;
+      entryType: string;
+      side: "CREDIT" | "DEBIT";
+      amount: number;
+      referenceType: string;
+      referenceId: string;
+      sourceKey: string;
+      dueDate?: string | null;
+      occurredAt?: string | null;
+      note?: string | null;
+      actorId: string;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `SELECT public.expense_write_supplier_ledger(
+         $1::uuid, $2::text, $3::text, $4::numeric, $5::text, $6::uuid,
+         $7::text, $8::date, $9::timestamptz, $10::text, $11::uuid
+       )`,
+      [
+        args.supplierId,
+        args.entryType,
+        args.side,
+        String(args.amount),
+        args.referenceType,
+        args.referenceId,
+        args.sourceKey,
+        args.dueDate ?? null,
+        args.occurredAt ?? null,
+        args.note ?? null,
+        args.actorId,
+      ],
+    );
   }
 
   /** القيد المرحّل النفاذ لمصروف (source_type='expense_entry') — يُستخدم للعكس الصحيح. */

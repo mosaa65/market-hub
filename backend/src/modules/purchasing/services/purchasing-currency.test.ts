@@ -59,7 +59,7 @@ function buildService(overrides: { vesselCurrency?: string | null } = {}) {
     postStockDelta: async (_tx: unknown, args: any) => {
       captured.stockCalls = captured.stockCalls ?? [];
       captured.stockCalls.push(args);
-      return { layerDelta: 265000 };
+      return { layerDelta: Math.round(args.signedQty * args.unitCost * 100) / 100 };
     },
   };
   const accountingService = {
@@ -169,9 +169,13 @@ test("createPurchase in USD converts discount and landed costs from invoice curr
   const credit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.credit) || 0), 0);
   assert.equal(Math.round(debit * 100) / 100, Math.round(credit * 100) / 100);
 
-  // سطر خصم المشتريات 4911 دائن 26,500؛ وسطر اختلاف عملية 1101 دائن 13,250
+  // C-05: لا يُقيّد خصم المشتريات التجاري في 4911، بل يُخفِّض تكلفة المخزون مباشرة (238,500)
   const discountLine = captured.journal.lines.find((l: any) => l.account_code === "4911");
-  assert.equal(discountLine.credit, 26500);
+  assert.equal(discountLine, undefined);
+  const invDebit = captured.journal.lines
+    .filter((l: any) => l.account_code === "1311")
+    .reduce((s: number, l: any) => s + (Number(l.debit) || 0), 0);
+  assert.equal(Math.round(invDebit * 100) / 100, 238500);
   const landedCashLine = captured.journal.lines.filter(
     (l: any) => l.account_code === "1101" && l.credit === 13250,
   );
