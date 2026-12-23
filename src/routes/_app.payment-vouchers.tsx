@@ -57,17 +57,13 @@ import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import {
-  VortexMetricCard,
-  VortexSearchInput,
-  VortexDateBadge,
-  VortexTransactionDetailSheet,
-} from "@/components/vortex-ui";
+import { VortexMetricCard, VortexSearchInput, VortexDateBadge } from "@/components/vortex-ui";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { PartyAvatar } from "@/components/commerce/party-picker";
+import { VoucherDetailsSheet } from "@/components/vouchers/voucher-details-sheet";
 
 const paymentVouchersSearchSchema = z.object({
   supplierId: z.string().optional(),
@@ -158,7 +154,7 @@ function SupplierPaymentVouchersPage() {
   // نفس صلاحية تعديل الفواتير (المحاسب فما فوق)
   const canEditVouchers = hasRole("accountant");
   const [editVoucherId, setEditVoucherId] = useState<string | null>(null);
-  const [selectedTx, setSelectedTx] = useState<any>(null);
+  const [selectedVoucher, setSelectedVoucher] = useState<SupplierPaymentRecord | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyVoucherNumber = useCallback(
@@ -462,75 +458,40 @@ function SupplierPaymentVouchersPage() {
   );
 
   // Helper for viewing full voucher details
-  const handleViewDetails = useCallback(
-    (v: SupplierPaymentRecord) => {
-      const { sourceDesc } = resolveVoucherVessel(v);
+  const handleViewDetails = useCallback((v: SupplierPaymentRecord) => {
+    setSelectedVoucher(v);
+  }, []);
 
-      setSelectedTx({
-        id: v.id,
-        type: "payment",
-        direction: "out",
-        customerName: v.suppliers?.name || (isAr ? "مورد" : "Supplier"),
-        customerPhone: v.suppliers?.phone,
-        method: resolveMethodLabel(v.payment_method),
-        revisionCount: v.revision_count ?? 1,
-        title: isAr ? "تفاصيل سند الصرف" : "Payment Voucher Details",
-        referenceNumber: v.voucher_number || `PV-${v.id.slice(0, 6)}`,
-        amount: Number(v.amount) || 0,
-        currency: currencySymbol,
-        date: v.payment_date || v.created_at,
-        status: "completed",
-        statusLabel: isAr ? "معتمد ومرحل" : "Approved",
-        statusColor: "emerald",
-        paymentMethod: resolveMethodLabel(v.payment_method),
-        party: {
-          role: "supplier",
-          name: v.suppliers?.name || (isAr ? "مورد" : "Supplier"),
-          phone: v.suppliers?.phone,
-          secondaryText:
-            v.suppliers?.balance !== undefined
-              ? `الرصيد: ${money(Number(v.suppliers.balance))}`
-              : undefined,
-        },
-        metadata: [
-          {
-            label: isAr ? "طريقة الدفع" : "Method",
-            value: resolveMethodLabel(v.payment_method),
-          },
-          {
-            label: isAr ? "الحساب / الخزينة" : "Account",
-            value: sourceDesc,
-          },
-          { label: isAr ? "تاريخ السند" : "Date", value: v.payment_date?.slice(0, 10) },
-        ],
-        notes: v.notes || undefined,
-        actions: [
-          {
-            label: isAr ? "طباعة السند" : "Print",
-            icon: <Printer className="w-4 h-4" />,
-            onClick: () => {
-              setSelectedTx(null);
-              handlePrintVoucher(v);
-            },
-            variant: "primary",
-          },
-          {
-            label: isAr ? "إرسال عبر واتساب" : "WhatsApp",
-            icon: <WhatsAppIcon className="w-4 h-4" />,
-            onClick: () => handleWhatsAppShare(v),
-          },
-        ],
-      });
-    },
-    [
-      resolveVoucherVessel,
-      resolveMethodLabel,
-      isAr,
-      currencySymbol,
-      handlePrintVoucher,
-      handleWhatsAppShare,
-    ],
-  );
+  const selectedVoucherDetails = useMemo(() => {
+    const v = selectedVoucher;
+    if (!v) return null;
+    const { sourceDesc } = resolveVoucherVessel(v);
+    const foreign =
+      v.currency_code && baseCurrencyCode && v.currency_code !== baseCurrencyCode
+        ? v.currency_code
+        : null;
+    return {
+      id: v.id,
+      number: v.voucher_number || `PV-${v.id.slice(0, 6)}`,
+      amount: Number(v.amount) || 0,
+      date: v.payment_date || v.created_at,
+      createdAt: v.created_at,
+      partyName: v.suppliers?.name || (isAr ? "مورد" : "Supplier"),
+      partyPhone: v.suppliers?.phone ?? null,
+      partyBalance: v.suppliers?.balance ?? null,
+      methodLabel: resolveMethodLabel(v.payment_method),
+      vesselName: sourceDesc,
+      vesselKind: v.bank_account_id ? ("bank" as const) : ("cashbox" as const),
+      notes: v.notes,
+      accountCode: v.account_code,
+      currencyCode: foreign,
+      originalAmount: foreign ? (v.original_amount ?? null) : null,
+      exchangeRate: foreign ? (v.exchange_rate ?? null) : null,
+      revisionCount: v.revision_count ?? 1,
+      lastEditedAt: v.last_edited_at ?? null,
+      lastEditReason: v.last_edit_reason ?? null,
+    };
+  }, [selectedVoucher, resolveVoucherVessel, resolveMethodLabel, baseCurrencyCode, isAr]);
 
   // DataTable columns matching Sales standard
   const columns = useMemo<DataTableColumn<SupplierPaymentRecord>[]>(() => {
@@ -1147,13 +1108,19 @@ function SupplierPaymentVouchersPage() {
       />
 
       {/* ── TRANSACTION DETAIL SHEET ── */}
-      {selectedTx && (
-        <VortexTransactionDetailSheet
-          open={!!selectedTx}
-          onOpenChange={(open) => !open && setSelectedTx(null)}
-          transaction={selectedTx}
-        />
-      )}
+      <VoucherDetailsSheet
+        open={Boolean(selectedVoucher)}
+        onOpenChange={(open) => !open && setSelectedVoucher(null)}
+        kind="payment"
+        voucher={selectedVoucherDetails}
+        onPrint={selectedVoucher ? () => handlePrintVoucher(selectedVoucher) : undefined}
+        onWhatsApp={selectedVoucher ? () => handleWhatsAppShare(selectedVoucher) : undefined}
+        onEdit={
+          selectedVoucher && canEditVouchers
+            ? () => setEditVoucherId(selectedVoucher.id)
+            : undefined
+        }
+      />
 
       <VoucherEditDialog
         open={!!editVoucherId}

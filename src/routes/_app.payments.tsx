@@ -74,8 +74,8 @@ import {
   VortexSearchInput,
   VortexDateBadge,
   VortexDrawerDialog,
-  VortexTransactionDetailSheet,
 } from "@/components/vortex-ui";
+import { VoucherDetailsSheet } from "@/components/vouchers/voucher-details-sheet";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
 import { buildReceiptVoucherDocument } from "@/lib/printing/voucher-document";
@@ -192,7 +192,7 @@ function CustomerReceiptsPage() {
   const [saving, setSaving] = useState(false);
 
   // Post-save & details modal states
-  const [selectedTx, setSelectedTx] = useState<any>(null);
+  const [selectedPayment, setSelectedPayment] = useState<CustomerPaymentRecord | null>(null);
   const [successReceipt, setSuccessReceipt] = useState<any>(null);
 
   // Print Preview Modal state
@@ -690,34 +690,41 @@ function CustomerReceiptsPage() {
   );
 
   // Open Details Sheet
-  const handleOpenDetails = useCallback(
-    (p: CustomerPaymentRecord) => {
-      const voucherNo = getVoucherDisplayNumber(p);
-      const destName = getDestinationName(p);
-      setSelectedTx({
-        id: voucherNo,
-        type: "payment",
-        direction: p.transaction_type === "refund" ? "out" : "in",
-        title: p.sales_invoices
-          ? `سند قبض تحصيل فاتورة ${p.sales_invoices.invoice_number}`
-          : "سند قبض تحصيل عميل",
-        amount: Number(p.amount),
-        date: p.payment_date,
-        customerName: p.customers?.name || "عميل",
-        customerPhone: p.customers?.phone,
-        referenceNumber: voucherNo,
-        method: resolveMethodLabel(p.payment_method),
-        cashboxName: p.cashbox_id ? destName : undefined,
-        bankAccountName: p.bank_account_id ? destName : undefined,
-        notes: p.note || undefined,
-        remainingBalance: p.customers?.balance ?? undefined,
-        revisionCount: p.revision_count ?? 1,
-        lastEditedAt: p.last_edited_at ?? undefined,
-        lastEditReason: p.last_edit_reason ?? undefined,
-      });
-    },
-    [getVoucherDisplayNumber, getDestinationName, resolveMethodLabel],
-  );
+  const handleOpenDetails = useCallback((p: CustomerPaymentRecord) => {
+    setSelectedPayment(p);
+  }, []);
+
+  const selectedVoucherDetails = useMemo(() => {
+    const p = selectedPayment;
+    if (!p) return null;
+    return {
+      id: p.id,
+      number: getVoucherDisplayNumber(p),
+      amount: Number(p.amount) || 0,
+      date: p.payment_date || p.created_at,
+      createdAt: p.created_at,
+      transactionType: p.transaction_type ?? null,
+      partyName: p.customers?.name || (isAr ? "عميل" : "Customer"),
+      partyPhone: p.customers?.phone ?? null,
+      partyBalance: p.customers?.balance ?? null,
+      methodLabel: resolveMethodLabel(p.payment_method),
+      vesselName: getDestinationName(p),
+      vesselKind: p.bank_account_id ? ("bank" as const) : ("cashbox" as const),
+      reference:
+        p.payment_reference && p.payment_reference !== p.receipt_number
+          ? p.payment_reference
+          : null,
+      notes: p.note,
+      linkedInvoiceNumber: p.sales_invoices?.invoice_number ?? null,
+      allocations: (p.customer_payment_allocations ?? []).map((a) => ({
+        invoiceNumber: a.sales_invoices?.invoice_number ?? null,
+        amount: Number(a.amount) || 0,
+      })),
+      revisionCount: p.revision_count ?? 1,
+      lastEditedAt: p.last_edited_at ?? null,
+      lastEditReason: p.last_edit_reason ?? null,
+    };
+  }, [selectedPayment, getVoucherDisplayNumber, getDestinationName, resolveMethodLabel, isAr]);
 
   // DataTable columns for unified Sales-style presentation
   const columns = useMemo<DataTableColumn<CustomerPaymentRecord>[]>(() => {
@@ -1500,10 +1507,18 @@ function CustomerReceiptsPage() {
       )}
 
       {/* ─── TRANSACTION DETAILS SHEET ─── */}
-      <VortexTransactionDetailSheet
-        open={Boolean(selectedTx)}
-        onOpenChange={(op) => !op && setSelectedTx(null)}
-        transaction={selectedTx}
+      <VoucherDetailsSheet
+        open={Boolean(selectedPayment)}
+        onOpenChange={(op) => !op && setSelectedPayment(null)}
+        kind="receipt"
+        voucher={selectedVoucherDetails}
+        onPrint={selectedPayment ? () => handlePrintVoucher(selectedPayment) : undefined}
+        onWhatsApp={selectedPayment ? () => handleShareWhatsApp(selectedPayment) : undefined}
+        onEdit={
+          selectedPayment && canEditVouchers && selectedPayment.transaction_type !== "refund"
+            ? () => setEditVoucherId(selectedPayment.id)
+            : undefined
+        }
       />
 
       <VoucherEditDialog

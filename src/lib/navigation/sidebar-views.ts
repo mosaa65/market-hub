@@ -5,8 +5,9 @@
  *
  *  1. Grouping («طريقة التجميع») — what each section contains.
  *     - `daily`    «مختصر يومي»: screens that are used together live together
- *                  (sales + customers + receipts, purchases + suppliers +
- *                  payments, cash + expenses …). Fewer, broader sections.
+ *                  (sales + customers, purchases + suppliers, cash +
+ *                  expenses …). Fewer, broader sections. Receipt & payment
+ *                  vouchers keep their own section here too.
  *     - `activity` «حسب النشاط»: every activity in its own section (sales,
  *                  customers, purchases, suppliers, stock, catalogue …).
  *
@@ -165,6 +166,24 @@ const SETTINGS: GroupDefinition = {
   matches: inCategory("settings"),
 };
 
+/**
+ * Receipt & payment vouchers: always a section of their own, in every
+ * grouping. Both voucher screens are owned here (whatever category the route
+ * registry gives them) so «مختصر يومي» no longer folds receipts into sales or
+ * payments into purchases.
+ */
+const VOUCHERS: GroupDefinition = {
+  key: "vouchers",
+  titleAr: "سندات القبض والصرف",
+  titleEn: "Receipt & Payment Vouchers",
+  summaryAr: "سندات القبض من العملاء · سندات الصرف للموردين",
+  summaryEn: "Customer receipts · Supplier payments",
+  styleCategory: "vouchers",
+  iconId: "payments",
+  matches: anyOf(inCategory("vouchers"), ids("payments", "payment-vouchers")),
+  order: ["payments", "payment-vouchers"],
+};
+
 const SALES_ORDER = ["pos", "sales", "sales-invoice", "sales-returns", "sales-returns-new"];
 const PROCUREMENT_ORDER = [
   "purchase-pos",
@@ -218,33 +237,28 @@ function dailyGroups(): GroupDefinition[] {
       key: "sales_customers",
       titleAr: "المبيعات والعملاء",
       titleEn: "Sales & Customers",
-      summaryAr: "نقطة البيع · الفواتير · المرتجعات · العملاء · التحصيل",
-      summaryEn: "POS · Invoices · Returns · Customers · Collections",
+      summaryAr: "نقطة البيع · الفواتير · المرتجعات · العملاء · الديون",
+      summaryEn: "POS · Invoices · Returns · Customers · Debts",
       styleCategory: "sales",
       iconId: "sales",
-      matches: anyOf(inCategory("sales"), ids("payments", "statement-customers")),
-      order: [...SALES_ORDER, "customers", "debts", "payments", "statement-customers", "loyalty"],
+      matches: anyOf(except(inCategory("sales"), "payments"), ids("statement-customers")),
+      order: [...SALES_ORDER, "customers", "debts", "statement-customers", "loyalty"],
     },
     {
       key: "purchases_suppliers",
       titleAr: "المشتريات والموردون",
       titleEn: "Purchases & Suppliers",
-      summaryAr: "نقطة المشتريات · الفواتير · المرتجعات · الموردون · سندات الصرف",
-      summaryEn: "Purchase POS · Invoices · Returns · Suppliers · Payments",
+      summaryAr: "نقطة المشتريات · الفواتير · المرتجعات · الموردون",
+      summaryEn: "Purchase POS · Invoices · Returns · Suppliers",
       styleCategory: "procurement",
       iconId: "purchases",
       matches: anyOf(
-        inCategory("procurement"),
-        ids("payment-vouchers", "statement-suppliers", "supplier-ledger"),
+        except(inCategory("procurement"), "payment-vouchers"),
+        ids("statement-suppliers", "supplier-ledger"),
       ),
-      order: [
-        ...PROCUREMENT_ORDER,
-        "suppliers",
-        "payment-vouchers",
-        "supplier-ledger",
-        "statement-suppliers",
-      ],
+      order: [...PROCUREMENT_ORDER, "suppliers", "supplier-ledger", "statement-suppliers"],
     },
+    VOUCHERS,
     DAILY_STOCK,
     CATALOG,
     {
@@ -255,7 +269,7 @@ function dailyGroups(): GroupDefinition[] {
       summaryEn: "Cashboxes · Expenses · Owner drawings",
       styleCategory: "treasury",
       iconId: "treasury-registers",
-      matches: inCategory("treasury", "expenses", "owner_drawings", "vouchers"),
+      matches: inCategory("treasury", "expenses", "owner_drawings"),
       order: [
         "treasury-registers",
         "expense-new",
@@ -355,17 +369,7 @@ function activityGroups(): GroupDefinition[] {
         "reports-suppliers",
       ],
     },
-    {
-      key: "vouchers",
-      titleAr: "سندات القبض والصرف",
-      titleEn: "Receipt & Payment Vouchers",
-      summaryAr: "سندات القبض من العملاء · سندات الصرف للموردين",
-      summaryEn: "Customer receipts · Supplier payments",
-      styleCategory: "vouchers",
-      iconId: "payments",
-      matches: inCategory("vouchers"),
-      order: ["payments", "payment-vouchers"],
-    },
+    VOUCHERS,
     {
       key: "inventory",
       titleAr: "المخزون والجرد",
@@ -473,7 +477,7 @@ function activityGroups(): GroupDefinition[] {
  * `sales_customers`).
  */
 const GROUP_ALIASES: Record<string, string[]> = {
-  sales_customers: ["sales", "customers", "vouchers"],
+  sales_customers: ["sales", "customers"],
   purchases_suppliers: ["procurement", "suppliers"],
   // Older saved key from when stock and catalogue shared one daily section.
   inventory_items: ["inventory", "catalog"],
@@ -482,7 +486,6 @@ const GROUP_ALIASES: Record<string, string[]> = {
   reports_statements: ["reports", "statements"],
   sales: ["sales_customers"],
   customers: ["sales_customers"],
-  vouchers: ["cash_expenses", "sales_customers"],
   procurement: ["purchases_suppliers"],
   suppliers: ["purchases_suppliers"],
   treasury: ["cash_expenses"],
