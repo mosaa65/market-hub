@@ -88,6 +88,12 @@ export const recordExpensePaymentSchema = z.object({
   paymentMethodId: z.string().nullable().optional(),
   referenceNo: z.string().nullable().optional(),
   note: z.string().nullable().optional(),
+  currencyCode: z
+    .string()
+    .regex(/^[A-Za-z]{3}$/, { message: "عملة السداد يجب أن تكون 3 أحرف" })
+    .nullable()
+    .optional(),
+  exchangeRate: z.number().positive({ message: "سعر الصرف يجب أن يكون موجباً" }).nullable().optional(),
 });
 
 export class RecordExpensePaymentDto extends createZodDto(recordExpensePaymentSchema) {}

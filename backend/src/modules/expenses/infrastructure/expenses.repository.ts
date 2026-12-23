@@ -306,6 +306,9 @@ export class ExpensesRepository {
       referenceNo: string | null;
       notes: string | null;
       createdBy: string;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل expense_payments سياقه 'expenses'
@@ -315,9 +318,10 @@ export class ExpensesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.expense_payments
          (entry_id, amount, payment_date, payment_method, payment_method_id,
-          cashbox_id, bank_account_id, reference_no, note, created_by)
+          cashbox_id, bank_account_id, reference_no, note, created_by,
+          currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, $2::numeric, $3::date, $4, $5, $6::uuid, $7::uuid,
-               $8, $9, $10::uuid)
+               $8, $9, $10::uuid, $11, $12::numeric, $13::numeric)
        RETURNING id::text AS id`,
       [
         p.entryId,
@@ -330,6 +334,9 @@ export class ExpensesRepository {
         p.referenceNo,
         p.notes,
         p.createdBy,
+        p.currencyCode ?? null,
+        p.exchangeRate != null ? String(p.exchangeRate) : null,
+        p.originalAmount != null ? String(p.originalAmount) : null,
       ],
     );
     return rows[0].id;
