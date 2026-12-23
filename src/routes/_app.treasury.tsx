@@ -11,17 +11,9 @@ import {
   Wallet,
   Building2,
   CreditCard,
-  RefreshCw,
   FileSpreadsheet,
   Eye,
-  SlidersHorizontal,
-  Layers,
   ArrowLeftRight,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Receipt,
-  HandCoins,
-  Scale,
 } from "lucide-react";
 
 import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
@@ -38,7 +30,7 @@ import { useI18n } from "@/lib/i18n";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { VortexMetricCard } from "@/components/vortex-ui";
+import { TreasuryOverview } from "@/components/treasury/treasury-overview";
 import { RecordsView } from "@/components/ui/records-view";
 import {
   TableToolbar,
@@ -74,7 +66,7 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 
 export const Route = createFileRoute("/_app/treasury")({
-  head: () => ({ meta: [{ title: "الصناديق والخزينة | فورتيكس ERP" }] }),
+  head: () => ({ meta: [{ title: "الصناديق والخزينة | فورتيكس ERP" }, { name: "description", content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة." }, { property: "og:title", content: "الصناديق والخزينة | فورتيكس ERP" }, { property: "og:description", content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: TreasuryRouteWrapper,
 });
 
@@ -638,224 +630,30 @@ export function TreasuryRegistersPage() {
     });
   };
 
-  const vesselIcon = (kind: "cashbox" | "bank" | "wallet") =>
-    kind === "bank" ? (
-      <Building2 className="size-5" />
-    ) : kind === "wallet" ? (
-      <CreditCard className="size-5" />
-    ) : (
-      <Wallet className="size-5" />
-    );
-
   return (
     <div className="min-w-0 space-y-4 pb-12">
-      {/* ─── الترويسة الموحدة وأزرار السندات ─── */}
-      <div className="flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
-              {isRtl ? "الصناديق والخزينة" : "Cashboxes & Treasury"}
-            </h1>
-            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-              {toSystemDigits(String(vessels.length))}
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {selectedVessel
-              ? isRtl
-                ? `السندات الجديدة ستُسجَّل على: ${selectedVessel.name}`
-                : `New vouchers will use: ${selectedVessel.name}`
-              : isRtl
-                ? "الصناديق والحسابات البنكية والمحافظ، وسجل ما دخل وخرج من كل وعاء"
-                : "Cashboxes, bank accounts and wallets with every inflow and outflow"}
-          </p>
-        </div>
-
-        <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto">
-          <Button size="sm" className="gap-1.5" onClick={() => setReceiptOpen(true)}>
-            <Receipt className="size-4" />
-            {isRtl ? "سند قبض" : "Receipt"}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            onClick={() => setSupplierPaymentOpen(true)}
-          >
-            <HandCoins className="size-4" />
-            {isRtl ? "سند صرف مورد" : "Supplier payment"}
-          </Button>
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={openExpense}>
-            <ArrowUpFromLine className="size-4" />
-            {isRtl ? "مصروف" : "Expense"}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            onClick={() => setTransferOpen(true)}
-          >
-            <ArrowLeftRight className="size-4" />
-            {isRtl ? "تحويل مالي" : "Transfer"}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="size-9 p-0"
-            title={isRtl ? "تحديث" : "Refresh"}
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            <RefreshCw className={cn("size-4", isFetching && "animate-spin")} />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="size-9 p-0"
-            title={isRtl ? "فتح الكشف التفصيلي" : "Open statement"}
-            onClick={() => {
-              const entityParam =
-                selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
-              navigate({ to: `/statements/cash${entityParam}` as never });
-            }}
-          >
-            <FileSpreadsheet className="size-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* ─── البطاقات الإجمالية (حسب التصفية الحالية) ─── */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <VortexMetricCard
-          title={isRtl ? "إجمالي الوارد" : "Total inflow"}
-          value={totals.inflow}
-          type="currency"
-          currency={currencySymbol}
-          icon={<ArrowDownToLine className="size-5" />}
-          tone="success"
-          loading={loadingMovements}
-        />
-        <VortexMetricCard
-          title={isRtl ? "إجمالي الصادر" : "Total outflow"}
-          value={totals.outflow}
-          type="currency"
-          currency={currencySymbol}
-          icon={<ArrowUpFromLine className="size-5" />}
-          tone="danger"
-          loading={loadingMovements}
-        />
-        <VortexMetricCard
-          title={isRtl ? "الصافي حسب السجل" : "Net per register"}
-          value={totals.net}
-          type="currency"
-          currency={currencySymbol}
-          icon={<Scale className="size-5" />}
-          tone={totals.net >= 0 ? "info" : "warning"}
-          loading={loadingMovements}
-        />
-        <VortexMetricCard
-          title={isRtl ? "عدد الحركات" : "Movements"}
-          value={totals.count}
-          type="count"
-          currency={false}
-          icon={<Layers className="size-5" />}
-          tone="default"
-          loading={loadingMovements}
-        />
-      </div>
-
-      {/* ─── الأوعية المالية: صندوق / حساب بنكي / محفظة ─── */}
-      {currencyBalances.length > 0 && (
-        <div className="rounded-2xl border border-border/60 bg-card/70 p-3 shadow-sm">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-foreground">
-              {isRtl ? "الرصيد حسب العملة" : "Balance by currency"}
-            </h2>
-            <span className="text-[11px] text-muted-foreground">
-              {isRtl ? "حسب الحركات المعروضة" : "Based on displayed movements"}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            {currencyBalances.map(([code, balance]) => (
-              <div
-                key={code}
-                className="rounded-xl border border-border/60 bg-background px-3 py-2 text-center"
-              >
-                <div className="text-[11px] font-semibold text-muted-foreground">{code}</div>
-                <div
-                  className={cn("mt-0.5 text-base font-black", balance < 0 && "text-destructive")}
-                >
-                  {money(balance, code)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
-            <SlidersHorizontal className="size-4 text-primary" />
-            {isRtl ? "الأوعية المالية" : "Financial vessels"}
-          </h2>
-          {selectedVesselFilter !== "all" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSelectedVesselFilter("all")}
-              className="h-7 text-xs text-primary"
-            >
-              {isRtl ? "عرض كل الأوعية" : "Show all"}
-            </Button>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-          {vessels.map((v) => {
-            const stats = vesselStats.get(v.vId) ?? { inflow: 0, outflow: 0, count: 0 };
-            const isSelected = selectedVesselFilter === v.vId;
-            const kindText =
-              v.kind === "cashbox"
-                ? isRtl
-                  ? "صندوق"
-                  : "Cashbox"
-                : v.kind === "bank"
-                  ? isRtl
-                    ? "حساب بنكي"
-                    : "Bank"
-                  : isRtl
-                    ? "محفظة"
-                    : "Wallet";
-            return (
-              <VortexMetricCard
-                key={v.vId}
-                title={v.name}
-                value={stats.inflow - stats.outflow}
-                type="currency"
-                currency={currencySymbol}
-                subtitle={
-                  isRtl
-                    ? `وارد ${formatSystemNumber(stats.inflow)} · صادر ${formatSystemNumber(stats.outflow)}`
-                    : `In ${formatSystemNumber(stats.inflow)} · Out ${formatSystemNumber(stats.outflow)}`
-                }
-                badge={
-                  v.isDefault
-                    ? isRtl
-                      ? `${kindText} · افتراضي`
-                      : `${kindText} · Default`
-                    : kindText
-                }
-                icon={vesselIcon(v.kind)}
-                tone={v.kind === "cashbox" ? "success" : v.kind === "bank" ? "info" : "warning"}
-                highlight={isSelected}
-                loading={loadingMovements}
-                className={cn("cursor-pointer transition", isSelected && "ring-2 ring-primary/60")}
-                onClick={() => setSelectedVesselFilter(isSelected ? "all" : v.vId)}
-              />
-            );
-          })}
-        </div>
-      </div>
+      <TreasuryOverview
+        isRtl={isRtl}
+        currencySymbol={currencySymbol}
+        totals={totals}
+        currencyBalances={currencyBalances}
+        vessels={vessels}
+        vesselStats={vesselStats}
+        selectedVesselId={selectedVesselFilter}
+        loading={loadingMovements}
+        loadingVessels={loadingCashboxes || loadingBanks}
+        refreshing={isFetching}
+        onSelectVessel={setSelectedVesselFilter}
+        onReceipt={() => setReceiptOpen(true)}
+        onSupplierPayment={() => setSupplierPaymentOpen(true)}
+        onExpense={openExpense}
+        onTransfer={() => setTransferOpen(true)}
+        onRefresh={() => { void refetch(); }}
+        onStatement={() => {
+          const entityParam = selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
+          navigate({ to: `/statements/cash${entityParam}` as never });
+        }}
+      />
 
       {/* ─── شريط أدوات الجدول والفلاتر والبحث ─── */}
       <RecordsView<TreasuryMovementRow>

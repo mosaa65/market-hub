@@ -36,6 +36,15 @@ import {
   Layers,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  catalogPaymentMethodFilterOptions,
+  invoiceStatusFilterOptions,
+  invoiceStatusPicker,
+  partyFilterOptions,
+  partyPicker,
+  paymentMethodPicker,
+} from "@/components/ui/filter-option-presets";
+import { usePartyFilterOptions } from "@/hooks/use-party-filter-options";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
@@ -81,7 +90,6 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   defaultVesselLabel,
   getPaymentMethodDefinition,
-  PAYMENT_METHOD_CATALOG,
   paymentMethodLabel,
   toLegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
@@ -252,31 +260,39 @@ function PurchasesPage() {
   const { accounts: bankAccounts } = useCompanyBankAccounts();
   const whName = (w?: { name: string; name_ar: string | null } | null) =>
     !w ? "—" : lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar || "—";
-  const {
-    data: rows = [],
-    isLoading: loading,
-    isFetching,
-    error: purchasesError,
-  } = useQuery<Invoice[]>({
-    queryKey: purchaseKeys.list(),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("purchase_invoices")
-        .select(PURCHASE_INVOICE_SELECT)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as unknown as Invoice[];
-    },
-    // Keep cached rows fresh briefly to avoid redundant refetches on quick navigation.
-    staleTime: 30_000,
-  });
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   // الفترة الافتراضية المحفوظة في «إعدادات الفلترة» تُطبَّق عند فتح الشاشة.
   const [filters, setFilters] = useState<FilterValues>(() =>
     defaultDateFilterValues("purchases", "created_at"),
   );
+  const supplierFilterId =
+    typeof filters.supplier_id === "string" && filters.supplier_id ? filters.supplier_id : null;
+  const {
+    data: rows = [],
+    isLoading: loading,
+    isFetching,
+    error: purchasesError,
+  } = useQuery<Invoice[]>({
+    // فلتر المورد يُطبَّق في الاستعلام نفسه حتى لا تختفي فواتير مورد قديمة
+    // خارج آخر 200 فاتورة. المفتاح يبدأ بـ list() فيبقى الإبطال كما هو.
+    queryKey: supplierFilterId
+      ? [...purchaseKeys.list(), { supplierId: supplierFilterId }]
+      : purchaseKeys.list(),
+    queryFn: async () => {
+      let query = supabase
+        .from("purchase_invoices")
+        .select(PURCHASE_INVOICE_SELECT)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (supplierFilterId) query = query.eq("supplier_id", supplierFilterId);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as unknown as Invoice[];
+    },
+    // Keep cached rows fresh briefly to avoid redundant refetches on quick navigation.
+    staleTime: 30_000,
+  });
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [viewMode, setViewMode] = usePersistedViewMode("purchases", "table");
   const [selected, setSelected] = useState<Invoice | null>(null);
@@ -717,6 +733,7 @@ function PurchasesPage() {
     );
   };
 
+  const { data: filterSuppliers = [] } = usePartyFilterOptions("supplier");
   const purchaseFilterDefinitions: FilterDefinition[] = useMemo(
     () => [
       {
@@ -725,37 +742,32 @@ function PurchasesPage() {
         type: "date-range",
       },
       {
+        key: "supplier_id",
+        label: isRtl ? "المورد" : "Supplier",
+        type: "select",
+        options: partyFilterOptions(filterSuppliers, "supplier", isRtl),
+        picker: partyPicker("supplier", isRtl),
+      },
+      {
         key: "payment_method",
         label: isRtl ? "طريقة السداد" : "Payment Method",
         type: "select",
-        options: Array.from(
-          new Map(
-            PAYMENT_METHOD_CATALOG.map((method) => [
-              method.legacyValue,
-              {
-                value: method.legacyValue,
-                label: isRtl ? method.nameAr : (method.nameEn ?? method.nameAr),
-              },
-            ]),
-          ).values(),
-        ),
+        options: catalogPaymentMethodFilterOptions(isRtl, { party: "supplier" }),
+        picker: paymentMethodPicker(isRtl),
       },
       {
         key: "status",
         label: isRtl ? "حالة الفاتورة والسداد" : "Invoice & Payment Status",
         type: "select",
-        options: [
-          { value: "paid", label: isRtl ? "مسددة بالكامل" : "Fully Paid" },
-          { value: "partial", label: isRtl ? "دفع جزئي" : "Partial Payment" },
-          { value: "unpaid", label: isRtl ? "غير مسددة (آجل)" : "Unpaid" },
-          { value: "partial_return", label: isRtl ? "مرتجع جزئي" : "Partial Return" },
-          { value: "returned", label: isRtl ? "مرتجعة بالكامل" : "Fully Returned" },
-          { value: "cancelled", label: t("sales.status.cancelled") },
-          { value: "draft", label: isRtl ? "مسودة" : "Draft" },
-        ],
+        options: invoiceStatusFilterOptions(
+          ["paid", "partial", "unpaid", "partial_return", "returned", "cancelled", "draft"],
+          isRtl,
+          { cancelled: t("sales.status.cancelled") },
+        ),
+        picker: invoiceStatusPicker(isRtl),
       },
     ],
-    [isRtl, t],
+    [isRtl, t, filterSuppliers],
   );
 
   const purchaseSortOptions: SortOption[] = useMemo(

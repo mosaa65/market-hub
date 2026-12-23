@@ -19,6 +19,34 @@ import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-pa
 export interface FilterOption {
   value: string;
   label: string;
+  /** سطر ثانوي تحت الاسم داخل القائمة الغنية (رقم الهاتف، وصف الحالة…). */
+  description?: string;
+  /** أفاتار/أيقونة دائرية بجانب الخيار (أيقونة طريقة الدفع، حرف المورد…). */
+  icon?: React.ReactNode;
+  /** عنوان المجموعة التي ينتمي لها الخيار داخل القائمة الغنية. */
+  group?: string;
+  /** أيقونة صغيرة بجانب عنوان المجموعة. */
+  groupIcon?: React.ReactNode;
+  /** شارة على الطرف المقابل (كود الحساب، «آجل»، «مجزأ»…). */
+  badge?: React.ReactNode;
+  /** كلمات إضافية يطابقها البحث ولا تظهر. */
+  keywords?: string;
+}
+
+/**
+ * يحوّل فلتر `select` إلى قائمة منسدلة غنية بنفس شكل منتقي «طريقة الدفع
+ * والحساب»: رأس بأيقونة وعنوان وعدّاد، بحث، مجموعات بعناوين وأيقونات، وأفاتار
+ * ملوّن لكل خيار. على الجوال تُفتح لوحة ثابتة أعلى الشاشة.
+ */
+export interface FilterPickerConfig {
+  title?: string;
+  subtitle?: string;
+  icon?: React.ReactNode;
+  searchPlaceholder?: string;
+  /** وصف خيار «الكل» (مثل «كل طرق السداد»). */
+  allDescription?: string;
+  /** مفتاح حفظ عدّاد الاستخدام والترتيب (مثل "filter-supplier"). */
+  usageKey?: string;
 }
 
 export interface FilterDefinition {
@@ -27,6 +55,8 @@ export interface FilterDefinition {
   type: "select" | "date-range" | "text" | "boolean" | "number-range";
   options?: FilterOption[];
   placeholder?: string;
+  /** عند تمريره يُعرض فلتر `select` كقائمة غنية قابلة للبحث. */
+  picker?: FilterPickerConfig;
 }
 
 /** معامل فهرس الأرقام: أكبر من / أصغر من / بين قيمتين. */

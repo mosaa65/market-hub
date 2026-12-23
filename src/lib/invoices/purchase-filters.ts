@@ -227,6 +227,7 @@ export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoic
   const { statusTab, filters, search, sortKey, sort } = options;
   const effectiveStatus = getEffectivePurchaseStatus(statusTab, filters.status);
   const activePm = typeof filters.payment_method === "string" ? filters.payment_method : "";
+  const activeSupplier = typeof filters.supplier_id === "string" ? filters.supplier_id : "";
 
   const dateRange =
     filters.created_at && typeof filters.created_at === "object" ? filters.created_at : null;
@@ -258,6 +259,7 @@ export function filterAndSortPurchaseInvoices<T extends PurchaseFilterableInvoic
     }
 
     if (activePm && p.row.payment_method !== activePm) continue;
+    if (activeSupplier && p.row.supplier_id !== activeSupplier) continue;
     if (fromMs !== null && p.timeMs < fromMs) continue;
     if (toMs !== null && p.timeMs > toMs) continue;
 

@@ -5,6 +5,12 @@ import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-pa
 import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui/table-toolbar";
 import type { DataTableSort } from "@/components/ui/data-table";
 import {
+  enrichPaymentMethodOptions,
+  partyFilterOptions,
+  partyPicker,
+  paymentMethodPicker,
+} from "@/components/ui/filter-option-presets";
+import {
   compareVoucherRows,
   matchesVoucherFilters,
   type VoucherRegisterRow,
@@ -13,6 +19,8 @@ import {
 export interface VoucherPartyFilterOption {
   id: string;
   name: string;
+  phone?: string | null;
+  is_system?: boolean | null;
 }
 
 export interface VoucherMethodFilterOption {
@@ -25,6 +33,8 @@ export interface UseVoucherRegisterOptions<T> {
   toRow: (item: T) => VoucherRegisterRow;
   isAr: boolean;
   partyLabel: string;
+  /** نوع الجهة: يحدد أيقونة القائمة وعناوينها (عملاء لسندات القبض، موردون للصرف). */
+  partyKind: "customer" | "supplier";
   parties: VoucherPartyFilterOption[];
   paymentMethods: VoucherMethodFilterOption[];
   activeTab: string;
@@ -38,6 +48,7 @@ export function useVoucherRegister<T>({
   toRow,
   isAr,
   partyLabel,
+  partyKind,
   parties,
   paymentMethods,
   activeTab,
@@ -56,13 +67,19 @@ export function useVoucherRegister<T>({
         key: "party",
         label: partyLabel,
         type: "select",
-        options: parties.map((p) => ({ value: p.id, label: p.name })),
+        options: partyFilterOptions(parties, partyKind, isAr),
+        picker: { ...partyPicker(partyKind, isAr), title: partyLabel },
       },
       {
         key: "paymentMethod",
         label: isAr ? "طريقة الدفع" : "Payment Method",
         type: "select",
-        options: paymentMethods,
+        options: enrichPaymentMethodOptions(
+          Array.from(new Map(paymentMethods.map((m) => [m.value, m])).values()),
+          isAr,
+          partyKind,
+        ),
+        picker: paymentMethodPicker(isAr, isAr ? "طريقة الدفع" : "Payment method"),
       },
       {
         key: "dateRange",
@@ -70,7 +87,7 @@ export function useVoucherRegister<T>({
         type: "date-range",
       },
     ],
-    [partyLabel, parties, paymentMethods, isAr],
+    [partyLabel, partyKind, parties, paymentMethods, isAr],
   );
 
   const sortOptions = useMemo<SortOption[]>(
