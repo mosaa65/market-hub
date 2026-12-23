@@ -57,6 +57,7 @@ import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { fetchMillingCustomers, MILLING_CUSTOMERS_QUERY_KEY } from "@/lib/milling/customers";
+import { clearMillingHandoff, readMillingHandoff } from "@/lib/milling/handoff";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { useI18n } from "@/lib/i18n";
 import { useNegativeCustodySetting } from "@/hooks/use-negative-custody-setting";
@@ -69,8 +70,15 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_app/milling/delivery")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { editId?: string; customerId?: string; warehouseId?: string; itemId?: string } => ({
+  ): {
+    editId?: string;
+    customerId?: string;
+    warehouseId?: string;
+    itemId?: string;
+    handoff?: string;
+  } => ({
     editId: typeof search.editId === "string" ? search.editId : undefined,
+    handoff: typeof search.handoff === "string" && search.handoff ? search.handoff : undefined,
     customerId: typeof search.customerId === "string" ? search.customerId : undefined,
     warehouseId: typeof search.warehouseId === "string" ? search.warehouseId : undefined,
     itemId: typeof search.itemId === "string" ? search.itemId : undefined,
@@ -105,6 +113,7 @@ function MillingDeliveryPage() {
     customerId: initialCustomerId,
     warehouseId: initialWarehouseId,
     itemId: initialItemId,
+    handoff: handoffId,
   } = useSearch({ from: "/_app/milling/delivery" });
   const isEditMode = Boolean(editId);
 
@@ -119,6 +128,7 @@ function MillingDeliveryPage() {
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [documentDate, setDocumentDate] = useState(todayKey);
   const [hydratedPrefillKey, setHydratedPrefillKey] = useState("");
+  const [hydratedPartyKey, setHydratedPartyKey] = useState("");
 
   // أسطر التسليم (قيم نصية لتفادي مشكلة الصفر وتسهيل الإدخال المباشر)
   const [lines, setLines] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
@@ -239,6 +249,10 @@ function MillingDeliveryPage() {
     queryKey: ["milling", "balances", customerId, warehouseId],
     queryFn: () => fetchCustodyBalances(customerId || undefined, warehouseId || undefined),
     enabled: Boolean(customerId && warehouseId),
+    // رصيد العميل يُجلب دائماً طازجاً حتى تظهر نواتج الطحن الأخير فوراً.
+    staleTime: 0,
+    refetchOnMount: "always",
+    placeholderData: () => undefined,
   });
 
   // الأرصدة الفعلية مع استرداد كميات السند قيد التعديل للعميل/المستودع الأصلي
@@ -291,9 +305,12 @@ function MillingDeliveryPage() {
     if (isEditMode) return;
     const key = `${initialCustomerId || ""}|${initialWarehouseId || ""}|${initialItemId || ""}`;
     if (!initialCustomerId && !initialWarehouseId && !initialItemId) return;
-    if (initialCustomerId && customerId !== initialCustomerId) setCustomerId(initialCustomerId);
-    if (initialWarehouseId && warehouseId !== initialWarehouseId)
-      setWarehouseId(initialWarehouseId);
+    // قيم الرابط تُطبَّق مرة واحدة لكل رابط ولا تُعيد فرض العميل بعد تغييره يدوياً.
+    if (hydratedPartyKey !== key) {
+      if (initialCustomerId) setCustomerId(initialCustomerId);
+      if (initialWarehouseId) setWarehouseId(initialWarehouseId);
+      setHydratedPartyKey(key);
+    }
     if (initialItemId && available.length > 0 && hydratedPrefillKey !== key) {
       const matched = available.find((b) => b.item_id === initialItemId);
       if (matched) {
@@ -321,6 +338,50 @@ function MillingDeliveryPage() {
     warehouseId,
     available,
     hydratedPrefillKey,
+    hydratedPartyKey,
+  ]);
+
+  // ── تجهيز التسليم القادم من إشعار الطحن ──
+  // تُضاف النواتج المطحونة بكمياتها (بحد أقصى الرصيد المتاح) بعد تحميل أرصدة العميل.
+  const [appliedHandoffId, setAppliedHandoffId] = useState("");
+  useEffect(() => {
+    if (isEditMode || !handoffId || appliedHandoffId === handoffId) return;
+    const handoff = readMillingHandoff(handoffId, "delivery");
+    if (!handoff) {
+      setAppliedHandoffId(handoffId);
+      return;
+    }
+    if (customerId !== handoff.customerId || warehouseId !== handoff.warehouseId) return;
+    if (!balances.isSuccess || balances.isFetching) return;
+    const prepared = handoff.lines
+      .map((line) => {
+        const bal = available.find((b) => b.item_id === line.itemId);
+        if (!bal) return null;
+        const cap = (value: number, balance: number) =>
+          allowNegativeCustodyDelivery ? value : Math.min(value, Math.max(0, balance || 0));
+        const bags = cap(line.bags, Number(bal.bags_balance));
+        const kg = cap(line.kg, Number(bal.kg_balance));
+        if (bags <= 0 && kg <= 0) return null;
+        return {
+          itemId: line.itemId,
+          bags: bags > 0 ? String(bags) : "",
+          kg: kg > 0 ? String(Math.round(kg * 100) / 100) : "",
+        };
+      })
+      .filter((l): l is { itemId: string; bags: string; kg: string } => l !== null);
+    setAppliedHandoffId(handoffId);
+    clearMillingHandoff(handoffId);
+    if (prepared.length > 0) setLines(prepared);
+  }, [
+    isEditMode,
+    handoffId,
+    appliedHandoffId,
+    customerId,
+    warehouseId,
+    balances.isSuccess,
+    balances.isFetching,
+    available,
+    allowNegativeCustodyDelivery,
   ]);
 
   const effectiveCustomers = useMemo(() => {

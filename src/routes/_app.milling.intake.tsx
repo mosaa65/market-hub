@@ -51,6 +51,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { fetchMillingCustomers, MILLING_CUSTOMERS_QUERY_KEY } from "@/lib/milling/customers";
+import { saveMillingHandoff, showMillingNextStepToast } from "@/lib/milling/handoff";
 import { useI18n } from "@/lib/i18n";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { getUnifiedPrintSettings, printUnifiedDocument, type PrintRequest } from "@/lib/printing";
@@ -811,11 +812,43 @@ function MillingIntakePage() {
       }
       const created = res.data ?? null;
       setCreatedDocument(created);
-      toast.success(
-        receiptOnlyMode
-          ? "تم تسجيل سند الاستلام بنجاح. تُسجَّل أجور الطحن والدفع عند الطحن."
-          : "تم تسجيل الاستلام وإصدار الفاتورة الرسمية بنجاح.",
-      );
+
+      // إشعار الانتقال إلى الطحن (دقيقتان): يجهّز شاشة الطحن بنفس العميل والمستودع
+      // والأصناف المستلمة وكمياتها. تُلتقط القيم الآن قبل تفريغ حقول الاستلام.
+      const handoffCustomerId = customerId;
+      const handoffWarehouseId = warehouseId;
+      const handoffLines = lines
+        .filter((l) => l.itemId && ((Number(l.bags) || 0) > 0 || (Number(l.kg) || 0) > 0))
+        .map((l) => ({ itemId: l.itemId, bags: Number(l.bags) || 0, kg: Number(l.kg) || 0 }));
+      const handoffCustomerName = selectedCustomer?.name ?? "";
+      showMillingNextStepToast({
+        id: `milling-intake-next:${created?.document_id ?? Date.now()}`,
+        title: "تم استلام الحبوب بنجاح",
+        description: [
+          handoffCustomerName ? `العميل: ${handoffCustomerName}` : null,
+          created?.document_number ? `سند ${created.document_number}` : null,
+          receiptOnlyMode ? "تُسجَّل أجور الطحن والدفع عند الطحن." : "تم إصدار الفاتورة الرسمية.",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        actionLabel: "الانتقال إلى الطحن",
+        onAction: () => {
+          const handoff = saveMillingHandoff({
+            target: "milling",
+            customerId: handoffCustomerId,
+            warehouseId: handoffWarehouseId,
+            lines: handoffLines,
+          });
+          void navigate({
+            to: "/milling/milling",
+            search: {
+              customerId: handoffCustomerId,
+              warehouseId: handoffWarehouseId,
+              handoff,
+            } as any,
+          });
+        },
+      });
 
       // التقاط تفاصيل وأسماء الحبوب المستلمة قبل تفريغ الحقول لضمان ظهورها في رسائل الواتساب
       const grainLinesSnapshot = lines
