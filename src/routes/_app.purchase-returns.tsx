@@ -23,7 +23,25 @@ import {
 } from "@/components/vortex-ui";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
-import { Eye, FileText, Plus, Printer, RotateCcw, Truck, Wallet } from "lucide-react";
+import {
+  Eye,
+  FileText,
+  Plus,
+  Printer,
+  RotateCcw,
+  Truck,
+  Wallet,
+  Warehouse as WarehouseIcon,
+} from "lucide-react";
+import {
+  enrichPaymentMethodOptions,
+  iconFilterOptions,
+  invoiceStatusFilterOptions,
+  invoiceStatusPicker,
+  partyFilterOptions,
+  partyPicker,
+  paymentMethodPicker,
+} from "@/components/ui/filter-option-presets";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import type { UnifiedDocumentData } from "@/lib/templates";
 import { IconButton } from "@/components/ui/icon-button";
@@ -308,11 +326,14 @@ function PurchaseReturnsPage() {
         key: "document_status",
         label: isRtl ? "حالة الفاتورة المرتبطة" : "Linked Invoice Status",
         type: "select",
-        options: [
-          { value: "partial_return", label: isRtl ? "مرتجع جزئي" : "Partial Return" },
-          { value: "fully_returned", label: isRtl ? "مرتجعة بالكامل" : "Fully Returned" },
-          { value: "standalone", label: isRtl ? "مرتجع مباشر" : "Direct Return" },
-        ],
+        options: invoiceStatusFilterOptions(
+          ["partial_return", "fully_returned", "standalone"],
+          isRtl,
+        ),
+        picker: invoiceStatusPicker(
+          isRtl,
+          isRtl ? "حالة الفاتورة المرتبطة" : "Linked invoice status",
+        ),
       },
     ];
     const supplierOptions = Array.from(
@@ -330,7 +351,12 @@ function PurchaseReturnsPage() {
         key: "supplier_id",
         label: isRtl ? "المورد" : "Supplier",
         type: "select",
-        options: supplierOptions,
+        options: partyFilterOptions(
+          supplierOptions.map((o) => ({ id: o.value, name: o.label })),
+          "supplier",
+          isRtl,
+        ),
+        picker: partyPicker("supplier", isRtl),
       });
     }
     if (hasMultiWarehouse) {
@@ -346,7 +372,16 @@ function PurchaseReturnsPage() {
           key: "warehouse_id",
           label: isRtl ? "المستودع" : "Warehouse",
           type: "select",
-          options: whOptions,
+          options: iconFilterOptions(
+            whOptions,
+            WarehouseIcon,
+            "from-indigo-500/90 to-violet-600/90",
+          ),
+          picker: {
+            title: isRtl ? "المستودع" : "Warehouse",
+            icon: <WarehouseIcon />,
+            allDescription: isRtl ? "كل المستودعات" : "All warehouses",
+          },
         });
       }
     }
@@ -358,7 +393,8 @@ function PurchaseReturnsPage() {
         key: "refund_method",
         label: isRtl ? "طريقة الاسترداد" : "Refund method",
         type: "select",
-        options: methodOptions,
+        options: enrichPaymentMethodOptions(methodOptions, isRtl, "supplier"),
+        picker: paymentMethodPicker(isRtl, isRtl ? "طريقة الاسترداد" : "Refund method"),
       });
     }
     defs.push({
