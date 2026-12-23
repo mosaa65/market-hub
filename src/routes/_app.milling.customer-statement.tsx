@@ -43,6 +43,7 @@ import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { DocumentShareDialog } from "@/components/communication/document-share-dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { withoutCashCustomers } from "@/lib/milling/customers";
 import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
 import { fetchCustodyStatement, type CustodyStatementRow } from "@/lib/milling";
 import { fmtNum } from "@/components/milling/milling-ui";
@@ -148,7 +149,8 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
-      return data ?? [];
+      // العميل النقدي مستبعد من المطحنة.
+      return withoutCashCustomers(data ?? []);
     },
   });
 
