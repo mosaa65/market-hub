@@ -23,6 +23,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { withoutCashCustomers } from "@/lib/milling/customers";
 
 /** نفس Escape hatch الموثّد في lib/milling/custody.ts — جداول الطحن خارج أنواع العميل الضيقة. */
 const db = supabase as any;
@@ -146,11 +147,12 @@ function MillingPerformancePage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("customers")
-        .select("id, name")
+        .select("id, name, is_system")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
-      return (data ?? []) as CustomerOption[];
+      // العميل النقدي مستبعد من المطحنة.
+      return withoutCashCustomers(data ?? []) as CustomerOption[];
     },
   });
 

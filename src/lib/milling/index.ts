@@ -60,3 +60,11 @@ export {
   type CustodyVoucherData, // helpers
   capacityKgOf,
 } from "./custody";
+
+export {
+  type MillingCustomerOption,
+  isCashCustomer,
+  withoutCashCustomers,
+  fetchMillingCustomers,
+  MILLING_CUSTOMERS_QUERY_KEY,
+} from "./customers";

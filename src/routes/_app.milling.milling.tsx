@@ -45,6 +45,7 @@ import {
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { fetchMillingCustomers, MILLING_CUSTOMERS_QUERY_KEY } from "@/lib/milling/customers";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { useI18n } from "@/lib/i18n";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
@@ -174,16 +175,9 @@ function MillingMillPage() {
 
   // استعلام العملاء
   const customers = useQuery({
-    queryKey: ["milling", "customers"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("customers")
-        .select("id, name, phone, balance, credit_limit, is_system")
-        .eq("is_active", true)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as CustomerOption[];
-    },
+    // العميل النقدي مستبعد من المطحنة — الأمانات تُسجَّل دائماً باسم عميل محدد.
+    queryKey: MILLING_CUSTOMERS_QUERY_KEY,
+    queryFn: async () => (await fetchMillingCustomers()) as CustomerOption[],
   });
 
   // استعلام المستودعات
