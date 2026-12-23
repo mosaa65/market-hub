@@ -2807,7 +2807,7 @@ function PurchasePOSPage() {
                 <PosLabeledField
                   label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                   icon={<CreditCard className="size-3" />}
-                  className="order-2"
+                  className="order-first"
                 >
                   <PaymentMethodSelect
                     context="purchases"
