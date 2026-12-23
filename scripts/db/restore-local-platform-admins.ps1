@@ -61,7 +61,7 @@ $sql = @(
     "SET vortex.platform_admin_password_2 = '$LocalPassword';",
     "SET vortex.platform_admin_password_3 = '$LocalPassword';",
     "SET vortex.platform_admin_password_4 = '$LocalPassword';",
-    [System.IO.File]::ReadAllText($SeedFile)
+    [System.IO.File]::ReadAllText($SeedFile, [System.Text.UTF8Encoding]::new($false, $true))
 ) -join "`n"
 
 try {
@@ -69,7 +69,7 @@ try {
     & docker cp $tempPath "$($containerIds[0].Trim()):$containerPath"
     if ($LASTEXITCODE -ne 0) { throw "Could not copy the platform-admin seed into Docker." }
 
-    & docker compose @composeArgs exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f $containerPath
+    & docker compose @composeArgs exec -T -e PGCLIENTENCODING=UTF8 db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f $containerPath
     if ($LASTEXITCODE -ne 0) { throw "Platform-admin restore failed." }
 
     $verification = @(& docker compose @composeArgs exec -T db psql -U supabase_admin -d postgres -Atqc @"

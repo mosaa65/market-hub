@@ -108,10 +108,50 @@ function Invoke-Docker([string[]]$Arguments) {
 
 function Invoke-AdminPsql([string[]]$PsqlArguments) {
     $arguments = $script:ComposeArgs + @(
-        "exec", "-T", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
+        "exec", "-T", "-e", "PGCLIENTENCODING=UTF8", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
         "-v", "ON_ERROR_STOP=1"
     ) + $PsqlArguments
     return Invoke-Docker $arguments
+}
+
+function Read-Utf8Text([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "UTF-8 SQL file is missing: $Path"
+    }
+    try {
+        return [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false, $true))
+    }
+    catch {
+        throw "SQL file is not valid UTF-8: $Path"
+    }
+}
+
+function Invoke-AdminPsqlFile([string]$Path) {
+    $sql = Read-Utf8Text $Path
+    $tempPath = Join-Path ([System.IO.Path]::GetTempPath()) "vortex-sql-$([guid]::NewGuid().ToString('N')).sql"
+    $containerPath = "/tmp/vortex-sql-$([guid]::NewGuid().ToString('N')).sql"
+    $containerId = $null
+    try {
+        [System.IO.File]::WriteAllText($tempPath, $sql, [System.Text.UTF8Encoding]::new($false))
+        $containerIds = @(Invoke-Docker ($script:ComposeArgs + @("ps", "-q", "db")))
+        if ($containerIds.Count -ne 1 -or -not $containerIds[0].Trim()) {
+            throw "Could not identify the local PostgreSQL container."
+        }
+        $containerId = $containerIds[0].Trim()
+        Invoke-Docker @("cp", $tempPath, "${containerId}:$containerPath") | Out-Null
+        Invoke-AdminPsql @("-f", $containerPath)
+    }
+    finally {
+        Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+        if ($containerId) {
+            try {
+                Invoke-Docker ($script:ComposeArgs + @("exec", "-T", "db", "rm", "-f", $containerPath)) | Out-Null
+            }
+            catch {
+                # Preserve the SQL error; the disposable file can be removed with the container.
+            }
+        }
+    }
 }
 
 function Apply-EssentialSystemSeeds {
@@ -128,7 +168,7 @@ function Apply-EssentialSystemSeeds {
             throw "Required essential system seed is missing: $path"
         }
         Write-Host "Applying essential system seed $name..." -ForegroundColor Cyan
-        Invoke-AdminPsql @("-c", (Get-Content -LiteralPath $path -Raw)) | ForEach-Object { Write-Host $_ }
+        Invoke-AdminPsqlFile $path | ForEach-Object { Write-Host $_ }
     }
 }
 
@@ -300,7 +340,7 @@ SELECT (
 }
 
 function Get-ValidatedMigrationSql([object]$Migration) {
-    $sql = Get-Content -LiteralPath $Migration.File.FullName -Raw
+    $sql = Read-Utf8Text $Migration.File.FullName
     if ($sql -match '(?im)^\s*--\s*pg-delta:\s*transaction\s*=\s*false\s*$' -or
         $sql -match '(?i)\b(?:CREATE|DROP|REINDEX)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b') {
         throw "Non-transactional migration is not supported by this runner: $($Migration.File.Name)"
@@ -394,7 +434,7 @@ if (@($pending | Where-Object Version -eq "20261216000001").Count -gt 0) {
         throw "Required storage bucket seed is missing: $bucketSeedPath"
     }
     Write-Host "Applying the required tenant-backups bucket seed before its dependent migration..." -ForegroundColor Cyan
-    Invoke-AdminPsql @("-c", (Get-Content -LiteralPath $bucketSeedPath -Raw)) | ForEach-Object { Write-Host $_ }
+    Invoke-AdminPsqlFile $bucketSeedPath | ForEach-Object { Write-Host $_ }
 }
 
 foreach ($migration in $pending) {

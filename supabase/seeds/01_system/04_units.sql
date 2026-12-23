@@ -119,6 +119,8 @@ VALUES
 
 UPDATE public.units u
    SET is_system = true,
+       short_name = s.short_name,
+       name_ar = s.name_ar,
        dimension_code = s.dimension_code,
        factor_to_reference = s.factor_to_reference,
        is_base_eligible = s.is_base_eligible,

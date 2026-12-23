@@ -140,15 +140,18 @@ try {
                 foreach ($number in 1..4) {
                     [void]$sqlBuilder.AppendLine("SET vortex.platform_admin_password_$number = '$UnifiedPlatformAdminPassword';")
                 }
-                [void]$sqlBuilder.AppendLine([System.IO.File]::ReadAllText($source))
-                [System.IO.File]::WriteAllText($tempPath, $sqlBuilder.ToString(), [System.Text.UTF8Encoding]::new($false))
+                [void]$sqlBuilder.AppendLine([System.IO.File]::ReadAllText(
+                    $source,
+                    [System.Text.UTF8Encoding]::new($false, $true)
+                ))
+                [System.IO.File]::WriteAllText($temporaryPath, $sqlBuilder.ToString(), [System.Text.UTF8Encoding]::new($false))
             } else {
                 [System.IO.File]::Copy($source, $temporaryPath)
             }
             Invoke-Docker @("cp", $temporaryPath, "$($containerIds[0].Trim()):$containerPath") | Out-Null
             Write-Host "Applying system reference seed: $name" -ForegroundColor Cyan
             Invoke-Docker ($ComposeArgs + @(
-                "exec", "-T", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
+                "exec", "-T", "-e", "PGCLIENTENCODING=UTF8", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
                 "-v", "ON_ERROR_STOP=1", "-f", $containerPath
             )) | ForEach-Object { if ($_ -match "^(INSERT|UPDATE|CREATE|DO|BEGIN|COMMIT|NOTICE|WARNING|ERROR)") { Write-Host $_ } }
             if ($name -eq "06_platform_admins.sql") { $platformAdminsApplied = $true }
