@@ -1468,6 +1468,60 @@ ol[data-sonner-toaster].vortex-toaster-container
   color: var(--vt-fg);
 }
 
+/* ---- إشعار «الخطوة التالية» في المطحنة: نفس البطاقة، أيقونة سنبلة وزر أيقوني ---- */
+.vortex-toast-icon-badge.vortex-toast-icon-milling {
+  color: oklch(0.62 0.15 70);
+  background: color-mix(in oklch, oklch(0.75 0.15 75) 18%, transparent);
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast].vortex-toast-card.vortex-toast-next-step {
+  /* مساحة زر الانتقال + زر الإغلاق الظاهر دائماً */
+  padding-inline-end: 34px;
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast].vortex-toast-card.vortex-toast-next-step
+  [data-close-button] {
+  opacity: 0.7;
+}
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] .vortex-toast-icon-action {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  margin-inline-start: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  background: var(--vt-accent);
+  color: var(--primary-foreground);
+  box-shadow: 0 4px 10px -4px color-mix(in oklch, var(--vt-accent) 70%, transparent);
+  transition:
+    transform 150ms ease,
+    filter 150ms ease,
+    box-shadow 150ms ease;
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast]
+  .vortex-toast-icon-action:hover {
+  filter: brightness(1.08);
+  transform: translateX(-1px);
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast]
+  .vortex-toast-icon-action:active {
+  transform: scale(0.94);
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast]
+  .vortex-toast-icon-action:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--vt-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
 @media (hover: none) and (pointer: coarse) {
   ol[data-sonner-toaster].vortex-toaster-container
     [data-sonner-toast].vortex-toast-card[data-front="true"]

@@ -182,8 +182,8 @@ export const COMMUNICATION_PREVIEW_SCENARIOS: Record<CommunicationEventKey, Prev
   },
   milling_intake: {
     event: "milling_intake",
-    titleAr: "استلام الحبوب والأجور",
-    titleEn: "Grain intake & fees",
+    titleAr: "استلام الحبوب",
+    titleEn: "Grain intake",
     buildContext: () =>
       buildUnifiedContext({
         event: "milling_intake",

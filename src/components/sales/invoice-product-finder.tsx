@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Search, SearchX } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownLeft, Search, SearchX, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
@@ -65,7 +65,39 @@ export interface InvoiceProductFinderProps {
   showStock?: boolean;
   /** نص «المتوفر» البديل (مثلاً «رصيد النظام» في التسوية الجردية). */
   stockLabel?: string;
+  /**
+   * تخصيص اختياري لعرض الصف دون تغيير المحرك (البحث، الأسهم، Enter، التحميل
+   * التدريجي). تستعمله شاشات الأمانات في المطحنة لتعرض أيقونة السنبلة ورصيد
+   * العميل وسعة العبوة بدل السعر والمخزون. بدونها يبقى العرض كما في الفاتورة.
+   */
+  renderLeading?: (product: SellableProduct, active: boolean) => React.ReactNode;
+  renderMeta?: (product: SellableProduct, active: boolean) => React.ReactNode;
+  renderTrailing?: (product: SellableProduct, active: boolean) => React.ReactNode;
+  /** إخفاء شارة دور الصنف بجانب الاسم (عند وجود شارة مخصّصة في renderMeta). */
+  hideRoleBadge?: boolean;
+  /** لون الهوية: «custody» ذهبي السنابل لأمانات العملاء، والافتراضي لون النظام. */
+  tone?: "default" | "custody";
+  /** أيقونة حقل البحث (افتراضياً العدسة). */
+  searchIcon?: LucideIcon;
+  /** تلميح الحالة الفارغة وزر إجراء اختياري (مثلاً: إضافة صنف جديد). */
+  emptyHint?: string;
+  emptyAction?: React.ReactNode;
 }
+
+const FINDER_TONES = {
+  default: {
+    open: "border-primary/60 ring-4 ring-primary/10",
+    icon: "text-muted-foreground",
+    active: "bg-primary/10",
+    enter: "text-primary",
+  },
+  custody: {
+    open: "border-amber-500/60 ring-4 ring-amber-500/12",
+    icon: "text-amber-600 dark:text-amber-400",
+    active: "bg-amber-500/[0.11] ring-1 ring-inset ring-amber-500/20",
+    enter: "text-amber-600 dark:text-amber-400",
+  },
+} as const;
 
 /** بحث بسيط في الاسم والكود والباركود — الأسرع للأرقام الكبيرة. */
 function filterProducts(products: SellableProduct[], query: string, limit: number) {
@@ -107,7 +139,16 @@ export function InvoiceProductFinder({
   loading = false,
   showStock = true,
   stockLabel,
+  renderLeading,
+  renderMeta,
+  renderTrailing,
+  hideRoleBadge = false,
+  tone = "default",
+  searchIcon: SearchIcon = Search,
+  emptyHint,
+  emptyAction,
 }: InvoiceProductFinderProps) {
+  const toneClasses = FINDER_TONES[tone];
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const setInputRef = React.useCallback(
     (el: HTMLInputElement | null) => {
@@ -220,12 +261,10 @@ export function InvoiceProductFinder({
       <div
         className={cn(
           "flex h-11 items-center gap-2.5 rounded-xl border bg-surface px-3.5 transition",
-          open
-            ? "border-primary/60 ring-4 ring-primary/10"
-            : "border-border/80 hover:border-border",
+          open ? toneClasses.open : "border-border/80 hover:border-border",
         )}
       >
-        <Search className="size-4 shrink-0 text-muted-foreground" />
+        <SearchIcon className={cn("size-4 shrink-0", toneClasses.icon)} />
         <input
           data-document-finder=""
           ref={setInputRef}
@@ -285,8 +324,10 @@ export function InvoiceProductFinder({
                 {emptyTitle ?? (isRtl ? "لا يوجد صنف مطابق" : "No matching item")}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                {isRtl ? "جرّب اسمًا آخر أو كود الصنف." : "Try another name or the item code."}
+                {emptyHint ??
+                  (isRtl ? "جرّب اسمًا آخر أو كود الصنف." : "Try another name or the item code.")}
               </p>
+              {emptyAction}
             </div>
           ) : (
             <ul
@@ -331,16 +372,20 @@ export function InvoiceProductFinder({
                     style={index < 8 ? { animationDelay: `${index * 18}ms` } : undefined}
                     className={cn(
                       "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors animate-in fade-in-0 slide-in-from-top-1 fill-mode-both duration-200",
-                      active ? "bg-primary/10" : "hover:bg-surface-2/70",
+                      active ? toneClasses.active : "hover:bg-surface-2/70",
                     )}
                   >
-                    <ItemRoleAvatar
-                      itemClass={product.item_class}
-                      itemNature={product.item_nature}
-                      inventoryPolicy={product.inventory_policy}
-                      active={active}
-                      isRtl={isRtl}
-                    />
+                    {renderLeading ? (
+                      renderLeading(product, active)
+                    ) : (
+                      <ItemRoleAvatar
+                        itemClass={product.item_class}
+                        itemNature={product.item_nature}
+                        inventoryPolicy={product.inventory_policy}
+                        active={active}
+                        isRtl={isRtl}
+                      />
+                    )}
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -352,62 +397,75 @@ export function InvoiceProductFinder({
                             {product.sku}
                           </span>
                         )}
-                        <ItemRoleBadge
-                          itemClass={product.item_class}
-                          itemNature={product.item_nature}
-                          inventoryPolicy={product.inventory_policy}
-                          isRtl={isRtl}
-                        />
+                        {!hideRoleBadge && (
+                          <ItemRoleBadge
+                            itemClass={product.item_class}
+                            itemNature={product.item_nature}
+                            inventoryPolicy={product.inventory_policy}
+                            isRtl={isRtl}
+                          />
+                        )}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
-                        <span>
-                          {isRtl ? "الوحدة:" : "Unit:"}{" "}
-                          <strong className="font-medium text-foreground/80">
-                            {product.default_unit_label || product.base_unit_label || "—"}
-                          </strong>
-                        </span>
-                        {tracksStock && (
+                      {renderMeta ? (
+                        renderMeta(product, active)
+                      ) : (
+                        <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
                           <span>
-                            {stockLabel ?? (isRtl ? "المتوفر:" : "Stock:")}{" "}
-                            <span
-                              className={cn(
-                                "font-mono font-medium",
-                                outOfStock ? "text-rose-500" : "text-foreground/80",
-                              )}
-                            >
-                              {toSystemDigits(
-                                String(
-                                  Math.round(
-                                    (product.on_hand /
-                                      Math.max(product.default_sales_factor || 1, 0.000000001)) *
-                                      100,
-                                  ) / 100,
-                                ),
-                              )}
+                            {isRtl ? "الوحدة:" : "Unit:"}{" "}
+                            <strong className="font-medium text-foreground/80">
+                              {product.default_unit_label || product.base_unit_label || "—"}
+                            </strong>
+                          </span>
+                          {tracksStock && (
+                            <span>
+                              {stockLabel ?? (isRtl ? "المتوفر:" : "Stock:")}{" "}
+                              <span
+                                className={cn(
+                                  "font-mono font-medium",
+                                  outOfStock ? "text-rose-500" : "text-foreground/80",
+                                )}
+                              >
+                                {toSystemDigits(
+                                  String(
+                                    Math.round(
+                                      (product.on_hand /
+                                        Math.max(product.default_sales_factor || 1, 0.000000001)) *
+                                        100,
+                                    ) / 100,
+                                  ),
+                                )}
+                              </span>
                             </span>
-                          </span>
-                        )}
-                        {tracksStock && product.on_hand <= 0 && allowNegativeSales && (
-                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
-                            {isRtl ? "السالب مسموح" : "Negative stock allowed"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 text-end">
-                      <div className="font-mono text-xs font-bold text-foreground">
-                        {toSystemDigits(
-                          money(priceOf ? (priceOf(product) ?? 0) : product.sale_price),
-                        )}
-                      </div>
-                      {priceHint && (
-                        <div className="text-[9px] text-muted-foreground">{priceHint}</div>
+                          )}
+                          {tracksStock && product.on_hand <= 0 && allowNegativeSales && (
+                            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                              {isRtl ? "السالب مسموح" : "Negative stock allowed"}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
+                    {renderTrailing ? (
+                      renderTrailing(product, active)
+                    ) : (
+                      <div className="shrink-0 text-end">
+                        <div className="font-mono text-xs font-bold text-foreground">
+                          {toSystemDigits(
+                            money(priceOf ? (priceOf(product) ?? 0) : product.sale_price),
+                          )}
+                        </div>
+                        {priceHint && (
+                          <div className="text-[9px] text-muted-foreground">{priceHint}</div>
+                        )}
+                      </div>
+                    )}
+
                     {active && (
-                      <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
+                      <CornerDownLeft
+                        className={cn("size-3.5 shrink-0", toneClasses.enter)}
+                        aria-hidden
+                      />
                     )}
                   </li>
                 );

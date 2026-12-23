@@ -409,7 +409,7 @@ const EVENT_GROUPS: Array<{
     ar: "المطحنة وعام",
     en: "Milling & General",
     events: [
-      { key: "milling_intake", ar: "استلام الحبوب والأجور", en: "Grain intake & fees" },
+      { key: "milling_intake", ar: "استلام الحبوب", en: "Grain intake" },
       { key: "milling_processing", ar: "تشغيل وطحن الحبوب", en: "Milling processing" },
       { key: "milling_delivery", ar: "تسليم الحبوب والنواتج", en: "Grain & output delivery" },
       {
