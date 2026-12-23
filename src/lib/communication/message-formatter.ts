@@ -676,6 +676,38 @@ function extractMessageData(
         });
       }
 
+      // مواد التعبئة المفوترة: بنود أصناف حقيقية في الفاتورة (كمية × سعر = إجمالي).
+      const fmtLine = (line: { name: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; total?: number | null }, fallback: string) => {
+        const name = safeLine(line.name) || fallback;
+        const unit = safeLine(line.unit);
+        const qty =
+          fields.showQuantities && line.quantity != null && Number(line.quantity) > 0
+            ? `${number(line.quantity, language)}${unit ? ` ${unit}` : ""}`
+            : "";
+        const unitPrice =
+          fields.showItemPrices && line.unitPrice != null && Number(line.unitPrice) > 0
+            ? amount(line.unitPrice)
+            : "";
+        const lineTotal = fields.showItemPrices && line.total != null ? amount(line.total) : "";
+        const qtyPrice = qty && unitPrice ? `${qty} × ${unitPrice}` : qty || unitPrice;
+        const details = [qtyPrice, lineTotal && qtyPrice ? `= ${lineTotal}` : lineTotal]
+          .filter(Boolean)
+          .join(" ");
+        return `• ${name}${details ? `: ${details}` : ""}`;
+      };
+      if (hasFeeData && showFeeLines && milling?.packagingLines?.length) {
+        contentSections.push({
+          title: ar ? "🛍️ *مواد التعبئة:*" : "🛍️ *Packaging materials:*",
+          lines: milling.packagingLines.map((l) => fmtLine(l, ar ? "أكياس" : "Bags")),
+        });
+      }
+      if (hasFeeData && showFeeLines && milling?.inKindLines?.length) {
+        contentSections.push({
+          title: ar ? "🔁 *أكياس مستلمة منكم (تُخصم من الفاتورة):*" : "🔁 *Bags received from you (credited):*",
+          lines: milling.inKindLines.map((l) => fmtLine(l, ar ? "أكياس" : "Bags")),
+        });
+      }
+
       const shouldIncludeCustodyStatement =
         (milling?.includeCustodyStatement ?? true) &&
         fields.showCustodyBalances &&
@@ -758,16 +790,30 @@ function extractMessageData(
             value: `−${amount(discount)}`,
           });
         }
+        const hasPackaging = (milling.packagingLines?.length ?? 0) > 0;
         financialSummary.push({
-          label: ar ? "إجمالي الأجور" : "Total service fees",
+          label: hasPackaging
+            ? ar
+              ? "إجمالي الفاتورة (أجور + تعبئة)"
+              : "Invoice total (fees + packaging)"
+            : ar
+              ? "إجمالي الأجور"
+              : "Total service fees",
           value: amount(milling.grandTotal),
         });
+        const inKind = Math.max(0, Number(milling.inKindCredit ?? 0));
+        if (inKind > 0) {
+          financialSummary.push({
+            label: ar ? "قيمة أكياسكم المستلمة" : "Value of your bags",
+            value: `−${amount(inKind)}`,
+          });
+        }
         const showFeePaid = gateOn(fields.showMillingFeePaidAndRemaining, showFeeTotals);
         const showAdvance = fields.showMillingAdvanceApplied ?? fields.showMillingInvoiceDetails;
         const advance = Number(milling.advanceApplied ?? 0);
         if (milling.paidAmount != null && showFeePaid) {
-          const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance) * 100) / 100);
-          if (cash > 0 || advance <= 0) {
+          const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100);
+          if (cash > 0 || (advance <= 0 && inKind <= 0)) {
             financialSummary.push({
               label: ar ? "المدفوع" : "Paid",
               value: amount(cash),

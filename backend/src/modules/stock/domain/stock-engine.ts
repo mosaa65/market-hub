@@ -136,6 +136,7 @@ export class StockEngine {
         a.sourceType === "purchase_invoice_edit_reversal" ||
         a.sourceType === "production_order_edit_reversal" ||
         a.sourceType === "milling_fuel_reversal" ||
+        a.sourceType === "milling_packaging_reversal" ||
         a.sourceType === "production_reversal_output";
       const requestedReversalCost =
         isExactReversalSource &&

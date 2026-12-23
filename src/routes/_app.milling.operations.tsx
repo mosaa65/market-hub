@@ -68,6 +68,7 @@ import {
   fetchMillingOperations,
   reverseMillingOperation,
   type MillingOperationRecord,
+  fetchMillingOperationPackaging,
 } from "@/lib/milling/custody";
 import {
   MillingOperationDetailsSheet,
@@ -338,7 +339,10 @@ function MillingOperationsPage() {
     });
   };
 
-  const handlePrint = (r: MillingOperationRecord) => {
+  const handlePrint = async (r: MillingOperationRecord) => {
+    const packaging = await fetchMillingOperationPackaging(r.operation_number, !!r.reversed_at).catch(
+      () => [],
+    );
     setPrintDoc({
       docType: "mill_document",
       id: r.id,
@@ -367,6 +371,18 @@ function MillingOperationsPage() {
           unit: o.bags ? "" : "كجم",
           code: o.item_sku || undefined,
           note: `${fmtQty(o.kg)} كجم`,
+        })),
+        ...packaging.map((p) => ({
+          product:
+            p.direction === "RECEIVED"
+              ? `أكياس مستلمة من العميل: ${p.product_name}`
+              : `مواد تعبئة${p.billing === "INCLUDED" ? " (ضمن الخدمة)" : ""}: ${p.product_name}`,
+          qty: p.quantity,
+          unit: "",
+          note:
+            p.billing === "INCLUDED"
+              ? undefined
+              : `${p.direction === "RECEIVED" ? "خصم " : ""}${money(p.line_total)}`,
         })),
       ],
       notes:
