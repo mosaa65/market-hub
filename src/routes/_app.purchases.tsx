@@ -37,6 +37,11 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  fetchInvoiceSplitLegs,
+  resolveSplitVesselLegs,
+  type InvoiceSplitLegRow,
+} from "@/lib/payments/invoice-split-vessels";
+import {
   catalogPaymentMethodFilterOptions,
   invoiceStatusFilterOptions,
   invoiceStatusPicker,
@@ -89,6 +94,7 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   defaultVesselLabel,
+  isSplitPaymentValue,
   getPaymentMethodDefinition,
   paymentMethodLabel,
   toLegacyPaymentValue,
@@ -299,6 +305,11 @@ function PurchasesPage() {
   const [lines, setLines] = useState<Line[]>([]);
   const [loadingLines, setLoadingLines] = useState(false);
   const [selectedReturns, setSelectedReturns] = useState<LinkedReturnSummaryRow[]>([]);
+  /** أرجل الدفع المجزأ للفاتورة المفتوحة — لعرض الوعاء الفعلي لكل جزء. */
+  const [selectedSplitLegs, setSelectedSplitLegs] = useState<{
+    invoiceId: string;
+    rows: InvoiceSplitLegRow[];
+  } | null>(null);
   const [selectedReturnSummary, setSelectedReturnSummary] =
     useState<InvoiceReturnQuantitiesSummary | null>(null);
   const [creating, setCreating] = useState(false);
@@ -541,6 +552,12 @@ function PurchasesPage() {
     setSelected(inv);
     setLoadingLines(true);
     setSelectedReturns([]);
+    setSelectedSplitLegs(null);
+    if (isSplitPaymentValue(inv.payment_method, inv.note)) {
+      void fetchInvoiceSplitLegs("purchase", inv.id).then((rows) =>
+        setSelectedSplitLegs({ invoiceId: inv.id, rows }),
+      );
+    }
     setSelectedReturnSummary(null);
     try {
       const { data, error } = await supabase
@@ -606,6 +623,9 @@ function PurchasesPage() {
 
   const resolveInvoiceVessel = useCallback(
     (inv: Invoice): string | null => {
+      // الفاتورة المجزأة لها أكثر من وعاء؛ وعاء الرأس يخص جزءًا واحدًا فقط
+      // وعرضه يوهم أن المبلغ كله دخل/خرج منه. التفاصيل تعرض كل جزء ووعاءه.
+      if (isSplitPaymentValue(inv.payment_method, inv.note)) return null;
       if (inv.cashbox_id) {
         const box = cashboxes.find((c) => c.id === inv.cashbox_id);
         if (box) return isRtl ? box.name_ar : box.name_en || box.name_ar;
@@ -1846,6 +1866,15 @@ function PurchasesPage() {
                   note: selected.note,
                   warehouseName: whName(selected.warehouses),
                   vesselName: resolveInvoiceVessel(selected),
+                  vesselLegs:
+                    selectedSplitLegs && selectedSplitLegs.invoiceId === selected.id
+                      ? resolveSplitVesselLegs(
+                          selectedSplitLegs.rows,
+                          cashboxes,
+                          bankAccounts,
+                          isRtl ? "ar" : "en",
+                        )
+                      : null,
                   revision_count: selected.revision_count,
                   last_edited_at: selected.last_edited_at,
                   last_edit_reason: selected.last_edit_reason,
