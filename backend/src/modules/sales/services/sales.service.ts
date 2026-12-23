@@ -20,6 +20,10 @@ import {
   resolveRefundAccountCode,
 } from "../../../core/database/return-settlement";
 import {
+  partitionSplitPayment,
+  settleAdvanceAndDeferred,
+} from "../../../core/database/payment-settlement";
+import {
   CreateSaleDto,
   UpdateSaleDto,
   CreateSalesReturnDto,
@@ -111,55 +115,52 @@ export class SalesService {
         );
       }
 
-      // B4: فحص مبكر للدفع المجزأ — العقد يسمح فقط بطرق الصرف الفعلية،
-      // ويُطلب صفان+ مجموعها = المدفوع (مطابق لـ guard_split_tender_approved و trg_split_balance).
-      if (input.paymentMethod === "split") {
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (splits.length < 2) {
-          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-        }
-        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
-        if (splitsTotal !== cashPaid) {
-          throw new BusinessRuleError(
-            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
-          );
-        }
-        for (const s of splits) {
-          if (s.method === "credit" || s.method === "split") {
-            throw new BusinessRuleError(
-              `قسط غير معتمد "${s.method}" — القنوات المسموحة: نقدية / تحويل بنكي / محفظة`,
-            );
-          }
-        }
-      }
+      // التوزيع الصريح يفصل قنوات الخزينة عن رصيد العميل والآجل. العملاء
+      // القدامى الذين لا يرسلون هذين الجزأين يحتفظون بالتسوية التلقائية.
+      const partitioned = input.paymentMethod === "split"
+        ? partitionSplitPayment(input.paymentSplits, cashPaid)
+        : null;
+      if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+      const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+      const tenderSplits = splitSettlement?.tenders ?? [];
 
       let advanceApplied = 0;
       let effectivePaid = cashPaid;
       let finalRemaining = remainingBeforeCredit;
 
-      if (remainingBeforeCredit > 0) {
+      if (remainingBeforeCredit > 0 || splitSettlement?.hasExplicitAllocation) {
         if (!input.customerId) {
           throw new BusinessRuleError("يجب تحديد عميل للفواتير الآجلة أو التي تحوي متبقياً");
         }
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
-        const { allowed, currentBalance, creditLimit } =
-          await this.salesRepo.customerCreditLimitAllows(
-            tx,
-            input.customerId,
-            remainingBeforeCredit,
-          );
-        if (!allowed) {
-          throw new BusinessRuleError(
-            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remainingBeforeCredit}) يتجاوز الحد (${creditLimit})`,
-          );
-        }
+        const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
+        const settled = settleAdvanceAndDeferred({
+          total,
+          cashPaid,
+          currentBalance,
+          customerCreditRequested: splitSettlement?.customerCreditRequested,
+          deferredAllocated: splitSettlement?.deferredAllocated,
+          hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+        });
+        if ("error" in settled) throw new BusinessRuleError(settled.error);
+        advanceApplied = settled.value.advanceApplied;
+        effectivePaid = settled.value.effectivePaid;
+        finalRemaining = settled.value.finalRemaining;
 
-        // تسوية الرصيد الدائن المسبق للعميل تلقائياً عند البيع بالآجل
-        if (currentBalance < 0) {
-          const availableCredit = round2(-currentBalance);
-          advanceApplied = round2(Math.min(availableCredit, remainingBeforeCredit));
-          effectivePaid = round2(cashPaid + advanceApplied);
-          finalRemaining = round2(total - effectivePaid);
+        // حد الائتمان يُفحص على صافي أثر الدفتر بعد تسوية الرصيد الدائن، لا
+        // على إجمالي الفاتورة ولا قبل معرفة مبلغ الرصيد الذي اختاره المستخدم.
+        if (finalRemaining > 0) {
+          const { allowed, creditLimit, projectedBalance } =
+            await this.salesRepo.customerCreditLimitAllows(
+              tx,
+              input.customerId,
+              settled.value.ledgerImpact,
+            );
+          if (!allowed) {
+            throw new BusinessRuleError(
+              `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد العملية (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
+            );
+          }
         }
       }
 
@@ -275,9 +276,9 @@ export class SalesService {
         this.cacheService.delete("catalog:customers");
       }
 
-      // تسجيل المدفوعات المجزأة إن وُجدت
-      if (input.paymentSplits && input.paymentSplits.length > 0 && input.customerId) {
-        for (const split of input.paymentSplits) {
+      // تسجيل قنوات الخزينة فقط؛ الرصيد الدائن والآجل تعليمات تسوية وليسا تحصيلًا.
+      if (tenderSplits.length > 0 && input.customerId) {
+        for (const split of tenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
             customerId: input.customerId,
             invoiceId,
@@ -301,12 +302,8 @@ export class SalesService {
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
-        if (
-          input.paymentMethod === "split" &&
-          input.paymentSplits &&
-          input.paymentSplits.length > 0
-        ) {
-          for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+        if (tenderSplits.length > 0) {
+          for (const s of tenderSplits) {
             const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -927,28 +924,15 @@ export class SalesService {
         );
       }
 
-      if (input.paymentMethod === "split") {
-        if (!input.customerId) {
-          throw new BusinessRuleError("الدفع المجزأ يتطلب تحديد العميل (أو العميل النقدي)");
-        }
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (splits.length < 2) {
-          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-        }
-        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
-        if (splitsTotal !== cashPaid) {
-          throw new BusinessRuleError(
-            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
-          );
-        }
-        for (const s of splits) {
-          if (s.method === "credit" || s.method === "split") {
-            throw new BusinessRuleError(
-              `قسط غير معتمد "${s.method}" — القنوات المسموحة: نقدية / تحويل بنكي / محفظة`,
-            );
-          }
-        }
+      if (input.paymentMethod === "split" && !input.customerId) {
+        throw new BusinessRuleError("الدفع المجزأ يتطلب تحديد العميل (أو العميل النقدي)");
       }
+      const partitioned = input.paymentMethod === "split"
+        ? partitionSplitPayment(input.paymentSplits, cashPaid)
+        : null;
+      if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+      const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+      const tenderSplits = splitSettlement?.tenders ?? [];
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits] = await Promise.all([
@@ -1024,36 +1008,45 @@ export class SalesService {
       );
       await this.salesRepo.deleteSalesPaymentSplits(tx, invoiceId);
 
-      // ٤. التحقق من العميل الجديد (حد الائتمان وتسوية الرصيد الدائن بعد استعادة رصيده النظيف)
+      // ٤. التحقق من العميل الجديد بعد عكس الدفتر القديم، ثم فحص صافي الآجل.
       let advanceApplied = 0;
       let effectivePaid = cashPaid;
       let finalRemaining = remainingBeforeCredit;
 
-      if (remainingBeforeCredit > 0) {
+      if (remainingBeforeCredit > 0 || splitSettlement?.hasExplicitAllocation) {
         if (!input.customerId) {
           throw new BusinessRuleError("يجب تحديد عميل للفواتير الآجلة أو التي تحوي متبقياً");
         }
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
-        const { allowed, currentBalance, creditLimit, projectedBalance } =
-          await this.salesRepo.customerCreditLimitAllows(
-            tx,
-            input.customerId,
-            remainingBeforeCredit,
-            {
-              balanceBeforeEdit: input.customerId === header.customer_id ? balanceBeforeEdit : null,
-            },
-          );
-        if (!allowed) {
-          throw new BusinessRuleError(
-            `تجاوز حد الائتمان للعميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
-          );
-        }
+        const currentBalance = await this.salesRepo.getCustomerBalance(tx, input.customerId);
+        const settled = settleAdvanceAndDeferred({
+          total,
+          cashPaid,
+          currentBalance,
+          customerCreditRequested: splitSettlement?.customerCreditRequested,
+          deferredAllocated: splitSettlement?.deferredAllocated,
+          hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+        });
+        if ("error" in settled) throw new BusinessRuleError(settled.error);
+        advanceApplied = settled.value.advanceApplied;
+        effectivePaid = settled.value.effectivePaid;
+        finalRemaining = settled.value.finalRemaining;
 
-        if (currentBalance < 0) {
-          const availableCredit = round2(-currentBalance);
-          advanceApplied = round2(Math.min(availableCredit, remainingBeforeCredit));
-          effectivePaid = round2(cashPaid + advanceApplied);
-          finalRemaining = round2(total - effectivePaid);
+        if (finalRemaining > 0) {
+          const { allowed, creditLimit, projectedBalance } =
+            await this.salesRepo.customerCreditLimitAllows(
+              tx,
+              input.customerId,
+              settled.value.ledgerImpact,
+              {
+                balanceBeforeEdit: input.customerId === header.customer_id ? balanceBeforeEdit : null,
+              },
+            );
+          if (!allowed) {
+            throw new BusinessRuleError(
+              `تجاوز حد الائتمان بعد تسوية رصيد العميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
+            );
+          }
         }
       }
 
@@ -1166,8 +1159,8 @@ export class SalesService {
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
 
-      if (input.paymentSplits && input.paymentSplits.length > 0 && input.customerId) {
-        for (const split of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+      if (tenderSplits.length > 0 && input.customerId) {
+        for (const split of tenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
             customerId: input.customerId,
             invoiceId,
@@ -1185,12 +1178,8 @@ export class SalesService {
       // ٨. إنشاء قيد اليومية الجديد المتوازن (بما فيه COGS)
       const journalLines: JournalLineInput[] = [];
       if (cashPaid > 0) {
-        if (
-          input.paymentMethod === "split" &&
-          input.paymentSplits &&
-          input.paymentSplits.length > 0
-        ) {
-          for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+        if (tenderSplits.length > 0) {
+          for (const s of tenderSplits) {
             const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,

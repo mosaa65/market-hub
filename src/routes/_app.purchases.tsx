@@ -72,6 +72,7 @@ import {
   type PaymentSplitTender,
 } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -2384,12 +2385,10 @@ function CreateDialog({
     defaultWallet,
   } = useCompanyBankAccounts();
   const { methods: purchaseMethods } = usePaymentMethodsForContext("purchases", {
-    includeCredit: false,
+    includeCredit: true,
   });
   const splitPaymentMethods = purchaseMethods.filter(
-    (method) =>
-      !method.isCreditTerm &&
-      ["cash", "bank_transfer", "mobile_money"].includes(method.legacyValue),
+    (method) => method.legacyValue !== "split",
   );
   const chooseSplitPayment = () => {
     splitPreviousMethodRef.current = paymentMethod;
@@ -2692,10 +2691,14 @@ function CreateDialog({
   const taxTotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity * (l.tax_rate / 100), 0);
   const discountN = Number(discount || 0);
   const total = Math.max(0, subtotal + taxTotal - discountN);
-  const splitPaid =
-    Math.round(
-      splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
-    ) / 100;
+  const splitPaid = splitCashTenderTotal(
+    splitPaymentLines.map((line) => ({
+      method:
+        splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
+        line.methodId,
+      amount: Number(line.amount) || 0,
+    })),
+  );
   const paidN = paymentMethod === "split" ? splitPaid : Number(paid || 0);
   const purchaseSplits = splitPaymentLines
     .map((line) => {
@@ -2767,9 +2770,14 @@ function CreateDialog({
             : "Add at least two tenders with valid amounts and required references",
         );
       }
-      if (paidN > total) {
+      const allocated = Math.round(
+        purchaseSplits.reduce((sum, line) => sum + line.amount, 0) * 100,
+      ) / 100;
+      if (Math.abs(allocated - total) > 0.005) {
         return toast.error(
-          lang === "ar" ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
+          lang === "ar"
+            ? "وزّع إجمالي الفاتورة بالكامل، وأضف المتبقي إلى آجل على الحساب عند الحاجة"
+            : "Allocate the full invoice total, adding any remainder to deferred on account",
         );
       }
     }
@@ -3331,7 +3339,7 @@ function CreateDialog({
               })),
             );
             setPaymentMethod("split");
-            setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+            setPaid(String(splitCashTenderTotal(tenders)));
           }}
         />
       </div>

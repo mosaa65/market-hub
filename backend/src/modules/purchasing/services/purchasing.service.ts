@@ -25,6 +25,10 @@ import {
   isInvoiceFullyReturned,
   resolveRefundAccountCode,
 } from "../../../core/database/return-settlement";
+import {
+  partitionSplitPayment,
+  settleAdvanceAndDeferred,
+} from "../../../core/database/payment-settlement";
 
 @Injectable()
 export class PurchasingService {
@@ -99,17 +103,29 @@ export class PurchasingService {
       const total = round2(Math.max(0, subtotal + totalTax - discount));
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
+      const partitioned = input.paymentMethod === "split"
+        ? partitionSplitPayment(input.paymentSplits, paid)
+        : null;
+      if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+      const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+      const tenderSplits = splitSettlement?.tenders ?? [];
 
-      // فحص الرصيد الدائن المسبق للمورد (إن وجد: balance < 0) وتسويته تلقائياً
+      // رصيد المورد يبقى تلقائيًا في المسار العادي؛ التوزيع الصريح يثبت الآجل.
       let advanceApplied = 0;
-      if (remaining > 0 && input.supplierId) {
+      if (remaining > 0 || splitSettlement?.hasExplicitAllocation) {
         const currentSupplierBalance = await this.purchasingRepo.getSupplierBalanceForUpdate(
           tx,
           input.supplierId,
         );
-        if (currentSupplierBalance < 0) {
-          advanceApplied = round2(Math.min(-currentSupplierBalance, remaining));
-        }
+        const settled = settleAdvanceAndDeferred({
+          total,
+          cashPaid: paid,
+          currentBalance: currentSupplierBalance,
+          deferredAllocated: splitSettlement?.deferredAllocated,
+          hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+        });
+        if ("error" in settled) throw new BusinessRuleError(settled.error);
+        advanceApplied = settled.value.advanceApplied;
       }
 
       const invoiceNote =
@@ -236,24 +252,9 @@ export class PurchasingService {
       // مُشغّل المزامنة يعيد احتساب suppliers.balance من الدفتر تلقائياً.
 
       // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
-      // دفعات مجزأة: القيد trg_purchase_invoice_split_balance يتطلب صفين على الأقل
-      // في payment_splits مجموعها = المدفوع، وإلا يفشل الإدراج عند الالتزام.
+      // قنوات الخزينة فقط؛ آجل على الحساب يبقى في ذمة المورد ولا يُخزن كدفعة.
       if (input.paymentMethod === "split") {
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (splits.length < 2) {
-          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-        }
-        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
-        if (splitsTotal !== paid) {
-          throw new BusinessRuleError(
-            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${paid.toFixed(2)})`,
-          );
-        }
-        for (const s of splits) {
-          // B4 (الجولة السابقة): تحقق مبكر برسالة عربية بدل خطأ مُشغّل guard_split_tender_approved الغامض.
-          if (s.method === "credit" || s.method === "split") {
-            throw new BusinessRuleError(`قناة الدفع المجزأ "${s.method}" غير معتمدة`);
-          }
+        for (const s of tenderSplits) {
           await this.purchasingRepo.insertPaymentSplit(tx, {
             documentId: invoiceId,
             method: s.method,
@@ -333,12 +334,8 @@ export class PurchasingService {
         }
       }
       if (paid > 0) {
-        if (
-          input.paymentMethod === "split" &&
-          input.paymentSplits &&
-          input.paymentSplits.length > 0
-        ) {
-          for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+        if (tenderSplits.length > 0) {
+          for (const s of tenderSplits) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -1027,23 +1024,12 @@ export class PurchasingService {
       const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remainingBeforeAdvance = round2(total - cashPaid);
 
-      if (input.paymentMethod === "split") {
-        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
-        if (splits.length < 2) {
-          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
-        }
-        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
-        if (splitsTotal !== cashPaid) {
-          throw new BusinessRuleError(
-            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
-          );
-        }
-        for (const s of splits) {
-          if (s.method === "credit" || s.method === "split") {
-            throw new BusinessRuleError(`قناة الدفع المجزأ "${s.method}" غير معتمدة`);
-          }
-        }
-      }
+      const partitioned = input.paymentMethod === "split"
+        ? partitionSplitPayment(input.paymentSplits, cashPaid)
+        : null;
+      if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
+      const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
+      const tenderSplits = splitSettlement?.tenders ?? [];
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits, oldInlineLandedCosts] = await Promise.all([
@@ -1120,16 +1106,22 @@ export class PurchasingService {
       );
       await this.purchasingRepo.deletePurchasePaymentSplits(tx, invoiceId);
 
-      // ٤. فحص الرصيد الدائن المقدم للمورد الجديد بعد العكس
+      // ٤. تسوية رصيد المورد والتحقق من صراحة الجزء الآجل بعد العكس.
       let advanceApplied = 0;
-      if (remainingBeforeAdvance > 0 && input.supplierId) {
+      if (remainingBeforeAdvance > 0 || splitSettlement?.hasExplicitAllocation) {
         const currentSupplierBalance = await this.purchasingRepo.getSupplierBalanceForUpdate(
           tx,
           input.supplierId,
         );
-        if (currentSupplierBalance < 0) {
-          advanceApplied = round2(Math.min(-currentSupplierBalance, remainingBeforeAdvance));
-        }
+        const settled = settleAdvanceAndDeferred({
+          total,
+          cashPaid,
+          currentBalance: currentSupplierBalance,
+          deferredAllocated: splitSettlement?.deferredAllocated,
+          hasExplicitAllocation: splitSettlement?.hasExplicitAllocation,
+        });
+        if ("error" in settled) throw new BusinessRuleError(settled.error);
+        advanceApplied = settled.value.advanceApplied;
       }
 
       const cleanUserNote = input.note
@@ -1193,7 +1185,7 @@ export class PurchasingService {
       });
 
       if (input.paymentMethod === "split") {
-        for (const s of (input.paymentSplits ?? []).filter((sp) => Number(sp.amount) > 0)) {
+        for (const s of tenderSplits) {
           await this.purchasingRepo.insertPaymentSplit(tx, {
             documentId: invoiceId,
             method: s.method,
@@ -1334,12 +1326,8 @@ export class PurchasingService {
       }
 
       if (cashPaid > 0) {
-        if (
-          input.paymentMethod === "split" &&
-          input.paymentSplits &&
-          input.paymentSplits.length > 0
-        ) {
-          for (const s of input.paymentSplits.filter((sp) => Number(sp.amount) > 0)) {
+        if (tenderSplits.length > 0) {
+          for (const s of tenderSplits) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,

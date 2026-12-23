@@ -102,7 +102,11 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
-import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import {
+  CUSTOMER_CREDIT_SPLIT_METHOD,
+  type SplitPaymentEditorLine,
+} from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
@@ -282,22 +286,32 @@ export function SalesInvoiceComposer({
     defaultWallet,
   } = useCompanyBankAccounts();
   const { methods: salePaymentMethods } = usePaymentMethodsForContext("sales", {
-    includeCredit: false,
+    includeCredit: true,
   });
-  const splitMethodOptions = useMemo(
-    () =>
-      salePaymentMethods
-        .filter((method) => !method.isCreditTerm && method.legacyValue !== "split")
-        .map((method) => ({
-          id: method.id,
-          nameAr: method.nameAr,
-          nameEn: method.nameEn,
-          legacyValue: method.legacyValue,
-          requiresReference: method.requiresReference,
-          ledgerKind: method.ledgerKind,
-        })),
-    [salePaymentMethods],
-  );
+  const splitMethodOptions = useMemo(() => {
+    const options = salePaymentMethods
+      .filter((method) => method.legacyValue !== "split")
+      .map((method) => ({
+        id: method.id,
+        nameAr: method.nameAr,
+        nameEn: method.nameEn,
+        legacyValue: method.legacyValue as string,
+        requiresReference: method.requiresReference,
+        ledgerKind: method.ledgerKind,
+      }));
+    const customer = customers.find((candidate) => candidate.id === customerId);
+    if (customer && !customer.is_system && Number(customer.balance ?? 0) < 0) {
+      options.push({
+        id: CUSTOMER_CREDIT_SPLIT_METHOD,
+        nameAr: "من حساب العميل",
+        nameEn: "From customer account",
+        legacyValue: CUSTOMER_CREDIT_SPLIT_METHOD,
+        requiresReference: false,
+        ledgerKind: "CREDIT",
+      });
+    }
+    return options;
+  }, [salePaymentMethods, customers, customerId]);
   const splitInitialLines: SplitPaymentEditorLine[] = paymentSplits.map((split, index) => ({
     key: `${split.payment_method_id}-${index}`,
     methodId: split.payment_method_id,
@@ -1048,14 +1062,16 @@ export function SalesInvoiceComposer({
     customers,
     editBaseline,
   });
-  const splitPaidRaw = paymentSplits.reduce(
-    (sum, split) => sum + Math.max(0, Number(split.amount) || 0),
-    0,
-  );
+  const splitPaidRaw = splitCashTenderTotal(paymentSplits);
   const splitPayment = usePaymentPanel({
     total,
     state: { method: "split", paidRaw: String(splitPaidRaw), customerId: partyId },
     customers,
+    splitLines: paymentSplits.map((split) => ({
+      methodId: split.payment_method_id,
+      legacyValue: split.method,
+      amount: split.amount,
+    })),
     editBaseline,
   });
   const activePayment = paymentMethod === "split" ? splitPayment : payment;
@@ -1881,7 +1897,7 @@ export function SalesInvoiceComposer({
                       bankAccountId: line.bankAccountId ?? null,
                     }));
                     setPaymentSplits(normalized);
-                    setPaid(String(normalized.reduce((sum, line) => sum + line.amount, 0)));
+                    setPaid(String(splitCashTenderTotal(normalized)));
                   }}
                   splitNavScopeRef={splitNavScopeRef}
                   onPaymentMethodChange={(method) => {
@@ -1985,6 +2001,8 @@ export function SalesInvoiceComposer({
           total={total}
           context="sales"
           initialLines={splitInitialLines}
+          customer={selectedCustomer}
+          editBaseline={editBaseline}
           navScopeRef={splitNavScopeRef}
           onEnterComplete={() => {
             if (paymentSplits.length === 0) setPaymentMethod("cash");
@@ -2011,7 +2029,7 @@ export function SalesInvoiceComposer({
             }));
             setPaymentSplits(normalized);
             setPaymentMethod("split");
-            setPaid(String(normalized.reduce((sum, split) => sum + split.amount, 0)));
+            setPaid(String(splitCashTenderTotal(normalized)));
           }}
         />
 

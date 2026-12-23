@@ -64,6 +64,7 @@ import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -384,7 +385,7 @@ function PurchasePOSPage() {
     (method) => method.id === paymentMethod,
   );
   const splitPaymentMethods = purchasePaymentMethods
-    .filter((method) => !method.isCreditTerm && method.legacyValue !== "split")
+    .filter((method) => method.legacyValue !== "split")
     .map((method) => ({
       id: method.id,
       nameAr: method.nameAr,
@@ -1210,10 +1211,14 @@ function PurchasePOSPage() {
   );
   const discountN = round2(Number(discount || 0));
   const total = round2(Math.max(0, subtotal + taxTotal - discountN));
-  const splitPaidN =
-    Math.round(
-      splitPaymentLines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
-    ) / 100;
+  const splitPaidN = splitCashTenderTotal(
+    splitPaymentLines.map((line) => ({
+      method:
+        splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
+        line.methodId,
+      amount: Number(line.amount) || 0,
+    })),
+  );
   const paidN =
     paymentMethod === "credit"
       ? 0
@@ -1467,9 +1472,14 @@ function PurchasePOSPage() {
             : "Add at least two tenders with valid amounts and required references",
         );
       }
-      if (paidN > total) {
+      const allocated = Math.round(
+        purchaseSplits.reduce((sum, line) => sum + line.amount, 0) * 100,
+      ) / 100;
+      if (Math.abs(allocated - total) > 0.005) {
         return toast.error(
-          lang === "ar" ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
+          lang === "ar"
+            ? "وزّع إجمالي الفاتورة بالكامل، وأضف المتبقي إلى آجل على الحساب عند الحاجة"
+            : "Allocate the full invoice total, adding any remainder to deferred on account",
         );
       }
     }
@@ -2956,7 +2966,7 @@ function PurchasePOSPage() {
                 })),
               );
               setPaymentMethod("split");
-              setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+              setPaid(String(splitCashTenderTotal(tenders)));
               setPaidManuallyEdited(true);
             }}
           />

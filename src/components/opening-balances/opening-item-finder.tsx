@@ -16,6 +16,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { formatUnitLabel } from "@/lib/unit-label";
+import { ledgerKindLabel } from "@/lib/payments/payment-methods";
 import { ItemRoleBadge } from "@/components/item-role-badge";
 import type {
   BankAccountItem,
@@ -208,7 +209,7 @@ export function OpeningItemFinder({
           bank.name_ar,
           bank.account_number,
           linkedCode,
-          isWallet ? "محفظة إلكترونية" : "بنك مصرف",
+          ledgerKindLabel(isWallet ? "WALLET" : "BANK", "ar"),
         ]
           .filter(Boolean)
           .join(" "),

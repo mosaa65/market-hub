@@ -40,6 +40,24 @@ export function isSplitTender(method: string | null | undefined): boolean {
   return SPLITTABLE_TENDER_VALUES.has(method.trim().toLowerCase());
 }
 
+/** Allocation instructions that never represent money entering a treasury account. */
+export function isSplitAllocationOnly(method: string | null | undefined): boolean {
+  const normalized = method?.trim().toLowerCase();
+  return normalized === "credit" || normalized === "customer_credit";
+}
+
+/** Cash/bank/wallet total for dynamic catalogue methods as well as legacy tenders. */
+export function splitCashTenderTotal(
+  lines: readonly { method: string; amount: number }[],
+): number {
+  return round2(
+    lines.reduce(
+      (sum, line) => sum + (isSplitAllocationOnly(line.method) ? 0 : Math.max(0, Number(line.amount) || 0)),
+      0,
+    ),
+  );
+}
+
 /** هل التوزيع يحتوي على أي جزء فعلي (غير آجل)؟ */
 export function hasRealTender(allocations: Readonly<Record<string, number>>): boolean {
   return Object.entries(allocations).some(
@@ -61,7 +79,9 @@ export interface BuildSplitTenderResult {
   paid: number;
   /** الجزء الآجل (ذم) — يُسجَّل كدين على العميل، وليس كتحصيل. */
   credit: number;
-  /** مجموع كل الأجزاء بما فيها الآجل. */
+  /** الجزء المسدد من الرصيد الدائن الموجود للعميل. */
+  customerCredit: number;
+  /** مجموع كل الأجزاء بما فيها الآجل ورصيد العميل. */
   allocated: number;
   /** الفرق بين إجمالي الفاتورة والمخصص (سالب = تجاوز). */
   remaining: number;
@@ -85,6 +105,7 @@ export function buildSplitTenders(
 ): BuildSplitTenderResult {
   const tenders: SplitTenderLine[] = [];
   let credit = 0;
+  let customerCredit = 0;
 
   for (const [method, rawAmount] of Object.entries(allocations)) {
     const amount = round2(Number(rawAmount) || 0);
@@ -95,12 +116,16 @@ export function buildSplitTenders(
       credit = round2(credit + amount);
       continue;
     }
+    if (normalized === "customer_credit") {
+      customerCredit = round2(customerCredit + amount);
+      continue;
+    }
     if (!isSplitTender(normalized)) continue;
     tenders.push({ method: normalized, amount });
   }
 
   const paid = round2(tenders.reduce((sum, line) => sum + line.amount, 0));
-  const allocated = round2(paid + credit);
+  const allocated = round2(paid + credit + customerCredit);
   const documentTotal = round2(total);
   const remaining = round2(documentTotal - allocated);
 
@@ -108,6 +133,7 @@ export function buildSplitTenders(
     tenders,
     paid,
     credit,
+    customerCredit,
     allocated,
     remaining,
     overpaid: remaining < -0.005,
@@ -127,8 +153,15 @@ export function describeSplitTenders(
   const parts = result.tenders.map(
     (line) => `${labels[line.method] ?? line.method}: ${line.amount.toFixed(2)}`,
   );
+  if (result.customerCredit > 0) {
+    parts.push(
+      `${lang === "ar" ? "من حساب العميل" : "Customer credit"}: ${result.customerCredit.toFixed(2)}`,
+    );
+  }
   if (result.credit > 0) {
-    parts.push(`${lang === "ar" ? "آجل" : "Debt"}: ${result.credit.toFixed(2)}`);
+    parts.push(
+      `${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${result.credit.toFixed(2)}`,
+    );
   }
   const head = lang === "ar" ? "الدفع بأكثر من طريقة" : "Split";
   return `[${head}: ${parts.join(" | ")}]`;

@@ -39,10 +39,15 @@ import {
 import { PaymentMethodIcon } from "./payment-method-icon";
 import { PaymentMethodAvatar } from "./payment-method-select";
 
+export type PaymentMethodPickerMethod = Omit<ResolvedPaymentMethod, "legacyValue"> & {
+  /** Split-only allocations may extend the stored legacy enum. */
+  legacyValue: string;
+};
+
 function resolveEnsureId(
   id: string | null | undefined,
-  methods: ResolvedPaymentMethod[],
-): ResolvedPaymentMethod | undefined {
+  methods: PaymentMethodPickerMethod[],
+): PaymentMethodPickerMethod | undefined {
   if (!id) return undefined;
   const byId = methods.find((method) => method.id === id);
   if (byId) return byId;
@@ -62,6 +67,10 @@ export interface PaymentMethodPickerProps {
   ariaLabel?: string;
   placeholder?: string;
   "data-form-nav"?: boolean;
+  /** Optional already-resolved list for embedded editors. The picker keeps the
+   * same search, avatar and keyboard interaction without re-filtering context. */
+  methods?: PaymentMethodPickerMethod[];
+  isLoading?: boolean;
 }
 
 function paymentCommandFilter(value: string, search: string): number {
@@ -92,6 +101,8 @@ export function PaymentMethodPicker({
   ariaLabel,
   placeholder,
   "data-form-nav": formNav = true,
+  methods: providedMethods,
+  isLoading: providedIsLoading,
 }: PaymentMethodPickerProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -100,9 +111,11 @@ export function PaymentMethodPicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { methods, isLoading } = usePaymentMethodsForContext(context, {
+  const loaded = usePaymentMethodsForContext(context, {
     includeCredit,
   });
+  const methods = providedMethods ?? loaded.methods;
+  const isLoading = providedIsLoading ?? loaded.isLoading;
 
   const options = useMemo(() => {
     if (!ensureIds || ensureIds.length === 0) return methods;
@@ -110,7 +123,7 @@ export function PaymentMethodPicker({
     const present = new Set(methods.map((method) => method.id));
     const extra = ensureIds
       .map((id) => resolveEnsureId(id, methods))
-      .filter((method): method is ResolvedPaymentMethod => Boolean(method))
+      .filter((method): method is PaymentMethodPickerMethod => Boolean(method))
       .filter(
         (method, index, all) =>
           !present.has(method.id) && all.findIndex((m) => m.id === method.id) === index,
@@ -126,10 +139,17 @@ export function PaymentMethodPicker({
     );
   }, [options, allowedLegacyValues, value]);
 
-  const labelFor = (method: ResolvedPaymentMethod): string => {
+  const labelFor = (method: PaymentMethodPickerMethod): string => {
     const name = isRtl ? method.nameAr : (method.nameEn ?? method.nameAr);
     if (name && name.trim()) return name;
     return t(`pos.pm.${method.legacyValue}`);
+  };
+
+  const kindLabelFor = (method: PaymentMethodPickerMethod): string => {
+    if (method.legacyValue === "customer_credit") {
+      return isRtl ? "رصيد دائن" : "Customer credit";
+    }
+    return ledgerKindLabel(method.ledgerKind, isRtl ? "ar" : "en");
   };
 
   const selectedMethod = value
@@ -214,7 +234,7 @@ export function PaymentMethodPicker({
             <div className="flex shrink-0 items-center gap-1.5">
               {selectedMethod && (
                 <span className="rounded-md border border-primary/20 bg-primary/5 px-2 py-0.5 text-[10px] font-semibold text-primary/80">
-                  {ledgerKindLabel(selectedMethod.ledgerKind, isRtl ? "ar" : "en")}
+                  {kindLabelFor(selectedMethod)}
                 </span>
               )}
               <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2/70 text-muted-foreground/80 transition-colors group-hover:bg-muted group-hover:text-foreground">
@@ -301,7 +321,7 @@ export function PaymentMethodPicker({
                           {labelFor(method)}
                         </span>
                         <span className="block truncate text-[10px] text-muted-foreground">
-                          {ledgerKindLabel(method.ledgerKind, isRtl ? "ar" : "en")}
+                          {kindLabelFor(method)}
                         </span>
                       </div>
                       <Check

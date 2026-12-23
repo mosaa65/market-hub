@@ -392,8 +392,8 @@ export const PAYMENT_METHOD_CATALOG: readonly PaymentMethodDefinition[] = [
   },
   {
     id: "credit",
-    nameAr: "آجل",
-    nameEn: "Credit",
+    nameAr: "آجل على الحساب",
+    nameEn: "Deferred on account",
     iconKey: "credit",
     isActive: true,
     sortOrder: 20,
@@ -779,7 +779,7 @@ export const PAYMENT_ICON_CHOICES: readonly { key: string; labelAr: string; labe
   { key: "contract", labelAr: "عقد", labelEn: "Contract" },
   { key: "invoice", labelAr: "فاتورة", labelEn: "Invoice" },
   { key: "agent", labelAr: "وكيل", labelEn: "Agent" },
-  { key: "credit", labelAr: "آجل", labelEn: "Credit" },
+  { key: "credit", labelAr: "آجل على الحساب", labelEn: "Deferred on account" },
   { key: "generic", labelAr: "عام", labelEn: "Generic" },
 ];
 
@@ -789,7 +789,7 @@ export const LEDGER_KIND_LABELS: Record<LedgerKind, { ar: string; en: string }> 
   BANK: { ar: "بنك", en: "Bank" },
   WALLET: { ar: "محفظة", en: "Wallet" },
   CARD: { ar: "بطاقة", en: "Card" },
-  CREDIT: { ar: "آجل", en: "Credit" },
+  CREDIT: { ar: "آجل على الحساب", en: "Deferred on account" },
   OTHER: { ar: "أخرى", en: "Other" },
 };
 

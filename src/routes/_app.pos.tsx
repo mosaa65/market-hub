@@ -86,7 +86,12 @@ import {
   type LegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
-import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import {
+  CUSTOMER_CREDIT_SPLIT_METHOD,
+  toPickerMethods,
+  type SplitPaymentEditorLine,
+} from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { AmountInput } from "@/components/commerce/amount-input";
 import {
@@ -1748,11 +1753,24 @@ function POSPage() {
   const discountN = Math.round(Number(discount || 0) * 100) / 100;
   const total = Math.max(0, Math.round((subtotal + taxTotal - discountN) * 100) / 100);
 
-  const supportedSplitMethods = useMemo(
-    () =>
-      posPaymentMethods.filter((method) => !method.isCreditTerm && method.legacyValue !== "split"),
-    [posPaymentMethods],
-  );
+  const supportedSplitMethods = useMemo(() => {
+    const options: typeof posPaymentMethods = posPaymentMethods.filter(
+      (method) => method.legacyValue !== "split",
+    );
+    if (selectedCustomer && !selectedCustomer.is_system && Number(selectedCustomer.balance ?? 0) < 0) {
+      const customerCredit = toPickerMethods([{
+        id: CUSTOMER_CREDIT_SPLIT_METHOD,
+        nameAr: "من حساب العميل",
+        nameEn: "From customer account",
+        legacyValue: CUSTOMER_CREDIT_SPLIT_METHOD,
+        ledgerKind: "CREDIT",
+        iconKey: "wallet",
+        requiresReference: false,
+      }])[0];
+      return [...options, customerCredit];
+    }
+    return options;
+  }, [posPaymentMethods, selectedCustomer]);
   const splitRows = useMemo(
     () =>
       splitPayments
@@ -1764,8 +1782,16 @@ function POSPage() {
         .filter((line) => line.method && line.amount > 0),
     [splitPayments, supportedSplitMethods],
   );
-  const splitPaidTotal =
-    Math.round(splitRows.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
+  const splitPaidTotal = splitCashTenderTotal(
+    splitRows.map((line) => ({ method: line.method!.legacyValue, amount: line.amount })),
+  );
+  const splitResolutionLines = splitPayments.map((line) => ({
+    methodId: line.methodId,
+    legacyValue:
+      supportedSplitMethods.find((method) => method.id === line.methodId)?.legacyValue ??
+      line.methodId,
+    amount: line.amount.trim() === "" ? 0 : Number(line.amount),
+  }));
   const splitMethodCount = splitRows.length;
   const hasInvalidSplitLine =
     isSplitPayment &&
@@ -1849,6 +1875,7 @@ function POSPage() {
     total,
     state: { method: "split", paidRaw: String(cashTender), customerId },
     customers,
+    splitLines: splitResolutionLines,
   });
   const advanceApplied = isSplitPayment
     ? splitPayment.advanceApplied
@@ -1900,6 +1927,8 @@ function POSPage() {
     catalogConfig.enableBarcode,
     isSplitPayment,
     splitPaidTotal,
+    splitPayments,
+    splitDebtBlockReason,
   ]);
 
   async function checkout() {
@@ -2010,8 +2039,8 @@ function POSPage() {
       let splitNote = "";
       if (isSplitPayment) {
         const parts = splitRows.map((line) => `${line.method!.nameAr}: ${money(line.amount)}`);
-        if (remainingDebt > 0)
-          parts.push(`${lang === "ar" ? "آجل" : "Debt"}: ${money(remainingDebt)}`);
+        if (remainingDebt > 0 && !splitRows.some((line) => line.method?.legacyValue === "credit"))
+          parts.push(`${lang === "ar" ? "آجل على الحساب" : "Deferred on account"}: ${money(remainingDebt)}`);
         splitNote = `[${lang === "ar" ? "الدفع بأكثر من طريقة" : "Split"}: ${parts.join(" | ")}]`;
       }
 
@@ -3748,6 +3777,7 @@ function POSPage() {
         total={total}
         context="pos"
         initialLines={splitPayments}
+        customer={selectedCustomer ?? null}
         disabled={loading}
         accountOptions={{
           cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
@@ -3769,7 +3799,7 @@ function POSPage() {
           }));
           setSplitPayments(lines);
           setIsSplitPayment(true);
-          setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+          setPaid(String(splitCashTenderTotal(tenders)));
           splitConfirmedRef.current = true;
         }}
       />
