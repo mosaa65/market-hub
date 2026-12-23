@@ -19,18 +19,14 @@ import {
   ArrowUpCircle,
   WalletCards,
   ListFilter,
+  Filter as FilterIcon,
+  ArrowDownUp,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useStatement } from "@/hooks/use-statement";
 import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
@@ -58,6 +54,13 @@ import {
   treasuryEntityId,
 } from "@/lib/statements/adapters/cash";
 import { useCashboxes } from "@/hooks/use-cashboxes";
+import {
+  TreasuryAccountPicker,
+  type TreasuryAccountKind,
+  type TreasuryAccountOption,
+} from "@/components/treasury/treasury-account-picker";
+import { ToolbarAction } from "@/components/ui/table-toolbar";
+import { describeDateRange } from "@/components/ui/records-date-range";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type {
   StatementFieldKey,
@@ -72,7 +75,6 @@ import { PartyPicker } from "@/components/commerce/party-picker";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsView } from "@/components/ui/records-view";
-import { RecordsSkeleton } from "@/components/ui/records-states";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 import type { FilterValues } from "@/components/ui/table-toolbar";
@@ -129,6 +131,12 @@ interface PartyOption {
   name: string;
   phone?: string | null;
   balance?: number;
+  /** حقول قائمة الخزينة فقط. */
+  kind?: TreasuryAccountKind;
+  code?: string | null;
+  hint?: string | null;
+  currency?: string | null;
+  isDefault?: boolean | null;
 }
 
 type StatementSortField = "date" | "debit" | "credit" | "balance" | "amount" | "reference";
@@ -325,29 +333,68 @@ export function StatementPage() {
 
     async function loadParties() {
       if (partyType === "cash") {
-        const treasuryOptions: PartyOption[] = [];
-        const defaultCashbox = activeCashboxes.find((box) => box.is_default) ?? activeCashboxes[0];
-        const defaultBank = banks.find((account) => account.account?.code === "1111") ?? banks[0];
-        const defaultWallet =
-          wallets.find((account) => account.account?.code === "1131") ?? wallets[0];
-        treasuryOptions.push(
+        // كل وعاء مالي خيار مستقل، مع حسابات تجميعية لكل نوع ولإجمالي الخزينة.
+        const treasuryOptions: PartyOption[] = [
           {
-            id: defaultCashbox
-              ? treasuryEntityId("cashbox", defaultCashbox.id)
-              : "treasury:group:cash",
-            name: ar ? "الصندوق الرئيسي" : "Main Cash Account",
+            id: CASH_ENTITY_ID,
+            name: ar ? "إجمالي الخزينة (كل الأوعية)" : "Whole treasury (all vessels)",
+            kind: "group",
+            hint: ar ? "كل الصناديق والبنوك والمحافظ" : "All cashboxes, banks and wallets",
           },
-          {
-            id: defaultBank ? treasuryEntityId("account", defaultBank.id) : "treasury:group:bank",
-            name: ar ? "حساب البنوك" : "Bank Account",
-          },
-          {
-            id: defaultWallet
-              ? treasuryEntityId("account", defaultWallet.id)
-              : "treasury:group:wallet",
-            name: ar ? "المحافظ الإلكترونية" : "E-Wallet Account",
-          },
-        );
+        ];
+        if (activeCashboxes.length > 0) {
+          treasuryOptions.push({
+            id: "treasury:group:cash",
+            name: ar ? "كل الصناديق" : "All cashboxes",
+            kind: "group",
+            hint: ar ? `${activeCashboxes.length} صندوق` : `${activeCashboxes.length} cashboxes`,
+          });
+        }
+        if (banks.length > 0) {
+          treasuryOptions.push({
+            id: "treasury:group:bank",
+            name: ar ? "كل الحسابات البنكية" : "All bank accounts",
+            kind: "group",
+            hint: ar ? `${banks.length} حساب` : `${banks.length} accounts`,
+          });
+        }
+        if (wallets.length > 0) {
+          treasuryOptions.push({
+            id: "treasury:group:wallet",
+            name: ar ? "كل المحافظ الإلكترونية" : "All e-wallets",
+            kind: "group",
+            hint: ar ? `${wallets.length} محفظة` : `${wallets.length} wallets`,
+          });
+        }
+        for (const box of activeCashboxes) {
+          treasuryOptions.push({
+            id: treasuryEntityId("cashbox", box.id),
+            name: ar ? box.name_ar : box.name_en || box.name_ar,
+            kind: "cashbox",
+            code: box.code,
+            hint: [box.code, box.account?.code].filter(Boolean).join(" · "),
+            currency: box.currency_code ?? null,
+            isDefault: box.is_default,
+          });
+        }
+        for (const [kind, list] of [
+          ["bank", banks],
+          ["wallet", wallets],
+        ] as const) {
+          for (const account of list) {
+            treasuryOptions.push({
+              id: treasuryEntityId("account", account.id),
+              name: ar ? account.name_ar : account.name_en || account.name_ar,
+              kind,
+              code: account.account?.code ?? null,
+              hint: [account.bank_name, account.account_number, account.account?.code]
+                .filter(Boolean)
+                .join(" · "),
+              currency: account.currency_code || account.currency || null,
+              isDefault: account.is_default,
+            });
+          }
+        }
         const deepCashId = searchParams.entityId ?? savedEntityId;
         const selectedTreasuryId = (id: string) =>
           treasuryOptions.find((option) => option.id === id)?.id ?? "";
@@ -1228,6 +1275,59 @@ export function StatementPage() {
     [filteredParties],
   );
 
+  const treasuryPickerOptions = useMemo<TreasuryAccountOption[]>(
+    () =>
+      partyList.map((party) => ({
+        id: party.id,
+        name: party.name,
+        kind: party.kind ?? "group",
+        code: party.code,
+        hint: party.hint,
+        currency: party.currency,
+        isDefault: party.isDefault,
+      })),
+    [partyList],
+  );
+
+  const statementFilterCount = (from || to ? 1 : 0) + (includeZero ? 1 : 0) + movementFilterCount;
+
+  /** شرائح الفلاتر النشطة تحت صف الحساب — قابلة للإزالة فرديًا مثل سجلات المبيعات. */
+  const statementFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = [];
+    const remove = (key: string) => () =>
+      applyRecordFilters({ ...recordFilters, [key]: key === "date" ? {} : undefined });
+    if (from || to) {
+      chips.push({
+        key: "date",
+        label: `${ar ? "التاريخ" : "Date"}: ${describeDateRange({ from, to }, lang)}`,
+        onRemove: remove("date"),
+      });
+    }
+    for (const def of filterDefinitions) {
+      if (def.key === "date" || def.key === "include_zero") continue;
+      const value = recordFilters[def.key];
+      if (value == null || value === "") continue;
+      let text = "";
+      if (def.type === "number-range") {
+        const range = parseNumberRange(value as FilterValues[string]);
+        text = range ? describeNumberRange(range, ar) : "";
+      } else if (typeof value === "string") {
+        text = def.options?.find((option) => option.value === value)?.label ?? value;
+      }
+      if (text)
+        chips.push({ key: def.key, label: `${def.label}: ${text}`, onRemove: remove(def.key) });
+    }
+    if (includeZero) {
+      chips.push({
+        key: "include_zero",
+        label: ar ? "إظهار الحركات المسددة" : "Including settled",
+        onRemove: remove("include_zero"),
+      });
+    }
+    return chips;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordFilters, from, to, includeZero, ar, lang, kindOptions, paymentMethodOptions]);
+
   const selectedAccountLabel = ar
     ? partyType === "customer"
       ? "العميل"
@@ -1295,12 +1395,14 @@ export function StatementPage() {
       />
 
       <div className="space-y-4">
-        {/* بطاقة اختيار الحساب — بنفس مساحة التحكم الموحدة في صفحات السجلات */}
-        <div className="panel-elevated flex flex-wrap items-center gap-3 p-3 sm:p-4">
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-1">
-            {/* قائمة منسدلة لاختيار الطرف */}
-            {partyType !== "cash" || partyList.length > 0 ? (
-              partyType === "customer" || partyType === "supplier" ? (
+        {/*
+         * صف الحساب: القائمة الموحدة ممتدة على كامل عرض الحاوية، ثم الفهرس
+         * (للعملاء والموردين) والفلترة والفرز في نهاية الصف بنفس أزرار السجلات.
+         */}
+        <div className="panel-elevated space-y-2 p-2.5 sm:p-3">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <div className="min-w-0 flex-1">
+              {partyType === "customer" || partyType === "supplier" ? (
                 <PartyPicker
                   kind={partyType}
                   options={selectedAccountOptions}
@@ -1311,47 +1413,72 @@ export function StatementPage() {
                   emptyLabel={
                     ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
                   }
-                  className="h-10 min-w-0 flex-1 sm:min-w-[13rem] sm:max-w-md lg:max-w-lg"
+                  className="h-10 w-full min-w-0"
                 />
               ) : (
-                <Select value={partyId} onValueChange={setPartyId}>
-                  <SelectTrigger className="h-10 w-full min-w-0 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm sm:w-[15rem] lg:w-[18rem]">
-                    <SelectValue
-                      placeholder={
-                        loadingParties ? t("common.loading") : ar ? "اختر الحساب" : "Select account"
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-[300px]">
-                    {partyList.map((party) => (
-                      <SelectItem key={party.id} value={party.id}>
-                        {party.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )
-            ) : null}
+                <TreasuryAccountPicker
+                  options={treasuryPickerOptions}
+                  value={partyId}
+                  onChange={setPartyId}
+                  lang={lang}
+                  loading={loadingParties && partyList.length === 0}
+                />
+              )}
+            </div>
 
             {(partyType === "customer" || partyType === "supplier") && (
-              <Button
-                type="button"
-                variant={partyIndexActiveCount > 0 ? "default" : "outline"}
-                size="sm"
+              <ToolbarAction
+                label={ar ? "فهرس" : "Index"}
+                icon={<ListFilter />}
+                badge={partyIndexActiveCount > 0 ? filteredParties.length : 0}
+                active={partyIndexOpen || partyIndexActiveCount > 0}
                 onClick={() => setPartyIndexOpen(true)}
-                className="relative h-9 shrink-0 gap-1.5 rounded-full px-3 text-[11px] font-bold"
-                title={ar ? "فهرسة الحسابات حسب الرصيد" : "Index accounts by balance"}
-              >
-                <ListFilter className="h-3.5 w-3.5" />
-                <span>{ar ? "فهرس" : "Index"}</span>
-                {partyIndexActiveCount > 0 && (
-                  <span className="grid min-w-4 place-items-center rounded-full bg-background/90 px-1 font-mono text-[10px] text-primary">
-                    {filteredParties.length}
-                  </span>
-                )}
-              </Button>
+              />
             )}
+            <ToolbarAction
+              label={ar ? "فلترة" : "Filter"}
+              icon={<FilterIcon />}
+              badge={statementFilterCount}
+              active={filtersOpen || statementFilterCount > 0}
+              onClick={() => setFiltersOpen(true)}
+              controls="statement-filter-panel"
+            />
+            <ToolbarAction
+              label={ar ? "ترتيب" : "Sort"}
+              icon={<ArrowDownUp />}
+              active={sortOpen || sortValue !== "date-desc"}
+              onClick={() => setSortOpen(true)}
+              controls="statement-sort-panel"
+            />
           </div>
+
+          {statementFilterChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {statementFilterChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 py-0.5 pe-1 ps-2.5 text-[11px] font-medium text-primary"
+                >
+                  {chip.label}
+                  <button
+                    type="button"
+                    onClick={chip.onRemove}
+                    aria-label={ar ? `إزالة ${chip.label}` : `Remove ${chip.label}`}
+                    className="grid size-4 place-items-center rounded-full transition-colors hover:bg-primary/25"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={resetOptions}
+                className="rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground"
+              >
+                {ar ? "مسح الكل" : "Clear all"}
+              </button>
+            </div>
+          )}
         </div>
 
         {partyIndexActiveCount > 0 && partyType !== "cash" && (
@@ -1400,6 +1527,9 @@ export function StatementPage() {
         {/* بطاقات الإجماليات الأربع — بعناوين سياقية صحيحة لكل نوع حساب */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <VortexMetricCard
+            animateValue
+            tinted
+            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي الحركات" : "Total movements"}
             value={rawRows.length}
             type="count"
@@ -1408,6 +1538,9 @@ export function StatementPage() {
             tone="info"
           />
           <VortexMetricCard
+            animateValue
+            tinted
+            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي المدين" : "Total debit"}
             value={totalDebit}
             type="currency"
@@ -1429,6 +1562,9 @@ export function StatementPage() {
             tone="danger"
           />
           <VortexMetricCard
+            animateValue
+            tinted
+            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي الدائن" : "Total credit"}
             value={totalCredit}
             type="currency"
@@ -1450,6 +1586,9 @@ export function StatementPage() {
             tone="success"
           />
           <VortexMetricCard
+            animateValue
+            tinted
+            loading={Boolean(partyId) && isLoading}
             title={ar ? "الرصيد الختامي" : "Closing balance"}
             value={closingBalance}
             type="currency"
@@ -1556,30 +1695,12 @@ export function StatementPage() {
           }}
           title={ar ? "ترتيب الحركات" : "Sort movements"}
         />
-        {!partyId ? (
-          <div className="panel-elevated rounded-2xl border border-dashed border-border/80 px-6 py-12 text-center">
-            <WalletCards className="mx-auto mb-3 h-8 w-8 text-muted-foreground/60" />
-            <p className="text-sm font-semibold text-foreground">
-              {ar
-                ? `اختر ${selectedAccountLabel} لعرض كشف الحساب`
-                : `Select a ${selectedAccountLabel} to view its statement`}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {ar
-                ? "لا يتم اختيار أي حساب تلقائيًا لضمان عزل البيانات وعرض كشف الحساب الصحيح فقط."
-                : "No account is auto-selected to ensure strict single-entity isolation."}
-            </p>
-          </div>
-        ) : isLoading ? (
-          /*
-           * نفس أنميشن التحميل المستخدم في شاشتي المنتجات وحركة المخزون.
-           * `RecordsSkeleton` يرسم رأس جدول وأعمدة واقعية بتأثير اشتعال
-           * `shimmer`، فيرى المشغّل شكل الكشف قبل وصول البيانات.
-           */
-          <div className="panel-elevated -mx-1 overflow-clip rounded-2xl border border-border/70 sm:mx-0">
-            <RecordsSkeleton mode="table" />
-          </div>
-        ) : (
+        {/*
+         * الجدول يظهر دائمًا بشكله الرسمي (رأس الأعمدة + شريط البحث والتصفية
+         * السريعة) كما في سجل المبيعات: قبل اختيار الحساب تظهر رسالة توجيه داخل
+         * الجدول، وأثناء التحميل يرسم `RecordsView` هيكل الأعمدة نفسه.
+         */}
+        {
           <>
             {(movementFilterCount > 0 || quickFilter !== "all" || deferredSearch.trim()) &&
               rawRows.length > 0 && (
@@ -1604,13 +1725,13 @@ export function StatementPage() {
                 </div>
               )}
             <RecordsView
-              rows={visibleRows}
+              rows={partyId ? visibleRows : []}
               getRowId={(row) => row.id}
               viewMode="table"
               columns={recordColumns}
               sort={controlledSort}
               onSortChange={setSortFromTable}
-              loading={false}
+              loading={Boolean(partyId) && isLoading}
               error={isError ? error : null}
               onRetry={() => void refetch()}
               minWidth={720}
@@ -1625,12 +1746,23 @@ export function StatementPage() {
               pageSize={STATEMENT_PAGE_SIZE}
               totalCount={statementRows.length}
               onRowClick={(row) => setDetailEntry(row)}
-              empty={{
-                title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
-                description: ar
-                  ? "جرّب تغيير الفترة أو الحساب المحدد."
-                  : "Try changing the period or selected account.",
-              }}
+              empty={
+                partyId
+                  ? {
+                      title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
+                      description: ar
+                        ? "جرّب تغيير الفترة أو الحساب المحدد."
+                        : "Try changing the period or selected account.",
+                    }
+                  : {
+                      title: ar
+                        ? `اختر ${selectedAccountLabel} لعرض كشف الحساب`
+                        : `Select a ${selectedAccountLabel} to view its statement`,
+                      description: ar
+                        ? "لا يتم اختيار أي حساب تلقائيًا لضمان عزل البيانات وعرض كشف الحساب الصحيح فقط."
+                        : "No account is auto-selected to ensure strict single-entity isolation.",
+                    }
+              }
               toolbar={
                 <RecordsToolbar
                   sticky={false}
@@ -1640,15 +1772,7 @@ export function StatementPage() {
                     ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
                   }
                   resultCount={statementRows.length}
-                  activeFilterCount={
-                    (from || to ? 1 : 0) + (includeZero ? 1 : 0) + movementFilterCount
-                  }
-                  onFilterOpen={() => setFiltersOpen(true)}
-                  onClearFilters={resetOptions}
-                  filterLabel={ar ? "فلترة" : "Filter"}
-                  sortActive={sortValue !== "date-desc"}
-                  onSortOpen={() => setSortOpen(true)}
-                  sortLabel={ar ? "ترتيب" : "Sort"}
+                  hideFilter
                   columns={statementColumnDefs}
                   columnVisibility={visibleColumns}
                   onToggleColumn={(key) =>
@@ -1712,7 +1836,7 @@ export function StatementPage() {
               }
             />
           </>
-        )}
+        }
       </div>
 
       {/* تفاصيل القيد المنبثقة */}

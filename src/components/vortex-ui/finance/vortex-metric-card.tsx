@@ -7,6 +7,7 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { splitAmountAndCurrency, formatCount } from "@/lib/format";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
+import { fractionDigitsOf, useCountUp } from "@/hooks/use-count-up";
 
 export interface VortexMetricCardProps {
   title?: string;
@@ -41,9 +42,24 @@ export interface VortexMetricCardProps {
   /** حالة تحميل: تُشوب القيمة وتُخفتها بدلاً من عرضها نصياً. */
   loading?: boolean;
   gradient?: string;
+  /**
+   * تحريك الرقم تصاعديًا (count-up) بدل الوميض: عند التحميل يبقى الرقم الحالي
+   * هادئًا بلا شريط تحميل، وعند وصول البيانات يرتفع بنعومة إلى القيمة الجديدة.
+   */
+  animateValue?: boolean;
+  /** خلفية متدرجة خفيفة بلون النغمة (tone) مع هالة زخرفية. */
+  tinted?: boolean;
   className?: string;
   onClick?: () => void;
 }
+
+const tintStyles: Record<string, { card: string; glow: string }> = {
+  warning: { card: "from-amber-500/[0.07] border-amber-500/20", glow: "bg-amber-500/15" },
+  success: { card: "from-emerald-500/[0.07] border-emerald-500/20", glow: "bg-emerald-500/15" },
+  danger: { card: "from-rose-500/[0.07] border-rose-500/20", glow: "bg-rose-500/15" },
+  info: { card: "from-sky-500/[0.07] border-sky-500/20", glow: "bg-sky-500/15" },
+  default: { card: "from-primary/[0.07] border-primary/20", glow: "bg-primary/15" },
+};
 
 const toneStyles: Record<string, string> = {
   warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20",
@@ -144,6 +160,8 @@ export function VortexMetricCard({
   badge,
   loading = false,
   gradient: _gradient,
+  animateValue = false,
+  tinted = false,
   className,
   onClick,
 }: VortexMetricCardProps) {
@@ -211,6 +229,20 @@ export function VortexMetricCard({
     }
   }
 
+  const numericTarget = typeof value === "number" ? value : 0;
+  const animating = animateValue && typeof value === "number" && type !== "text";
+  const { value: animatedNumber, settled } = useCountUp(numericTarget, {
+    paused: !animating || loading,
+  });
+  if (animating && !settled) {
+    displayValue = shouldShowCurrency
+      ? formatSystemNumber(animatedNumber, { decimals: fractionDigitsOf(numericTarget) })
+      : formatCount(Math.round(animatedNumber));
+  }
+  // مع التحريك لا نعرض شريط التحميل: الرقم يبقى ظاهرًا ويخفت قليلًا فقط.
+  const showShimmer = loading && !animating;
+  const tint = tinted ? (tintStyles[appliedTone ?? "default"] ?? tintStyles.default) : null;
+
   return (
     <div
       onClick={onClick}
@@ -234,13 +266,24 @@ export function VortexMetricCard({
         "group relative overflow-hidden rounded-2xl sm:rounded-3xl border bg-card p-3 sm:p-5 transition-all duration-200",
         highlight
           ? "border-primary/40 bg-gradient-to-br from-primary/5 via-card to-card shadow-lg shadow-primary/5"
-          : "border-border/70 shadow-sm hover:border-border hover:shadow-md",
+          : tint
+            ? cn("bg-gradient-to-br via-card to-card shadow-sm hover:shadow-md", tint.card)
+            : "border-border/70 shadow-sm hover:border-border hover:shadow-md",
         isClickable &&
           "cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-2 sm:gap-3">
+      {tint && (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute -end-8 -top-10 size-28 rounded-full blur-2xl transition-opacity duration-300 group-hover:opacity-100 opacity-70",
+            tint.glow,
+          )}
+        />
+      )}
+      <div className="relative flex items-start justify-between gap-2 sm:gap-3">
         <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground truncate">
@@ -253,15 +296,21 @@ export function VortexMetricCard({
             )}
           </div>
           <div className="flex min-w-0 items-baseline gap-1 pt-0.5">
-            {loading ? (
+            {showShimmer ? (
               <span className="shimmer h-6 w-16 rounded-md bg-surface-3/70 sm:h-8 sm:w-24" />
             ) : (
               // المبلغ يظهر كاملًا دائمًا: يتصغّر الخط تلقائيًا بدل قصّ الأرقام والكسور.
-              <AutoFitText className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono">
+              <AutoFitText
+                className={cn(
+                  "text-base sm:text-2xl font-black tracking-tight text-foreground font-mono tabular-nums",
+                  animating && "transition-opacity duration-300",
+                  animating && loading && "opacity-45",
+                )}
+              >
                 {displayValue}
               </AutoFitText>
             )}
-            {finalCurrencySymbol && !loading && (
+            {finalCurrencySymbol && !showShimmer && (
               <span className="text-[10px] sm:text-xs font-bold text-muted-foreground shrink-0">
                 {finalCurrencySymbol}
               </span>
@@ -294,7 +343,7 @@ export function VortexMetricCard({
       </div>
 
       {(displaySubtitle || trend) && (
-        <div className="mt-2 sm:mt-3 flex items-center justify-between text-xs pt-1.5 sm:pt-2 border-t border-border/40 gap-1">
+        <div className="relative mt-2 sm:mt-3 flex items-center justify-between text-xs pt-1.5 sm:pt-2 border-t border-border/40 gap-1">
           {trend ? (
             (() => {
               // الأيقونة تتبع الاتجاه، واللون يتبع الدلالة (isPositive) إن وُجدت.
