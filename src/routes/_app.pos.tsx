@@ -104,6 +104,14 @@ import {
   type SplitPaymentEditorLine,
 } from "@/components/payments/split-payment-editor";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import {
+  findVesselForCurrency,
+  isVesselCurrencyMismatch,
+  normalizeCurrencyCode,
+  vesselCurrencyMismatchMessage,
+  vesselCurrencyOf,
+  type VesselLike,
+} from "@/lib/payments/vessel-currency";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { AmountInput } from "@/components/commerce/amount-input";
 import {
@@ -1978,6 +1986,61 @@ function POSPage() {
     ? splitPayment.remaining
     : Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
   const selectedSingleMethod = posPaymentMethods.find((method) => method.id === paymentMethod);
+
+  // ─── عملة الوعاء: الخادم يرفض دفعة بعملة تخالف عملة الصندوق/الحساب ───
+  // نحلّ الوعاء بنفس منطق executeSale تماماً (الاختيار الصريح ثم الافتراضي)،
+  // حتى تطابق الواجهة ما سيتحقق منه الخادم.
+  const singleVesselKind = selectedSingleMethod?.ledgerKind ?? null;
+  const singleVesselPool: ReadonlyArray<VesselLike & { is_default?: boolean | null }> =
+    singleVesselKind === "CASH"
+      ? activeCashboxes
+      : singleVesselKind === "WALLET"
+        ? companyWallets
+        : singleVesselKind === "BANK" || singleVesselKind === "CARD"
+          ? companyBanks
+          : [];
+  const singleVessel =
+    singleVesselKind === "CASH"
+      ? (activeCashboxes.find((box) => box.id === settlement.cashboxId) ?? defaultCashbox ?? null)
+      : singleVesselKind === "WALLET"
+        ? (companyWallets.find((acc) => acc.id === settlement.bankAccountId) ??
+          defaultWallet ??
+          null)
+        : singleVesselKind === "BANK" || singleVesselKind === "CARD"
+          ? (companyBanks.find((acc) => acc.id === settlement.bankAccountId) ?? defaultBank ?? null)
+          : null;
+  const singleVesselCurrency = vesselCurrencyOf(singleVessel);
+  const paymentVesselMismatch =
+    !isSplitPayment && cashTender > 0 && isVesselCurrencyMismatch(effectiveCurrency, singleVessel);
+
+  // عند تغيّر الوعاء (اختيار صندوق/حساب آخر أو تحميل الافتراضي) تتبع عملة الدفع
+  // عملته الثابتة. لا يعمل عند تغيير العملة يدوياً، فذلك يعالجه handlePaymentCurrencyChange.
+  const syncedVesselKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isSplitPayment) return;
+    const key = singleVessel ? `${singleVessel.id}:${singleVesselCurrency ?? ""}` : null;
+    if (key === syncedVesselKeyRef.current) return;
+    syncedVesselKeyRef.current = key;
+    if (singleVesselCurrency && singleVesselCurrency !== effectiveCurrency) {
+      setCurrencyCode(singleVesselCurrency);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSplitPayment, singleVessel?.id, singleVesselCurrency]);
+
+  function handlePaymentCurrencyChange(code: string) {
+    setCurrencyCode(code);
+    const next = normalizeCurrencyCode(code) ?? normalizeCurrencyCode(baseCurrency) ?? "YER";
+    if (isSplitPayment || !singleVesselCurrency || next === singleVesselCurrency) return;
+    // الوعاء الحالي لا يستقبل هذه العملة: ننتقل لوعاء من نفس النوع بنفس العملة إن وُجد.
+    const match = findVesselForCurrency(singleVesselPool, next);
+    if (!match) return; // يبقى التنبيه ظاهراً ويُمنع الإصدار حتى يختار المستخدم.
+    syncedVesselKeyRef.current = `${match.id}:${next}`;
+    setSettlement((current) =>
+      singleVesselKind === "CASH"
+        ? { ...current, cashboxId: match.id, cashboxName: match.name_ar }
+        : { ...current, bankAccountId: match.id, bankAccountName: match.name_ar },
+    );
+  }
   const checkoutHasCredit = isSplitPayment
     ? remainingDebt > 0
     : paymentMethod === "credit" || Boolean(selectedSingleMethod?.isCreditTerm);
@@ -2060,6 +2123,9 @@ function POSPage() {
       return toast.error(
         lang === "ar" ? "المبلغ المدفوع لا يمكن أن يكون سالبًا" : "Paid amount cannot be negative",
       );
+    }
+    if (paymentVesselMismatch && singleVessel) {
+      return toast.error(vesselCurrencyMismatchMessage(lang, singleVessel, effectiveCurrency));
     }
     if (effectivePaid < total && !customerId) {
       return toast.error(
@@ -3634,13 +3700,21 @@ function POSPage() {
                 >
                   <CurrencySelect
                     value={effectiveCurrency}
-                    onChange={setCurrencyCode}
+                    onChange={handlePaymentCurrencyChange}
                     baseCurrency={baseCurrency}
                     rateDate={saleDate}
                     disabled={loading}
                     size="sm"
                     label={lang === "ar" ? "عملة الدفع" : "Payment currency"}
                   />
+                  {paymentVesselMismatch && singleVessel ? (
+                    <p
+                      role="alert"
+                      className="mt-1 text-[11px] font-semibold leading-snug text-destructive"
+                    >
+                      {vesselCurrencyMismatchMessage(lang, singleVessel, effectiveCurrency)}
+                    </p>
+                  ) : null}
                 </PosLabeledField>
                 <div className="order-first flex min-w-0 flex-col gap-1">
                   <span className="truncate text-[10px] font-semibold leading-none text-muted-foreground">
