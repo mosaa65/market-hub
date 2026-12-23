@@ -987,6 +987,16 @@ export class MillingService {
     idempotencyKey: string,
     operationId: string,
   ): Promise<void> {
+    await this.assertOperationRequestFresh(tx, idempotencyKey);
+    await tx.query(
+      `INSERT INTO public.milling_operation_requests (idempotency_key, operation_id)
+       VALUES ($1, $2::uuid)`,
+      [idempotencyKey, operationId],
+    );
+  }
+
+  /** يرفض مبكراً (قبل أي صرف وقود أو قيد) طلباً سبق تسجيله بنفس مفتاح التكرار. */
+  private async assertOperationRequestFresh(tx: any, idempotencyKey: string): Promise<void> {
     const { rows } = await tx.query(
       `SELECT operation_id::text FROM public.milling_operation_requests
         WHERE idempotency_key = $1
@@ -1004,11 +1014,6 @@ export class MillingService {
           : "تم تسجيل هذه العملية مسبقاً — لن تُكرر التكلفة",
       );
     }
-    await tx.query(
-      `INSERT INTO public.milling_operation_requests (idempotency_key, operation_id)
-       VALUES ($1, $2::uuid)`,
-      [idempotencyKey, operationId],
-    );
   }
 
   /** المسارات القديمة (طحن صنف واحد / معالجة مستند) لا تُصدر فاتورة أجور:
@@ -1072,9 +1077,7 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
-      if (input.requestId) {
-        await this.registerOperationRequest(tx, input.requestId, operationId);
-      }
+      if (input.requestId) await this.assertOperationRequestFresh(tx, input.requestId);
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
@@ -1084,6 +1087,12 @@ export class MillingService {
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost,
       });
+      // يُسجَّل مفتاح التكرار بعد إنشاء سجل milling_operation_costs لأن
+      // milling_operation_requests.operation_id مفتاح أجنبي فوري إليه؛ تسجيله قبله
+      // كان يُفشل كل عملية طحن بخطأ «مرجع غير صالح» (409). أي تكرار يُرجع المعاملة كاملة.
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
       await this.consumePrepaidOrRequireMillingScreen(tx, session, {
         customerId: input.customerId,
         warehouseId: input.warehouseId,
@@ -1282,6 +1291,7 @@ export class MillingService {
       reference: string;
     },
   ): Promise<{ milledQty: number; prepaidApplied: number }> {
+    await this.assertMillingFeeStageSchema(tx);
     const byItem = new Map<string, { bags: number; kg: number }>();
     for (const g of args.grains) {
       const cur = byItem.get(g.itemId) ?? { bags: 0, kg: 0 };
@@ -1630,9 +1640,7 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
-      if (input.requestId) {
-        await this.registerOperationRequest(tx, input.requestId, operationId);
-      }
+      if (input.requestId) await this.assertOperationRequestFresh(tx, input.requestId);
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
@@ -1643,6 +1651,12 @@ export class MillingService {
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost,
       });
+      // يُسجَّل مفتاح التكرار بعد إنشاء سجل milling_operation_costs لأن
+      // milling_operation_requests.operation_id مفتاح أجنبي فوري إليه؛ تسجيله قبله
+      // كان يُفشل كل عملية طحن بخطأ «مرجع غير صالح» (409). أي تكرار يُرجع المعاملة كاملة.
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
 
       // أجور الطحن: يُستهلك المدفوع مسبقاً أولاً (قبل صرف الحبوب)، ثم يُفوتر الباقي.
       const basis = input.fee?.billingBasis ?? "PER_KG";
@@ -1881,9 +1895,7 @@ export class MillingService {
 
       const referenceNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
       const operationId = randomUUID();
-      if (input.requestId) {
-        await this.registerOperationRequest(tx, input.requestId, operationId);
-      }
+      if (input.requestId) await this.assertOperationRequestFresh(tx, input.requestId);
       const operationCosts = await this.postMillingOperationCosts(session, tx, {
         operationId,
         operationNumber: referenceNumber,
@@ -1895,6 +1907,12 @@ export class MillingService {
         dieselQuantity: input.dieselQuantity,
         directLaborCost: input.directLaborCost,
       });
+      // يُسجَّل مفتاح التكرار بعد إنشاء سجل milling_operation_costs لأن
+      // milling_operation_requests.operation_id مفتاح أجنبي فوري إليه؛ تسجيله قبله
+      // كان يُفشل كل عملية طحن بخطأ «مرجع غير صالح» (409). أي تكرار يُرجع المعاملة كاملة.
+      if (input.requestId) {
+        await this.registerOperationRequest(tx, input.requestId, operationId);
+      }
       await this.consumePrepaidOrRequireMillingScreen(tx, session, {
         customerId: doc.customer_id,
         warehouseId: doc.warehouse_id,
@@ -1961,6 +1979,30 @@ export class MillingService {
   }
 
   /* ── فاتورة أجور الطحن: منطق مشترك بين الاستلام (المسار القديم) والطحن ── */
+
+  /**
+   * يتحقق أن ترحيل «أجور الطحن في مرحلة الطحن» مطبّق فعلاً على القاعدة
+   * (sales_invoice_id يقبل NULL، وجداول الأجور المسبقة موجودة). بدونه يفشل حفظ سند
+   * الاستلام العيني بخطأ قيد NOT NULL غامض ولا تُسجَّل الحبوب في الأمانة؛ لذا نُظهر
+   * للمستخدم سبباً واضحاً واسم الترحيل المطلوب بدل «خطأ غير متوقع».
+   */
+  private async assertMillingFeeStageSchema(tx: any): Promise<void> {
+    const { rows } = await tx.query(
+      `SELECT
+         (SELECT is_nullable FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'milling_service_documents'
+             AND column_name = 'sales_invoice_id') AS invoice_nullable,
+         to_regclass('public.milling_fee_prepaid_ledger') IS NOT NULL AS has_prepaid,
+         to_regclass('public.milling_operation_invoices') IS NOT NULL AS has_op_invoices`,
+    );
+    const r = rows[0] ?? {};
+    if (r.invoice_nullable !== "YES" || !r.has_prepaid || !r.has_op_invoices) {
+      throw new BusinessRuleError(
+        "قاعدة البيانات غير محدّثة: لم يُطبَّق ترحيل «أجور الطحن في مرحلة الطحن». " +
+          "طبّق الترحيل 20261231000024_repair_milling_fee_stage_schema.sql ثم أعد المحاولة.",
+      );
+    }
+  }
 
   /** مرحلة إصدار فاتورة الأجور: 'milling' (افتراضي) أو 'intake' (السلوك القديم). */
   private async millingFeeStage(tx: any): Promise<"intake" | "milling"> {
@@ -2283,6 +2325,7 @@ export class MillingService {
         "أجور الطحن والدفع تُسجَّل الآن في شاشة طحن الحبوب — سند الاستلام يسجّل العميل والكمية فقط",
       );
     }
+    await this.assertMillingFeeStageSchema(tx);
     const { documentId, documentNumber } = await this.custodyDocRepo.insertServiceDocument(tx, {
       customerId: input.customerId,
       warehouseId: input.warehouseId,
