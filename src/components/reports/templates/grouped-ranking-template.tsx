@@ -63,7 +63,7 @@ export function GroupedRankingTemplate({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number>>({});
+  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
   const [totalRowCount, setTotalRowCount] = useState(0);
   const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
     "ACTUAL",
@@ -257,6 +257,7 @@ export function GroupedRankingTemplate({
         definition={definition}
         companyName={companyName}
         costBasisNotice={costBasisNotice}
+        uncostedLines={metrics.uncostedLines ?? undefined}
       />
 
       {/* ── شريط اختيار الأبعاد التجميعية المتعددة (العميل + المنتج + طريقة الدفع + الفرع ...) ── */}

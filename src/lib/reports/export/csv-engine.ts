@@ -57,7 +57,7 @@ export function generateReportCSV(payload: ReportExportPayload): string {
     lines.push(escapeCsvCell("--- ملخص ومؤشرات الأداء ---"));
     for (const metric of definition.metrics) {
       const val = metrics[metric.key];
-      const valText = val !== undefined ? String(val) : "—";
+      const valText = val !== undefined && val !== null ? String(val) : "—";
       lines.push(`${escapeCsvCell(metric.labelAr)},${escapeCsvCell(valText)}`);
     }
     lines.push('""'); // سطر فارغ
