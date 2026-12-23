@@ -795,6 +795,7 @@ function MillingMillPage() {
           fee?.invoiceNumber ? `فاتورة أجور الطحن ${fee.invoiceNumber}` : null,
         ],
         actionLabel: "الانتقال إلى التسليم",
+        kind: "delivery",
         onAction: () => {
           const handoff = saveMillingHandoff({
             target: "delivery",

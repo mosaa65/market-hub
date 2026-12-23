@@ -335,8 +335,8 @@ export const EVENT_DEFINITIONS: Record<CommunicationEventKey, EventDefinition> =
   },
   milling_intake: {
     key: "milling_intake",
-    ar: "استلام الحبوب والأجور",
-    en: "Grain intake & fees",
+    ar: "استلام الحبوب",
+    en: "Grain intake",
     defaultStyle: "inherit",
     fields: [
       ...IDENTITY_FIELDS,

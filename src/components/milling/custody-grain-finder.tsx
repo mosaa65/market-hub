@@ -1,0 +1,174 @@
+/**
+ * CustodyGrainFinder — باحث أصناف الحبوب في شاشات أمانات المطحنة.
+ *
+ * نفس محرك باحث فاتورة المبيعات الموحّد (`InvoiceProductFinder`): حقل واحد،
+ * نتائج تتحرك بينها ↑/↓ وتُضاف بـ Enter، تحميل تدريجي عند التمرير، وكاش
+ * React Query نفسه. الفرق في الهوية فقط حتى يفهم المستخدم بنظرة أن هذه حبوب
+ * **العميل** المحفوظة أمانة لدينا وليست بضاعة المنشأة:
+ *
+ *   • لون السنابل الذهبي وأيقونة السنبلة بدل أيقونة دور الصنف.
+ *   • شارة «أمانة» بدل شارة الدور، ولا سعر بيع ولا مخزون منشأة.
+ *   • سعة العبوة على الطرف، ورصيد العميل الحالي من الصنف تحت الاسم.
+ */
+import * as React from "react";
+import { Plus, Wheat } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import type { SellableProduct } from "@/lib/sales-invoice";
+import type { ProductOption } from "@/lib/milling";
+import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import { CustodyGrainAvatar, CustodyBadge } from "./custody-grain-visual";
+import { fmtGrainQty } from "./custody-grain-format";
+
+export interface CustodyGrainBalance {
+  bags: number;
+  kg: number;
+}
+
+export interface CustodyGrainFinderProps {
+  grains: ProductOption[];
+  /** رصيد أمانة العميل الحالي لكل صنف (في المستودع المختار). */
+  balances?: Map<string, CustodyGrainBalance>;
+  /** الأصناف المضافة فعلاً للسند — تظهر عليها علامة «في السند». */
+  addedIds?: Set<string>;
+  hasCustomer?: boolean;
+  loading?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
+  listId?: string;
+  onPick: (grain: ProductOption) => void;
+  onTabForward?: () => void;
+  onCreateNew?: () => void;
+  className?: string;
+}
+
+function toFinderProduct(grain: ProductOption): SellableProduct {
+  return {
+    id: grain.id,
+    name_ar: grain.name_ar,
+    name: grain.name_ar || grain.name || "",
+    base_unit_label: "كيس",
+    default_unit_label: "كيس",
+    default_sales_factor: 1,
+    sale_uoms: [],
+    sku: grain.sku || null,
+    barcode: null,
+    sale_price: 0,
+    cost_price: 0,
+    unit_id: grain.unit_id ?? null,
+    base_uom_id: grain.base_uom_id ?? null,
+    on_hand: 0,
+    item_class: grain.item_class ?? "RAW_MATERIAL",
+    item_nature: null,
+    inventory_policy: null,
+    tracking: null,
+  } as unknown as SellableProduct;
+}
+
+export function CustodyGrainFinder({
+  grains,
+  balances,
+  addedIds,
+  hasCustomer = false,
+  loading = false,
+  disabled,
+  placeholder,
+  inputRef,
+  listId = "custody-grain-results",
+  onPick,
+  onTabForward,
+  onCreateNew,
+  className,
+}: CustodyGrainFinderProps) {
+  const byId = React.useMemo(() => new Map(grains.map((g) => [g.id, g])), [grains]);
+  const products = React.useMemo(() => grains.map(toFinderProduct), [grains]);
+
+  return (
+    <InvoiceProductFinder
+      products={products}
+      isRtl
+      tone="custody"
+      searchIcon={Wheat}
+      hideRoleBadge
+      showStock={false}
+      loading={loading}
+      disabled={disabled}
+      inputRef={inputRef}
+      listId={listId}
+      className={className}
+      placeholder={placeholder ?? "ابحث عن صنف حبوب العميل بالاسم أو الكود… ( / )"}
+      ariaLabel="ابحث عن صنف حبوب لإضافته لسند الاستلام"
+      emptyTitle="لا يوجد صنف حبوب مطابق"
+      emptyHint="جرّب اسماً آخر، أو أضف الصنف مباشرة."
+      emptyAction={
+        onCreateNew ? (
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-500/12 px-3 text-[11px] font-bold text-amber-700 ring-1 ring-amber-500/25 transition hover:bg-amber-500/20 dark:text-amber-300"
+          >
+            <Plus className="size-3.5" />
+            صنف حبوب جديد
+          </button>
+        ) : null
+      }
+      onTabForward={onTabForward}
+      onPick={(product) => {
+        const grain = byId.get(product.id);
+        if (grain) onPick(grain);
+      }}
+      renderLeading={(_product, active) => <CustodyGrainAvatar active={active} />}
+      renderMeta={(product) => {
+        const balance = balances?.get(product.id);
+        const hasBalance = Boolean(balance && (balance.bags > 0 || balance.kg > 0));
+        const inDoc = addedIds?.has(product.id);
+        return (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <CustodyBadge />
+            {hasCustomer ? (
+              hasBalance ? (
+                <span>
+                  رصيد العميل:{" "}
+                  <strong className="font-mono font-semibold text-foreground/85">
+                    {fmtGrainQty(balance!.bags)}
+                  </strong>{" "}
+                  كيس ·{" "}
+                  <strong className="font-mono font-semibold text-foreground/85">
+                    {fmtGrainQty(balance!.kg)}
+                  </strong>{" "}
+                  كجم
+                </span>
+              ) : (
+                <span className="text-muted-foreground/80">لا رصيد سابق للعميل</span>
+              )
+            ) : null}
+            {inDoc && (
+              <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                في السند
+              </span>
+            )}
+          </div>
+        );
+      }}
+      renderTrailing={(product, active) => {
+        const pack = Number(byId.get(product.id)?.package_weight_kg ?? 0);
+        return (
+          <div className="shrink-0 text-end">
+            <div
+              className={cn(
+                "font-mono text-sm font-bold tabular-nums",
+                active ? "text-amber-700 dark:text-amber-300" : "text-foreground",
+              )}
+            >
+              {pack > 0 ? `${fmtGrainQty(pack)} كجم` : "وزن حر"}
+            </div>
+            <div className="text-[10px] text-muted-foreground">
+              {pack > 0 ? "سعة الكيس" : "بالميزان"}
+            </div>
+          </div>
+        );
+      }}
+    />
+  );
+}
