@@ -23,6 +23,7 @@ import type { PaymentCustomer, PaymentEditBaseline } from "@/lib/payments/paymen
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { VoucherFormActions } from "@/components/vouchers/voucher-display";
 import { money } from "@/lib/format";
+import { splitAllocationBaseAmount, splitAvailableCustomerCredit } from "@/lib/payments/split-allocation-amount";
 
 export interface PaymentSplitTender {
   method: string;
@@ -94,7 +95,7 @@ export function PaymentSplitCatalogDialog({
         ledgerKind: method.ledgerKind,
         iconKey: method.iconKey,
       }));
-    if (customer && !customer.is_system && Number(customer.balance ?? 0) < 0) {
+    if (splitAvailableCustomerCredit(customer, editBaseline) > 0) {
       const creditIndex = options.findIndex(
         (method) => method.legacyValue === DEFERRED_SPLIT_METHOD,
       );
@@ -109,7 +110,7 @@ export function PaymentSplitCatalogDialog({
       });
     }
     return options;
-  }, [methods, allowDeferred, customer]);
+  }, [methods, allowDeferred, customer, editBaseline]);
 
   const [lines, setLines] = useState<SplitPaymentEditorLine[]>([]);
 
@@ -209,7 +210,7 @@ export function PaymentSplitCatalogDialog({
                 : null),
           currencyCode: line.currencyCode,
           exchangeRate: line.exchangeRate ?? 1,
-          baseAmount: line.baseAmount ?? Number(line.amount) * Number(line.exchangeRate ?? 1),
+          baseAmount: splitAllocationBaseAmount(line),
           autoAmount: false,
         };
       }),

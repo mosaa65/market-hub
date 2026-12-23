@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/payment-method/payment-method-picker";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
+import { fillSplitAllocationAmount, splitAllocationBaseAmount } from "@/lib/payments/split-allocation-amount";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { nestApi } from "@/lib/api/nest-client";
@@ -83,11 +84,11 @@ export function resolveSplitEditorPayment({
       legacyValue:
         methods.find((method) => method.id === line.methodId)?.legacyValue ?? line.methodId,
       amount:
-        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
+        splitAllocationBaseAmount(line),
       currencyCode: line.currencyCode,
       exchangeRate: line.exchangeRate ?? 1,
       baseAmount:
-        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
+        splitAllocationBaseAmount(line),
     })),
   });
 }
@@ -222,8 +223,11 @@ export function SplitPaymentEditor({
       addMethod(method, String(addition));
       return;
     }
+    const amount = fillSplitAllocationAmount(existing, addition);
+    if (amount === null) return;
     update(existing.key, {
-      amount: String(roundMoney((Number(existing.amount) || 0) + addition)),
+      amount,
+      baseAmount: null,
       autoAmount: false,
     });
   };
