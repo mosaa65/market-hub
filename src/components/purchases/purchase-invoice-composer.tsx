@@ -29,6 +29,7 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -1609,300 +1610,357 @@ export function PurchaseInvoiceComposer({
       <div
         ref={scopeRef}
         data-form-nav-scope
-        className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto lg:overflow-hidden p-0"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
       >
-        {isEditMode && (
-          <div className="shrink-0 space-y-2 border-b border-border/70 bg-amber-500/[0.06] px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
-                  <Pencil className="size-3.5" />
-                  {isRtl ? "تعديل فاتورة مشتريات معتمدة" : "Editing Approved Purchase Invoice"}
-                </span>
-                {editContext?.invoice.invoice_number && (
-                  <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
-                    {toSystemDigits(editContext.invoice.invoice_number)} · v
-                    {toSystemDigits(editContext.invoice.revision_count)}
+        {/* حاوية التمرير: على الجوال تتمرّر الصفحة هنا، ويبقى شريط الإجمالي ثابتًا أسفلها (مطابق للمبيعات). */}
+        <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto lg:overflow-hidden">
+          {isEditMode && (
+            <div className="shrink-0 space-y-2 border-b border-border/70 bg-amber-500/[0.06] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
+                    <Pencil className="size-3.5" />
+                    {isRtl ? "تعديل فاتورة مشتريات معتمدة" : "Editing Approved Purchase Invoice"}
                   </span>
-                )}
-                {(editLoading || !editHydrated) && !editLoadError && (
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin text-primary" />
-                    {isRtl ? "جاري تحميل بيانات الفاتورة..." : "Loading invoice data..."}
-                  </span>
-                )}
-                {editLoadError && (
-                  <button
-                    type="button"
-                    onClick={showEditLoadError}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
-                  >
-                    <AlertCircle className="size-3.5 shrink-0" />
-                    {isRtl ? "تعذر تحميل الفاتورة" : "Failed to load"}
-                  </button>
-                )}
-                {editContext && !editContext.canEdit && (
-                  <button
-                    type="button"
-                    onClick={showEditBlockers}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
-                    title={isRtl ? "عرض أسباب منع التعديل" : "Show why editing is blocked"}
-                  >
-                    <ShieldAlert className="size-3.5 shrink-0" />
-                    {isRtl ? "غير قابلة للتعديل" : "Not editable"}
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {editContext && (
+                  {editContext?.invoice.invoice_number && (
+                    <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                      {toSystemDigits(editContext.invoice.invoice_number)} · v
+                      {toSystemDigits(editContext.invoice.revision_count)}
+                    </span>
+                  )}
+                  {(editLoading || !editHydrated) && !editLoadError && (
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      {isRtl ? "جاري تحميل بيانات الفاتورة..." : "Loading invoice data..."}
+                    </span>
+                  )}
+                  {editLoadError && (
+                    <button
+                      type="button"
+                      onClick={showEditLoadError}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
+                    >
+                      <AlertCircle className="size-3.5 shrink-0" />
+                      {isRtl ? "تعذر تحميل الفاتورة" : "Failed to load"}
+                    </button>
+                  )}
+                  {editContext && !editContext.canEdit && (
+                    <button
+                      type="button"
+                      onClick={showEditBlockers}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
+                      title={isRtl ? "عرض أسباب منع التعديل" : "Show why editing is blocked"}
+                    >
+                      <ShieldAlert className="size-3.5 shrink-0" />
+                      {isRtl ? "غير قابلة للتعديل" : "Not editable"}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {editContext && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRevisionsOpen(true)}
+                      className="h-8 rounded-xl gap-1.5 text-xs"
+                    >
+                      <History className="size-3.5" />
+                      <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setRevisionsOpen(true)}
+                    onClick={() => void navigate({ to: "/purchases" })}
                     className="h-8 rounded-xl gap-1.5 text-xs"
                   >
-                    <History className="size-3.5" />
-                    <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                    {isRtl ? (
+                      <ArrowRight className="size-3.5" />
+                    ) : (
+                      <ArrowLeft className="size-3.5" />
+                    )}
+                    <span>{isRtl ? "العودة للمشتريات" : "Back to Purchases"}</span>
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void navigate({ to: "/purchases" })}
-                  className="h-8 rounded-xl gap-1.5 text-xs"
-                >
-                  {isRtl ? <ArrowRight className="size-3.5" /> : <ArrowLeft className="size-3.5" />}
-                  <span>{isRtl ? "العودة للمشتريات" : "Back to Purchases"}</span>
-                </Button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {lastInvoice && (
-          <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setLuxuryPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-            >
-              <Receipt className="size-3.5" />
-              <span>
-                {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
-              </span>
-            </button>
-          </div>
-        )}
+          {lastInvoice && (
+            <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setLuxuryPreviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
+              >
+                <Receipt className="size-3.5" />
+                <span>
+                  {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
+                </span>
+              </button>
+            </div>
+          )}
 
-        {/* Main Grid: Document Lines + Sticky Decision Column */}
-        <div
-          dir={isRtl ? "rtl" : "ltr"}
-          className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
-        >
-          {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
-          <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
-            <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
-              {/* ترويسة المستند: البحث والمستودع فقط */}
-              <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
-                <div ref={finderRef} className="min-w-0 flex-1">
-                  <PurchaseProductFinder
-                    products={products}
-                    isRtl={isRtl}
-                    disabled={lookupsLoading || (isEditMode && !editHydrated)}
-                    loading={productsLoading}
-                    onPick={handlePickProduct}
-                    onTabForward={() => {
-                      const firstInput = scopeRef.current?.querySelector(
-                        "[data-line-grid] input",
-                      ) as HTMLInputElement | null;
-                      firstInput?.focus();
-                      firstInput?.select();
-                    }}
+          {/* Main Grid: Document Lines + Sticky Decision Column */}
+          <div
+            dir={isRtl ? "rtl" : "ltr"}
+            className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
+          >
+            {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+              <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
+                {/* ترويسة المستند: البحث والمستودع فقط */}
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
+                  <div ref={finderRef} className="min-w-0 flex-1">
+                    <PurchaseProductFinder
+                      products={products}
+                      isRtl={isRtl}
+                      disabled={lookupsLoading || (isEditMode && !editHydrated)}
+                      loading={productsLoading}
+                      onPick={handlePickProduct}
+                      onTabForward={() => {
+                        const firstInput = scopeRef.current?.querySelector(
+                          "[data-line-grid] input",
+                        ) as HTMLInputElement | null;
+                        firstInput?.focus();
+                        firstInput?.select();
+                      }}
+                    />
+                  </div>
+                  <WarehousePicker
+                    options={warehouses}
+                    value={warehouseId}
+                    onChange={setWarehouseId}
+                    lang={isRtl ? "ar" : "en"}
+                    disabled={loading || (isEditMode && !editHydrated)}
+                    compactOnSmall
+                    className="h-11 shrink-0"
                   />
                 </div>
-                <WarehousePicker
-                  options={warehouses}
-                  value={warehouseId}
-                  onChange={setWarehouseId}
-                  lang={isRtl ? "ar" : "en"}
-                  disabled={loading || (isEditMode && !editHydrated)}
-                  compactOnSmall
-                  className="h-11 shrink-0"
+
+                {/* البنود + التكاليف — الجسم الوحيد الذي يتمرّر */}
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
+                  <div
+                    className="min-h-0 flex-1 overflow-visible lg:overflow-y-auto lg:overscroll-contain custom-scrollbar"
+                    data-line-grid
+                  >
+                    {loading || (isEditMode && !editHydrated && !editLoadError) ? (
+                      <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <span className="text-sm">
+                          {isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}
+                        </span>
+                      </div>
+                    ) : (
+                      <PurchaseLinesGrid
+                        lines={cart}
+                        focusLineKey={focusLineKey}
+                        focusLineRequest={focusLineRequest}
+                        isRtl={isRtl}
+                        onUpdate={handleUpdateLine}
+                        unitOptionsFor={unitOptionsForLine}
+                        onUnitChange={handleUnitChange}
+                        onRemove={handleRemoveLine}
+                        onMove={handleMoveLine}
+                        onRequestAdd={focusFinder}
+                        deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
+                        allocatedCostsMap={allocatedCostsMap}
+                        showLandedColumn={activeLandedCosts.length > 0}
+                        manualShares={activeManualShares}
+                        onManualShareChange={handleManualShareChange}
+                        renderTrailingRows={(columnCount) => (
+                          <PurchaseCostRows
+                            isRtl={isRtl}
+                            costs={activeLandedCosts}
+                            costTypes={costTypes}
+                            columnCount={columnCount}
+                            showLandedColumn={activeLandedCosts.length > 0}
+                            splitMethod={landedSplitMethod}
+                            onSplitMethodChange={setLandedSplitMethod}
+                            onChange={handleSharedCostChange}
+                            onRemove={handleRemoveSharedCost}
+                            focusCostId={focusCostId}
+                          />
+                        )}
+                        onExitForward={() =>
+                          scopeRef.current
+                            ?.querySelector<HTMLElement>("[data-party-picker='supplier']")
+                            ?.focus()
+                        }
+                      />
+                    )}
+                  </div>
+
+                  {/* تذييل المستند: زر إضافة تكلفة + اختصارات لوحة المفاتيح */}
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={openCostPicker}
+                      disabled={loading || (isEditMode && !editHydrated)}
+                      className="inline-flex h-9 items-center gap-2 rounded-full border border-amber-500/35 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-800 shadow-xs transition hover:bg-amber-500/20 active:scale-95 disabled:pointer-events-none disabled:opacity-50 dark:text-amber-200"
+                    >
+                      <span className="grid size-5 place-items-center rounded-full bg-amber-500/20">
+                        <Truck className="size-3" />
+                      </span>
+                      <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
+                      {totalLandedCosts > 0 && (
+                        <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
+                          {toSystemDigits(displayMoney(totalLandedCosts))}
+                        </span>
+                      )}
+                    </button>
+                    <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground md:flex">
+                      <span className="inline-flex items-center gap-0.5">
+                        <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
+                        {isRtl ? "بين البنود" : "lines"}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
+                        {isRtl ? "الخلية التالية" : "next cell"}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <kbd className="rounded border border-border/70 bg-surface px-1">Tab</kbd>
+                        {isRtl ? "إلى السداد" : "to payment"}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <PurchaseCostTypePicker
+              open={costPickerOpen}
+              onClose={() => setCostPickerOpen(false)}
+              isRtl={isRtl}
+              costTypes={costTypes}
+              usedTypeIds={new Set(activeLandedCosts.map((c) => c.costTypeId))}
+              itemsCount={cart.length}
+              onPick={handleAddCostOfType}
+            />
+
+            {/* Right Column: POS-Style Purchase Summary Panel */}
+            <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
+              <div data-summary-panel className="h-full min-h-0 flex flex-col">
+                <PurchaseSummaryPanel
+                  isRtl={isRtl}
+                  suppliers={suppliers}
+                  supplierId={supplierId}
+                  onSupplierChange={setSupplierId}
+                  walkInName={walkInName}
+                  onWalkInNameChange={setWalkInName}
+                  onNewSupplier={() => setSupplierDialogOpen(true)}
+                  paymentMethod={paymentMethod}
+                  onPaymentMethodChange={(method) => {
+                    setPaymentMethod(method);
+                    if (method === "credit") {
+                      setPaid("0");
+                    } else {
+                      setPaid(total > 0 ? String(total) : "");
+                    }
+                  }}
+                  settlement={settlement}
+                  onSettlementChange={setSettlement}
+                  paid={paid}
+                  onPaidChange={setPaid}
+                  subtotal={subtotal}
+                  discount={discount}
+                  onDiscountChange={setDiscount}
+                  total={total}
+                  effectivePaid={paidNum}
+                  remaining={remaining}
+                  lineCount={cart.length}
+                  totalQuantity={totalQuantity}
+                  submitting={submitting}
+                  canSubmit={
+                    cart.length > 0 &&
+                    !submitting &&
+                    !(isCashSupplierSelected && remaining > 0) &&
+                    (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
+                  }
+                  onSubmit={handleSubmit}
+                  onPreviewQuotation={openPurchaseQuotation}
+                  note={note}
+                  onNoteChange={setNote}
+                  date={invoiceDate}
+                  onDateChange={setInvoiceDate}
+                  warehouseLabel={warehouseLabel}
+                  currencySlot={
+                    <CurrencySelect
+                      value={currencyCode}
+                      onChange={setCurrencyCode}
+                      baseCurrency={baseCurrency}
+                      rateDate={invoiceDate}
+                      disabled={submitting}
+                      label={isRtl ? "عملة الدفع" : "Payment currency"}
+                    />
+                  }
+                  baseEquivalentHint={
+                    isForeignCurrency && fx.rateReady
+                      ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
+                          displayMoney(total),
+                        )} ${baseCurrency}`
+                      : null
+                  }
+                  landedCostsTotal={totalLandedCosts}
+                  landedCostsCount={landedCostsCount}
+                  onOpenLandedCosts={openCostPicker}
+                  isEditMode={isEditMode}
                 />
               </div>
-
-              {/* البنود + التكاليف — الجسم الوحيد الذي يتمرّر */}
-              <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
-                <div
-                  className="min-h-0 flex-1 overflow-visible lg:overflow-y-auto lg:overscroll-contain custom-scrollbar"
-                  data-line-grid
-                >
-                  {loading || (isEditMode && !editHydrated && !editLoadError) ? (
-                    <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
-                      <Loader2 className="size-5 animate-spin text-primary" />
-                      <span className="text-sm">
-                        {isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}
-                      </span>
-                    </div>
-                  ) : (
-                    <PurchaseLinesGrid
-                      lines={cart}
-                      focusLineKey={focusLineKey}
-                      focusLineRequest={focusLineRequest}
-                      isRtl={isRtl}
-                      onUpdate={handleUpdateLine}
-                      unitOptionsFor={unitOptionsForLine}
-                      onUnitChange={handleUnitChange}
-                      onRemove={handleRemoveLine}
-                      onMove={handleMoveLine}
-                      onRequestAdd={focusFinder}
-                      deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
-                      allocatedCostsMap={allocatedCostsMap}
-                      showLandedColumn={activeLandedCosts.length > 0}
-                      manualShares={activeManualShares}
-                      onManualShareChange={handleManualShareChange}
-                      renderTrailingRows={(columnCount) => (
-                        <PurchaseCostRows
-                          isRtl={isRtl}
-                          costs={activeLandedCosts}
-                          costTypes={costTypes}
-                          columnCount={columnCount}
-                          showLandedColumn={activeLandedCosts.length > 0}
-                          splitMethod={landedSplitMethod}
-                          onSplitMethodChange={setLandedSplitMethod}
-                          onChange={handleSharedCostChange}
-                          onRemove={handleRemoveSharedCost}
-                          focusCostId={focusCostId}
-                        />
-                      )}
-                      onExitForward={() =>
-                        scopeRef.current
-                          ?.querySelector<HTMLElement>("[data-party-picker='supplier']")
-                          ?.focus()
-                      }
-                    />
-                  )}
-                </div>
-
-                {/* تذييل المستند: زر إضافة تكلفة + اختصارات لوحة المفاتيح */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={openCostPicker}
-                    disabled={loading || (isEditMode && !editHydrated)}
-                    className="inline-flex h-9 items-center gap-2 rounded-full border border-amber-500/35 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-800 shadow-xs transition hover:bg-amber-500/20 active:scale-95 disabled:pointer-events-none disabled:opacity-50 dark:text-amber-200"
-                  >
-                    <span className="grid size-5 place-items-center rounded-full bg-amber-500/20">
-                      <Truck className="size-3" />
-                    </span>
-                    <span>{isRtl ? "إضافة تكلفة شراء" : "Add purchase cost"}</span>
-                    {totalLandedCosts > 0 && (
-                      <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[10px] text-white">
-                        {toSystemDigits(displayMoney(totalLandedCosts))}
-                      </span>
-                    )}
-                  </button>
-                  <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground md:flex">
-                    <span className="inline-flex items-center gap-0.5">
-                      <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
-                      {isRtl ? "بين البنود" : "lines"}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5">
-                      <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
-                      {isRtl ? "الخلية التالية" : "next cell"}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5">
-                      <kbd className="rounded border border-border/70 bg-surface px-1">Tab</kbd>
-                      {isRtl ? "إلى السداد" : "to payment"}
-                    </span>
-                  </p>
-                </div>
-              </div>
             </div>
           </div>
+        </div>
 
-          <PurchaseCostTypePicker
-            open={costPickerOpen}
-            onClose={() => setCostPickerOpen(false)}
-            isRtl={isRtl}
-            costTypes={costTypes}
-            usedTypeIds={new Set(activeLandedCosts.map((c) => c.costTypeId))}
-            itemsCount={cart.length}
-            onPick={handleAddCostOfType}
-          />
-
-          {/* Right Column: POS-Style Purchase Summary Panel */}
-          <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
-            <div data-summary-panel className="h-full min-h-0 flex flex-col">
-              <PurchaseSummaryPanel
-                isRtl={isRtl}
-                suppliers={suppliers}
-                supplierId={supplierId}
-                onSupplierChange={setSupplierId}
-                walkInName={walkInName}
-                onWalkInNameChange={setWalkInName}
-                onNewSupplier={() => setSupplierDialogOpen(true)}
-                paymentMethod={paymentMethod}
-                onPaymentMethodChange={(method) => {
-                  setPaymentMethod(method);
-                  if (method === "credit") {
-                    setPaid("0");
-                  } else {
-                    setPaid(total > 0 ? String(total) : "");
-                  }
-                }}
-                settlement={settlement}
-                onSettlementChange={setSettlement}
-                paid={paid}
-                onPaidChange={setPaid}
-                subtotal={subtotal}
-                discount={discount}
-                onDiscountChange={setDiscount}
-                total={total}
-                effectivePaid={paidNum}
-                remaining={remaining}
-                lineCount={cart.length}
-                totalQuantity={totalQuantity}
-                submitting={submitting}
-                canSubmit={
-                  cart.length > 0 &&
-                  !submitting &&
-                  !(isCashSupplierSelected && remaining > 0) &&
-                  (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
-                }
-                onSubmit={handleSubmit}
-                onPreviewQuotation={openPurchaseQuotation}
-                note={note}
-                onNoteChange={setNote}
-                date={invoiceDate}
-                onDateChange={setInvoiceDate}
-                warehouseLabel={warehouseLabel}
-                currencySlot={
-                  <CurrencySelect
-                    value={currencyCode}
-                    onChange={setCurrencyCode}
-                    baseCurrency={baseCurrency}
-                    rateDate={invoiceDate}
-                    disabled={submitting}
-                    label={isRtl ? "عملة الدفع" : "Payment currency"}
-                  />
-                }
-                baseEquivalentHint={
-                  isForeignCurrency && fx.rateReady
-                    ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                        displayMoney(total),
-                      )} ${baseCurrency}`
-                    : null
-                }
-                landedCostsTotal={totalLandedCosts}
-                landedCostsCount={landedCostsCount}
-                onOpenLandedCosts={openCostPicker}
-                isEditMode={isEditMode}
-              />
-            </div>
+        {/* شريط الإجمالي والتسجيل على الجوال — نفس نمط فاتورة المبيعات */}
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+          <div className="min-w-0 flex-1">
+            <span className="block text-[10px] text-muted-foreground">
+              {isRtl ? "إجمالي الفاتورة" : "Invoice total"}
+            </span>
+            <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
+              {toSystemDigits(displayMoney(total))}
+            </AutoFitText>
+            {totalLandedCosts > 0 && (
+              <span className="block truncate text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                {isRtl ? "+ تكاليف" : "+ costs"} {toSystemDigits(displayMoney(totalLandedCosts))}
+              </span>
+            )}
           </div>
+          <button
+            type="button"
+            data-mobile-summary-submit
+            data-form-nav
+            onClick={() => void handleSubmit()}
+            disabled={
+              cart.length === 0 ||
+              submitting ||
+              (isCashSupplierSelected && remaining > 0) ||
+              (isEditMode && !(editContext?.canEdit && editHydrated))
+            }
+            className={cn(
+              "inline-flex h-11 min-w-44 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-md transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
+              paymentMethod === "credit" || remaining > 0
+                ? "bg-amber-600 text-white shadow-amber-600/20 focus-visible:ring-amber-400"
+                : "bg-amber-500 text-white shadow-amber-500/20 focus-visible:ring-amber-400",
+            )}
+          >
+            {submitting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-4" />
+            )}
+            <span>
+              {isEditMode
+                ? isRtl
+                  ? "مراجعة وحفظ التعديل"
+                  : "Review & Save Edit"
+                : isRtl
+                  ? "تسجيل الفاتورة"
+                  : "Post invoice"}
+            </span>
+          </button>
         </div>
 
         {/* Supplier Creation Dialog */}

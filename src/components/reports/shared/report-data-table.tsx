@@ -15,7 +15,7 @@ interface ReportDataTableProps {
   loading?: boolean;
   currencySymbol?: string;
   /** إجماليات الخادم لكل البيانات المفلترة (لا للصفحة الحالية فقط). */
-  totals?: Record<string, number>;
+  totals?: Record<string, number | null>;
   /** عدد كل صفوف التقرير بعد الفلترة، لمعرفة هل الصفحة الحالية هي كل البيانات. */
   totalRowCount?: number;
 }
@@ -26,7 +26,12 @@ const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   discounts: ["itemDiscounts"],
   discount: ["itemDiscounts"],
   net_sales: ["netSales"],
-  total: ["netSales", "netPurchases", "totalValue"],
+  net_purchases: ["netPurchases"],
+  // عمود «الإجمالي» في السجلات التفصيلية يشمل الضريبة؛ يقابله grandTotal لا الصافي.
+  total: ["grandTotal", "totalValue"],
+  total_with_tax: ["grandTotal"],
+  additional_costs: ["additionalCosts"],
+  inventory_cost: ["inventoryCost"],
   total_cost: ["totalCost"],
   line_cost: ["totalCost"],
   gross_margin: ["grossMargin"],
@@ -35,6 +40,8 @@ const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   tax: ["totalTax"],
   invoice_count: ["invoiceCount"],
   gross_purchases: ["grossPurchases"],
+  uncosted_lines: ["uncostedLines"],
+  uncosted_net_sales: ["uncostedNetSales"],
 };
 
 export function ReportDataTable({
