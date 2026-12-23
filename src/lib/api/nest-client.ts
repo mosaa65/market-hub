@@ -1106,6 +1106,9 @@ export const nestApi = {
         paymentMethod: string;
         invoiceDate?: string | null;
         paid?: number | null;
+        paymentCurrencyCode?: string | null;
+        paymentExchangeRate?: number | null;
+        paymentOriginalAmount?: number | null;
         discount?: number | null;
         note?: string | null;
         cashboxId?: string | null;
