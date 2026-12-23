@@ -23,6 +23,7 @@ export default defineConfig({
      */
     include: [
       "src/lib/__tests__/precision-format.test.ts",
+      "src/lib/__tests__/animated-number.test.ts",
       "src/domains/realtime/*.test.ts",
       "src/domains/*/realtime/*.test.ts",
       "src/domains/inventory/services/stock-movement-documents.test.ts",

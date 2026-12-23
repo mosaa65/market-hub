@@ -7,7 +7,7 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { splitAmountAndCurrency, formatCount } from "@/lib/format";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
-import { fractionDigitsOf, useCountUp } from "@/hooks/use-count-up";
+import { useAnimatedNumericText } from "@/hooks/use-count-up";
 
 export interface VortexMetricCardProps {
   title?: string;
@@ -45,6 +45,7 @@ export interface VortexMetricCardProps {
   /**
    * تحريك الرقم تصاعديًا (count-up) بدل الوميض: عند التحميل يبقى الرقم الحالي
    * هادئًا بلا شريط تحميل، وعند وصول البيانات يرتفع بنعومة إلى القيمة الجديدة.
+   * مفعّل افتراضيًا لكل البطاقات؛ مرّر `false` لإيقافه في بطاقة بعينها.
    */
   animateValue?: boolean;
   /** خلفية متدرجة خفيفة بلون النغمة (tone) مع هالة زخرفية. */
@@ -160,7 +161,7 @@ export function VortexMetricCard({
   badge,
   loading = false,
   gradient: _gradient,
-  animateValue = false,
+  animateValue = true,
   tinted = false,
   className,
   onClick,
@@ -229,17 +230,15 @@ export function VortexMetricCard({
     }
   }
 
-  const numericTarget = typeof value === "number" ? value : 0;
-  const animating = animateValue && typeof value === "number" && type !== "text";
-  const { value: animatedNumber, settled } = useCountUp(numericTarget, {
-    paused: !animating || loading,
+  // حركة العدّاد الموحدة (نفس بطاقات الكشوفات) تعمل افتراضيًا على كل بطاقات النظام:
+  // للأرقام وللنصوص المنسّقة مسبقًا. أثناء التحميل يبقى آخر رقم ظاهرًا ويخفت قليلًا
+  // بدل شريط التحميل، ثم يرتفع بنعومة إلى القيمة الجديدة.
+  const animated = useAnimatedNumericText(displayValue, {
+    enabled: animateValue && type !== "text",
+    paused: loading,
   });
-  if (animating && !settled) {
-    displayValue = shouldShowCurrency
-      ? formatSystemNumber(animatedNumber, { decimals: fractionDigitsOf(numericTarget) })
-      : formatCount(Math.round(animatedNumber));
-  }
-  // مع التحريك لا نعرض شريط التحميل: الرقم يبقى ظاهرًا ويخفت قليلًا فقط.
+  const animating = animated.active;
+  displayValue = animated.text;
   const showShimmer = loading && !animating;
   const tint = tinted ? (tintStyles[appliedTone ?? "default"] ?? tintStyles.default) : null;
 
