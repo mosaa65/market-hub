@@ -1,3 +1,5 @@
+param([switch]$Yes)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -32,13 +34,16 @@ if ($PostgresPassword -notmatch '^[A-Fa-f0-9]{32}$') {
 }
 
 Write-Host "This applies essential currency and document-numbering references, platform administrator, milling catalog, and company-default seeds to the existing local Docker database. It does not reset data or rerun migrations."
-$confirmation = Read-Host "Type SEED LOCAL PRODUCTION ADDITIONS to continue"
-if ($confirmation -cne "SEED LOCAL PRODUCTION ADDITIONS") {
-    throw "Cancelled; no local production seed was applied."
+if (-not $Yes) {
+    $confirmation = Read-Host "Type SEED LOCAL PRODUCTION ADDITIONS to continue"
+    if ($confirmation -cne "SEED LOCAL PRODUCTION ADDITIONS") {
+        throw "Cancelled; no local production seed was applied."
+    }
 }
 
 $env:PGPASSWORD = $PostgresPassword
 $env:SUPABASE_DB_URL = $DatabaseUrl
+if ($Yes) { $env:SELFHOSTED_SEEDS_AUTO_CONFIRM = "SEED LOCAL PRODUCTION ADDITIONS" }
 try {
     $publishedDbPort = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath port db 5432)
     if ($LASTEXITCODE -ne 0 -or $publishedDbPort.Count -ne 1 -or $publishedDbPort[0].Trim() -ne "127.0.0.1:5433") {
@@ -69,5 +74,6 @@ try {
 finally {
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:SUPABASE_DB_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:SELFHOSTED_SEEDS_AUTO_CONFIRM -ErrorAction SilentlyContinue
     $PostgresPassword = $null
 }

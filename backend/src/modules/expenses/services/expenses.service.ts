@@ -11,6 +11,8 @@ import {
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { ExpensesRepository } from "../infrastructure/expenses.repository";
+import { CurrencyService } from "../../currency/services/currency.service";
+import { resolveDocumentCurrency } from "../../currency/services/currency-wiring";
 import { round2 } from "../../sales/infrastructure/sales.repository";
 import {
   CreateExpenseDto,
@@ -63,6 +65,7 @@ export class ExpensesService {
     private readonly expensesRepo: ExpensesRepository,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
+    private readonly currencyService: CurrencyService,
   ) {}
 
   private async assertStaff(session: ServerSession, tx: any): Promise<void> {
@@ -400,6 +403,78 @@ export class ExpensesService {
     });
   }
 
+  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  private async getBaseCurrency(tx: any): Promise<string> {
+    const { rows } = await tx.query("SELECT currency FROM public.company_settings WHERE id = 1");
+    const raw = (rows?.[0]?.currency ?? "").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+  }
+
+  /**
+   * يحل عملة السداد وسعر الصرف إلى العملة الأساسية (نفس منطق الخزينة).
+   * - إن لم تُرسل عملة: الأساسية بسعر 1 (لا تغيير في السلوك القديم).
+   * - إن كانت العملة = الأساسية: سعر 1.
+   * - وإلا: السعر المُرسل أو يُحلّ من exchange_rates.
+   */
+  private async resolveExpenseCurrency(
+    tx: any,
+    input: { currencyCode?: string | null; exchangeRate?: number | null; date: string },
+  ): Promise<{ currencyCode: string; exchangeRate: number; originalAmount: number | null }> {
+    const baseCurrency = await this.getBaseCurrency(tx);
+    const requested = input.currencyCode?.trim()?.toUpperCase() || null;
+    if (!requested || requested === baseCurrency) {
+      return { currencyCode: baseCurrency, exchangeRate: 1, originalAmount: null };
+    }
+    const resolved = await resolveDocumentCurrency({
+      requestedCurrency: requested,
+      requestedRate: input.exchangeRate ?? null,
+      partyDefaultCurrency: null,
+      baseCurrency,
+      date: input.date,
+      rateResolver: (from, to, date) =>
+        this.currencyService.resolveRateInner(tx, from, to, date, null).then((r) => r.rate),
+    });
+    return {
+      currencyCode: resolved.currencyCode,
+      exchangeRate: resolved.exchangeRate,
+      originalAmount: null,
+    };
+  }
+
+  /** عملة الوعاء (صندوق/حساب بنكي) الثابتة — أو null إن لم تكن محددة. */
+  private async getVesselCurrency(
+    tx: any,
+    o: { cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<string | null> {
+    if (o.cashboxId) {
+      const { rows } = await tx.query(
+        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
+        [o.cashboxId],
+      );
+      return rows?.[0]?.c ?? null;
+    }
+    if (o.bankAccountId) {
+      const { rows } = await tx.query(
+        "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
+        [o.bankAccountId],
+      );
+      return rows?.[0]?.c ?? null;
+    }
+    return null;
+  }
+
+  private async assertVesselCurrency(
+    tx: any,
+    args: { currencyCode: string; cashboxId?: string | null; bankAccountId?: string | null },
+  ): Promise<void> {
+    const vesselCurrency = await this.getVesselCurrency(tx, args);
+    if (vesselCurrency && vesselCurrency.trim().toUpperCase() !== args.currencyCode) {
+      throw new BusinessRuleError(
+        `عملة الوعاء ${vesselCurrency} لا تطابق عملة الدفعة ${args.currencyCode}`,
+      );
+    }
+  }
+
   async recordExpensePayment(
     session: ServerSession,
     input: RecordExpensePaymentDto,
@@ -430,9 +505,22 @@ export class ExpensesService {
       const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
 
+      // دعم العملات: حل العملة/السعر إلى العملة الأساسية + التحقق من عملة الوعاء
+      const currency = await this.resolveExpenseCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: paymentDate,
+      });
+      await this.assertVesselCurrency(tx, {
+        currencyCode: currency.currencyCode,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+      });
+      const amountInBase = round2(input.amount * currency.exchangeRate);
+
       const paymentId = await this.expensesRepo.insertExpensePayment(tx, {
         entryId: input.entryId,
-        amount: input.amount,
+        amount: amountInBase,
         paymentDate,
         paymentMethod: input.paymentMethod,
         paymentMethodId: input.paymentMethodId ?? null,
@@ -440,6 +528,9 @@ export class ExpensesService {
         bankAccountId: input.bankAccountId ?? null,
         referenceNo: input.referenceNo ?? null,
         notes: input.note ?? null,
+        currencyCode: currency.currencyCode,
+        exchangeRate: currency.exchangeRate,
+        originalAmount: input.amount,
         createdBy: session.userId,
       });
 
@@ -452,7 +543,7 @@ export class ExpensesService {
           supplierId: expense.supplier_id,
           entryType: "EXPENSE_PAYMENT",
           side: "DEBIT",
-          amount: round2(input.amount),
+          amount: amountInBase,
           referenceType: "expense_payment",
           referenceId: paymentId,
           sourceKey: `EXPPAY-${paymentId}`,
@@ -488,12 +579,12 @@ export class ExpensesService {
         lines: [
           {
             account_code: debitAccount,
-            debit: input.amount,
+            debit: amountInBase,
             memo: `سداد ذمة مصروف ${expense.entry_number}`,
           },
           {
             account_code: creditAccount,
-            credit: input.amount,
+            credit: amountInBase,
             memo: `صرف لسداد مصروف ${expense.entry_number}`,
           },
         ],

@@ -25,7 +25,7 @@
     "db:selfhosted:push:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/push-local-production-migrations.ps1",
     "db:selfhosted:migrate:admin:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/push-local-admin-migrations.ps1",
     "update:customer:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release/update-development-customer.ps1",
-    "db:selfhosted:seed:additions:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/seed-local-production-additions.ps1",
+    "db:selfhosted:seed:additions:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/seed-local-production-additions.ps1 -Yes",
     "db:selfhosted:bootstrap:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/bootstrap-local-production.ps1",
     "db:selfhosted:owner:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/bootstrap-local-owner.ps1",
     "db:selfhosted:restore-platform-admins:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/restore-local-platform-admins.ps1",

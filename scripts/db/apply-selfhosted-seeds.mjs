@@ -83,26 +83,29 @@ try {
     console.log("Skipping 14_currencies.sql: this legacy baseline has no public.currencies table.");
   }
 
-  const readline = createInterface({ input: stdin, output: stdout });
-  try {
-    const confirmation = await readline.question(
-      seedMode === "local-additions"
-        ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply essential currency references, platform admins, document numbering, milling catalog, and company defaults to local Docker: "
-        : seedMode === "system"
-          ? "Type APPLY ESSENTIAL SYSTEM SEEDS to apply only required shared system references to local Docker: "
-          : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
-    );
-    const expectedConfirmation =
-      seedMode === "local-additions"
-        ? "SEED LOCAL PRODUCTION ADDITIONS"
-        : seedMode === "system"
-          ? "APPLY ESSENTIAL SYSTEM SEEDS"
-          : "SEED SELF-HOSTED PRODUCTION";
-    if (confirmation !== expectedConfirmation) {
-      throw new Error("Cancelled; no system seeds were applied.");
+  const autoConfirm = process.env.SELFHOSTED_SEEDS_AUTO_CONFIRM === "SEED LOCAL PRODUCTION ADDITIONS";
+  if (!autoConfirm) {
+    const readline = createInterface({ input: stdin, output: stdout });
+    try {
+      const confirmation = await readline.question(
+        seedMode === "local-additions"
+          ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply essential currency references, platform admins, document numbering, milling catalog, and company defaults to local Docker: "
+          : seedMode === "system"
+            ? "Type APPLY ESSENTIAL SYSTEM SEEDS to apply only required shared system references to local Docker: "
+            : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
+      );
+      const expectedConfirmation =
+        seedMode === "local-additions"
+          ? "SEED LOCAL PRODUCTION ADDITIONS"
+          : seedMode === "system"
+            ? "APPLY ESSENTIAL SYSTEM SEEDS"
+            : "SEED SELF-HOSTED PRODUCTION";
+      if (confirmation !== expectedConfirmation) {
+        throw new Error("Cancelled; no system seeds were applied.");
+      }
+    } finally {
+      readline.close();
     }
-  } finally {
-    readline.close();
   }
 
   for (const name of seedMode === "local-additions" ? [] : systemSeeds) {

@@ -80,11 +80,17 @@ function makeService(
     },
   };
 
+  const currencyService = {
+    resolveDocumentCurrency: async () => ({ currencyCode: "SYP", fxRate: 1 }),
+    assertVesselCurrency: async () => {},
+  };
+
   const service = new ExpensesService(
     txRunner as never,
     expensesRepo as never,
     identityRepo as never,
     accountingService as never,
+    currencyService as never,
   );
 
   return { service, queries, journalCalls };

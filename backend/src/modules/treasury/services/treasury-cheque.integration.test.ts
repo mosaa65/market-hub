@@ -11,6 +11,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { Pool } from "pg";
+import { CurrencyService } from "../../currency/services/currency.service";
+import { CurrencyRepository } from "../../currency/infrastructure/currency.repository";
 
 const URL = process.env.INTEGRATION_DATABASE_URL?.trim();
 
@@ -56,7 +58,13 @@ describe("تكامل الشيك والمصروف — PostgreSQL حقيقي", { s
       accounting,
       new CacheService() as any,
     );
-    expenses = new ExpensesService(tx, new ExpensesRepository(), identity, accounting);
+    expenses = new ExpensesService(
+      tx,
+      new ExpensesRepository(),
+      identity,
+      accounting,
+      new CurrencyService(tx, new CurrencyRepository(), identity) as any,
+    );
 
     pool = new Pool({ connectionString: URL });
 
