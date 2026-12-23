@@ -4,6 +4,7 @@ import {
   AlignJustify,
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Eye,
   FileText,
@@ -1277,14 +1278,23 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                       />
                       <button
                         type="button"
+                        aria-expanded={expanded}
                         onClick={() => {
                           setExpandedEvent(expanded ? null : eventKey);
                           setPreviewTab(eventKey);
                         }}
-                        className="min-w-0 flex-1 text-start"
+                        className="group min-w-0 flex-1 text-start"
                       >
-                        <span className="block truncate text-xs font-semibold text-foreground">
-                          {t(def.ar, def.en)}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="block min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                            {t(def.ar, def.en)}
+                          </span>
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-500 ease-out group-hover:text-foreground",
+                              expanded && "rotate-180 text-primary",
+                            )}
+                          />
                         </span>
                         <span className="block truncate text-[10px] text-muted-foreground">
                           {t(
@@ -1315,8 +1325,61 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                       </button>
                     </div>
 
-                    {expanded && (
-                      <div className="space-y-2 border-t border-border/50 p-2">
+                    <div
+                      aria-hidden={!expanded}
+                      className={cn(
+                        "overflow-hidden border-t border-border/50 transition-[max-height,opacity] duration-500 ease-out",
+                        expanded
+                          ? "max-h-[1600px] opacity-100"
+                          : "max-h-0 border-t-transparent opacity-0",
+                      )}
+                    >
+                      <div className="space-y-2 p-2">
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-gradient-to-l from-muted/70 via-muted/30 to-transparent p-1.5 shadow-sm">
+                          <div className="min-w-0 px-1">
+                            <span className="block text-[11px] font-semibold text-foreground">
+                              {t("حالة العملية", "Operation status")}
+                            </span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {enabled
+                                ? t("الرسالة مفعلة لهذه الصفحة", "Message is enabled for this page")
+                                : t(
+                                    "الرسالة متوقفة لهذه الصفحة",
+                                    "Message is disabled for this page",
+                                  )}
+                            </span>
+                          </div>
+                          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-card/80 p-1">
+                            <button
+                              type="button"
+                              aria-pressed={enabled}
+                              disabled={disabled}
+                              onClick={() => updateEventConfig(eventKey, { enabled: true })}
+                              className={cn(
+                                "h-7 rounded-md px-2.5 text-[10.5px] font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                                enabled
+                                  ? "bg-emerald-500 text-white shadow-[0_4px_14px_-4px_rgba(16,185,129,0.8)]"
+                                  : "text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-600",
+                              )}
+                            >
+                              {t("تشغيل", "Enable")}
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={!enabled}
+                              disabled={disabled}
+                              onClick={() => updateEventConfig(eventKey, { enabled: false })}
+                              className={cn(
+                                "h-7 rounded-md px-2.5 text-[10.5px] font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-50",
+                                !enabled
+                                  ? "bg-rose-500 text-white shadow-[0_4px_14px_-4px_rgba(244,63,94,0.8)]"
+                                  : "text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600",
+                              )}
+                            >
+                              {t("إيقاف", "Disable")}
+                            </button>
+                          </div>
+                        </div>
                         {/* نمط الحدث */}
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] text-muted-foreground">
@@ -1506,7 +1569,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                           })}
                         </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}
