@@ -226,7 +226,8 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     .order("occurred_at", { ascending: true })
     .order("id", { ascending: true });
 
-  let invoicesRes = await supabase
+  // نوع موحّد للاستعلامين (مع/بدون علاقة التقسيم) لتجنّب تعارض الأنواع عند الاحتياط
+  let invoicesRes: { data: unknown[] | null; error: { message: string } | null } = await supabase
     .from("sales_invoices")
     .select(
       "id, invoice_number, created_at, total, paid, payment_method, status, customer_payment_splits(method, amount)",
