@@ -91,6 +91,9 @@ import type { CustomerContext, InvoiceContext } from "@/lib/communication";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
+import { fromBase, toBase } from "@/lib/currency/purchase-currency";
+import { usePurchasePaymentVessel } from "@/hooks/use-purchase-payment-vessel";
+import { PurchaseCurrencyBreakdown } from "@/components/purchases/purchase-currency-breakdown";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -1282,24 +1285,48 @@ function PurchasePOSPage() {
   );
   const discountN = round2(Number(discount || 0));
   const total = round2(Math.max(0, subtotal + taxTotal - discountN));
-  // Payment inputs and supplier balances are entered and stored in base currency.
+  // المستند والتكلفة ورصيد المورد بالعملة الأساسية. حقل «المدفوع» يُدخَل بعملة الدفع
+  // (state `paid` بعملة الدفع)، ويُحوَّل للأساسي بسعر الصرف المجمّد عند الحفظ.
   const toBaseAmount = (amount: number) => round2(amount);
+  const payRate = isForeignCurrency ? fxRate : 1;
+  /** قيمة «سداد كامل» بعملة الدفع. */
+  const totalInPay = isForeignCurrency ? fromBase(total, payRate) : total;
   const splitPaidN = splitCashTenderTotal(
     splitPaymentLines.map((line) => ({
       method:
         splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
         line.methodId,
-      amount: Number(line.amount) || 0,
+      // كل سطر بعملته: المبلغ بالأساسي = المبلغ × سعر سطره.
+      amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
     })),
   );
+  /** المدفوع بعملة الدفع كما أدخله المستخدم. */
+  const paidOriginalN =
+    paymentMethod === "credit" || paymentMethod === "split"
+      ? 0
+      : paidManuallyEdited
+        ? Number(paid || 0)
+        : totalInPay;
+  const paidBaseRaw = isForeignCurrency ? toBase(paidOriginalN, payRate) : paidOriginalN;
+  const paidTolerance = round2(Math.max(0.01, payRate * 0.005));
+  /** المدفوع بالأساسي (السداد الكامل بعملة أجنبية يطابق الإجمالي حرفيًا). */
   const paidN =
     paymentMethod === "credit"
       ? 0
       : paymentMethod === "split"
         ? splitPaidN
-        : paidManuallyEdited
-          ? Number(paid || 0)
-          : total;
+        : isForeignCurrency && Math.abs(paidBaseRaw - total) <= paidTolerance
+          ? total
+          : paidBaseRaw;
+  const singlePaymentVessel = usePurchasePaymentVessel({
+    paymentMethod,
+    settlement: paymentSelection,
+    setSettlement: setPaymentSelection,
+    paymentCurrency: effectiveCurrency,
+    cashTender: paymentMethod === "split" ? 0 : paidN,
+    disabled: paymentMethod === "split" || paymentMethod === "credit",
+    lang: lang === "ar" ? "ar" : "en",
+  });
   const checkoutHasCredit =
     paymentMethod === "credit" || (paymentMethod === "split" && paidN < total);
   const isOverpaid = Number.isFinite(paidN) && paidN > total;
@@ -1507,6 +1534,10 @@ function PurchasePOSPage() {
       );
     }
 
+    if (singlePaymentVessel.mismatch && singlePaymentVessel.mismatchMessage) {
+      return toast.error(singlePaymentVessel.mismatchMessage);
+    }
+
     if (cashSupplierHasDeferred) {
       return toast.error(
         lang === "ar"
@@ -1551,7 +1582,11 @@ function PurchasePOSPage() {
               paymentMethodId: method.id,
               cashboxId: line.cashboxId ?? null,
               bankAccountId: line.bankAccountId ?? null,
-              amount: toBaseAmount(Number(line.amount) || 0),
+              // المبلغ بالأساسي، مع عملة السطر ومبلغه الأصلي وسعره المجمّد.
+              amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
+              currencyCode: line.currencyCode || baseCurrency || null,
+              exchangeRate: Number(line.exchangeRate) > 0 ? Number(line.exchangeRate) : 1,
+              originalAmount: round2(Number(line.amount) || 0) || null,
               reference: line.reference?.trim() || null,
             }
           : null;
@@ -1627,16 +1662,28 @@ function PurchasePOSPage() {
           walkInName: activeWalkInName || null,
           currencyCode: baseCurrency,
           exchangeRate: 1,
-          paymentCurrencyCode: paidN > 0 ? effectiveCurrency : null,
-          paymentExchangeRate: paidN > 0 ? fxRate : null,
-          paymentOriginalAmount: paidN > 0 ? Math.round((paidN / fxRate) * 100) / 100 : null,
+          // الدفع المفرد: عملته وسعره والمبلغ كما أُدخل بعملته (لا يُعاد حسابه من الأساسي).
+          paymentCurrencyCode: paymentMethod !== "split" && paidN > 0 ? effectiveCurrency : null,
+          paymentExchangeRate: paymentMethod !== "split" && paidN > 0 ? payRate : null,
+          paymentOriginalAmount:
+            paymentMethod !== "split" && paidN > 0 ? round2(paidOriginalN) : null,
           invoiceDate: purchaseDate,
           paymentMethod:
             paymentMethod === "split"
               ? "split"
               : (selectedPurchasePaymentMethod?.legacyValue ?? toLegacyPaymentValue(paymentMethod)),
-          cashboxId: paymentMethod === "split" ? null : paymentSelection.cashboxId || null,
-          bankAccountId: paymentMethod === "split" ? null : paymentSelection.bankAccountId || null,
+          cashboxId:
+            paymentMethod === "split"
+              ? null
+              : paymentSelection.cashboxId ||
+                (isForeignCurrency ? singlePaymentVessel.cashboxId : null) ||
+                null,
+          bankAccountId:
+            paymentMethod === "split"
+              ? null
+              : paymentSelection.bankAccountId ||
+                (isForeignCurrency ? singlePaymentVessel.bankAccountId : null) ||
+                null,
           paymentMethodId:
             paymentMethod === "split" ? null : paymentSelection.paymentMethodId || paymentMethod,
           paymentReference:
@@ -2796,7 +2843,14 @@ function PurchasePOSPage() {
                 >
                   <CurrencySelect
                     value={effectiveCurrency}
-                    onChange={setCurrencyCode}
+                    onChange={(code) => {
+                      // مبلغ مكتوب بعملة سابقة لا يصح تفسيره بالعملة الجديدة: نعود للسداد الكامل.
+                      setCurrencyCode(code);
+                      if (paymentMethod !== "credit") {
+                        setPaid("");
+                        setPaidManuallyEdited(false);
+                      }
+                    }}
                     baseCurrency={baseCurrency}
                     rateDate={purchaseDate}
                     disabled={loading}
@@ -2866,7 +2920,11 @@ function PurchasePOSPage() {
                 ) : (
                   <AmountInput
                     id="purchase-paid"
-                    label={lang === "ar" ? "المبلغ المدفوع" : "Amount paid"}
+                    label={
+                      lang === "ar"
+                        ? `المبلغ المدفوع (${effectiveCurrency})`
+                        : `Amount paid (${effectiveCurrency})`
+                    }
                     icon={<Wallet className="size-3" />}
                     showLabel
                     dir={lang === "ar" ? "rtl" : "ltr"}
@@ -2874,20 +2932,12 @@ function PurchasePOSPage() {
                       paymentMethod === "credit"
                         ? "0"
                         : paidManuallyEdited
-                          ? isForeignCurrency && fx.rateReady
-                            ? String(Math.round((Number(paid || 0) / fxRate) * 100) / 100)
-                            : paid || "0"
-                          : isForeignCurrency && fx.rateReady
-                            ? String(Math.round((total / fxRate) * 100) / 100)
-                            : String(total)
+                          ? paid || "0"
+                          : String(totalInPay)
                     }
                     onValueChange={(value) => {
-                      const numeric = Number(value);
-                      setPaid(
-                        isForeignCurrency && fx.rateReady && Number.isFinite(numeric)
-                          ? String(Math.round(numeric * fxRate * 100) / 100)
-                          : value,
-                      );
+                      // يُحفظ بعملة الدفع كما كُتب؛ التحويل للأساسي يتم مرة واحدة في paidN.
+                      setPaid(value);
                       setPaidManuallyEdited(true);
                     }}
                     disabled={loading || paymentMethod === "credit"}
@@ -2897,6 +2947,29 @@ function PurchasePOSPage() {
                     className={POS_FIELD_EMPHASIS_CLASS}
                   />
                 )}
+                {paymentMethod !== "split" && paymentMethod !== "credit" && isForeignCurrency ? (
+                  <PurchaseCurrencyBreakdown
+                    className="order-last col-span-2"
+                    isRtl={lang === "ar"}
+                    baseCurrency={baseCurrency || "YER"}
+                    documentCurrency={baseCurrency || "YER"}
+                    documentRate={1}
+                    paymentCurrency={effectiveCurrency}
+                    paymentRate={payRate}
+                    totalBase={total}
+                    paidOriginal={paidOriginalN}
+                    paidBase={paidN}
+                    remainingBase={Math.max(0, round2(total - paidN))}
+                  />
+                ) : null}
+                {singlePaymentVessel.mismatchMessage ? (
+                  <p
+                    role="alert"
+                    className="order-last col-span-2 rounded-lg bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive"
+                  >
+                    {singlePaymentVessel.mismatchMessage}
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -3119,6 +3192,10 @@ function PurchasePOSPage() {
                   cashboxId: tender.cashboxId,
                   bankAccountId: tender.bankAccountId,
                   autoAmount: tender.autoAmount,
+                  // نحتفظ بعملة كل سطر وسعره — كان حذفهما يجعل 100$ تُسجَّل 100 ريال.
+                  currencyCode: tender.currencyCode ?? null,
+                  exchangeRate: tender.exchangeRate ?? 1,
+                  baseAmount: tender.baseAmount ?? null,
                 })),
               );
               setPaymentMethod("split");
