@@ -256,8 +256,10 @@ export function StatementPage() {
   // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
   // فنصفّر الاختيار ونحترم معرّفات الرابط الصالحة فقط لكل نوع.
   const [lastPartyType, setLastPartyType] = useState(partyType);
+  const [isSwitchingType, setIsSwitchingType] = useState(false);
   if (lastPartyType !== partyType) {
     setLastPartyType(partyType);
+    setIsSwitchingType(true);
     setPartyId(
       pickInitialPartyId(
         partyType,
@@ -267,6 +269,12 @@ export function StatementPage() {
       ),
     );
   }
+  useEffect(() => {
+    if (!isSwitchingType) return;
+    if (loadingParties) return;
+    const timer = window.setTimeout(() => setIsSwitchingType(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [isSwitchingType, loadingParties]);
   const [partyList, setPartyList] = useState<PartyOption[]>([]);
   const [loadingParties, setLoadingParties] = useState(false);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
@@ -1193,7 +1201,6 @@ export function StatementPage() {
           </Ltr>
         );
       }
-      case "relatedDocument":
       case "paymentReference":
         return (
           <Ltr className="font-mono text-xs text-primary">{detailCellText(row, key, lang)}</Ltr>
@@ -1720,7 +1727,7 @@ export function StatementPage() {
               columns={recordColumns}
               sort={controlledSort}
               onSortChange={setSortFromTable}
-              loading={Boolean(partyId) && isLoading}
+              loading={isSwitchingType || loadingParties || (Boolean(partyId) && isLoading)}
               error={isError ? error : null}
               onRetry={() => void refetch()}
               minWidth={720}

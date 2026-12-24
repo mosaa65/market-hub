@@ -45,8 +45,6 @@ export interface StatementRowDetails {
   counterparty: string | null;
   /** مرجع الدفع (رقم الحوالة/الشيك/العملية) */
   paymentReference: string | null;
-  /** المستند المرتبط: فاتورة السند أو الفاتورة الأصلية للمرتجع */
-  relatedDocument: string | null;
   notes: string | null;
   createdBy: string | null;
   /** تاريخ الاستحقاق إن وُجد في المصدر */
@@ -152,7 +150,6 @@ function emptyDetails(): StatementRowDetails {
     treasury: null,
     counterparty: null,
     paymentReference: null,
-    relatedDocument: null,
     notes: null,
     createdBy: null,
     dueDate: null,
@@ -448,22 +445,9 @@ export async function loadStatementRowDetails(
         d.tax = num(invoice.tax ?? invoice.tax_amount);
         d.dueDate = str(invoice.due_date);
       }
-      // المرتبط بسطر دفعة الفاتورة: رقم الفاتورة نفسها
-      if (key.type.endsWith("_payment") && invoice) d.relatedDocument = str(invoice.invoice_number);
     } else if (key) {
       header = headerMaps[key.type]?.get(key.id);
       if (header) {
-        const linkedId =
-          str(header.invoice_id) ?? str(header.sales_invoice_id) ?? str(header.purchase_invoice_id);
-        const linked =
-          key.type === "sales_return" || key.type === "customer_payment"
-            ? linkedId
-              ? salesById.get(linkedId)
-              : undefined
-            : linkedId
-              ? purchasesById.get(linkedId)
-              : undefined;
-        d.relatedDocument = linked ? str(linked.invoice_number) : null;
         if (key.type === "sales_return" || key.type === "purchase_return") {
           const agg = (key.type === "sales_return" ? srItemsAgg : prItemsAgg).get(key.id);
           if (agg) {

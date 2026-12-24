@@ -143,8 +143,6 @@ export function detailCellText(
       return d?.counterparty ?? (row.meta?.counterparty as string | undefined) ?? "—";
     case "paymentReference":
       return d?.paymentReference ?? "—";
-    case "relatedDocument":
-      return d?.relatedDocument ?? "—";
     case "currency":
       return d?.currency ?? row.currencyCode ?? "—";
     case "createdBy":

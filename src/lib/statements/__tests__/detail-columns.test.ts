@@ -55,7 +55,6 @@ const row: StatementTransaction = {
     treasury: "الصندوق الرئيسي",
     counterparty: null,
     paymentReference: "TRX-9",
-    relatedDocument: null,
     notes: "ملاحظة",
     createdBy: "عماد",
     dueDate: null,
