@@ -177,7 +177,11 @@ export class StockRepository {
     _warehouseId?: string,
   ): Promise<number | null> {
     const { rows } = await tx.query<{ cost_price: string | null }>(
-      "SELECT cost_price FROM public.products WHERE id = $1::uuid",
+      `SELECT COALESCE(ci.default_cost, p.cost_price)::text AS cost_price
+         FROM public.products p
+         LEFT JOIN public.company_items ci
+           ON ci.item_id = p.id AND ci.company_id = 1 AND ci.is_active
+        WHERE p.id = $1::uuid`,
       [productId],
     );
     return rows[0]?.cost_price !== null && rows[0]?.cost_price !== undefined

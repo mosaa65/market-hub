@@ -534,8 +534,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
               "Allow negative production material stock",
             )}
             hint={t(
-              "يسمح بترحيل مواد الإنتاج المخزنية المتتبعة دون رصيد كافٍ. لا يشمل أصناف الأمانة أو غير المخزنية أو المواد المتتبعة بأرقام دفعات؛ تبقى الدفعات مطالبة برصيد فعلي.",
-              "Allows tracked company production materials to post below zero. Customer-owned and untracked items are excluded, and batch-tracked materials still require available batch quantities.",
+              "يسمح بترحيل مواد الإنتاج المخزنية المتتبعة دون رصيد كافٍ. لا يشمل أصناف الأمانة أو غير المخزنية أو المواد المتتبعة بأرقام دفعات؛ تبقى الدفعات مطالبة برصيد فعلي، ويلزم وجود تكلفة مسجلة للصنف عند خلو الرصيد.",
+              "Allows tracked company production materials to post below zero. Customer-owned and untracked items are excluded, batch-tracked materials still require available batch quantities, and an item cost is required when stock is empty.",
             )}
             checked={allowNegativeProduction}
             disabled={!canEdit}
