@@ -48,6 +48,8 @@ export function MillingOperationCosts({
   title,
   subtitle,
   variant = "card",
+  showBalance = true,
+  hideCompactHeader = false,
 }: {
   warehouseId: string;
   /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
@@ -69,6 +71,10 @@ export function MillingOperationCosts({
   subtitle?: string;
   /** «compact»: بندان أفقيان صغيران (الديزل ثم العمالة) لسلة الطحن. */
   variant?: "card" | "compact";
+  /** إظهار رصيد الديزل في سطر البند المصغّر (الإنتاج يكتفي بسعر اللتر). */
+  showBalance?: boolean;
+  /** إخفاء سطر العنوان فوق البند المصغّر. */
+  hideCompactHeader?: boolean;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
   const settings = useMillingCostsSettings();
@@ -164,10 +170,12 @@ export function MillingOperationCosts({
       "relative flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-2.5 py-1.5 shadow-2xs";
     return (
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between px-0.5 text-[10.5px] font-semibold text-muted-foreground">
-          <span>{title ?? "تكاليف التشغيل"}</span>
-          <span className="font-mono tabular-nums text-foreground">{summary}</span>
-        </div>
+        {!hideCompactHeader && (
+          <div className="flex items-center justify-between px-0.5 text-[10.5px] font-semibold text-muted-foreground">
+            <span>{title ?? "تكاليف التشغيل"}</span>
+            <span className="font-mono tabular-nums text-foreground">{summary}</span>
+          </div>
+        )}
 
         {/* بند الديزل: الصنف وسعر اللتر، الكمية، الإجمالي */}
         <div className={cn(rowClass, fuelShort && "border-destructive/40")}>
@@ -191,7 +199,7 @@ export function MillingOperationCosts({
             </button>
             <span className="block truncate text-[10px] tabular-nums text-muted-foreground">
               {selectedFuel ? `${fmt(selectedFuel.price)} / ${unit}` : "—"}
-              {selectedFuel ? ` · الرصيد ${fmt(selectedFuel.balanceKg, 3)}` : ""}
+              {selectedFuel && showBalance ? ` · الرصيد ${fmt(selectedFuel.balanceKg, 3)}` : ""}
             </span>
           </div>
           <div className="relative w-[4.5rem] shrink-0">
