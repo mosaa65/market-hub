@@ -4,6 +4,7 @@
 -- نشر جدولين في `supabase_realtime` تعتمد عليهما شاشات التحديث اللحظي:
 --   - supplier_payments : سندات الصرف، كشف المورد، سجل الخزينة، لوحة التحكم.
 --   - item_cost_layers  : تقييم المخزون (متوسط التكلفة) في شاشة المخزون.
+--   - landed_cost_types : أنواع تكاليف الشحن في فورم فاتورة المشتريات.
 --
 -- الواجهة لا تتوقف على هذا الترحيل: سندات الصرف تُحدَّث أيضاً عبر
 -- supplier_ledger، والمخزون عبر stock_movements. الترحيل يجعل التحديث أدق.
@@ -19,7 +20,7 @@ DECLARE
   v_table text;
   v_relation oid;
   v_rls_enabled boolean;
-  v_tables text[] := ARRAY['supplier_payments', 'item_cost_layers'];
+  v_tables text[] := ARRAY['supplier_payments', 'item_cost_layers', 'landed_cost_types'];
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
     RAISE NOTICE 'Publication supabase_realtime does not exist; skipping';

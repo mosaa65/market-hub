@@ -34,6 +34,7 @@ import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import {
   documentPartyName,
   normalizeWalkInName,
@@ -405,8 +406,9 @@ export function SalesInvoiceComposer({
 
   /* ------------------------------------------------------------ loading */
 
-  async function load() {
-    setLoading(true);
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true;
+    if (!silent) setLoading(true);
     try {
       const [wsRes, csRes] = await Promise.allSettled([
         supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
@@ -432,7 +434,7 @@ export function SalesInvoiceComposer({
         ws.some((w: any) => w.id === current) ? current : ((ws[0] as any)?.id ?? ""),
       );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -473,6 +475,12 @@ export function SalesInvoiceComposer({
   useEffect(() => {
     void load();
   }, []);
+
+  // تحديث لحظي لقوائم الفورم: عميل جديد أو رصيده/حد ائتمانه تغيّر من جهاز
+  // آخر، أو مستودع جديد — دون مسح اختيار المستخدم أو بنود الفاتورة.
+  useRealtimeRefresh("sales-form", ["customers", "customer_ledger", "warehouses"], () => {
+    void load({ silent: true });
+  });
 
   /**
    * الأصناف من كاش الكتالوج المشترك مع تحديث لحظي (Realtime): أي بيع من نقطة

@@ -8,6 +8,7 @@ import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import {
   AlertCircle,
   ArrowLeft,
@@ -304,105 +305,123 @@ export function PurchaseInvoiceComposer({
   const skipNextAutoPaidRef = useRef(false);
 
   // Load Data
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [suppliersRes, whRes, costTypesRes] = await Promise.all([
-        supabase
-          .from("suppliers")
-          .select("id, name, phone, balance, is_system")
-          .eq("is_active", true)
-          .order("name")
-          .limit(1000),
-        supabase
-          .from("warehouses")
-          .select("id, name, name_ar")
-          .eq("is_active", true)
-          .order("name")
-          .limit(200),
-        (supabase as any)
-          .from("landed_cost_types")
-          .select("id, code, name, name_ar, default_split_method")
-          .eq("is_active", true)
-          .order("code"),
-      ]);
+  const loadData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = options?.silent === true;
+      try {
+        if (!silent) setLoading(true);
+        const [suppliersRes, whRes, costTypesRes] = await Promise.all([
+          supabase
+            .from("suppliers")
+            .select("id, name, phone, balance, is_system")
+            .eq("is_active", true)
+            .order("name")
+            .limit(1000),
+          supabase
+            .from("warehouses")
+            .select("id, name, name_ar")
+            .eq("is_active", true)
+            .order("name")
+            .limit(200),
+          (supabase as any)
+            .from("landed_cost_types")
+            .select("id, code, name, name_ar, default_split_method")
+            .eq("is_active", true)
+            .order("code"),
+        ]);
 
-      if (costTypesRes.data && costTypesRes.data.length > 0) {
-        setCostTypes(normalizeLandedCostTypes(costTypesRes.data));
-      } else {
-        setCostTypes(
-          normalizeLandedCostTypes([
-            {
-              id: "freight",
-              code: "FREIGHT",
-              name: "Freight & Transport",
-              name_ar: "شحن ونقل بري/بحري",
-              default_split_method: "BY_VALUE",
-            },
-            {
-              id: "customs",
-              code: "CUSTOMS",
-              name: "Customs & Duties",
-              name_ar: "رسوم وضرائب جمركية",
-              default_split_method: "BY_VALUE",
-            },
-            {
-              id: "clearance",
-              code: "CLEARANCE",
-              name: "Customs Clearance",
-              name_ar: "أتعاب تخليص جمركي",
-              default_split_method: "BY_VALUE",
-            },
-            {
-              id: "insurance",
-              code: "INSURANCE",
-              name: "Insurance",
-              name_ar: "تأمين شحنات وبضائع",
-              default_split_method: "BY_VALUE",
-            },
-            {
-              id: "handling",
-              code: "HANDLING",
-              name: "Handling & Labor",
-              name_ar: "مصاريف تحميل وتنزيل وعمالة",
-              default_split_method: "BY_QUANTITY",
-            },
-            {
-              id: "other",
-              code: "OTHER",
-              name: "Other Costs",
-              name_ar: "تكاليف ومصاريف شراء أخرى",
-              default_split_method: "BY_VALUE",
-            },
-          ]),
-        );
-      }
-      if (suppliersRes.error) throw suppliersRes.error;
-      if (whRes.error) throw whRes.error;
+        if (costTypesRes.data && costTypesRes.data.length > 0) {
+          setCostTypes(normalizeLandedCostTypes(costTypesRes.data));
+        } else {
+          setCostTypes(
+            normalizeLandedCostTypes([
+              {
+                id: "freight",
+                code: "FREIGHT",
+                name: "Freight & Transport",
+                name_ar: "شحن ونقل بري/بحري",
+                default_split_method: "BY_VALUE",
+              },
+              {
+                id: "customs",
+                code: "CUSTOMS",
+                name: "Customs & Duties",
+                name_ar: "رسوم وضرائب جمركية",
+                default_split_method: "BY_VALUE",
+              },
+              {
+                id: "clearance",
+                code: "CLEARANCE",
+                name: "Customs Clearance",
+                name_ar: "أتعاب تخليص جمركي",
+                default_split_method: "BY_VALUE",
+              },
+              {
+                id: "insurance",
+                code: "INSURANCE",
+                name: "Insurance",
+                name_ar: "تأمين شحنات وبضائع",
+                default_split_method: "BY_VALUE",
+              },
+              {
+                id: "handling",
+                code: "HANDLING",
+                name: "Handling & Labor",
+                name_ar: "مصاريف تحميل وتنزيل وعمالة",
+                default_split_method: "BY_QUANTITY",
+              },
+              {
+                id: "other",
+                code: "OTHER",
+                name: "Other Costs",
+                name_ar: "تكاليف ومصاريف شراء أخرى",
+                default_split_method: "BY_VALUE",
+              },
+            ]),
+          );
+        }
+        if (suppliersRes.error) throw suppliersRes.error;
+        if (whRes.error) throw whRes.error;
 
-      const supplierRows = (suppliersRes.data ?? []) as SummarySupplier[];
-      setSuppliers(supplierRows);
-      if (supplierRows.length) {
-        const cashSupplier = supplierRows.find((s) => s.is_system) || supplierRows[0];
-        setSupplierId((current) => current || cashSupplier.id);
-      }
+        const supplierRows = (suppliersRes.data ?? []) as SummarySupplier[];
+        setSuppliers(supplierRows);
+        if (supplierRows.length) {
+          const cashSupplier = supplierRows.find((s) => s.is_system) || supplierRows[0];
+          setSupplierId((current) => current || cashSupplier.id);
+        }
 
-      const whRows = (whRes.data ?? []) as WarehouseOption[];
-      setWarehouses(whRows);
-      if (whRows.length) {
-        setWarehouseId((current) => current || whRows[0].id);
+        const whRows = (whRes.data ?? []) as WarehouseOption[];
+        setWarehouses(whRows);
+        if (whRows.length) {
+          setWarehouseId((current) => current || whRows[0].id);
+        }
+      } catch (err: any) {
+        console.error(err);
+        // التحديث اللحظي يعمل بالخلفية؛ لا نزعج المستخدم برسالة إن فشل مرة.
+        if (!silent) {
+          toast.error(isRtl ? "تعذر تحميل بيانات الفاتورة" : "Failed to load purchase data");
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err: any) {
-      console.error(err);
-      toast.error(isRtl ? "تعذر تحميل بيانات الفاتورة" : "Failed to load purchase data");
-    } finally {
-      setLoading(false);
-    }
-  }, [isRtl]);
+    },
+    [isRtl],
+  );
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // تحديث لحظي لقوائم الفورم: مورد جديد أو معدّل أو رصيده تغيّر (سداد/فاتورة
+  // من جهاز آخر)، مستودع جديد، أو نوع تكلفة شحن جديد — دون مسح ما اختاره
+  // المستخدم أو ما أدخله في الفاتورة. الأصناف لها تحديث لحظي مسبقاً.
+  useRealtimeRefresh(
+    "purchase-form",
+    ["suppliers", "supplier_ledger", "warehouses", "landed_cost_types"],
+    () => {
+      void loadData({ silent: true });
+    },
+  );
 
   // تحميل سياق تعديل فاتورة المشتريات عند تمرير editId
   useEffect(() => {
