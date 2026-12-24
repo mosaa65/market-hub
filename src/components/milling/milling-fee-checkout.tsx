@@ -10,9 +10,9 @@
  * - `MillingFeePaymentRow`: صف الدفع المثبت أسفل السلة (طريقة الدفع + المدفوع).
  * - `MillingFeeSplitDialog`: نافذة الدفع المجزأ (نفس مكوّن شاشة الاستلام).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ReceiptText, Wallet } from "lucide-react";
+import { ChevronDown, ReceiptText, Wallet } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog, type PaymentSplitTender } from "@/components/ui/payment-method";
@@ -32,6 +32,7 @@ import {
 import { fmtNum } from "@/components/milling/milling-ui";
 import {
   BASKET_INPUT_CLASS,
+  BasketTimes,
   BasketValueCell,
   MillingBasketLine,
 } from "@/components/milling/milling-basket-line";
@@ -362,6 +363,100 @@ export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
   return rows;
 }
 
+type TotalsRow = { label: string; value: string; className?: string };
+
+/**
+ * بطاقة إجماليات السلة — بسيطة افتراضياً وتتكيّف مع المعلومات:
+ *  - دائماً: الصافي المستحق، ومعه المدفوع/المتبقي/الباقي حين توجد.
+ *  - التفاصيل (الأجور، التعبئة، الخصم، أكياس العميل…) تظهر تلقائياً حين تكون
+ *    قليلة، وتُطوى خلف «التفاصيل» حين تكثر حتى لا تطول السلة.
+ */
+export function MillingTotalsCard({
+  basics,
+  details,
+  totalLabel,
+  total,
+  autoExpandUpTo = 2,
+  footnote,
+}: {
+  basics: TotalsRow[];
+  details: TotalsRow[];
+  totalLabel: string;
+  total: string;
+  /** عدد صفوف التفاصيل التي تُعرض دون طيّ. */
+  autoExpandUpTo?: number;
+  footnote?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const collapsible = details.length > autoExpandUpTo;
+  const showDetails = details.length > 0 && (!collapsible || open);
+  const row = (r: TotalsRow, i: number, strong?: boolean) => (
+    <div
+      key={`${r.label}-${i}`}
+      className={cn(
+        "flex items-center justify-between gap-3 py-[3px] text-[11px]",
+        strong && "font-semibold",
+        r.className,
+      )}
+    >
+      <span className="min-w-0 truncate text-muted-foreground">{r.label}</span>
+      <span className="shrink-0 font-mono tabular-nums [unicode-bidi:isolate]">{r.value}</span>
+    </div>
+  );
+  return (
+    <section className="rounded-xl border border-primary/20 bg-primary/[0.055] px-2.5 py-1.5 text-card-foreground dark:border-primary/30 dark:bg-primary/[0.12]">
+      {showDetails && (
+        <div className="border-b border-dashed border-primary/20 pb-1 animate-in fade-in duration-150">
+          {details.map((r, i) => row(r, i))}
+        </div>
+      )}
+      {basics.length > 0 && (
+        <div className={cn(showDetails && "pt-1")}>{basics.map((r, i) => row(r, i, true))}</div>
+      )}
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2",
+          (showDetails || basics.length > 0) && "mt-1 border-t border-primary/15 pt-1.5",
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[13px] font-bold">{totalLabel}</span>
+          {collapsible && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-px text-[9.5px] font-bold text-primary transition hover:bg-primary/15"
+            >
+              {open ? "إخفاء" : `التفاصيل (${details.length})`}
+              <ChevronDown className={cn("size-2.5 transition-transform", open && "rotate-180")} />
+            </button>
+          )}
+        </span>
+        <span className="shrink-0 font-mono text-[15px] font-black text-primary tabular-nums [unicode-bidi:isolate]">
+          {total}
+        </span>
+      </div>
+      {footnote}
+    </section>
+  );
+}
+
+/** صفوف بطاقة الإجماليات مقسّمة: أساسيات تظهر دائماً وتفاصيل قابلة للطيّ. */
+export function millingFeeTotalsParts(c: MillingFeeCheckout, currency: string) {
+  const all = millingFeeTotalsRows(c, currency);
+  const basicLabels = new Set([
+    "المدفوع",
+    "المخصوم من رصيد العميل الدائن",
+    "المتبقي آجلاً",
+    "الباقي للعميل",
+  ]);
+  return {
+    basics: all.filter((r) => basicLabels.has(r.label)),
+    details: all.filter((r) => !basicLabels.has(r.label)),
+  };
+}
+
 /**
  * بند «أجور الطحن» في السلة — بنفس هيكل بند سلة نقطة البيع:
  * الاسم وإجمالي الأجور، ثم أساس الاحتساب (كيس/كجم) والكمية × الأجر.
@@ -389,7 +484,7 @@ export function MillingFeeLine({
           <span
             role="radiogroup"
             aria-label="أساس احتساب الأجور"
-            className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[9.5px] font-bold"
+            className="inline-flex shrink-0 items-center rounded-full bg-muted/60 p-px text-[9px] font-bold"
           >
             {(["PER_BAG", "PER_KG"] as const).map((b) => (
               <button
@@ -400,7 +495,7 @@ export function MillingFeeLine({
                 disabled={disabled}
                 onClick={() => c.setBasisOverride(b)}
                 className={cn(
-                  "cursor-pointer rounded px-1.5 py-px transition",
+                  "cursor-pointer rounded-full px-1.5 leading-4 transition",
                   c.billingBasis === b
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -410,7 +505,7 @@ export function MillingFeeLine({
               </button>
             ))}
           </span>
-          <span className="truncate">
+          <span className="min-w-0 truncate">
             {fullyPrepaid
               ? "مدفوعة مسبقاً عند الاستلام"
               : c.prepaidApplied > 0
@@ -427,7 +522,7 @@ export function MillingFeeLine({
               {c.unitLabel}
             </span>
           </BasketValueCell>
-          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
+          <BasketTimes />
           <AmountInput
             id="milling-fee-per-unit"
             min={0}
@@ -467,10 +562,12 @@ export function MillingFeePaymentRow({
   customerName?: string;
   customerEligibleForCredit: boolean;
 }) {
-  if (!c.enabled || !c.needsFee) return null;
+  // يبقى صف الدفع ظاهراً دائماً (مثل سلة المبيعات) حتى قبل إدخال الكميات —
+  // كان يختفي كلياً حين لا توجد كمية مفوترة بعد، فتختفي معه طريقة الدفع والآجل.
+  if (!c.enabled) return null;
   return (
     <div className="space-y-1.5">
-      <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start gap-1.5">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="flex items-center justify-between gap-1 text-[10px] font-semibold leading-none text-muted-foreground sm:text-[11px]">
             <span className="truncate">طريقة الدفع</span>
@@ -501,6 +598,7 @@ export function MillingFeePaymentRow({
             onSettlementChange={c.setSettlement}
             compact
             includeCredit
+            hideTriggerAccountCode
             onChange={(method) => {
               c.setPaymentMethod(method);
               if (method !== "split") {
@@ -511,7 +609,7 @@ export function MillingFeePaymentRow({
             }}
             disabled={disabled}
             className="min-w-0"
-            settlementClassName="w-[calc(200%+0.375rem)]"
+            settlementClassName="w-[calc(176.9%+0.375rem)]"
             onChooseSplit={() => {
               c.splitConfirmedRef.current = false;
               c.setPaymentMethod("split");

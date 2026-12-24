@@ -37,6 +37,7 @@ import {
   ArrowLeftRight,
   Percent,
   Wand2,
+  ReceiptText,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { CustodyDeliveryFinder } from "@/components/milling/custody-delivery-finder";
@@ -87,7 +88,8 @@ import { getCompanyCurrencySymbol } from "@/lib/format";
 import { useFuelProducts, useMillingCostsSettings } from "@/hooks/use-milling-costs-settings";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import {
-  BasketGroupLabel,
+  BasketGroup,
+  BasketTimes,
   BasketValueCell,
   MillingBasketLine,
 } from "@/components/milling/milling-basket-line";
@@ -99,7 +101,8 @@ import {
   MillingFeeLine,
   MillingFeePaymentRow,
   MillingFeeSplitDialog,
-  millingFeeTotalsRows,
+  MillingTotalsCard,
+  millingFeeTotalsParts,
   useMillingFeeCheckout,
 } from "@/components/milling/milling-fee-checkout";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
@@ -1417,14 +1420,13 @@ function MillingMillPage() {
             </div>
 
             {/* جسم السلة: البنود فقط — العميل ظاهر في حقل العميل أعلى الشاشة فلا يُكرَّر هنا */}
-            <div className="space-y-1.5 p-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
+            <div className="space-y-2 p-2.5 lg:min-h-[7.5rem] lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
               {feeCheckout.enabled && (
-                <>
-                  <BasketGroupLabel
-                    label="بنود الفاتورة"
-                    hint={selectedCustomer ? selectedCustomer.name : undefined}
-                    value={`${fmtNum(feeCheckout.grandTotal)} ${currencySymbol}`}
-                  />
+                <BasketGroup
+                  label="بنود الفاتورة"
+                  icon={<ReceiptText />}
+                  value={`${fmtNum(feeCheckout.grandTotal)} ${currencySymbol}`}
+                >
                   {/* ① مواد التعبئة المفوترة أصنافاً في بداية الفاتورة */}
                   {billedPackagingLines.map((l) => (
                     <MillingBasketLine
@@ -1438,7 +1440,7 @@ function MillingMillPage() {
                       controls={
                         <>
                           <BasketValueCell title="العدد">{fmtNum(l.qty)}</BasketValueCell>
-                          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
+                          <BasketTimes />
                           <BasketValueCell title="سعر الوحدة">{fmtNum(l.price)}</BasketValueCell>
                         </>
                       }
@@ -1475,7 +1477,7 @@ function MillingMillPage() {
                           <BasketValueCell title="العدد">
                             {fmtNum(Number(packaging.exchange.quantity) || 0)}
                           </BasketValueCell>
-                          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
+                          <BasketTimes />
                           <BasketValueCell title="قيمة الكيس">
                             {fmtNum(Number(packaging.exchange.unitValue) || 0)}
                           </BasketValueCell>
@@ -1483,12 +1485,12 @@ function MillingMillPage() {
                       }
                     />
                   )}
-                </>
+                </BasketGroup>
               )}
 
               {/* ④ تكاليف التشغيل: الديزل والعمالة كبنود داخلية */}
               {costsSettings.data?.enabled ? (
-                <div className={cn(feeCheckout.enabled && "pt-1")}>
+                <div>
                   <MillingOperationCosts
                     key={warehouseId}
                     variant="compact"
@@ -1529,152 +1531,159 @@ function MillingMillPage() {
 
             {/* الجزء السفلي المثبت — مثل سلة نقطة البيع: الدفع، الإضافات، الإجماليات ثم زر الاعتماد */}
             <div className="sticky bottom-0 z-20 shrink-0 space-y-1.5 rounded-b-2xl border-t border-border/80 bg-card/95 p-2.5 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-card lg:shadow-none">
-              <MillingFeePaymentRow
-                checkout={feeCheckout}
-                disabled={submit.isPending}
-                customerName={selectedFeeCustomer?.name}
-                customerEligibleForCredit={
-                  Boolean(selectedFeeCustomer) && !selectedFeeCustomer?.is_system
-                }
-              />
-
-              {/* معلومات إضافية: الملاحظة والفاقد والخصم — نفس زر الإظهار/الإخفاء في نقطة البيع */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowExtra((visible) => !visible)}
-                  aria-expanded={showExtra}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="size-3 text-primary" />
-                    {feeCheckout.needsFee ? "ملاحظة وفاقد وخصم اختياري" : "ملاحظة وفاقد اختياري"}
-                  </span>
-                  {notes.trim() || actualLossKg > 0 || (Number(feeCheckout.discount) || 0) > 0 ? (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
-                      مُدخل
-                    </span>
-                  ) : (
-                    <span className="text-primary">{showExtra ? "إخفاء ▲" : "إظهار ▼"}</span>
-                  )}
-                </button>
-                {showExtra && (
-                  <div className="mt-1 space-y-1.5 animate-in fade-in duration-200">
-                    <PosLabeledField
-                      label="ملاحظة على العملية"
-                      icon={<StickyNote />}
-                      htmlFor="milling-note"
-                    >
-                      <input
-                        id="milling-note"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        data-form-nav
-                        placeholder="مثلاً: طحن ناعم درجة أولى — آلة رقم 2"
-                        className={cn(POS_FIELD_CLASS, "w-full")}
-                      />
-                    </PosLabeledField>
-                    <div className="flex items-end gap-1.5">
-                      <PosLabeledField
-                        label="أكياس الفاقد"
-                        htmlFor="milling-loss-bags"
-                        className="w-20 shrink-0"
-                      >
-                        <input
-                          id="milling-loss-bags"
-                          type="text"
-                          inputMode="numeric"
-                          value={lossBags}
-                          onChange={(e) =>
-                            handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
-                          }
-                          data-form-nav
-                          placeholder="0"
-                          className={cn(POS_FIELD_CLASS, "w-full text-center")}
-                        />
-                      </PosLabeledField>
-                      <PosLabeledField
-                        label="وزن الفاقد (كجم)"
-                        icon={<Scale />}
-                        htmlFor="milling-loss-kg"
-                        className="flex-1"
-                      >
-                        <div className="relative">
-                          <input
-                            id="milling-loss-kg"
-                            type="text"
-                            inputMode="decimal"
-                            value={lossKg}
-                            onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
-                            data-form-nav
-                            placeholder="0"
-                            className={cn(POS_FIELD_CLASS, "w-full pe-8 text-center")}
-                          />
-                          <button
-                            type="button"
-                            tabIndex={-1}
-                            onClick={handleAutoFillLossFromDiscrepancy}
-                            disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
-                            title="احتساب الفاقد من فرق الميزان"
-                            aria-label="احتساب الفاقد تلقائياً"
-                            className="absolute inset-y-0 end-1 my-auto grid size-7 cursor-pointer place-items-center rounded-lg text-amber-600 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-35"
-                          >
-                            <Wand2 className="size-3.5" />
-                          </button>
-                        </div>
-                      </PosLabeledField>
-                      {feeCheckout.needsFee && (
-                        <PosAmountInput
-                          id="milling-fee-discount"
-                          label="الخصم"
-                          icon={<Percent className="size-3" />}
-                          showLabel
-                          dir="rtl"
-                          value={feeCheckout.discount}
-                          onValueChange={feeCheckout.setDiscount}
-                          data-form-nav
-                          placeholder="0"
-                          className={cn(
-                            "w-24 shrink-0",
-                            POS_FIELD_CLASS,
-                            feeCheckout.discountInvalid && "border-rose-500 text-rose-600",
-                          )}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {(feeCheckout.enabled || costsSettings.data?.enabled) && (
-                <PosTotalsCard
-                  rows={
-                    feeCheckout.enabled
-                      ? millingFeeTotalsRows(feeCheckout, currencySymbol)
-                      : [
-                          {
-                            label: "الديزل",
-                            value: `${fmtNum(dieselQty)} ${selectedFuel?.baseUnit || "لتر"} · ${fmtNum(dieselCost)}`,
-                          },
-                          ...(laborCost > 0
-                            ? [{ label: "أجور العمالة", value: fmtNum(laborCost) }]
-                            : []),
-                        ]
-                  }
-                  totalLabel={
-                    feeCheckout.enabled
-                      ? pkgTotals.exchangeValue > 0
-                        ? "الصافي المستحق"
-                        : "صافي الفاتورة"
-                      : "تكاليف التشغيل"
-                  }
-                  total={
-                    feeCheckout.enabled
-                      ? `${fmtNum(feeCheckout.cashDue)} ${currencySymbol}`
-                      : `${fmtNum(totalOperationCost)} ${currencySymbol}`
+              {/* الدفع والإضافات والإجماليات — تمرير داخلي عند ضيق الارتفاع حتى لا يُقصّ أي حقل (نفس سلة المبيعات) */}
+              <div className="max-h-[52dvh] space-y-1.5 overflow-y-auto overscroll-contain lg:max-h-[min(56dvh,26rem)]">
+                <MillingFeePaymentRow
+                  checkout={feeCheckout}
+                  disabled={submit.isPending}
+                  customerName={selectedFeeCustomer?.name}
+                  customerEligibleForCredit={
+                    Boolean(selectedFeeCustomer) && !selectedFeeCustomer?.is_system
                   }
                 />
-              )}
+
+                {/* معلومات إضافية: الملاحظة والفاقد والخصم — نفس زر الإظهار/الإخفاء في نقطة البيع */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowExtra((visible) => !visible)}
+                    aria-expanded={showExtra}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="size-3 text-primary" />
+                      {feeCheckout.needsFee ? "ملاحظة وفاقد وخصم اختياري" : "ملاحظة وفاقد اختياري"}
+                    </span>
+                    {notes.trim() || actualLossKg > 0 || (Number(feeCheckout.discount) || 0) > 0 ? (
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                        مُدخل
+                      </span>
+                    ) : (
+                      <span className="text-primary">{showExtra ? "إخفاء ▲" : "إظهار ▼"}</span>
+                    )}
+                  </button>
+                  {showExtra && (
+                    <div className="mt-1 space-y-1.5 animate-in fade-in duration-200">
+                      <PosLabeledField
+                        label="ملاحظة على العملية"
+                        icon={<StickyNote />}
+                        htmlFor="milling-note"
+                      >
+                        <input
+                          id="milling-note"
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          data-form-nav
+                          placeholder="مثلاً: طحن ناعم درجة أولى — آلة رقم 2"
+                          className={cn(POS_FIELD_CLASS, "w-full")}
+                        />
+                      </PosLabeledField>
+                      <div className="flex items-end gap-1.5">
+                        <PosLabeledField
+                          label="أكياس الفاقد"
+                          htmlFor="milling-loss-bags"
+                          className="w-20 shrink-0"
+                        >
+                          <input
+                            id="milling-loss-bags"
+                            type="text"
+                            inputMode="numeric"
+                            value={lossBags}
+                            onChange={(e) =>
+                              handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
+                            }
+                            data-form-nav
+                            placeholder="0"
+                            className={cn(POS_FIELD_CLASS, "w-full text-center")}
+                          />
+                        </PosLabeledField>
+                        <PosLabeledField
+                          label="وزن الفاقد (كجم)"
+                          icon={<Scale />}
+                          htmlFor="milling-loss-kg"
+                          className="flex-1"
+                        >
+                          <div className="relative">
+                            <input
+                              id="milling-loss-kg"
+                              type="text"
+                              inputMode="decimal"
+                              value={lossKg}
+                              onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
+                              data-form-nav
+                              placeholder="0"
+                              className={cn(POS_FIELD_CLASS, "w-full pe-8 text-center")}
+                            />
+                            <button
+                              type="button"
+                              tabIndex={-1}
+                              onClick={handleAutoFillLossFromDiscrepancy}
+                              disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
+                              title="احتساب الفاقد من فرق الميزان"
+                              aria-label="احتساب الفاقد تلقائياً"
+                              className="absolute inset-y-0 end-1 my-auto grid size-7 cursor-pointer place-items-center rounded-lg text-amber-600 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-35"
+                            >
+                              <Wand2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </PosLabeledField>
+                        {feeCheckout.needsFee && (
+                          <PosAmountInput
+                            id="milling-fee-discount"
+                            label="الخصم"
+                            icon={<Percent className="size-3" />}
+                            showLabel
+                            dir="rtl"
+                            value={feeCheckout.discount}
+                            onValueChange={feeCheckout.setDiscount}
+                            data-form-nav
+                            placeholder="0"
+                            className={cn(
+                              "w-24 shrink-0",
+                              POS_FIELD_CLASS,
+                              feeCheckout.discountInvalid && "border-rose-500 text-rose-600",
+                            )}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* بطاقة الإجماليات: بسيطة افتراضياً وتتوسّع حسب كثرة المعلومات */}
+                {feeCheckout.enabled ? (
+                  <MillingTotalsCard
+                    {...millingFeeTotalsParts(feeCheckout, currencySymbol)}
+                    totalLabel={pkgTotals.exchangeValue > 0 ? "الصافي المستحق" : "صافي الفاتورة"}
+                    total={`${fmtNum(feeCheckout.cashDue)} ${currencySymbol}`}
+                    footnote={
+                      costsSettings.data?.enabled && totalOperationCost > 0 ? (
+                        <p className="mt-1 flex items-center justify-between gap-2 border-t border-dashed border-primary/15 pt-1 text-[10px] text-muted-foreground">
+                          <span>تكاليف تشغيل داخلية (لا تُفوتر)</span>
+                          <span className="font-mono tabular-nums">
+                            {fmtNum(totalOperationCost)} {currencySymbol}
+                          </span>
+                        </p>
+                      ) : null
+                    }
+                  />
+                ) : costsSettings.data?.enabled ? (
+                  <MillingTotalsCard
+                    basics={[]}
+                    details={[
+                      {
+                        label: "الديزل",
+                        value: `${fmtNum(dieselQty)} ${selectedFuel?.baseUnit || "لتر"} · ${fmtNum(dieselCost)}`,
+                      },
+                      ...(laborCost > 0
+                        ? [{ label: "أجور العمالة", value: fmtNum(laborCost) }]
+                        : []),
+                    ]}
+                    totalLabel="تكاليف التشغيل"
+                    total={`${fmtNum(totalOperationCost)} ${currencySymbol}`}
+                  />
+                ) : null}
+              </div>
 
               {feeCheckout.needsFee && feeCheckout.blockingReason && (
                 <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
