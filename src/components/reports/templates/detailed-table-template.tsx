@@ -206,6 +206,13 @@ export function DetailedTableTemplate({
         isCustomMultiMethod={isCustomMultiMethod}
         totalColumnsCount={definition.columns.length}
         visibleColumnsCount={visibleColumns.length}
+        sortField={sortField}
+        sortOrder={sortOrder}
+        onSortChange={(field, order) => {
+          setSortField(field);
+          setSortOrder(order);
+          setPage(1);
+        }}
         selectedDimensions={[]}
         onToggleDimension={(dimKey) => {
           onViewChange?.("grouped");
