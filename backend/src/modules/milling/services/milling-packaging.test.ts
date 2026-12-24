@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   bagExchangeValue,
+  loadPackagingProduct,
   normalizePackagingLines,
   packagingBilledTotal,
 } from "./milling-packaging";
@@ -32,4 +33,30 @@ test("customer bag exchange: 200 bags billed 10000, 100 bags received at 50 leav
   assert.equal(billed, 10000);
   assert.equal(credit, 5000);
   assert.equal(billed - credit, 5000);
+});
+
+const fakeTx = (row: Record<string, unknown>) => ({
+  query: async () => ({
+    rows: [
+      {
+        id: "p1",
+        name: "صنف",
+        item_nature: "GOOD",
+        is_custody_item: false,
+        inventory_account_code: "1315",
+        stock_effect: "STOCK_ISSUE",
+        line_type: "STOCKED_GOOD",
+        ...row,
+      },
+    ],
+  }),
+});
+
+test("packaging accepts only items whose role is PACKAGING", async () => {
+  const ok = await loadPackagingProduct(fakeTx({ item_class: "PACKAGING" }), "p1");
+  assert.equal(ok.id, "p1");
+  await assert.rejects(
+    () => loadPackagingProduct(fakeTx({ item_class: "RAW_MATERIAL" }), "p1"),
+    /مواد تعبئة/,
+  );
 });

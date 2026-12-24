@@ -31,7 +31,6 @@ import {
   Package,
   Package2,
   Layers,
-  Phone,
   StickyNote,
   PencilLine,
   ArrowRight,
@@ -69,7 +68,7 @@ import {
 } from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
-import { PartyAvatar, PartyPicker, partyToneClasses } from "@/components/commerce/party-picker";
+import { PartyPicker } from "@/components/commerce/party-picker";
 import { fetchMillingCustomers, MILLING_CUSTOMERS_QUERY_KEY } from "@/lib/milling/customers";
 import {
   clearMillingHandoff,
@@ -88,11 +87,17 @@ import { getCompanyCurrencySymbol } from "@/lib/format";
 import { useFuelProducts, useMillingCostsSettings } from "@/hooks/use-milling-costs-settings";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import {
+  BasketGroupLabel,
+  BasketValueCell,
+  MillingBasketLine,
+} from "@/components/milling/milling-basket-line";
+import {
   MillingOperationCosts,
   type MillingOperationCostInput,
 } from "@/components/milling/milling-operation-costs";
 import {
-  MillingFeeCard,
+  MillingFeeLine,
+  MillingFeePaymentRow,
   MillingFeeSplitDialog,
   millingFeeTotalsRows,
   useMillingFeeCheckout,
@@ -769,18 +774,6 @@ function MillingMillPage() {
       }),
     [outputs, outputItems.data, outputBalanceMap],
   );
-  const grainCustodyTotals = useMemo(
-    () =>
-      grainBalances.reduce(
-        (acc, b) => ({
-          bags: acc.bags + (Number(b.bags_balance) || 0),
-          kg: acc.kg + (Number(b.kg_balance) || 0),
-        }),
-        { bags: 0, kg: 0 },
-      ),
-    [grainBalances],
-  );
-  const customerBalance = Number(selectedCustomer?.balance ?? 0);
   const billedPackagingLines = packaging.lines
     .filter((l) => l.billing === "BILLED" && Number(l.quantity) > 0)
     .map((l) => {
@@ -1399,122 +1392,96 @@ function MillingMillPage() {
               </span>
             </div>
 
-            {/* جسم السلة القابل للتمرير */}
-            <div className="space-y-3 p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-              {/* ① العميل */}
-              {selectedCustomer ? (
-                <div
-                  className={cn(
-                    "rounded-xl border p-2.5",
-                    partyToneClasses(selectedCustomer.name).surface,
-                  )}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <PartyAvatar name={selectedCustomer.name} className="size-9 text-sm" />
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={cn(
-                          "truncate text-[13px] font-bold",
-                          partyToneClasses(selectedCustomer.name).text,
-                        )}
-                      >
-                        {selectedCustomer.name}
-                      </p>
-                      <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-                        {selectedCustomer.phone ? (
-                          <>
-                            <Phone className="size-3" />
-                            <span dir="ltr">{selectedCustomer.phone}</span>
-                          </>
-                        ) : (
-                          "بدون رقم هاتف"
-                        )}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-end">
-                      <p
-                        className={cn(
-                          "font-mono text-[12.5px] font-bold tabular-nums",
-                          customerBalance > 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-emerald-600 dark:text-emerald-400",
-                        )}
-                      >
-                        {fmtNum(Math.abs(customerBalance))}
-                      </p>
-                      <p className="text-[9.5px] text-muted-foreground">
-                        {customerBalance > 0
-                          ? "مستحق عليه"
-                          : customerBalance < 0
-                            ? "رصيد له"
-                            : "خالص"}
-                      </p>
-                    </div>
-                  </div>
-                  {grainCustodyTotals.kg > 0 && (
-                    <p className="mt-1.5 flex items-center gap-1 rounded-lg bg-background/70 px-2 py-1 text-[10.5px] text-muted-foreground">
-                      <Wheat className="size-3 text-amber-500" />
-                      حبوبه المتاحة:{" "}
-                      <strong className="font-mono text-foreground">
-                        {fmtNum(grainCustodyTotals.kg)}
-                      </strong>{" "}
-                      كجم · {fmtNum(grainCustodyTotals.bags)} كيس
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-border/80 px-3 py-3 text-center text-[11.5px] text-muted-foreground">
-                  اختر العميل لعرض أمانته ورصيده
-                </div>
-              )}
-
-              {/* ② بنود الفاتورة: أجور الطحن + مواد التعبئة المفوترة + مقايضة الأكياس */}
+            {/* جسم السلة: البنود فقط — العميل ظاهر في حقل العميل أعلى الشاشة فلا يُكرَّر هنا */}
+            <div className="space-y-1.5 p-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
               {feeCheckout.enabled && (
-                <div className="space-y-1.5">
-                  <MillingFeeCard
-                    checkout={feeCheckout}
-                    currency={currencySymbol}
-                    disabled={submit.isPending}
-                    customerName={selectedFeeCustomer?.name}
-                    customerEligibleForCredit={
-                      Boolean(selectedFeeCustomer) && !selectedFeeCustomer?.is_system
-                    }
-                    hideDiscount
+                <>
+                  <BasketGroupLabel
+                    label="بنود الفاتورة"
+                    hint={selectedCustomer ? selectedCustomer.name : undefined}
+                    value={`${fmtNum(feeCheckout.grandTotal)} ${currencySymbol}`}
                   />
+                  {/* ① مواد التعبئة المفوترة أصنافاً في بداية الفاتورة */}
                   {billedPackagingLines.map((l) => (
-                    <BasketMiniLine
+                    <MillingBasketLine
                       key={l.productId}
                       tone="violet"
-                      icon={<Package2 className="size-3.5" />}
+                      icon={<Package2 />}
+                      badge="تعبئة"
                       title={l.name}
-                      meta={`${fmtNum(l.qty)} × ${fmtNum(l.price)}`}
-                      value={fmtNum(l.total)}
+                      total={fmtNum(l.total)}
+                      meta={<span className="truncate">مفوترة على العميل</span>}
+                      controls={
+                        <>
+                          <BasketValueCell title="العدد">{fmtNum(l.qty)}</BasketValueCell>
+                          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
+                          <BasketValueCell title="سعر الوحدة">{fmtNum(l.price)}</BasketValueCell>
+                        </>
+                      }
+                      onRemove={
+                        submit.isPending
+                          ? undefined
+                          : () =>
+                              setPackaging((prev) => ({
+                                ...prev,
+                                lines: prev.lines.filter(
+                                  (x) => !(x.productId === l.productId && x.billing === "BILLED"),
+                                ),
+                              }))
+                      }
+                      removeLabel="حذف مادة التعبئة من الفاتورة"
                     />
                   ))}
+                  {/* ② أجور الطحن كصنف خدمة */}
+                  <MillingFeeLine checkout={feeCheckout} disabled={submit.isPending} />
+                  {/* ③ أكياس العميل: تسوية عينية تُخصم من الفاتورة */}
                   {pkgTotals.exchangeValue > 0 && (
-                    <BasketMiniLine
+                    <MillingBasketLine
                       tone="sky"
-                      icon={<ArrowLeftRight className="size-3.5" />}
-                      title="أكياس مستلمة من العميل"
-                      meta={`${fmtNum(Number(packaging.exchange.quantity) || 0)} × ${fmtNum(Number(packaging.exchange.unitValue) || 0)}`}
-                      value={`− ${fmtNum(pkgTotals.exchangeValue)}`}
+                      icon={<ArrowLeftRight />}
+                      badge="مقايضة"
+                      title={
+                        packagingItems.items.find((i) => i.id === packaging.exchange.productId)
+                          ?.nameAr ?? "أكياس مستلمة من العميل"
+                      }
+                      total={`− ${fmtNum(pkgTotals.exchangeValue)}`}
+                      meta={<span className="truncate">أكياس من العميل · تُخصم</span>}
+                      controls={
+                        <>
+                          <BasketValueCell title="العدد">
+                            {fmtNum(Number(packaging.exchange.quantity) || 0)}
+                          </BasketValueCell>
+                          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
+                          <BasketValueCell title="قيمة الكيس">
+                            {fmtNum(Number(packaging.exchange.unitValue) || 0)}
+                          </BasketValueCell>
+                        </>
+                      }
                     />
                   )}
-                </div>
+                </>
               )}
 
-              {/* ③ تكاليف التشغيل: بند الديزل وبند العمالة */}
+              {/* ④ تكاليف التشغيل: الديزل والعمالة كبنود داخلية */}
               {costsSettings.data?.enabled ? (
-                <MillingOperationCosts
-                  key={warehouseId}
-                  variant="compact"
-                  warehouseId={warehouseId}
-                  milledBags={currentMilledBags}
-                  value={operationCosts}
-                  onChange={setOperationCosts}
-                  followBags={!isEditMode}
-                />
+                <div className={cn(feeCheckout.enabled && "pt-1")}>
+                  <MillingOperationCosts
+                    key={warehouseId}
+                    variant="compact"
+                    warehouseId={warehouseId}
+                    milledBags={currentMilledBags}
+                    value={operationCosts}
+                    onChange={setOperationCosts}
+                    followBags={!isEditMode}
+                  />
+                </div>
               ) : null}
+
+              {!feeCheckout.enabled && !costsSettings.data?.enabled && (
+                <div className="rounded-xl border border-dashed border-border/80 px-3 py-4 text-center text-[11px] text-muted-foreground">
+                  لا توجد بنود مالية على هذه العملية.
+                </div>
+              )}
 
               {/* فارق الميزان: تنبيه مختصر مع احتسابه فاقداً بضغطة */}
               {currentMilledKg > 0 && !isExactMatch && !isRoundedMatch && (
@@ -1534,122 +1501,127 @@ function MillingMillPage() {
                   )}
                 </div>
               )}
+            </div>
 
-              {/* ملاحظة العملية — حقل مستقل مسمّى */}
-              <PosLabeledField
-                label="ملاحظة على العملية"
-                icon={<StickyNote />}
-                htmlFor="milling-note"
-              >
-                <input
-                  id="milling-note"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  data-form-nav
-                  placeholder="مثلاً: طحن ناعم درجة أولى — آلة رقم 2 (اختياري)"
-                  className={cn(POS_FIELD_CLASS, "w-full")}
-                />
-              </PosLabeledField>
+            {/* الجزء السفلي المثبت — مثل سلة نقطة البيع: الدفع، الإضافات، الإجماليات ثم زر الاعتماد */}
+            <div className="sticky bottom-0 z-20 shrink-0 space-y-1.5 rounded-b-2xl border-t border-border/80 bg-card/95 p-2.5 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-card lg:shadow-none">
+              <MillingFeePaymentRow
+                checkout={feeCheckout}
+                disabled={submit.isPending}
+                customerName={selectedFeeCustomer?.name}
+                customerEligibleForCredit={
+                  Boolean(selectedFeeCustomer) && !selectedFeeCustomer?.is_system
+                }
+              />
 
-              {/* معلومات إضافية (الفاقد والخصم) — نفس زر الإظهار/الإخفاء في سلة نقطة البيع */}
-              <div className="border-t border-border/60 pt-1.5">
+              {/* معلومات إضافية: الملاحظة والفاقد والخصم — نفس زر الإظهار/الإخفاء في نقطة البيع */}
+              <div>
                 <button
                   type="button"
                   onClick={() => setShowExtra((visible) => !visible)}
                   aria-expanded={showExtra}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
                 >
                   <span className="flex items-center gap-1.5">
                     <Sparkles className="size-3 text-primary" />
-                    {feeCheckout.needsFee
-                      ? "معلومات إضافية (الفاقد والخصم)"
-                      : "معلومات إضافية (الفاقد)"}
+                    {feeCheckout.needsFee ? "ملاحظة وفاقد وخصم اختياري" : "ملاحظة وفاقد اختياري"}
                   </span>
-                  {actualLossKg > 0 || (Number(feeCheckout.discount) || 0) > 0 ? (
+                  {notes.trim() || actualLossKg > 0 || (Number(feeCheckout.discount) || 0) > 0 ? (
                     <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
                       مُدخل
                     </span>
                   ) : (
-                    <span className="text-[11px] text-primary">
-                      {showExtra ? "إخفاء ▲" : "إظهار ▼"}
-                    </span>
+                    <span className="text-primary">{showExtra ? "إخفاء ▲" : "إظهار ▼"}</span>
                   )}
                 </button>
                 {showExtra && (
-                  <div className="mt-2 flex animate-in fade-in items-end gap-1.5 duration-200">
+                  <div className="mt-1 space-y-1.5 animate-in fade-in duration-200">
                     <PosLabeledField
-                      label="أكياس الفاقد"
-                      htmlFor="milling-loss-bags"
-                      className="w-20 shrink-0"
+                      label="ملاحظة على العملية"
+                      icon={<StickyNote />}
+                      htmlFor="milling-note"
                     >
                       <input
-                        id="milling-loss-bags"
-                        type="text"
-                        inputMode="numeric"
-                        value={lossBags}
-                        onChange={(e) =>
-                          handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
-                        }
+                        id="milling-note"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
                         data-form-nav
-                        placeholder="0"
-                        className={cn(POS_FIELD_CLASS, "w-full text-center")}
+                        placeholder="مثلاً: طحن ناعم درجة أولى — آلة رقم 2"
+                        className={cn(POS_FIELD_CLASS, "w-full")}
                       />
                     </PosLabeledField>
-                    <PosLabeledField
-                      label="وزن الفاقد (كجم)"
-                      icon={<Scale />}
-                      htmlFor="milling-loss-kg"
-                      className="flex-1"
-                    >
-                      <div className="relative">
+                    <div className="flex items-end gap-1.5">
+                      <PosLabeledField
+                        label="أكياس الفاقد"
+                        htmlFor="milling-loss-bags"
+                        className="w-20 shrink-0"
+                      >
                         <input
-                          id="milling-loss-kg"
+                          id="milling-loss-bags"
                           type="text"
-                          inputMode="decimal"
-                          value={lossKg}
-                          onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
+                          inputMode="numeric"
+                          value={lossBags}
+                          onChange={(e) =>
+                            handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
+                          }
                           data-form-nav
                           placeholder="0"
-                          className={cn(POS_FIELD_CLASS, "w-full pe-8 text-center")}
+                          className={cn(POS_FIELD_CLASS, "w-full text-center")}
                         />
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          onClick={handleAutoFillLossFromDiscrepancy}
-                          disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
-                          title="احتساب الفاقد من فرق الميزان"
-                          aria-label="احتساب الفاقد تلقائياً"
-                          className="absolute inset-y-0 end-1 my-auto grid size-7 cursor-pointer place-items-center rounded-lg text-amber-600 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-35"
-                        >
-                          <Wand2 className="size-3.5" />
-                        </button>
-                      </div>
-                    </PosLabeledField>
-                    {feeCheckout.needsFee && (
-                      <PosAmountInput
-                        id="milling-fee-discount"
-                        label="الخصم"
-                        icon={<Percent className="size-3" />}
-                        showLabel
-                        dir="rtl"
-                        value={feeCheckout.discount}
-                        onValueChange={feeCheckout.setDiscount}
-                        data-form-nav
-                        placeholder="0"
-                        className={cn(
-                          "w-24 shrink-0",
-                          POS_FIELD_CLASS,
-                          feeCheckout.discountInvalid && "border-rose-500 text-rose-600",
-                        )}
-                      />
-                    )}
+                      </PosLabeledField>
+                      <PosLabeledField
+                        label="وزن الفاقد (كجم)"
+                        icon={<Scale />}
+                        htmlFor="milling-loss-kg"
+                        className="flex-1"
+                      >
+                        <div className="relative">
+                          <input
+                            id="milling-loss-kg"
+                            type="text"
+                            inputMode="decimal"
+                            value={lossKg}
+                            onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
+                            data-form-nav
+                            placeholder="0"
+                            className={cn(POS_FIELD_CLASS, "w-full pe-8 text-center")}
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={handleAutoFillLossFromDiscrepancy}
+                            disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
+                            title="احتساب الفاقد من فرق الميزان"
+                            aria-label="احتساب الفاقد تلقائياً"
+                            className="absolute inset-y-0 end-1 my-auto grid size-7 cursor-pointer place-items-center rounded-lg text-amber-600 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <Wand2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </PosLabeledField>
+                      {feeCheckout.needsFee && (
+                        <PosAmountInput
+                          id="milling-fee-discount"
+                          label="الخصم"
+                          icon={<Percent className="size-3" />}
+                          showLabel
+                          dir="rtl"
+                          value={feeCheckout.discount}
+                          onValueChange={feeCheckout.setDiscount}
+                          data-form-nav
+                          placeholder="0"
+                          className={cn(
+                            "w-24 shrink-0",
+                            POS_FIELD_CLASS,
+                            feeCheckout.discountInvalid && "border-rose-500 text-rose-600",
+                          )}
+                        />
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* الجزء السفلي المثبت: بطاقة الإجماليات (المهم فقط) + زر الاعتماد */}
-            <div className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-border/80 bg-card/95 p-3 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-card lg:shadow-none">
               {(feeCheckout.enabled || costsSettings.data?.enabled) && (
                 <PosTotalsCard
                   rows={
@@ -1678,6 +1650,13 @@ function MillingMillPage() {
                       : `${fmtNum(totalOperationCost)} ${currencySymbol}`
                   }
                 />
+              )}
+
+              {feeCheckout.needsFee && feeCheckout.blockingReason && (
+                <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="mt-0.5 size-3 shrink-0" />
+                  {feeCheckout.blockingReason}
+                </p>
               )}
               {packagingBlock && (
                 <div className="flex items-center gap-1.5 rounded-lg border border-violet-500/25 bg-violet-500/10 p-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
@@ -1869,57 +1848,5 @@ function QtyChip({ tone, kg, bags }: { tone: "amber" | "emerald"; kg: number; ba
       <span className="font-mono">{fmtNum(kg)}</span> كجم ·{" "}
       <span className="font-mono">{fmtNum(bags)}</span> كيس
     </span>
-  );
-}
-
-const MINI_LINE_TONES = {
-  violet: {
-    bar: "bg-violet-500/80",
-    icon: "bg-violet-500/12 text-violet-600 ring-violet-500/20 dark:text-violet-400",
-    value: "text-violet-700 dark:text-violet-300",
-  },
-  sky: {
-    bar: "bg-sky-500/80",
-    icon: "bg-sky-500/12 text-sky-600 ring-sky-500/20 dark:text-sky-400",
-    value: "text-sky-700 dark:text-sky-300",
-  },
-} as const;
-
-/** بند مصغّر في السلة: أيقونة، اسم، معادلة قصيرة، وقيمة. */
-function BasketMiniLine({
-  tone,
-  icon,
-  title,
-  meta,
-  value,
-}: {
-  tone: keyof typeof MINI_LINE_TONES;
-  icon: ReactNode;
-  title: string;
-  meta?: string;
-  value: string;
-}) {
-  const t = MINI_LINE_TONES[tone];
-  return (
-    <div className="relative flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-2.5 py-1.5 shadow-2xs">
-      <span
-        aria-hidden
-        className={cn("absolute inset-y-1.5 start-0 w-[3px] rounded-full", t.bar)}
-      />
-      <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg ring-1", t.icon)}>
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-bold text-foreground">{title}</span>
-        {meta && (
-          <span className="block truncate text-[10px] tabular-nums text-muted-foreground">
-            {meta}
-          </span>
-        )}
-      </div>
-      <span className={cn("shrink-0 font-mono text-xs font-black tabular-nums", t.value)}>
-        {value}
-      </span>
-    </div>
   );
 }
