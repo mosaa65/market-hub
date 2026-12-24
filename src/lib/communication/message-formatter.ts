@@ -334,6 +334,44 @@ function amount(value: unknown): string {
  * بوابة الإخفاء المتسلسل: أي مفتاح في السلسلة = false يُخفي العنصر.
  * تُستخدم لربط حقول الأجور المفصولة بمفاتيحها العامة (الإخفاء الصريح يفوز).
  */
+/**
+ * مفتاح الحدث الذي تُقرأ منه حقول الرسالة.
+ * سندات المطحنة تُشارك عبر الحدث العام «milling_document_share» مع مرحلة السند،
+ * فتُقرأ الحقول من إعداد المرحلة (استلام/طحن/تسليم) — كما يفعل محرّك التفعيل —
+ * حتى ينعكس إيقاف أي حقل في إعدادات «استلام الحبوب» مثلًا على رسالة الاستلام فعلًا.
+ */
+function millingStageEventKey(context: UnifiedCommunicationContext): string {
+  if (context.event !== "milling_document_share") return context.event;
+  const stage = context.milling?.stage;
+  if (stage === "intake") return "milling_intake";
+  if (stage === "milled") return "milling_processing";
+  if (stage === "delivery") return "milling_delivery";
+  return context.event;
+}
+
+/**
+ * الحقول المحفوظة صراحةً للحدث. لمراحل المطحنة: إعداد «سندات المطحنة (عام)»
+ * يعمل افتراضيًا، وإعداد المرحلة نفسها يعلوه عند ضبطه.
+ */
+function storedEventFields(
+  settings: CommunicationSettings,
+  eventKey: string,
+): Partial<Record<string, boolean>> {
+  const events = (settings.v2Events ?? {}) as Record<
+    string,
+    { fields?: Partial<Record<string, boolean>> } | undefined
+  >;
+  const own = events[eventKey]?.fields ?? {};
+  if (
+    eventKey === "milling_intake" ||
+    eventKey === "milling_processing" ||
+    eventKey === "milling_delivery"
+  ) {
+    return { ...(events.milling_document_share?.fields ?? {}), ...own };
+  }
+  return own;
+}
+
 function gateOn(...keys: Array<boolean | undefined>): boolean {
   for (const k of keys) if (k === false) return false;
   return true;
@@ -479,9 +517,8 @@ function extractMessageData(
    * تُرَث فقط للحقول غير المعرفة في حدث V2 (الجسر V2 → المولّد).
    */
   const storedV2 = toSettingsV2(settings as unknown);
-  const eventKey = canonicalEventKey(context.event);
-  const storedRawFields = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
-    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const eventKey = canonicalEventKey(millingStageEventKey(context));
+  const storedRawFields = storedEventFields(settings, eventKey);
   const fields = applyCanonicalFieldAliases({
     ...settings.fields,
     ...resolveEventFields(
@@ -505,18 +542,24 @@ function extractMessageData(
     case "milling_delivery": {
       const isDelivery = context.event === "milling_delivery" || milling?.stage === "delivery";
       const isMilled = context.event === "milling_processing" || milling?.stage === "milled";
+      /* الأجور انتقلت إلى الطحن: لا يُذكر «الأجور» في عنوان سند الاستلام إلا لسند قديم يحمل أجورًا فعلًا. */
+      const intakeHasFees = Number(milling?.grandTotal ?? 0) > 0;
 
       const title = ar
         ? isDelivery
           ? "سند تسليم الحبوب ونواتج الطحن"
           : isMilled
             ? "سند تشغيل وطحن الحبوب"
-            : "سند استلام الحبوب وأجور الطحن"
+            : intakeHasFees
+              ? "سند استلام الحبوب وأجور الطحن"
+              : "سند استلام الحبوب"
         : isDelivery
           ? "Delivery voucher"
           : isMilled
             ? "Milling processing voucher"
-            : "Grain intake & milling fees";
+            : intakeHasFees
+              ? "Grain intake & milling fees"
+              : "Grain intake voucher";
 
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
@@ -677,7 +720,16 @@ function extractMessageData(
       }
 
       // مواد التعبئة المفوترة: بنود أصناف حقيقية في الفاتورة (كمية × سعر = إجمالي).
-      const fmtLine = (line: { name: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; total?: number | null }, fallback: string) => {
+      const fmtLine = (
+        line: {
+          name: string;
+          quantity?: number | null;
+          unit?: string | null;
+          unitPrice?: number | null;
+          total?: number | null;
+        },
+        fallback: string,
+      ) => {
         const name = safeLine(line.name) || fallback;
         const unit = safeLine(line.unit);
         const qty =
@@ -703,7 +755,9 @@ function extractMessageData(
       }
       if (hasFeeData && showFeeLines && milling?.inKindLines?.length) {
         contentSections.push({
-          title: ar ? "🔁 *أكياس مستلمة منكم (تُخصم من الفاتورة):*" : "🔁 *Bags received from you (credited):*",
+          title: ar
+            ? "🔁 *أكياس مستلمة منكم (تُخصم من الفاتورة):*"
+            : "🔁 *Bags received from you (credited):*",
           lines: milling.inKindLines.map((l) => fmtLine(l, ar ? "أكياس" : "Bags")),
         });
       }
@@ -812,7 +866,10 @@ function extractMessageData(
         const showAdvance = fields.showMillingAdvanceApplied ?? fields.showMillingInvoiceDetails;
         const advance = Number(milling.advanceApplied ?? 0);
         if (milling.paidAmount != null && showFeePaid) {
-          const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100);
+          const cash = Math.max(
+            0,
+            Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100,
+          );
           if (cash > 0 || (advance <= 0 && inKind <= 0)) {
             financialSummary.push({
               label: ar ? "المدفوع" : "Paid",
@@ -1615,9 +1672,8 @@ export function formatConfiguredMessage(
   const ar = language === "ar";
   /* الحقول الفعلية — نفس الجسر المستخدم في استخراج البيانات. */
   const storedV2Shared = toSettingsV2(settings as unknown);
-  const eventKey = canonicalEventKey(context.event);
-  const storedRawShared = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
-    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const eventKey = canonicalEventKey(millingStageEventKey(context));
+  const storedRawShared = storedEventFields(settings, eventKey);
   const eventTemplate = storedV2Shared.events[eventKey]?.template;
   const greetingText =
     eventTemplate?.greeting === "custom" && eventTemplate.greetingText != null

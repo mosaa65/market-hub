@@ -11,3 +11,8 @@ export function fmtGrainWeight(kg: number): { value: string; unit: string } {
   if (Math.abs(v) >= 1000) return { value: fmtGrainQty(Math.round(v / 10) / 100), unit: "طن" };
   return { value: fmtGrainQty(v), unit: "كجم" };
 }
+
+/** صنف خام (حبوب) أم ناتج طحن — يحدد أيقونة الأفاتار ولونه في شاشات الأمانات. */
+export function isRawGrainClass(itemClass?: string | null): boolean {
+  return !itemClass || itemClass === "RAW_MATERIAL";
+}

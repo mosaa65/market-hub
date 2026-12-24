@@ -9,11 +9,11 @@
  *   وبعد آخر خلية ينتقل التركيز إلى القسم التالي (onExitForward).
  *
  * لمسة المطحنة: سنبلة ذهبية بدل أيقونة دور الصنف، شارة «أمانة»، سعة الكيس،
- * إشارة «تلقائي» عندما يُحسب الوزن من سعة الكيس، ورصيد أمانة العميل بعد هذا
+ * ورصيد أمانة العميل بعد هذا
  * الاستلام لكل صنف — فلا سعر ولا إجمالي مالي هنا لأن الحبوب ليست بضاعتنا.
  */
 import * as React from "react";
-import { Lock, Scale, Trash2, Wheat } from "lucide-react";
+import { Lock, Trash2, Wheat } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -60,11 +60,6 @@ export interface CustodyGrainLinesGridProps {
 }
 
 const num = (v: string) => Number(v) || 0;
-
-function isAutoWeight(line: CustodyGrainGridLine) {
-  const pack = Number(line.packKg ?? 0);
-  return pack > 0 && num(line.bags) > 0 && Math.abs(num(line.bags) * pack - num(line.kg)) < 0.0005;
-}
 
 const cellInputClass =
   "h-9 rounded-lg border-border/70 bg-surface px-2 text-center text-sm font-bold tabular-nums [text-align:center] [direction:ltr] focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15";
@@ -144,16 +139,6 @@ export function CustodyGrainLinesGrid({
     const kg = (before?.kg ?? 0) + num(line.kg);
     return { bags, kg, hadBefore: Boolean(before && (before.bags > 0 || before.kg > 0)) };
   };
-
-  const weightTag = (line: CustodyGrainGridLine) =>
-    num(line.kg) <= 0 ? null : isAutoWeight(line) ? (
-      <span className="text-[10px] font-semibold text-muted-foreground">تلقائي من سعة الكيس</span>
-    ) : (
-      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-        <Scale className="size-2.5" />
-        وزن الميزان
-      </span>
-    );
 
   const bagsInput = (line: CustodyGrainGridLine, row: number, mobile = false) => (
     <QuantityInput
@@ -288,10 +273,7 @@ export function CustodyGrainLinesGrid({
 
                     <td className="px-2 py-2.5 align-middle">{bagsInput(line, row)}</td>
 
-                    <td className="px-2 py-2.5 align-middle">
-                      {kgInput(line, row)}
-                      <div className="mt-0.5 h-3.5 text-center leading-none">{weightTag(line)}</div>
-                    </td>
+                    <td className="px-2 py-2.5 align-middle">{kgInput(line, row)}</td>
 
                     {showBalanceAfter && (
                       <td className="px-2 py-2.5 text-center align-middle">
