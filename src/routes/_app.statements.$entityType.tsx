@@ -27,7 +27,8 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { useStatement } from "@/hooks/use-statement";
+import { statementKeys, useStatement } from "@/hooks/use-statement";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
@@ -520,6 +521,26 @@ export function StatementPage() {
     includeZeroRows: includeZero,
     enabled: isPartyIdValidFor(partyType, partyId),
   });
+
+  // تحديث لحظي لكشف الحساب: أي فاتورة أو مرتجع أو سند أو قيد على الطرف.
+  useRealtimeInvalidate(
+    "statements",
+    [
+      "customer_ledger",
+      "supplier_ledger",
+      "customer_payments",
+      "supplier_payments",
+      "sales_invoices",
+      "purchase_invoices",
+      "sales_returns",
+      "purchase_returns",
+      "treasury_vouchers",
+      "custody_ledger",
+      "journal_entries",
+    ],
+    [statementKeys.all],
+    { enabled: isPartyIdValidFor(partyType, partyId) },
+  );
 
   const isResultAligned = Boolean(
     result &&

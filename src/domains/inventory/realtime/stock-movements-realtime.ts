@@ -35,8 +35,27 @@ export function useStockMovementsRealtime(options: StockMovementsRealtimeOptions
       debounceMs: 250,
     });
 
+    // Product names / units shown on each movement row.
+    const hProducts = realtimeManager.subscribe({
+      domain: "inventory",
+      table: "products",
+      queryKeys: keysToInvalidate,
+      mode: "invalidate",
+      debounceMs: 400,
+    });
+
+    const hWarehouses = realtimeManager.subscribe({
+      domain: "inventory",
+      table: "warehouses",
+      queryKeys: keysToInvalidate,
+      mode: "invalidate",
+      debounceMs: 400,
+    });
+
     return () => {
       void hMovements.unsubscribe();
+      void hProducts.unsubscribe();
+      void hWarehouses.unsubscribe();
     };
   }, [queryClient, queryKey ? JSON.stringify(queryKey) : null]);
 }

@@ -29,7 +29,7 @@ import type { ReactNode } from "react";
 
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -45,6 +45,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
+import { statementKeys } from "@/hooks/use-statement";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import { StatementIntegrityBadge } from "@/components/statements/statement-integrity-badge";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { debtReminderMessage } from "@/lib/whatsapp-templates";
@@ -171,14 +174,16 @@ function DebtsPage() {
   } | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [selected, setSelected] = useState<Customer | null>(null);
+  const selectedRef = useRef<Customer | null>(null);
+  selectedRef.current = selected;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
 
   // أرصدة مؤكَّدة من الدفتر — مصدر واحد لكل الشاشات
   const { index: ledgerIndex } = useDebtIndex("customer");
 
-  async function load() {
-    setLoading(true);
+  async function load(options?: { silent?: boolean }) {
+    if (!options?.silent) setLoading(true);
     const { data } = await supabase
       .from("customers")
       .select("id,name,phone,email,balance,credit_limit,is_system")
@@ -187,6 +192,16 @@ function DebtsPage() {
     const list = ((data ?? []) as Customer[]).filter((customer) => !customer.is_system);
     setRows(list);
     setLoading(false);
+
+    if (options?.silent) {
+      // تحديث لحظي: نحدّث تفاصيل العميل المفتوح بدل إعادة فتح عميل الرابط.
+      const open = selectedRef.current;
+      if (open) {
+        const fresh = list.find((c) => c.id === open.id);
+        if (fresh) void openDetail(fresh);
+      }
+      return;
+    }
 
     if (customerId) {
       let target = list.find((c) => c.id === customerId);
@@ -207,6 +222,20 @@ function DebtsPage() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId]);
+
+  // تحديث لحظي: أرصدة الدفتر + قائمة العملاء + تفاصيل العميل المفتوح.
+  useRealtimeInvalidate(
+    "debts",
+    ["customer_ledger", "customer_payments", "sales_invoices", "sales_returns"],
+    [statementKeys.debts("customer")],
+  );
+  useRealtimeRefresh(
+    "debts",
+    ["customers", "customer_ledger", "customer_payments", "sales_invoices", "sales_returns"],
+    () => {
+      void load({ silent: true });
+    },
+  );
 
   async function openDetail(c: Customer) {
     setSelected(c);

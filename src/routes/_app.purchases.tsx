@@ -531,6 +531,20 @@ function PurchasesPage() {
   usePurchasesRealtime({ queryKey: purchaseKeys.list() });
 
   /*
+   * تفاصيل الفاتورة المفتوحة نسخة من صف القائمة. عند وصول تحديث لحظي لنفس
+   * الفاتورة (سداد، تعديل، مرتجع من جهاز آخر) نعيد فتحها بالصف الجديد حتى
+   * لا تبقى اللوحة على أرقام قديمة.
+   */
+  useEffect(() => {
+    if (!selected) return;
+    const fresh = rows.find((row) => row.id === selected.id);
+    if (fresh && fresh !== selected && JSON.stringify(fresh) !== JSON.stringify(selected)) {
+      void openInvoice(fresh);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  /*
    * فتح فاتورة شراء بعينها من رابط خارجي (`/purchases?invoiceId=`). نجلبها
    * مباشرة بدل انتظار ظهورها ضمن آخر 200 فاتورة، ثم نزيل المعامل حتى لا تُفتح
    * مجدداً عند إغلاق النافذة أو تحديث الصفحة.

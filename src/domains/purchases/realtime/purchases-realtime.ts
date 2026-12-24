@@ -39,9 +39,38 @@ export function usePurchasesRealtime(options: PurchasesRealtimeOptions = {}): vo
       debounceMs: 250,
     });
 
+    // Edits re-write the invoice lines; supplier ledger rows change when a
+    // payment voucher settles an invoice (paid / remaining amounts).
+    const hItems = realtimeManager.subscribe({
+      domain: "purchases",
+      table: "purchase_invoice_items",
+      queryKeys: keysToInvalidate,
+      mode: "invalidate",
+      debounceMs: 250,
+    });
+
+    const hSupplierLedger = realtimeManager.subscribe({
+      domain: "purchases",
+      table: "supplier_ledger",
+      queryKeys: keysToInvalidate,
+      mode: "invalidate",
+      debounceMs: 250,
+    });
+
+    const hSuppliers = realtimeManager.subscribe({
+      domain: "purchases",
+      table: "suppliers",
+      queryKeys: keysToInvalidate,
+      mode: "invalidate",
+      debounceMs: 250,
+    });
+
     return () => {
       void hInvoices.unsubscribe();
       void hReturns.unsubscribe();
+      void hItems.unsubscribe();
+      void hSupplierLedger.unsubscribe();
+      void hSuppliers.unsubscribe();
     };
   }, [queryClient, queryKey ? JSON.stringify(queryKey) : null]);
 }
