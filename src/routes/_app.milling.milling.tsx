@@ -303,6 +303,9 @@ function MillingMillPage() {
       return { id, name: wh?.name_ar || wh?.name || "مستودع آخر" };
     });
   }, [customerAllBalances.data, warehouseId, warehouses.data]);
+  const grainBalanceLookupError = balances.isError || (!isEditMode && customerAllBalances.isError);
+  const grainBalanceLookupPending =
+    balances.isFetching || (!isEditMode && customerAllBalances.isFetching);
 
   // إذا كان المستودع الافتراضي لا يحوي حبوب العميل بينما استُلمت حبوبه في مستودع آخر،
   // يُنقل الاختيار تلقائياً لذلك المستودع (مرة واحدة لكل عميل) بدل إظهار «لا توجد حبوب».
@@ -1191,7 +1194,28 @@ function MillingMillPage() {
                   <div className="rounded-2xl border border-dashed border-border/80 px-4 py-5 text-center text-xs text-muted-foreground">
                     اختر العميل والمستودع أولاً لعرض حبوبه المتاحة للطحن.
                   </div>
-                ) : !balances.isFetching && grainBalances.length === 0 ? (
+                ) : grainBalanceLookupError && grainBalances.length === 0 ? (
+                  <div
+                    role="alert"
+                    className="space-y-2 rounded-2xl border border-destructive/30 bg-destructive/[0.04] p-4 text-center text-xs text-destructive"
+                  >
+                    <p>
+                      {lang === "ar"
+                        ? "تعذر تحميل أرصدة حبوب العميل؛ لم نتمكن من التحقق من وجود حبوب في هذا المستودع."
+                        : "Could not load this customer's grain balances, so availability in this warehouse could not be verified."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void balances.refetch();
+                        if (!isEditMode) void customerAllBalances.refetch();
+                      }}
+                      className="cursor-pointer rounded-full border border-destructive/30 px-3 py-1 font-bold hover:bg-destructive/10"
+                    >
+                      {lang === "ar" ? "إعادة المحاولة" : "Retry"}
+                    </button>
+                  </div>
+                ) : !grainBalanceLookupPending && grainBalances.length === 0 ? (
                   <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
                     <p>لا توجد حبوب خام مودعة باسم هذا العميل في هذا المستودع.</p>
                     {otherGrainWarehouses.length > 0 && (
@@ -1220,7 +1244,7 @@ function MillingMillPage() {
                       balances={grainBalances}
                       addedIds={grainAddedIds}
                       hasCustomer={Boolean(customerId && warehouseId)}
-                      loading={balances.isFetching && grainBalances.length === 0}
+                      loading={grainBalanceLookupPending && grainBalances.length === 0}
                       disabled={submit.isPending}
                       inputRef={grainSearchInputRef}
                       onPick={(b) => handleAddGrain(b.item_id)}
