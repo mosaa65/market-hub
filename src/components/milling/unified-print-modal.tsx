@@ -758,7 +758,9 @@ function UnifiedPrintModal({
                   {(data.discount || 0) > 0 && (
                     <div className="flex justify-between text-emerald-700 font-semibold">
                       <span>الخصم الممنوح:</span>
-                      <span className="font-mono">-{data.discount?.toLocaleString()} ر.ي</span>
+                      <span className="font-mono">
+                        -{formatAmountNumber(data.discount ?? 0)} ر.ي
+                      </span>
                     </div>
                   )}
                   <div className="flex justify-between pt-1.5 border-t border-slate-300 text-sm font-black text-slate-950">
@@ -966,7 +968,9 @@ function UnifiedPrintModal({
                     {(data.discount || 0) > 0 && (
                       <div className="flex justify-between text-emerald-700 font-bold">
                         <span>الخصم:</span>
-                        <span className="font-mono">-{data.discount?.toLocaleString()} ر.ي</span>
+                        <span className="font-mono">
+                          -{formatAmountNumber(data.discount ?? 0)} ر.ي
+                        </span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-black text-slate-950 border-t-2 border-slate-900 pt-2">
@@ -1233,7 +1237,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   <div class="dashed"></div>
   ${d.millingFeeTotal !== undefined ? `<div class="flex"><span>أجرة خدمة الطحن:</span><span class="bold" style="font-family: monospace;">${formatAmountNumber(d.millingFeeTotal)} ر.ي</span></div>` : ""}
   ${d.packagingTotal !== undefined && d.packagingTotal > 0 ? `<div class="flex"><span>قيمة الأكياس:</span><span class="bold" style="font-family: monospace;">${formatAmountNumber(d.packagingTotal)} ر.ي</span></div>` : ""}
-  ${(d.discount || 0) > 0 ? `<div class="flex" style="color: #059669;"><span>الخصم:</span><span style="font-family: monospace;">-${d.discount?.toLocaleString()} ر.ي</span></div>` : ""}
+  ${(d.discount || 0) > 0 ? `<div class="flex" style="color: #059669;"><span>الخصم:</span><span style="font-family: monospace;">-${formatAmountNumber(d.discount ?? 0)} ر.ي</span></div>` : ""}
   <div class="dashed"></div>
   <div class="flex" style="font-size: 14px; font-weight: 900;"><span>الإجمالي المستحق:</span><span style="font-family: monospace;">${formatAmountNumber(d.grandTotal)} ر.ي</span></div>
   <div class="flex"><span>المدفوع (${d.paymentMethodLabel || "—"}):</span><span class="bold" style="color: #059669; font-family: monospace;">${formatAmountNumber(d.paidAmount)} ر.ي</span></div>
@@ -1388,7 +1392,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
   <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
     <div style="width: 280px;">
       <div class="flex"><span>المجموع:</span><span>${formatAmountNumber((d.millingFeeTotal || 0) + (d.packagingTotal || 0))} ر.ي</span></div>
-      ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>-${d.discount?.toLocaleString()} ر.ي</span></div>` : ""}
+      ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>-${formatAmountNumber(d.discount ?? 0)} ر.ي</span></div>` : ""}
       <div class="flex" style="font-size: 16px; font-weight: bold; border-top: 1px solid #000; padding-top: 6px; margin-top: 6px;">
         <span>الصافي المطلوب:</span><span>${formatAmountNumber(d.grandTotal)} ر.ي</span>
       </div>

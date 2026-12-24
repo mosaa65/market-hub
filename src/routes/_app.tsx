@@ -7,12 +7,18 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { AppShell } from "@/components/app-shell";
 import { installKeyboardBridge } from "@/lib/keyboard/keyboard-bridge";
+import { useNumberFormatSettings } from "@/hooks/use-number-format";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
 });
 
 function AppLayout() {
+  // دقة العرض ونمط الأرقام مركزيان: نعيد رسم الغلاف عند تغييرهما، ونحمّل
+  // إعدادات المنشأة مبكرًا حتى تُطبَّق الدقة المحفوظة على كل الشاشات.
+  useNumberFormatSettings();
+  useCompanyCurrency();
   const {
     session,
     loading,

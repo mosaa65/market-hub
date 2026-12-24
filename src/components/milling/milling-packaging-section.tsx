@@ -45,7 +45,7 @@ export interface PackagingItem extends ProductPickerItem {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const fmt = (v: number, d = 9) => formatAmountNumber(v, { maxDecimals: d });
+const fmt = (v: number, d?: number) => formatAmountNumber(v, { maxDecimals: d });
 
 /** أصناف التعبئة المخزنية المملوكة للمنشأة مع رصيدها في المستودع. */
 export function usePackagingItems(warehouseId?: string) {

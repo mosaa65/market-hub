@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { syncNumberFormatFromCompanyRow } from "@/lib/number-format-settings";
 
 export interface CompanyProfile {
   name: string;
@@ -81,6 +82,8 @@ export function cacheCompanyProfile(row: Record<string, unknown>): CompanyProfil
     merged = row;
   }
   localStorage.setItem(CACHE_KEY, JSON.stringify(merged));
+  // إعداد دقة العرض المركزي يُحفظ مع إعدادات المنشأة؛ نطبّقه فور وصول الصف.
+  syncNumberFormatFromCompanyRow(row);
   return fromRow(merged);
 }
 

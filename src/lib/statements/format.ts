@@ -29,7 +29,7 @@ export function esc(value: unknown): string {
 /** تنسيق مبلغ مع رمز العملة */
 export function fmtMoney(value: number, symbol?: string): string {
   if (symbol) {
-    const amount = formatSystemNumber(Number(value || 0), { decimals: 2 });
+    const amount = formatSystemNumber(Number(value || 0));
     return `${amount} ${symbol}`;
   }
   return money(Number(value || 0));
@@ -37,7 +37,7 @@ export function fmtMoney(value: number, symbol?: string): string {
 
 /** مبلغ بلا رمز — للأعمدة المالية داخل الجداول */
 export function fmtAmount(value: number): string {
-  return stripArabicLetterMark(formatSystemNumber(Number(value || 0), { decimals: 2 }));
+  return stripArabicLetterMark(formatSystemNumber(Number(value || 0)));
 }
 
 /** مبلغ موقّع صريح (+ / -) لعرض اتجاه الفرق بوضوح في تقارير المطابقة */

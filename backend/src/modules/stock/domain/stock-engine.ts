@@ -2,6 +2,16 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
 import { StockRepository, roundN, type StockKeys } from "../infrastructure/stock.repository";
+import {
+  fx,
+  fxAbs,
+  fxDiv,
+  fxMul,
+  fxRound,
+  fxToNumber,
+  fxToString,
+  type Fixed9,
+} from "../../../core/numeric/fixed-decimal";
 
 export interface StockDeltaArgs extends StockKeys {
   signedQty: number;
@@ -15,6 +25,13 @@ export interface StockDeltaArgs extends StockKeys {
   movementTypeLegacy: string | null;
   /** الطبقة التقييمية المعروضة عند العكس — يُطلب مطابقتها كما هي بدون متوسط جديد. */
   exactUnitCost?: number | null;
+  /**
+   * القيمة الإجمالية الدقيقة لحركة واردة (مثل صافي سطر الشراء 43,000 لكرتون 24 علبة).
+   * عند تمريرها تُضاف للطبقة كما هي بدل `الكمية × تكلفة الوحدة`؛ فتكلفة العلبة
+   * 1,791.666666667 لا تُعاد ضربها (43,000.000000008) ولا يتسرب فرق تقريب للمخزون.
+   * تُتجاهل للحركات الصادرة.
+   */
+  exactValue?: number | string | null;
   /**
    * الوحدة التي أُدخلت بها الحركة في المستند (كرتون، علبة…). وصفية فقط: الكمية والتكلفة
    * في الحركة تبقى بوحدة الأساس دائمًا.
@@ -92,8 +109,15 @@ export class StockEngine {
   async applyCostMovement(
     tx: PoolClient,
     a: Omit<StockDeltaArgs, "movementTypeLegacy">,
-  ): Promise<{ unitCost: number; totalCost: number; layerDelta: number }> {
-    if (a.signedQty === 0) return { unitCost: 0, totalCost: 0, layerDelta: 0 };
+  ): Promise<{
+    unitCost: number;
+    totalCost: number;
+    layerDelta: number;
+    exactValueText: string;
+    layerDeltaText: string;
+  }> {
+    if (a.signedQty === 0)
+      return { unitCost: 0, totalCost: 0, layerDelta: 0, exactValueText: "0", layerDeltaText: "0" };
     if (a.signedQty !== roundN(a.signedQty, 3)) {
       throw new BusinessRuleError(
         "Stock movement quantity exceeds the supported precision of three decimal places",
@@ -116,21 +140,37 @@ export class StockEngine {
 
     const before = await this.stockRepo.lockCostLayer(tx, a);
     const qty0 = before.qty;
-    const val0 = before.value;
     const qty1 = roundN(qty0 + a.signedQty, 3);
 
-    let incomingCost: number | null = null;
-    let outCost: number | null = null;
-    let txCost: number;
-    let val1: number;
+    // كل الحساب بنص numeric → Fixed9 (BigInt) — لا Number في مسار القيمة.
+    const Q0: Fixed9 = fx(before.qtyText ?? before.qty);
+    const V0: Fixed9 = fx(before.valueText ?? before.value);
+    const S: Fixed9 = fx(a.signedQty);
+    const absS: Fixed9 = fxAbs(S);
+    const Q1: Fixed9 = Q0 + S;
+
+    let incomingC: Fixed9 | null = null;
+    let outC: Fixed9 | null = null;
+    let txC: Fixed9;
+    let moveValue: Fixed9;
+    let V1: Fixed9;
 
     if (a.signedQty > 0) {
-      if (a.unitCost !== null) incomingCost = a.unitCost;
-      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 9);
-      else incomingCost = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
-      const eff = incomingCost ?? 0;
-      val1 = roundN(val0 + roundN(a.signedQty * eff, 9), 9);
-      txCost = incomingCost ?? 0;
+      if (a.unitCost !== null) incomingC = fx(a.unitCost);
+      else if (Q0 > 0n) incomingC = fxDiv(V0, Q0);
+      else {
+        const fallback = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
+        incomingC = fallback === null || fallback === undefined ? null : fx(fallback);
+      }
+      const exact =
+        a.exactValue !== null && a.exactValue !== undefined && a.exactValue !== ""
+          ? fxAbs(fx(a.exactValue))
+          : null;
+      // القيمة الدقيقة للمستند (إن وُجدت) هي المرجع؛ وتكلفة الوحدة المسجلة تُشتق منها.
+      moveValue = exact ?? fxMul(absS, incomingC ?? 0n);
+      txC = exact !== null ? fxDiv(exact, absS) : (incomingC ?? 0n);
+      if (exact !== null) incomingC = txC;
+      V1 = V0 + moveValue;
     } else {
       const isExactReversalSource =
         a.sourceType === "purchase_invoice_edit_reversal" ||
@@ -138,39 +178,63 @@ export class StockEngine {
         a.sourceType === "milling_fuel_reversal" ||
         a.sourceType === "milling_packaging_reversal" ||
         a.sourceType === "production_reversal_output";
+      const tolerance = fx("0.02");
       const requestedReversalCost =
         isExactReversalSource &&
         a.unitCost !== null &&
-        (qty1 <= 0 || val0 + 0.02 >= roundN(Math.abs(a.signedQty) * a.unitCost, 2))
-          ? a.unitCost
+        (qty1 <= 0 || V0 + tolerance >= fxRound(fxMul(absS, fx(a.unitCost)), 2))
+          ? fx(a.unitCost)
           : null;
-      if (requestedReversalCost !== null) outCost = requestedReversalCost;
-      else if (qty0 > 0) outCost = roundN(val0 / qty0, 9);
-      else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
-      if (a.sourceType === "sales_invoice" && qty1 < 0 && qty0 <= 0 && (outCost ?? 0) <= 0) {
+      if (requestedReversalCost !== null) outC = requestedReversalCost;
+      else if (Q0 > 0n) outC = fxDiv(V0, Q0);
+      else {
+        const fallback = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
+        outC = fallback === null || fallback === undefined ? 0n : fx(fallback);
+      }
+      if (a.sourceType === "sales_invoice" && qty1 < 0 && qty0 <= 0 && outC <= 0n) {
         throw new BusinessRuleError(
           "لا يمكن البيع بالسالب لصنف بلا تكلفة مسجّلة — سجّل فاتورة شراء أو رصيدًا افتتاحيًا بتكلفة قبل البيع لتفادي احتساب تكلفة مبيعات صفرية",
         );
       }
-      val1 = roundN(val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 9), 9);
-      if (requestedReversalCost !== null && qty1 > 0 && val1 < 0 && val1 >= -0.02) {
-        val1 = 0;
+      if (Q1 === 0n && Q0 > 0n && requestedReversalCost === null) {
+        // صرف آخر كمية في الطبقة: تخرج قيمتها المتبقية كاملة. هكذا يساوي مجموع تكلفة
+        // المبيعات تكلفة الشراء بالضبط ولا يبقى فرق تقريب «مخفي» في الطبقة.
+        moveValue = V0;
+        txC = fxDiv(V0, absS);
+      } else {
+        moveValue = fxMul(absS, outC);
+        txC = outC;
       }
-      txCost = outCost ?? 0;
+      V1 = V0 - moveValue;
+      if (requestedReversalCost !== null && Q1 > 0n && V1 < 0n && V1 >= -tolerance) {
+        V1 = 0n;
+      }
     }
 
-    // تصفير القيمة الإجمالية فوراً عند وصول الكمية للصفر لمنع بقاء أي كسور وهمية
-    if (qty1 === 0) {
-      val1 = 0;
-    } else if (qty0 < 0 && qty1 > 0) {
-      val1 = roundN(qty1 * (incomingCost ?? 0), 9);
+    // الكمية صفر ⇒ القيمة صفر (أي بقايا حُسمت أعلاه في قيمة الحركة لا بإخفائها).
+    if (Q1 === 0n) {
+      V1 = 0n;
+    } else if (Q0 < 0n && Q1 > 0n) {
+      V1 = fxMul(Q1, incomingC ?? 0n);
     }
+
+    const incomingCost = incomingC === null ? null : fxToNumber(incomingC);
+    const outCost = outC === null ? null : fxToNumber(outC);
+    const txCost = fxToNumber(txC);
+    const val0 = fxToNumber(V0);
+    const val1 = fxToNumber(V1);
+    const lastUnitCostText =
+      a.signedQty > 0
+        ? fxToString(txC)
+        : a.unitCost !== null
+          ? fxToString(fx(a.unitCost))
+          : fxToString(outC ?? 0n);
 
     await this.stockRepo.upsertCostLayer(tx, a, {
       qty1,
-      val1,
+      val1: fxToString(V1),
       method,
-      lastUnitCost: a.unitCost ?? incomingCost ?? outCost ?? 0,
+      lastUnitCost: lastUnitCostText,
     });
 
     if (a.ownerType === "COMPANY") {
@@ -205,13 +269,13 @@ export class StockEngine {
       ownerId: a.ownerId,
       direction: a.signedQty > 0 ? "IN" : "OUT",
       absQty: Math.abs(a.signedQty),
-      txCost,
-      value: roundN(Math.abs(a.signedQty) * txCost, 9),
+      txCost: fxToString(txC),
+      value: fxToString(moveValue),
       method,
       qty0,
-      val0,
+      val0: fxToString(V0),
       qty1,
-      val1,
+      val1: fxToString(V1),
       sourceType: a.sourceType,
       sourceId: a.sourceId,
       note: a.note,
@@ -234,8 +298,11 @@ export class StockEngine {
 
     return {
       unitCost: txCost,
-      totalCost: roundN(Math.abs(a.signedQty) * txCost, 2),
-      layerDelta: roundN(val1 - val0, 2),
+      // القيود بدقة العملة تُشتق من قيمة الحركة الدقيقة نفسها (لا من تكلفة مقربة × كمية).
+      totalCost: fxToNumber(fxRound(moveValue, 2)),
+      layerDelta: fxToNumber(fxRound(V1 - V0, 2)),
+      exactValueText: fxToString(moveValue),
+      layerDeltaText: fxToString(V1 - V0),
     };
   }
 
@@ -308,8 +375,6 @@ export class StockEngine {
 
     await this.stockRepo.upsertInventory(tx, a, after);
 
-    const val0 = await this.stockRepo.costLayerValue(tx, a);
-
     await this.stockRepo.setStockEngine(tx, true);
     let movementId: string;
     let actualUnitCost = 0;
@@ -351,17 +416,17 @@ export class StockEngine {
             : a.unitCost,
       });
 
-      const val1 = await this.stockRepo.costLayerValue(tx, a);
-      layerDelta = roundN(val1 - val0, 2);
-      totalCost =
-        a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
-      // قيمة الحركة تُحفظ بدقتها الحقيقية (9 منازل) كما تغيّرت بها طبقة التكلفة؛ القيمة
-      // المعادة للقيود المحاسبية تبقى بدقة العملة (منزلتان).
-      const exactMovementValue = roundN(Math.abs(val1 - val0), 9);
+      // قيمة الحركة تُحفظ بدقتها الحقيقية (9 منازل) كما تغيّرت بها طبقة التكلفة — محسوبة
+      // بـ Fixed9 لا بطرح Number؛ القيمة المعادة للقيود المحاسبية بدقة العملة (منزلتان).
+      const delta = fx(valuation.layerDeltaText);
+      layerDelta = fxToNumber(fxRound(delta, 2));
+      totalCost = fxToNumber(fxRound(fxAbs(delta), 2));
+      const exactMovementText = fxToString(fxAbs(delta));
+      const exactMovementValue = fxToNumber(fxAbs(delta));
       await this.stockRepo.updateMovementCosts(
         tx,
         movementId,
-        exactMovementValue,
+        exactMovementText,
         valuation.unitCost,
       );
       const uom = a.uom;

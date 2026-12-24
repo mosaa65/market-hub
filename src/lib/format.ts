@@ -6,6 +6,7 @@ import {
   clearCompanyProfileCache,
   type CompanyProfile,
 } from "./printing/company-profile";
+import { setDefaultCurrencyResolver } from "./number-format-settings";
 
 /**
  * حقول العملة فقط — تُقرأ من Company Profile المركزي.
@@ -17,6 +18,9 @@ type CompanyCurrency = Pick<CompanyProfile, "currency">;
 function readCompanyCurrency(): CompanyCurrency {
   return { currency: getCachedCompanyProfile().currency };
 }
+
+// «منازل حسب العملة» تحتاج عملة المنشأة الافتراضية عند غياب عملة صريحة.
+setDefaultCurrencyResolver(() => readCompanyCurrency().currency);
 
 /** يُبقي الكاش متزامنًا مع Company Profile — من نفس الـ accessor المركزي. */
 export function setCompanySettingsCache(settings: CompanyCurrency | null | undefined) {
@@ -33,6 +37,12 @@ export function getCompanyCurrencySymbol(): string {
   return getCurrencySymbol(settings.currency || "YER", locale);
 }
 
+/**
+ * فاصل غير قابل للكسر بين الرقم ورمز العملة: لا ينفصل الرمز عن الرقم في سطر آخر
+ * ولا يلتصق به في RTL/LTR.
+ */
+export const AMOUNT_SYMBOL_GAP = "\u00A0";
+
 export function money(n: number, currency?: string, locale?: string) {
   const settings = readCompanyCurrency();
   const currencyCode = currency || settings.currency || "YER";
@@ -44,8 +54,8 @@ export function money(n: number, currency?: string, locale?: string) {
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
   const symbol = getCurrencySymbol(currencyCode, symbolLocale);
 
-  const base = formatAmountNumber(n, { locale: numberLocale });
-  return toSystemDigits(`${base} ${symbol}`);
+  const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
+  return toSystemDigits(`${base}${AMOUNT_SYMBOL_GAP}${symbol}`);
 }
 
 export function num(n: number, locale = "en-US") {
@@ -147,7 +157,8 @@ export function moneyFractionDigits(n: number, max = 9): number {
  * IMPORTANT: this is display-only. The stored value is untouched — formatting
  * never round-trips back into the database.
  *
- * Examples: 12500 → "12,500"  ·  1234567.5 → "1,234,567.50"  ·  2000.34568 → "2,000.34568"
+ * المنازل = حد إعداد الدقة المركزي، بلا أصفار وهمية.
+ * Examples (2 places): 12500 → "12,500" · 1234567.5 → "1,234,567.5" · 2000.34568 → "2,000.35"
  */
 export function moneyCell(n: number | string | null | undefined, locale = "en-US"): string {
   const value = typeof n === "string" ? Number(n) : n;
@@ -169,13 +180,14 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 
 /**
  * Currency with grouping — the full-form alternative to `money()`.
- * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.50 ر.ي"
+ * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.5 ر.ي"
  */
 function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
   const numberLocale = locale || "en-US";
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  const symbol = getCurrencySymbol(settings.currency || "YER", symbolLocale);
-  const base = formatAmountNumber(n, { locale: numberLocale });
-  return toSystemDigits(`${base} ${symbol}`);
+  const currencyCode = settings.currency || "YER";
+  const symbol = getCurrencySymbol(currencyCode, symbolLocale);
+  const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
+  return toSystemDigits(`${base}${AMOUNT_SYMBOL_GAP}${symbol}`);
 }
