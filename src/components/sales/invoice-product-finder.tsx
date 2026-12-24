@@ -76,7 +76,7 @@ export interface InvoiceProductFinderProps {
   /** إخفاء شارة دور الصنف بجانب الاسم (عند وجود شارة مخصّصة في renderMeta). */
   hideRoleBadge?: boolean;
   /** لون الهوية: «custody» ذهبي السنابل لأمانات العملاء، والافتراضي لون النظام. */
-  tone?: "default" | "custody" | "delivery" | "packaging";
+  tone?: "default" | "custody" | "delivery" | "packaging" | "cost" | "loss";
   /** أيقونة حقل البحث (افتراضياً العدسة). */
   searchIcon?: LucideIcon;
   /** تلميح الحالة الفارغة وزر إجراء اختياري (مثلاً: إضافة صنف جديد). */
@@ -110,6 +110,20 @@ const FINDER_TONES = {
     icon: "text-violet-600 dark:text-violet-400",
     active: "bg-violet-500/[0.1] ring-1 ring-inset ring-violet-500/20",
     enter: "text-violet-600 dark:text-violet-400",
+  },
+  /** التكاليف المباشرة لتشغيلة الإنتاج (أجور، وقود مقاس، تعبئة غير مخزنية): أزرق سماوي. */
+  cost: {
+    open: "border-sky-500/60 ring-4 ring-sky-500/12",
+    icon: "text-sky-600 dark:text-sky-400",
+    active: "bg-sky-500/[0.1] ring-1 ring-inset ring-sky-500/20",
+    enter: "text-sky-600 dark:text-sky-400",
+  },
+  /** الفاقد الإنتاجي: وردي تحذيري خفيف. */
+  loss: {
+    open: "border-rose-500/60 ring-4 ring-rose-500/12",
+    icon: "text-rose-600 dark:text-rose-400",
+    active: "bg-rose-500/[0.09] ring-1 ring-inset ring-rose-500/20",
+    enter: "text-rose-600 dark:text-rose-400",
   },
 } as const;
 
