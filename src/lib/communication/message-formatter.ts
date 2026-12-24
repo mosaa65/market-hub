@@ -623,6 +623,22 @@ function extractMessageData(
     }
     return primary;
   };
+  const amountWithExchangeRate = (
+    value: unknown,
+    currencyOverride?: string | null,
+    exchangeRateOverride?: number | null,
+  ): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    const currency = (currencyOverride ?? docCurrency).trim().toUpperCase() || baseCurrency;
+    const primary = money(parsed, currency);
+    const rate = Number(exchangeRateOverride);
+    if (currency !== baseCurrency && Number.isFinite(rate) && rate > 0 && rate !== 1) {
+      const converted = Math.round(parsed * rate * 100) / 100;
+      return `${primary} (≈ ${money(converted, baseCurrency)})`;
+    }
+    return primary;
+  };
 
   switch (context.event) {
     case "milling_document_share":
@@ -1055,6 +1071,10 @@ function extractMessageData(
         : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
+      const paidSummary =
+        isPurchase && payment?.amount != null
+          ? amountWithExchangeRate(payment.amount, payment.currencyCode, payment.exchangeRate)
+          : amountWithBase(invoice?.paid);
       if (fields.showPrices) {
         if (invoice?.total != null) {
           financialSummary.push({
@@ -1065,7 +1085,7 @@ function extractMessageData(
         if (invoice?.paid != null) {
           financialSummary.push({
             label: ar ? "المدفوع" : "Paid",
-            value: amountWithBase(invoice.paid),
+            value: paidSummary,
           });
         }
         if (
@@ -1110,8 +1130,8 @@ function extractMessageData(
         : [];
 
       const compactSummary = ar
-        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)} (المدفوع: ${amountWithBase(invoice?.paid)} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
-        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amountWithBase(invoice?.total)}, Paid ${amountWithBase(invoice?.paid)}, Remaining ${amountWithBase(invoice?.remaining)}.`;
+        ? `${title} ${ref ? `رقم ${ref}` : ""} ${isPurchase ? "للمورد" : "للعميل"} ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)} (المدفوع: ${paidSummary} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
+        : `${title} ${ref || ""} for ${isPurchase ? "supplier" : "customer"} ${customer?.name || ""}: Total ${amountWithBase(invoice?.total)}, Paid ${paidSummary}, Remaining ${amountWithBase(invoice?.remaining)}.`;
 
       return {
         title,

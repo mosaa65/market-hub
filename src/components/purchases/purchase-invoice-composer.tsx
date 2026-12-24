@@ -94,7 +94,23 @@ import { usePurchasableProducts } from "@/hooks/use-product-catalog";
 interface SavedPurchaseInvoice {
   id: string;
   number: string;
+  date: string;
   total: number;
+  paid: number;
+  remaining: number;
+  currencyCode: string;
+  exchangeRate: number;
+  baseCurrencyCode: string;
+  payment?: {
+    receiptNumber: string;
+    date: string;
+    amount: number;
+    method: string;
+    methodId?: string | null;
+    currencyCode: string;
+    exchangeRate: number;
+    baseCurrencyCode: string;
+  } | null;
   doc: InvoiceDoc;
   /** Supplier as the server left them after the save — the message reads this balance. */
   supplier?: { id: string; name: string; phone: string | null; balance: number } | null;
@@ -805,8 +821,24 @@ export function PurchaseInvoiceComposer({
 
   // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة
   const prevPurchaseTotalRef = useRef(totalInPay);
+  const prevPurchasePaymentCurrencyRef = useRef(payCurrency);
   useEffect(() => {
-    if (isEditMode && !editHydrated) return;
+    if (isEditMode && !editHydrated) {
+      prevPurchasePaymentCurrencyRef.current = payCurrency;
+      prevPurchaseTotalRef.current = totalInPay;
+      return;
+    }
+    const paymentCurrencyChanged = prevPurchasePaymentCurrencyRef.current !== payCurrency;
+    prevPurchasePaymentCurrencyRef.current = payCurrency;
+    if (paymentCurrencyChanged) {
+      if (paymentMethod === "credit") {
+        if (paid !== "0") setPaid("0");
+      } else {
+        setPaid(totalInPay > 0 ? String(totalInPay) : "");
+      }
+      prevPurchaseTotalRef.current = totalInPay;
+      return;
+    }
     if (skipNextAutoPaidRef.current) {
       skipNextAutoPaidRef.current = false;
       prevPurchaseTotalRef.current = totalInPay;
@@ -820,7 +852,7 @@ export function PurchaseInvoiceComposer({
       }
     }
     prevPurchaseTotalRef.current = totalInPay;
-  }, [totalInPay, paymentMethod, paid, isEditMode, editHydrated]);
+  }, [totalInPay, payCurrency, paymentMethod, paid, isEditMode, editHydrated]);
 
   // Adding product to cart
   const handlePickProduct = useCallback(
@@ -1459,7 +1491,26 @@ export function PurchaseInvoiceComposer({
       setLastInvoice({
         id: String(purchaseId),
         number: invoiceNumber,
+        date: invoiceDate,
         total,
+        paid: paidInDoc,
+        remaining,
+        currencyCode: docCurrency,
+        exchangeRate: docRate,
+        baseCurrencyCode: baseCode,
+        payment:
+          paidNum > 0
+            ? {
+                receiptNumber: invoiceNumber,
+                date: invoiceDate,
+                amount: round2(paidNum),
+                method: paymentMethod,
+                methodId: settlement.paymentMethodId ?? null,
+                currencyCode: payCurrency,
+                exchangeRate: isForeignPaymentCurrency ? payRate : 1,
+                baseCurrencyCode: baseCode,
+              }
+            : null,
         doc,
         supplier: selectedSupplier
           ? {
@@ -1605,7 +1656,26 @@ export function PurchaseInvoiceComposer({
       setLastInvoice({
         id: updated.invoiceId,
         number: updated.invoiceNumber,
+        date: invoiceDate,
         total: updated.total,
+        paid: paidInDoc,
+        remaining,
+        currencyCode: docCurrency,
+        exchangeRate: docRate,
+        baseCurrencyCode: baseCode,
+        payment:
+          paidNum > 0
+            ? {
+                receiptNumber: updated.invoiceNumber,
+                date: invoiceDate,
+                amount: round2(paidNum),
+                method: paymentMethod,
+                methodId: settlement.paymentMethodId ?? null,
+                currencyCode: payCurrency,
+                exchangeRate: isForeignPaymentCurrency ? payRate : 1,
+                baseCurrencyCode: baseCode,
+              }
+            : null,
         doc,
         supplier: selectedSupplier
           ? {
@@ -2192,6 +2262,7 @@ export function PurchaseInvoiceComposer({
                 : "Purchase Invoice Recorded"
           }
           amount={lastInvoice?.total}
+          currency={lastInvoice?.currencyCode}
           referenceNumber={lastInvoice?.number}
           customer={
             lastInvoice?.supplier ??
@@ -2209,14 +2280,18 @@ export function PurchaseInvoiceComposer({
               ? {
                   id: lastInvoice.id,
                   invoiceNumber: lastInvoice.number,
-                  date: isEditMode ? invoiceDate : todayKey(),
+                  date: lastInvoice.date,
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
-                  paid: paidInDoc,
-                  remaining,
+                  paid: lastInvoice.paid,
+                  remaining: lastInvoice.remaining,
+                  currencyCode: lastInvoice.currencyCode,
+                  exchangeRate: lastInvoice.exchangeRate,
+                  baseCurrencyCode: lastInvoice.baseCurrencyCode,
                 }
               : null
           }
+          payment={lastInvoice?.payment ?? null}
           eventType="purchase_invoice_share"
           onPrint={() => {
             setSuccessModalOpen(false);
