@@ -407,11 +407,11 @@ function customerInvoicePaymentToCashEntry(
   return {
     id: `sinv-cash:${row.id}`,
     occurredAt: row.created_at,
-    kind: "payment",
+    kind: "sale",
     debit: paid,
     credit: 0,
     reference: row.invoice_number,
-    description: lang === "ar" ? `تحصيل فاتورة بيع ${who}` : `Sales invoice collection — ${who}`,
+    description: lang === "ar" ? `فاتورة بيع نقدية — ${who}` : `Cash sales invoice — ${who}`,
     referenceId: row.id,
     referenceType: "sales_invoice",
     meta: {

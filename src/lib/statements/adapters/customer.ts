@@ -320,8 +320,8 @@ async function enrichReferences(
         reference: inv.invoice_number ?? null,
         description:
           lang === "ar"
-            ? `فاتورة بيع${isFullySettled ? " نقدية مسددة" : " بلا قيد ذمة"} (معلوماتية)${walkInName ? ` — ${walkInName}` : ""}`
-            : `Sales invoice${isFullySettled ? " (settled cash)" : " (no receivable entry)"} (informational)${walkInName ? ` — ${walkInName}` : ""}`,
+            ? `${isFullySettled ? "فاتورة نقدية" : "فاتورة بيع"}${walkInName ? ` — ${walkInName}` : ""}`
+            : `${isFullySettled ? "Cash invoice" : "Sales invoice"}${walkInName ? ` — ${walkInName}` : ""}`,
         referenceId: inv.id,
         referenceType: "sales_invoice",
         sourceKind: "informational",

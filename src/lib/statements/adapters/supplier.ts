@@ -705,8 +705,8 @@ export async function loadSupplierStatement(
       reference: invoice.invoice_number,
       description:
         lang === "ar"
-          ? `فاتورة مشتريات (معلوماتية)${walkInName ? ` — ${walkInName}` : ""}`
-          : `Purchase invoice (informational)${walkInName ? ` — ${walkInName}` : ""}`,
+          ? `فاتورة مشتريات نقدية${walkInName ? ` — ${walkInName}` : ""}`
+          : `Cash purchase invoice${walkInName ? ` — ${walkInName}` : ""}`,
       referenceId: invoice.id,
       referenceType: "purchase_invoice",
       sourceKind: "informational",
