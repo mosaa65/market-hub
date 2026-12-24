@@ -552,3 +552,168 @@ test("customer refund in foreign currency honours the vessel currency and posts 
   assert.equal(debit, credit);
   assert.equal(debit, 265000);
 });
+
+test("mixed-currency sequential receipts (USD then SAR) settle one USD invoice with exact FX per receipt (item 2.8)", async () => {
+  // فاتورة 100 USD بسعر مجمّد 2600 ⇒ 260,000 YER.
+  let invoicePaid = 0;
+  let currentUsdDayRate = 2700;
+  let currentSarDayRate = 750;
+  const journals: any[] = [];
+  const allocations: any[] = [];
+
+  const { service } = buildService({
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("sales_invoices")) {
+        return { rows: [{ currency_code: "USD", exchange_rate: "2600" }] };
+      }
+      return { rows: [] };
+    },
+    currencyService: {
+      resolveRateInner: async (_tx: unknown, from: string) => ({
+        rate: from === "USD" ? currentUsdDayRate : from === "SAR" ? currentSarDayRate : 1,
+        via: "DIRECT",
+      }),
+    },
+    treasuryRepo: {
+      getInvoiceForUpdate: async () => ({
+        id: SALES_INVOICE_ID,
+        customer_id: CUSTOMER_ID,
+        invoice_number: "INV-MIX-1",
+        status: "confirmed",
+        total: "260000.00",
+        paid: String(invoicePaid),
+        currency_code: "USD",
+        exchange_rate: "2600",
+      }),
+      fetchOpenCustomerInvoices: async () =>
+        invoicePaid < 260000
+          ? [
+              {
+                id: SALES_INVOICE_ID,
+                invoice_number: "INV-MIX-1",
+                total: "260000.00",
+                paid: String(invoicePaid),
+                currency_code: "USD",
+                exchange_rate: "2600",
+              },
+            ]
+          : [],
+      updateSalesInvoicePaid: async (_tx: unknown, _id: string, delta: number) => {
+        invoicePaid += delta;
+      },
+      insertCustomerPaymentAllocation: async (_tx: unknown, alloc: any) => {
+        allocations.push(alloc);
+      },
+    },
+  });
+  // التقط كل القيود المتتالية بدلاً من القيد الأخير فقط.
+  (service as any).accountingService = {
+    createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+      journals.push(input);
+      return { entryId: `je-${journals.length}`, entryNumber: `JE-${journals.length}` };
+    },
+  };
+
+  // السند الأول: 40 USD بسعر يوم السداد 2700 ⇒ نقد 108,000، ذمة 104,000، ربح عملة 4,000.
+  await service.recordCustomerPayment(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 40,
+    method: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2700,
+  } as never);
+
+  assert.equal(invoicePaid, 104000);
+  const firstLines = journals[0].lines as any[];
+  const firstGain = firstLines.find((l) => l.account_code === "4913");
+  assert.equal(firstGain?.credit, 4000);
+  assert.equal(
+    firstLines.reduce((s, l) => s + (l.debit ?? 0), 0),
+    firstLines.reduce((s, l) => s + (l.credit ?? 0), 0),
+  );
+
+  // السند الثاني بعملة ثالثة مختلفة (SAR): 200 SAR بسعر 750 ⇒ نقد 150,000 YER.
+  // وسعر USD يوم السداد الثاني 2500 ⇒ maxArBase = 150,000 × (2600/2500) = 156,000 (كامل المتبقي).
+  // خسارة فرق العملة = 156,000 − 150,000 = 6,000.
+  currentUsdDayRate = 2500;
+  currentSarDayRate = 750;
+  await service.recordCustomerPayment(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 200,
+    method: "cash",
+    currencyCode: "SAR",
+    exchangeRate: 750,
+  } as never);
+
+  assert.equal(invoicePaid, 260000);
+  assert.equal(allocations.length, 2);
+  const secondLines = journals[1].lines as any[];
+  const secondLoss = secondLines.find((l) => l.account_code === "5711");
+  assert.equal(secondLoss?.debit, 6000);
+  assert.equal(secondLines.find((l) => l.account_code === "4913"), undefined);
+  assert.equal(
+    secondLines.reduce((s, l) => s + (l.debit ?? 0), 0),
+    secondLines.reduce((s, l) => s + (l.credit ?? 0), 0),
+  );
+});
+
+test("overpayment in foreign currency applies FX only to allocated invoice portion and zero FX to surplus (item 2.8)", async () => {
+  // فاتورة 100 USD بسعر 2600 ⇒ 260,000 YER.
+  // سند قبض 120 USD بسعر 2700 ⇒ نقد 324,000 YER.
+  // المخصص للفاتورة: ذمة 260,000 مقابل نقد 270,000 ⇒ ربح عملة 10,000.
+  // الفائض غير المخصص: 20 USD × 2700 = 54,000 YER ⇒ صفر فرق عملة (يبقى رصيدًا دائنًا للعميل).
+  let invoicePaid = 0;
+  const { service, captured } = buildService({
+    txQuery: async (sql) => {
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      if (sql.includes("sales_invoices")) {
+        return { rows: [{ currency_code: "USD", exchange_rate: "2600" }] };
+      }
+      return { rows: [] };
+    },
+    treasuryRepo: {
+      getInvoiceForUpdate: async () => ({
+        id: SALES_INVOICE_ID,
+        customer_id: CUSTOMER_ID,
+        invoice_number: "INV-OVER-1",
+        status: "confirmed",
+        total: "260000.00",
+        paid: String(invoicePaid),
+        currency_code: "USD",
+        exchange_rate: "2600",
+      }),
+      fetchOpenCustomerInvoices: async () => [],
+      updateSalesInvoicePaid: async (_tx: unknown, _id: string, delta: number) => {
+        invoicePaid += delta;
+      },
+    },
+  });
+
+  await service.recordCustomerPayment(session, {
+    customerId: CUSTOMER_ID,
+    invoiceId: SALES_INVOICE_ID,
+    amount: 120,
+    method: "cash",
+    currencyCode: "USD",
+    exchangeRate: 2700,
+  } as never);
+
+  assert.equal(invoicePaid, 260000);
+  const lines = captured.journal.lines as any[];
+  const gainLine = lines.find((l) => l.account_code === "4913");
+  assert.equal(gainLine?.credit, 10000, "FX gain must only apply to the 100 USD allocated portion");
+  assert.equal(lines.find((l) => l.account_code === "5711"), undefined);
+  const cashDebit = lines
+    .filter((l) => l.account_code === "1101")
+    .reduce((s, l) => s + (l.debit ?? 0), 0);
+  assert.equal(cashDebit, 324000);
+  // مجموع دائن الذمم/الرصيد المقدم (260,000 ذمة + 54,000 فائض = 314,000) + 10,000 ربح = 324,000.
+  const creditTotal = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  const debitTotal = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  assert.equal(debitTotal, 324000);
+  assert.equal(creditTotal, 324000);
+});
+

@@ -1,4 +1,5 @@
 import { money } from "@/lib/format";
+import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { paymentMethodLabel, toCatalogId } from "@/lib/payments/payment-methods";
 import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
@@ -334,6 +335,44 @@ function amount(value: unknown): string {
  * بوابة الإخفاء المتسلسل: أي مفتاح في السلسلة = false يُخفي العنصر.
  * تُستخدم لربط حقول الأجور المفصولة بمفاتيحها العامة (الإخفاء الصريح يفوز).
  */
+/**
+ * مفتاح الحدث الذي تُقرأ منه حقول الرسالة.
+ * سندات المطحنة تُشارك عبر الحدث العام «milling_document_share» مع مرحلة السند،
+ * فتُقرأ الحقول من إعداد المرحلة (استلام/طحن/تسليم) — كما يفعل محرّك التفعيل —
+ * حتى ينعكس إيقاف أي حقل في إعدادات «استلام الحبوب» مثلًا على رسالة الاستلام فعلًا.
+ */
+function millingStageEventKey(context: UnifiedCommunicationContext): string {
+  if (context.event !== "milling_document_share") return context.event;
+  const stage = context.milling?.stage;
+  if (stage === "intake") return "milling_intake";
+  if (stage === "milled") return "milling_processing";
+  if (stage === "delivery") return "milling_delivery";
+  return context.event;
+}
+
+/**
+ * الحقول المحفوظة صراحةً للحدث. لمراحل المطحنة: إعداد «سندات المطحنة (عام)»
+ * يعمل افتراضيًا، وإعداد المرحلة نفسها يعلوه عند ضبطه.
+ */
+function storedEventFields(
+  settings: CommunicationSettings,
+  eventKey: string,
+): Partial<Record<string, boolean>> {
+  const events = (settings.v2Events ?? {}) as Record<
+    string,
+    { fields?: Partial<Record<string, boolean>> } | undefined
+  >;
+  const own = events[eventKey]?.fields ?? {};
+  if (
+    eventKey === "milling_intake" ||
+    eventKey === "milling_processing" ||
+    eventKey === "milling_delivery"
+  ) {
+    return { ...(events.milling_document_share?.fields ?? {}), ...own };
+  }
+  return own;
+}
+
 function gateOn(...keys: Array<boolean | undefined>): boolean {
   for (const k of keys) if (k === false) return false;
   return true;
@@ -479,9 +518,8 @@ function extractMessageData(
    * تُرَث فقط للحقول غير المعرفة في حدث V2 (الجسر V2 → المولّد).
    */
   const storedV2 = toSettingsV2(settings as unknown);
-  const eventKey = canonicalEventKey(context.event);
-  const storedRawFields = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
-    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const eventKey = canonicalEventKey(millingStageEventKey(context));
+  const storedRawFields = storedEventFields(settings, eventKey);
   const fields = applyCanonicalFieldAliases({
     ...settings.fields,
     ...resolveEventFields(
@@ -497,6 +535,94 @@ function extractMessageData(
   const expense = context.expense;
   const statement = context.statement;
   const milling = context.milling;
+  const payroll = context.payroll;
+
+  // بند 2.7: تحديد عملة المستند النشط وسعر صرفه (مع السقوط الهادئ للعملة الأساسية للشركة).
+  const isPaymentEvent =
+    context.event === "payment_received" || context.event === "customer_payment_received";
+  const isExpenseEvent = context.event === "expense_voucher_share";
+  const isStatementEvent =
+    context.event === "statement_share" || context.event === "customer_statement_share";
+  const isPayrollEvent =
+    context.event === "payroll_payment" || context.event === "employee_payment";
+  const isMillingEvent = context.event.startsWith("milling_");
+
+  const baseCurrency = (
+    context.baseCurrencyCode ||
+    (isPaymentEvent ? payment?.baseCurrencyCode : null) ||
+    (isExpenseEvent ? expense?.baseCurrencyCode : null) ||
+    (isStatementEvent ? statement?.baseCurrencyCode : null) ||
+    (isPayrollEvent ? payroll?.baseCurrencyCode : null) ||
+    (isMillingEvent ? milling?.baseCurrencyCode : null) ||
+    invoice?.baseCurrencyCode ||
+    payment?.baseCurrencyCode ||
+    expense?.baseCurrencyCode ||
+    statement?.baseCurrencyCode ||
+    payroll?.baseCurrencyCode ||
+    milling?.baseCurrencyCode ||
+    context.company?.currency ||
+    getCachedCompanyProfile().currency ||
+    "YER"
+  )
+    .trim()
+    .toUpperCase();
+
+  const docCurrency = (
+    context.currencyCode ||
+    (isPaymentEvent ? payment?.currencyCode : null) ||
+    (isExpenseEvent ? expense?.currencyCode : null) ||
+    (isStatementEvent ? statement?.currencyCode : null) ||
+    (isPayrollEvent ? payroll?.currencyCode : null) ||
+    (isMillingEvent ? milling?.currencyCode : null) ||
+    invoice?.currencyCode ||
+    payment?.currencyCode ||
+    expense?.currencyCode ||
+    statement?.currencyCode ||
+    payroll?.currencyCode ||
+    milling?.currencyCode ||
+    baseCurrency
+  )
+    .trim()
+    .toUpperCase();
+
+  const docFxRate = Number(
+    context.exchangeRate ??
+      (isPaymentEvent ? payment?.exchangeRate : null) ??
+      (isExpenseEvent ? expense?.exchangeRate : null) ??
+      (isStatementEvent ? statement?.exchangeRate : null) ??
+      (isPayrollEvent ? payroll?.exchangeRate : null) ??
+      (isMillingEvent ? milling?.exchangeRate : null) ??
+      invoice?.exchangeRate ??
+      payment?.exchangeRate ??
+      expense?.exchangeRate ??
+      statement?.exchangeRate ??
+      payroll?.exchangeRate ??
+      milling?.exchangeRate ??
+      0,
+  );
+
+  const amount = (value: unknown, currencyOverride?: string | null): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    const ccy = (currencyOverride ?? docCurrency).trim().toUpperCase() || baseCurrency;
+    return money(parsed, ccy);
+  };
+  const baseAmount = (value: unknown): string => amount(value, baseCurrency);
+  const amountWithBase = (value: unknown): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    const primary = money(parsed, docCurrency);
+    if (
+      docCurrency !== baseCurrency &&
+      Number.isFinite(docFxRate) &&
+      docFxRate > 0 &&
+      docFxRate !== 1
+    ) {
+      const converted = Math.round(parsed * docFxRate * 100) / 100;
+      return `${primary} (≈ ${money(converted, baseCurrency)})`;
+    }
+    return primary;
+  };
 
   switch (context.event) {
     case "milling_document_share":
@@ -505,18 +631,24 @@ function extractMessageData(
     case "milling_delivery": {
       const isDelivery = context.event === "milling_delivery" || milling?.stage === "delivery";
       const isMilled = context.event === "milling_processing" || milling?.stage === "milled";
+      /* الأجور انتقلت إلى الطحن: لا يُذكر «الأجور» في عنوان سند الاستلام إلا لسند قديم يحمل أجورًا فعلًا. */
+      const intakeHasFees = Number(milling?.grandTotal ?? 0) > 0;
 
       const title = ar
         ? isDelivery
           ? "سند تسليم الحبوب ونواتج الطحن"
           : isMilled
             ? "سند تشغيل وطحن الحبوب"
-            : "سند استلام الحبوب وأجور الطحن"
+            : intakeHasFees
+              ? "سند استلام الحبوب وأجور الطحن"
+              : "سند استلام الحبوب"
         : isDelivery
           ? "Delivery voucher"
           : isMilled
             ? "Milling processing voucher"
-            : "Grain intake & milling fees";
+            : intakeHasFees
+              ? "Grain intake & milling fees"
+              : "Grain intake voucher";
 
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
@@ -677,7 +809,16 @@ function extractMessageData(
       }
 
       // مواد التعبئة المفوترة: بنود أصناف حقيقية في الفاتورة (كمية × سعر = إجمالي).
-      const fmtLine = (line: { name: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; total?: number | null }, fallback: string) => {
+      const fmtLine = (
+        line: {
+          name: string;
+          quantity?: number | null;
+          unit?: string | null;
+          unitPrice?: number | null;
+          total?: number | null;
+        },
+        fallback: string,
+      ) => {
         const name = safeLine(line.name) || fallback;
         const unit = safeLine(line.unit);
         const qty =
@@ -703,7 +844,9 @@ function extractMessageData(
       }
       if (hasFeeData && showFeeLines && milling?.inKindLines?.length) {
         contentSections.push({
-          title: ar ? "🔁 *أكياس مستلمة منكم (تُخصم من الفاتورة):*" : "🔁 *Bags received from you (credited):*",
+          title: ar
+            ? "🔁 *أكياس مستلمة منكم (تُخصم من الفاتورة):*"
+            : "🔁 *Bags received from you (credited):*",
           lines: milling.inKindLines.map((l) => fmtLine(l, ar ? "أكياس" : "Bags")),
         });
       }
@@ -812,7 +955,10 @@ function extractMessageData(
         const showAdvance = fields.showMillingAdvanceApplied ?? fields.showMillingInvoiceDetails;
         const advance = Number(milling.advanceApplied ?? 0);
         if (milling.paidAmount != null && showFeePaid) {
-          const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100);
+          const cash = Math.max(
+            0,
+            Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100,
+          );
           if (cash > 0 || (advance <= 0 && inKind <= 0)) {
             financialSummary.push({
               label: ar ? "المدفوع" : "Paid",
@@ -913,13 +1059,13 @@ function extractMessageData(
         if (invoice?.total != null) {
           financialSummary.push({
             label: ar ? "الإجمالي" : "Total",
-            value: amount(invoice.total),
+            value: amountWithBase(invoice.total),
           });
         }
         if (invoice?.paid != null) {
           financialSummary.push({
             label: ar ? "المدفوع" : "Paid",
-            value: amount(invoice.paid),
+            value: amountWithBase(invoice.paid),
           });
         }
         if (
@@ -928,7 +1074,7 @@ function extractMessageData(
         ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Balance due",
-            value: amount(invoice.remaining),
+            value: amountWithBase(invoice.remaining),
           });
         }
       }
@@ -942,7 +1088,7 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         !customerBalanceMatchesDue
-          ? amount(customer.balance)
+          ? baseAmount(customer.balance)
           : null;
 
       const invoiceItems =
@@ -964,8 +1110,8 @@ function extractMessageData(
         : [];
 
       const compactSummary = ar
-        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amount(invoice?.total)} (المدفوع: ${amount(invoice?.paid)} - المتبقي: ${amount(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
-        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amount(invoice?.total)}, Paid ${amount(invoice?.paid)}, Remaining ${amount(invoice?.remaining)}.`;
+        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)} (المدفوع: ${amountWithBase(invoice?.paid)} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
+        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amountWithBase(invoice?.total)}, Paid ${amountWithBase(invoice?.paid)}, Remaining ${amountWithBase(invoice?.remaining)}.`;
 
       return {
         title,
@@ -1003,7 +1149,7 @@ function extractMessageData(
         if (payment?.amount != null && (fields.showPaymentRemaining ?? true)) {
           financialSummary.push({
             label: ar ? "المبلغ المستلم" : "Amount received",
-            value: amount(payment.amount),
+            value: amountWithBase(payment.amount),
           });
         }
         if (payment?.invoiceNumber) {
@@ -1019,7 +1165,7 @@ function extractMessageData(
           financialSummary.push({
             // «الرصيد المتبقي» هنا رصيد السند المستقل — لا يُخفى مع رصيد حساب العميل العام.
             label: ar ? "الرصيد المتبقي على حسابكم" : "Remaining account balance",
-            value: amount(payment.remainingBalance),
+            value: baseAmount(payment.remainingBalance),
           });
         }
         if (payment?.notes) {
@@ -1043,12 +1189,12 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         (!customerBalanceMatchesDue || !paymentBalanceIsDisplayed)
-          ? amount(customer.balance)
+          ? baseAmount(customer.balance)
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${amount(payment?.remainingBalance)}.`;
+        ? `تم استلام دفعة بقيمة ${amountWithBase(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${baseAmount(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amountWithBase(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${baseAmount(payment?.remainingBalance)}.`;
 
       return {
         title,
@@ -1404,11 +1550,11 @@ function extractMessageData(
       if (fields.showPrices && expense) {
         financialSummary.push({
           label: ar ? "الإجمالي" : "Total",
-          value: amount(expense.total),
+          value: amountWithBase(expense.total),
         });
         financialSummary.push({
           label: ar ? "المدفوع" : "Paid",
-          value: amount(expense.paid),
+          value: amountWithBase(expense.paid),
         });
         if (
           gateOn(fields.showExpenseRemaining, fields.showBalances) &&
@@ -1416,7 +1562,7 @@ function extractMessageData(
         ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Remaining",
-            value: amount(expense.remaining),
+            value: amountWithBase(expense.remaining),
           });
         }
       }
@@ -1437,8 +1583,8 @@ function extractMessageData(
       }
 
       const compactSummary = ar
-        ? `سند مصروف ${ref ? `رقم ${ref}` : ""}${payee ? ` للجهة ${payee}` : ""} بقيمة ${amount(expense?.total)} (المدفوع: ${amount(expense?.paid)}).`
-        : `Expense ${ref || ""}${payee ? ` for ${payee}` : ""}: Total ${amount(expense?.total)}, Paid ${amount(expense?.paid)}.`;
+        ? `سند مصروف ${ref ? `رقم ${ref}` : ""}${payee ? ` للجهة ${payee}` : ""} بقيمة ${amountWithBase(expense?.total)} (المدفوع: ${amountWithBase(expense?.paid)}).`
+        : `Expense ${ref || ""}${payee ? ` for ${payee}` : ""}: Total ${amountWithBase(expense?.total)}, Paid ${amountWithBase(expense?.paid)}.`;
 
       return {
         title,
@@ -1615,9 +1761,8 @@ export function formatConfiguredMessage(
   const ar = language === "ar";
   /* الحقول الفعلية — نفس الجسر المستخدم في استخراج البيانات. */
   const storedV2Shared = toSettingsV2(settings as unknown);
-  const eventKey = canonicalEventKey(context.event);
-  const storedRawShared = (settings.v2Events?.[eventKey as keyof typeof settings.v2Events]
-    ?.fields ?? {}) as Partial<Record<string, boolean>>;
+  const eventKey = canonicalEventKey(millingStageEventKey(context));
+  const storedRawShared = storedEventFields(settings, eventKey);
   const eventTemplate = storedV2Shared.events[eventKey]?.template;
   const greetingText =
     eventTemplate?.greeting === "custom" && eventTemplate.greetingText != null

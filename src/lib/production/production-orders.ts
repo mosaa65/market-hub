@@ -121,31 +121,40 @@ export interface ProductionOrderSummary {
   last_edit_reason?: string | null;
 }
 export async function loadProductionLookups() {
-  const [warehouses, products, units, productUoms, inventory, costLayers] = await Promise.all([
-    db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
-    db
-      .from("products")
-      .select(
-        "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,cost_price,sale_price,unit_id,base_uom_id,batch_dispatch_strategy",
-      )
-      .eq("is_active", true)
-      .order("name_ar"),
-    db
-      .from("units")
-      .select("id,name_ar,short_name,dimension_code,factor_to_reference")
-      .order("name_ar"),
-    db
-      .from("product_uoms")
-      .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
-      .eq("is_active", true),
-    db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
-    db
-      .from("item_cost_layers")
-      .select("product_id,warehouse_id,quantity,total_value")
-      .eq("owner_type", "COMPANY"),
-  ]);
+  const [warehouses, products, units, productUoms, companyItems, inventory, costLayers] =
+    await Promise.all([
+      db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
+      db
+        .from("products")
+        .select(
+          "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,cost_price,sale_price,unit_id,base_uom_id,batch_dispatch_strategy",
+        )
+        .eq("is_active", true)
+        .order("name_ar"),
+      db
+        .from("units")
+        .select("id,name_ar,short_name,dimension_code,factor_to_reference")
+        .order("name_ar"),
+      db
+        .from("product_uoms")
+        .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
+        .eq("is_active", true),
+      db
+        .from("company_items")
+        .select("item_id,inventory_policy")
+        .eq("company_id", 1)
+        .eq("is_active", true),
+      db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
+      db
+        .from("item_cost_layers")
+        .select("product_id,warehouse_id,quantity,total_value")
+        .eq("owner_type", "COMPANY"),
+    ]);
 
-  const critical = [warehouses, products, units, inventory];
+  // This read supplies the company-specific inventory policy used by the backend.
+  // Falling back to the global product policy after an RLS/query failure can make
+  // the form disagree with the production posting rule.
+  const critical = [warehouses, products, units, companyItems, inventory];
   const failure = critical.find((item) => item.error);
   if (failure?.error) {
     const err = failure.error as { message?: string };
@@ -157,6 +166,10 @@ export async function loadProductionLookups() {
     const list = uomsByProduct.get(uom.product_id) ?? [];
     list.push(uom);
     uomsByProduct.set(uom.product_id, list);
+  }
+  const companyPolicyByProduct = new Map<string, string>();
+  for (const item of companyItems.data ?? []) {
+    if (item.inventory_policy) companyPolicyByProduct.set(item.item_id, item.inventory_policy);
   }
 
   /*
@@ -170,6 +183,7 @@ export async function loadProductionLookups() {
     centers: [] as ProductionCostCenter[],
     products: ((products.data ?? []) as Omit<ProductionProduct, "uoms">[]).map((product) => ({
       ...product,
+      inventory_policy: companyPolicyByProduct.get(product.id) ?? product.inventory_policy,
       uoms: uomsByProduct.get(product.id) ?? [],
     })) as ProductionProduct[],
     units: (units.data ?? []) as ProductionUnit[],

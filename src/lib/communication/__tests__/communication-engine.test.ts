@@ -1,4 +1,4 @@
-﻿import { describe, it } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSmsLink, toAsciiDigits } from "../phone";
 import { DEFAULT_COMMUNICATION_SETTINGS, normalizeCommunicationSettings } from "../settings";
@@ -883,6 +883,38 @@ describe("Communication Engine — Grain intake message honours settings", () =>
     assert.ok(text.includes("إجمالي الأجور"));
   });
 
+  const receiptOnlyCtx = () =>
+    buildUnifiedContext({
+      event: "milling_document_share",
+      language: "ar",
+      customer: { id: "c-ro", name: "سالم", phone: "771234567", balance: 12000 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "MD-9",
+        date: "2026-12-07",
+        grainLines: [{ name: "بر", bags: 10, weightKg: 500 }],
+      },
+    });
+
+  it("titles a receipt-only intake without the word fees", () => {
+    const text = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("سند استلام الحبوب"), text);
+    assert.ok(!text.includes("وأجور الطحن"), text);
+  });
+
+  it("hides the customer balance when it is turned off in the grain intake settings", () => {
+    const shown = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed" }).text;
+    assert.ok(shown.includes("الرصيد الإجمالي على حسابكم"), shown);
+    const settings = normalizeCommunicationSettings({
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      v2Events: {
+        milling_intake: { fields: { showCustomerAccountBalance: false } },
+      },
+    } as never);
+    const text = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed", settings }).text;
+    assert.ok(!text.includes("الرصيد الإجمالي على حسابكم") && !text.includes("12,000"), text);
+  });
+
   it("shows kg for milling fees billed by weight", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
@@ -1198,3 +1230,70 @@ describe("Communication Engine — Payment due reminders", () => {
     );
   });
 });
+
+describe("Communication Engine — Document Currency & Base Equivalent (item 2.7)", () => {
+  it("formats foreign USD invoice with USD symbol and ≈ YER base equivalent instead of YER alone", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "ar",
+      company: { name: "Vortex", arabicName: "فورتكس", currency: "YER" },
+      customer: {
+        id: "c-usd",
+        name: "شركة النخبة",
+        phone: "771234567",
+        balance: 530000,
+      },
+      invoice: {
+        id: "inv-usd-1",
+        invoiceNumber: "INV-USD-001",
+        date: "2026-12-20",
+        subtotal: 100,
+        total: 100,
+        paid: 40,
+        remaining: 60,
+        currencyCode: "USD",
+        exchangeRate: 2650,
+        baseCurrencyCode: "YER",
+        lines: [{ name: "بند مستورد", quantity: 1, total: 100 }],
+      },
+    });
+    const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
+    assert.ok(rendered.text.includes("$"), `expected USD symbol in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("≈"), `expected approximate base marker in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("265,000"), `expected converted total 265,000 in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("ر.ي"), `expected base currency symbol in equivalent: ${rendered.text}`);
+    assert.ok(!rendered.text.includes("100.00 ر.ي") && !rendered.text.includes("100 ر.ي"));
+  });
+
+  it("formats payment receipt in SAR separately from company base currency YER", () => {
+    const ctx = buildUnifiedContext({
+      event: "payment_received",
+      language: "ar",
+      style: "compact",
+      company: { name: "Vortex", arabicName: "فورتكس", currency: "YER" },
+      customer: {
+        id: "c-sar",
+        name: "مؤسسة الأمل",
+        phone: "771234567",
+        balance: 140000,
+      },
+      payment: {
+        receiptNumber: "RCV-SAR-09",
+        date: "2026-12-21",
+        amount: 200,
+        method: "cash",
+        remainingBalance: 140000,
+        currencyCode: "SAR",
+        exchangeRate: 700,
+        baseCurrencyCode: "YER",
+      },
+    });
+    const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
+    // Converted SAR payment: 200 * 700 = 140,000 YER
+    assert.ok(rendered.text.includes("140,000"), `expected base equivalent 140,000: ${rendered.text}`);
+    assert.ok(rendered.text.includes("≈"), `expected ≈ marker: ${rendered.text}`);
+    // Ensure payment amount itself is not labelled as 200 YER
+    assert.ok(!rendered.text.includes("200.00 ر.ي") && !rendered.text.includes("200 ر.ي"));
+  });
+});
+

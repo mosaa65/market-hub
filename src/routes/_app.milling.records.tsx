@@ -206,7 +206,9 @@ export function MillingRecordsPage() {
       const allCustodyLines = (rawLines ?? []) as any[];
 
       const docNumberByDocId = new Map<string, string>();
+      const serviceDocIds = new Set<string>();
       for (const doc of (serviceDocs ?? []) as any[]) {
+        if (doc.id) serviceDocIds.add(doc.id);
         if (doc.id && doc.document_number) {
           docNumberByDocId.set(doc.id, doc.document_number);
         }
@@ -216,6 +218,8 @@ export function MillingRecordsPage() {
       const linesByDocId = new Map<string, MillingRecordDetailLine[]>();
       // Collect every delivery voucher (both linked to a milling document and unlinked)
       const deliveriesByDocKey = new Map<string, any[]>();
+      // Older receipt-only entries may exist in the custody ledger without a header.
+      const standaloneIntakesByDocKey = new Map<string, any[]>();
 
       for (const line of allCustodyLines) {
         const detailLine: MillingRecordDetailLine = {
@@ -243,6 +247,19 @@ export function MillingRecordsPage() {
           const existing = deliveriesByDocKey.get(docKey) ?? [];
           existing.push(line);
           deliveriesByDocKey.set(docKey, existing);
+        }
+        if (
+          line.entry_type === "INTAKE" &&
+          (!line.milling_document_id || !serviceDocIds.has(line.milling_document_id))
+        ) {
+          const docKey = [
+            line.customer_id || "unknown",
+            line.warehouse_id || "unknown",
+            line.doc_number || line.id,
+          ].join("|");
+          const existing = standaloneIntakesByDocKey.get(docKey) ?? [];
+          existing.push(line);
+          standaloneIntakesByDocKey.set(docKey, existing);
         }
       }
 
@@ -318,6 +335,92 @@ export function MillingRecordsPage() {
           can_edit: !["cancelled", "draft", "reversed"].includes(inv?.status ?? ""),
           lines: docLines,
           raw_service_doc: doc,
+        });
+      }
+
+      // Keep legacy ledger-only intake receipts visible even when there is no
+      // milling_service_documents header or the linked header is outside the limit.
+      for (const [docKey, intakeLines] of standaloneIntakesByDocKey.entries()) {
+        const first = intakeLines[0];
+        const bags = intakeLines.reduce((sum, line) => sum + Number(line.bags_in || 0), 0);
+        const kg = intakeLines.reduce((sum, line) => sum + Number(line.kg_in || 0), 0);
+        const names = Array.from(
+          new Set(
+            intakeLines.map(
+              (line) =>
+                line.products?.name_ar ||
+                line.products?.name ||
+                (isRtl ? "صنف غير مسمى" : "Unnamed item"),
+            ),
+          ),
+        ).join("، ");
+        const documentNumber = first.doc_number || `INT-${String(first.id).slice(0, 8)}`;
+        const linkedDocumentNumber = first.milling_document_id
+          ? (docNumberByDocId.get(first.milling_document_id) ?? null)
+          : null;
+        const lines: MillingRecordDetailLine[] = intakeLines.map((line) => ({
+          id: line.id,
+          entry_type: "INTAKE",
+          item_name:
+            line.products?.name_ar ||
+            line.products?.name ||
+            (isRtl ? "صنف غير مسمى" : "Unnamed item"),
+          item_sku: line.products?.sku || null,
+          bags_in: Number(line.bags_in || 0),
+          bags_out: 0,
+          kg_in: Number(line.kg_in || 0),
+          kg_out: 0,
+          notes: line.notes || null,
+        }));
+
+        result.push({
+          id: `intake-${docKey}`,
+          document_number: documentNumber,
+          linked_milling_doc_number: linkedDocumentNumber,
+          record_type: "INTAKE",
+          status: "RECEIVED",
+          created_at: first.created_at,
+          customer_id: first.customer_id,
+          customer_name: first.customers?.name || (isRtl ? "عميل نقدي" : "Cash Customer"),
+          customer_phone: first.customers?.phone || null,
+          customer_balance: first.customers?.balance ?? undefined,
+          warehouse_id: first.warehouse_id,
+          warehouse_name: isRtl
+            ? first.warehouses?.name_ar || first.warehouses?.name || "المستودع الرئيسي"
+            : first.warehouses?.name || first.warehouses?.name_ar || "Main Warehouse",
+          total_intake_bags: bags,
+          total_intake_kg: kg,
+          total_delivered_bags: 0,
+          total_delivered_kg: 0,
+          intake_summary: names ? `${names} (${bags})` : "",
+          delivery_summary: "",
+          invoice_id: null,
+          invoice_number: null,
+          invoice_status: null,
+          billing_basis: null,
+          fee_per_unit: null,
+          fee_quantity: null,
+          subtotal: 0,
+          discount: 0,
+          tax: 0,
+          total: 0,
+          paid: 0,
+          remaining: 0,
+          payment_method: null,
+          payment_status: null,
+          note: first.notes || null,
+          revision_count: Math.max(
+            1,
+            ...intakeLines.map((line) => Number(line.revision_count ?? 1)),
+          ),
+          last_edited_at: intakeLines.find((line) => line.last_edited_at)?.last_edited_at ?? null,
+          last_edit_reason:
+            intakeLines.find((line) => line.last_edit_reason)?.last_edit_reason ?? null,
+          edit_type: "milling_intake",
+          edit_target_id: first.milling_document_id ?? documentNumber,
+          can_edit: Boolean(first.milling_document_id),
+          lines,
+          raw_service_doc: null,
         });
       }
 

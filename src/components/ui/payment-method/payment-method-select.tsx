@@ -157,6 +157,8 @@ export interface PaymentMethodSelectProps {
   isSplitMode?: boolean;
   splitSummary?: string;
   settlementClassName?: string;
+  /** إخفاء شارة رقم الحساب في الزر حين يكون العمود ضيقاً (بنود التكاليف). الافتراضي: ظاهرة. */
+  hideTriggerAccountCode?: boolean;
   triggerClassName?: string;
   /** يخفي حقل المرجع داخل المنتقي عندما لا تحفظه الشاشة المستضيفة (تعديل سند صرف مورد). */
   hideReference?: boolean;
@@ -198,6 +200,7 @@ export function PaymentMethodSelect({
   isSplitMode = false,
   splitSummary,
   settlementClassName,
+  hideTriggerAccountCode = false,
   triggerClassName,
   hideReference = false,
 }: PaymentMethodSelectProps) {
@@ -715,7 +718,7 @@ export function PaymentMethodSelect({
                 <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs">
                   {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
                 </span>
-              ) : selectedAccount?.code ? (
+              ) : hideTriggerAccountCode ? null : selectedAccount?.code ? (
                 <AccountCodeBadge code={selectedAccount.code} />
               ) : (
                 selected && (

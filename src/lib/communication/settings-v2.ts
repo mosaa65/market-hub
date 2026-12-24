@@ -10,6 +10,7 @@ import type { CommunicationSettings } from "./settings";
 import { toSettingsV2 } from "./migrations";
 import {
   COMMUNICATION_EVENT_KEYS,
+  COMMUNICATION_FIELD_KEYS,
   DEFAULT_ENABLED_FIELDS,
   EVENT_DEFINITIONS,
   EVENT_KEY_MIGRATION,
@@ -380,6 +381,18 @@ const LEGACY_FIELD_ALIASES: Partial<Record<string, CommunicationFieldKey>> = {
   showMillingCustodyStatement: "showCustodyBalances",
   showNegativeCustodyBalances: "showNegativeCustodyBalances",
 };
+
+/**
+ * يحوّل مفتاح حقل عام (V1) إلى مفتاح حقل الحدث (V2) المقابل، أو undefined إن لم يكن له مقابل.
+ * تستخدمه واجهة الإعدادات لمسح تخصيص الأحداث للحقل نفسه عند تغييره عامًّا.
+ */
+export function legacyFieldToEventField(key: string): CommunicationFieldKey | undefined {
+  const alias = LEGACY_FIELD_ALIASES[key];
+  if (alias) return alias;
+  return (COMMUNICATION_FIELD_KEYS as readonly string[]).includes(key)
+    ? (key as CommunicationFieldKey)
+    : undefined;
+}
 
 /**
  * حل الحقول الفعلية لحدث: إعداد الحدث V2 هو مصدر القرار،

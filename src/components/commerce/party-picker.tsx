@@ -147,6 +147,39 @@ function nameColorClass(name: string): string {
   return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
 
+/**
+ * لمسة خفيفة من لون أفاتار الجهة نفسه (خلفية/إطار/نص) لبطاقات تفاصيل العميل —
+ * نفس ترتيب AVATAR_PALETTE حتى تطابق البطاقة لون أيقونة العميل تمامًا.
+ */
+const AVATAR_SOFT_PALETTE = [
+  { surface: "border-sky-500/25 bg-sky-500/[0.06]", text: "text-sky-700 dark:text-sky-300" },
+  {
+    surface: "border-emerald-500/25 bg-emerald-500/[0.06]",
+    text: "text-emerald-700 dark:text-emerald-300",
+  },
+  {
+    surface: "border-violet-500/25 bg-violet-500/[0.06]",
+    text: "text-violet-700 dark:text-violet-300",
+  },
+  {
+    surface: "border-amber-500/25 bg-amber-500/[0.07]",
+    text: "text-amber-700 dark:text-amber-300",
+  },
+  { surface: "border-rose-500/25 bg-rose-500/[0.06]", text: "text-rose-700 dark:text-rose-300" },
+  { surface: "border-cyan-500/25 bg-cyan-500/[0.06]", text: "text-cyan-700 dark:text-cyan-300" },
+  {
+    surface: "border-fuchsia-500/25 bg-fuchsia-500/[0.06]",
+    text: "text-fuchsia-700 dark:text-fuchsia-300",
+  },
+  { surface: "border-lime-500/30 bg-lime-500/[0.07]", text: "text-lime-700 dark:text-lime-300" },
+] as const;
+
+/** ألوان البطاقة المطابقة لأفاتار الجهة (نفس الاسم ← نفس اللون). */
+export function partyToneClasses(name: string): { surface: string; text: string } {
+  const index = AVATAR_PALETTE.indexOf(nameColorClass(name) as (typeof AVATAR_PALETTE)[number]);
+  return AVATAR_SOFT_PALETTE[index < 0 ? 0 : index] ?? AVATAR_SOFT_PALETTE[0];
+}
+
 function nameInitial(name: string): string {
   const trimmed = (name || "").trim();
   return trimmed ? trimmed[0] : "؟";

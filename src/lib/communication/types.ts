@@ -68,6 +68,9 @@ export interface InvoiceContext {
   status?: string;
   linesCount?: number;
   lines?: InvoiceLineContext[];
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 export interface InvoiceLineContext {
@@ -87,6 +90,9 @@ export interface PaymentContext {
   remainingBalance?: number;
   notes?: string | null;
   invoiceNumber?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 export interface StatementContext {
@@ -96,6 +102,9 @@ export interface StatementContext {
   totalCredit: number;
   closingBalance: number;
   transactionsCount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 export interface MillingOutputContext {
@@ -161,6 +170,9 @@ export interface MillingCommunicationContext {
     remainingWeightKg: number;
     itemClass?: string;
   }>;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 export interface ExpenseContext {
@@ -176,6 +188,9 @@ export interface ExpenseContext {
   method?: string | null;
   methodId?: string | null;
   description?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 /**
@@ -201,6 +216,9 @@ export interface PayrollCommunicationContext {
   /** جزء مرحّل على الشهر التالي عند تجاوز المتبقي. */
   carriedAmount?: number | null;
   carriedPeriodLabel?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
 }
 
 /** موعد سداد متفق عليه لمتبقي فاتورة (تذكير الاستحقاق). */
@@ -234,6 +252,9 @@ export interface UnifiedCommunicationContext {
   millingStatus?: string | null;
   dueReminder?: DueReminderContext | null;
   event: CommunicationEventType;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
   language?: MessageLanguage;
   style?: MessageStyle;
   moduleKey?:

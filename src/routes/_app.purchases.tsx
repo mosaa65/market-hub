@@ -1,4 +1,7 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import type { CurrencySettlement } from "@/lib/currency/purchase-currency";
+import { fetchPurchaseCurrencySettlement } from "@/lib/purchases/fetch-purchase-currency-settlement";
 import { defaultQuantityForUnit, safeFactor } from "@/lib/units/unit-switch";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
@@ -306,6 +309,11 @@ function PurchasesPage() {
   const [loadingLines, setLoadingLines] = useState(false);
   const [selectedReturns, setSelectedReturns] = useState<LinkedReturnSummaryRow[]>([]);
   /** أرجل الدفع المجزأ للفاتورة المفتوحة — لعرض الوعاء الفعلي لكل جزء. */
+  const [selectedCurrency, setSelectedCurrency] = useState<{
+    invoiceId: string;
+    settlement: CurrencySettlement;
+  } | null>(null);
+  const { currencyCode: companyBaseCurrency } = useCompanyCurrency();
   const [selectedSplitLegs, setSelectedSplitLegs] = useState<{
     invoiceId: string;
     rows: InvoiceSplitLegRow[];
@@ -553,6 +561,16 @@ function PurchasesPage() {
     setLoadingLines(true);
     setSelectedReturns([]);
     setSelectedSplitLegs(null);
+    setSelectedCurrency(null);
+    void fetchPurchaseCurrencySettlement({
+      invoiceId: inv.id,
+      baseCurrency: companyBaseCurrency,
+      cashboxes,
+      bankAccounts,
+      lang: isRtl ? "ar" : "en",
+    }).then((settlement) =>
+      setSelectedCurrency(settlement ? { invoiceId: inv.id, settlement } : null),
+    );
     if (isSplitPaymentValue(inv.payment_method, inv.note)) {
       void fetchInvoiceSplitLegs("purchase", inv.id).then((rows) =>
         setSelectedSplitLegs({ invoiceId: inv.id, rows }),
@@ -1886,6 +1904,11 @@ function PurchasesPage() {
               : null
           }
           returnSummary={selectedReturnSummary}
+          currencySettlement={
+            selected && selectedCurrency?.invoiceId === selected.id
+              ? selectedCurrency.settlement
+              : null
+          }
           onNavigateToReturns={(returnId) => {
             if (!selected) return;
             const targetInvoiceId = selected.id;

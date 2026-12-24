@@ -37,7 +37,7 @@ ALTER TABLE public.milling_operation_invoices
   ADD COLUMN IF NOT EXISTS packaging_total numeric(14,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS in_kind_credit numeric(14,2) NOT NULL DEFAULT 0;
 
-CREATE TABLE public.milling_operation_packaging (
+CREATE TABLE IF NOT EXISTS public.milling_operation_packaging (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   operation_id uuid NOT NULL,
   operation_number text NOT NULL,

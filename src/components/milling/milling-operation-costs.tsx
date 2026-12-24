@@ -1,6 +1,6 @@
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Fuel, Wand2, ChevronDown } from "lucide-react";
+import { Fuel, Wand2, ChevronDown, HardHat } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -12,6 +12,11 @@ import {
   roundQty,
 } from "@/hooks/use-milling-costs-settings";
 import { cn } from "@/lib/utils";
+import {
+  BASKET_INPUT_CLASS,
+  BasketGroup,
+  MillingBasketLine,
+} from "@/components/milling/milling-basket-line";
 
 export interface MillingOperationCostInput {
   dieselProductId: string;
@@ -47,6 +52,9 @@ export function MillingOperationCosts({
   unitWord = "كيس",
   title,
   subtitle,
+  variant = "card",
+  showBalance = true,
+  hideCompactHeader = false,
 }: {
   warehouseId: string;
   /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
@@ -66,6 +74,12 @@ export function MillingOperationCosts({
   unitWord?: string;
   title?: string;
   subtitle?: string;
+  /** «compact»: بندان أفقيان صغيران (الديزل ثم العمالة) لسلة الطحن. */
+  variant?: "card" | "compact";
+  /** Hide the available fuel balance in compact mode, for production-order costing. */
+  showBalance?: boolean;
+  /** Hide the compact group heading when embedded inside another basket. */
+  hideCompactHeader?: boolean;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
   const settings = useMillingCostsSettings();
@@ -156,6 +170,191 @@ export function MillingOperationCosts({
 
   if (!enabled) return null;
 
+  if (variant === "compact") {
+    const canPickFuel = fuel.items.length > 1;
+    const recalcTitle = `${fmt(milledBags, 3)} ${unitWord} × ${fmt(ratePerBag, 3)} = ${fmt(autoQuantity, 3)} ${unit}`;
+    return (
+      <BasketGroup
+        label={hideCompactHeader ? undefined : (title ?? "تكاليف التشغيل")}
+        hint="داخلية · لا تظهر للعميل"
+        value={summary}
+        icon={<Fuel />}
+        className={cn(hideCompactHeader && "border-border/60")}
+      >
+        {/* الديزل: الكمية تتبع المواد/الأكياس تلقائياً، وتُعدَّل يدوياً عند الحاجة */}
+        <MillingBasketLine
+          tone="amber"
+          icon={<Fuel />}
+          badge="ديزل"
+          muted={mode !== "production"}
+          invalid={fuelShort}
+          title={selectedFuel?.nameAr ?? "الديزل"}
+          titleSuffix={
+            canPickFuel ? (
+              <button
+                type="button"
+                onClick={() => setPickerOpen((open) => !open)}
+                aria-expanded={showPicker}
+                className="grid size-4 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-muted hover:text-primary"
+                title="تغيير صنف الديزل"
+                aria-label="تغيير صنف الديزل"
+              >
+                <ChevronDown className={cn("size-3 transition", showPicker && "rotate-180")} />
+              </button>
+            ) : null
+          }
+          total={fmt(dieselCost)}
+          meta={
+            <>
+              {selectedFuel ? (
+                <span
+                  className={cn("truncate font-mono tabular-nums", fuelShort && "text-destructive")}
+                >
+                  {fmt(selectedFuel.price)}/{unit}
+                  {showBalance ? ` · رصيد ${fmt(selectedFuel.balanceKg, 3)}` : ""}
+                </span>
+              ) : fuel.isSuccess && fuel.items.length === 0 ? (
+                <span className="truncate font-semibold text-destructive">لا يوجد صنف ديزل</span>
+              ) : null}
+              {ratePerBag > 0 &&
+                milledBags > 0 &&
+                (isAutoQty ? (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-1.5 text-[9px] font-bold text-primary"
+                    title={recalcTitle}
+                  >
+                    <Wand2 className="size-2.5" />
+                    تلقائي
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      qtyTouched.current = false;
+                      emit({ dieselQuantity: String(autoQuantity) });
+                    }}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1 text-[9px] font-bold text-primary hover:bg-primary/10"
+                    title={`إعادة الاحتساب: ${recalcTitle}`}
+                  >
+                    <Wand2 className="size-2.5" />
+                    احتساب
+                  </button>
+                ))}
+            </>
+          }
+          controls={
+            <>
+              <QuantityInput
+                id="milling-diesel-quantity"
+                value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
+                onValueChange={(next) => {
+                  const current = value.dieselQuantity === "" ? null : Number(value.dieselQuantity);
+                  // الخروج من الحقل يُعيد إرسال القيمة نفسها — لا نعتبره تعديلاً يدوياً
+                  // حتى تبقى الكمية تتبع المواد تلقائياً.
+                  if (next === current) return;
+                  qtyTouched.current = true;
+                  emit({ dieselQuantity: next == null ? "" : String(next) });
+                }}
+                decimals={3}
+                min={0}
+                placeholder="0"
+                disabled={!value.dieselProductId}
+                aria-label={`كمية الديزل المصروفة (${unit})`}
+                containerClassName="w-[4rem] shrink-0"
+                className={cn(
+                  BASKET_INPUT_CLASS,
+                  "w-full",
+                  fuelShort && "border-destructive/60 text-destructive",
+                )}
+              />
+              <span className="w-6 shrink-0 text-start text-[9.5px] font-semibold text-muted-foreground">
+                {unit}
+              </span>
+            </>
+          }
+        />
+
+        {showPicker && canPickFuel && (
+          <div className="p-1.5">
+            <ProductPicker
+              value={value.dieselProductId}
+              items={fuel.items}
+              classes={["RAW_MATERIAL"]}
+              loading={fuel.isLoading}
+              onChange={(item) => {
+                setPickerOpen(false);
+                emit({ dieselProductId: item.id });
+              }}
+              placeholder="اختر صنف الديزل…"
+              ariaLabel="صنف الديزل المصروف للطحن"
+              showBalance={showBalance}
+              nextFocusId="milling-diesel-quantity"
+            />
+          </div>
+        )}
+
+        {showLabor && (
+          <MillingBasketLine
+            tone="sky"
+            icon={<HardHat />}
+            badge="عمالة"
+            muted
+            title="أجور العمالة المباشرة"
+            total={fmt(labor)}
+            meta={
+              autoLabor > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    laborTouched.current = false;
+                    emit({ directLaborCost: String(autoLabor) });
+                  }}
+                  className="inline-flex min-w-0 cursor-pointer items-center gap-0.5 truncate tabular-nums hover:text-primary"
+                  title="إعادة الاحتساب التلقائي"
+                >
+                  <Wand2 className="size-2.5 shrink-0" />
+                  {fmt(milledBags, 3)} × {fmt(laborPerBag)}
+                </button>
+              ) : (
+                <span className="truncate">تُرحّل لتكلفة الطحن</span>
+              )
+            }
+            controls={
+              <>
+                <AmountInput
+                  value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
+                  onValueChange={(next) => {
+                    const current =
+                      value.directLaborCost === "" ? null : Number(value.directLaborCost);
+                    if (next === current) return;
+                    laborTouched.current = true;
+                    emit({ directLaborCost: next == null ? "" : String(next) });
+                  }}
+                  min={0}
+                  currencySymbol=""
+                  showInWords={false}
+                  placeholder="0"
+                  aria-label="أجور عمال الطحن المباشرة"
+                  containerClassName="w-[4rem] shrink-0"
+                  className={cn(BASKET_INPUT_CLASS, "w-full")}
+                />
+                <span className="w-6 shrink-0 truncate text-start text-[9.5px] font-semibold text-muted-foreground">
+                  {currency}
+                </span>
+              </>
+            }
+          />
+        )}
+
+        {fuelShort && (
+          <p className="px-2.5 py-1 text-[10px] font-semibold text-destructive">
+            الكمية أعلى من رصيد الديزل ({fmt(selectedFuel?.balanceKg ?? 0, 3)} {unit}).
+          </p>
+        )}
+      </BasketGroup>
+    );
+  }
+
   return (
     <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
       {/* الترويسة */}
@@ -196,6 +395,8 @@ export function MillingOperationCosts({
             id="milling-diesel-quantity"
             value={value.dieselQuantity === "" ? null : Number(value.dieselQuantity)}
             onValueChange={(next) => {
+              const current = value.dieselQuantity === "" ? null : Number(value.dieselQuantity);
+              if (next === current) return;
               qtyTouched.current = true;
               emit({ dieselQuantity: next == null ? "" : String(next) });
             }}
@@ -218,6 +419,8 @@ export function MillingOperationCosts({
             <AmountInput
               value={value.directLaborCost === "" ? null : Number(value.directLaborCost)}
               onValueChange={(next) => {
+                const current = value.directLaborCost === "" ? null : Number(value.directLaborCost);
+                if (next === current) return;
                 laborTouched.current = true;
                 emit({ directLaborCost: next == null ? "" : String(next) });
               }}

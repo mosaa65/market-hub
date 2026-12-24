@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { money as formatMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
@@ -70,6 +70,14 @@ export interface PurchaseSummaryPanelProps {
   currencySlot?: React.ReactNode;
   /** تلميح الإجمالي بالأساسي عندما تكون عملة الفاتورة أجنبية. */
   baseEquivalentHint?: string | null;
+  /** عملة المستند التي تُعرض بها المبالغ (الإجمالي/المدفوع/المتبقي). الافتراضي: الأساسية. */
+  documentCurrency?: string;
+  /** عملة حقل المبلغ المدفوع (قد تختلف عن عملة المستند). */
+  paymentCurrency?: string;
+  /** قيمة «سداد كامل» بعملة الدفع. الافتراضي: الإجمالي. */
+  fullPaidAmount?: number;
+  /** تفصيل الصرف (المدفوع والمتبقي بكل عملة) يُعرض أسفل حقل المدفوع. */
+  currencyBreakdown?: React.ReactNode;
   className?: string;
   remainingError?: string | null;
   landedCostsTotal?: number;
@@ -120,6 +128,10 @@ export function PurchaseSummaryPanel({
   warehouseLabel,
   currencySlot,
   baseEquivalentHint,
+  documentCurrency,
+  paymentCurrency,
+  fullPaidAmount,
+  currencyBreakdown,
   remainingError,
   landedCostsTotal = 0,
   landedCostsCount = 0,
@@ -128,6 +140,11 @@ export function PurchaseSummaryPanel({
   submitLabel,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
+  // كل مبالغ الملخص بعملة المستند، وحقل المدفوع بعملة الدفع — لا رمز العملة الأساسية دائمًا.
+  const money = (amount: number) => formatMoney(amount, documentCurrency || undefined);
+  const payMoney = (amount: number) =>
+    formatMoney(amount, paymentCurrency || documentCurrency || undefined);
+  const fullPaid = fullPaidAmount ?? total;
   // المورد النقدي للنظام لا يحمل رصيدًا: لا آجل معه، والفاتورة تُسدَّد بالكامل فورًا.
   const isCashSupplier = Boolean(selected?.is_system);
   const cashSupplierError =
@@ -157,7 +174,7 @@ export function PurchaseSummaryPanel({
       if (event.key === "1") {
         if (isCreditMethod) return;
         event.preventDefault();
-        onPaidChange(String(total));
+        onPaidChange(String(fullPaid));
       } else if (event.key === "2") {
         if (isCashSupplier) return;
         event.preventDefault();
@@ -166,7 +183,7 @@ export function PurchaseSummaryPanel({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isCashSupplier, isCreditMethod, onPaidChange, total]);
+  }, [isCashSupplier, isCreditMethod, onPaidChange, fullPaid]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -286,7 +303,7 @@ export function PurchaseSummaryPanel({
                 type="button"
                 tabIndex={-1}
                 disabled={isCreditMethod}
-                onClick={() => onPaidChange(String(total))}
+                onClick={() => onPaidChange(String(fullPaid))}
                 title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
                 className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-amber-500/40 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -327,8 +344,15 @@ export function PurchaseSummaryPanel({
             }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
             containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
-            placeholder={toSystemDigits(money(total))}
+            placeholder={toSystemDigits(payMoney(fullPaid))}
           />
+          {paymentCurrency && paymentCurrency !== documentCurrency ? (
+            <span className="block text-[10px] font-semibold text-muted-foreground">
+              {isRtl ? "يُدخل المبلغ بعملة الدفع:" : "Amount entered in"}{" "}
+              <strong className="font-mono text-foreground">{paymentCurrency}</strong>
+            </span>
+          ) : null}
+          {currencyBreakdown}
 
           {shownRemainingError && (
             <p

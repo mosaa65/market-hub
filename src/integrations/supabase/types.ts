@@ -95,6 +95,7 @@ export type Database = {
         Row: {
           address: string | null;
           allow_negative_custody_delivery: boolean;
+          allow_negative_production: boolean;
           allow_negative_sales: boolean;
           allow_negative_milling_fuel: boolean;
           barcode_enabled: boolean;
@@ -117,6 +118,7 @@ export type Database = {
         Insert: {
           address?: string | null;
           allow_negative_custody_delivery?: boolean;
+          allow_negative_production?: boolean;
           allow_negative_sales?: boolean;
           allow_negative_milling_fuel?: boolean;
           barcode_enabled?: boolean;
@@ -139,6 +141,7 @@ export type Database = {
         Update: {
           address?: string | null;
           allow_negative_custody_delivery?: boolean;
+          allow_negative_production?: boolean;
           allow_negative_sales?: boolean;
           allow_negative_milling_fuel?: boolean;
           barcode_enabled?: boolean;

@@ -19,6 +19,7 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { Modal } from "@/components/ui/modal";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+import { useCurrencies } from "@/hooks/use-currencies";
 
 export interface LandedCostDraftItem {
   id: string;
@@ -37,6 +38,10 @@ export interface LandedCostDraftItem {
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentReference?: string | null;
+  /** عملة دفع بند التكلفة وسعر صرفه ومبلغه الأصلي (بند 2.6). */
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  originalAmount?: number | null;
 }
 
 export interface LandedCostTypeItem {
@@ -73,6 +78,10 @@ export interface PurchaseCostRowsProps {
   onRemove: (id: string) => void;
   /** بند أضيف للتو: يأخذ التركيز على حقل المبلغ. */
   focusCostId?: string | null;
+  /** عملة الفاتورة وسعرها والعملة الأساسية لعرض المعادل ودعم عملة مستقلة لكل بند. */
+  invoiceCurrency?: string | null;
+  invoiceExchangeRate?: number | null;
+  baseCurrency?: string | null;
 }
 
 export function PurchaseCostRows({
@@ -86,18 +95,46 @@ export function PurchaseCostRows({
   onChange,
   onRemove,
   focusCostId,
+  invoiceCurrency,
+  invoiceExchangeRate,
+  baseCurrency,
 }: PurchaseCostRowsProps) {
   // طرق الدفع المفعّلة للمشتريات. الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
   const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
     usePaymentMethodsForContext("purchases", { includeCredit: true });
+  const { currencies: currencyRows } = useCurrencies();
   const paymentMethods = React.useMemo(
     () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
     [allPaymentMethods],
   );
+  const activeCurrencies = React.useMemo(
+    () => currencyRows.filter((c) => c.is_active).map((c) => c.code.trim().toUpperCase()),
+    [currencyRows],
+  );
 
   if (costs.length === 0) return null;
 
-  const total = costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const docCcy = (invoiceCurrency || baseCurrency || "YER").trim().toUpperCase();
+  const baseCcy = (baseCurrency || docCcy).trim().toUpperCase();
+  const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
+  const currencyChoices = Array.from(
+    new Set([baseCcy, docCcy, ...activeCurrencies].filter(Boolean)),
+  );
+  const resolveRowCurrency = (c: LandedCostDraftItem) =>
+    (c.currencyCode || docCcy).trim().toUpperCase();
+  const resolveRowRate = (c: LandedCostDraftItem) => {
+    const ccy = resolveRowCurrency(c);
+    if (ccy === baseCcy) return 1;
+    if (Number(c.exchangeRate) > 0) return Number(c.exchangeRate);
+    if (ccy === docCcy) return docFx;
+    return 1;
+  };
+  const hasMixedCurrencies = costs.some((c) => resolveRowCurrency(c) !== docCcy);
+  const totalBase = costs.reduce((sum, c) => sum + (Number(c.amount) || 0) * resolveRowRate(c), 0);
+  const totalDisplay = hasMixedCurrencies
+    ? totalBase
+    : costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const totalDisplayCcy = hasMixedCurrencies ? baseCcy : docCcy;
 
   return (
     <tbody
@@ -154,6 +191,10 @@ export function PurchaseCostRows({
         const type = costTypes.find((t) => t.id === cost.costTypeId);
         const label = landedCostTypeLabel(type, isRtl) || cost.description;
         const amount = Number(cost.amount) || 0;
+        const rowCurrency = resolveRowCurrency(cost);
+        const rowRate = resolveRowRate(cost);
+        const isRowForeignToBase = rowCurrency !== baseCcy;
+        const rowBaseAmount = Math.round(amount * rowRate * 100) / 100;
         const settlementMethod =
           cost.paymentMethod === "bank" ? "bank_transfer" : cost.paymentMethod;
         return (
@@ -218,9 +259,9 @@ export function PurchaseCostRows({
               />
             </td>
 
-            {/* المبلغ — نفس حقل سعر الشراء */}
+            {/* المبلغ + عملة بند التكلفة المستقلة */}
             <td className="px-2 py-2 align-middle">
-              <div className="min-w-24">
+              <div className="flex min-w-28 flex-col gap-1">
                 <AmountInput
                   data-form-nav
                   min={0}
@@ -234,6 +275,54 @@ export function PurchaseCostRows({
                   containerClassName="[&_input]:h-8 [&_input]:text-center"
                   aria-label={isRtl ? `مبلغ ${label}` : `${label} amount`}
                 />
+                <div className="flex items-center gap-1">
+                  <select
+                    aria-label={isRtl ? `عملة ${label}` : `${label} currency`}
+                    value={rowCurrency}
+                    onChange={(e) => {
+                      const nextCcy = e.target.value.trim().toUpperCase();
+                      const matchRow = currencyRows.find(
+                        (r) => r.code.trim().toUpperCase() === nextCcy,
+                      );
+                      const nextRate =
+                        nextCcy === baseCcy
+                          ? 1
+                          : nextCcy === docCcy
+                            ? docFx
+                            : Number(matchRow?.last_rate) > 0
+                              ? Number(matchRow?.last_rate)
+                              : null;
+                      onChange(cost.id, {
+                        currencyCode: nextCcy,
+                        exchangeRate: nextRate,
+                      });
+                    }}
+                    className="h-6 rounded border border-border/80 bg-surface px-1 text-[10px] font-semibold text-foreground"
+                  >
+                    {currencyChoices.map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+                  {isRowForeignToBase && (
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      aria-label={isRtl ? `سعر صرف ${label}` : `${label} exchange rate`}
+                      value={cost.exchangeRate ?? (rowCurrency === docCcy ? docFx : "")}
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
+                        onChange(cost.id, {
+                          exchangeRate: Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+                        });
+                      }}
+                      placeholder={isRtl ? "سعر الصرف" : "FX rate"}
+                      className="h-6 w-20 rounded border border-border/80 bg-surface px-1.5 text-center font-mono text-[10px] text-foreground"
+                    />
+                  )}
+                </div>
               </div>
             </td>
 
@@ -244,9 +333,16 @@ export function PurchaseCostRows({
             )}
 
             <td className="px-3 py-2 text-end align-middle">
-              <span className="font-mono text-[13px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                {toSystemDigits(money(amount))}
-              </span>
+              <div className="flex flex-col items-end">
+                <span className="font-mono text-[13px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                  {toSystemDigits(money(amount, rowCurrency))}
+                </span>
+                {isRowForeignToBase && rowCurrency !== docCcy && (
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    ≈ {toSystemDigits(money(rowBaseAmount, baseCcy))}
+                  </span>
+                )}
+              </div>
             </td>
 
             <td className="px-2 py-2 text-center align-middle">
@@ -275,7 +371,7 @@ export function PurchaseCostRows({
             {isRtl ? "إجمالي التكاليف" : "Total costs"}
           </td>
           <td className="px-3 py-1.5 text-end font-mono text-[13px] font-black text-amber-700 dark:text-amber-300">
-            {toSystemDigits(money(total))}
+            {toSystemDigits(money(totalDisplay, totalDisplayCcy))}
           </td>
           <td />
         </tr>

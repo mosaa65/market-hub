@@ -5,6 +5,15 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  CircleDashed,
+  Cog,
+  FilePlus2,
+  Package2,
+  PackageX,
+  Receipt,
+  StickyNote,
+  Wand2,
   Loader2,
   ClipboardList,
   Coins,
@@ -15,36 +24,25 @@ import {
   Plus,
   RefreshCw,
   Scale,
-  Search,
   ShieldAlert,
-  Trash2,
   Warehouse as WarehouseIcon,
   Wheat,
   X,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
-import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
-import {
-  MillingField,
-  MillingInput,
-  MillingPanel,
-  MillingSectionTitle,
-  MillingSelect,
-  fmtNum,
-} from "@/components/milling/milling-ui";
+import { fmtNum } from "@/components/milling/milling-ui";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { QuantityInput } from "@/components/ui/quantity-input";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
-import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
 import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useExpenseLookups } from "@/hooks/use-expenses";
@@ -64,6 +62,22 @@ import { useRealtimeSubscription } from "@/domains/realtime/realtime-subscriptio
 import type { SellableProduct } from "@/lib/sales-invoice";
 import { ProductionLinesGrid } from "@/components/production/production-lines-grid";
 import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
+import {
+  ProductionIconButton,
+  ProductionSection,
+  ProductionToneAvatar,
+} from "@/components/production/production-section";
+import {
+  costIconFor,
+  ProductionCostLinesGrid,
+  type ProductionCostLine,
+} from "@/components/production/production-cost-lines";
+import {
+  ProductionLossLinesGrid,
+  type ProductionLossLine,
+} from "@/components/production/production-loss-lines";
+import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
+import { toSystemDigits } from "@/lib/format-preferences";
 import type { PosTotalsRow } from "@/components/commerce/pos-totals-card";
 import {
   createAndPostProductionOrder,
@@ -152,6 +166,12 @@ const rowControlInputClass =
 const rowSelectClass =
   "h-11 rounded-xl border border-border/80 bg-surface text-xs font-medium hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/20";
 
+/** تسميات خطوات السلة — نفس أسلوب سلة فاتورة المبيعات. */
+const basketStepLabel =
+  "flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
+const basketStepNumber =
+  "grid size-4 place-items-center rounded-full bg-primary/10 font-mono text-[9px] text-primary";
+
 export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } = {}) {
   const navigate = useNavigate();
   const formScopeRef = useFormNavigationScope<HTMLDivElement>();
@@ -201,6 +221,17 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const editContext = editContextQuery.data;
 
   const [warehouseId, setWarehouseId] = useState("");
+  useRealtimeSubscription(
+    warehouseId
+      ? {
+          domain: "production",
+          table: "product_batches",
+          filter: `warehouse_id=eq.${warehouseId}`,
+          queryKeys: [["company-production-batches", warehouseId]],
+          mode: "invalidate",
+        }
+      : null,
+  );
   const [productionDate, setProductionDate] = useState(localDate);
   const [notes, setNotes] = useState("");
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
@@ -1090,45 +1121,408 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     return true;
   };
 
-  /** أول حقل (صنف/مبلغ) في صف تكلفة تحويل — المكوّن ExpenseCategoryPicker */
-  const firstCostField = () =>
-    document.querySelector<HTMLElement>(
-      "[data-production-cost-row] button, [data-production-cost-row] input, [data-production-cost-row] select",
-    );
-
   /** نهاية قسم التكاليف: زر الإنتاج. */
-  const goToSubmit = () =>
-    focusElement(
-      submitButtonRef.current?.offsetParent
-        ? submitButtonRef.current
-        : document.querySelector<HTMLElement>("[data-mobile-summary-submit]"),
-    );
+  const goToSubmit = () => focusElement(submitButtonRef.current);
 
-  /** حلقة Enter على قسم التكاليف: بند ← مبلغ ← طريقة السداد ← بيان ← بند تالٍ ← زر الإنتاج. */
-  const advanceInCostRow = (index: number) => {
-    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-production-cost-row]"));
-    const fields = rows[index]
-      ? Array.from(
-          rows[index].querySelectorAll<HTMLElement>(
-            'button, input, select, [role="combobox"], [data-form-nav]',
-          ),
-        )
-      : [];
-    const active = document.activeElement as HTMLElement | null;
-    const at = active ? fields.findIndex((f) => f === active || f.contains(active)) : -1;
-    const next = at >= 0 ? fields[at + 1] : undefined;
-    if (next) return focusElement(next);
-    if (rows[index + 1]) {
-      const first = rows[index + 1].querySelector<HTMLElement>(
-        'button, input, select, [role="combobox"], [data-form-nav]',
-      );
-      if (first) return focusElement(first);
+  /* ── أقسام الشاشة: التعبئة والفاقد مطويان افتراضياً، ويفتحان تلقائياً عند وجود بنود ── */
+  const [packagingOpenState, setPackagingOpenState] = useState<boolean | null>(null);
+  const [lossesOpenState, setLossesOpenState] = useState<boolean | null>(null);
+  const [showAdditional, setShowAdditional] = useState(false);
+  /* الملاحظة المحفوظة (عند التعديل) تفتح حاوية المعلومات الإضافية تلقائياً */
+  useEffect(() => {
+    if (notes.trim()) setShowAdditional(true);
+  }, [notes]);
+  const packagingSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const costSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const lossSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [focusCostKey, setFocusCostKey] = useState<string | null>(null);
+  const [focusCostRequest, setFocusCostRequest] = useState(0);
+  const [focusLossKey, setFocusLossKey] = useState<string | null>(null);
+  const [focusLossRequest, setFocusLossRequest] = useState(0);
+
+  const isPackagingProduct = useCallback(
+    (productId: string) => productsById.get(productId)?.item_class === "PACKAGING",
+    [productsById],
+  );
+  const rawMaterialCount = materials.filter(
+    (m) => m.productId && !isFuelLine(m.productId) && !isPackagingProduct(m.productId),
+  ).length;
+  const packagingCount = materials.filter(
+    (m) => m.productId && isPackagingProduct(m.productId),
+  ).length;
+  const packagingOpen = packagingOpenState ?? packagingCount > 0;
+  const lossesOpen = lossesOpenState ?? losses.length > 0;
+
+  const rawFinderProducts = useMemo(
+    () => materialFinderProducts.filter((p) => p.item_class !== "PACKAGING"),
+    [materialFinderProducts],
+  );
+  const packagingFinderProducts = useMemo(
+    () => materialFinderProducts.filter((p) => p.item_class === "PACKAGING"),
+    [materialFinderProducts],
+  );
+
+  /** تكلفة مجموعة من المواد المصروفة (خام / تعبئة) بالمتوسط المرجح. */
+  const materialCostWhere = (predicate: (product: ProductionProduct) => boolean) =>
+    materials.reduce((sum, line) => {
+      const product = productsById.get(line.productId);
+      const qty = Number(line.quantity) || 0;
+      if (!product || qty <= 0 || fuelIds.has(product.id) || !predicate(product)) return sum;
+      const uom = selectedUom(product, line.uomId);
+      return sum + qty * Number(uom?.factor ?? 1) * materialUnitCost(product);
+    }, 0);
+  const estimatedPackagingCost = materialCostWhere((p) => p.item_class === "PACKAGING");
+  const estimatedRawCost = materialCostWhere((p) => p.item_class !== "PACKAGING");
+
+  const materialGridLines = (filter: (productId: string) => boolean) =>
+    materials
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => line.productId && !isFuelLine(line.productId) && filter(line.productId))
+      .map(({ line, index }) => {
+        const product = productsById.get(line.productId);
+        const choices = getUomChoices(product);
+        const uom = selectedUom(product, line.uomId);
+        const baseChoice = choices.find((c) => c.isBase) ?? choices[0];
+        return {
+          index,
+          key: materialLineKey(line.productId, index),
+          name: product?.name_ar ?? "—",
+          sku: product?.sku ?? null,
+          itemClass: product?.item_class ?? null,
+          itemNature: product?.item_nature ?? null,
+          inventoryPolicy: product?.inventory_policy ?? null,
+          quantity: line.quantity,
+          uomId: line.uomId || uom?.id || "",
+          units: choices,
+          available: availableQuantity(line.productId),
+          baseUnitLabel: baseChoice?.label,
+          unitCost: materialUnitCost(product) * Number(uom?.factor ?? 1),
+          batchMode: product?.tracking === "BATCH" ? ("pick" as const) : null,
+          batchId: line.batchId,
+          batchOptions: availableBatches(line.productId).map((batch) => ({
+            id: batch.id,
+            label: `${batch.batch_number}${batch.expiry_date ? ` · ${batch.expiry_date}` : ""} · ${fmtNum(Number(batch.quantity))}`,
+          })),
+        };
+      });
+
+  /* ── باحث التكاليف المباشرة: بنود التكلفة (5251–5253) + مصروفات مسجّلة مسبقاً ── */
+  const costCategoryById = useMemo(
+    () => new Map(eligibleCostCategories.map((c) => [c.id, c])),
+    [eligibleCostCategories],
+  );
+  const costCategoryName = (categoryId: string) => {
+    const c = costCategoryById.get(categoryId);
+    return (c?.name_ar || c?.account_name_ar || c?.name || "بند تكلفة").trim();
+  };
+  const unusedExpenseSources = expenseSources.filter(
+    (source) => !expenses.some((line) => line.expenseLineId === source.expense_line_id),
+  );
+  const costFinderItems = useMemo(() => {
+    const items: SellableProduct[] = [];
+    if (canDirectPostCosts) {
+      for (const c of eligibleCostCategories) {
+        items.push({
+          id: `cat:${c.id}`,
+          name: (c.name_ar || c.account_name_ar || c.name || "").trim(),
+          sku: c.account_code ?? null,
+          sale_uoms: [],
+          barcode: null,
+          on_hand: 0,
+          sale_price: 0,
+          inventory_policy: null,
+          item_class: null,
+        } as unknown as SellableProduct);
+      }
     }
-    return goToSubmit();
+    if (canAllocateExpenses) {
+      for (const s of unusedExpenseSources) {
+        items.push({
+          id: `exp:${s.expense_line_id}`,
+          name: `${s.account_name_ar || s.category_name || "مصروف"}${s.description ? ` — ${s.description}` : ""}`,
+          sku: s.reference || null,
+          sale_uoms: [],
+          barcode: null,
+          on_hand: 0,
+          sale_price: Number(s.available_amount) || 0,
+          inventory_policy: null,
+          item_class: null,
+        } as unknown as SellableProduct);
+      }
+    }
+    return items;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canDirectPostCosts, canAllocateExpenses, eligibleCostCategories, expenseSources, expenses]);
+
+  const costLineKey = (kind: "d" | "e", index: number) => `${kind}:${index}`;
+  const handlePickCost = (item: SellableProduct) => {
+    if (item.id.startsWith("cat:")) {
+      const categoryId = item.id.slice(4);
+      const newIdx = directCosts.length;
+      setDirectCosts((current) => [...current, blankDirectCost(categoryId)]);
+      setFocusCostKey(costLineKey("d", newIdx));
+      setFocusCostRequest((n) => n + 1);
+      return;
+    }
+    const sourceId = item.id.slice(4);
+    const source = expenseSources.find((s) => s.expense_line_id === sourceId);
+    if (!source) return;
+    setExpenses((current) =>
+      current.some((l) => l.expenseLineId === sourceId)
+        ? current
+        : [
+            ...current,
+            {
+              expenseLineId: sourceId,
+              amount: String(source.available_amount),
+              basis: "تحميل مباشر على التشغيلة",
+              note: "",
+            },
+          ],
+    );
   };
 
-  const productOption = (product: ProductionProduct | undefined) =>
-    product ? `${product.name_ar}${product.sku ? ` · ${product.sku}` : ""}` : "—";
+  const costGridLines: ProductionCostLine[] = [
+    ...directCosts.map((line, index) => {
+      const category = costCategoryById.get(line.categoryId);
+      const isLabor = line.autoLabor || line.note === "أجور عمالة مباشرة";
+      return {
+        index,
+        key: costLineKey("d", index),
+        kind: "direct" as const,
+        name: costCategoryName(line.categoryId),
+        code: category?.account_code ?? null,
+        amount: line.amount,
+        paymentMethod: line.paymentMethod,
+        settlement: line.settlement,
+        note: line.note,
+        autoLabor: Boolean(line.autoLabor),
+        autoHint:
+          isLabor && laborPerBag > 0
+            ? `${fmtNum(rawUnitsCount)} وحدة × ${fmtNum(laborPerBag)}`
+            : null,
+        canRecalc: isLabor && laborPerBag > 0 && !line.autoLabor,
+      };
+    }),
+    ...expenses.map((line, index) => {
+      const source = expenseSources.find((s) => s.expense_line_id === line.expenseLineId);
+      return {
+        index,
+        key: costLineKey("e", index),
+        kind: "expense" as const,
+        name: source?.account_name_ar || source?.category_name || "تكلفة مباشرة",
+        code: source?.account_code ?? null,
+        amount: line.amount,
+        note: line.note,
+        reference: source?.reference ?? null,
+      };
+    }),
+  ];
+  const updateDirectCost = (index: number, values: Partial<DirectCostDraft>) =>
+    setDirectCosts((current) =>
+      current.map((item, i) => (i === index ? { ...item, ...values } : item)),
+    );
+
+  /* ── باحث الفاقد: فاقد وزني، أو فاقد عددي من أحد نواتج التشغيلة ── */
+  const lossFinderItems = useMemo(() => {
+    const items: SellableProduct[] = [];
+    if (massUnits.length > 0) {
+      items.push({
+        id: "mass",
+        name: "فاقد وزني",
+        sku: kiloUnit?.short_name ?? "كجم",
+        sale_uoms: [],
+        barcode: null,
+        on_hand: 0,
+        sale_price: 0,
+        inventory_policy: null,
+        item_class: null,
+      } as unknown as SellableProduct);
+    }
+    const seen = new Set<string>();
+    for (const output of outputs) {
+      if (!output.productId || seen.has(output.productId)) continue;
+      seen.add(output.productId);
+      const product = productsById.get(output.productId);
+      if (!product) continue;
+      items.push({
+        id: `out:${product.id}`,
+        name: `تالف من «${product.name_ar}»`,
+        sku: product.sku ?? null,
+        sale_uoms: [],
+        barcode: null,
+        on_hand: 0,
+        sale_price: 0,
+        inventory_policy: null,
+        item_class: null,
+      } as unknown as SellableProduct);
+    }
+    return items;
+  }, [massUnits.length, kiloUnit?.short_name, outputs, productsById]);
+
+  const lossLineKey = (index: number) => `l:${index}`;
+  const addLoss = (productId: string, quantity = "") => {
+    const newIdx = losses.length;
+    setLosses((current) => [
+      ...current,
+      {
+        type: "NORMAL",
+        quantity,
+        uomId: kiloUnit?.id ?? massUnits[0]?.id ?? "",
+        productId,
+        reason: "",
+      },
+    ]);
+    setLossesOpenState(true);
+    setFocusLossKey(lossLineKey(newIdx));
+    setFocusLossRequest((n) => n + 1);
+  };
+  const lossKgOf = (line: LossDraft) => {
+    const qty = Number(line.quantity) || 0;
+    if (qty <= 0) return 0;
+    if (line.productId) {
+      const product = productsById.get(line.productId);
+      if (!product) return 0;
+      const baseUnit = unitById.get(product.base_uom_id ?? product.unit_id ?? "");
+      return baseUnit?.dimension_code === "MASS" && baseUnit.factor_to_reference
+        ? (qty * Number(baseUnit.factor_to_reference)) /
+            Number(kiloUnit?.factor_to_reference ?? 1000)
+        : product.package_weight_kg
+          ? qty * Number(product.package_weight_kg)
+          : 0;
+    }
+    const unit = unitById.get(line.uomId);
+    return unit?.dimension_code === "MASS" && unit.factor_to_reference
+      ? (qty * Number(unit.factor_to_reference)) / Number(kiloUnit?.factor_to_reference ?? 1000)
+      : 0;
+  };
+  const lossGridLines: ProductionLossLine[] = losses.map((line, index) => {
+    const product = line.productId ? productsById.get(line.productId) : undefined;
+    const unit = unitById.get(line.uomId);
+    return {
+      index,
+      key: lossLineKey(index),
+      type: line.type,
+      productName: product?.name_ar ?? null,
+      quantity: line.quantity,
+      unitLabel: product
+        ? unitLabel(unitById.get(product.base_uom_id ?? product.unit_id ?? ""))
+        : unit?.short_name || unit?.name_ar || "كجم",
+      massUnits: massUnits.map((u) => ({ id: u.id, label: u.short_name || u.name_ar || "" })),
+      uomId: line.uomId,
+      reason: line.reason,
+      kg: lossKgOf(line),
+    };
+  });
+  const updateLoss = (index: number, values: Partial<LossDraft>) =>
+    setLosses((current) => current.map((item, i) => (i === index ? { ...item, ...values } : item)));
+  const abnormalLossKg = losses
+    .filter((l) => l.type === "ABNORMAL")
+    .reduce((s, l) => s + lossKgOf(l), 0);
+  /** فرق ميزان الكتلة غير المفسَّر (مدخل − ناتج − فاقد مسجّل) لاقتراح فاقد بضغطة. */
+  const unexplainedMassKg =
+    Number.isFinite(estimatedMaterialMass) && Number.isFinite(estimatedOutputMass)
+      ? Math.round((estimatedMaterialMass - estimatedOutputMass - estimatedLossMass) * 1000) / 1000
+      : 0;
+
+  const outputCount = outputs.filter((o) => o.productId).length;
+  const warehouseOptions = (data?.warehouses ?? []).map((w) => ({
+    id: w.id,
+    name: w.name,
+    name_ar: w.name_ar,
+    is_default: Boolean(w.is_default),
+  }));
+  /** ما ينقص لإكمال التشغيلة — يظهر فوق زر الترحيل بدل زر معطل بلا تفسير. */
+  const missingSteps: string[] = [];
+  if (!warehouseId) missingSteps.push("المستودع");
+  if (materials.filter((m) => m.productId && !isFuelLine(m.productId)).length === 0)
+    missingSteps.push("مادة مصروفة");
+  else if (materials.some((m) => m.productId && !(Number(m.quantity) > 0)))
+    missingSteps.push("كميات المواد");
+  if (outputCount === 0) missingSteps.push("ناتج مستلم");
+  else if (outputs.some((o) => o.productId && !(Number(o.quantity) > 0)))
+    missingSteps.push("كميات النواتج");
+  if (!directCostsValid) missingSteps.push("مبالغ التكاليف");
+  if (losses.some((l) => Number(l.quantity) > 0 && l.reason.trim().length < 3))
+    missingSteps.push("سبب الفاقد");
+  const submitDisabled =
+    !formValid || submit.isPending || (isEditMode && (!canEditProduction || !editContext?.canEdit));
+
+  const runTotalsRows: PosTotalsRow[] = [
+    ...(rawMaterialCount > 0
+      ? [
+          {
+            label: `المواد الخام (${toSystemDigits(rawMaterialCount)})`,
+            value: `${fmtNum(estimatedRawCost)} ${currencySymbol}`,
+          } as PosTotalsRow,
+        ]
+      : []),
+    ...(packagingCount > 0
+      ? [
+          {
+            label: `مواد التعبئة (${toSystemDigits(packagingCount)})`,
+            value: (
+              <span className="text-violet-600 dark:text-violet-400">
+                {fmtNum(estimatedPackagingCost)} {currencySymbol}
+              </span>
+            ),
+          } as PosTotalsRow,
+        ]
+      : []),
+    ...(estimatedDieselCost > 0
+      ? [
+          {
+            label: `الديزل (${fmtNum(Number(dieselLine?.quantity) || 0)})`,
+            value: `${fmtNum(estimatedDieselCost)} ${currencySymbol}`,
+          } as PosTotalsRow,
+        ]
+      : []),
+    ...(estimatedConversionCost > 0
+      ? [
+          {
+            label: `التكاليف المباشرة (${toSystemDigits(
+              directCosts.filter((d) => Number(d.amount) > 0).length +
+                expenses.filter((e) => Number(e.amount) > 0).length,
+            )})`,
+            value: (
+              <span className="text-sky-600 dark:text-sky-400">
+                {fmtNum(estimatedConversionCost)} {currencySymbol}
+              </span>
+            ),
+          } as PosTotalsRow,
+        ]
+      : []),
+    ...(estimatedLossMass > 0
+      ? [
+          {
+            label:
+              abnormalLossKg > 0
+                ? `الفاقد (غير طبيعي ${fmtNum(abnormalLossKg)})`
+                : "الفاقد الطبيعي",
+            value: (
+              <span className="font-mono text-rose-600 dark:text-rose-400">
+                {fmtNum(estimatedLossMass)} كجم
+              </span>
+            ),
+          } as PosTotalsRow,
+        ]
+      : []),
+    ...(Number.isFinite(estimatedMaterialMass) &&
+    Number.isFinite(estimatedOutputMass) &&
+    estimatedMaterialMass > 0 &&
+    estimatedOutputMass > 0
+      ? [
+          {
+            label: "ميزان الكتلة (مدخل ← ناتج + فاقد)",
+            value: (
+              <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                {fmtNum(estimatedMaterialMass)} ← {fmtNum(estimatedOutputMass + estimatedLossMass)}
+              </span>
+            ),
+          } as PosTotalsRow,
+        ]
+      : []),
+  ];
 
   return (
     <ModuleGuard moduleId="core">
@@ -1143,104 +1537,151 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
          * (بلا تمرير متداخل)، بينما يبقى شريط الإجمالي والترحيل ثابتًا في الأسفل.
          * من lg وأعلى يعود التخطيط لعمودين بارتفاع الشاشة وتمرير داخلي لكل عمود.
          */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1 pb-28 sm:p-2.5 sm:pb-28 lg:overflow-hidden lg:pb-2.5">
-          {/* ─── الكاونتر الرئيسي: شبكة التشغيل (يمين) + سلة الملخص والترحيل (يسار) ─── */}
-          <div className="grid shrink-0 grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-12 lg:gap-2.5 lg:overflow-hidden">
-            {/* الجانب الأيمن: المواد المصروفة + النواتج المستلمة + التكاليف المباشرة + الفاقد */}
-            <div className="lg:col-span-7 xl:col-span-8 flex flex-col rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden lg:h-full lg:min-h-0">
-              {/* ترويسة بطاقة الإنتاج */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2.5 shrink-0 sm:px-4">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {isEditMode ? (
-                    <Pencil className="size-4 text-amber-500" />
-                  ) : (
-                    <Factory className="size-4 text-primary" />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain scroll-smooth p-2 pb-40 sm:p-2.5 lg:overflow-hidden lg:pb-2.5 [-webkit-overflow-scrolling:touch]">
+          <div className="grid shrink-0 grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-[minmax(0,1fr)_330px] lg:gap-2.5 lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_350px]">
+            {/* ─── الحاوية الرئيسية: هوية مصنع المنشأة ─── */}
+            <div
+              className={cn(
+                "relative min-w-0 flex flex-col rounded-2xl border bg-card shadow-xs lg:h-full lg:min-h-0 lg:overflow-hidden",
+                isEditMode ? "border-amber-500/30" : "border-primary/20",
+              )}
+            >
+              {/* ترويسة التشغيلة: أيقونة متدرجة + أيقونة شفافة كبيرة + أزرار أيقونية */}
+              <div
+                className={cn(
+                  "relative shrink-0 overflow-hidden rounded-t-2xl border-b bg-gradient-to-l to-transparent px-3 py-3 sm:px-4",
+                  isEditMode
+                    ? "border-amber-500/20 from-amber-500/[0.1] via-amber-400/[0.04]"
+                    : "border-primary/15 from-primary/[0.09] via-sky-500/[0.04]",
+                )}
+              >
+                <Factory
+                  aria-hidden
+                  className={cn(
+                    "pointer-events-none absolute -bottom-5 end-32 size-24 -rotate-6 sm:end-56",
+                    isEditMode ? "text-amber-500/[0.08]" : "text-primary/[0.07]",
                   )}
-                  <h3 className="text-sm font-bold text-foreground">
-                    {isEditMode
-                      ? `تعديل تشغيلة الإنتاج ${editContext?.order.order_number ?? ""}`
-                      : "تشغيلة إنتاج جديدة"}
-                  </h3>
-                  {isEditMode && editContext && (
-                    <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                      v{editContext.order.revision_count}
-                    </span>
+                />
+                <Cog
+                  aria-hidden
+                  className={cn(
+                    "pointer-events-none absolute -top-4 end-14 size-14 sm:end-40",
+                    isEditMode ? "text-amber-500/[0.07]" : "text-sky-500/[0.08]",
                   )}
-                </div>
-                {/* أزرار الترويسة: مختصرة على الجوال لتبقى في صف العنوان نفسه */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {isEditMode && editOrderId && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setRevisionsOpen(true)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
-                      >
-                        <History className="size-3.5" />
-                        <span>سجل التعديلات</span>
-                      </button>
-                      <Link
-                        to="/production/orders"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 transition hover:bg-rose-500/10"
-                      >
-                        <X className="size-3.5" />
-                        <span>إلغاء التعديل</span>
-                      </Link>
-                    </>
-                  )}
-                  <Link
-                    to="/production/orders"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted"
+                />
+                <div className="relative flex items-center gap-3">
+                  <span
+                    className={cn(
+                      "grid size-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white shadow-md ring-1",
+                      isEditMode
+                        ? "from-amber-400 to-amber-600 shadow-amber-500/25 ring-amber-500/40"
+                        : "from-primary to-sky-600 shadow-primary/25 ring-primary/40",
+                    )}
                   >
-                    <ClipboardList className="size-3.5" />
-                    <span>
-                      <span className="hidden sm:inline">سجل </span>التشغيلات
-                    </span>
-                  </Link>
-                  {!isEditMode && (
-                    <>
-                      <Link
-                        to="/milling/milling"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                      >
-                        <span>
-                          طحن<span className="hidden sm:inline"> حبوب العملاء</span>
+                    {isEditMode ? (
+                      <Pencil className="size-5" />
+                    ) : (
+                      <Factory className="size-5" strokeWidth={2.1} />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="truncate text-[15px] font-black text-foreground">
+                        {isEditMode
+                          ? `تعديل التشغيلة ${editContext?.order.order_number ?? ""}`
+                          : "تشغيلة إنتاج جديدة"}
+                      </h3>
+                      {isEditMode && editContext && (
+                        <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                          v{editContext.order.revision_count}
                         </span>
-                        <ArrowLeft className="size-3" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={handleResetCounter}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
-                        title="تفريغ الحقول وبدء تشغيلة جديدة"
-                        aria-label="عملية جديدة"
-                      >
-                        <RefreshCw className="size-3" />
-                        <span className="hidden sm:inline">عملية جديدة</span>
-                      </button>
-                    </>
-                  )}
+                      )}
+                    </div>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <Wheat className="size-3 text-amber-500" />
+                        {toSystemDigits(rawMaterialCount)} خام
+                      </span>
+                      {packagingCount > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <Package2 className="size-3 text-violet-500" />
+                          {toSystemDigits(packagingCount)} تعبئة
+                        </span>
+                      )}
+                      <ArrowLeft className="size-3 opacity-60" />
+                      <span className="inline-flex items-center gap-1">
+                        <Package className="size-3 text-emerald-500" />
+                        {toSystemDigits(outputCount)} ناتج
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {isEditMode && editOrderId && (
+                      <>
+                        <ProductionIconButton
+                          tone="neutral"
+                          icon={History}
+                          label="سجل التعديلات"
+                          onClick={() => setRevisionsOpen(true)}
+                        />
+                        <Link
+                          to="/production/orders"
+                          title="إلغاء التعديل"
+                          aria-label="إلغاء التعديل"
+                          className="grid size-8 place-items-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 transition hover:bg-rose-500/15 dark:text-rose-400"
+                        >
+                          <X className="size-3.5" />
+                        </Link>
+                      </>
+                    )}
+                    <Link
+                      to="/production/orders"
+                      title="سجل التشغيلات"
+                      aria-label="سجل التشغيلات"
+                      className="grid size-8 place-items-center rounded-lg border border-border bg-background/80 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    >
+                      <ClipboardList className="size-3.5" />
+                    </Link>
+                    {!isEditMode && (
+                      <>
+                        <Link
+                          to="/milling/milling"
+                          title="طحن حبوب العملاء"
+                          aria-label="طحن حبوب العملاء"
+                          className="grid size-8 place-items-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 transition hover:bg-amber-500/15 dark:text-amber-400"
+                        >
+                          <Wheat className="size-3.5" />
+                        </Link>
+                        <ProductionIconButton
+                          tone="primary"
+                          icon={RefreshCw}
+                          label="تشغيلة جديدة (تفريغ الحقول)"
+                          onClick={handleResetCounter}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {/* منطقة العمل القابلة للتمرير الداخلي */}
-              <div className="space-y-3.5 p-2.5 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scrollbar">
+              <div className="space-y-3 rounded-b-2xl bg-muted/[0.15] p-2.5 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-6 custom-scrollbar">
                 {isEditMode && !canEditProduction && (
-                  <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                  <div className="flex items-center gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300">
                     <ShieldAlert className="size-4 shrink-0" />
                     <span>تعديل أوامر الإنتاج مسموح فقط للمالك أو المدير أو المحاسب.</span>
                   </div>
                 )}
 
                 {isEditMode && canEditProduction && editContextQuery.isLoading && (
-                  <div className="rounded-2xl border border-border/70 bg-muted/30 p-3.5 text-xs text-muted-foreground flex items-center gap-2">
-                    <RefreshCw className="size-4 animate-spin text-primary shrink-0" />
+                  <div className="flex items-center gap-2 rounded-2xl border border-border/70 bg-muted/30 p-3.5 text-xs text-muted-foreground">
+                    <RefreshCw className="size-4 shrink-0 animate-spin text-primary" />
                     <span>جارٍ تحميل بيانات تشغيلة الإنتاج وفحص موانع التعديل…</span>
                   </div>
                 )}
 
                 {isEditMode && canEditProduction && editContextQuery.isError && (
-                  <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300">
                     <span className="flex items-center gap-2">
                       <AlertCircle className="size-4 shrink-0" />
                       <span>
@@ -1251,56 +1692,54 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         )}
                       </span>
                     </span>
-                    <button
-                      type="button"
+                    <ProductionIconButton
+                      tone="rose"
+                      icon={RefreshCw}
+                      label="إعادة المحاولة"
                       onClick={() => void editContextQuery.refetch()}
-                      className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-bold hover:bg-rose-500/15"
-                    >
-                      إعادة المحاولة
-                    </button>
+                    />
                   </div>
                 )}
 
                 {isEditMode && editContext && !editContext.canEdit && (
-                  <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
-                    <div className="font-bold flex items-center gap-2">
+                  <div className="space-y-1.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+                    <div className="flex items-center gap-2 font-bold">
                       <ShieldAlert className="size-4 shrink-0 text-amber-500" />
                       <span>تعذر تعديل هذه التشغيلة لوجود الموانع التالية:</span>
                     </div>
-                    <ul className="list-disc ps-6 space-y-0.5 text-[11px]">
+                    <ul className="list-disc space-y-0.5 ps-6 text-[11px]">
                       {editContext.blockers.map((blocker, i) => (
                         <li key={i}>{blocker}</li>
                       ))}
                     </ul>
                   </div>
                 )}
-                {/* ─── 1. المواد المصروفة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
-                <div className="space-y-2.5 border-b border-border/60 pb-3.5 lg:rounded-2xl lg:border lg:border-border/80 lg:bg-surface-2/30 lg:p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Wheat className="size-4 text-amber-500" />
-                      <h4 className="text-xs font-bold text-foreground">
-                        المواد المصروفة{" "}
-                        <span className="hidden sm:inline">(تُخصم من مخزون المنشأة)</span>
-                      </h4>
-                    </div>
-                    <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 tabular-nums">
-                      {visibleMaterialCount} مادة ·{" "}
-                      {Number.isFinite(estimatedMaterialMass)
-                        ? `${fmtNum(estimatedMaterialMass)} كجم`
-                        : `${fmtNum(estimatedMaterialCost)} ${currencySymbol}`}
-                    </span>
-                  </div>
 
-                  {/* باحث الأصناف الموحّد — نفس مكوّن فاتورة المبيعات (عرض الصنف والبيانات) */}
+                {/* ─── 1. المواد الخام ─── */}
+                <ProductionSection
+                  tone="amber"
+                  icon={Wheat}
+                  title="المواد الخام المصروفة"
+                  subtitle="تُخصم من مخزون المنشأة بالمتوسط المرجّح"
+                  chip={
+                    rawMaterialCount > 0
+                      ? `${toSystemDigits(rawMaterialCount)} مادة · ${
+                          Number.isFinite(estimatedMaterialMass)
+                            ? `${fmtNum(estimatedMaterialMass)} كجم`
+                            : `${fmtNum(estimatedRawCost)} ${currencySymbol}`
+                        }`
+                      : undefined
+                  }
+                >
                   <InvoiceProductFinder
-                    products={materialFinderProducts}
+                    products={rawFinderProducts}
                     isRtl
+                    tone="custody"
                     loading={query.isPending}
                     inputRef={materialSearchInputRef}
                     listId="production-material-results"
-                    placeholder="ابحث عن مادة خام أو مواد تعبئة وتغليف… ( / )"
-                    ariaLabel="ابحث عن مادة مصروفة لإضافتها"
+                    placeholder="ابحث عن مادة خام… ( / )"
+                    ariaLabel="ابحث عن مادة خام لإضافتها"
                     emptyTitle="لا توجد مادة مطابقة"
                     priceOf={(item) => materialUnitCost(productsById.get(item.id))}
                     priceHint="تكلفة"
@@ -1309,43 +1748,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       if (product) handlePickMaterial(product);
                     }}
                   />
-
-                  {/* البنود المختارة — التصميم الموحّد لبنود الفواتير والتسويات */}
                   <ProductionLinesGrid
                     kind="material"
                     isRtl
                     focusLineKey={focusMaterialKey}
                     focusLineRequest={focusMaterialRequest}
-                    lines={materials
-                      .map((line, index) => ({ line, index }))
-                      .filter(({ line }) => line.productId && !isFuelLine(line.productId))
-                      .map(({ line, index }) => {
-                        const product = productsById.get(line.productId);
-                        const choices = getUomChoices(product);
-                        const uom = selectedUom(product, line.uomId);
-                        const baseChoice = choices.find((c) => c.isBase) ?? choices[0];
-                        return {
-                          index,
-                          key: materialLineKey(line.productId, index),
-                          name: product?.name_ar ?? "—",
-                          sku: product?.sku ?? null,
-                          itemClass: product?.item_class ?? null,
-                          itemNature: product?.item_nature ?? null,
-                          inventoryPolicy: product?.inventory_policy ?? null,
-                          quantity: line.quantity,
-                          uomId: line.uomId || uom?.id || "",
-                          units: choices,
-                          available: availableQuantity(line.productId),
-                          baseUnitLabel: baseChoice?.label,
-                          unitCost: materialUnitCost(product) * Number(uom?.factor ?? 1),
-                          batchMode: product?.tracking === "BATCH" ? ("pick" as const) : null,
-                          batchId: line.batchId,
-                          batchOptions: availableBatches(line.productId).map((batch) => ({
-                            id: batch.id,
-                            label: `${batch.batch_number}${batch.expiry_date ? ` · ${batch.expiry_date}` : ""} · ${fmtNum(Number(batch.quantity))}`,
-                          })),
-                        };
-                      })}
+                    lines={materialGridLines((id) => !isPackagingProduct(id))}
                     onQuantityChange={(index, quantity) => updateMaterial(index, { quantity })}
                     onUnitChange={(index, uomId) => updateMaterial(index, { uomId })}
                     onBatchChange={(index, batchId) => updateMaterial(index, { batchId })}
@@ -1354,35 +1762,31 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     }
                     onRequestAdd={() => materialSearchInputRef.current?.focus()}
                     onExitForward={() => focusElement(outputSearchInputRef.current)}
-                    emptyTitle="لا توجد مواد مصروفة بعد"
-                    emptyHint="ابحث بالأعلى عن المواد الخام أو مواد التعبئة والتغليف (شوالات، جواني، أكياس). الديزل يُحسب تلقائياً في السلة."
+                    emptyTitle="لم تُصرف مواد خام بعد"
+                    emptyHint="ابحث بالأعلى عن الحبوب أو المواد الأولية. الديزل يُحسب تلقائياً في الملخص."
                   />
-                </div>
+                </ProductionSection>
 
-                {/* ─── 2. النواتج المستلمة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
-                <div className="space-y-2.5 border-b border-border/60 pb-3.5 lg:rounded-2xl lg:border lg:border-border/80 lg:bg-surface-2/30 lg:p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Package className="size-4 text-emerald-600" />
-                      <h4 className="text-xs font-bold text-foreground">
-                        النواتج المستلمة{" "}
-                        <span className="hidden sm:inline">
-                          (تنقل التكلفة للمخزون وتحدّث المتوسط المرجح)
-                        </span>
-                      </h4>
-                    </div>
-                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      {outputs.length} ناتج ·{" "}
-                      {Number.isFinite(estimatedOutputMass)
-                        ? `${fmtNum(estimatedOutputMass)} كجم`
-                        : "—"}
-                    </span>
-                  </div>
-
-                  {/* باحث الأصناف الموحّد — نفس مكوّن فاتورة المبيعات */}
+                {/* ─── 2. النواتج المستلمة ─── */}
+                <ProductionSection
+                  tone="emerald"
+                  icon={Package}
+                  title="النواتج المستلمة"
+                  subtitle="تنقل التكلفة إلى المخزون وتحدّث المتوسط المرجّح"
+                  chip={
+                    outputCount > 0
+                      ? `${toSystemDigits(outputCount)} ناتج${
+                          Number.isFinite(estimatedOutputMass)
+                            ? ` · ${fmtNum(estimatedOutputMass)} كجم`
+                            : ""
+                        }`
+                      : undefined
+                  }
+                >
                   <InvoiceProductFinder
                     products={outputFinderProducts}
                     isRtl
+                    tone="delivery"
                     loading={query.isPending}
                     inputRef={outputSearchInputRef}
                     listId="production-output-results"
@@ -1394,7 +1798,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       if (product) handlePickOutput(product);
                     }}
                   />
-
                   <ProductionLinesGrid
                     kind="output"
                     isRtl
@@ -1437,738 +1840,541 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       setOutputs((current) => current.filter((_, i) => i !== index))
                     }
                     onRequestAdd={() => outputSearchInputRef.current?.focus()}
-                    onExitForward={() => focusElement(firstCostField()) || goToSubmit()}
+                    onExitForward={() => focusElement(costSearchInputRef.current) || goToSubmit()}
                     emptyTitle="لا توجد نواتج بعد"
                     emptyHint="ابحث بالأعلى عن المنتجات التامة أو النواتج الجانبية وأدخل الكمية المستلمة."
                   />
-                </div>
+                </ProductionSection>
 
-                <MillingPanel className="[&_[data-section-subtitle]]:hidden sm:[&_[data-section-subtitle]]:block">
-                  <MillingSectionTitle
-                    icon={<Coins className="h-4 w-4" />}
-                    title="تكاليف مباشرة للتشغيلة"
-                    subtitle="أضف فقط التكلفة التي تستطيع تحديدها لهذه التشغيلة مباشرة. الإيجار والكهرباء والصيانة المشتركة تسجل كمصروفات عامة."
-                    action={
-                      <div className="flex flex-wrap items-center gap-2">
-                        {canDirectPostCosts && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDirectCosts((current) => [
-                                ...current,
-                                blankDirectCost(eligibleCostCategories[0]?.id ?? ""),
-                              ])
-                            }
-                            className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition cursor-pointer"
-                          >
-                            <Plus className="h-4 w-4" /> إضافة بند تكلفة
-                          </button>
-                        )}
-                        {!canDirectPostCosts && (
-                          <button
-                            type="button"
-                            onClick={() => setQuickExpenseOpen(true)}
-                            className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition"
-                          >
-                            <Plus className="h-4 w-4" /> تسجيل مصروف للاعتماد
-                          </button>
-                        )}
-                      </div>
-                    }
-                  />
-                  <div
-                    className={cn(
-                      "space-y-4 p-3 sm:p-4",
-                      // لا مساحة فارغة على الجوال ما دام لا يوجد بند تكلفة يُعرض.
-                      directCosts.length === 0 &&
-                        expenses.length === 0 &&
-                        !(canAllocateExpenses && expenseSources.length > 0) &&
-                        "hidden sm:block",
-                    )}
-                  >
-                    {/* 1. المسار البسيط المباشر: اختر البند والمبلغ وطريقة السداد */}
-                    {canDirectPostCosts && (
-                      <div className="space-y-2.5">
-                        {directCosts.length === 0 ? (
-                          <div className="hidden flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed sm:flex border-border/80 bg-surface-2/30 p-3.5">
-                            <div className="space-y-0.5">
-                              <p className="text-xs font-bold text-foreground">
-                                لا توجد تكاليف مباشرة مضافة بعد (اختياري)
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                أضف مبلغًا مباشرًا يمكن ربطه بهذه التشغيلة فقط، مثل أجرة عامل خاص
-                                بها أو وقود مقاس لها أو مواد تعبئة غير مخزنية. لا تضف المصاريف
-                                المشتركة أو المواد المصروفة من المخزون هنا.
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDirectCosts([
-                                  blankDirectCost(eligibleCostCategories[0]?.id ?? ""),
-                                ])
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer"
-                            >
-                              <Plus className="h-3.5 w-3.5" /> إضافة تكلفة مباشرة
-                            </button>
-                          </div>
-                        ) : (
-                          directCosts.map((line, index) => (
-                            <div
-                              key={index}
-                              data-production-cost-row
-                              className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[1.8fr_1fr_1.4fr_1.2fr_auto]"
-                            >
-                              <MillingField label="بند التكلفة / الحساب">
-                                <div data-cost-focus-next className="w-full">
-                                  <ExpenseCategoryPicker
-                                    categories={eligibleCostCategories}
-                                    value={line.categoryId}
-                                    onChange={(value) =>
-                                      setDirectCosts((current) =>
-                                        current.map((item, i) =>
-                                          i === index ? { ...item, categoryId: value } : item,
-                                        ),
-                                      )
-                                    }
-                                    lang="ar"
-                                    label="بند التكلفة / الحساب"
-                                    emptyLabel="اختر بند التكلفة…"
-                                    className="w-full"
-                                    loading={expenseLookups.isLoading}
-                                    error={expenseLookups.isError}
-                                    onRetry={() => void expenseLookups.refetch()}
-                                  />
-                                </div>
-                              </MillingField>
-
-                              <MillingField label="المبلغ">
-                                <QuantityInput
-                                  data-form-nav=""
-                                  value={line.amount === "" ? null : Number(line.amount)}
-                                  onValueChange={(value) => {
-                                    const nextAmount = value == null ? "" : String(value);
-                                    setDirectCosts((current) =>
-                                      current.map((item, i) =>
-                                        i === index
-                                          ? {
-                                              ...item,
-                                              amount: nextAmount,
-                                              // لا يُفصل السطر عن الاحتساب التلقائي إلا بتعديل فعلي للمبلغ
-                                              autoLabor:
-                                                Number(nextAmount || 0) === Number(item.amount || 0)
-                                                  ? item.autoLabor
-                                                  : false,
-                                            }
-                                          : item,
-                                      ),
-                                    );
-                                  }}
-                                  min={0}
-                                  decimals={2}
-                                  size="lg"
-                                  className={rowControlInputClass}
-                                  aria-label="مبلغ تكلفة التحويل"
-                                  onKeyDown={(event) => {
-                                    // آخر تكلفة ← زر الترحيل مباشرة
-                                    if (event.key !== "Enter") return;
-                                    event.preventDefault();
-                                    goToSubmit();
-                                  }}
-                                />
-                                {line.note === "أجور عمالة مباشرة" && laborPerBag > 0 && (
-                                  <button
-                                    type="button"
-                                    tabIndex={-1}
-                                    onClick={() =>
-                                      setDirectCosts((current) =>
-                                        current.map((item, i) =>
-                                          i === index
-                                            ? {
-                                                ...item,
-                                                amount:
-                                                  autoLaborAmount > 0
-                                                    ? String(autoLaborAmount)
-                                                    : "",
-                                                autoLabor: true,
-                                              }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                    className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
-                                    title="إعادة الاحتساب التلقائي"
-                                  >
-                                    {fmtNum(rawUnitsCount)} وحدة مادة أولية × {fmtNum(laborPerBag)}{" "}
-                                    = {fmtNum(autoLaborAmount)}
-                                    {!line.autoLabor ? " · (يدوي — اضغط للاحتساب)" : ""}
-                                  </button>
-                                )}
-                              </MillingField>
-
-                              <MillingField label="طريقة السداد">
-                                <DynamicPaymentSelector
-                                  context="expenses"
-                                  value={line.paymentMethod}
-                                  onChange={(method) =>
-                                    setDirectCosts((current) =>
-                                      current.map((item, i) =>
-                                        i === index ? { ...item, paymentMethod: method } : item,
-                                      ),
-                                    )
-                                  }
-                                  settlement={line.settlement}
-                                  onSettlementChange={(settlement) =>
-                                    setDirectCosts((current) =>
-                                      current.map((item, i) =>
-                                        i === index ? { ...item, settlement } : item,
-                                      ),
-                                    )
-                                  }
-                                  includeCredit={true}
-                                  triggerClassName="h-11 rounded-xl border-border/80 bg-surface"
-                                />
-                              </MillingField>
-
-                              <MillingField label="ملاحظة / بيان">
-                                <MillingInput
-                                  value={line.note}
-                                  onChange={(event) =>
-                                    setDirectCosts((current) =>
-                                      current.map((item, i) =>
-                                        i === index ? { ...item, note: event.target.value } : item,
-                                      ),
-                                    )
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key !== "Enter") return;
-                                    event.preventDefault();
-                                    advanceInCostRow(index);
-                                  }}
-                                  placeholder="اختياري (مثلاً: أجر وردية)"
-                                  className="h-11"
-                                />
-                              </MillingField>
-
-                              <div className="flex items-end justify-end">
-                                <button
-                                  type="button"
-                                  aria-label="حذف بند التكلفة"
-                                  onClick={() =>
-                                    setDirectCosts((current) =>
-                                      current.filter((_, i) => i !== index),
-                                    )
-                                  }
-                                  className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-
-                    {expenses.length > 0 && (
-                      <div className="space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.035] p-3">
-                        <p className="text-xs font-bold text-foreground">تكاليف مباشرة مضافة</p>
-                        {expenses.map((line, index) => {
-                          const source = expenseSources.find(
-                            (item) => item.expense_line_id === line.expenseLineId,
-                          );
-                          return (
-                            <div
-                              key={line.expenseLineId}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/70 px-3 py-2 text-xs"
-                            >
-                              <span className="min-w-0 truncate font-medium">
-                                {source?.account_name_ar || source?.category_name || "تكلفة مباشرة"}
-                                {source?.reference ? ` · ${source.reference}` : ""}
-                              </span>
-                              <span className="font-bold tabular-nums">
-                                {fmtNum(Number(line.amount))} {currencySymbol}
-                              </span>
-                              <button
-                                type="button"
-                                aria-label="إزالة التكلفة من التشغيلة"
-                                onClick={() =>
-                                  setExpenses((current) => current.filter((_, i) => i !== index))
-                                }
-                                className="rounded-full p-1.5 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {canAllocateExpenses &&
-                      expenseSources.some(
-                        (source) =>
-                          !expenses.some((line) => line.expenseLineId === source.expense_line_id),
-                      ) && (
-                        <div className="space-y-2 rounded-xl border border-border/60 bg-surface-2/20 p-3">
-                          <p className="text-xs font-bold text-foreground">
-                            تكاليف مباشرة مسجلة مسبقًا
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            تظهر هنا التكاليف المباشرة غير المربوطة بتشغيلة. أضف القيمة كاملة إذا
-                            كانت تخص هذه التشغيلة.
-                          </p>
-                          {expenseSources
-                            .filter(
-                              (source) =>
-                                !expenses.some(
-                                  (line) => line.expenseLineId === source.expense_line_id,
-                                ),
-                            )
-                            .map((source) => (
-                              <div
-                                key={source.expense_line_id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/70 px-3 py-2 text-xs"
-                              >
-                                <span className="min-w-0 truncate font-medium">
-                                  {source.account_name_ar || source.category_name} ·{" "}
-                                  {source.reference}
-                                </span>
-                                <span className="font-bold tabular-nums">
-                                  {fmtNum(Number(source.available_amount))} {currencySymbol}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpenses((current) => [
-                                      ...current,
-                                      {
-                                        expenseLineId: source.expense_line_id,
-                                        amount: String(source.available_amount),
-                                        basis: "تحميل مباشر على التشغيلة",
-                                        note: "",
-                                      },
-                                    ])
-                                  }
-                                  className="rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15"
-                                >
-                                  إضافة للتشغيلة
-                                </button>
-                              </div>
-                            ))}
-                        </div>
+                {/* ─── 3. التكاليف المباشرة — نفس الباحث والبنود ─── */}
+                <ProductionSection
+                  tone="sky"
+                  icon={Coins}
+                  title="التكاليف المباشرة"
+                  subtitle="أجور عمالة، وقود مقاس، تعبئة غير مخزنية — ما يخص هذه التشغيلة فقط"
+                  chip={
+                    costGridLines.length > 0
+                      ? `${toSystemDigits(costGridLines.length)} بند · ${fmtNum(estimatedConversionCost)} ${currencySymbol}`
+                      : undefined
+                  }
+                  actions={
+                    <ProductionIconButton
+                      tone="sky"
+                      icon={FilePlus2}
+                      label="تسجيل مصروف للاعتماد"
+                      onClick={() => setQuickExpenseOpen(true)}
+                    />
+                  }
+                >
+                  {costFinderItems.length > 0 || costGridLines.length > 0 ? (
+                    <InvoiceProductFinder
+                      products={costFinderItems}
+                      isRtl
+                      tone="cost"
+                      hideRoleBadge
+                      inputRef={costSearchInputRef}
+                      listId="production-cost-results"
+                      placeholder="ابحث عن بند تكلفة: أجور، ديزل مقاس، تعبئة…"
+                      ariaLabel="ابحث عن بند تكلفة مباشرة"
+                      emptyTitle="لا يوجد بند تكلفة مطابق"
+                      priceOf={(item) => (item.id.startsWith("exp:") ? item.sale_price : 0)}
+                      priceHint="متاح"
+                      renderLeading={(item, active) => (
+                        <ProductionToneAvatar
+                          tone="sky"
+                          active={active}
+                          icon={
+                            item.id.startsWith("exp:")
+                              ? Receipt
+                              : costIconFor(costCategoryById.get(item.id.slice(4))?.account_code)
+                          }
+                        />
                       )}
-                  </div>
-                </MillingPanel>
-
-                <MillingPanel className="[&_[data-section-subtitle]]:hidden sm:[&_[data-section-subtitle]]:block">
-                  <MillingSectionTitle
-                    icon={<Scale className="h-4 w-4" />}
-                    title="الفاقد الإنتاجي"
-                    subtitle="الفاقد الطبيعي يظل ضمن تكلفة النواتج، وغير الطبيعي يُفصل إلى حساب الفاقد والتلف (5921)."
-                    action={
-                      <button
-                        type="button"
-                        disabled={massUnits.length === 0 && outputs.length === 0}
-                        onClick={() =>
-                          setLosses((current) => [
-                            ...current,
-                            {
-                              type: "NORMAL",
-                              quantity: "",
-                              uomId: kiloUnit?.id ?? massUnits[0]?.id ?? "",
-                              productId: "",
-                              reason: "",
-                            },
-                          ])
-                        }
-                        className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted transition disabled:opacity-50 cursor-pointer"
-                      >
-                        <Plus className="h-4 w-4" /> إضافة فاقد
-                      </button>
-                    }
-                  />
-                  {losses.length > 0 && (
-                    <div className="space-y-3 p-4">
-                      {losses.map((line, index) => {
-                        return (
-                          <div
-                            key={index}
-                            className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.2fr_1.8fr_auto]"
-                          >
-                            <MillingField label="تصنيف الفاقد">
-                              <MillingSelect
-                                value={line.type}
-                                onChange={(event) =>
-                                  setLosses((current) =>
-                                    current.map((item, i) =>
-                                      i === index
-                                        ? { ...item, type: event.target.value as LossDraft["type"] }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                className={rowSelectClass}
-                              >
-                                <option value="NORMAL">طبيعي</option>
-                                <option value="ABNORMAL">غير طبيعي</option>
-                              </MillingSelect>
-                            </MillingField>
-                            <MillingField label="الكمية">
-                              <QuantityInput
-                                value={line.quantity === "" ? null : Number(line.quantity)}
-                                onValueChange={(value) =>
-                                  setLosses((current) =>
-                                    current.map((item, i) =>
-                                      i === index
-                                        ? { ...item, quantity: value == null ? "" : String(value) }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                min={0}
-                                decimals={3}
-                                size="lg"
-                                className={rowControlInputClass}
-                                aria-label="كمية الفاقد"
-                              />
-                            </MillingField>
-                            <MillingField
-                              label={line.productId ? "الوحدة (وحدة الصنف)" : "وحدة الكتلة"}
-                              hint={
-                                line.productId
-                                  ? "يُحوَّل تلقائياً إلى مكافئ كتلي (كجم) من الصنف."
-                                  : "أو فعّل الفاقد العددي بوحدة الناتج."
-                              }
-                            >
-                              {line.productId ? (
-                                <MillingSelect
-                                  value={line.productId}
-                                  onChange={(event) =>
-                                    setLosses((current) =>
-                                      current.map((item, i) =>
-                                        i === index
-                                          ? { ...item, productId: event.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className={rowSelectClass}
-                                >
-                                  {outputs
-                                    .filter((output) => output.productId)
-                                    .map((output, outputIndex) => (
-                                      <option
-                                        key={`${output.productId}-${outputIndex}`}
-                                        value={output.productId}
-                                      >
-                                        {productOption(
-                                          products.find((item) => item.id === output.productId)!,
-                                        )}
-                                      </option>
-                                    ))}
-                                </MillingSelect>
-                              ) : (
-                                <MillingSelect
-                                  value={line.uomId}
-                                  onChange={(event) =>
-                                    setLosses((current) =>
-                                      current.map((item, i) =>
-                                        i === index ? { ...item, uomId: event.target.value } : item,
-                                      ),
-                                    )
-                                  }
-                                  className={rowSelectClass}
-                                >
-                                  {massUnits.map((unit) => (
-                                    <option key={unit.id} value={unit.id}>
-                                      {unit.name_ar || unit.short_name}
-                                    </option>
-                                  ))}
-                                </MillingSelect>
-                              )}
-                              {outputs.every((output) => !output.productId) ? null : (
-                                <label className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(line.productId)}
-                                    onChange={(event) =>
-                                      setLosses((current) =>
-                                        current.map((item, i) =>
-                                          i === index
-                                            ? {
-                                                ...item,
-                                                productId: event.target.checked
-                                                  ? (outputs.find((output) => output.productId)
-                                                      ?.productId ?? "")
-                                                  : "",
-                                              }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                  />
-                                  فاقد عددي بوحدة الصنف (كيس تالف مثلاً)
-                                </label>
-                              )}
-                            </MillingField>
-                            <MillingField label="سبب الفاقد">
-                              <MillingInput
-                                value={line.reason}
-                                onChange={(event) =>
-                                  setLosses((current) =>
-                                    current.map((item, i) =>
-                                      i === index ? { ...item, reason: event.target.value } : item,
-                                    ),
-                                  )
-                                }
-                                placeholder="يُطلب عند تسجيل الفاقد (3 أحرف فأكثر)"
-                                className="h-11"
-                              />
-                            </MillingField>
-                            <div className="flex items-end justify-end">
-                              <button
-                                type="button"
-                                aria-label="حذف الفاقد"
-                                onClick={() =>
-                                  setLosses((current) => current.filter((_, i) => i !== index))
-                                }
-                                className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                      renderMeta={(item) => (
+                        <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                          {item.sku && (
+                            <span className="font-mono">{toSystemDigits(item.sku)}</span>
+                          )}
+                          <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1 text-[9px] font-semibold text-sky-700 dark:text-sky-300">
+                            {item.id.startsWith("exp:") ? "مصروف مسجّل" : "يُسدَّد الآن"}
+                          </span>
+                        </span>
+                      )}
+                      onPick={handlePickCost}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-sky-500/30 bg-sky-500/[0.04] p-3 text-[11px] text-muted-foreground">
+                      لا توجد بنود تكلفة مباشرة متاحة. استخدم زر التسجيل لإرسال مصروف للاعتماد.
                     </div>
                   )}
-                </MillingPanel>
+                  {costGridLines.length > 0 ? (
+                    <ProductionCostLinesGrid
+                      lines={costGridLines}
+                      currency={currencySymbol}
+                      focusLineKey={focusCostKey}
+                      focusLineRequest={focusCostRequest}
+                      onAmountChange={(line, amount) =>
+                        // الخروج من الحقل يعيد إرسال المبلغ نفسه: لا يوقف الاحتساب التلقائي للأجور.
+                        (Number(amount) || 0) === (Number(line.amount) || 0) && amount !== ""
+                          ? undefined
+                          : line.kind === "direct"
+                            ? updateDirectCost(line.index, { amount, autoLabor: false })
+                            : setExpenses((current) =>
+                                current.map((item, i) =>
+                                  i === line.index ? { ...item, amount } : item,
+                                ),
+                              )
+                      }
+                      onPaymentChange={(line, paymentMethod) =>
+                        updateDirectCost(line.index, { paymentMethod })
+                      }
+                      onSettlementChange={(line, settlement) =>
+                        updateDirectCost(line.index, {
+                          settlement,
+                          paymentMethod: settlement.method,
+                        })
+                      }
+                      onNoteChange={(line, note) =>
+                        line.kind === "direct"
+                          ? updateDirectCost(line.index, { note })
+                          : setExpenses((current) =>
+                              current.map((item, i) =>
+                                i === line.index ? { ...item, note } : item,
+                              ),
+                            )
+                      }
+                      onRecalc={(line) =>
+                        updateDirectCost(line.index, {
+                          amount: String(Math.round(rawUnitsCount * laborPerBag * 100) / 100),
+                          autoLabor: true,
+                        })
+                      }
+                      onRemove={(line) =>
+                        line.kind === "direct"
+                          ? setDirectCosts((current) => current.filter((_, i) => i !== line.index))
+                          : setExpenses((current) => current.filter((_, i) => i !== line.index))
+                      }
+                      onExitForward={() => {
+                        if (packagingOpen) focusElement(packagingSearchInputRef.current);
+                        else if (lossesOpen) focusElement(lossSearchInputRef.current);
+                        else goToSubmit();
+                      }}
+                    />
+                  ) : (
+                    <DocumentLinesEmptyState
+                      isRtl
+                      shortcut={null}
+                      onRequestAdd={() => costSearchInputRef.current?.focus()}
+                      actionLabel="اختر بند تكلفة"
+                      accentClassName="from-sky-400/25 to-sky-500/5 text-sky-600 ring-sky-500/20"
+                      icon={Coins}
+                      title="لا توجد تكاليف مباشرة (اختياري)"
+                      hint="أجور العمالة تُضاف تلقائياً من الإعدادات حسب عدد وحدات المواد الخام. الإيجار والكهرباء والصيانة المشتركة تُسجّل كمصروفات عامة."
+                    />
+                  )}
+                </ProductionSection>
+
+                {/* ─── 4. مواد التعبئة والتغليف — اختيارية، تحت التكاليف المباشرة ─── */}
+                <ProductionSection
+                  tone="violet"
+                  icon={Package2}
+                  title="مواد التعبئة والتغليف"
+                  subtitle="شوالات وجواني وأكياس تُصرف من المخزون"
+                  collapsedHint={
+                    packagingCount > 0
+                      ? `${toSystemDigits(packagingCount)} مادة · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      : "اضغط لإضافة شوالات أو أكياس للتشغيلة (اختياري)"
+                  }
+                  chip={
+                    packagingCount > 0
+                      ? `${toSystemDigits(packagingCount)} · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      : undefined
+                  }
+                  collapsible
+                  open={packagingOpen}
+                  onToggle={() => {
+                    const next = !packagingOpen;
+                    setPackagingOpenState(next);
+                    if (next) requestAnimationFrame(() => packagingSearchInputRef.current?.focus());
+                  }}
+                >
+                  <InvoiceProductFinder
+                    products={packagingFinderProducts}
+                    isRtl
+                    tone="packaging"
+                    loading={query.isPending}
+                    inputRef={packagingSearchInputRef}
+                    listId="production-packaging-results"
+                    placeholder="ابحث عن شوال أو كيس أو جونية…"
+                    ariaLabel="ابحث عن مادة تعبئة لإضافتها"
+                    emptyTitle="لا توجد مادة تعبئة مطابقة"
+                    priceOf={(item) => materialUnitCost(productsById.get(item.id))}
+                    priceHint="تكلفة"
+                    onPick={(item) => {
+                      const product = productsById.get(item.id);
+                      if (product) handlePickMaterial(product);
+                    }}
+                  />
+                  <ProductionLinesGrid
+                    kind="material"
+                    isRtl
+                    focusLineKey={focusMaterialKey}
+                    focusLineRequest={focusMaterialRequest}
+                    lines={materialGridLines((id) => isPackagingProduct(id))}
+                    onQuantityChange={(index, quantity) => updateMaterial(index, { quantity })}
+                    onUnitChange={(index, uomId) => updateMaterial(index, { uomId })}
+                    onBatchChange={(index, batchId) => updateMaterial(index, { batchId })}
+                    onRemove={(index) =>
+                      setMaterials((current) => current.filter((_, i) => i !== index))
+                    }
+                    onRequestAdd={() => packagingSearchInputRef.current?.focus()}
+                    onExitForward={() => {
+                      if (lossesOpen) focusElement(lossSearchInputRef.current);
+                      else goToSubmit();
+                    }}
+                    emptyTitle="لا توجد مواد تعبئة"
+                    emptyHint="مواد التعبئة لا تدخل في عدد وحدات الديزل والأجور."
+                  />
+                </ProductionSection>
+
+                {/* ─── 5. الفاقد الإنتاجي — قسم مطوي افتراضياً ─── */}
+                <ProductionSection
+                  tone="rose"
+                  icon={Scale}
+                  title="الفاقد الإنتاجي"
+                  subtitle="الطبيعي يبقى في تكلفة النواتج، وغير الطبيعي يُفصل إلى حساب 5921"
+                  collapsedHint={
+                    losses.length > 0
+                      ? `${toSystemDigits(losses.length)} فاقد · ≈ ${fmtNum(estimatedLossMass)} كجم`
+                      : unexplainedMassKg > 0
+                        ? `فرق غير مسجّل في ميزان الكتلة: ${fmtNum(unexplainedMassKg)} كجم`
+                        : "اضغط لتسجيل فاقد وزني أو تالف من النواتج (اختياري)"
+                  }
+                  chip={
+                    losses.length > 0
+                      ? `${toSystemDigits(losses.length)} · ≈ ${fmtNum(estimatedLossMass)} كجم`
+                      : undefined
+                  }
+                  actions={
+                    lossesOpen && unexplainedMassKg > 0 && massUnits.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => addLoss("", String(unexplainedMassKg))}
+                        title="تسجيل فرق ميزان الكتلة كفاقد"
+                        className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 text-[11px] font-bold text-rose-700 transition hover:bg-rose-500/15 dark:text-rose-300"
+                      >
+                        <Wand2 className="size-3.5" />
+                        <span className="tabular-nums">{fmtNum(unexplainedMassKg)} كجم</span>
+                      </button>
+                    ) : undefined
+                  }
+                  collapsible
+                  open={lossesOpen}
+                  onToggle={() => {
+                    const next = !lossesOpen;
+                    setLossesOpenState(next);
+                    if (next) requestAnimationFrame(() => lossSearchInputRef.current?.focus());
+                  }}
+                >
+                  <InvoiceProductFinder
+                    products={lossFinderItems}
+                    isRtl
+                    tone="loss"
+                    hideRoleBadge
+                    inputRef={lossSearchInputRef}
+                    listId="production-loss-results"
+                    placeholder="فاقد وزني، أو تالف من أحد النواتج…"
+                    ariaLabel="ابحث عن نوع الفاقد"
+                    emptyTitle="أضف نواتج أولاً لتسجيل تالف منها"
+                    priceOf={() => 0}
+                    renderLeading={(item, active) => (
+                      <ProductionToneAvatar
+                        tone="rose"
+                        active={active}
+                        icon={item.id === "mass" ? Scale : PackageX}
+                      />
+                    )}
+                    renderMeta={(item) => (
+                      <span className="text-[10.5px] text-muted-foreground">
+                        {item.id === "mass" ? "بالكيلوجرام أو بوحدة كتلة" : "بعدد وحدات الناتج"}
+                      </span>
+                    )}
+                    onPick={(item) => addLoss(item.id === "mass" ? "" : item.id.slice(4))}
+                  />
+                  {lossGridLines.length > 0 ? (
+                    <ProductionLossLinesGrid
+                      lines={lossGridLines}
+                      focusLineKey={focusLossKey}
+                      focusLineRequest={focusLossRequest}
+                      onTypeChange={(line, type) => updateLoss(line.index, { type })}
+                      onQuantityChange={(line, quantity) => updateLoss(line.index, { quantity })}
+                      onUnitChange={(line, uomId) => updateLoss(line.index, { uomId })}
+                      onReasonChange={(line, reason) => updateLoss(line.index, { reason })}
+                      onRemove={(line) =>
+                        setLosses((current) => current.filter((_, i) => i !== line.index))
+                      }
+                      onExitForward={goToSubmit}
+                    />
+                  ) : (
+                    <DocumentLinesEmptyState
+                      isRtl
+                      shortcut={null}
+                      onRequestAdd={() => lossSearchInputRef.current?.focus()}
+                      actionLabel="اختر نوع الفاقد"
+                      accentClassName="from-rose-400/25 to-rose-500/5 text-rose-600 ring-rose-500/20"
+                      icon={Scale}
+                      title="لا يوجد فاقد مسجّل"
+                      hint="اختر «فاقد وزني» للهدر بالكيلو، أو ناتجاً لتسجيل عبوات تالفة منه."
+                    />
+                  )}
+                </ProductionSection>
               </div>
             </div>
 
-            {/* سلة ملخص التشغيلة الثابتة في اليسار — تضم بيانات التشغيلة وحساب التكاليف التلقائي وزر الترحيل */}
-            <div className="lg:col-span-5 xl:col-span-4 flex flex-col lg:h-full lg:min-h-0">
-              <MillingPanel className="flex flex-col lg:min-h-0 lg:flex-1">
-                <div className="shrink-0">
-                  <MillingSectionTitle
-                    icon={<WarehouseIcon className="h-4 w-4" />}
-                    title="ملخص التشغيلة (السلة)"
-                    subtitle="بيانات التشغيلة وحساب التكلفة الفوري"
-                    action={
-                      <span className="rounded-xl border border-border/70 bg-surface-2/60 px-2.5 py-1 text-[11px] font-bold tabular-nums text-muted-foreground">
-                        {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length}{" "}
-                        ناتج
-                        {dieselLine ? " · ديزل" : ""}
-                      </span>
-                    }
-                  />
+            {/* ─── سلة التشغيلة: نفس بنية سلة فاتورة المبيعات ─── */}
+            <div className="flex min-w-0 flex-col lg:h-full lg:min-h-0">
+              <div className="relative flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:min-h-0 lg:flex-1">
+                {/* ترويسة السلة: الاسم وعدد البنود */}
+                <div className="flex shrink-0 items-center gap-2.5 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2.5">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/20">
+                    <Factory className="size-4" strokeWidth={2.1} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="truncate text-[13px] font-bold text-foreground">
+                      سلة التشغيل والإنتاج
+                    </h4>
+                    <p className="truncate text-[10.5px] text-muted-foreground">
+                      بيانات التشغيلة وحساب التكلفة الفوري
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
+                    {toSystemDigits(visibleMaterialCount)} مادة · {toSystemDigits(outputCount)} ناتج
+                  </span>
                 </div>
 
-                <div className="space-y-3 p-2.5 sm:p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scrollbar">
-                  {/* بيانات التشغيلة مدمجة داخل السلة لتوفير المساحة */}
-                  <div className="space-y-2.5 rounded-xl border border-border/70 bg-surface-2/40 p-3">
-                    <MillingField label="المستودع / المخزن *">
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <WarehousePicker
-                          options={(data?.warehouses ?? []).map((w) => ({
-                            id: w.id,
-                            name: w.name,
-                            name_ar: w.name_ar,
-                            is_default: Boolean(w.is_default),
-                          }))}
-                          value={warehouseId}
-                          onChange={setWarehouseId}
-                          lang="ar"
-                          onAddNew={() => setQuickWarehouseOpen(true)}
-                          className="h-10 min-w-0 flex-1 rounded-xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setQuickWarehouseOpen(true)}
-                          className="grid size-9 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 cursor-pointer"
-                          title="إضافة مستودع جديد"
-                          aria-label="إضافة مستودع جديد"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </MillingField>
-
-                    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1 2xl:grid-cols-2">
-                      <MillingField label="تاريخ الإنتاج *">
-                        <PosDatePicker
-                          value={productionDate}
-                          onChange={setProductionDate}
-                          lang="ar"
-                          label="تاريخ الإنتاج"
-                          fiscalGuard
-                          className="w-full"
-                          controlClassName="h-10 rounded-xl border-border/80 bg-background/80 text-xs"
-                        />
-                      </MillingField>
-                      <MillingField label="ملاحظات">
-                        <MillingInput
-                          value={notes}
-                          onChange={(event) => setNotes(event.target.value)}
-                          placeholder="اختياري"
-                          className="h-10 rounded-xl"
-                        />
-                      </MillingField>
+                <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
+                  {/* ① المستودع — مع زر الإضافة الدائري الموحّد */}
+                  <div className="space-y-1.5 px-3 py-2.5">
+                    <span className={basketStepLabel}>
+                      <span className={basketStepNumber}>١</span>
+                      المستودع / المخزن
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <WarehousePicker
+                        options={warehouseOptions}
+                        value={warehouseId}
+                        onChange={setWarehouseId}
+                        lang="ar"
+                        onAddNew={() => setQuickWarehouseOpen(true)}
+                        className="h-10 min-w-0 flex-1 rounded-xl text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setQuickWarehouseOpen(true)}
+                        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95"
+                        title="إضافة مستودع جديد"
+                        aria-label="إضافة مستودع جديد"
+                      >
+                        <Plus className="size-5" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* الديزل منفصل عن المواد الخام — نفس بطاقة شاشة الطحن.
-                    الكمية = عدد وحدات المواد الأولية × معدل الإعدادات (0.7 افتراضياً)،
-                    ولا تدخل مواد التعبئة والتغليف في هذا العدد. */}
-                  {dieselEnabled && (
-                    <MillingOperationCosts
-                      mode="production"
-                      warehouseId={warehouseId}
-                      milledBags={rawUnitsCount}
-                      unitWord="وحدة"
-                      showLabor={false}
-                      followBags={!isEditMode}
-                      title="ديزل التشغيلة"
-                      subtitle="يُحسب تلقائياً من عدد المواد الأولية × معدل الإعدادات"
-                      value={dieselCardValue}
-                      onChange={handleDieselChange}
+                  <div className="h-px bg-border/60" aria-hidden />
+
+                  {/* ② تاريخ الإنتاج — حقل مستقل */}
+                  <div className="space-y-1.5 px-3 py-2.5">
+                    <span className={basketStepLabel}>
+                      <span className={basketStepNumber}>٢</span>
+                      تاريخ الإنتاج
+                    </span>
+                    <PosDatePicker
+                      value={productionDate}
+                      onChange={setProductionDate}
+                      lang="ar"
+                      label="تاريخ الإنتاج"
+                      fiscalGuard
+                      className="w-full"
+                      controlClassName="h-10 w-full rounded-xl text-xs"
                     />
+                  </div>
+
+                  {/* ③ الديزل — البطاقة الكاملة نفسها كما في شاشة الطحن */}
+                  {dieselEnabled && (
+                    <>
+                      <div className="h-px bg-border/60" aria-hidden />
+                      <div className="px-3 py-2.5">
+                        <MillingOperationCosts
+                          mode="production"
+                          warehouseId={warehouseId}
+                          milledBags={rawUnitsCount}
+                          unitWord="وحدة"
+                          showLabor={false}
+                          followBags={!isEditMode}
+                          title="ديزل التشغيلة"
+                          subtitle="يُحسب تلقائياً من عدد المواد الأولية × معدل الإعدادات"
+                          value={dieselCardValue}
+                          onChange={handleDieselChange}
+                        />
+                      </div>
+                    </>
                   )}
 
-                  {/* تفصيل التكاليف المحسوبة تلقائياً — بطاقة POS */}
-                  <PosTotalsCard
-                    countLabel="المواد المصروفة"
-                    count={visibleMaterialCount}
-                    rows={[
-                      {
-                        label: "تكلفة المواد (متوسط مرجح تقديري)",
-                        value: `${fmtNum(estimatedMaterialCost - estimatedDieselCost)} ${currencySymbol}`,
-                      },
-                      ...(estimatedDieselCost > 0
-                        ? [
-                            {
-                              label: `الديزل (${fmtNum(Number(dieselLine?.quantity) || 0)})`,
-                              value: `${fmtNum(estimatedDieselCost)} ${currencySymbol}`,
-                            } as PosTotalsRow,
-                          ]
-                        : []),
-                      {
-                        label: `التكاليف المباشرة (${directCosts.filter((d) => Number(d.amount) > 0).length + expenses.filter((e) => Number(e.amount) > 0).length})`,
-                        value: (
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            {fmtNum(estimatedConversionCost)} {currencySymbol}
-                          </span>
-                        ),
-                      },
-                      ...(Number.isFinite(estimatedMaterialMass) &&
-                      Number.isFinite(estimatedOutputMass)
-                        ? [
-                            {
-                              label: "ميزان الكتلة (كجم مدخل ← ناتج)",
-                              value: (
-                                <span className="text-sky-600 dark:text-sky-400 font-mono text-[11px]">
-                                  {fmtNum(estimatedMaterialMass)} ←{" "}
-                                  {fmtNum(estimatedOutputMass + estimatedLossMass)}
-                                </span>
-                              ),
-                            } as PosTotalsRow,
-                          ]
-                        : []),
-                    ]}
-                    totalLabel="إجمالي تكلفة التشغيلة"
-                    total={`${fmtNum(estimatedTotalRunCost)} ${currencySymbol}`}
-                  />
+                  {/* معلومات إضافية (الملاحظة) — نفس حاوية الإخفاء في سلة المبيعات */}
+                  <div className="border-t border-border/60 px-3 py-1.5">
+                    <button
+                      type="button"
+                      data-form-nav
+                      onClick={() => setShowAdditional((visible) => !visible)}
+                      aria-expanded={showAdditional}
+                      className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="size-3 text-primary" />
+                        معلومات إضافية (الملاحظة)
+                      </span>
+                      {notes.trim() ? (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                          مُدخل
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-primary">
+                          {showAdditional ? "إخفاء ▲" : "إظهار ▼"}
+                        </span>
+                      )}
+                    </button>
+                    {showAdditional && (
+                      <div className="mt-2 pb-1 animate-in fade-in duration-200">
+                        <PosLabeledField
+                          label="الملاحظة"
+                          icon={<StickyNote className="size-3" />}
+                          htmlFor="production-run-note"
+                        >
+                          <input
+                            id="production-run-note"
+                            value={notes}
+                            onChange={(event) => setNotes(event.target.value)}
+                            data-form-nav
+                            placeholder="ملاحظة على التشغيلة (اختياري)"
+                            className={POS_FIELD_CLASS}
+                          />
+                        </PosLabeledField>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
+                {/* الإجماليات + الترحيل — مثبتة أسفل السلة كما في سلة المبيعات */}
                 <div
                   className={cn(
-                    "shrink-0 space-y-2.5 border-t border-border/60 bg-surface-1/95 p-3",
-                    // على الجوال زر الترحيل في الشريط الثابت بالأسفل؛ يبقى هنا التنبيه فقط إن وُجد.
+                    "shrink-0 space-y-2 border-t border-border/70 bg-card px-3 pb-2.5 pt-2",
                     !selfReferencingMaterial && "hidden lg:block",
                   )}
                 >
+                  <div className="hidden lg:block">
+                    <PosTotalsCard
+                      countLabel="المواد المصروفة"
+                      count={visibleMaterialCount}
+                      rows={runTotalsRows}
+                      totalLabel="إجمالي تكلفة التشغيلة"
+                      total={`${fmtNum(estimatedTotalRunCost)} ${currencySymbol}`}
+                    />
+                  </div>
                   {selfReferencingMaterial && (
                     <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] font-semibold leading-5 text-rose-700 dark:text-rose-300">
                       «{selfReferencingName}» مستخدم كمادة مصروفة وناتج في نفس التشغيلة. اختر مادة
                       خام أخرى أو أزل الناتج — تشغيلة تعيد إنتاج الصنف نفسه لا تُرحَّل ولا تُعكس.
                     </p>
                   )}
+                  {!formValid && missingSteps.length > 0 && (
+                    <div className="hidden flex-wrap items-center gap-1 text-[10.5px] text-muted-foreground lg:flex">
+                      <CircleDashed className="size-3 shrink-0" />
+                      <span>أكمل:</span>
+                      {missingSteps.map((step) => (
+                        <span
+                          key={step}
+                          className="rounded-full border border-border/70 bg-muted/50 px-1.5 py-px font-semibold"
+                        >
+                          {step}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <button
                     ref={submitButtonRef}
                     type="button"
-                    disabled={
-                      !formValid ||
-                      submit.isPending ||
-                      (isEditMode && (!canEditProduction || !editContext?.canEdit))
-                    }
+                    data-form-nav
+                    disabled={submitDisabled}
                     onClick={handlePrimaryAction}
                     className={cn(
-                      "hidden lg:inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
-                      isEditMode ? "bg-amber-500 text-white" : "bg-primary text-primary-foreground",
+                      "hidden h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none lg:inline-flex",
+                      isEditMode
+                        ? "bg-amber-500 text-white shadow-amber-500/20 hover:bg-amber-600"
+                        : "bg-primary text-primary-foreground shadow-primary/20 hover:opacity-95",
                     )}
                   >
-                    {isEditMode ? (
-                      <Pencil className="h-4 w-4" />
+                    {submit.isPending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : isEditMode ? (
+                      <Pencil className="size-4" />
                     ) : (
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className="size-4" />
                     )}
-                    <span>
+                    <span className="truncate">
                       {submit.isPending
                         ? isEditMode
-                          ? "جارٍ حفظ التعديل وإعادة الترحيل…"
+                          ? "جارٍ حفظ التعديل…"
                           : "جارٍ ترحيل التشغيلة…"
                         : isEditMode
-                          ? "مراجعة وحفظ تعديل التشغيلة"
+                          ? "مراجعة وحفظ التعديل"
                           : "ترحيل تشغيلة الإنتاج"}
                     </span>
-                    <kbd className="hidden sm:inline-block rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-mono">
-                      Ctrl+Enter
+                    <kbd className="ms-1 rounded border border-current/25 px-1 text-[9px] font-medium opacity-80">
+                      Ctrl+↵
                     </kbd>
                   </button>
                 </div>
-              </MillingPanel>
+              </div>
             </div>
           </div>
         </div>
-
         {/* شريط الإجمالي والترحيل على الجوال — ثابت أسفل الشاشة (نفس نمط الفواتير) */}
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
-          <div className="min-w-0 flex-1">
-            <span className="block text-[10px] text-muted-foreground">إجمالي تكلفة التشغيلة</span>
-            <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
-              {fmtNum(estimatedTotalRunCost)} {currencySymbol}
-            </span>
-            <span className="block truncate text-[10px] text-muted-foreground">
-              {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length} ناتج
-            </span>
+        <div className="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-1.5 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="block text-[10px] text-muted-foreground">إجمالي تكلفة التشغيلة</span>
+              <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
+                {fmtNum(estimatedTotalRunCost)} {currencySymbol}
+              </span>
+              <span className="block truncate text-[10px] text-muted-foreground">
+                {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length} ناتج
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={
+                !formValid ||
+                submit.isPending ||
+                (isEditMode && (!canEditProduction || !editContext?.canEdit))
+              }
+              onClick={handlePrimaryAction}
+              className={cn(
+                "inline-flex h-11 min-w-40 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
+                isEditMode
+                  ? "bg-amber-500 text-white shadow-amber-500/20"
+                  : "bg-primary text-primary-foreground shadow-primary/20",
+              )}
+            >
+              {submit.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isEditMode ? (
+                <Pencil className="h-4 w-4" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" />
+              )}
+              <span>{isEditMode ? "حفظ التعديل" : "ترحيل التشغيلة"}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            data-mobile-summary-submit
-            disabled={
-              !formValid ||
-              submit.isPending ||
-              (isEditMode && (!canEditProduction || !editContext?.canEdit))
-            }
-            onClick={handlePrimaryAction}
-            className={cn(
-              "inline-flex h-11 min-w-40 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
-              isEditMode
-                ? "bg-amber-500 text-white shadow-amber-500/20"
-                : "bg-primary text-primary-foreground shadow-primary/20",
-            )}
-          >
-            {submit.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : isEditMode ? (
-              <Pencil className="h-4 w-4" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4" />
-            )}
-            <span>{isEditMode ? "حفظ التعديل" : "ترحيل التشغيلة"}</span>
-          </button>
         </div>
 
         <QuickProductionExpenseDialog

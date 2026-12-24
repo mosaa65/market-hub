@@ -178,9 +178,9 @@ export class ProductionService {
         ownerType: "COMPANY",
         ownerId: null,
       });
-      if (beforeQty < baseQty) {
+      if (beforeQty < baseQty && product.tracking === "BATCH") {
         throw new BusinessRuleError(
-          `رصيد المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}`,
+          `رصيد دفعات المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}. السماح بالإنتاج بالسالب لا يلغي تتبع الدفعات.`,
         );
       }
 
@@ -286,7 +286,7 @@ export class ProductionService {
       // H-04: رفض الصرف عند غياب تكلفة طبقة المخزون بدل قيد تكلفة بديلة لا تنقص الطبقة
       if (lineCost <= 0) {
         throw new BusinessRuleError(
-          `لا يمكن صرف المادة ${product.name_ar ?? product.name} للإنتاج لأن تكلفتها في المخزون صفر — سجّل تكلفة شراء أو رصيد افتتاحي أولًا`,
+          `لا يمكن صرف المادة ${product.name_ar ?? product.name} للإنتاج لأن تكلفتها المسجلة صفر — سجّل تكلفة افتراضية للصنف أو فاتورة شراء أو رصيدًا افتتاحيًا بتكلفة أولًا`,
         );
       }
 
@@ -377,7 +377,10 @@ export class ProductionService {
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
       // H-05: توحيد تاريخ قيد الدفع مع تاريخ التشغيلة وجلب العملة الأساسية من الإعدادات
       const entryDate = productionDate;
-      const baseCurrency = await this.productionRepo.getBaseCurrency(tx);
+      const { rows: settingsRows } = await tx.query<{ base_currency_code: string | null }>(
+        `SELECT base_currency_code FROM public.company_settings WHERE id = 1 LIMIT 1`,
+      );
+      const baseCurrency = (settingsRows[0]?.base_currency_code ?? "YER").trim().toUpperCase();
       const { rows: entryRows } = await tx.query<{ id: string }>(
         `INSERT INTO public.expense_entries
            (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,

@@ -27,6 +27,7 @@ export class SaveBatchDto extends createZodDto(saveBatchSchema) {}
 
 export const deleteBatchSchema = z.object({
   batchId: z.string().uuid({ message: "معرف الدفعة مطلوب" }),
+  syncInventory: z.boolean().optional().default(true),
 });
 
 export class DeleteBatchDto extends createZodDto(deleteBatchSchema) {}

@@ -64,6 +64,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
   // Database company_settings
   const [allowNegativeSales, setAllowNegativeSales] = useState(false);
   const [savedAllowNegativeSales, setSavedAllowNegativeSales] = useState(false);
+  const [allowNegativeProduction, setAllowNegativeProduction] = useState(false);
+  const [savedAllowNegativeProduction, setSavedAllowNegativeProduction] = useState(false);
   const [allowNegativeCustodyDelivery, setAllowNegativeCustodyDelivery] = useState(false);
   const [savedAllowNegativeCustodyDelivery, setSavedAllowNegativeCustodyDelivery] = useState(false);
   const [allowNegativeMillingFuel, setAllowNegativeMillingFuel] = useState(false);
@@ -104,6 +106,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     () =>
       JSON.stringify(settings) !== JSON.stringify(savedSnapshot) ||
       allowNegativeSales !== savedAllowNegativeSales ||
+      allowNegativeProduction !== savedAllowNegativeProduction ||
       allowNegativeCustodyDelivery !== savedAllowNegativeCustodyDelivery ||
       allowNegativeMillingFuel !== savedAllowNegativeMillingFuel ||
       millingCostsEnabled !== savedMillingCostsEnabled ||
@@ -117,6 +120,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       savedSnapshot,
       allowNegativeSales,
       savedAllowNegativeSales,
+      allowNegativeProduction,
+      savedAllowNegativeProduction,
       allowNegativeCustodyDelivery,
       savedAllowNegativeCustodyDelivery,
       allowNegativeMillingFuel,
@@ -148,6 +153,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       const enabled = Boolean(data?.allow_negative_sales);
       setAllowNegativeSales(enabled);
       setSavedAllowNegativeSales(enabled);
+      const productionEnabled = Boolean(data?.allow_negative_production);
+      setAllowNegativeProduction(productionEnabled);
+      setSavedAllowNegativeProduction(productionEnabled);
       const custodyEnabled = Boolean(data?.allow_negative_custody_delivery);
       setAllowNegativeCustodyDelivery(custodyEnabled);
       setSavedAllowNegativeCustodyDelivery(custodyEnabled);
@@ -213,6 +221,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
         {
           id: 1,
           allow_negative_sales: allowNegativeSales,
+          allow_negative_production: allowNegativeProduction,
           allow_negative_custody_delivery: allowNegativeCustodyDelivery,
           allow_negative_milling_fuel: allowNegativeMillingFuel,
           milling_costs_enabled: millingCostsEnabled,
@@ -231,6 +240,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSettings(saved);
       setSavedSnapshot(saved);
       setSavedAllowNegativeSales(allowNegativeSales);
+      setSavedAllowNegativeProduction(allowNegativeProduction);
       setSavedAllowNegativeCustodyDelivery(allowNegativeCustodyDelivery);
       setSavedAllowNegativeMillingFuel(allowNegativeMillingFuel);
       setSavedMillingCostsEnabled(millingCostsEnabled);
@@ -239,6 +249,9 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
       setSavedCostDefaults(costDefaults);
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-sales"],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["company-settings", "allow-negative-production"],
       });
       await queryClient.invalidateQueries({
         queryKey: ["company-settings", "allow-negative-custody-delivery"],
@@ -512,6 +525,22 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
             disabled={!canEdit}
             onChange={setAllowNegativeSales}
           />
+          <SettingsSwitchRow
+            id="allow-negative-production"
+            icon={allowNegativeProduction ? <ShieldAlert /> : <ShieldCheck />}
+            tone={allowNegativeProduction ? "warning" : "success"}
+            label={t(
+              "السماح بصرف مواد الإنتاج بالسالب",
+              "Allow negative production material stock",
+            )}
+            hint={t(
+              "يسمح بترحيل مواد الإنتاج المخزنية المتتبعة دون رصيد كافٍ. لا يشمل أصناف الأمانة أو غير المخزنية أو المواد المتتبعة بأرقام دفعات؛ تبقى الدفعات مطالبة برصيد فعلي، ويلزم وجود تكلفة مسجلة للصنف عند خلو الرصيد.",
+              "Allows tracked company production materials to post below zero. Customer-owned and untracked items are excluded, batch-tracked materials still require available batch quantities, and an item cost is required when stock is empty.",
+            )}
+            checked={allowNegativeProduction}
+            disabled={!canEdit}
+            onChange={setAllowNegativeProduction}
+          />
           {isMillingActive && (
             <SettingsSwitchRow
               id="allow-negative-custody"
@@ -663,8 +692,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           <p className="flex items-start gap-1.5 px-2 pt-1 text-[11px] leading-4 text-muted-foreground">
             <Info className="mt-0.5 size-3 shrink-0 text-primary" />
             {t(
-              "سالب البيع يخص المبيعات فقط، وسالب الديزل يخص صرف وقود الطحن فقط؛ بقية التحويلات والصرف والتسويات والإنتاج تبقى مقيدة بالرصيد.",
-              "Negative sales applies only to sales and negative fuel only to milling fuel; all other transfers, issues, adjustments and production remain stock-limited.",
+              "لكل نوع حركة سماحه المستقل: البيع للمبيعات، والإنتاج لمواد الإنتاج غير المتتبعة بالدفعات، والوقود لصرف وقود الطحن فقط. التحويلات والتسويات وأصناف الأمانة تبقى مقيدة بأرصدتها.",
+              "Each negative-stock permission is separate: sales for invoices, production for non-batch-tracked production materials, and fuel for milling fuel only. Transfers, adjustments, and customer-owned stock remain balance-limited.",
             )}
           </p>
         </SettingsPanel>

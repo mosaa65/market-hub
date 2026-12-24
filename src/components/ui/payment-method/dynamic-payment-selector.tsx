@@ -38,6 +38,7 @@ export interface DynamicPaymentSelectorProps {
   splitSummary?: string;
   settlementClassName?: string;
   triggerClassName?: string;
+  hideTriggerAccountCode?: boolean;
 }
 
 export function DynamicPaymentSelector({
@@ -55,6 +56,7 @@ export function DynamicPaymentSelector({
   splitSummary,
   settlementClassName,
   triggerClassName,
+  hideTriggerAccountCode,
 }: DynamicPaymentSelectorProps) {
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit });
 
@@ -76,6 +78,7 @@ export function DynamicPaymentSelector({
       splitSummary={splitSummary}
       settlementClassName={settlementClassName}
       triggerClassName={triggerClassName}
+      hideTriggerAccountCode={hideTriggerAccountCode}
     />
   );
 }

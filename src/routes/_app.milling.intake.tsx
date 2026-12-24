@@ -45,7 +45,7 @@ import { useAuth } from "@/lib/auth";
 import { todayKey } from "@/lib/time/business-date";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
-import { PartyPicker } from "@/components/commerce/party-picker";
+import { PartyAvatar, PartyPicker, partyToneClasses } from "@/components/commerce/party-picker";
 import { fetchMillingCustomers, MILLING_CUSTOMERS_QUERY_KEY } from "@/lib/milling/customers";
 import { saveMillingHandoff, showMillingNextStepToast } from "@/lib/milling/handoff";
 import { useI18n } from "@/lib/i18n";
@@ -1018,10 +1018,13 @@ function MillingIntakePage() {
       setPaidAuto(true);
       setDiscount("");
 
-      void qc.invalidateQueries({ queryKey: ["milling"] });
-      // أرصدة الحبوب تُعاد جلبها فوراً حتى للاستعلامات غير النشطة (شاشة الطحن)
-      // لتظهر الحبوب المستلمة مباشرة عند اختيار العميل هناك.
-      void qc.invalidateQueries({ queryKey: ["milling", "balances"], refetchType: "all" });
+      // لا ننتظر وصول حدث websocket بعد الكتابة: حدّث شاشة السجلات والأرصدة
+      // مباشرة قبل أن ينتقل المستخدم إلى الطحن أو يفتح السجلات.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["milling"] }),
+        qc.invalidateQueries({ queryKey: ["milling", "balances"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["milling-records-list"], refetchType: "all" }),
+      ]);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
@@ -2320,13 +2323,18 @@ function IntakeReceiptSummary({
       <section aria-label="صاحب الأمانة">
         <SummaryHeading index={1} title="صاحب الأمانة" />
         {customer ? (
-          <div className="rounded-xl border border-border/70 bg-surface-2/40 p-2.5">
+          <div className={cn("rounded-xl border p-2.5", partyToneClasses(customer.name).surface)}>
             <div className="flex items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-black text-primary">
-                {customer.name.trim().charAt(0) || "؟"}
-              </span>
+              <PartyAvatar name={customer.name} className="size-9 text-sm" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13.5px] font-bold text-foreground">{customer.name}</p>
+                <p
+                  className={cn(
+                    "truncate text-[13.5px] font-bold",
+                    partyToneClasses(customer.name).text,
+                  )}
+                >
+                  {customer.name}
+                </p>
                 {customer.phone ? (
                   <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
                     <Phone className="size-3" />

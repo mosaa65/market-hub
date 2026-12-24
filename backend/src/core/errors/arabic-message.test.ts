@@ -23,3 +23,17 @@ test("keeps Arabic messages unchanged", () => {
   const msg = "المبلغ من حساب العميل (50.00) يتجاوز الرصيد الدائن المتاح (0.00)";
   assert.equal(toArabicMessage(msg, "BUSINESS_RULE").message, msg);
 });
+
+test("explains stock deletion failures with available and requested quantities", () => {
+  assert.equal(
+    toArabicMessage(
+      "Insufficient stock for item 11111111-1111-4111-8111-111111111111 in warehouse 22222222-2222-4222-8222-222222222222: available 2.000, requested 5",
+      "BUSINESS_RULE",
+    ).message,
+    "الكمية المتاحة (2.000) أقل من الكمية المطلوب خصمها (5) — لم يتم تنفيذ الحذف",
+  );
+  assert.equal(
+    toArabicMessage("Batch 123 not found", "BUSINESS_RULE").message,
+    "الدفعة غير موجودة أو سبق حذفها",
+  );
+});

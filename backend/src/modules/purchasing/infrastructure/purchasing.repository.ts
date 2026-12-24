@@ -512,11 +512,7 @@ export class PurchasingRepository {
       inventory_policy: string | null;
       attributes: Record<string, unknown> | null;
     }>(
-      // to_jsonb بدل قراءة العمود مباشرة: يعيد NULL إن لم يُطبَّق ترحيل 20261231000029 بعد،
-      // فلا تتوقف كل المشتريات بالخطأ 42703 على قاعدة ينقصها العمود.
-      `SELECT p.item_class::text, p.item_nature::text, p.inventory_policy::text,
-              to_jsonb(p) -> 'attributes' AS attributes
-         FROM public.products p WHERE p.id = $1::uuid`,
+      "SELECT item_class::text, item_nature::text, inventory_policy::text, attributes FROM public.products WHERE id = $1::uuid",
       [productId],
     );
     const r = rows[0];
@@ -687,6 +683,7 @@ export class PurchasingRepository {
       tax_rate: string | null;
       tracking: string | null;
       uom_label: string | null;
+      original_unit_cost: string | null;
     }>(
       `SELECT pii.id::text, pii.product_id::text, pii.quantity::text,
               pii.entered_quantity::text, pii.unit_cost::text, pii.entered_unit_cost::text,
@@ -697,7 +694,8 @@ export class PurchasingRepository {
               pii.effective_unit_cost::text,
               p.name AS product_name, p.name_ar AS product_name_ar, p.sku,
               p.tax_rate::text, p.tracking::text,
-              coalesce(u.name_ar, u.name) AS uom_label
+              coalesce(u.name_ar, u.name) AS uom_label,
+              pii.original_unit_cost::text AS original_unit_cost
          FROM public.purchase_invoice_items pii
          LEFT JOIN public.products p ON p.id = pii.product_id
          LEFT JOIN public.units u ON u.id = pii.uom_id
@@ -769,11 +767,17 @@ export class PurchasingRepository {
       payment_reference: string | null;
       source_expense_id: string | null;
       target_purchase_invoice_item_id: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_amount: string | null;
     }>(
       `SELECT cost_type_id::text, description, supplier_id::text, amount::text,
               tax_rate::text, payment_method, cashbox_id::text, bank_account_id::text,
               payment_reference, source_expense_id::text,
-              target_purchase_invoice_item_id::text
+              target_purchase_invoice_item_id::text,
+              currency_code::text AS currency_code,
+              exchange_rate::text AS exchange_rate,
+              original_amount::text AS original_amount
          FROM public.landed_cost_items
         WHERE voucher_id = $1::uuid
         ORDER BY created_at ASC, id ASC`,
@@ -795,6 +799,9 @@ export class PurchasingRepository {
         paymentReference: c.payment_reference,
         sourceExpenseId: c.source_expense_id,
         targetPurchaseInvoiceItemId: c.target_purchase_invoice_item_id,
+        currencyCode: c.currency_code?.trim().toUpperCase() || null,
+        exchangeRate: c.exchange_rate != null ? Number(c.exchange_rate) : null,
+        originalAmount: c.original_amount != null ? Number(c.original_amount) : null,
       })),
     };
   }

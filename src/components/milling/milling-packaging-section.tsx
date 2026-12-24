@@ -1,25 +1,17 @@
-import { useMemo, useState } from "react";
+import * as React from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowLeftRight,
-  ChevronDown,
-  Package2,
-  Plus,
-  Trash2,
-  Wand2,
-  Receipt,
-  Gift,
-} from "lucide-react";
+import { ArrowLeftRight, Package2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { formatAmountNumber } from "@/lib/format-preferences";
+import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Switch } from "@/components/ui/switch";
-import { ProductPicker, type ProductPickerItem } from "@/components/products/product-picker";
-import type {
-  MillingBagExchangePayload,
-  MillingPackagingLinePayload,
-} from "@/lib/milling/custody";
+import { PackagingBillingPicker } from "@/components/milling/packaging-billing-picker";
+import type { ProductPickerItem } from "@/components/products/product-picker";
+import type { SellableProduct } from "@/lib/sales-invoice";
+import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
+import type { MillingBagExchangePayload, MillingPackagingLinePayload } from "@/lib/milling/custody";
 import { cn } from "@/lib/utils";
 
 /** سطر مادة تعبئة كما يُحرَّر في الشاشة (نصوص حتى لا تقفز الأرقام أثناء الكتابة). */
@@ -58,7 +50,7 @@ const fmt = (v: number, d = 9) => formatAmountNumber(v, { maxDecimals: d });
 /** أصناف التعبئة المخزنية المملوكة للمنشأة مع رصيدها في المستودع. */
 export function usePackagingItems(warehouseId?: string) {
   const products = useQuery({
-    queryKey: ["milling", "packaging-products"],
+    queryKey: ["milling", "packaging-products", "packaging-only"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
@@ -67,15 +59,11 @@ export function usePackagingItems(warehouseId?: string) {
         .eq("item_nature", "GOOD")
         .eq("inventory_policy", "TRACKED")
         .eq("is_custody_item", false)
-        .in("item_class", ["PACKAGING", "RAW_MATERIAL"])
+        // دور الصنف «مواد تعبئة» فقط — الحبوب والمواد الأولية لا تُصرف كأكياس.
+        .eq("item_class", "PACKAGING")
         .order("name_ar", { ascending: true, nullsFirst: false });
       if (error) throw error;
-      // مواد التعبئة أولاً، ثم المواد الخام التي تبدو أكياساً/شوالات/خيوطاً.
-      const BAG = /كيس|اكياس|أكياس|شوال|جوال|خيط|قطن|تعبئ|bag|sack/i;
-      return (data ?? []).filter(
-        (p: any) =>
-          p.item_class === "PACKAGING" || BAG.test(`${p.name_ar ?? ""} ${p.name ?? ""}`),
-      );
+      return data ?? [];
     },
     staleTime: 60_000,
   });
@@ -95,8 +83,10 @@ export function usePackagingItems(warehouseId?: string) {
     staleTime: 15_000,
   });
   const items = useMemo<PackagingItem[]>(() => {
-    const bal = new Map(
-      (inventory.data ?? []).map((r: any) => [r.product_id, Number(r.quantity ?? 0)]),
+    const bal = new Map<string, number>(
+      (inventory.data ?? []).map(
+        (r: any) => [r.product_id, Number(r.quantity ?? 0)] as [string, number],
+      ),
     );
     return (products.data ?? []).map((p: any) => ({
       id: p.id,
@@ -184,9 +174,157 @@ export function packagingBlockingReason(
   return null;
 }
 
+function PackagingAvatar({
+  tone = "violet",
+  active,
+}: {
+  tone?: "violet" | "sky";
+  active?: boolean;
+}) {
+  const Icon = tone === "sky" ? ArrowLeftRight : Package2;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid size-8 shrink-0 place-items-center rounded-xl ring-1 transition",
+        tone === "sky"
+          ? "bg-gradient-to-br from-sky-400/25 to-sky-500/5 text-sky-600 ring-sky-500/25 dark:text-sky-300"
+          : "bg-gradient-to-br from-violet-400/25 to-violet-500/5 text-violet-600 ring-violet-500/25 dark:text-violet-300",
+        active && "scale-105 shadow-sm",
+      )}
+    >
+      <Icon className="size-4" strokeWidth={2.2} />
+    </span>
+  );
+}
+
+function toFinderProduct(item: PackagingItem): SellableProduct {
+  return {
+    id: item.id,
+    name_ar: item.nameAr,
+    name: item.nameAr || item.name || "",
+    base_unit_label: "وحدة",
+    default_unit_label: "وحدة",
+    default_sales_factor: 1,
+    sale_uoms: [],
+    sku: item.sku || null,
+    barcode: null,
+    sale_price: item.salePrice,
+    cost_price: item.costPrice,
+    unit_id: null,
+    base_uom_id: null,
+    on_hand: item.balanceBags ?? 0,
+    item_class: item.item_class ?? "PACKAGING",
+    item_nature: null,
+    inventory_policy: null,
+    tracking: null,
+  } as unknown as SellableProduct;
+}
+
+/**
+ * باحث مواد التعبئة — نفس محرك باحث الاستلام/التسليم (↑/↓، Enter، كاش React Query)
+ * بلون بنفسجي، يعرض رصيد مخزون المنشأة وسعر البيع لكل صنف.
+ */
+function PackagingFinder({
+  items,
+  addedIds,
+  loading,
+  disabled,
+  listId,
+  placeholder,
+  ariaLabel,
+  tone = "packaging",
+  onPick,
+}: {
+  items: PackagingItem[];
+  addedIds?: Set<string>;
+  loading?: boolean;
+  disabled?: boolean;
+  listId: string;
+  placeholder: string;
+  ariaLabel: string;
+  tone?: "packaging" | "delivery";
+  onPick: (item: PackagingItem) => void;
+}) {
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const products = useMemo(() => items.map(toFinderProduct), [items]);
+  return (
+    <InvoiceProductFinder
+      products={products}
+      isRtl
+      tone={tone}
+      searchIcon={tone === "delivery" ? ArrowLeftRight : Package2}
+      hideRoleBadge
+      showStock={false}
+      loading={loading}
+      disabled={disabled}
+      listId={listId}
+      placeholder={placeholder}
+      ariaLabel={ariaLabel}
+      emptyTitle={items.length === 0 ? "لا توجد مواد تعبئة مخزنية" : "لا يوجد صنف مطابق"}
+      emptyHint={
+        items.length === 0
+          ? "أضف صنفاً بدور «مواد تعبئة» مع تتبع المخزون (أكياس، شوالات، خيوط…)."
+          : "جرّب اسماً آخر (كيس، شوال، خيط…)."
+      }
+      onPick={(product) => {
+        const item = byId.get(product.id);
+        if (item) onPick(item);
+      }}
+      renderLeading={(_p, active) => (
+        <PackagingAvatar tone={tone === "delivery" ? "sky" : "violet"} active={active} />
+      )}
+      renderMeta={(product) => {
+        const item = byId.get(product.id);
+        const bal = item?.balanceBags ?? 0;
+        return (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <span>
+              الرصيد:{" "}
+              <strong
+                className={cn(
+                  "font-mono font-semibold",
+                  bal <= 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground/85",
+                )}
+              >
+                {fmt(bal, 3)}
+              </strong>
+            </span>
+            {addedIds?.has(product.id) && (
+              <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                في الطحنة
+              </span>
+            )}
+          </div>
+        );
+      }}
+      renderTrailing={(product, active) => {
+        const item = byId.get(product.id);
+        return (
+          <div className="shrink-0 text-end">
+            <div
+              className={cn(
+                "font-mono text-sm font-bold tabular-nums",
+                active ? "text-violet-700 dark:text-violet-300" : "text-foreground",
+              )}
+            >
+              {item && item.salePrice > 0 ? fmt(item.salePrice) : "—"}
+            </div>
+            <div className="text-[10px] text-muted-foreground">سعر الوحدة</div>
+          </div>
+        );
+      }}
+    />
+  );
+}
+
+const cellInput =
+  "h-8 rounded-lg border-border/70 bg-surface px-2 text-center text-xs font-bold tabular-nums [text-align:center] [direction:ltr] focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/15";
+
 /**
  * القسم الثالث في شاشة الطحن: «مواد التعبئة» — تحت النواتج لأن الأكياس تعبّئ النواتج.
- * مطوي افتراضياً بسطر ملخص واحد حتى لا يزدحم الكاونتر؛ ومقايضة أكياس العميل خلف مفتاح.
+ * بنفس هوية بنود الاستلام/التسليم: باحث موحّد ثم بنود مدمجة، ومقايضة أكياس العميل
+ * بطاقة مستقلة خلف مفتاح.
  */
 export function MillingPackagingSection({
   warehouseId,
@@ -208,10 +346,8 @@ export function MillingPackagingSection({
   disabled?: boolean;
 }) {
   const pk = usePackagingItems(warehouseId);
-  const [open, setOpen] = useState(value.lines.length > 0 || value.exchange.enabled);
-  const [adding, setAdding] = useState(false);
   const totals = packagingTotals(value, pk.items);
-  const hasContent = value.lines.length > 0 || value.exchange.enabled;
+  const addedIds = useMemo(() => new Set(value.lines.map((l) => l.productId)), [value.lines]);
 
   const setLine = (idx: number, patch: Partial<PackagingLineDraft>) =>
     onChange({
@@ -221,9 +357,7 @@ export function MillingPackagingSection({
   const removeLine = (idx: number) =>
     onChange({ ...value, lines: value.lines.filter((_, i) => i !== idx) });
   const addLine = (item: PackagingItem) => {
-    setAdding(false);
-    const already = value.lines.findIndex((l) => l.productId === item.id);
-    if (already >= 0) return;
+    if (value.lines.some((l) => l.productId === item.id)) return;
     onChange({
       ...value,
       lines: [
@@ -239,325 +373,289 @@ export function MillingPackagingSection({
   };
   const setExchange = (patch: Partial<BagExchangeDraft>) =>
     onChange({ ...value, exchange: { ...value.exchange, ...patch } });
-
   const exchangeItem = pk.items.find((i) => i.id === value.exchange.productId);
 
-  return (
-    <div className="rounded-2xl border border-violet-500/25 bg-violet-500/[0.03] shadow-2xs dark:border-violet-400/25 dark:bg-violet-400/[0.05]">
-      {/* الترويسة: سطر ملخص قابل للطي */}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-start"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-300">
-            <Package2 className="size-4" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-xs font-bold text-foreground">
-              3. مواد التعبئة{" "}
-              <span className="font-semibold text-muted-foreground">(أكياس، شوالات، خيوط…)</span>
-            </span>
-            <span className="block truncate text-[10px] font-semibold text-violet-700 dark:text-violet-300">
-              {hasContent
-                ? [
-                    totals.issuedQty > 0 ? `${fmt(totals.issuedQty, 3)} مصروفة من مخزوننا` : null,
-                    totals.billedTotal > 0 ? `مفوترة ${fmt(totals.billedTotal)} ${currency}` : null,
-                    totals.exchangeValue > 0
-                      ? `خصم أكياس العميل ${fmt(totals.exchangeValue)} ${currency}`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "أضف صنفاً"
-                : "اختياري — تُخصم من مخزون المنشأة مثل الديزل"}
-            </span>
-          </span>
-        </span>
-        <ChevronDown
-          className={cn("size-4 shrink-0 text-muted-foreground transition", open && "rotate-180")}
-        />
-      </button>
+  const billingToggle = (line: PackagingLineDraft, idx: number) => (
+    <PackagingBillingPicker
+      value={line.billing}
+      billingAllowed={billingAllowed}
+      disabled={disabled}
+      onChange={(billing) => setLine(idx, { billing })}
+    />
+  );
 
-      {open && (
-        <div className="animate-in fade-in space-y-2.5 border-t border-violet-500/15 p-3 duration-200">
-          {/* السطور */}
-          {value.lines.map((line, idx) => {
-            const it = pk.items.find((i) => i.id === line.productId);
-            const qty = Number(line.quantity) || 0;
-            const short = Boolean(it && qty > (it.balanceBags ?? 0) + 0.0005);
-            const lineTotal = round2(qty * (Number(line.unitPrice) || 0));
-            return (
-              <div
-                key={line.productId}
-                className="space-y-2 rounded-xl border border-border/70 bg-card p-2.5 shadow-2xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-foreground">
-                      {it?.nameAr ?? "مادة تعبئة"}
-                    </div>
-                    <div
-                      className={cn(
-                        "text-[10px] tabular-nums",
-                        short ? "font-bold text-destructive" : "text-muted-foreground",
-                      )}
-                    >
-                      الرصيد {fmt(it?.balanceBags ?? 0, 3)}
-                      {short ? " — أقل من المطلوب" : ""}
+  return (
+    <div className="space-y-2.5">
+      <PackagingFinder
+        items={pk.items}
+        addedIds={addedIds}
+        loading={pk.isLoading}
+        disabled={disabled || !warehouseId}
+        listId="milling-packaging-results"
+        placeholder="ابحث في مواد التعبئة (كيس، شوال، خيط…)"
+        ariaLabel="إضافة مادة تعبئة من مخزون المنشأة"
+        onPick={addLine}
+      />
+
+      {value.lines.length > 0 && (
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
+          <ul className="divide-y divide-border/60">
+            {value.lines.map((line, idx) => {
+              const it = pk.items.find((i) => i.id === line.productId);
+              const qty = Number(line.quantity) || 0;
+              const short = Boolean(it && qty > (it.balanceBags ?? 0) + 0.0005);
+              const billed = line.billing === "BILLED";
+              const unit = billed ? Number(line.unitPrice) || 0 : (it?.costPrice ?? 0);
+              const lineTotal = round2(qty * unit);
+              return (
+                <li
+                  key={line.productId}
+                  className="group relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 animate-in fade-in-0 duration-200 hover:bg-muted/25"
+                >
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-violet-500/0 transition group-hover:bg-violet-500/40"
+                  />
+                  <div className="flex min-w-0 flex-1 basis-48 items-center gap-2.5">
+                    <span className="w-4 shrink-0 text-center font-mono text-[11px] text-muted-foreground">
+                      {toSystemDigits(idx + 1)}
+                    </span>
+                    <PackagingAvatar />
+                    <div className="min-w-0">
+                      <span className="block truncate text-[13px] font-bold text-foreground">
+                        {it?.nameAr ?? "مادة تعبئة"}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                        <span className={cn("tabular-nums", short && "font-bold text-destructive")}>
+                          الرصيد {fmt(it?.balanceBags ?? 0, 3)}
+                          {short ? " — أقل من المطلوب" : ""}
+                        </span>
+                      </span>
                     </div>
                   </div>
-                  {/* نوع الفوترة: مفوتر / ضمن الخدمة */}
-                  <div className="flex shrink-0 items-center gap-1">
-                    <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[10px] font-bold">
-                      <button
-                        type="button"
-                        disabled={disabled || !billingAllowed}
-                        onClick={() => setLine(idx, { billing: "BILLED" })}
-                        className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition disabled:cursor-not-allowed disabled:opacity-40",
-                          line.billing === "BILLED"
-                            ? "bg-violet-600 text-white shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                        title="يُضاف بنداً في فاتورة العميل"
-                      >
-                        <Receipt className="size-3" /> مفوتر
-                      </button>
-                      <button
-                        type="button"
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {billingToggle(line, idx)}
+                    <div className="relative w-24">
+                      <QuantityInput
+                        value={line.quantity === "" ? null : Number(line.quantity)}
+                        onValueChange={(n) =>
+                          setLine(idx, { quantity: n == null ? "" : String(n) })
+                        }
+                        decimals={3}
+                        min={0}
+                        placeholder="العدد"
                         disabled={disabled}
-                        onClick={() => setLine(idx, { billing: "INCLUDED" })}
-                        className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition",
-                          line.billing === "INCLUDED"
-                            ? "bg-background text-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                        title="مجاني للعميل — تكلفته تُحمَّل على خدمة الطحن"
-                      >
-                        <Gift className="size-3" /> ضمن الخدمة
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeLine(idx)}
-                      disabled={disabled}
-                      title="حذف"
-                      className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div className={cn("grid gap-2", line.billing === "BILLED" ? "grid-cols-3" : "grid-cols-1")}>
-                  <div>
-                    <label className="mb-1 flex items-center justify-between text-[10px] font-semibold text-muted-foreground">
-                      <span>العدد</span>
+                        aria-label="عدد مواد التعبئة المصروفة"
+                        className={cn(cellInput, short && "border-destructive/60 text-destructive")}
+                      />
                       {outputBags > 0 && qty !== outputBags && (
                         <button
                           type="button"
                           onClick={() => setLine(idx, { quantity: String(outputBags) })}
-                          className="inline-flex cursor-pointer items-center gap-0.5 text-violet-600 hover:underline dark:text-violet-300"
+                          className="absolute -top-2 end-1 inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-violet-600 px-1.5 text-[9px] font-bold leading-4 text-white shadow-xs"
                           title="مطابقة عدد أكياس النواتج"
                         >
                           <Wand2 className="size-2.5" /> {fmt(outputBags, 3)}
                         </button>
                       )}
-                    </label>
-                    <QuantityInput
-                      value={line.quantity === "" ? null : Number(line.quantity)}
-                      onValueChange={(n) => setLine(idx, { quantity: n == null ? "" : String(n) })}
-                      decimals={3}
-                      min={0}
-                      placeholder="0"
-                      disabled={disabled}
-                      aria-label="عدد مواد التعبئة المصروفة"
-                      className={cn(
-                        "h-8 rounded-lg text-xs font-bold",
-                        short && "border-destructive/60 text-destructive",
-                      )}
-                    />
-                  </div>
-                  {line.billing === "BILLED" && (
-                    <>
-                      <div>
-                        <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-                          سعر الوحدة
-                        </label>
-                        <AmountInput
-                          value={line.unitPrice === "" ? null : Number(line.unitPrice)}
-                          onValueChange={(n) =>
-                            setLine(idx, { unitPrice: n == null ? "" : String(n) })
-                          }
-                          min={0}
-                          currencySymbol=""
-                          showInWords={false}
-                          placeholder="0"
-                          disabled={disabled}
-                          aria-label="سعر بيع مادة التعبئة"
-                          className="h-8 rounded-lg text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <span className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-                          الإجمالي
-                        </span>
-                        <div className="flex h-8 items-center justify-center rounded-lg bg-violet-500/10 text-xs font-bold tabular-nums text-violet-700 dark:text-violet-300">
-                          {fmt(lineTotal)}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* إضافة صنف */}
-          {adding || value.lines.length === 0 ? (
-            <ProductPicker
-              value={null}
-              items={pk.items}
-              loading={pk.isLoading}
-              onChange={addLine}
-              placeholder="ابحث عن كيس أو شوال أو خيط…"
-              ariaLabel="إضافة مادة تعبئة"
-              showBalance
-              disabled={disabled || !warehouseId}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              disabled={disabled}
-              className="flex w-full cursor-pointer items-center justify-center gap-1 rounded-xl border border-dashed border-violet-500/40 py-1.5 text-[11px] font-bold text-violet-700 transition hover:bg-violet-500/10 dark:text-violet-300"
-            >
-              <Plus className="size-3.5" /> إضافة مادة تعبئة أخرى
-            </button>
-          )}
-          {pk.isSuccess && pk.items.length === 0 && (
-            <p className="text-[11px] font-semibold text-muted-foreground">
-              لا توجد أصناف تعبئة مخزنية. أضف صنفاً بفئة «مواد تعبئة» مع تتبع المخزون.
-            </p>
-          )}
-
-          {/* مقايضة أكياس العميل — مخفية خلف مفتاح */}
-          <div
-            className={cn(
-              "rounded-xl border p-2.5 transition",
-              value.exchange.enabled
-                ? "border-sky-500/35 bg-sky-500/[0.06]"
-                : "border-border/60 bg-muted/20",
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-2">
-                <ArrowLeftRight className="size-3.5 shrink-0 text-sky-600 dark:text-sky-300" />
-                <span className="min-w-0">
-                  <span className="block text-[11px] font-bold text-foreground">
-                    مقايضة أكياس العميل
-                  </span>
-                  <span className="block text-[10px] text-muted-foreground">
-                    أكياس فارغة يسلّمها العميل تدخل مخزوننا وتُخصم قيمتها من فاتورته
-                  </span>
-                </span>
-              </span>
-              <Switch
-                checked={value.exchange.enabled}
-                disabled={disabled || !billingAllowed}
-                onCheckedChange={(checked) =>
-                  setExchange({
-                    enabled: checked,
-                    productId:
-                      value.exchange.productId ||
-                      value.lines.find((l) => l.billing === "BILLED")?.productId ||
-                      value.lines[0]?.productId ||
-                      "",
-                    unitValue:
-                      value.exchange.unitValue ||
-                      value.lines.find((l) => l.billing === "BILLED")?.unitPrice ||
-                      "",
-                  })
-                }
-                aria-label="تفعيل مقايضة أكياس العميل"
-              />
-            </div>
-            {value.exchange.enabled && (
-              <div className="mt-2.5 space-y-2">
-                <ProductPicker
-                  value={value.exchange.productId || null}
-                  items={pk.items}
-                  loading={pk.isLoading}
-                  onChange={(item) =>
-                    setExchange({
-                      productId: item.id,
-                      unitValue: value.exchange.unitValue || (item.salePrice > 0 ? String(item.salePrice) : ""),
-                    })
-                  }
-                  placeholder="صنف الأكياس المستلمة…"
-                  ariaLabel="صنف أكياس العميل"
-                  disabled={disabled}
-                />
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-                      عدد المستلم
-                    </label>
-                    <QuantityInput
-                      value={value.exchange.quantity === "" ? null : Number(value.exchange.quantity)}
-                      onValueChange={(n) => setExchange({ quantity: n == null ? "" : String(n) })}
-                      decimals={3}
-                      min={0}
-                      placeholder="0"
-                      disabled={disabled}
-                      aria-label="عدد أكياس العميل"
-                      className="h-8 rounded-lg text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-                      قيمة الكيس
-                    </label>
-                    <AmountInput
-                      value={value.exchange.unitValue === "" ? null : Number(value.exchange.unitValue)}
-                      onValueChange={(n) => setExchange({ unitValue: n == null ? "" : String(n) })}
-                      min={0}
-                      currencySymbol=""
-                      showInWords={false}
-                      placeholder="0"
-                      disabled={disabled}
-                      aria-label="قيمة الكيس المستلم"
-                      className="h-8 rounded-lg text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <span className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-                      يُخصم
-                    </span>
-                    <div className="flex h-8 items-center justify-center rounded-lg bg-sky-500/10 text-xs font-bold tabular-nums text-sky-700 dark:text-sky-300">
-                      − {fmt(totals.exchangeValue)}
                     </div>
+                    {/* السعر ظاهر دائماً حتى تبقى أعمدة البنود متطابقة؛
+                        «ضمن الخدمة» يقفله على صفر (مجاني للعميل). */}
+                    <div className="w-24" title={billed ? undefined : "ضمن الخدمة — مجاني للعميل"}>
+                      <AmountInput
+                        value={billed ? (line.unitPrice === "" ? null : Number(line.unitPrice)) : 0}
+                        onValueChange={(n) =>
+                          setLine(idx, { unitPrice: n == null ? "" : String(n) })
+                        }
+                        min={0}
+                        currencySymbol=""
+                        showInWords={false}
+                        placeholder="السعر"
+                        disabled={disabled || !billed}
+                        readOnly={!billed}
+                        aria-label="سعر بيع مادة التعبئة"
+                        className={cn(
+                          cellInput,
+                          !billed && "cursor-not-allowed bg-muted/50 text-muted-foreground",
+                        )}
+                      />
+                    </div>
+                    <div className="min-w-[4.5rem] text-end">
+                      <span
+                        className={cn(
+                          "block font-mono text-[13px] font-bold tabular-nums",
+                          billed ? "text-violet-700 dark:text-violet-300" : "text-muted-foreground",
+                        )}
+                      >
+                        {fmt(lineTotal)}
+                      </span>
+                      <span className="block text-[9.5px] text-muted-foreground">
+                        {billed ? "على العميل" : "تكلفة على الخدمة"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeLine(idx)}
+                      disabled={disabled}
+                      title="حذف البند"
+                      aria-label="حذف مادة التعبئة"
+                      className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </div>
-                </div>
-                {exchangeItem && totals.exchangeValue > 0 && (
-                  <p className="text-[10px] leading-relaxed text-muted-foreground">
-                    تدخل {fmt(Number(value.exchange.quantity) || 0, 3)} من «{exchangeItem.nameAr}»
-                    مخزون المستودع بقيمة {fmt(totals.exchangeValue)} {currency}، وتُخصم من صافي
-                    الفاتورة كتسوية عينية لا كنقد مقبوض.
-                  </p>
-                )}
-              </div>
-            )}
-            {!billingAllowed && (
-              <p className="mt-1.5 text-[10px] text-muted-foreground">
-                متاحة عند حساب أجور الطحن على عملية الطحن الجديدة.
-              </p>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span>
+              مصروف من مخزوننا:{" "}
+              <strong className="font-mono text-foreground">{fmt(totals.issuedQty, 3)}</strong>
+            </span>
+            {totals.billedTotal > 0 && (
+              <span>
+                مفوتر:{" "}
+                <strong className="font-mono text-violet-700 dark:text-violet-300">
+                  {fmt(totals.billedTotal)} {currency}
+                </strong>
+              </span>
             )}
           </div>
         </div>
       )}
+
+      {/* مقايضة أكياس العميل — بطاقة مستقلة خلف مفتاح */}
+      <div
+        className={cn(
+          "rounded-2xl border transition",
+          value.exchange.enabled
+            ? "border-sky-500/35 bg-sky-500/[0.05]"
+            : "border-dashed border-border/70 bg-muted/15",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <PackagingAvatar tone="sky" />
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-foreground">مقايضة أكياس العميل</span>
+              <span className="block truncate text-[10.5px] text-muted-foreground">
+                {billingAllowed
+                  ? "أكياس فارغة (مواد تعبئة) من العميل تدخل مخزوننا وتُخصم قيمتها من فاتورته"
+                  : "متاحة عند حساب أجور الطحن على عملية الطحن الجديدة"}
+              </span>
+            </span>
+          </span>
+          <Switch
+            checked={value.exchange.enabled}
+            disabled={disabled || !billingAllowed}
+            onCheckedChange={(checked) =>
+              setExchange({
+                enabled: checked,
+                productId:
+                  value.exchange.productId ||
+                  value.lines.find((l) => l.billing === "BILLED")?.productId ||
+                  value.lines[0]?.productId ||
+                  "",
+                unitValue:
+                  value.exchange.unitValue ||
+                  value.lines.find((l) => l.billing === "BILLED")?.unitPrice ||
+                  "",
+              })
+            }
+            aria-label="تفعيل مقايضة أكياس العميل"
+          />
+        </div>
+
+        {value.exchange.enabled && (
+          <div className="animate-in fade-in-0 space-y-2 border-t border-sky-500/20 p-3 duration-200">
+            {!exchangeItem ? (
+              <PackagingFinder
+                items={pk.items}
+                loading={pk.isLoading}
+                disabled={disabled}
+                tone="delivery"
+                listId="milling-bag-exchange-results"
+                placeholder="ابحث عن صنف الأكياس التي يسلّمها العميل…"
+                ariaLabel="صنف أكياس العميل"
+                onPick={(item) =>
+                  setExchange({
+                    productId: item.id,
+                    unitValue:
+                      value.exchange.unitValue ||
+                      (item.salePrice > 0 ? String(item.salePrice) : ""),
+                  })
+                }
+              />
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-sky-500/25 bg-card px-3 py-2 shadow-2xs">
+                <div className="flex min-w-0 flex-1 basis-44 items-center gap-2.5">
+                  <PackagingAvatar tone="sky" />
+                  <div className="min-w-0">
+                    <span className="block truncate text-[13px] font-bold text-foreground">
+                      {exchangeItem.nameAr}
+                    </span>
+                    <span className="text-[10.5px] text-muted-foreground">
+                      يدخل مخزوننا · تسوية عينية لا نقد مقبوض
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="w-24">
+                    <QuantityInput
+                      value={
+                        value.exchange.quantity === "" ? null : Number(value.exchange.quantity)
+                      }
+                      onValueChange={(n) => setExchange({ quantity: n == null ? "" : String(n) })}
+                      decimals={3}
+                      min={0}
+                      placeholder="العدد"
+                      disabled={disabled}
+                      aria-label="عدد أكياس العميل"
+                      className={cellInput}
+                    />
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">×</span>
+                  <div className="w-24">
+                    <AmountInput
+                      value={
+                        value.exchange.unitValue === "" ? null : Number(value.exchange.unitValue)
+                      }
+                      onValueChange={(n) => setExchange({ unitValue: n == null ? "" : String(n) })}
+                      min={0}
+                      currencySymbol=""
+                      showInWords={false}
+                      placeholder="قيمة الكيس"
+                      disabled={disabled}
+                      aria-label="قيمة الكيس المستلم"
+                      className={cellInput}
+                    />
+                  </div>
+                  <div className="min-w-[4.5rem] text-end">
+                    <span className="block font-mono text-[13px] font-bold tabular-nums text-sky-700 dark:text-sky-300">
+                      − {fmt(totals.exchangeValue)}
+                    </span>
+                    <span className="block text-[9.5px] text-muted-foreground">
+                      يُخصم {currency}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExchange({ productId: "" })}
+                    disabled={disabled}
+                    title="تغيير صنف الأكياس"
+                    aria-label="تغيير صنف الأكياس"
+                    className="grid size-7 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

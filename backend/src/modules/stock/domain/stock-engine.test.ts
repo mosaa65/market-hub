@@ -10,6 +10,7 @@ import type {
 
 interface SimState {
   allowNegativeSales: boolean;
+  allowNegativeProduction: boolean;
   allowNegativeMillingFuel: boolean;
   inventoryQty: number;
   layerQty: number;
@@ -31,6 +32,7 @@ interface SimState {
 function createFixture(initial: Partial<SimState> = {}) {
   const state: SimState = {
     allowNegativeSales: false,
+    allowNegativeProduction: false,
     allowNegativeMillingFuel: false,
     inventoryQty: 0,
     layerQty: 0,
@@ -49,6 +51,9 @@ function createFixture(initial: Partial<SimState> = {}) {
     },
     async companyAllowsNegativeSales() {
       return state.allowNegativeSales;
+    },
+    async companyAllowsNegativeProduction() {
+      return state.allowNegativeProduction;
     },
     async companyAllowsNegativeMillingFuel() {
       return state.allowNegativeMillingFuel;
@@ -354,6 +359,81 @@ async function main() {
     assert.equal(state.movements.length, 1);
   }
 
+  // الإنتاج بالسالب يحتاج سماحه المستقل، ولا تكفي سياسة البيع بالسالب.
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeSales: true,
+      inventoryQty: 0,
+      layerQty: 0,
+      layerVal: 0,
+    });
+    await assert.rejects(
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -4,
+          unitCost: null,
+          movementKind: "PRODUCTION",
+          sourceType: "production_material",
+          sourceId: "66666666-6666-4666-8666-666666666666",
+          note: "صرف مادة إنتاج",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
+      BusinessRuleError,
+    );
+    assert.equal(state.inventoryQty, 0);
+  }
+
+  // السماح المنفصل يفتح مواد الإنتاج فقط، ولا يفتح التسويات أو عكس الإنتاج.
+  {
+    const { engine, state, tx } = createFixture({
+      allowNegativeProduction: true,
+      inventoryQty: 0,
+      layerQty: 0,
+      layerVal: 0,
+      productCost: 7,
+    });
+    await engine.postStockDelta(tx, {
+      productId: PRODUCT_ID,
+      warehouseId: WAREHOUSE_ID,
+      ownerType: "COMPANY",
+      ownerId: null,
+      signedQty: -4,
+      unitCost: null,
+      movementKind: "PRODUCTION",
+      sourceType: "production_material",
+      sourceId: "77777777-7777-4777-8777-777777777777",
+      note: "صرف مادة إنتاج",
+      actorId: ACTOR_ID,
+      movementTypeLegacy: null,
+    });
+    assert.equal(state.inventoryQty, -4);
+
+    await assert.rejects(
+      () =>
+        engine.postStockDelta(tx, {
+          productId: PRODUCT_ID,
+          warehouseId: WAREHOUSE_ID,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -1,
+          unitCost: null,
+          movementKind: "ADJUSTMENT",
+          sourceType: "production_reversal",
+          sourceId: "88888888-8888-4888-8888-888888888888",
+          note: "عكس إنتاج",
+          actorId: ACTOR_ID,
+          movementTypeLegacy: null,
+        }),
+      BusinessRuleError,
+    );
+    assert.equal(state.movements.length, 1);
+  }
+
   // 5. مرتجع يتجاوز الرصيد السالب ويعبر إلى الموجب (-20 + 35 = +15)
   {
     const { engine, state, tx } = createFixture({
@@ -535,7 +615,7 @@ async function main() {
     assert.equal(state.movements.at(-1)?.uom, undefined);
   }
 
-  console.log("All StockEngine negative-balance & return tests passed!");
+  console.log("All StockEngine negative-balance, production-policy & return tests passed!");
 }
 
 void main();

@@ -103,7 +103,6 @@ $AppProjectName = if ($hasDockerProjectSuffix) { "vortex-erp-$DockerProjectSuffi
 $SupabaseNetworkName = "${StackProjectName}_default"
 $DenoCacheVolume = "${StackProjectName}_deno-cache"
 $IsolatedContainerPrefix = if ($hasDockerProjectSuffix) { "vortex-erp-$DockerProjectSuffix-" } else { $null }
-$DataPathForCompose = $DataDirectory.Replace('\', '/').TrimEnd('/')
 $uniqueHostPorts = @($AppPort, $ApiPort, $DatabasePort) | Select-Object -Unique
 if ($uniqueHostPorts.Count -ne 3) { throw "AppPort, ApiPort, and DatabasePort must be different host ports." }
 if ($hasDockerProjectSuffix -and ($AppPort -eq 3000 -or $ApiPort -eq 8000 -or $DatabasePort -eq 5433)) {
@@ -177,21 +176,18 @@ New-Item -ItemType Directory -Force -Path $DeployDirectory, $StackDirectory, (Jo
 foreach ($item in Get-ChildItem -LiteralPath $templateDirectory -Force) {
     Copy-Item -LiteralPath $item.FullName -Destination $StackDirectory -Recurse -Force
 }
-$stackComposeContent = [System.IO.File]::ReadAllText($StackCompose)
-$relativeDatabaseMount = "./volumes/db/data:/var/lib/postgresql/data:Z"
-$relativeStorageMount = "./volumes/storage:/var/lib/storage:z"
-if ([regex]::Matches($stackComposeContent, [regex]::Escape($relativeDatabaseMount)).Count -ne 1 -or
-    [regex]::Matches($stackComposeContent, [regex]::Escape($relativeStorageMount)).Count -ne 2) {
-    throw "The bundled Supabase Compose file does not have the expected PostgreSQL and Storage bind mounts. No containers were started."
-}
-$stackComposeContent = $stackComposeContent.Replace(
-    $relativeDatabaseMount,
-    ("{0}/supabase-postgres:/var/lib/postgresql/data:Z" -f $DataPathForCompose)
-).Replace(
-    $relativeStorageMount,
-    ("{0}/supabase-storage:/var/lib/storage:z" -f $DataPathForCompose)
+$stackOverrideContent = [System.IO.File]::ReadAllText(
+    $StackOverride,
+    [System.Text.UTF8Encoding]::new($false, $true)
 )
-[System.IO.File]::WriteAllText($StackCompose, $stackComposeContent, [System.Text.UTF8Encoding]::new($false))
+foreach ($requiredMount in @(
+    '${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-postgres',
+    '${VORTEX_DATA_DIR:?VORTEX_DATA_DIR is required}/supabase-storage'
+)) {
+    if (-not $stackOverrideContent.Contains($requiredMount)) {
+        throw "The bundled customer Supabase override is missing its required persistent data path: $requiredMount"
+    }
+}
 Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "deploy/compose.customer.yaml") -Destination $InstalledCompose
 if ($hasDockerProjectSuffix) {
     Set-IsolatedContainerNames -Path $StackCompose -Prefix $IsolatedContainerPrefix
