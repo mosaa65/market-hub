@@ -7,7 +7,7 @@
  * الطحن، والرصيد المتاح للتسليم على الطرف بدل السعر والمخزون.
  */
 import * as React from "react";
-import { Plus, Truck } from "lucide-react";
+import { Cog, Plus, Truck } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { SellableProduct } from "@/lib/sales-invoice";
@@ -28,6 +28,9 @@ export interface CustodyDeliveryFinderProps {
   onTabForward?: () => void;
   onCreateNew?: () => void;
   className?: string;
+  /** «milling»: نفس الباحث في شاشة الطحن (حبوب العميل الخام المتاحة للطحن). */
+  mode?: "delivery" | "milling";
+  listId?: string;
 }
 
 function toFinderProduct(balance: CustodyBalance): SellableProduct {
@@ -65,7 +68,10 @@ export function CustodyDeliveryFinder({
   onTabForward,
   onCreateNew,
   className,
+  mode = "delivery",
+  listId,
 }: CustodyDeliveryFinderProps) {
+  const milling = mode === "milling";
   const byId = React.useMemo(() => new Map(balances.map((b) => [b.item_id, b])), [balances]);
   const products = React.useMemo(() => balances.map(toFinderProduct), [balances]);
 
@@ -73,23 +79,34 @@ export function CustodyDeliveryFinder({
     <InvoiceProductFinder
       products={products}
       isRtl
-      tone="delivery"
-      searchIcon={Truck}
+      tone={milling ? "custody" : "delivery"}
+      searchIcon={milling ? Cog : Truck}
       hideRoleBadge
       showStock={false}
       loading={loading}
       disabled={disabled || !hasCustomer}
       inputRef={inputRef}
-      listId="custody-delivery-results"
+      listId={listId ?? (milling ? "custody-milling-results" : "custody-delivery-results")}
       className={className}
       placeholder={
         !hasCustomer
           ? "اختر العميل والمستودع أولاً لعرض أرصدته…"
-          : (placeholder ?? "ابحث في حبوب ونواتج العميل الجاهزة للتسليم… ( / )")
+          : (placeholder ??
+            (milling
+              ? "ابحث في حبوب العميل المتاحة للطحن… ( / )"
+              : "ابحث في حبوب ونواتج العميل الجاهزة للتسليم… ( / )"))
       }
-      ariaLabel="ابحث عن صنف من أرصدة العميل لإضافته لسند التسليم"
+      ariaLabel={
+        milling
+          ? "ابحث عن صنف من حبوب العميل لإضافته لعملية الطحن"
+          : "ابحث عن صنف من أرصدة العميل لإضافته لسند التسليم"
+      }
       emptyTitle={
-        balances.length === 0 ? "لا توجد أرصدة لهذا العميل في المستودع" : "لا يوجد صنف مطابق"
+        balances.length === 0
+          ? milling
+            ? "لا توجد حبوب خام لهذا العميل في المستودع"
+            : "لا توجد أرصدة لهذا العميل في المستودع"
+          : "لا يوجد صنف مطابق"
       }
       emptyHint={
         balances.length === 0
@@ -139,7 +156,7 @@ export function CustodyDeliveryFinder({
             </span>
             {addedIds?.has(product.id) && (
               <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                في السند
+                {milling ? "في الطحنة" : "في السند"}
               </span>
             )}
           </div>
@@ -155,7 +172,9 @@ export function CustodyDeliveryFinder({
                 kg < 0
                   ? "text-rose-600 dark:text-rose-400"
                   : active
-                    ? "text-emerald-700 dark:text-emerald-300"
+                    ? milling
+                      ? "text-amber-700 dark:text-amber-300"
+                      : "text-emerald-700 dark:text-emerald-300"
                     : "text-foreground",
               )}
             >

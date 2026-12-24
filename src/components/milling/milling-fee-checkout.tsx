@@ -296,7 +296,9 @@ export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
           },
         ]
       : []),
-    { label: "المجموع قبل الخصم", value: `${fmtNum(c.invoiceGross)} ${currency}` },
+    ...(c.currentDiscount > 0 || c.inKindCredit > 0
+      ? [{ label: "الإجمالي قبل الخصم", value: `${fmtNum(c.invoiceGross)} ${currency}` }]
+      : []),
     ...(c.currentDiscount > 0
       ? [
           {
@@ -309,22 +311,21 @@ export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
     ...(c.inKindCredit > 0
       ? [
           {
-            label: "خصم أكياس العميل (تسوية عينية)",
+            label: "خصم أكياس العميل",
             value: `− ${fmtNum(c.inKindCredit)} ${currency}`,
             className: "text-sky-600 dark:text-sky-400 font-semibold",
           },
+        ]
+      : []),
+    ...(c.cashPaid > 0
+      ? [
           {
-            label: "المستحق بعد خصم الأكياس",
-            value: `${fmtNum(c.cashDue)} ${currency}`,
-            className: "font-bold",
+            label: "المدفوع",
+            value: `${fmtNum(c.cashPaid)} ${currency}`,
+            className: "text-emerald-600 dark:text-emerald-400 font-semibold",
           },
         ]
       : []),
-    {
-      label: "المبلغ المدفوع",
-      value: `${fmtNum(c.cashPaid)} ${currency}`,
-      className: "text-emerald-600 dark:text-emerald-400 font-semibold",
-    },
     ...(c.advanceApplied > 0
       ? [
           {
@@ -337,7 +338,7 @@ export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
     ...(c.remainingDue > 0
       ? [
           {
-            label: "المتبقي كدين آجل",
+            label: "المتبقي آجلاً",
             value: `${fmtNum(c.remainingDue)} ${currency}`,
             className: "text-amber-600 dark:text-amber-400 font-bold",
           },
@@ -361,32 +362,42 @@ export function MillingFeeCard({
   disabled,
   customerName,
   customerEligibleForCredit,
+  hideDiscount = false,
 }: {
   checkout: MillingFeeCheckout;
   currency: string;
   disabled?: boolean;
   customerName?: string;
   customerEligibleForCredit: boolean;
+  /** الخصم يُعرض في «معلومات إضافية» بالسلة كما في نقطة البيع. */
+  hideDiscount?: boolean;
 }) {
   if (!c.enabled) return null;
   const fullyPrepaid = c.milledQty > 0 && c.billableQty === 0;
   return (
-    <div className="space-y-2.5">
-      {/* بند أجور الطحن والتجهيز */}
-      <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 space-y-2.5 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
+    <div className="space-y-2">
+      {/* بند أجور الطحن — سطر مدمج: الاسم والأساس، ثم الكمية × الأجر = الإجمالي */}
+      <div className="group relative overflow-hidden rounded-xl border border-border/70 bg-surface px-2.5 py-2 shadow-2xs">
+        <span
+          aria-hidden
+          className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-primary/70"
+        />
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              <ReceiptText className="size-4" />
-            </div>
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20">
+              <ReceiptText className="size-3.5" />
+            </span>
             <div className="min-w-0">
               <span className="block truncate text-xs font-bold text-foreground">
-                {c.serviceItem?.name_ar || c.serviceItem?.name || "أجور طحن وتجهيز"}
+                {c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
               </span>
-              <span className="text-[10px] font-semibold text-primary">فاتورة أجور الطحن</span>
+              <span className="block truncate text-[10px] text-muted-foreground tabular-nums">
+                {fmtNum(c.billableQty)} {c.unitLabel}
+                {c.prepaidApplied > 0 ? ` · مدفوع مسبقاً ${fmtNum(c.prepaidApplied)}` : ""}
+              </span>
             </div>
           </div>
-          <div className="inline-flex shrink-0 items-center rounded-full border border-border/80 bg-background p-0.5 text-[10px] font-semibold">
+          <div className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-background p-0.5 text-[9.5px] font-semibold">
             {(["PER_BAG", "PER_KG"] as const).map((b) => (
               <button
                 key={b}
@@ -394,79 +405,55 @@ export function MillingFeeCard({
                 disabled={disabled}
                 onClick={() => c.setBasisOverride(b)}
                 className={cn(
-                  "cursor-pointer rounded-full px-2 py-0.5 transition",
+                  "cursor-pointer rounded-full px-1.5 py-0.5 transition",
                   c.billingBasis === b
                     ? "bg-primary font-bold text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {b === "PER_BAG" ? "لكل كيس" : "لكل كجم"}
+                {b === "PER_BAG" ? "كيس" : "كجم"}
               </button>
             ))}
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/60 bg-background/80 px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
-          <span>
-            المطحون: <strong className="text-foreground">{fmtNum(c.milledQty)}</strong>{" "}
-            {c.unitLabel}
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <span className="shrink-0 text-[10px] font-semibold text-muted-foreground">
+            الأجر/{c.unitLabel}
           </span>
-          {c.prepaidApplied > 0 && (
-            <span className="text-sky-700 dark:text-sky-300">
-              مدفوع مسبقاً: <strong>{fmtNum(c.prepaidApplied)}</strong> {c.unitLabel}
-            </span>
-          )}
-          <span>
-            المفوتر: <strong className="text-primary">{fmtNum(c.billableQty)}</strong> {c.unitLabel}
+          <AmountInput
+            id="milling-fee-per-unit"
+            min={0}
+            showInWords={false}
+            data-form-nav
+            placeholder="0"
+            aria-label={`أجر الطحن لكل ${c.unitLabel}`}
+            disabled={disabled}
+            value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
+            onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
+            className={cn(
+              "h-8 w-24 rounded-lg border-border/80 bg-background text-xs font-bold",
+              c.needsFee && !(Number(c.feePerUnit) > 0) && "border-rose-500",
+            )}
+          />
+          <span className="ms-auto font-mono text-sm font-black tabular-nums text-primary">
+            {fmtNum(c.subtotal)}
+            <span className="ms-1 text-[10px] font-semibold text-muted-foreground">{currency}</span>
           </span>
         </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-              الأجر لكل {c.unitLabel}
-            </label>
-            <AmountInput
-              id="milling-fee-per-unit"
-              min={0}
-              showInWords={false}
-              data-form-nav
-              placeholder="0"
-              aria-label={`أجر الطحن لكل ${c.unitLabel}`}
-              disabled={disabled}
-              value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
-              onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
-              className={cn(
-                "h-9 rounded-xl border-border/80 bg-background text-sm font-bold",
-                c.needsFee && !(Number(c.feePerUnit) > 0) && "border-rose-500",
-              )}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-              إجمالي أجور الخدمة
-            </label>
-            <div className="flex h-9 items-center rounded-xl border border-border/80 bg-muted/30 px-2.5 font-mono text-sm font-bold text-primary">
-              {fmtNum(c.subtotal)}{" "}
-              <span className="ms-1 text-[10px] text-muted-foreground">{currency}</span>
-            </div>
-          </div>
-        </div>
-
         {fullyPrepaid && (
-          <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-800 dark:text-sky-200">
-            أجور هذه الكمية مدفوعة مسبقاً عند الاستلام — لن تصدر فاتورة أجور جديدة.
+          <p className="mt-1.5 rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:text-sky-200">
+            مدفوعة مسبقاً عند الاستلام — لا تصدر فاتورة أجور جديدة.
           </p>
         )}
       </div>
 
-      {/* طريقة الدفع والمدفوع والخصم — تظهر متى وُجدت كمية تُفوتر */}
+      {/* طريقة الدفع والمدفوع — تظهر متى وُجدت كمية تُفوتر */}
       {c.needsFee && (
-        <div className="space-y-2 rounded-2xl border border-border/70 bg-surface-2/40 p-2.5">
+        <div className="space-y-2 rounded-xl border border-border/70 bg-surface-2/40 p-2.5">
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-muted-foreground">طريقة الدفع</span>
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <span className="text-[10.5px] font-semibold text-muted-foreground">طريقة الدفع</span>
+              <div className="flex items-center gap-1.5 text-[10.5px]">
                 <button
                   type="button"
                   tabIndex={-1}
@@ -475,7 +462,7 @@ export function MillingFeeCard({
                 >
                   سداد كامل
                 </button>
-                <span>·</span>
+                <span className="text-muted-foreground">·</span>
                 <button
                   type="button"
                   tabIndex={-1}
@@ -517,9 +504,9 @@ export function MillingFeeCard({
               }
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className={cn("grid gap-2", hideDiscount ? "grid-cols-1" : "grid-cols-2")}>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+              <label className="mb-1 block text-[10.5px] font-semibold text-primary/90">
                 المدفوع
               </label>
               <AmountInput
@@ -533,33 +520,35 @@ export function MillingFeeCard({
                 showInWords={false}
                 disabled={c.isCredit || disabled}
                 data-form-nav
-                placeholder={c.isCredit ? "0.00 (آجل)" : "المدفوع"}
+                placeholder={c.isCredit ? "0 (آجل)" : "المدفوع"}
                 className={cn(
-                  "h-9 rounded-xl border-border bg-background text-sm font-bold",
+                  "h-9 rounded-xl border-primary/25 bg-primary/[0.04] text-sm font-bold text-primary",
                   c.isCredit && "cursor-not-allowed opacity-60",
                   c.isOverpaid && "border-destructive text-destructive",
                 )}
               />
             </div>
-            <div>
-              <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                <BadgePercent className="size-3" /> الخصم
-              </label>
-              <AmountInput
-                id="milling-fee-discount"
-                value={c.discount === "" ? null : Number(c.discount)}
-                onValueChange={(v) => c.setDiscount(v == null ? "" : String(v))}
-                min={0}
-                showInWords={false}
-                disabled={disabled}
-                data-form-nav
-                placeholder="0.00"
-                className={cn(
-                  "h-9 rounded-xl border-border bg-background text-sm",
-                  c.discountInvalid && "border-rose-500 text-rose-600",
-                )}
-              />
-            </div>
+            {!hideDiscount && (
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[10.5px] font-semibold text-muted-foreground">
+                  <BadgePercent className="size-3" /> الخصم
+                </label>
+                <AmountInput
+                  id="milling-fee-discount"
+                  value={c.discount === "" ? null : Number(c.discount)}
+                  onValueChange={(v) => c.setDiscount(v == null ? "" : String(v))}
+                  min={0}
+                  showInWords={false}
+                  disabled={disabled}
+                  data-form-nav
+                  placeholder="0"
+                  className={cn(
+                    "h-9 rounded-xl border-border bg-background text-sm",
+                    c.discountInvalid && "border-rose-500 text-rose-600",
+                  )}
+                />
+              </div>
+            )}
           </div>
           <DueReminderControl
             value={c.dueReminder}
@@ -577,15 +566,6 @@ export function MillingFeeCard({
         <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
           <AlertCircle className="mt-0.5 size-3 shrink-0" />
           {c.blockingReason}
-        </p>
-      )}
-      {c.needsFee && c.remainingDue > 0 && customerName && (
-        <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-          <AlertCircle className="size-3.5 shrink-0" />
-          <span className="truncate">
-            المتبقي ({fmtNum(c.remainingDue)} {currency}) كدين آجل على:{" "}
-            <strong>{customerName}</strong>
-          </span>
         </p>
       )}
     </div>
