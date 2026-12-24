@@ -1,47 +1,48 @@
 import type { ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * بند سلة الطحن — نفس هيكل بند سلة نقطة البيع (`CartLine`):
- *   السطر الأول: شارة النوع + الاسم ← إجمالي البند (+ حذف اختياري)
- *   السطر الثاني: معلومات مختصرة ← حقول الكمية × السعر
+ * بنود سلة الطحن — صفوف خفيفة داخل قائمة واحدة (مثل إيصال مختصر):
  *
- * كل بنود السلة (مواد التعبئة، أجور الطحن، أكياس العميل، الديزل، العمالة)
- * تُرسم بهذا المكوّن حتى يبقى الإيقاع والارتفاع والهوامش موحّدة، ولا يُكتب
- * حقل فوق نص أو شارة عائمة فوق حقل.
+ *   [أيقونة]  الاسم ……………………… الإجمالي
+ *             النوع · معلومة   ← الكمية × السعر
+ *
+ * لا إطار لكل بند ولا شارات عائمة: البنود تُجمع داخل `BasketGroup` وتفصلها
+ * خطوط رفيعة، فيبقى السجل قصيراً ومرتباً. كل بنود السلة (مواد التعبئة،
+ * أجور الطحن، أكياس العميل، الديزل، العمالة) تُرسم بهذا المكوّن.
  */
 export const BASKET_TONES = {
   primary: {
-    badge: "bg-primary/12 text-primary",
-    total: "border-primary/25 bg-primary/10 text-primary",
-    bar: "bg-primary/70",
+    icon: "bg-primary/10 text-primary ring-primary/15",
+    kind: "text-primary",
+    total: "text-foreground",
   },
   violet: {
-    badge: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
-    total: "border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300",
-    bar: "bg-violet-500/70",
+    icon: "bg-violet-500/10 text-violet-600 ring-violet-500/15 dark:text-violet-300",
+    kind: "text-violet-600 dark:text-violet-300",
+    total: "text-foreground",
   },
   sky: {
-    badge: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
-    total: "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-    bar: "bg-sky-500/70",
+    icon: "bg-sky-500/10 text-sky-600 ring-sky-500/15 dark:text-sky-300",
+    kind: "text-sky-600 dark:text-sky-300",
+    total: "text-sky-700 dark:text-sky-300",
   },
   amber: {
-    badge: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-    total: "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-    bar: "bg-amber-500/70",
+    icon: "bg-amber-500/12 text-amber-600 ring-amber-500/20 dark:text-amber-300",
+    kind: "text-amber-600 dark:text-amber-300",
+    total: "text-foreground",
   },
   slate: {
-    badge: "bg-muted text-muted-foreground",
-    total: "border-border/70 bg-muted/60 text-foreground",
-    bar: "bg-slate-400/60",
+    icon: "bg-muted text-muted-foreground ring-border/60",
+    kind: "text-muted-foreground",
+    total: "text-foreground",
   },
 } as const;
 
 export type BasketTone = keyof typeof BASKET_TONES;
 
-/** خلية قراءة فقط بنفس مقاس حقل السعر (لكمية محسوبة أو سعر غير قابل للتعديل). */
+/** قيمة قراءة فقط بنفس مقاس حقول البند (كمية محسوبة أو سعر غير قابل للتعديل). */
 export function BasketValueCell({
   children,
   className,
@@ -55,7 +56,7 @@ export function BasketValueCell({
     <span
       title={title}
       className={cn(
-        "inline-flex h-6.5 min-w-[3.25rem] items-center justify-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 font-mono text-[11px] font-semibold tabular-nums text-foreground [unicode-bidi:isolate]",
+        "inline-flex h-6 min-w-[2.75rem] items-center justify-center gap-0.5 rounded-md bg-muted/50 px-1.5 font-mono text-[11px] font-semibold tabular-nums text-foreground [unicode-bidi:isolate]",
         className,
       )}
     >
@@ -64,9 +65,18 @@ export function BasketValueCell({
   );
 }
 
-/** أصناف حقل صغير داخل البند — نفس ارتفاع حقل السعر في سلة نقطة البيع. */
+/** حقل صغير داخل البند — ارتفاع 24px ليبقى الصف قصيراً. */
 export const BASKET_INPUT_CLASS =
-  "h-6.5 rounded-md border border-border/70 bg-background/90 px-1.5 text-center font-mono text-[11px] font-semibold tabular-nums outline-none transition hover:border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20";
+  "h-6 rounded-md border border-border/70 bg-background px-1.5 text-center font-mono text-[11px] font-semibold tabular-nums outline-none transition hover:border-primary/40 focus:border-primary focus:ring-1 focus:ring-primary/20";
+
+/** علامة الضرب بين الكمية والسعر. */
+export function BasketTimes() {
+  return (
+    <span aria-hidden className="text-[10px] font-bold text-muted-foreground/50">
+      ×
+    </span>
+  );
+}
 
 export function MillingBasketLine({
   tone,
@@ -84,7 +94,7 @@ export function MillingBasketLine({
 }: {
   tone: BasketTone;
   icon: ReactNode;
-  /** كلمة النوع داخل الشارة: «خدمة»، «تعبئة»، «ديزل»… */
+  /** نوع البند بكلمة واحدة: «خدمة»، «تعبئة»، «ديزل»… */
   badge: string;
   title: ReactNode;
   titleSuffix?: ReactNode;
@@ -101,63 +111,114 @@ export function MillingBasketLine({
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-1 overflow-hidden rounded-xl border bg-card p-2 text-card-foreground shadow-2xs transition-colors",
-        invalid ? "border-destructive/45" : "border-border/80 hover:border-primary/35",
-        muted && "bg-card/70",
+        "group relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 px-2 py-1.5 transition-colors hover:bg-muted/25",
+        invalid && "bg-destructive/[0.04]",
       )}
     >
-      <span aria-hidden className={cn("absolute inset-y-2 start-0 w-[3px] rounded-full", t.bar)} />
-      <div className="flex min-w-0 items-center justify-between gap-1.5 ps-1">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold [&_svg]:size-2.5",
-              t.badge,
-            )}
-          >
-            {icon}
-            {badge}
-          </span>
-          <span className="min-w-0 truncate text-xs font-bold leading-tight text-foreground">
+      <span
+        aria-hidden
+        className={cn(
+          "row-span-2 grid size-7 place-items-center self-center rounded-lg ring-1 [&_svg]:size-3.5",
+          t.icon,
+        )}
+      >
+        {icon}
+      </span>
+
+      {/* السطر الأول: الاسم ← الإجمالي */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          <span className="truncate text-[11.5px] font-bold leading-tight text-foreground">
             {title}
           </span>
           {titleSuffix}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span
-            className={cn(
-              "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums shadow-2xs [unicode-bidi:isolate]",
-              t.total,
-            )}
-          >
-            {total}
-          </span>
-          {onRemove && (
-            <button
-              type="button"
-              onClick={onRemove}
-              aria-label={removeLabel}
-              title={removeLabel}
-              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full border border-destructive/25 bg-destructive/10 text-destructive transition hover:bg-destructive hover:text-destructive-foreground active:scale-90"
-            >
-              <Trash2 className="size-3" />
-            </button>
+        </span>
+        <span
+          className={cn(
+            "shrink-0 font-mono text-[12.5px] font-black tabular-nums leading-none [unicode-bidi:isolate]",
+            invalid ? "text-destructive" : muted ? "text-muted-foreground" : t.total,
           )}
-        </div>
+        >
+          {total}
+        </span>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={removeLabel}
+            title={removeLabel}
+            className="-me-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground/70 transition hover:bg-destructive/10 hover:text-destructive active:scale-90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+          >
+            <X className="size-3" />
+          </button>
+        )}
       </div>
-      {(meta || controls) && (
-        <div className="flex min-w-0 items-center justify-between gap-1.5 border-t border-border/50 ps-1 pt-1 text-[11px]">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[10px] text-muted-foreground">
-            {meta}
-          </div>
-          {controls && <div className="flex shrink-0 items-center gap-1">{controls}</div>}
-        </div>
-      )}
+
+      {/* السطر الثاني: النوع · معلومة ← الكمية × السعر */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-[10px] leading-tight text-muted-foreground">
+          <span className={cn("shrink-0 font-bold", t.kind)}>{badge}</span>
+          {meta ? (
+            <>
+              <span aria-hidden className="shrink-0 opacity-50">
+                ·
+              </span>
+              {meta}
+            </>
+          ) : null}
+        </span>
+        {controls && <div className="flex shrink-0 items-center gap-1">{controls}</div>}
+      </div>
     </div>
   );
 }
 
-/** عنوان مجموعة صغير داخل السلة («بنود الفاتورة»، «تكاليف التشغيل»). */
+/**
+ * مجموعة بنود في السلة («بنود الفاتورة»، «تكاليف التشغيل»): بطاقة واحدة
+ * بعنوان صغير والبنود تحته مفصولة بخطوط رفيعة.
+ */
+export function BasketGroup({
+  label,
+  hint,
+  value,
+  icon,
+  children,
+  className,
+}: {
+  label?: string;
+  hint?: string;
+  value?: string;
+  icon?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={cn(
+        "overflow-hidden rounded-xl border border-border/70 bg-card shadow-2xs",
+        className,
+      )}
+    >
+      {label && (
+        <header className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 [&_svg]:size-3">
+            {icon}
+            <span className="shrink-0 text-foreground/85">{label}</span>
+            {hint && <span className="truncate font-normal">· {hint}</span>}
+          </span>
+          {value && (
+            <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-foreground">
+              {value}
+            </span>
+          )}
+        </header>
+      )}
+      <div className="divide-y divide-border/50">{children}</div>
+    </section>
+  );
+}
+
+/** عنوان مجموعة مستقل (للتوافق مع الاستخدامات القديمة). */
 export function BasketGroupLabel({
   label,
   hint,
