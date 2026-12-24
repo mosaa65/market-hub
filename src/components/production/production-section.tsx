@@ -156,22 +156,24 @@ export function ProductionSection({
   return (
     <section
       className={cn(
-        "relative overflow-hidden rounded-2xl border bg-card shadow-2xs transition-shadow",
+        // بلا overflow-hidden: قائمة نتائج الباحث تطفو فوق الأقسام التالية كاملة بدل أن
+        // تُقصّ داخل القسم. القسم النشط يعلو ما بعده حتى لا تختفي القائمة تحته.
+        "relative rounded-2xl border bg-card shadow-2xs transition-shadow focus-within:z-20",
         t.border,
         !expanded && "hover:shadow-sm",
         className,
       )}
     >
-      <Icon
+      <span
         aria-hidden
-        className={cn(
-          "pointer-events-none absolute -top-3 end-24 size-20 rotate-12 sm:end-40",
-          t.watermark,
-        )}
-      />
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl"
+      >
+        <Icon className={cn("absolute -top-3 end-24 size-20 rotate-12 sm:end-40", t.watermark)} />
+      </span>
       <div
         className={cn(
-          "relative flex items-center gap-2 bg-gradient-to-l to-transparent px-3 py-2.5",
+          "relative flex items-center gap-2 rounded-t-2xl bg-gradient-to-l to-transparent px-3 py-2.5",
+          !(expanded && children) && "rounded-b-2xl",
           t.header,
           expanded && children ? "border-b border-border/50" : "",
         )}
