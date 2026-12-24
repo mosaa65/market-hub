@@ -40,6 +40,12 @@ export const inlineLandedCostItemSchema = z.object({
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentReference: z.string().nullable().optional(),
   sourceExpenseId: z.string().uuid().nullable().optional(),
+  /** عملة دفع بند التكلفة (ISO 4217) — اختيارية (افتراضي: عملة الفاتورة). */
+  currencyCode: z.string().trim().length(3).nullable().optional(),
+  /** سعر الصرف لبند التكلفة مقابل العملة الأساسية — اختياري. */
+  exchangeRate: z.number().positive().nullable().optional(),
+  /** مبلغ بند التكلفة بعملة الدفع الأصلية — اختياري (يُستخدم amount كبديل). */
+  originalAmount: z.number().positive().nullable().optional(),
   /** رقم سطر الفاتورة (من 0) الذي تخصه التكلفة؛ بدونه تُوزَّع على كل الأسطر. */
   targetLineIndex: z.number().int().min(0).nullable().optional(),
 });

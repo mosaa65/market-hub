@@ -1,4 +1,5 @@
 import { money } from "@/lib/format";
+import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { paymentMethodLabel, toCatalogId } from "@/lib/payments/payment-methods";
 import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
@@ -534,6 +535,94 @@ function extractMessageData(
   const expense = context.expense;
   const statement = context.statement;
   const milling = context.milling;
+  const payroll = context.payroll;
+
+  // بند 2.7: تحديد عملة المستند النشط وسعر صرفه (مع السقوط الهادئ للعملة الأساسية للشركة).
+  const isPaymentEvent =
+    context.event === "payment_received" || context.event === "customer_payment_received";
+  const isExpenseEvent = context.event === "expense_voucher_share";
+  const isStatementEvent =
+    context.event === "statement_share" || context.event === "customer_statement_share";
+  const isPayrollEvent =
+    context.event === "payroll_payment" || context.event === "employee_payment";
+  const isMillingEvent = context.event.startsWith("milling_");
+
+  const baseCurrency = (
+    context.baseCurrencyCode ||
+    (isPaymentEvent ? payment?.baseCurrencyCode : null) ||
+    (isExpenseEvent ? expense?.baseCurrencyCode : null) ||
+    (isStatementEvent ? statement?.baseCurrencyCode : null) ||
+    (isPayrollEvent ? payroll?.baseCurrencyCode : null) ||
+    (isMillingEvent ? milling?.baseCurrencyCode : null) ||
+    invoice?.baseCurrencyCode ||
+    payment?.baseCurrencyCode ||
+    expense?.baseCurrencyCode ||
+    statement?.baseCurrencyCode ||
+    payroll?.baseCurrencyCode ||
+    milling?.baseCurrencyCode ||
+    context.company?.currency ||
+    getCachedCompanyProfile().currency ||
+    "YER"
+  )
+    .trim()
+    .toUpperCase();
+
+  const docCurrency = (
+    context.currencyCode ||
+    (isPaymentEvent ? payment?.currencyCode : null) ||
+    (isExpenseEvent ? expense?.currencyCode : null) ||
+    (isStatementEvent ? statement?.currencyCode : null) ||
+    (isPayrollEvent ? payroll?.currencyCode : null) ||
+    (isMillingEvent ? milling?.currencyCode : null) ||
+    invoice?.currencyCode ||
+    payment?.currencyCode ||
+    expense?.currencyCode ||
+    statement?.currencyCode ||
+    payroll?.currencyCode ||
+    milling?.currencyCode ||
+    baseCurrency
+  )
+    .trim()
+    .toUpperCase();
+
+  const docFxRate = Number(
+    context.exchangeRate ??
+      (isPaymentEvent ? payment?.exchangeRate : null) ??
+      (isExpenseEvent ? expense?.exchangeRate : null) ??
+      (isStatementEvent ? statement?.exchangeRate : null) ??
+      (isPayrollEvent ? payroll?.exchangeRate : null) ??
+      (isMillingEvent ? milling?.exchangeRate : null) ??
+      invoice?.exchangeRate ??
+      payment?.exchangeRate ??
+      expense?.exchangeRate ??
+      statement?.exchangeRate ??
+      payroll?.exchangeRate ??
+      milling?.exchangeRate ??
+      0,
+  );
+
+  const amount = (value: unknown, currencyOverride?: string | null): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    const ccy = (currencyOverride ?? docCurrency).trim().toUpperCase() || baseCurrency;
+    return money(parsed, ccy);
+  };
+  const baseAmount = (value: unknown): string => amount(value, baseCurrency);
+  const amountWithBase = (value: unknown): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    const primary = money(parsed, docCurrency);
+    if (
+      docCurrency !== baseCurrency &&
+      Number.isFinite(docFxRate) &&
+      docFxRate > 0 &&
+      docFxRate !== 1
+    ) {
+      const converted = Math.round(parsed * docFxRate * 100) / 100;
+      return `${primary} (≈ ${money(converted, baseCurrency)})`;
+    }
+    return primary;
+  };
 
   switch (context.event) {
     case "milling_document_share":
@@ -970,13 +1059,13 @@ function extractMessageData(
         if (invoice?.total != null) {
           financialSummary.push({
             label: ar ? "الإجمالي" : "Total",
-            value: amount(invoice.total),
+            value: amountWithBase(invoice.total),
           });
         }
         if (invoice?.paid != null) {
           financialSummary.push({
             label: ar ? "المدفوع" : "Paid",
-            value: amount(invoice.paid),
+            value: amountWithBase(invoice.paid),
           });
         }
         if (
@@ -985,7 +1074,7 @@ function extractMessageData(
         ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Balance due",
-            value: amount(invoice.remaining),
+            value: amountWithBase(invoice.remaining),
           });
         }
       }
@@ -999,7 +1088,7 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         !customerBalanceMatchesDue
-          ? amount(customer.balance)
+          ? baseAmount(customer.balance)
           : null;
 
       const invoiceItems =
@@ -1021,8 +1110,8 @@ function extractMessageData(
         : [];
 
       const compactSummary = ar
-        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amount(invoice?.total)} (المدفوع: ${amount(invoice?.paid)} - المتبقي: ${amount(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
-        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amount(invoice?.total)}, Paid ${amount(invoice?.paid)}, Remaining ${amount(invoice?.remaining)}.`;
+        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)} (المدفوع: ${amountWithBase(invoice?.paid)} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
+        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amountWithBase(invoice?.total)}, Paid ${amountWithBase(invoice?.paid)}, Remaining ${amountWithBase(invoice?.remaining)}.`;
 
       return {
         title,
@@ -1060,7 +1149,7 @@ function extractMessageData(
         if (payment?.amount != null && (fields.showPaymentRemaining ?? true)) {
           financialSummary.push({
             label: ar ? "المبلغ المستلم" : "Amount received",
-            value: amount(payment.amount),
+            value: amountWithBase(payment.amount),
           });
         }
         if (payment?.invoiceNumber) {
@@ -1076,7 +1165,7 @@ function extractMessageData(
           financialSummary.push({
             // «الرصيد المتبقي» هنا رصيد السند المستقل — لا يُخفى مع رصيد حساب العميل العام.
             label: ar ? "الرصيد المتبقي على حسابكم" : "Remaining account balance",
-            value: amount(payment.remainingBalance),
+            value: baseAmount(payment.remainingBalance),
           });
         }
         if (payment?.notes) {
@@ -1100,12 +1189,12 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         (!customerBalanceMatchesDue || !paymentBalanceIsDisplayed)
-          ? amount(customer.balance)
+          ? baseAmount(customer.balance)
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${amount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${amount(payment?.remainingBalance)}.`;
+        ? `تم استلام دفعة بقيمة ${amountWithBase(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${baseAmount(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amountWithBase(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${baseAmount(payment?.remainingBalance)}.`;
 
       return {
         title,
@@ -1461,11 +1550,11 @@ function extractMessageData(
       if (fields.showPrices && expense) {
         financialSummary.push({
           label: ar ? "الإجمالي" : "Total",
-          value: amount(expense.total),
+          value: amountWithBase(expense.total),
         });
         financialSummary.push({
           label: ar ? "المدفوع" : "Paid",
-          value: amount(expense.paid),
+          value: amountWithBase(expense.paid),
         });
         if (
           gateOn(fields.showExpenseRemaining, fields.showBalances) &&
@@ -1473,7 +1562,7 @@ function extractMessageData(
         ) {
           financialSummary.push({
             label: ar ? "المتبقي" : "Remaining",
-            value: amount(expense.remaining),
+            value: amountWithBase(expense.remaining),
           });
         }
       }
@@ -1494,8 +1583,8 @@ function extractMessageData(
       }
 
       const compactSummary = ar
-        ? `سند مصروف ${ref ? `رقم ${ref}` : ""}${payee ? ` للجهة ${payee}` : ""} بقيمة ${amount(expense?.total)} (المدفوع: ${amount(expense?.paid)}).`
-        : `Expense ${ref || ""}${payee ? ` for ${payee}` : ""}: Total ${amount(expense?.total)}, Paid ${amount(expense?.paid)}.`;
+        ? `سند مصروف ${ref ? `رقم ${ref}` : ""}${payee ? ` للجهة ${payee}` : ""} بقيمة ${amountWithBase(expense?.total)} (المدفوع: ${amountWithBase(expense?.paid)}).`
+        : `Expense ${ref || ""}${payee ? ` for ${payee}` : ""}: Total ${amountWithBase(expense?.total)}, Paid ${amountWithBase(expense?.paid)}.`;
 
       return {
         title,

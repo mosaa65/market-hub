@@ -572,13 +572,16 @@ export function PurchaseInvoiceComposer({
             costTypeCode: matchedType?.code || "OTHER",
             description: cost.description || "",
             supplierId: cost.supplierId ?? "",
-            amount: String(cost.amount),
+            amount: String(cost.originalAmount ?? cost.amount),
             taxRate: Number(cost.taxRate || 0),
             paymentMethod: pm,
             paymentMethodId: null,
             cashboxId: cost.cashboxId,
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
+            currencyCode: cost.currencyCode ?? null,
+            exchangeRate: cost.exchangeRate ?? null,
+            originalAmount: cost.originalAmount ?? null,
           };
         },
       );
@@ -999,6 +1002,9 @@ export function PurchaseInvoiceComposer({
       cashboxId: cost.cashboxId || null,
       bankAccountId: cost.bankAccountId || null,
       paymentReference: cost.paymentReference || null,
+      currencyCode: cost.currencyCode || null,
+      exchangeRate: cost.exchangeRate ?? null,
+      originalAmount: Math.round(Number(cost.amount) * 100) / 100,
     });
     const shared = valid.filter((c) => !c.lineKey);
     const targeted = valid.filter((c) => c.lineKey);
@@ -1782,6 +1788,9 @@ export function PurchaseInvoiceComposer({
                             onChange={handleSharedCostChange}
                             onRemove={handleRemoveSharedCost}
                             focusCostId={focusCostId}
+                            invoiceCurrency={effectiveCurrency}
+                            invoiceExchangeRate={isForeignCurrency ? fxRate : 1}
+                            baseCurrency={baseCurrency}
                           />
                         )}
                         onExitForward={() =>

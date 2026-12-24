@@ -765,11 +765,17 @@ export class PurchasingRepository {
       payment_reference: string | null;
       source_expense_id: string | null;
       target_purchase_invoice_item_id: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_amount: string | null;
     }>(
       `SELECT cost_type_id::text, description, supplier_id::text, amount::text,
               tax_rate::text, payment_method, cashbox_id::text, bank_account_id::text,
               payment_reference, source_expense_id::text,
-              target_purchase_invoice_item_id::text
+              target_purchase_invoice_item_id::text,
+              currency_code::text AS currency_code,
+              exchange_rate::text AS exchange_rate,
+              original_amount::text AS original_amount
          FROM public.landed_cost_items
         WHERE voucher_id = $1::uuid
         ORDER BY created_at ASC, id ASC`,
@@ -791,6 +797,9 @@ export class PurchasingRepository {
         paymentReference: c.payment_reference,
         sourceExpenseId: c.source_expense_id,
         targetPurchaseInvoiceItemId: c.target_purchase_invoice_item_id,
+        currencyCode: c.currency_code?.trim().toUpperCase() || null,
+        exchangeRate: c.exchange_rate != null ? Number(c.exchange_rate) : null,
+        originalAmount: c.original_amount != null ? Number(c.original_amount) : null,
       })),
     };
   }

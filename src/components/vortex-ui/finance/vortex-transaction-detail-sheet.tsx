@@ -42,6 +42,8 @@ export interface VortexTransaction {
   remainingBalance?: number;
   cashboxName?: string | null;
   bankAccountName?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
   /** رقم نسخة السند (v1 الأصلية، v2 بعد أول تعديل/عكس…). */
   revisionCount?: number | null;
   lastEditedAt?: string | null;
@@ -89,6 +91,8 @@ export function VortexTransactionDetailContent({
               date: transaction.date,
               total: transaction.amount,
               remaining: transaction.remainingBalance ?? transaction.amount,
+              currencyCode: transaction.currencyCode ?? null,
+              exchangeRate: transaction.exchangeRate ?? null,
             }
           : undefined,
       payment:
@@ -101,6 +105,8 @@ export function VortexTransactionDetailContent({
               method: transaction.method,
               remainingBalance: transaction.remainingBalance,
               notes: transaction.notes,
+              currencyCode: transaction.currencyCode ?? null,
+              exchangeRate: transaction.exchangeRate ?? null,
             }
           : undefined,
       language: "ar",
