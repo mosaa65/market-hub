@@ -193,15 +193,23 @@ function PackagingDetails({ record }: { record: MillingOperationRecord }) {
       l.billing === "BILLED"
         ? { t: "مفوترة", c: "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400" }
         : l.billing === "INCLUDED"
-          ? { t: "ضمن الخدمة", c: "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400" }
-          : { t: "من العميل", c: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" };
+          ? {
+              t: "ضمن الخدمة",
+              c: "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400",
+            }
+          : {
+              t: "من العميل",
+              c: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+            };
     const value = l.billing === "INCLUDED" ? l.total_cost : l.line_total;
     return (
       <div key={l.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="truncate font-semibold text-foreground">{l.product_name}</span>
-            <span className={cn("rounded-full border px-1.5 py-0.5 text-[10px] font-bold", badge.c)}>
+            <span
+              className={cn("rounded-full border px-1.5 py-0.5 text-[10px] font-bold", badge.c)}
+            >
               {badge.t}
             </span>
           </div>
@@ -240,7 +248,9 @@ function PackagingDetails({ record }: { record: MillingOperationRecord }) {
         {billedTotal > 0 && (
           <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-muted-foreground">إجمالي التعبئة المفوترة</span>
-            <span className="font-mono font-bold tabular-nums">{toSystemDigits(money(billedTotal))}</span>
+            <span className="font-mono font-bold tabular-nums">
+              {toSystemDigits(money(billedTotal))}
+            </span>
           </div>
         )}
         {exchangeTotal > 0 && (

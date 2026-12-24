@@ -10,7 +10,7 @@
  * هادئ عند تجاوز الرصيد.
  */
 import * as React from "react";
-import { Lock, PackageCheck, Trash2, Truck } from "lucide-react";
+import { Cog, Lock, PackageCheck, Trash2, Truck, Wheat } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -54,7 +54,40 @@ export interface CustodyDeliveryLinesGridProps {
   emptyTitle?: string;
   emptyHint?: string;
   emptyExtra?: React.ReactNode;
+  /** «milling»: بنود الحبوب المأخوذة من رصيد العميل للطحن (نفس الشكل بنصوص الطحن). */
+  mode?: "delivery" | "milling";
 }
+
+const COPY = {
+  delivery: {
+    emptyTitle: "لم تُحدَّد أصناف للتسليم بعد",
+    emptyHint: "ابحث بالأعلى في أرصدة العميل، أو اختر من الأصناف المتاحة، ثم أدخل الكمية المسلّمة.",
+    add: "أضف صنفاً للتسليم",
+    available: "المتاح للتسليم",
+    bags: "الأكياس المسلّمة",
+    kg: "الوزن المسلّم",
+    after: "المتبقي بعد التسليم",
+    settled: "خالص — سُلّم كامل الرصيد",
+    all: "تسليم كامل الرصيد المتاح لهذا الصنف",
+    allAria: "تسليم كامل رصيد البند",
+    bagsAria: "عدد الأكياس المسلّمة للبند",
+    kgAria: "الوزن المسلّم للبند",
+  },
+  milling: {
+    emptyTitle: "لم تُضف حبوب للطحن بعد",
+    emptyHint: "ابحث بالأعلى في حبوب العميل المتاحة، ثم أدخل عدد الأكياس والوزن المطحون.",
+    add: "أضف حبوباً للطحن",
+    available: "المتاح للطحن",
+    bags: "الأكياس المطحونة",
+    kg: "الوزن المطحون",
+    after: "المتبقي بعد الطحن",
+    settled: "طُحن كامل الرصيد",
+    all: "طحن كامل الرصيد المتاح لهذا الصنف",
+    allAria: "طحن كامل رصيد البند",
+    bagsAria: "عدد الأكياس المطحونة للبند",
+    kgAria: "الوزن المطحون للبند",
+  },
+} as const;
 
 const num = (v: string) => Number(v) || 0;
 
@@ -78,7 +111,11 @@ export function CustodyDeliveryLinesGrid({
   emptyTitle,
   emptyHint,
   emptyExtra,
+  mode = "delivery",
 }: CustodyDeliveryLinesGridProps) {
+  const copy = COPY[mode];
+  const milling = mode === "milling";
+  const ModeIcon = milling ? Cog : Truck;
   const gridRef = React.useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = React.useRef(0);
   const [activeRow, setActiveRow] = React.useState<number | null>(null);
@@ -121,18 +158,23 @@ export function CustodyDeliveryLinesGrid({
     return (
       <DocumentLinesEmptyState
         isRtl
-        icon={Truck}
-        accentClassName="from-emerald-400/30 to-emerald-500/5 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300"
-        title={emptyTitle ?? "لم تُحدَّد أصناف للتسليم بعد"}
-        hint={
-          emptyHint ??
-          "ابحث بالأعلى في أرصدة العميل، أو اختر من الأصناف المتاحة، ثم أدخل الكمية المسلّمة."
+        icon={milling ? Wheat : Truck}
+        accentClassName={
+          milling
+            ? "from-amber-400/30 to-amber-500/5 text-amber-600 ring-amber-500/25 dark:text-amber-300"
+            : "from-emerald-400/30 to-emerald-500/5 text-emerald-600 ring-emerald-500/25 dark:text-emerald-300"
         }
-        actionLabel="أضف صنفاً للتسليم"
+        title={emptyTitle ?? copy.emptyTitle}
+        hint={emptyHint ?? copy.emptyHint}
+        actionLabel={copy.add}
         shortcut="/"
         onRequestAdd={locked ? undefined : onRequestAdd}
         extra={emptyExtra}
-        className="border-emerald-500/25 from-emerald-500/[0.04] to-transparent"
+        className={
+          milling
+            ? "border-amber-500/25 from-amber-500/[0.04] to-transparent"
+            : "border-emerald-500/25 from-emerald-500/[0.04] to-transparent"
+        }
       />
     );
   }
@@ -161,7 +203,7 @@ export function CustodyDeliveryLinesGrid({
       unit={mobile ? undefined : "كيس"}
       className={cn(cellInputClass, line.overBags && overInputClass)}
       containerClassName="min-w-0 w-full [&_input]:h-9 [&_input]:text-center"
-      aria-label={`عدد الأكياس المسلّمة للبند ${row + 1}`}
+      aria-label={`${copy.bagsAria} ${row + 1}`}
       aria-invalid={line.overBags || undefined}
     />
   );
@@ -185,7 +227,7 @@ export function CustodyDeliveryLinesGrid({
       unit="كجم"
       className={cn(cellInputClass, line.overKg && overInputClass)}
       containerClassName="min-w-0 w-full [&_input]:h-9 [&_input]:text-center"
-      aria-label={`الوزن المسلّم للبند ${row + 1} بالكيلوجرام`}
+      aria-label={`${copy.kgAria} ${row + 1} بالكيلوجرام`}
       aria-invalid={line.overKg || undefined}
     />
   );
@@ -205,8 +247,8 @@ export function CustodyDeliveryLinesGrid({
             type="button"
             tabIndex={-1}
             onClick={() => onDeliverAll(line.index)}
-            title="تسليم كامل الرصيد المتاح لهذا الصنف"
-            aria-label={`تسليم كامل رصيد البند ${row + 1}`}
+            title={copy.all}
+            aria-label={`${copy.allAria} ${row + 1}`}
             className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-emerald-600 transition hover:bg-emerald-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-emerald-400"
           >
             <PackageCheck className="size-3.5" />
@@ -245,7 +287,7 @@ export function CustodyDeliveryLinesGrid({
           <span className="text-[10px] font-semibold text-muted-foreground">كجم</span>
         </span>
         <span className="block text-[10px] text-muted-foreground">
-          {settled ? "خالص — سُلّم كامل الرصيد" : `${fmtGrainQty(rem.bags)} كيس`}
+          {settled ? copy.settled : `${fmtGrainQty(rem.bags)} كيس`}
         </span>
       </>
     );
@@ -263,10 +305,10 @@ export function CustodyDeliveryLinesGrid({
               <tr className="border-b border-border/70 text-[11.5px] font-semibold text-muted-foreground">
                 <th className="w-10 px-2 py-2.5 text-center">م</th>
                 <th className="px-3 py-2.5 text-start">الصنف (رصيد العميل)</th>
-                <th className="w-28 px-2 py-2.5 text-center">المتاح للتسليم</th>
-                <th className="w-28 px-2 py-2.5 text-center">الأكياس المسلّمة</th>
-                <th className="w-36 px-2 py-2.5 text-center">الوزن المسلّم</th>
-                <th className="w-32 px-2 py-2.5 text-center">المتبقي بعد التسليم</th>
+                <th className="w-28 px-2 py-2.5 text-center">{copy.available}</th>
+                <th className="w-28 px-2 py-2.5 text-center">{copy.bags}</th>
+                <th className="w-36 px-2 py-2.5 text-center">{copy.kg}</th>
+                <th className="w-32 px-2 py-2.5 text-center">{copy.after}</th>
                 <th className="w-16 px-2 py-2.5 text-center" aria-label="إجراءات" />
               </tr>
             </thead>
@@ -345,7 +387,14 @@ export function CustodyDeliveryLinesGrid({
                 <td />
                 <td className="px-3 py-2 font-semibold text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5">
-                    <Truck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <ModeIcon
+                      className={cn(
+                        "size-3.5",
+                        milling
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-emerald-600 dark:text-emerald-400",
+                      )}
+                    />
                     إجمالي {toSystemDigits(lines.length)} {lines.length === 1 ? "صنف" : "أصناف"}
                   </span>
                 </td>
@@ -426,19 +475,19 @@ export function CustodyDeliveryLinesGrid({
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 <label className="space-y-0.5">
                   <span className="block text-[10px] font-semibold text-muted-foreground">
-                    الأكياس المسلّمة
+                    {copy.bags}
                   </span>
                   {bagsInput(line, row, true)}
                 </label>
                 <label className="space-y-0.5">
                   <span className="block text-[10px] font-semibold text-muted-foreground">
-                    الوزن المسلّم
+                    {copy.kg}
                   </span>
                   {kgInput(line, row, true)}
                 </label>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-emerald-500/[0.06] px-2 py-1 text-[10.5px]">
-                <span className="text-muted-foreground">المتبقي بعد التسليم</span>
+                <span className="text-muted-foreground">{copy.after}</span>
                 <span className="text-end">{remainingCell(line)}</span>
               </div>
             </div>

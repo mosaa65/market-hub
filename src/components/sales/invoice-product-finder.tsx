@@ -76,7 +76,7 @@ export interface InvoiceProductFinderProps {
   /** إخفاء شارة دور الصنف بجانب الاسم (عند وجود شارة مخصّصة في renderMeta). */
   hideRoleBadge?: boolean;
   /** لون الهوية: «custody» ذهبي السنابل لأمانات العملاء، والافتراضي لون النظام. */
-  tone?: "default" | "custody" | "delivery";
+  tone?: "default" | "custody" | "delivery" | "packaging";
   /** أيقونة حقل البحث (افتراضياً العدسة). */
   searchIcon?: LucideIcon;
   /** تلميح الحالة الفارغة وزر إجراء اختياري (مثلاً: إضافة صنف جديد). */
@@ -103,6 +103,13 @@ const FINDER_TONES = {
     icon: "text-emerald-600 dark:text-emerald-400",
     active: "bg-emerald-500/[0.1] ring-1 ring-inset ring-emerald-500/20",
     enter: "text-emerald-600 dark:text-emerald-400",
+  },
+  /** مواد التعبئة (أكياس/شوالات/خيوط) من مخزون المنشأة: بنفسجي. */
+  packaging: {
+    open: "border-violet-500/60 ring-4 ring-violet-500/12",
+    icon: "text-violet-600 dark:text-violet-400",
+    active: "bg-violet-500/[0.1] ring-1 ring-inset ring-violet-500/20",
+    enter: "text-violet-600 dark:text-violet-400",
   },
 } as const;
 
