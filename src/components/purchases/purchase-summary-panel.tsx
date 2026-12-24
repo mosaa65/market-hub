@@ -280,7 +280,7 @@ export function PurchaseSummaryPanel({
           {currencySlot && (
             <div className="space-y-1 pt-1">
               <span className="block text-[10px] font-bold text-muted-foreground">
-                {isRtl ? "عملة الدفع" : "Payment currency"}
+                {isRtl ? "عملات المستند والدفع" : "Invoice and payment currencies"}
               </span>
               {currencySlot}
             </div>
