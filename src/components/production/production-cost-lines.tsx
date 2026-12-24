@@ -212,7 +212,9 @@ export function ProductionCostLinesGrid({
         settlement={line.settlement ?? { method: "cash", paymentMethodId: "cash" }}
         onSettlementChange={(s) => onSettlementChange(line, s)}
         includeCredit
-        triggerClassName="h-8 rounded-lg border-border/70 bg-surface text-[11px]"
+        hideTriggerAccountCode
+        className="min-w-0"
+        triggerClassName="h-9 gap-1.5 rounded-lg border-border/70 bg-surface px-1.5 text-[11px] [&_[aria-hidden=true].size-7]:size-6"
       />
     );
 
@@ -252,8 +254,8 @@ export function ProductionCostLinesGrid({
               <th className="w-10 px-2 py-2.5 text-center">م</th>
               <th className="px-3 py-2.5 text-start">بند التكلفة</th>
               <th className="w-32 px-2 py-2.5 text-center">المبلغ</th>
-              <th className="w-44 px-2 py-2.5 text-center">طريقة السداد</th>
-              <th className="w-[26%] px-2 py-2.5 text-center">البيان</th>
+              <th className="w-52 px-2 py-2.5 text-center">طريقة السداد</th>
+              <th className="w-[22%] px-2 py-2.5 text-center">البيان</th>
               <th className="w-10 px-2 py-2.5" aria-label="حذف" />
             </tr>
           </thead>
@@ -313,7 +315,7 @@ export function ProductionCostLinesGrid({
               <NameCell line={line} onRecalc={onRecalc} />
               {removeButton(line, row)}
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <div className="mt-2 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-1.5">
               {amountField(line, row)}
               {paymentField(line)}
             </div>
