@@ -1,4 +1,4 @@
-﻿import { describe, it } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSmsLink, toAsciiDigits } from "../phone";
 import { DEFAULT_COMMUNICATION_SETTINGS, normalizeCommunicationSettings } from "../settings";
@@ -1230,3 +1230,70 @@ describe("Communication Engine — Payment due reminders", () => {
     );
   });
 });
+
+describe("Communication Engine — Document Currency & Base Equivalent (item 2.7)", () => {
+  it("formats foreign USD invoice with USD symbol and ≈ YER base equivalent instead of YER alone", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "ar",
+      company: { name: "Vortex", arabicName: "فورتكس", currency: "YER" },
+      customer: {
+        id: "c-usd",
+        name: "شركة النخبة",
+        phone: "771234567",
+        balance: 530000,
+      },
+      invoice: {
+        id: "inv-usd-1",
+        invoiceNumber: "INV-USD-001",
+        date: "2026-12-20",
+        subtotal: 100,
+        total: 100,
+        paid: 40,
+        remaining: 60,
+        currencyCode: "USD",
+        exchangeRate: 2650,
+        baseCurrencyCode: "YER",
+        lines: [{ name: "بند مستورد", quantity: 1, total: 100 }],
+      },
+    });
+    const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
+    assert.ok(rendered.text.includes("$"), `expected USD symbol in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("≈"), `expected approximate base marker in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("265,000"), `expected converted total 265,000 in message: ${rendered.text}`);
+    assert.ok(rendered.text.includes("ر.ي"), `expected base currency symbol in equivalent: ${rendered.text}`);
+    assert.ok(!rendered.text.includes("100.00 ر.ي") && !rendered.text.includes("100 ر.ي"));
+  });
+
+  it("formats payment receipt in SAR separately from company base currency YER", () => {
+    const ctx = buildUnifiedContext({
+      event: "payment_received",
+      language: "ar",
+      style: "compact",
+      company: { name: "Vortex", arabicName: "فورتكس", currency: "YER" },
+      customer: {
+        id: "c-sar",
+        name: "مؤسسة الأمل",
+        phone: "771234567",
+        balance: 140000,
+      },
+      payment: {
+        receiptNumber: "RCV-SAR-09",
+        date: "2026-12-21",
+        amount: 200,
+        method: "cash",
+        remainingBalance: 140000,
+        currencyCode: "SAR",
+        exchangeRate: 700,
+        baseCurrencyCode: "YER",
+      },
+    });
+    const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
+    // Converted SAR payment: 200 * 700 = 140,000 YER
+    assert.ok(rendered.text.includes("140,000"), `expected base equivalent 140,000: ${rendered.text}`);
+    assert.ok(rendered.text.includes("≈"), `expected ≈ marker: ${rendered.text}`);
+    // Ensure payment amount itself is not labelled as 200 YER
+    assert.ok(!rendered.text.includes("200.00 ر.ي") && !rendered.text.includes("200 ر.ي"));
+  });
+});
+

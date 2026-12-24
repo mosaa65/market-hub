@@ -48,6 +48,10 @@ export interface CreatePurchaseUnifiedArgs {
       bankAccountId?: string | null;
       paymentReference?: string | null;
       sourceExpenseId?: string | null;
+      /** عملة دفع بند التكلفة وسعر صرفه ومبلغه الأصلي (بند 2.6). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
       /** سطر الفاتورة (من 0) الذي تخصه التكلفة؛ بدونه تُوزَّع على كل الأسطر. */
       targetLineIndex?: number | null;
     }>;
@@ -145,6 +149,9 @@ export async function executeUpdatePurchase(
           bankAccountId: c.bankAccountId ?? null,
           paymentReference: c.paymentReference ?? null,
           sourceExpenseId: c.sourceExpenseId ?? null,
+          currencyCode: c.currencyCode ?? null,
+          exchangeRate: c.exchangeRate ?? null,
+          originalAmount: c.originalAmount ?? null,
           targetLineIndex: c.targetLineIndex ?? null,
         })),
       }

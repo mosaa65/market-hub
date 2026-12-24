@@ -499,6 +499,21 @@ export function LuxuryPrintPreviewModal({
         paid: invoicePaid,
         remaining: invoiceRemaining,
         status: invoiceData.status,
+        currencyCode:
+          (unifiedDoc as any).currencyCode ??
+          (unifiedDoc as any).currency_code ??
+          (invoiceData as any).currencyCode ??
+          (invoiceData as any).currency_code ??
+          (unifiedDoc as any).currency ??
+          null,
+        exchangeRate:
+          Number(
+            (unifiedDoc as any).exchangeRate ??
+              (unifiedDoc as any).exchange_rate ??
+              (invoiceData as any).exchangeRate ??
+              (invoiceData as any).exchange_rate ??
+              0,
+          ) || null,
       },
       milling: isDelivery
         ? {

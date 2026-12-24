@@ -933,6 +933,9 @@ export const nestApi = {
           bankAccountId?: string | null;
           paymentReference?: string | null;
           sourceExpenseId?: string | null;
+          currencyCode?: string | null;
+          exchangeRate?: number | null;
+          originalAmount?: number | null;
           targetLineIndex?: number | null;
         }>;
       } | null;
@@ -1055,6 +1058,9 @@ export const nestApi = {
             paymentReference: string | null;
             sourceExpenseId: string | null;
             targetPurchaseInvoiceItemId?: string | null;
+            currencyCode?: string | null;
+            exchangeRate?: number | null;
+            originalAmount?: number | null;
           }>;
         } | null;
         canEdit: boolean;
@@ -1130,6 +1136,9 @@ export const nestApi = {
             bankAccountId?: string | null;
             paymentReference?: string | null;
             sourceExpenseId?: string | null;
+            currencyCode?: string | null;
+            exchangeRate?: number | null;
+            originalAmount?: number | null;
             targetLineIndex?: number | null;
           }>;
         } | null;

@@ -53,6 +53,7 @@ function buildService(overrides: { vesselCurrency?: string | null } = {}) {
     insertSupplierLedgerEntry: async () => "sl-1",
     addSupplierBalance: async () => undefined,
     getSupplierBalanceForUpdate: async () => 0,
+    insertPaymentSplit: async () => undefined,
   };
   const identityRepo = { hasRole: async () => true };
   const stockEngine = {
@@ -169,13 +170,14 @@ test("createPurchase in USD converts discount and landed costs from invoice curr
   const credit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.credit) || 0), 0);
   assert.equal(Math.round(debit * 100) / 100, Math.round(credit * 100) / 100);
 
-  // C-05: لا يُقيّد خصم المشتريات التجاري في 4911، بل يُخفِّض تكلفة المخزون مباشرة (238,500)
+  // C-05: لا يُقيّد خصم المشتريات التجاري في 4911، بل يُخفِّض تكلفة المخزون مباشرة:
+  // (100 - 10) × 2650 = 238,500 + تكلفة وصول 5 × 2650 = 13,250 ⇒ مدين المخزون = 251,750
   const discountLine = captured.journal.lines.find((l: any) => l.account_code === "4911");
   assert.equal(discountLine, undefined);
   const invDebit = captured.journal.lines
     .filter((l: any) => l.account_code === "1311")
     .reduce((s: number, l: any) => s + (Number(l.debit) || 0), 0);
-  assert.equal(Math.round(invDebit * 100) / 100, 238500);
+  assert.equal(Math.round(invDebit * 100) / 100, 251750);
   const landedCashLine = captured.journal.lines.filter(
     (l: any) => l.account_code === "1101" && l.credit === 13250,
   );
@@ -214,3 +216,190 @@ test("createPurchase rejects a payment currency that differs from its vessel cur
   assert.match(message, /لا تطابق عملة الدفع/);
   assert.equal(captured.invoice, undefined);
 });
+
+test("createPurchase supports independent USD landed cost on YER invoice (item 2.6)", async () => {
+  const landedInserts: unknown[][] = [];
+  const captured: {
+    invoice?: any;
+    item?: any;
+    journal?: any;
+    additionalCostsTotal?: string | number;
+  } = {};
+  const txRunner = {
+    withTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        query: async (sql: string, params?: unknown[]) => {
+          if (/fn_next_document_number/.test(sql)) return { rows: [{ num: "LC-0002" }] };
+          if (/INSERT INTO public\.landed_cost_vouchers/.test(sql)) {
+            return { rows: [{ id: "lcv-2" }] };
+          }
+          if (/INSERT INTO public\.landed_cost_items/.test(sql) && params) {
+            landedInserts.push(params);
+          }
+          if (/UPDATE public\.purchase_invoices/.test(sql) && /additional_costs_total/.test(sql)) {
+            captured.additionalCostsTotal = (params?.[1] ?? "") as string;
+          }
+          return { rows: [] };
+        },
+      }),
+  };
+  const usdCashbox = "55555555-5555-4555-8555-555555555555";
+  const yerCashbox = "66666666-6666-4666-8666-666666666666";
+  const purchasingRepo = {
+    getBaseCurrency: async () => "YER",
+    getLineUomSnapshot: async () => null,
+    nextPurchaseNumber: async () => "PO-2026-0002",
+    insertPurchaseInvoice: async (_tx: unknown, args: any) => {
+      captured.invoice = args;
+      return "pinv-2";
+    },
+    insertPurchaseInvoiceItem: async (_tx: unknown, args: any) => {
+      captured.item = args;
+      return "pitem-2";
+    },
+    purchaseDebitAccountForProduct: async () => "1311",
+    resolveVesselAccountCode: async () => "1101",
+    resolveVesselCurrency: async (_tx: unknown, opts: { cashboxId?: string | null }) =>
+      opts.cashboxId === usdCashbox ? "USD" : opts.cashboxId === yerCashbox ? "YER" : null,
+    insertSupplierLedgerEntry: async () => "sl-2",
+    addSupplierBalance: async () => undefined,
+    getSupplierBalanceForUpdate: async () => 0,
+    insertPaymentSplit: async () => undefined,
+  };
+  const service = new PurchasingService(
+    txRunner as never,
+    purchasingRepo as never,
+    {
+      postStockDelta: async (_tx: unknown, args: any) => ({
+        layerDelta: Math.round(args.signedQty * args.unitCost * 100) / 100,
+      }),
+    } as never,
+    { hasRole: async () => true } as never,
+    {
+      assertPeriodOpen: async () => undefined,
+      createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+        captured.journal = input;
+        return { entryId: "je-2", entryNumber: "JE-2" };
+      },
+    } as never,
+    { resolveRateInner: async () => ({ rate: 2650, via: "DIRECT" }) } as never,
+  );
+
+  await service.createPurchase(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    supplierId: "33333333-3333-4333-8333-333333333333",
+    paymentMethod: "cash",
+    cashboxId: yerCashbox,
+    currencyCode: "YER",
+    paid: 100000,
+    inlineLandedCosts: {
+      splitMethod: "BY_VALUE",
+      costItems: [
+        {
+          description: "شحن دولي بالدولار",
+          amount: 10,
+          currencyCode: "USD",
+          exchangeRate: 2650,
+          paymentMethod: "cash",
+          cashboxId: usdCashbox,
+          targetLineIndex: null,
+        },
+      ],
+    },
+    items: [
+      {
+        productId: "22222222-2222-4222-8222-222222222222",
+        quantity: 1,
+        unitCost: 100000,
+        taxRate: 0,
+      },
+    ],
+  } as never);
+
+  // التكلفة حُوّلت بسعرها الخاص (10 USD * 2650 = 26,500 YER) رغم أن الفاتورة بالأساسية.
+  assert.equal(Number(captured.additionalCostsTotal), 26500);
+  const lcCreditLine = captured.journal.lines.find(
+    (l: any) => l.account_code === "1101" && l.credit === 26500,
+  );
+  assert.ok(lcCreditLine, "landed cost credit line missing");
+  assert.equal(lcCreditLine.currency_code, "USD");
+  assert.equal(lcCreditLine.exchange_rate, 2650);
+  assert.equal(lcCreditLine.original_credit, 10);
+
+  // القيم محفوظة في جدول landed_cost_items
+  assert.equal(landedInserts.length, 1);
+  assert.equal(landedInserts[0][4], "26500"); // amount (base)
+  assert.equal(landedInserts[0][13], "USD"); // currency_code
+  assert.equal(landedInserts[0][14], "2650"); // exchange_rate
+  assert.equal(landedInserts[0][15], "10"); // original_amount
+});
+
+test("createPurchase rejects landed cost whose currency differs from its vessel (item 2.6)", async () => {
+  const { service, captured } = buildService({ vesselCurrency: "YER" });
+  let message = "";
+  try {
+    await service.createPurchase(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      supplierId: "33333333-3333-4333-8333-333333333333",
+      paymentMethod: "credit",
+      currencyCode: "YER",
+      paid: 0,
+      inlineLandedCosts: {
+        splitMethod: "BY_VALUE",
+        costItems: [
+          {
+            description: "شحن بالدولار عبر صندوق بالريال",
+            amount: 10,
+            currencyCode: "USD",
+            exchangeRate: 2650,
+            paymentMethod: "cash",
+            cashboxId: "44444444-4444-4444-8444-444444444444",
+            targetLineIndex: null,
+          },
+        ],
+      },
+      items: [
+        {
+          productId: "22222222-2222-4222-8222-222222222222",
+          quantity: 1,
+          unitCost: 100000,
+          taxRate: 0,
+        },
+      ],
+    } as never);
+  } catch (e: any) {
+    message = String(e?.message ?? "");
+  }
+  assert.match(message, /لا تطابق عملة الدفع/);
+  assert.equal(captured.journal, undefined);
+});
+
+test("createPurchase rejects direct paid > 0 without paymentCurrencyCode when vessel differs from invoice currency (item 2.9)", async () => {
+  const { service, captured } = buildService({ vesselCurrency: "YER" });
+  let message = "";
+  try {
+    await service.createPurchase(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      supplierId: "33333333-3333-4333-8333-333333333333",
+      paymentMethod: "cash",
+      cashboxId: "44444444-4444-4444-8444-444444444444",
+      currencyCode: "USD",
+      exchangeRate: 2650,
+      paid: 265000,
+      // paymentCurrencyCode omitted intentionally
+      items: [
+        {
+          productId: "22222222-2222-4222-8222-222222222222",
+          quantity: 1,
+          unitCost: 100,
+          taxRate: 0,
+        },
+      ],
+    } as never);
+  } catch (e: any) {
+    message = String(e?.message ?? "");
+  }
+  assert.match(message, /لا تطابق عملة الدفع/);
+  assert.equal(captured.invoice, undefined);
+});
+

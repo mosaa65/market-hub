@@ -109,6 +109,96 @@ export class PurchasingService {
   }
 
   /**
+   * بند 2.6: حلّ عملة وسعر صرف كل بند تكلفة وصول مستقلاً عن عملة الفاتورة،
+   * مع تحويله إلى العملة الأساسية بسعره الخاص والتحقق من تطابق عملة الوعاء المالي.
+   */
+  private async resolveInlineLandedCostItems<
+    T extends {
+      amount?: number | null;
+      originalAmount?: number | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      paymentMethod?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+    },
+  >(
+    tx: any,
+    args: {
+      items: ReadonlyArray<T>;
+      docCurrency: string;
+      docFxRate: number;
+      baseCurrency: string;
+      date: string;
+      companyId: string | null;
+    },
+  ): Promise<
+    Array<
+      T & {
+        amount: number;
+        currencyCode: string;
+        exchangeRate: number;
+        originalAmount: number;
+      }
+    >
+  > {
+    const resolved: Array<
+      T & {
+        amount: number;
+        currencyCode: string;
+        exchangeRate: number;
+        originalAmount: number;
+      }
+    > = [];
+    const base = args.baseCurrency.trim().toUpperCase();
+    const docCcy = (args.docCurrency || base).trim().toUpperCase();
+    for (const c of args.items) {
+      const origAmt = round2(Number(c.originalAmount ?? c.amount) || 0);
+      const costCurrency = (c.currencyCode ?? "").trim().toUpperCase() || docCcy;
+      let costFxRate: number;
+      if (costCurrency === base) {
+        costFxRate = 1;
+      } else if (c.exchangeRate != null && Number(c.exchangeRate) > 0) {
+        costFxRate = Number(c.exchangeRate);
+      } else if (costCurrency === docCcy) {
+        costFxRate = args.docFxRate;
+      } else if (typeof this.currencyService?.resolveRateInner === "function") {
+        const res = await this.currencyService.resolveRateInner(
+          tx,
+          costCurrency,
+          base,
+          args.date,
+          args.companyId,
+        );
+        costFxRate = res.rate;
+      } else {
+        throw new BusinessRuleError(
+          `يلزم تحديد سعر صرف لبند التكلفة الإضافية بالعملة ${costCurrency}`,
+        );
+      }
+      if (!Number.isFinite(costFxRate) || costFxRate <= 0) {
+        throw new BusinessRuleError(
+          `سعر الصرف غير صالح لبند التكلفة بالعملة ${costCurrency}`,
+        );
+      }
+      const baseAmount = costFxRate === 1 ? origAmt : round2(origAmt * costFxRate);
+      resolved.push({
+        ...c,
+        amount: baseAmount,
+        currencyCode: costCurrency,
+        exchangeRate: costFxRate,
+        originalAmount: origAmt,
+      });
+    }
+    // بند 2.6: فرض قاعدة تطابق عملة الوعاء على بنود التكاليف المدفوعة (غير الآجلة).
+    await this.assertTenderVesselCurrency(
+      tx,
+      resolved.filter((c) => (c.paymentMethod || "cash") !== "credit"),
+    );
+    return resolved;
+  }
+
+  /**
    * حراسة المورد النقدي: لا شراء آجل منه ولا تكلفة إضافية آجلة عليه.
    * المستودع الجزئي في اختبارات الوحدة قد لا يوفر الاستعلام، فيُتجاوز الفحص هناك.
    */
@@ -277,8 +367,17 @@ export class PurchasingService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const directPaymentCurrency =
+        (input.paymentCurrencyCode ?? "").trim().toUpperCase() || effective.currencyCode;
+      const directPaymentRate =
+        input.paymentExchangeRate ??
+        (directPaymentCurrency === effective.currencyCode
+          ? fxRate
+          : directPaymentCurrency === baseCurrency
+            ? 1
+            : 1);
       const directTenderSplits =
-        tenderSplits.length === 0 && paid > 0 && input.paymentCurrencyCode
+        tenderSplits.length === 0 && paid > 0 && directPaymentCurrency
           ? [
               {
                 method: input.paymentMethod,
@@ -287,15 +386,15 @@ export class PurchasingService {
                 cashboxId: input.cashboxId ?? null,
                 bankAccountId: input.bankAccountId ?? null,
                 reference: input.paymentReference ?? null,
-                currencyCode: input.paymentCurrencyCode,
-                exchangeRate: input.paymentExchangeRate ?? 1,
+                currencyCode: directPaymentCurrency,
+                exchangeRate: directPaymentRate,
                 originalAmount:
-                  input.paymentOriginalAmount ?? round2(paid / (input.paymentExchangeRate ?? 1)),
+                  input.paymentOriginalAmount ?? round2(paid / (directPaymentRate || 1)),
               },
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
-      // بند 1.5: كل سطر دفع بعملة يجب أن يطابق عملة وعائه.
+      // بند 1.5 و 2.9: كل سطر دفع (مجزأ أو مباشر حتى بلا paymentCurrencyCode صريح) يجب أن يطابق عملة وعائه.
       await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
       // المورد النقدي: الفاتورة تُسدد بالكامل فورًا، ولا آجل عليه في الفاتورة ولا في تكاليفها.
@@ -369,13 +468,16 @@ export class PurchasingService {
       }
 
       // حساب تكاليف المشتريات الإضافية وتوزيعها على السطور (Landed Costs)
-      // مبالغ تكاليف الوصول تُرسل بعملة الفاتورة (عملة المستند)؛ نحوّلها للأساسي
-      // بنفس سعر الفاتورة المجمّد (الخادم هو المصدر الوحيد للحساب).
+      // بند 2.6: لكل بند تكلفة عملته وسعر صرفه ووعاؤه المستقل؛ وإن لم يُحدد يُفترض عملة الفاتورة وسعرها.
       const rawLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
-      const inlineLandedCostItems = rawLandedCostItems.map((c) => ({
-        ...c,
-        amount: fxRate === 1 ? Number(c.amount) || 0 : round2((Number(c.amount) || 0) * fxRate),
-      }));
+      const inlineLandedCostItems = await this.resolveInlineLandedCostItems(tx, {
+        items: rawLandedCostItems,
+        docCurrency: effective.currencyCode,
+        docFxRate: fxRate,
+        baseCurrency,
+        date: input.invoiceDate ?? businessTodayKey(),
+        companyId: resolveCompanyContext(session).companyId,
+      });
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
@@ -631,6 +733,9 @@ export class PurchasingService {
           journalLines.push({
             account_code: "2111",
             credit: cAmount,
+            currency_code: cost.currencyCode,
+            exchange_rate: cost.exchangeRate,
+            original_credit: cost.originalAmount,
             memo: `ذمم موردين تكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
           });
           // تسجيل حركة في دفتر المورد لهذا الطرف
@@ -655,6 +760,9 @@ export class PurchasingService {
           journalLines.push({
             account_code: lcAccount,
             credit: cAmount,
+            currency_code: cost.currencyCode,
+            exchange_rate: cost.exchangeRate,
+            original_credit: cost.originalAmount,
             memo:
               pMethod === "bank"
                 ? `سداد بنكي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`
@@ -729,11 +837,13 @@ export class PurchasingService {
                voucher_id, cost_type_id, description, supplier_id, amount,
                tax_rate, tax_amount, total_amount, payment_method,
                cashbox_id, bank_account_id, payment_reference,
-               target_purchase_invoice_item_id
+               target_purchase_invoice_item_id,
+               currency_code, exchange_rate, original_amount
              ) VALUES (
                $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
                $6::numeric, $7::numeric, $8::numeric, $9,
-               $10::uuid, $11::uuid, $12, $13::uuid
+               $10::uuid, $11::uuid, $12, $13::uuid,
+               $14, $15::numeric, $16::numeric
              )`,
             [
               voucherId,
@@ -751,6 +861,9 @@ export class PurchasingService {
               cost.targetLineIndex !== null && cost.targetLineIndex !== undefined
                 ? (insertedItemIds[cost.targetLineIndex] ?? null)
                 : null,
+              cost.currencyCode,
+              String(cost.exchangeRate),
+              String(cost.originalAmount),
             ],
           );
         }
@@ -1400,12 +1513,16 @@ export class PurchasingService {
       // والتعديل يحذف كل الصفوف القديمة. إن لم نُعِد إنشاءه يرفض مُشغّل القاعدة المؤجَّل
       // الحفظ: «مجموع قنوات الدفع (0.00) لا يطابق المبلغ المدفوع». نبنيه بنفس منطق الإنشاء،
       // والعملة من الطلب ثم من الصف القديم ثم من عملة الفاتورة.
+      const baseCurrencyForUpdate =
+        typeof this.purchasingRepo.getBaseCurrency === "function"
+          ? await this.purchasingRepo.getBaseCurrency(tx)
+          : "YER";
       const previousSingleSplit = oldSplits.length === 1 ? oldSplits[0] : null;
       const directPaymentCurrency =
-        input.paymentCurrencyCode ??
-        previousSingleSplit?.currency_code ??
-        header.currency_code ??
-        null;
+        (input.paymentCurrencyCode ?? "").trim().toUpperCase() ||
+        (previousSingleSplit?.currency_code ?? "").trim().toUpperCase() ||
+        (header.currency_code ?? "").trim().toUpperCase() ||
+        baseCurrencyForUpdate;
       const previousRate = Number(previousSingleSplit?.exchange_rate ?? 0);
       const directPaymentRate =
         input.paymentExchangeRate ??
@@ -1426,14 +1543,14 @@ export class PurchasingService {
                 reference: input.paymentReference ?? null,
                 currencyCode: directPaymentCurrency,
                 exchangeRate: directPaymentRate,
-                originalAmount: input.paymentOriginalAmount ?? round2(cashPaid / directPaymentRate),
+                originalAmount:
+                  input.paymentOriginalAmount ?? round2(cashPaid / (directPaymentRate || 1)),
               },
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
-      if (directTenderSplits.length > 0) {
-        await this.assertTenderVesselCurrency(tx, directTenderSplits);
-      }
+      // بند 1.5 و 2.9: التحقق من تطابق عملة الوعاء لكل قنوات الدفع (المجزأة والمباشرة).
+      await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
       const nextRevision = currentRevision + 1;
       const editReason = input.editReason.trim();
@@ -1529,12 +1646,16 @@ export class PurchasingService {
           .join(" — ") || null;
 
       // ٥. حساب تكاليف المشتريات الإضافية المدمجة الجديدة
-      // مبالغ تكاليف الوصول تُرسل بعملة الفاتورة؛ نحوّلها للأساسي بنفس سعر الفاتورة المجمّد.
+      // بند 2.6: لكل بند تكلفة عملته وسعر صرفه ووعاؤه المستقل عن عملة الفاتورة.
       const rawUpdateLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
-      const inlineLandedCostItems = rawUpdateLandedCostItems.map((c) => ({
-        ...c,
-        amount: fxRate === 1 ? Number(c.amount) || 0 : round2((Number(c.amount) || 0) * fxRate),
-      }));
+      const inlineLandedCostItems = await this.resolveInlineLandedCostItems(tx, {
+        items: rawUpdateLandedCostItems,
+        docCurrency: header.currency_code ?? baseCurrencyForUpdate,
+        docFxRate: fxRate,
+        baseCurrency: baseCurrencyForUpdate,
+        date: targetInvoiceDate ?? businessTodayKey(),
+        companyId: resolveCompanyContext(session).companyId,
+      });
       const totalLandedCost = round2(
         inlineLandedCostItems.reduce((acc, c) => round2(acc + round2(Number(c.amount) || 0)), 0),
       );
@@ -1774,8 +1895,8 @@ export class PurchasingService {
       }
 
       if (cashPaid > 0) {
-        if (tenderSplits.length > 0) {
-          for (const s of tenderSplits) {
+        if (recordedTenderSplits.length > 0) {
+          for (const s of recordedTenderSplits) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
               bankAccountId: s.bankAccountId,
@@ -1784,6 +1905,9 @@ export class PurchasingService {
             journalLines.push({
               account_code: splitAccount,
               credit: Number(s.amount),
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_credit: s.originalAmount ?? s.amount,
               memo: `سداد مجزأ — فاتورة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
             });
           }
@@ -1816,6 +1940,9 @@ export class PurchasingService {
           journalLines.push({
             account_code: "2111",
             credit: cAmount,
+            currency_code: cost.currencyCode,
+            exchange_rate: cost.exchangeRate,
+            original_credit: cost.originalAmount,
             memo: `ذمم موردين تكاليف مشتريات (${cost.description}) — ${header.invoice_number} (v${nextRevision})`,
           });
           await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
@@ -1837,6 +1964,9 @@ export class PurchasingService {
           journalLines.push({
             account_code: lcAccount,
             credit: cAmount,
+            currency_code: cost.currencyCode,
+            exchange_rate: cost.exchangeRate,
+            original_credit: cost.originalAmount,
             memo: `سداد تكاليف مشتريات (${cost.description}) — ${header.invoice_number} (v${nextRevision})`,
           });
         }
@@ -1900,11 +2030,13 @@ export class PurchasingService {
                voucher_id, cost_type_id, description, supplier_id, amount,
                tax_rate, tax_amount, total_amount, payment_method,
                cashbox_id, bank_account_id, payment_reference,
-               target_purchase_invoice_item_id
+               target_purchase_invoice_item_id,
+               currency_code, exchange_rate, original_amount
              ) VALUES (
                $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
                $6::numeric, $7::numeric, $8::numeric, $9,
-               $10::uuid, $11::uuid, $12, $13::uuid
+               $10::uuid, $11::uuid, $12, $13::uuid,
+               $14, $15::numeric, $16::numeric
              )`,
             [
               voucherId,
@@ -1922,6 +2054,9 @@ export class PurchasingService {
               cost.targetLineIndex !== null && cost.targetLineIndex !== undefined
                 ? (insertedItemIds[cost.targetLineIndex] ?? null)
                 : null,
+              cost.currencyCode,
+              String(cost.exchangeRate),
+              String(cost.originalAmount),
             ],
           );
         }

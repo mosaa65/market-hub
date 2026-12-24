@@ -38,6 +38,9 @@ export interface BuildContextOptions {
   millingStatus?: string | null;
   dueReminder?: DueReminderContext | null;
   company?: Partial<CompanyProfile> | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+  baseCurrencyCode?: string | null;
   language?: MessageLanguage;
   style?: MessageStyle;
   moduleKey?:
@@ -90,6 +93,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         unit: line.unit,
         total: line.total == null ? null : Number(line.total),
       })),
+      currencyCode: options.invoice.currencyCode ?? options.currencyCode ?? null,
+      exchangeRate: options.invoice.exchangeRate ?? options.exchangeRate ?? null,
+      baseCurrencyCode: options.invoice.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
     };
   }
 
@@ -105,6 +111,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       remainingBalance: options.payment.remainingBalance,
       notes: options.payment.notes,
       invoiceNumber: options.payment.invoiceNumber,
+      currencyCode: options.payment.currencyCode ?? options.currencyCode ?? null,
+      exchangeRate: options.payment.exchangeRate ?? options.exchangeRate ?? null,
+      baseCurrencyCode: options.payment.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
     };
   }
 
@@ -117,6 +126,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       totalCredit: Number(options.statement.totalCredit ?? 0),
       closingBalance: Number(options.statement.closingBalance ?? 0),
       transactionsCount: Number(options.statement.transactionsCount ?? 0),
+      currencyCode: options.statement.currencyCode ?? options.currencyCode ?? null,
+      exchangeRate: options.statement.exchangeRate ?? options.exchangeRate ?? null,
+      baseCurrencyCode: options.statement.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
     };
   }
 
@@ -187,6 +199,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         remainingWeightKg: Number(b.remainingWeightKg) || 0,
         itemClass: b.itemClass,
       })),
+      currencyCode: options.milling.currencyCode ?? options.currencyCode ?? null,
+      exchangeRate: options.milling.exchangeRate ?? options.exchangeRate ?? null,
+      baseCurrencyCode: options.milling.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
     };
   }
 
@@ -205,6 +220,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       method: options.expense.method ?? null,
       methodId: options.expense.methodId ?? null,
       description: options.expense.description ?? null,
+      currencyCode: options.expense.currencyCode ?? options.currencyCode ?? null,
+      exchangeRate: options.expense.exchangeRate ?? options.exchangeRate ?? null,
+      baseCurrencyCode: options.expense.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
     };
   }
 
@@ -228,6 +246,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     millingDocumentNumber: options.millingDocumentNumber,
     millingStatus: options.millingStatus,
     dueReminder: options.dueReminder ?? null,
+    currencyCode: options.currencyCode ?? null,
+    exchangeRate: options.exchangeRate ?? null,
+    baseCurrencyCode: options.baseCurrencyCode ?? null,
     language: options.language,
     style: options.style,
     moduleKey: options.moduleKey,
