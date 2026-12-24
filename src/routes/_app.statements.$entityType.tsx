@@ -9,6 +9,7 @@ import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { z } from "zod";
 import {
   FileSpreadsheet,
@@ -327,6 +328,18 @@ export function StatementPage() {
     setQuickFilter("all");
   }, [partyId, partyType]);
 
+  // تحديث قائمة الأطراف لحظيًا عند إضافة/تعديل عميل أو مورد أو فاتورة عابرة
+  useRealtimeInvalidate(
+    `statements:parties:${partyType}`,
+    partyType === "customer"
+      ? ["customers", "sales_invoices"]
+      : partyType === "supplier"
+        ? ["suppliers", "purchase_invoices"]
+        : ["cashboxes", "company_bank_accounts"],
+    [["statements", "parties", partyType === "customer" ? "customers" : "suppliers"]],
+    { enabled: partyType !== "cash" },
+  );
+
   // جلب أطراف الحسابات
   useEffect(() => {
     let cancelled = false;
@@ -410,7 +423,7 @@ export function StatementPage() {
       try {
         const list = await queryClient.fetchQuery({
           queryKey: ["statements", "parties", table],
-          staleTime: 60_000,
+          staleTime: 5_000,
           queryFn: async () => {
             const { data, error: queryError } = await supabase
               .from(table)

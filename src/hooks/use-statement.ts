@@ -11,6 +11,7 @@
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { buildStatement } from "@/lib/statements/engine";
 import { loadStatementSource } from "@/lib/statements/adapters";
 import { isValidTreasuryEntityId } from "@/lib/statements/adapters/cash";
@@ -89,6 +90,35 @@ export interface UseStatementReturn {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const REALTIME_TABLES: Record<StatementEntityType, readonly string[]> = {
+  customer: ["customer_ledger", "sales_invoices", "customer_payments", "sales_returns", "customers"],
+  supplier: [
+    "supplier_ledger",
+    "purchase_invoices",
+    "supplier_payments",
+    "supplier_refunds",
+    "purchase_returns",
+    "suppliers",
+  ],
+  cash: [
+    "customer_payments",
+    "customer_payment_splits",
+    "sales_invoices",
+    "purchase_invoices",
+    "payment_splits",
+    "expenses",
+    "expense_payments",
+    "supplier_payments",
+    "supplier_refunds",
+    "treasury_vouchers",
+    "treasury_transfers",
+    "sales_returns",
+    "purchase_returns",
+    "cashboxes",
+    "company_bank_accounts",
+  ],
+};
+
 function isEntityIdValid(entityType: StatementEntityType, entityId: string): boolean {
   if (!entityId) return false;
   if (entityType === "cash") return isValidTreasuryEntityId(entityId);
@@ -117,12 +147,31 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
   const effectiveIncludeZeroRows = includeZeroRows ?? settings.includeZeroRowsDefault;
   const isValidId = isEntityIdValid(entityType, entityId);
 
+  const realtimeQueryKeys = useMemo(() => {
+    const keys: readonly unknown[][] = [
+      statementKeys.source(entityType, entityId),
+      statementKeys.details(entityType, entityId),
+    ];
+    if (entityType === "customer" || entityType === "supplier") {
+      return [...keys, ["statements", "parties", entityType === "customer" ? "customers" : "suppliers"]];
+    }
+    return keys;
+  }, [entityType, entityId]);
+
+  useRealtimeInvalidate(
+    `statements:${entityType}`,
+    REALTIME_TABLES[entityType],
+    realtimeQueryKeys,
+    { enabled: enabled && isValidId },
+  );
+
   // 1) قراءة المصدر (adapters) — مخزّنة بمفتاح الجهة فقط ومقيّدة بصحة المعرّف
   const sourceQuery = useQuery({
     queryKey: statementKeys.source(entityType, entityId),
     queryFn: () => loadStatementSource(entityType, entityId, lang),
     enabled: enabled && isValidId,
-    staleTime: 30_000,
+    staleTime: 5_000,
+    refetchOnWindowFocus: true,
     placeholderData: undefined,
   });
 
