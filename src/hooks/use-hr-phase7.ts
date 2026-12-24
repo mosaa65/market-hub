@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 /**
  * HR — المرحلة 7: القروض، الدفع، الإنهاء، المستندات، العهد، التقارير.
  */
@@ -103,7 +104,7 @@ function useHrPayRun() {
       toast.success(
         d.fullyPaid
           ? "تمت تسوية الرواتب بالكامل"
-          : `دفعة جزئية: ${d.outstanding?.toFixed(2) ?? "?"} متبقٍ`,
+          : `دفعة جزئية: ${d.outstanding == null ? "?" : formatAmountNumber(d.outstanding)} متبقٍ`,
       );
     },
     onError: (e) => toast.error(err(e)),

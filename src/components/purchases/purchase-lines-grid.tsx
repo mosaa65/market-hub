@@ -9,7 +9,7 @@ import {
 } from "@/lib/keyboard/line-grid-navigation";
 
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { formatQuantity, money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -445,9 +445,7 @@ export function PurchaseLinesGrid({
               </td>
               <td />
               <td className="px-2 py-2 text-center font-mono font-bold text-foreground">
-                {toSystemDigits(
-                  lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0).toFixed(2),
-                )}
+                {formatQuantity(lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0))}
               </td>
               <td />
               {showLandedColumn && (

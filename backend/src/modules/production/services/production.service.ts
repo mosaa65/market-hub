@@ -714,6 +714,8 @@ export class ProductionService {
         ownerId: null,
         signedQty: po.baseQty,
         unitCost,
+        // التكلفة المخصصة للمنتج التام تدخل المخزون كاملة دون فرق قسمة/ضرب.
+        exactValue: allocated,
         movementKind: "RECEIPT",
         sourceType: "production_output",
         sourceId: outputId,

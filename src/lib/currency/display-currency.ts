@@ -1,3 +1,4 @@
+import { formatAmountNumber } from "@/lib/format-preferences";
 /**
  * أدوات عرض التقارير بعملة مختلفة (Presentation Currency).
  *
@@ -42,8 +43,7 @@ export function formatCurrencyPair(args: {
   isSameCurrency: boolean;
   formatNumber?: (n: number) => string;
 }): string {
-  const fmt =
-    args.formatNumber ?? ((n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+  const fmt = args.formatNumber ?? ((n: number) => formatAmountNumber(n));
   if (args.isSameCurrency) {
     return `${fmt(args.original)} ${args.currencyCode}`;
   }

@@ -68,7 +68,13 @@ function createFixture(initial: Partial<SimState> = {}) {
       state.inventoryQty = qty;
     },
     async lockCostLayer() {
-      return { qty: state.layerQty, value: state.layerVal };
+      // مثل المستودع الحقيقي: النص كما يعيده PostgreSQL للحساب الدقيق.
+      return {
+        qty: state.layerQty,
+        value: state.layerVal,
+        qtyText: String(state.layerQty),
+        valueText: String(state.layerVal),
+      };
     },
     async costLayerValue() {
       return state.layerVal;
@@ -76,10 +82,10 @@ function createFixture(initial: Partial<SimState> = {}) {
     async upsertCostLayer(
       _tx: PoolClient,
       _k: StockKeys,
-      data: { qty1: number; val1: number; method: string; lastUnitCost: number },
+      data: { qty1: number; val1: number | string; method: string; lastUnitCost: number | string },
     ) {
       state.layerQty = data.qty1;
-      state.layerVal = data.val1;
+      state.layerVal = Number(data.val1);
     },
     async productCostPrice() {
       return state.productCost;
@@ -95,12 +101,12 @@ function createFixture(initial: Partial<SimState> = {}) {
     async updateMovementCosts(
       _tx: PoolClient,
       movementId: string,
-      totalCost: number,
+      totalCost: number | string,
       unitCost: number,
     ) {
       const mov = state.movements.find((m) => m.id === movementId);
       if (mov) {
-        mov.totalCost = totalCost;
+        mov.totalCost = Number(totalCost);
         mov.unitCost = unitCost;
       }
     },

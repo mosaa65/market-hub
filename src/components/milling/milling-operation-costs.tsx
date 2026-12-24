@@ -30,7 +30,7 @@ const EMPTY_COSTS: MillingOperationCostInput = {
   directLaborCost: "",
 };
 
-const fmt = (value: number, digits = 9) => formatAmountNumber(value, { maxDecimals: digits });
+const fmt = (value: number, digits?: number) => formatAmountNumber(value, { maxDecimals: digits });
 
 /**
  * بطاقة تكاليف تشغيل الطحن — بنفس أسلوب بطاقة «أجور الخدمة» في سند الاستلام:

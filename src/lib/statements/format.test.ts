@@ -32,19 +32,19 @@ afterEach(() => {
 describe("statement amount formatting", () => {
   it("uses configured Latin digits in amounts without a currency symbol", () => {
     useDigitPreference("latin");
-    expect(fmtAmount(1234.5)).toBe("1,234.50");
-    expect(fmtAmount(-450.5)).toBe("-450.50");
+    expect(fmtAmount(1234.5)).toBe("1,234.5");
+    expect(fmtAmount(-450.5)).toBe("-450.5");
   });
 
   it("uses configured Arabic digits in amounts and explicit-symbol money", () => {
     useDigitPreference("arabic");
-    expect(fmtAmount(1234.5)).toBe("١,٢٣٤.٥٠");
-    expect(fmtAmount(-450.5)).toBe("-٤٥٠.٥٠");
-    expect(fmtMoney(1234.5, "ر.ي")).toBe("١,٢٣٤.٥٠ ر.ي");
+    expect(fmtAmount(1234.5)).toBe("١,٢٣٤.٥");
+    expect(fmtAmount(-450.5)).toBe("-٤٥٠.٥");
+    expect(fmtMoney(1234.5, "ر.ي")).toBe("١,٢٣٤.٥ ر.ي");
   });
 
-  it("keeps the existing dash convention for zero amounts", () => {
+  it("shows zero without padding decimals", () => {
     useDigitPreference("arabic");
-    expect(fmtAmount(0)).toBe("٠.٠٠");
+    expect(fmtAmount(0)).toBe("٠");
   });
 });

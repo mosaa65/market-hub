@@ -59,8 +59,9 @@ function fixture(
     costLayerLastUnitCost: async (_t: any, k: any) => g(k.productId).lastUnitCost,
     upsertCostLayer: async (_t: any, k: any, d: any) => {
       g(k.productId).layerQty = d.qty1;
-      g(k.productId).layerVal = d.val1;
-      g(k.productId).lastUnitCost = d.lastUnitCost;
+      // numeric في القاعدة يُقرأ لاحقًا كرقم؛ المحرك يكتب نصًا دقيقًا.
+      g(k.productId).layerVal = Number(d.val1);
+      g(k.productId).lastUnitCost = Number(d.lastUnitCost);
     },
     productCostPrice: async (_t: any, id: string) => cost.get(id) ?? null,
     productDisplayNames: async (_t: any, ids: string[]) =>
@@ -72,7 +73,7 @@ function fixture(
     },
     updateMovementCosts: async (_t: any, id: string, totalCost: number, unitCost: number) => {
       const m = movements[Number(id.slice(1)) - 1];
-      m.totalCost = totalCost;
+      m.totalCost = Number(totalCost);
       m.unitCostActual = unitCost;
     },
     insertCostTransaction: async () => {},

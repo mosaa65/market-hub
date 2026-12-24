@@ -37,7 +37,9 @@ import { getCurrencyOptions, getCurrencySymbol, type CurrencyOption } from "@/li
 import { FlagIcon, currencyToCountryCode } from "@/components/ui/flag-icon";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { cn } from "@/lib/utils";
-import { formatAmountNumber } from "@/lib/format-preferences";
+import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
+import { currencyMinorUnits, readNumberFormatFromForm } from "@/lib/number-format-settings";
+import { NumberPrecisionPanel } from "@/components/settings/sections/number-precision-panel";
 
 interface InvoicingSectionProps {
   form: any;
@@ -50,9 +52,9 @@ interface InvoicingSectionProps {
 
 const TAX_PRESETS = [0, 5, 10, 15] as const;
 
-function formatPreviewAmount(amount: number, symbol: string): string {
-  const formatted = formatAmountNumber(amount);
-  return `${formatted} ${symbol}`;
+/** معاينة بالإعداد «قيد التعديل» (قبل الحفظ) لا بالإعداد المطبّق حاليًا. */
+function formatPreviewAmount(amount: number, symbol: string, maxDecimals: number): string {
+  return `${toSystemDigits(formatAmountNumber(amount, { maxDecimals }))}\u00A0${symbol}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -81,6 +83,12 @@ export function InvoicingSection({
     () => currencyOptions.find((c) => c.code === currencyCode),
     [currencyOptions, currencyCode],
   );
+
+  const pendingNumberFormat = readNumberFormatFromForm(form);
+  const previewDecimals =
+    pendingNumberFormat.source === "currency"
+      ? currencyMinorUnits(currencyCode)
+      : pendingNumberFormat.maxDecimals;
 
   const parsedTaxRate = useMemo(() => {
     const num = Number(form.tax_rate ?? 0);
@@ -261,6 +269,16 @@ export function InvoicingSection({
             </p>
           </Panel>
 
+          {/* Panel 1.5: Display precision */}
+          <NumberPrecisionPanel
+            form={form}
+            setForm={setForm}
+            canEdit={canEdit}
+            isAr={isAr}
+            currencyCode={currencyCode}
+            currencySymbol={currencyPreviewSymbol}
+          />
+
           {/* Panel 2: POS & Services options */}
           <Panel
             icon={<ShoppingCart />}
@@ -369,13 +387,13 @@ export function InvoicingSection({
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
                 <span>{t("صنف تجريبي × 2", "Sample item × 2")}</span>
                 <span className="font-mono tabular-nums text-foreground" dir="ltr">
-                  {formatPreviewAmount(25000, currencyPreviewSymbol)}
+                  {formatPreviewAmount(25000, currencyPreviewSymbol, previewDecimals)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
                 <span>{t("صنف إضافي × 1", "Extra item × 1")}</span>
                 <span className="font-mono tabular-nums text-foreground" dir="ltr">
-                  {formatPreviewAmount(15000, currencyPreviewSymbol)}
+                  {formatPreviewAmount(15000, currencyPreviewSymbol, previewDecimals)}
                 </span>
               </div>
 
@@ -384,7 +402,7 @@ export function InvoicingSection({
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
                 <span>{t("المجموع الفرعي", "Subtotal")}</span>
                 <span className="font-mono tabular-nums text-foreground" dir="ltr">
-                  {formatPreviewAmount(sampleSubtotal, currencyPreviewSymbol)}
+                  {formatPreviewAmount(sampleSubtotal, currencyPreviewSymbol, previewDecimals)}
                 </span>
               </div>
 
@@ -395,14 +413,14 @@ export function InvoicingSection({
                     : t("الضريبة (معفى)", "Tax (exempt)")}
                 </span>
                 <span className="font-mono tabular-nums text-foreground" dir="ltr">
-                  {formatPreviewAmount(sampleTax, currencyPreviewSymbol)}
+                  {formatPreviewAmount(sampleTax, currencyPreviewSymbol, previewDecimals)}
                 </span>
               </div>
 
               <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-tone-primary px-2.5 py-2 text-tone-primary-fg">
                 <span className="text-xs font-bold">{t("الإجمالي النهائي", "Grand total")}</span>
                 <span className="font-mono text-sm font-extrabold tabular-nums" dir="ltr">
-                  {formatPreviewAmount(sampleTotal, currencyPreviewSymbol)}
+                  {formatPreviewAmount(sampleTotal, currencyPreviewSymbol, previewDecimals)}
                 </span>
               </div>
             </div>
@@ -418,7 +436,7 @@ export function InvoicingSection({
                 className="mt-0.5 font-mono text-xs font-bold tabular-nums text-foreground"
                 dir="ltr"
               >
-                {formatPreviewAmount(12500, currencyPreviewSymbol)}
+                {formatPreviewAmount(12500, currencyPreviewSymbol, previewDecimals)}
               </div>
             </div>
             <div className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
@@ -429,13 +447,58 @@ export function InvoicingSection({
                 className="mt-0.5 font-mono text-xs font-bold tabular-nums text-foreground"
                 dir="ltr"
               >
-                {formatPreviewAmount(149.75, currencyPreviewSymbol)}
+                {formatPreviewAmount(149.75, currencyPreviewSymbol, previewDecimals)}
               </div>
             </div>
           </div>
         </Panel>
       </div>
     </div>
+  );
+}
+
+const POPULAR_CURRENCIES = ["YER", "SAR", "USD", "AED", "OMR", "KWD", "EUR", "EGP"];
+
+function CurrencyRow({
+  currency,
+  selected,
+  isAr,
+}: {
+  currency: CurrencyOption;
+  selected: boolean;
+  isAr: boolean;
+}) {
+  const places = currencyMinorUnits(currency.code);
+  return (
+    <>
+      <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-border/60 bg-muted/40">
+        <FlagIcon
+          code={currencyToCountryCode(currency.code) || ""}
+          emoji={currency.flag}
+          size="size-5"
+        />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[12.5px] font-semibold text-foreground">
+          {currency.name}
+        </span>
+        <span className="block font-mono text-[10.5px] text-muted-foreground">
+          {currency.code} ·{" "}
+          {isAr
+            ? `${toSystemDigits(String(places))} ${places === 1 ? "منزلة" : "منازل"}`
+            : `${places} dp`}
+        </span>
+      </span>
+      <bdi
+        dir="auto"
+        className="min-w-9 shrink-0 rounded-md border border-border/60 bg-background px-1.5 py-0.5 text-center text-[11px] font-bold text-foreground"
+      >
+        {currency.symbol}
+      </bdi>
+      <Check
+        className={cn("size-4 shrink-0 text-primary", selected ? "opacity-100" : "opacity-0")}
+      />
+    </>
   );
 }
 
@@ -455,6 +518,24 @@ function CurrencyPicker({
   const [open, setOpen] = useState(false);
   const isAr = language === "ar";
   const selected = options.find((currency) => currency.code === selectedCode);
+  const popular = POPULAR_CURRENCIES.map((code) => options.find((o) => o.code === code)).filter(
+    (o): o is CurrencyOption => Boolean(o),
+  );
+  const rest = options.filter((o) => !POPULAR_CURRENCIES.includes(o.code));
+
+  const renderItem = (currency: CurrencyOption, group: string) => (
+    <CommandItem
+      key={`${group}-${currency.code}`}
+      value={`${group} ${currency.code} ${currency.name} ${currency.symbol}`}
+      onSelect={() => {
+        onSelect(currency.code);
+        setOpen(false);
+      }}
+      className="gap-2.5 rounded-lg px-2 py-1.5"
+    >
+      <CurrencyRow currency={currency} selected={currency.code === selectedCode} isAr={isAr} />
+    </CommandItem>
+  );
 
   return (
     <div className="grid gap-1.5">
@@ -467,10 +548,10 @@ function CurrencyPicker({
             role="combobox"
             aria-expanded={open}
             disabled={disabled}
-            className="h-9 w-full justify-between rounded-lg px-2.5 text-xs font-normal"
+            className="h-9 w-full justify-between gap-2 rounded-lg px-2 text-xs font-normal"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span aria-hidden="true" className="text-base leading-none">
+              <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-full border border-border/60 bg-muted/40">
                 {selected ? (
                   <FlagIcon
                     code={currencyToCountryCode(selected.code) || ""}
@@ -481,50 +562,32 @@ function CurrencyPicker({
                   "🌐"
                 )}
               </span>
-              <span className="truncate text-start">
-                <span className="font-mono font-semibold">{selectedCode}</span>
-                {selected?.name && (
-                  <span className="ms-1.5 text-muted-foreground">{selected.name}</span>
-                )}
+              <span className="truncate text-start font-semibold">
+                {selected?.name ?? selectedCode}
               </span>
             </span>
-            <ChevronDown className="ms-1.5 size-3.5 shrink-0 opacity-50" />
+            <span className="flex shrink-0 items-center gap-1">
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
+                {selectedCode}
+              </span>
+              <ChevronDown className="size-3.5 opacity-50" />
+            </span>
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-[min(360px,calc(100vw-2rem))] p-0">
+        <PopoverContent align="start" className="w-[min(380px,calc(100vw-2rem))] p-0">
           <Command dir={isAr ? "rtl" : "ltr"}>
             <CommandInput
               placeholder={isAr ? "ابحث باسم العملة أو رمزها..." : "Search by currency or code..."}
             />
-            <CommandList>
+            <CommandList className="max-h-[min(360px,55vh)] p-1">
               <CommandEmpty>{isAr ? "لم يتم العثور على عملة." : "No currency found."}</CommandEmpty>
-              <CommandGroup heading={isAr ? "العملات" : "Currencies"}>
-                {options.map((currency) => (
-                  <CommandItem
-                    key={currency.code}
-                    value={`${currency.code} ${currency.name} ${currency.symbol} ${currency.flag}`}
-                    onSelect={() => {
-                      onSelect(currency.code);
-                      setOpen(false);
-                    }}
-                    className="gap-2"
-                  >
-                    <span aria-hidden="true" className="text-lg leading-none">
-                      <FlagIcon
-                        code={currencyToCountryCode(currency.code) || ""}
-                        emoji={currency.flag}
-                        size="size-5"
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{currency.name}</span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {currency.code} · {currency.symbol}
-                    </span>
-                    <Check
-                      className={`h-4 w-4 ${currency.code === selectedCode ? "opacity-100" : "opacity-0"}`}
-                    />
-                  </CommandItem>
-                ))}
+              {popular.length > 0 && (
+                <CommandGroup heading={isAr ? "الأكثر استخدامًا" : "Popular"}>
+                  {popular.map((c) => renderItem(c, "popular"))}
+                </CommandGroup>
+              )}
+              <CommandGroup heading={isAr ? "كل العملات" : "All currencies"}>
+                {rest.map((c) => renderItem(c, "all"))}
               </CommandGroup>
             </CommandList>
           </Command>

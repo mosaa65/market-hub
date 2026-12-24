@@ -1,5 +1,7 @@
 "use client";
 
+import { getDisplayDecimals } from "./number-format-settings";
+
 export type DigitStyle = "latin" | "arabic";
 
 const DIGIT_PREFERENCE_KEY = "vortex_digit_preference";
@@ -68,42 +70,62 @@ export function hasRealFraction(value: number): boolean {
 }
 
 /**
- * التنسيق الموحد لأرقام المبالغ (بدون رمز عملة ولا تحويل نمط الأرقام):
- * - الرقم الصحيح بلا منازل: 2000 → "2,000"
- * - الكسر يظهر بقيمته الحقيقية حتى 9 منازل: 2000.34568 → "2,000.34568"
- * - الكسر القصير يُكمل لمنزلتين كعرض نقدي: 12.5 → "12.50"
+ * التنسيق الموحد لأرقام المبالغ (بدون رمز عملة ولا تحويل نمط الأرقام).
+ *
+ * المنازل المعروضة = «الحد الأقصى» من إعداد الدقة المركزي (الفواتير والعملات)،
+ * بلا أصفار وهمية أبدًا. مثال بإعداد منزلتين:
+ *   1500 → "1,500" · 1500.50 → "1,500.5" · 1500.75 → "1,500.75" · 1500.5678 → "1,500.57"
+ *
+ * للعرض فقط: القيمة المخزنة لا تتغير، ولا يُعاد إدخال الناتج في أي حساب.
+ * `maxDecimals` يتجاوز الإعداد لحالات خاصة (كميات 3 منازل، أسعار صرف…).
+ * `currency` يحدد العملة عند تفعيل «منازل حسب العملة».
  */
 export function formatAmountNumber(
   value: number | string | null | undefined,
-  options?: { locale?: string; grouping?: boolean; maxDecimals?: number; minDecimals?: number },
+  options?: {
+    locale?: string;
+    grouping?: boolean;
+    maxDecimals?: number;
+    minDecimals?: number;
+    currency?: string | null;
+  },
 ): string {
   const raw = typeof value === "string" ? Number(value) : Number(value ?? 0);
-  const maxDecimals = options?.maxDecimals ?? MONEY_MAX_DECIMALS;
-  const clean = cleanAmount(Number.isFinite(raw) ? raw : 0, maxDecimals);
-  const digits = amountFractionDigits(clean, maxDecimals);
-  const minDecimals = Math.min(digits > 0 ? (options?.minDecimals ?? 2) : 0, maxDecimals);
+  const maxDecimals = Math.max(
+    0,
+    Math.min(MONEY_MAX_DECIMALS, options?.maxDecimals ?? getDisplayDecimals(options?.currency)),
+  );
+  // أولًا نزيل ضجيج الفاصلة العائمة بدقة التخزين، ثم نقرّب للعرض مرة واحدة فقط.
+  const clean = cleanAmount(Number.isFinite(raw) ? raw : 0);
+  const shown = roundHalfAwayFromZero(clean, maxDecimals);
+  const minDecimals = Math.min(Math.max(0, options?.minDecimals ?? 0), maxDecimals);
   return new Intl.NumberFormat(options?.locale ?? "en-US", {
     minimumFractionDigits: minDecimals,
-    maximumFractionDigits: Math.max(minDecimals, digits),
+    maximumFractionDigits: maxDecimals,
     useGrouping: options?.grouping ?? true,
-  }).format(clean === 0 ? 0 : clean);
+  }).format(shown === 0 ? 0 : shown);
 }
 
+/** تقريب عرض «نصف بعيدًا عن الصفر» عبر التمثيل العشري (لا 1.005 → 1.00). */
+function roundHalfAwayFromZero(value: number, decimals: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const sign = value < 0 ? -1 : 1;
+  const [mant, exp = "0"] = Math.abs(value).toExponential(14).split("e");
+  const shifted = Number(`${mant}e${Number(exp) + decimals}`);
+  const rounded = Math.round(shifted);
+  return sign * Number(`${rounded}e${-decimals}`);
+}
+
+/**
+ * رقم بنمط أرقام النظام. `decimals` = الحد الأقصى للمنازل (لا أصفار وهمية)؛
+ * بدونه يُطبّق إعداد الدقة المركزي.
+ */
 export function formatSystemNumber(
   value: number | string,
   options?: { decimals?: number; currency?: string },
 ): string {
   const num = typeof value === "string" ? parseFloat(value) || 0 : value;
-  // لا تُعرض أصفار عشرية وهمية (5,000.00): الكسور تظهر فقط إذا كانت حقيقية،
-  // وبقيمتها الكاملة حتى 9 منازل (2,000.34568).
-  const formatted =
-    options?.decimals != null
-      ? num.toLocaleString("en-US", {
-          minimumFractionDigits: options.decimals,
-          maximumFractionDigits: options.decimals,
-        })
-      : formatAmountNumber(num);
-
+  const formatted = formatAmountNumber(num, { maxDecimals: options?.decimals });
   const converted = toSystemDigits(formatted);
   if (options?.currency) {
     return `${converted} ${options.currency}`;

@@ -119,7 +119,15 @@ export class StockRepository {
     );
   }
 
-  async lockCostLayer(tx: PoolClient, k: StockKeys): Promise<{ qty: number; value: number }> {
+  /**
+   * يقفل طبقة التكلفة ويعيدها. `qtyText`/`valueText` هما نص numeric كما خزّنه
+   * PostgreSQL — يُستخدمان في الحساب الدقيق (Fixed9) لأن Number يفقد المنازل الأخيرة
+   * للقيم الكبيرة ذات الـ9 منازل.
+   */
+  async lockCostLayer(
+    tx: PoolClient,
+    k: StockKeys,
+  ): Promise<{ qty: number; value: number; qtyText: string; valueText: string }> {
     const { rows } = await tx.query<{ quantity: string | null; total_value: string | null }>(
       `SELECT quantity, total_value FROM public.item_cost_layers
         WHERE product_id = $1::uuid AND warehouse_id = $2::uuid
@@ -128,9 +136,13 @@ export class StockRepository {
         FOR UPDATE`,
       [k.productId, k.warehouseId, k.ownerType, k.ownerId],
     );
+    const qtyText = rows[0]?.quantity ?? "0";
+    const valueText = rows[0]?.total_value ?? "0";
     return {
-      qty: rows[0] ? Number(rows[0].quantity) : 0,
-      value: rows[0] ? Number(rows[0].total_value) : 0,
+      qty: Number(qtyText),
+      value: Number(valueText),
+      qtyText,
+      valueText,
     };
   }
 
@@ -148,7 +160,7 @@ export class StockRepository {
   async upsertCostLayer(
     tx: PoolClient,
     k: StockKeys,
-    data: { qty1: number; val1: number; method: string; lastUnitCost: number },
+    data: { qty1: number; val1: number | string; method: string; lastUnitCost: number | string },
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.item_cost_layers
@@ -265,8 +277,8 @@ export class StockRepository {
   async updateMovementCosts(
     tx: PoolClient,
     movementId: string,
-    totalCost: number,
-    unitCost: number,
+    totalCost: number | string,
+    unitCost: number | string,
   ): Promise<void> {
     await tx.query(
       `UPDATE public.stock_movements
@@ -286,13 +298,13 @@ export class StockRepository {
       ownerId: string | null;
       direction: "IN" | "OUT";
       absQty: number;
-      txCost: number;
-      value: number;
+      txCost: number | string;
+      value: number | string;
       method: string;
       qty0: number;
-      val0: number;
+      val0: number | string;
       qty1: number;
-      val1: number;
+      val1: number | string;
       sourceType: string | null;
       sourceId: string | null;
       note: string | null;

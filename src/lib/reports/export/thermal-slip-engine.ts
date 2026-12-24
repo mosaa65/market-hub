@@ -129,7 +129,7 @@ export function generateThermalSlipHtml(payload: ReportExportPayload): string {
       if (val === undefined || val === null) return "";
       let formatted = String(val);
       if (m.format === "money") {
-        formatted = `${Number(val).toLocaleString("en-US", { minimumFractionDigits: 2 })} ${currencySymbol}`;
+        formatted = `${formatAmountNumber(Number(val))}\u00A0${currencySymbol}`;
       } else if (m.format === "quantity") {
         formatted = Number(val).toLocaleString("en-US");
       }

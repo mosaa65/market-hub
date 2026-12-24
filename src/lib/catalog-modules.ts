@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { syncNumberFormatFromCompanyRow } from "@/lib/number-format-settings";
 import { supabase } from "@/integrations/supabase/client";
 
 /** إعدادات أبعاد الفهرس، قابلة للاختيار لكل نشاط. */
@@ -181,6 +182,8 @@ export function useCatalogModules() {
     let active = true;
     const applyRemote = (row: any) => {
       if (!active || !row) return;
+      // نفس صف الإعدادات يحمل دقة العرض المركزية؛ تصل للأجهزة الأخرى لحظيًا.
+      syncNumberFormatFromCompanyRow(row);
       const remote = coerceConfig({
         ...(row.catalog_modules as Record<string, unknown> | null),
         // علم المنشأة القديم يشارك في الترحيل حين لا يوجد المفتاح الأحدث.

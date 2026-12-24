@@ -581,6 +581,8 @@ export class PurchasingService {
             ownerId: null,
             signedQty: baseQuantity,
             unitCost: effectiveBaseUnitCost,
+            // صافي السطر الدقيق هو قيمة الحركة؛ تكلفة الوحدة الأساسية مشتقة منه للعرض.
+            exactValue: netLineCost,
             movementKind: "RECEIPT",
             sourceType: "purchase_invoice",
             sourceId: invoiceId,
@@ -1809,6 +1811,8 @@ export class PurchasingService {
             ownerId: null,
             signedQty: baseQuantity,
             unitCost: effectiveBaseUnitCost,
+            // صافي السطر الدقيق هو قيمة الحركة؛ تكلفة الوحدة الأساسية مشتقة منه للعرض.
+            exactValue: netLineCost,
             movementKind: "RECEIPT",
             sourceType: "purchase_invoice",
             sourceId: invoiceId,

@@ -5,6 +5,7 @@
  * مع توجيه الحسابات إلى دفتر الأستاذ العام.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { openingBalanceFn } from "@/functions/stock/opening-balance";
 import {
   postOpeningBalanceFn,
@@ -408,8 +409,7 @@ export async function reverseOpeningDocument(documentId: string, reason: string)
 
 /* -------------------------------------------------------------- helpers */
 
-export const yer = (v: number | null | undefined) =>
-  `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ر.ي`;
+export const yer = (v: number | null | undefined) => `${formatAmountNumber(v ?? 0)}\u00A0ر.ي`;
 
 /** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
 const YER_SYMBOL = "ر.ي";
