@@ -64,7 +64,7 @@ export async function assertPackagingSchema(tx: any): Promise<void> {
   }
 }
 
-/** صنف تعبئة صالح: بضاعة مخزنية مملوكة للمنشأة (ليست أمانة ولا خدمة). */
+/** صنف تعبئة صالح: بضاعة مخزنية مملوكة للمنشأة بدور «مواد تعبئة» (ليست أمانة ولا خدمة ولا مادة أولية). */
 export async function loadPackagingProduct(tx: any, productId: string): Promise<PackagingProductInfo> {
   const { rows } = await tx.query(
     `SELECT p.id::text AS id, coalesce(nullif(btrim(p.name_ar), ''), p.name) AS name,
@@ -82,10 +82,10 @@ export async function loadPackagingProduct(tx: any, productId: string): Promise<
     !p ||
     p.item_nature !== "GOOD" ||
     p.is_custody_item ||
-    !["PACKAGING", "RAW_MATERIAL"].includes(p.item_class)
+    p.item_class !== "PACKAGING"
   ) {
     throw new BusinessRuleError(
-      "مادة التعبئة يجب أن تكون صنفاً مخزنياً مملوكاً للمنشأة من فئة «مواد تعبئة» أو «مواد خام»",
+      "مادة التعبئة يجب أن تكون صنفاً مخزنياً مملوكاً للمنشأة بدور «مواد تعبئة» — الحبوب والمواد الأولية لا تُصرف كأكياس",
     );
   }
   if (p.stock_effect !== "STOCK_ISSUE") {

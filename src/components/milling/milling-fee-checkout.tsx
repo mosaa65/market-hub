@@ -6,12 +6,13 @@
  * أجوره مسبقاً عند الاستلام (السندات القديمة)، ولا يُسمح بالطحن بأجور صفرية.
  *
  * - `useMillingFeeCheckout`: الحالة والحسابات وشكل طلب الخادم.
- * - `MillingFeeCard`: بطاقة الأجور + طريقة الدفع والمدفوع + الخصم داخل سلة الطحن.
+ * - `MillingFeeLine`: بند الأجور في السلة (كمية × أجر).
+ * - `MillingFeePaymentRow`: صف الدفع المثبت أسفل السلة (طريقة الدفع + المدفوع).
  * - `MillingFeeSplitDialog`: نافذة الدفع المجزأ (نفس مكوّن شاشة الاستلام).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, BadgePercent, ReceiptText } from "lucide-react";
+import { ReceiptText, Wallet } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PaymentSplitCatalogDialog, type PaymentSplitTender } from "@/components/ui/payment-method";
@@ -29,6 +30,11 @@ import {
   type MillingOperationFeeInput,
 } from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
+import {
+  BASKET_INPUT_CLASS,
+  BasketValueCell,
+  MillingBasketLine,
+} from "@/components/milling/milling-basket-line";
 import { cn } from "@/lib/utils";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -356,218 +362,207 @@ export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
   return rows;
 }
 
-export function MillingFeeCard({
+/**
+ * بند «أجور الطحن» في السلة — بنفس هيكل بند سلة نقطة البيع:
+ * الاسم وإجمالي الأجور، ثم أساس الاحتساب (كيس/كجم) والكمية × الأجر.
+ */
+export function MillingFeeLine({
   checkout: c,
-  currency,
   disabled,
-  customerName,
-  customerEligibleForCredit,
-  hideDiscount = false,
 }: {
   checkout: MillingFeeCheckout;
-  currency: string;
   disabled?: boolean;
-  customerName?: string;
-  customerEligibleForCredit: boolean;
-  /** الخصم يُعرض في «معلومات إضافية» بالسلة كما في نقطة البيع. */
-  hideDiscount?: boolean;
 }) {
   if (!c.enabled) return null;
   const fullyPrepaid = c.milledQty > 0 && c.billableQty === 0;
+  const rateMissing = c.billableQty > 0 && !(Number(c.feePerUnit) > 0);
   return (
-    <div className="space-y-2">
-      {/* بند أجور الطحن — سطر مدمج: الاسم والأساس، ثم الكمية × الأجر = الإجمالي */}
-      <div className="group relative overflow-hidden rounded-xl border border-border/70 bg-surface px-2.5 py-2 shadow-2xs">
-        <span
-          aria-hidden
-          className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-primary/70"
-        />
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/20">
-              <ReceiptText className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <span className="block truncate text-xs font-bold text-foreground">
-                {c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
-              </span>
-              <span className="block truncate text-[10px] text-muted-foreground tabular-nums">
-                {fmtNum(c.billableQty)} {c.unitLabel}
-                {c.prepaidApplied > 0 ? ` · مدفوع مسبقاً ${fmtNum(c.prepaidApplied)}` : ""}
-              </span>
-            </div>
-          </div>
-          <div className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-background p-0.5 text-[9.5px] font-semibold">
+    <MillingBasketLine
+      tone="primary"
+      icon={<ReceiptText />}
+      badge="خدمة"
+      title={c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
+      total={fmtNum(c.subtotal)}
+      invalid={rateMissing}
+      meta={
+        <>
+          <span
+            role="radiogroup"
+            aria-label="أساس احتساب الأجور"
+            className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[9.5px] font-bold"
+          >
             {(["PER_BAG", "PER_KG"] as const).map((b) => (
               <button
                 key={b}
                 type="button"
+                role="radio"
+                aria-checked={c.billingBasis === b}
                 disabled={disabled}
                 onClick={() => c.setBasisOverride(b)}
                 className={cn(
-                  "cursor-pointer rounded-full px-1.5 py-0.5 transition",
+                  "cursor-pointer rounded px-1.5 py-px transition",
                   c.billingBasis === b
-                    ? "bg-primary font-bold text-primary-foreground"
+                    ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {b === "PER_BAG" ? "كيس" : "كجم"}
+                {b === "PER_BAG" ? "بالكيس" : "بالكجم"}
               </button>
             ))}
-          </div>
-        </div>
-        <div className="mt-1.5 flex items-center gap-1.5">
-          <span className="shrink-0 text-[10px] font-semibold text-muted-foreground">
-            الأجر/{c.unitLabel}
           </span>
+          <span className="truncate">
+            {fullyPrepaid
+              ? "مدفوعة مسبقاً عند الاستلام"
+              : c.prepaidApplied > 0
+                ? `مدفوع مسبقاً ${fmtNum(c.prepaidApplied)}`
+                : null}
+          </span>
+        </>
+      }
+      controls={
+        <>
+          <BasketValueCell title={`الكمية المفوترة (${c.unitLabel})`}>
+            {fmtNum(c.billableQty)}
+            <span className="font-sans text-[9px] font-medium text-muted-foreground">
+              {c.unitLabel}
+            </span>
+          </BasketValueCell>
+          <span className="text-[10px] font-bold text-muted-foreground/60">×</span>
           <AmountInput
             id="milling-fee-per-unit"
             min={0}
             showInWords={false}
+            currencySymbol=""
             data-form-nav
-            placeholder="0"
+            placeholder="الأجر"
             aria-label={`أجر الطحن لكل ${c.unitLabel}`}
             disabled={disabled}
             value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
             onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
+            containerClassName="w-[4.25rem] shrink-0"
             className={cn(
-              "h-8 w-24 rounded-lg border-border/80 bg-background text-xs font-bold",
-              c.needsFee && !(Number(c.feePerUnit) > 0) && "border-rose-500",
+              BASKET_INPUT_CLASS,
+              "w-full",
+              rateMissing && "border-rose-500 text-rose-600",
             )}
           />
-          <span className="ms-auto font-mono text-sm font-black tabular-nums text-primary">
-            {fmtNum(c.subtotal)}
-            <span className="ms-1 text-[10px] font-semibold text-muted-foreground">{currency}</span>
+        </>
+      }
+    />
+  );
+}
+
+/**
+ * صف الدفع المثبت أسفل السلة — نفس صف نقطة البيع: طريقة الدفع يميناً
+ * والمبلغ المدفوع يساراً، مع اختصاري «سداد كامل» و«آجل» وتذكير الاستحقاق.
+ */
+export function MillingFeePaymentRow({
+  checkout: c,
+  disabled,
+  customerName,
+  customerEligibleForCredit,
+}: {
+  checkout: MillingFeeCheckout;
+  disabled?: boolean;
+  customerName?: string;
+  customerEligibleForCredit: boolean;
+}) {
+  if (!c.enabled || !c.needsFee) return null;
+  return (
+    <div className="space-y-1.5">
+      <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="flex items-center justify-between gap-1 text-[10px] font-semibold leading-none text-muted-foreground sm:text-[11px]">
+            <span className="truncate">طريقة الدفع</span>
+            <span className="flex shrink-0 items-center gap-1 text-[10px]">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={c.payFull}
+                className="cursor-pointer font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+              >
+                سداد كامل
+              </button>
+              <span aria-hidden>·</span>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={c.setFullCredit}
+                className="cursor-pointer font-bold text-purple-600 hover:underline dark:text-purple-400"
+              >
+                آجل
+              </button>
+            </span>
           </span>
-        </div>
-        {fullyPrepaid && (
-          <p className="mt-1.5 rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:text-sky-200">
-            مدفوعة مسبقاً عند الاستلام — لا تصدر فاتورة أجور جديدة.
-          </p>
-        )}
-      </div>
-
-      {/* طريقة الدفع والمدفوع — تظهر متى وُجدت كمية تُفوتر */}
-      {c.needsFee && (
-        <div className="space-y-2 rounded-xl border border-border/70 bg-surface-2/40 p-2.5">
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-[10.5px] font-semibold text-muted-foreground">طريقة الدفع</span>
-              <div className="flex items-center gap-1.5 text-[10.5px]">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={c.payFull}
-                  className="cursor-pointer font-bold text-emerald-600 hover:underline"
-                >
-                  سداد كامل
-                </button>
-                <span className="text-muted-foreground">·</span>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={c.setFullCredit}
-                  className="cursor-pointer font-bold text-purple-600 hover:underline"
-                >
-                  آجل
-                </button>
-              </div>
-            </div>
-            <DynamicPaymentSelector
-              context="sales"
-              value={c.paymentMethod}
-              settlement={c.settlement}
-              onSettlementChange={c.setSettlement}
-              compact
-              includeCredit
-              onChange={(method) => {
-                c.setPaymentMethod(method);
-                if (method !== "split") {
-                  c.setSplitPayments([]);
-                  c.setSplitEditorOpen(false);
-                }
-                if (getPaymentMethodDefinition(method)?.isCreditTerm) c.setPaid("");
-              }}
-              disabled={disabled}
-              className="min-w-0"
-              settlementClassName="w-full"
-              onChooseSplit={() => {
-                c.splitConfirmedRef.current = false;
-                c.setPaymentMethod("split");
-                c.setSplitEditorOpen(true);
-              }}
-              isSplitMode={c.paymentMethod === "split"}
-              splitSummary={
-                c.paymentMethod === "split"
-                  ? `${c.splitPayments.length} ${c.splitPayments.length === 1 ? "طريقة" : "طرق"}`
-                  : undefined
+          <DynamicPaymentSelector
+            context="sales"
+            value={c.paymentMethod}
+            settlement={c.settlement}
+            onSettlementChange={c.setSettlement}
+            compact
+            includeCredit
+            onChange={(method) => {
+              c.setPaymentMethod(method);
+              if (method !== "split") {
+                c.setSplitPayments([]);
+                c.setSplitEditorOpen(false);
               }
-            />
-          </div>
-          <div className={cn("grid gap-2", hideDiscount ? "grid-cols-1" : "grid-cols-2")}>
-            <div>
-              <label className="mb-1 block text-[10.5px] font-semibold text-primary/90">
-                المدفوع
-              </label>
-              <AmountInput
-                id="milling-fee-paid"
-                value={c.isCredit ? null : c.paid === "" ? null : Number(c.paid)}
-                onValueChange={(v) => {
-                  c.setPaidAuto(false);
-                  c.setPaid(v == null ? "" : String(v));
-                }}
-                min={0}
-                showInWords={false}
-                disabled={c.isCredit || disabled}
-                data-form-nav
-                placeholder={c.isCredit ? "0 (آجل)" : "المدفوع"}
-                className={cn(
-                  "h-9 rounded-xl border-primary/25 bg-primary/[0.04] text-sm font-bold text-primary",
-                  c.isCredit && "cursor-not-allowed opacity-60",
-                  c.isOverpaid && "border-destructive text-destructive",
-                )}
-              />
-            </div>
-            {!hideDiscount && (
-              <div>
-                <label className="mb-1 flex items-center gap-1 text-[10.5px] font-semibold text-muted-foreground">
-                  <BadgePercent className="size-3" /> الخصم
-                </label>
-                <AmountInput
-                  id="milling-fee-discount"
-                  value={c.discount === "" ? null : Number(c.discount)}
-                  onValueChange={(v) => c.setDiscount(v == null ? "" : String(v))}
-                  min={0}
-                  showInWords={false}
-                  disabled={disabled}
-                  data-form-nav
-                  placeholder="0"
-                  className={cn(
-                    "h-9 rounded-xl border-border bg-background text-sm",
-                    c.discountInvalid && "border-rose-500 text-rose-600",
-                  )}
-                />
-              </div>
-            )}
-          </div>
-          <DueReminderControl
-            value={c.dueReminder}
-            onChange={c.setDueReminder}
-            remaining={c.remainingDue}
-            eligible={customerEligibleForCredit && c.isValid}
-            customerName={customerName}
-            documentLabel="أجور الطحن"
+              if (getPaymentMethodDefinition(method)?.isCreditTerm) c.setPaid("");
+            }}
             disabled={disabled}
+            className="min-w-0"
+            settlementClassName="w-[calc(200%+0.375rem)]"
+            onChooseSplit={() => {
+              c.splitConfirmedRef.current = false;
+              c.setPaymentMethod("split");
+              c.setSplitEditorOpen(true);
+            }}
+            isSplitMode={c.paymentMethod === "split"}
+            splitSummary={
+              c.paymentMethod === "split"
+                ? `${c.splitPayments.length} ${c.splitPayments.length === 1 ? "طريقة" : "طرق"}`
+                : undefined
+            }
           />
         </div>
-      )}
-
-      {c.needsFee && c.blockingReason && (
-        <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-          <AlertCircle className="mt-0.5 size-3 shrink-0" />
-          {c.blockingReason}
-        </p>
-      )}
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor="milling-fee-paid"
+            className="flex items-center gap-1 truncate text-[10px] font-semibold leading-none text-primary/90 sm:text-[11px]"
+          >
+            <Wallet className="size-3 shrink-0 opacity-80" />
+            المبلغ المدفوع
+          </label>
+          <AmountInput
+            id="milling-fee-paid"
+            value={c.isCredit ? null : c.paid === "" ? null : Number(c.paid)}
+            onValueChange={(v) => {
+              c.setPaidAuto(false);
+              c.setPaid(v == null ? "" : String(v));
+            }}
+            min={0}
+            showInWords={false}
+            currencySymbol=""
+            disabled={c.isCredit || disabled || c.paymentMethod === "split"}
+            data-form-nav
+            placeholder={c.isCredit ? "0 (آجل)" : "المدفوع"}
+            className={cn(
+              "h-9 min-w-0 rounded-xl border-primary/25 bg-primary/[0.04] text-xs font-semibold text-primary",
+              c.isCredit && "cursor-not-allowed opacity-60",
+              c.isOverpaid && "border-destructive text-destructive",
+            )}
+          />
+        </div>
+      </div>
+      <DueReminderControl
+        value={c.dueReminder}
+        onChange={c.setDueReminder}
+        remaining={c.remainingDue}
+        eligible={customerEligibleForCredit && c.isValid}
+        customerName={customerName}
+        documentLabel="أجور الطحن"
+        disabled={disabled}
+      />
     </div>
   );
 }

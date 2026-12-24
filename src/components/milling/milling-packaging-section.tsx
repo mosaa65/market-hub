@@ -1,12 +1,13 @@
 import * as React from "react";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, Gift, Package2, Receipt, Trash2, Wand2, X } from "lucide-react";
+import { ArrowLeftRight, Package2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Switch } from "@/components/ui/switch";
+import { PackagingBillingPicker } from "@/components/milling/packaging-billing-picker";
 import type { ProductPickerItem } from "@/components/products/product-picker";
 import type { SellableProduct } from "@/lib/sales-invoice";
 import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
@@ -49,7 +50,7 @@ const fmt = (v: number, d = 9) => formatAmountNumber(v, { maxDecimals: d });
 /** أصناف التعبئة المخزنية المملوكة للمنشأة مع رصيدها في المستودع. */
 export function usePackagingItems(warehouseId?: string) {
   const products = useQuery({
-    queryKey: ["milling", "packaging-products"],
+    queryKey: ["milling", "packaging-products", "packaging-only"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
@@ -58,15 +59,11 @@ export function usePackagingItems(warehouseId?: string) {
         .eq("item_nature", "GOOD")
         .eq("inventory_policy", "TRACKED")
         .eq("is_custody_item", false)
-        .in("item_class", ["PACKAGING", "RAW_MATERIAL"])
+        // دور الصنف «مواد تعبئة» فقط — الحبوب والمواد الأولية لا تُصرف كأكياس.
+        .eq("item_class", "PACKAGING")
         .order("name_ar", { ascending: true, nullsFirst: false });
       if (error) throw error;
-      // كل المواد الخام ومواد التعبئة المخزنية المملوكة للمنشأة (لا يقتصر على أسماء
-      // الأكياس): مواد التعبئة أولاً، ثم ما يبدو كيساً/شوالاً/خيطاً، ثم بقية المواد الخام.
-      const BAG = /كيس|اكياس|أكياس|شوال|جوال|خيط|قطن|تعبئ|bag|sack/i;
-      const rank = (p: any) =>
-        p.item_class === "PACKAGING" ? 0 : BAG.test(`${p.name_ar ?? ""} ${p.name ?? ""}`) ? 1 : 2;
-      return [...(data ?? [])].sort((a: any, b: any) => rank(a) - rank(b));
+      return data ?? [];
     },
     staleTime: 60_000,
   });
@@ -177,24 +174,6 @@ export function packagingBlockingReason(
   return null;
 }
 
-/** شارة فئة مادة التعبئة: «مادة تعبئة» أو «مادة خام». */
-function PackagingClassBadge({ itemClass }: { itemClass?: string | null }) {
-  const pkg = itemClass === "PACKAGING";
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-md border px-1.5 py-px text-[10px] font-bold",
-        pkg
-          ? "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
-          : "border-slate-500/25 bg-slate-500/10 text-slate-700 dark:text-slate-300",
-      )}
-    >
-      <Package2 className="size-2.5" strokeWidth={2.5} />
-      {pkg ? "مادة تعبئة" : "مادة خام"}
-    </span>
-  );
-}
-
 function PackagingAvatar({
   tone = "violet",
   active,
@@ -282,10 +261,10 @@ function PackagingFinder({
       listId={listId}
       placeholder={placeholder}
       ariaLabel={ariaLabel}
-      emptyTitle={items.length === 0 ? "لا توجد مواد خام أو تعبئة مخزنية" : "لا يوجد صنف مطابق"}
+      emptyTitle={items.length === 0 ? "لا توجد مواد تعبئة مخزنية" : "لا يوجد صنف مطابق"}
       emptyHint={
         items.length === 0
-          ? "أضف صنفاً بفئة «مواد تعبئة» أو «مادة خام» مع تتبع المخزون."
+          ? "أضف صنفاً بدور «مواد تعبئة» مع تتبع المخزون (أكياس، شوالات، خيوط…)."
           : "جرّب اسماً آخر (كيس، شوال، خيط…)."
       }
       onPick={(product) => {
@@ -300,7 +279,6 @@ function PackagingFinder({
         const bal = item?.balanceBags ?? 0;
         return (
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
-            <PackagingClassBadge itemClass={item?.item_class} />
             <span>
               الرصيد:{" "}
               <strong
@@ -398,36 +376,12 @@ export function MillingPackagingSection({
   const exchangeItem = pk.items.find((i) => i.id === value.exchange.productId);
 
   const billingToggle = (line: PackagingLineDraft, idx: number) => (
-    <div className="inline-flex shrink-0 rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[10px] font-bold">
-      <button
-        type="button"
-        disabled={disabled || !billingAllowed}
-        onClick={() => setLine(idx, { billing: "BILLED" })}
-        className={cn(
-          "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 transition disabled:cursor-not-allowed disabled:opacity-40",
-          line.billing === "BILLED"
-            ? "bg-violet-600 text-white shadow-xs"
-            : "text-muted-foreground hover:text-foreground",
-        )}
-        title="يُضاف بنداً في فاتورة العميل"
-      >
-        <Receipt className="size-3" /> مفوتر
-      </button>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setLine(idx, { billing: "INCLUDED" })}
-        className={cn(
-          "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 transition",
-          line.billing === "INCLUDED"
-            ? "bg-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:text-foreground",
-        )}
-        title="مجاني للعميل — تكلفته تُحمَّل على خدمة الطحن"
-      >
-        <Gift className="size-3" /> ضمن الخدمة
-      </button>
-    </div>
+    <PackagingBillingPicker
+      value={line.billing}
+      billingAllowed={billingAllowed}
+      disabled={disabled}
+      onChange={(billing) => setLine(idx, { billing })}
+    />
   );
 
   return (
@@ -438,7 +392,7 @@ export function MillingPackagingSection({
         loading={pk.isLoading}
         disabled={disabled || !warehouseId}
         listId="milling-packaging-results"
-        placeholder="ابحث في المواد الخام ومواد التعبئة (كيس، شوال، خيط…)"
+        placeholder="ابحث في مواد التعبئة (كيس، شوال، خيط…)"
         ariaLabel="إضافة مادة تعبئة من مخزون المنشأة"
         onPick={addLine}
       />
@@ -472,7 +426,6 @@ export function MillingPackagingSection({
                         {it?.nameAr ?? "مادة تعبئة"}
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                        <PackagingClassBadge itemClass={it?.item_class} />
                         <span className={cn("tabular-nums", short && "font-bold text-destructive")}>
                           الرصيد {fmt(it?.balanceBags ?? 0, 3)}
                           {short ? " — أقل من المطلوب" : ""}
@@ -507,23 +460,27 @@ export function MillingPackagingSection({
                         </button>
                       )}
                     </div>
-                    {billed ? (
-                      <div className="w-24">
-                        <AmountInput
-                          value={line.unitPrice === "" ? null : Number(line.unitPrice)}
-                          onValueChange={(n) =>
-                            setLine(idx, { unitPrice: n == null ? "" : String(n) })
-                          }
-                          min={0}
-                          currencySymbol=""
-                          showInWords={false}
-                          placeholder="السعر"
-                          disabled={disabled}
-                          aria-label="سعر بيع مادة التعبئة"
-                          className={cellInput}
-                        />
-                      </div>
-                    ) : null}
+                    {/* السعر ظاهر دائماً حتى تبقى أعمدة البنود متطابقة؛
+                        «ضمن الخدمة» يقفله على صفر (مجاني للعميل). */}
+                    <div className="w-24" title={billed ? undefined : "ضمن الخدمة — مجاني للعميل"}>
+                      <AmountInput
+                        value={billed ? (line.unitPrice === "" ? null : Number(line.unitPrice)) : 0}
+                        onValueChange={(n) =>
+                          setLine(idx, { unitPrice: n == null ? "" : String(n) })
+                        }
+                        min={0}
+                        currencySymbol=""
+                        showInWords={false}
+                        placeholder="السعر"
+                        disabled={disabled || !billed}
+                        readOnly={!billed}
+                        aria-label="سعر بيع مادة التعبئة"
+                        className={cn(
+                          cellInput,
+                          !billed && "cursor-not-allowed bg-muted/50 text-muted-foreground",
+                        )}
+                      />
+                    </div>
                     <div className="min-w-[4.5rem] text-end">
                       <span
                         className={cn(
@@ -585,7 +542,7 @@ export function MillingPackagingSection({
               <span className="block text-xs font-bold text-foreground">مقايضة أكياس العميل</span>
               <span className="block truncate text-[10.5px] text-muted-foreground">
                 {billingAllowed
-                  ? "أكياس فارغة من العميل تدخل مخزوننا وتُخصم قيمتها من فاتورته"
+                  ? "أكياس فارغة (مواد تعبئة) من العميل تدخل مخزوننا وتُخصم قيمتها من فاتورته"
                   : "متاحة عند حساب أجور الطحن على عملية الطحن الجديدة"}
               </span>
             </span>
