@@ -366,19 +366,19 @@ export function CashboxesManagement() {
 
             <div>
               <label className="font-semibold block mb-1 text-foreground">
-                {isAr ? "عملة الصندوق الثابتة" : "Cashbox Currency"}
+                {isAr ? "العملة الافتراضية للصندوق" : "Default cashbox currency"}
               </label>
               <CurrencySelect
                 value={currencyCode}
                 onChange={setCurrencyCode}
-                aria-label={isAr ? "عملة الصندوق" : "Cashbox currency"}
+                aria-label={isAr ? "العملة الافتراضية للصندوق" : "Default cashbox currency"}
                 showRate={false}
                 className="w-full"
               />
               <p className="mt-1 text-[10px] text-muted-foreground">
                 {isAr
-                  ? "كل صندوق بعملة واحدة ثابتة — لا يُخلط بين عملتين في الصندوق نفسه."
-                  : "Each cashbox holds one fixed currency — no mixing currencies."}
+                  ? "هذه عملة مقترحة للحركات فقط. يقبل الصندوق عملات متعددة، وتُحفظ عملة وسعر صرف كل حركة على حدة."
+                  : "This is the suggested currency for transactions. A cashbox accepts multiple currencies; each transaction keeps its own currency and exchange rate."}
               </p>
             </div>
           </div>

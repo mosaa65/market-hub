@@ -3211,7 +3211,10 @@ export interface EditPostedTreasuryVoucherInput {
 /** تحويل مالي بين وعاءين (صندوق / حساب بنكي / محفظة). */
 export interface TreasuryTransferInput {
   amount: number;
-  /** حقول تحويل الصرافة (عند اختلاف عملة الوعاءين): المبلغ بعملة المصدر/الوجهة وسعر التحويل. */
+  /** العملة الفعلية للمبلغ الخارج والداخل؛ الصندوق النقدي قد يختار عملة لكل حركة. */
+  fromCurrencyCode?: string | null;
+  toCurrencyCode?: string | null;
+  /** حقول تحويل الصرافة (عند اختلاف عملة المصدر والوجهة): المبلغ والسعر. */
   fromAmount?: number | null;
   toAmount?: number | null;
   exchangeRate?: number | null;

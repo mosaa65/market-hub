@@ -192,7 +192,10 @@ export class RecordCustomerPaymentSplitsDto extends createZodDto(
 export const recordTreasuryTransferSchema = z
   .object({
     amount: z.number().min(0, { message: "مبلغ التحويل لا يمكن أن يكون سالباً" }),
-    /** حقول تحويل الصرافة (عند اختلاف عملة الوعاءين). */
+    /** عملة الرصيد الذي يخرج/يدخل؛ مطلوبة صراحةً للصندوق متعدد العملات عند التحويل. */
+    fromCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+    toCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+    /** حقول تحويل الصرافة (عند اختلاف عملة المصدر والوجهة). */
     fromAmount: z.number().positive().nullable().optional(),
     toAmount: z.number().positive().nullable().optional(),
     exchangeRate: z.number().positive().nullable().optional(),

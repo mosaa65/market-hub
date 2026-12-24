@@ -782,20 +782,13 @@ export class SalesRepository {
   }
 
   /**
-   * عملة الوعاء المالي (صندوق/حساب بنكي) الثابتة — أو null إن لم تحدد أو لم يوجد الوعاء.
-   * تُستخدم للتحقق من أن عملة الدفع تطابق عملة الوعاء (بند 1.5).
+   * عملة الحساب البنكي/المحفظة الثابتة. الصندوق النقدي متعدد العملات لذلك لا يفرض عملة.
    */
   async resolveVesselCurrency(
     tx: PoolClient,
     opts: { cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<string | null> {
-    if (opts.cashboxId) {
-      const { rows } = await tx.query<{ c: string | null }>(
-        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
-        [opts.cashboxId],
-      );
-      return rows?.[0]?.c?.trim().toUpperCase() || null;
-    }
+    if (opts.cashboxId) return null;
     if (opts.bankAccountId) {
       const { rows } = await tx.query<{ c: string | null }>(
         "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",

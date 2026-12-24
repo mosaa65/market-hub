@@ -441,18 +441,12 @@ export class ExpensesService {
     };
   }
 
-  /** عملة الوعاء (صندوق/حساب بنكي) الثابتة — أو null إن لم تكن محددة. */
+  /** عملة الحساب البنكي/المحفظة الثابتة؛ الصندوق النقدي متعدد العملات. */
   private async getVesselCurrency(
     tx: any,
     o: { cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<string | null> {
-    if (o.cashboxId) {
-      const { rows } = await tx.query(
-        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
-        [o.cashboxId],
-      );
-      return rows?.[0]?.c ?? null;
-    }
+    if (o.cashboxId) return null;
     if (o.bankAccountId) {
       const { rows } = await tx.query(
         "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",

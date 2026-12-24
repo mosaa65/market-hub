@@ -49,7 +49,7 @@ export interface CreateCashboxInput {
   name_en?: string | null;
   code: string;
   account_id: string;
-  /** عملة الصندوق الثابتة (ISO 4217). فارغة تعني العملة الأساسية. */
+  /** العملة الافتراضية المقترحة لحركات الصندوق (ISO 4217)؛ لا تقيّد بقية العملات. */
   currency_code?: string | null;
   warehouse_id?: string | null;
   is_default?: boolean;

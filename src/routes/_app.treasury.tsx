@@ -106,7 +106,7 @@ export function TreasuryRegistersPage() {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
   const navigate = useNavigate();
-  const { currencySymbol } = useCompanyCurrency();
+  const { currencySymbol, currencyCode: baseCurrencyCode } = useCompanyCurrency();
 
   // جلب الصناديق والحسابات البنكية والمحافظ
   const { cashboxes, activeCashboxes, isLoading: loadingCashboxes } = useCashboxes();
@@ -505,14 +505,18 @@ export function TreasuryRegistersPage() {
   const currencyBalances = useMemo(() => {
     const balances = new Map<string, number>();
     for (const movement of filteredMovements) {
-      const code = movement.currencyCode?.trim().toUpperCase() || "YER";
-      const amount = movement.originalAmount ?? movement.debit - movement.credit;
+      const code = movement.currencyCode?.trim().toUpperCase() || baseCurrencyCode || "YER";
+      const baseSignedAmount = movement.debit - movement.credit;
+      const amount =
+        movement.originalAmount == null
+          ? baseSignedAmount
+          : Math.sign(baseSignedAmount) * Math.abs(movement.originalAmount);
       balances.set(code, (balances.get(code) ?? 0) + amount);
     }
     return [...balances.entries()]
       .filter(([, balance]) => Math.abs(balance) > 0.005)
       .sort(([a], [b]) => a.localeCompare(b));
-  }, [filteredMovements]);
+  }, [filteredMovements, baseCurrencyCode]);
 
   /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
   const vessels = useMemo(

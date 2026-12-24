@@ -27,12 +27,11 @@ interface Options {
 }
 
 /**
- * يحلّ وعاء الدفع (صندوق/بنك/محفظة) لفاتورة الشراء ويطابقه مع عملة الدفع.
+ * يحلّ وعاء الدفع (صندوق/بنك/محفظة) لفاتورة الشراء.
  *
  * بدون هذا الربط، يُرسَل الدفع بالدولار أو السعودي بلا صندوق صريح فيرحّله الخادم
- * إلى الحساب الافتراضي لطريقة الدفع (بالعملة الأساسية) — وهو بالضبط خطأ
- * «اعتبر أنه دُفع بالعملة الأساسية». عند تغيير العملة نختار وعاءً بنفس العملة، ونعيد
- * معرّفه صراحةً ليُرسَل مع الفاتورة، ونمنع الحفظ عند عدم وجود وعاء مطابق.
+ * إلى الحساب الافتراضي لطريقة الدفع (بالعملة الأساسية). الصندوق النقدي يقبل عملات
+ * متعددة، أما الحساب البنكي والمحفظة فتبقيان مرتبطين بعملتهما المحددة.
  */
 export function usePurchasePaymentVessel({
   paymentMethod,
@@ -77,11 +76,19 @@ export function usePurchasePaymentVessel({
           : null;
 
   const currency = normalizeCurrencyCode(paymentCurrency);
-  const vesselCurrency = vesselCurrencyOf(vessel);
+  const vesselCurrency = kind === "CASH" ? null : vesselCurrencyOf(vessel);
 
-  // عند تغيّر عملة الدفع أو طريقة الدفع ننتقل لوعاء من نفس النوع بنفس العملة.
+  // عند تغيّر عملة الدفع ننتقل إلى وعاء مصرفي/محفظة بعملة مطابقة؛ الصندوق النقدي متعدد العملات.
   useEffect(() => {
-    if (disabled || !vessel || !currency || vesselCurrency === currency || !vesselCurrency) return;
+    if (
+      disabled ||
+      kind === "CASH" ||
+      !vessel ||
+      !currency ||
+      vesselCurrency === currency ||
+      !vesselCurrency
+    )
+      return;
     const match = findVesselForCurrency(pool, currency);
     if (!match) return;
     setSettlement((current) =>
@@ -92,7 +99,7 @@ export function usePurchasePaymentVessel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency, kind, vessel?.id, vesselCurrency, disabled, pool]);
 
-  const mismatch = cashTender > 0 && isVesselCurrencyMismatch(currency, vessel);
+  const mismatch = kind !== "CASH" && cashTender > 0 && isVesselCurrencyMismatch(currency, vessel);
   const mismatchMessage =
     mismatch && vessel && currency ? vesselCurrencyMismatchMessage(lang, vessel, currency) : null;
 

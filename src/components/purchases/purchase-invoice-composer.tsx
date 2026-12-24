@@ -785,7 +785,7 @@ export function PurchaseInvoiceComposer({
     : remainingBase;
   /** المدفوع معبّرًا عنه بعملة المستند (لملخص الإجمالي). */
   const paidInDoc = isForeignDoc ? fromBase(paidBaseNum, docRate) : paidBaseNum;
-  // وعاء الدفع يتبع عملة الدفع: الدفع بالسعودي يخرج من صندوق السعودي لا من صندوق الريال.
+  // الدفع يخرج من الصندوق المحدد/الافتراضي؛ الصندوق النقدي يقبل عملات متعددة.
   const paymentVessel = usePurchasePaymentVessel({
     paymentMethod,
     settlement,
@@ -796,11 +796,9 @@ export function PurchaseInvoiceComposer({
     lang: isRtl ? "ar" : "en",
   });
   const resolvedCashboxId =
-    settlement.cashboxId || (isForeignPaymentCurrency ? paymentVessel.cashboxId : null) || null;
+    settlement.cashboxId || (paidNum > 0 ? paymentVessel.cashboxId : null) || null;
   const resolvedBankAccountId =
-    settlement.bankAccountId ||
-    (isForeignPaymentCurrency ? paymentVessel.bankAccountId : null) ||
-    null;
+    settlement.bankAccountId || (paidNum > 0 ? paymentVessel.bankAccountId : null) || null;
   const totalQuantity = useMemo(() => {
     return cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0);
   }, [cart]);

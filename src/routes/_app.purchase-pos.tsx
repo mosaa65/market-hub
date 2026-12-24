@@ -1676,13 +1676,13 @@ function PurchasePOSPage() {
             paymentMethod === "split"
               ? null
               : paymentSelection.cashboxId ||
-                (isForeignCurrency ? singlePaymentVessel.cashboxId : null) ||
+                (paidN > 0 ? singlePaymentVessel.cashboxId : null) ||
                 null,
           bankAccountId:
             paymentMethod === "split"
               ? null
               : paymentSelection.bankAccountId ||
-                (isForeignCurrency ? singlePaymentVessel.bankAccountId : null) ||
+                (paidN > 0 ? singlePaymentVessel.bankAccountId : null) ||
                 null,
           paymentMethodId:
             paymentMethod === "split" ? null : paymentSelection.paymentMethodId || paymentMethod,

@@ -1987,9 +1987,8 @@ function POSPage() {
     : Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
   const selectedSingleMethod = posPaymentMethods.find((method) => method.id === paymentMethod);
 
-  // ─── عملة الوعاء: الخادم يرفض دفعة بعملة تخالف عملة الصندوق/الحساب ───
-  // نحلّ الوعاء بنفس منطق executeSale تماماً (الاختيار الصريح ثم الافتراضي)،
-  // حتى تطابق الواجهة ما سيتحقق منه الخادم.
+  // ─── الصندوق متعدد العملات؛ الحساب البنكي/المحفظة بعملة ثابتة ───
+  // نحلّ الوعاء بنفس منطق executeSale (الاختيار الصريح ثم الافتراضي).
   const singleVesselKind = selectedSingleMethod?.ledgerKind ?? null;
   const singleVesselPool: ReadonlyArray<VesselLike & { is_default?: boolean | null }> =
     singleVesselKind === "CASH"
@@ -2009,7 +2008,7 @@ function POSPage() {
         : singleVesselKind === "BANK" || singleVesselKind === "CARD"
           ? (companyBanks.find((acc) => acc.id === settlement.bankAccountId) ?? defaultBank ?? null)
           : null;
-  const singleVesselCurrency = vesselCurrencyOf(singleVessel);
+  const singleVesselCurrency = singleVesselKind === "CASH" ? null : vesselCurrencyOf(singleVessel);
   const paymentVesselMismatch =
     !isSplitPayment && cashTender > 0 && isVesselCurrencyMismatch(effectiveCurrency, singleVessel);
 

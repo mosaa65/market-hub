@@ -16,7 +16,7 @@ export interface Cashbox {
   } | null;
   is_default: boolean;
   is_active: boolean;
-  /** عملة الصندوق الثابتة (ISO 4217) — من كتالوج العملات. */
+  /** عملة الصندوق الافتراضية/المقترحة (ISO 4217) — يمكن تسجيل حركات بعملات أخرى. */
   currency_code?: string | null;
   notes?: string | null;
   created_at: string;

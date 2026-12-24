@@ -95,18 +95,12 @@ export class TreasuryService {
     return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
   }
 
-  /** عملة الوعاء (صندوق/حساب بنكي) الثابتة — أو null إن لم تكن محددة. */
+  /** عملة الحساب البنكي/المحفظة الثابتة؛ الصندوق النقدي متعدد العملات. */
   private async getVesselCurrency(
     tx: any,
     o: { cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<string | null> {
-    if (o.cashboxId) {
-      const { rows } = await tx.query(
-        "SELECT currency_code::text AS c FROM public.cashboxes WHERE id = $1::uuid",
-        [o.cashboxId],
-      );
-      return rows?.[0]?.c ?? null;
-    }
+    if (o.cashboxId) return null;
     if (o.bankAccountId) {
       const { rows } = await tx.query(
         "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
@@ -692,7 +686,7 @@ export class TreasuryService {
       const paymentDate = input.paymentDate ?? businessTodayKey();
       const voucherNumber = await this.treasuryRepo.nextTreasuryPaymentVoucherNumber(tx);
 
-      // بند 2.3: عملة السند وسعرها — تطابق عملة الوعاء الثابتة (صندوق/بنك).
+      // عملة السند وسعره؛ الحسابات البنكية ثابتة العملة والصندوق النقدي متعدد العملات.
       const fx = await this.resolveTreasuryCurrency(tx, {
         currencyCode: input.currencyCode ?? null,
         exchangeRate: input.exchangeRate ?? null,
@@ -1818,8 +1812,26 @@ export class TreasuryService {
         cashboxId: input.toCashboxId,
         bankAccountId: input.toBankAccountId,
       });
-      const fromCurrency = (fromVesselCurrency ?? baseCurrency).trim().toUpperCase();
-      const toCurrency = (toVesselCurrency ?? baseCurrency).trim().toUpperCase();
+      const fromCurrency = (
+        input.fromCurrencyCode?.trim() || fromVesselCurrency || baseCurrency
+      )
+        .trim()
+        .toUpperCase();
+      const toCurrency = (
+        input.toCurrencyCode?.trim() || toVesselCurrency || baseCurrency
+      )
+        .trim()
+        .toUpperCase();
+      if (fromVesselCurrency && fromVesselCurrency.trim().toUpperCase() !== fromCurrency) {
+        throw new BusinessRuleError(
+          `عملة المصدر ${fromCurrency} لا تطابق عملة الحساب البنكي ${fromVesselCurrency}`,
+        );
+      }
+      if (toVesselCurrency && toVesselCurrency.trim().toUpperCase() !== toCurrency) {
+        throw new BusinessRuleError(
+          `عملة الوجهة ${toCurrency} لا تطابق عملة الحساب البنكي ${toVesselCurrency}`,
+        );
+      }
       const isExchange = fromCurrency !== toCurrency;
 
       // سعر تحويل كل عملة إلى العملة الأساسية (1 إن كانت هي الأساسية).
@@ -1881,6 +1893,16 @@ export class TreasuryService {
         // فرق العملة (الإشارة المحاسبية المعتمدة: موجب=ربح، سالب=خسارة):
         //   قيمة الوجهة بالأساسي − قيمة المصدر بالأساسي.
         fxGainLossAmount = round2(toBaseValue - fromBaseValue);
+      } else {
+        // التحويل العادي قد يكون بعملة أجنبية مشتركة بين الطرفين.
+        // amount هنا بالعملة المحددة، ويُرحّل المقابل بالأساسي إلى الدفتر.
+        fromAmount = round2(Number(input.fromAmount ?? input.amount));
+        toAmount = fromAmount;
+        const rate = await rateToBase(fromCurrency);
+        fromRateToBase = rate;
+        toRateToBase = rate;
+        fromBaseValue = round2(fromAmount * rate);
+        toBaseValue = fromBaseValue;
       }
 
       const { rows: numRows } = await tx.query(
@@ -1888,8 +1910,8 @@ export class TreasuryService {
       );
       const transferNumber: string = numRows[0].n;
 
-      // amount (بالأساسي) = قيمة الوجهة بالأساسي في الصرافة، أو المبلغ المباشر في التحويل العادي.
-      const recordedAmount = isExchange ? toBaseValue : amount;
+      // يُحفظ amount بالأساسي؛ وتُحفظ المبالغ الأصلية والعملات على طرفي التحويل.
+      const recordedAmount = toBaseValue;
       const { rows } = await tx.query(
         `INSERT INTO public.treasury_transfers
            (transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id,
@@ -1932,8 +1954,22 @@ export class TreasuryService {
       }> = [];
       if (!isExchange) {
         transferLines.push(
-          { account_code: toCode, debit: toBaseValue, memo: `وارد تحويل ${transferNumber}` },
-          { account_code: fromCode, credit: fromBaseValue, memo: `صادر تحويل ${transferNumber}` },
+          {
+            account_code: toCode,
+            debit: toBaseValue,
+            original_debit: toAmount,
+            currency_code: toCurrency,
+            exchange_rate: toRateToBase,
+            memo: `وارد تحويل ${transferNumber} (${toAmount} ${toCurrency})`,
+          },
+          {
+            account_code: fromCode,
+            credit: fromBaseValue,
+            original_credit: fromAmount,
+            currency_code: fromCurrency,
+            exchange_rate: fromRateToBase,
+            memo: `صادر تحويل ${transferNumber} (${fromAmount} ${fromCurrency})`,
+          },
         );
       } else {
         // مدين الوجهة بقيمتها بالأساسي، دائن المصدر بقيمته بالأساسي، والفرق سطر ربح/خسارة.

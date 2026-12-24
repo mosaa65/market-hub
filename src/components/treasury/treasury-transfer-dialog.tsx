@@ -16,6 +16,8 @@ import { VoucherFormActions } from "@/components/vouchers/voucher-display";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { CurrencySelect } from "@/components/currency/currency-select";
 import { executeTreasuryTransfer } from "@/lib/api/treasury-bridge";
 import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
@@ -29,7 +31,7 @@ interface VesselOption {
   id: string;
   name: string;
   code?: string | null;
-  /** عملة الوعاء الثابتة (ISO 4217) — تختلف بين الوعاءين فيكون التحويل صرافة. */
+  /** العملة الافتراضية للصندوق أو الثابتة للحساب البنكي. */
   currency?: string | null;
 }
 
@@ -114,9 +116,12 @@ export function TreasuryTransferDialog({
   const scopeRef = useFormNavigationScope<HTMLFormElement>();
   const { activeCashboxes } = useCashboxes();
   const { banks, wallets } = useCompanyBankAccounts();
+  const { currencyCode: baseCurrency } = useCompanyCurrency();
 
   const [from, setFrom] = React.useState<string>("");
   const [to, setTo] = React.useState<string>("");
+  const [fromCurrencyCode, setFromCurrencyCode] = React.useState<string>("");
+  const [toCurrencyCode, setToCurrencyCode] = React.useState<string>("");
   const [amount, setAmount] = React.useState<number | null>(null);
   const [toAmount, setToAmount] = React.useState<number | null>(null);
   const [date, setDate] = React.useState<string>(todayKey);
@@ -162,6 +167,8 @@ export function TreasuryTransferDialog({
     if (!open) return;
     setFrom(initialFrom ?? "");
     setTo("");
+    setFromCurrencyCode("");
+    setToCurrencyCode("");
     setAmount(null);
     setToAmount(null);
     setDate(todayKey());
@@ -171,9 +178,25 @@ export function TreasuryTransferDialog({
 
   const fromOpt = options.find((o) => o.key === from);
   const toOpt = options.find((o) => o.key === to);
-  const fromCurrency = (fromOpt?.currency ?? "").trim().toUpperCase();
-  const toCurrency = (toOpt?.currency ?? "").trim().toUpperCase();
-  // تحويل صرافة: عملة المصدر تختلف عن عملة الوجهة (وكلتاهما معروفتان).
+  React.useEffect(() => {
+    const preferred = (fromOpt?.currency || baseCurrency || "YER").trim().toUpperCase();
+    setFromCurrencyCode(preferred);
+  }, [fromOpt?.key, fromOpt?.kind, fromOpt?.currency, baseCurrency]);
+  React.useEffect(() => {
+    const preferred = (toOpt?.currency || baseCurrency || "YER").trim().toUpperCase();
+    setToCurrencyCode(preferred);
+  }, [toOpt?.key, toOpt?.kind, toOpt?.currency, baseCurrency]);
+  const fromCurrency = fromOpt
+    ? (fromOpt.kind === "cashbox" ? fromCurrencyCode : fromOpt.currency || baseCurrency || "YER")
+        .trim()
+        .toUpperCase()
+    : "";
+  const toCurrency = toOpt
+    ? (toOpt.kind === "cashbox" ? toCurrencyCode : toOpt.currency || baseCurrency || "YER")
+        .trim()
+        .toUpperCase()
+    : "";
+  // تحويل صرافة: عملة الرصيد المصدر تختلف عن عملة الوجهة.
   const isExchange = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
   const valid = Boolean(
     fromOpt &&
@@ -196,6 +219,8 @@ export function TreasuryTransferDialog({
     try {
       const res = await executeTreasuryTransfer({
         amount: Math.round((amount ?? 0) * 100) / 100,
+        fromCurrencyCode: fromCurrency,
+        toCurrencyCode: toCurrency,
         ...(isExchange
           ? {
               fromAmount: Math.round((amount ?? 0) * 100) / 100,
@@ -252,6 +277,21 @@ export function TreasuryTransferDialog({
             exclude={to}
             disabled={saving}
           />
+          {fromOpt?.kind === "cashbox" && (
+            <div className="space-y-1">
+              <label className="block text-[10px] font-semibold text-muted-foreground">
+                عملة الرصيد الخارج من الصندوق
+              </label>
+              <CurrencySelect
+                value={fromCurrencyCode}
+                onChange={setFromCurrencyCode}
+                baseCurrency={baseCurrency}
+                rateDate={date}
+                disabled={saving}
+                label="عملة المصدر"
+              />
+            </div>
+          )}
           <div className="flex justify-center">
             <button
               type="button"
@@ -271,6 +311,21 @@ export function TreasuryTransferDialog({
             exclude={from}
             disabled={saving}
           />
+          {toOpt?.kind === "cashbox" && (
+            <div className="space-y-1">
+              <label className="block text-[10px] font-semibold text-muted-foreground">
+                عملة الرصيد الداخل إلى الصندوق
+              </label>
+              <CurrencySelect
+                value={toCurrencyCode}
+                onChange={setToCurrencyCode}
+                baseCurrency={baseCurrency}
+                rateDate={date}
+                disabled={saving}
+                label="عملة الوجهة"
+              />
+            </div>
+          )}
         </section>
 
         {/* ── المبلغ ───────────────────────────────────────────────── */}
