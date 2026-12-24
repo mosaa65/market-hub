@@ -36,7 +36,14 @@ describe("Stock movements realtime", () => {
 
     useStockMovementsRealtime({ queryKey: QUERY_KEYS.settlements });
 
-    expect(subscribeSpy).toHaveBeenCalledTimes(1);
+    // stock_movements + products + warehouses (names shown on each row)
+    expect(subscribeSpy).toHaveBeenCalledTimes(3);
+    const tables = subscribeSpy.mock.calls.map((call) => call[0].table);
+    expect(tables).toEqual(["stock_movements", "products", "warehouses"]);
+    for (const call of subscribeSpy.mock.calls) {
+      expect(call[0].mode).toBe("invalidate");
+      expect(call[0].queryKeys).toContainEqual(QUERY_KEYS.settlements);
+    }
     const config = subscribeSpy.mock.calls[0][0];
     expect(config.table).toBe("stock_movements");
     expect(config.domain).toBe("inventory");

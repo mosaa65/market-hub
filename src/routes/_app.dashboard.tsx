@@ -1,5 +1,6 @@
 import * as React from "react";
 import { lazy, useState, useEffect, useMemo } from "react";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import {
   Area,
   AreaChart,
@@ -284,6 +285,21 @@ function DashboardPage() {
   const { isMillingActive } = useMillingMode();
 
   const { data, isLoading } = useDashboardOverview(periodMode, anchorDate, isAr);
+  // تحديث لحظي لمؤشرات اللوحة عند أي بيع أو شراء أو تحصيل أو صرف أو مصروف.
+  useRealtimeInvalidate(
+    "dashboard",
+    [
+      "sales_invoices",
+      "purchase_invoices",
+      "sales_returns",
+      "purchase_returns",
+      "customer_payments",
+      "supplier_payments",
+      "expense_entries",
+      "inventory",
+    ],
+    [["dashboard-overview"]],
+  );
   const tr = (current?: number, previous?: number, inverse = false) =>
     buildTrend(current ?? 0, previous ?? 0, isAr, periodMode, inverse);
   /** مؤشر للمقاييس اللحظية التي لا فترة سابقة لها (المخزون، عدد الموظفين). */

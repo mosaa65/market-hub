@@ -44,6 +44,7 @@ import {
 } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import { RecordsView } from "@/components/ui/records-view";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
@@ -215,13 +216,15 @@ function CustomerReceiptsPage() {
   );
 
   // Load all payments - resilient query with separate graceful allocation enrichment
-  const fetchPayments = useCallback(async () => {
-    setLoading(true);
-    try {
-      let result = await (supabase as any)
-        .from("customer_payments")
-        .select(
-          `
+  const fetchPayments = useCallback(
+    async (options?: { silent?: boolean }) => {
+      // التحديث اللحظي يعيد القراءة بصمت دون إظهار هيكل التحميل فوق البيانات.
+      if (!options?.silent) setLoading(true);
+      try {
+        let result = await (supabase as any)
+          .from("customer_payments")
+          .select(
+            `
           id, customer_id, invoice_id, amount, payment_method, payment_date, note,
           cashbox_id, bank_account_id, created_at,
           receipt_number, payment_reference, transaction_type, revision_count,
@@ -229,20 +232,20 @@ function CustomerReceiptsPage() {
           customers ( id, name, phone, balance ),
           sales_invoices ( id, invoice_number, total, paid )
         `,
-        )
-        .order("created_at", { ascending: false })
-        .limit(200);
+          )
+          .order("created_at", { ascending: false })
+          .limit(200);
 
-      // Fallback if full wildcard query encounters relationship ambiguity
-      if (result.error) {
-        console.warn(
-          "Primary customer_payments query returned error, using fallback:",
-          result.error,
-        );
-        result = await (supabase as any)
-          .from("customer_payments")
-          .select(
-            `
+        // Fallback if full wildcard query encounters relationship ambiguity
+        if (result.error) {
+          console.warn(
+            "Primary customer_payments query returned error, using fallback:",
+            result.error,
+          );
+          result = await (supabase as any)
+            .from("customer_payments")
+            .select(
+              `
             id, customer_id, invoice_id, amount, payment_method, payment_date, note,
             cashbox_id, bank_account_id, created_at,
             receipt_number, payment_reference, transaction_type, revision_count,
@@ -250,50 +253,52 @@ function CustomerReceiptsPage() {
             customers ( id, name, phone, balance ),
             sales_invoices ( id, invoice_number, total, paid )
           `,
-          )
-          .order("created_at", { ascending: false })
-          .limit(200);
-      }
+            )
+            .order("created_at", { ascending: false })
+            .limit(200);
+        }
 
-      if (result.error) throw result.error;
+        if (result.error) throw result.error;
 
-      const baseList: CustomerPaymentRecord[] = (result.data as any) ?? [];
+        const baseList: CustomerPaymentRecord[] = (result.data as any) ?? [];
 
-      // Safe non-blocking enrichment for customer_payment_allocations
-      if (baseList.length > 0) {
-        try {
-          const paymentIds = baseList.map((p) => p.id);
-          const { data: allocData, error: allocError } = await (supabase as any)
-            .from("customer_payment_allocations")
-            .select("payment_id, amount, sales_invoices ( invoice_number )")
-            .in("payment_id", paymentIds);
+        // Safe non-blocking enrichment for customer_payment_allocations
+        if (baseList.length > 0) {
+          try {
+            const paymentIds = baseList.map((p) => p.id);
+            const { data: allocData, error: allocError } = await (supabase as any)
+              .from("customer_payment_allocations")
+              .select("payment_id, amount, sales_invoices ( invoice_number )")
+              .in("payment_id", paymentIds);
 
-          if (!allocError && allocData && allocData.length > 0) {
-            const allocMap = new Map<string, any[]>();
-            for (const item of allocData) {
-              const list = allocMap.get(item.payment_id) || [];
-              list.push(item);
-              allocMap.set(item.payment_id, list);
-            }
-            for (const p of baseList) {
-              if (allocMap.has(p.id)) {
-                (p as any).customer_payment_allocations = allocMap.get(p.id);
+            if (!allocError && allocData && allocData.length > 0) {
+              const allocMap = new Map<string, any[]>();
+              for (const item of allocData) {
+                const list = allocMap.get(item.payment_id) || [];
+                list.push(item);
+                allocMap.set(item.payment_id, list);
+              }
+              for (const p of baseList) {
+                if (allocMap.has(p.id)) {
+                  (p as any).customer_payment_allocations = allocMap.get(p.id);
+                }
               }
             }
+          } catch (allocErr) {
+            console.debug("Customer payment allocations enrichment skipped:", allocErr);
           }
-        } catch (allocErr) {
-          console.debug("Customer payment allocations enrichment skipped:", allocErr);
         }
-      }
 
-      setPayments(baseList);
-    } catch (err: any) {
-      console.error("Failed to load customer payments:", err);
-      toast.error(isAr ? "تعذر تحميل سندات القبض" : "Failed to load receipts");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAr]);
+        setPayments(baseList);
+      } catch (err: any) {
+        console.error("Failed to load customer payments:", err);
+        toast.error(isAr ? "تعذر تحميل سندات القبض" : "Failed to load receipts");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAr],
+  );
 
   // Load customer options for create voucher drawer
   const fetchCustomers = useCallback(async () => {
@@ -323,6 +328,14 @@ function CustomerReceiptsPage() {
     fetchPayments();
     fetchCustomers();
   }, [fetchPayments, fetchCustomers]);
+
+  // تحديث لحظي: أي سند قبض أو حركة على حساب العميل أو سداد فاتورة من جهاز آخر.
+  useRealtimeRefresh("payments", ["customer_payments", "customer_ledger"], () => {
+    void fetchPayments({ silent: true });
+  });
+  useRealtimeRefresh("payments", ["customers"], () => {
+    void fetchCustomers();
+  });
 
   // Load customer open invoices when customer is selected
   useEffect(() => {

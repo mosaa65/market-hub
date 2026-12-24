@@ -88,4 +88,41 @@ describe("RealtimeManager", () => {
     expect(realtimeStatusStore.getSummary().activeChannelsCount).toBe(0);
     expect(realtimeStatusStore.getSummary().systemState).toBe("live");
   });
+
+  it("opens a fresh Supabase channel on resubscribe so a leaving channel is never reused", async () => {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const config = { domain: "inventory", table: "stock_movements", queryKeys: [["settlements"]] };
+    const first = manager.subscribe(config);
+    await first.unsubscribe();
+    const second = manager.subscribe(config);
+    const topics = (supabase.channel as any).mock.calls.map((call: unknown[]) => call[0]);
+    expect(topics).toHaveLength(2);
+    expect(topics[0]).not.toBe(topics[1]);
+    expect(first.channelKey).toBe(second.channelKey);
+    await second.unsubscribe();
+  });
+
+  it("invalidates the original key so undefined segments still match", async () => {
+    vi.useFakeTimers();
+    const key = ["inventory", undefined];
+    const handle = manager.subscribe({
+      domain: "inventory",
+      table: "inventory",
+      queryKeys: [key],
+      mode: "invalidate",
+    });
+    (manager as any).handleEvent(handle.channelKey, {
+      eventType: "UPDATE",
+      new: { id: 1 },
+      old: {},
+    });
+    vi.advanceTimersByTime(400);
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: key,
+      refetchType: "active",
+    });
+    expect(mockQueryClient.invalidateQueries.mock.calls[0][0].queryKey[1]).toBeUndefined();
+    vi.useRealTimers();
+    await handle.unsubscribe();
+  });
 });

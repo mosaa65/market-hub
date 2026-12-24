@@ -53,10 +53,34 @@ export function useInventoryRealtime(options: InventoryRealtimeOptions = {}): vo
       debounceMs: 250,
     });
 
+    // 4. Stock movements -> every posted document (sale, purchase, return,
+    //    transfer, adjustment, production) writes a movement. This is the
+    //    reliable trigger for quantities *and* valuation, and keeps the screen
+    //    live even where `item_cost_layers` is not published to Realtime.
+    const hMovements = realtimeManager.subscribe({
+      domain: "inventory",
+      table: "stock_movements",
+      queryKeys: [QUERY_KEYS.inventory(warehouseId), inventoryKeys.value(), QUERY_KEYS.costLayers],
+      mode: "invalidate",
+      debounceMs: 300,
+    });
+
+    // 5. Company item settings (inventory policy, default cost) change which
+    //    items are listed and how they are valued.
+    const hCompanyItems = realtimeManager.subscribe({
+      domain: "inventory",
+      table: "company_items",
+      queryKeys: [inventoryKeys.all],
+      mode: "invalidate",
+      debounceMs: 300,
+    });
+
     return () => {
       void hInventory.unsubscribe();
       void hProducts.unsubscribe();
       void hCostLayers.unsubscribe();
+      void hMovements.unsubscribe();
+      void hCompanyItems.unsubscribe();
     };
   }, [queryClient, warehouseId]);
 }

@@ -6,15 +6,9 @@
 
 import { createFileRoute, useNavigate, useRouterState, Outlet } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Wallet,
-  Building2,
-  CreditCard,
-  FileSpreadsheet,
-  Eye,
-  ArrowLeftRight,
-} from "lucide-react";
+import { Wallet, Building2, CreditCard, FileSpreadsheet, Eye, ArrowLeftRight } from "lucide-react";
 
 import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -66,7 +60,22 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 
 export const Route = createFileRoute("/_app/treasury")({
-  head: () => ({ meta: [{ title: "الصناديق والخزينة | فورتيكس ERP" }, { name: "description", content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة." }, { property: "og:title", content: "الصناديق والخزينة | فورتيكس ERP" }, { property: "og:description", content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({
+    meta: [
+      { title: "الصناديق والخزينة | فورتيكس ERP" },
+      {
+        name: "description",
+        content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة.",
+      },
+      { property: "og:title", content: "الصناديق والخزينة | فورتيكس ERP" },
+      {
+        property: "og:description",
+        content: "إدارة الأوعية المالية وسندات القبض والصرف ومتابعة حركات الخزينة.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: TreasuryRouteWrapper,
 });
 
@@ -137,6 +146,25 @@ export function TreasuryRegistersPage() {
     queryFn: () => loadCashStatement(lang, CASH_ENTITY_ID),
     staleTime: 30_000,
   });
+
+  // تحديث لحظي لسجل الخزينة: أي قبض أو صرف أو تحويل أو مصروف أو فاتورة
+  // نقدية أو مسحوبات من أي جهاز تُعيد قراءة الكشف الموحد.
+  useRealtimeInvalidate(
+    "treasury",
+    [
+      "customer_payments",
+      "supplier_payments",
+      "supplier_ledger",
+      "treasury_vouchers",
+      "expense_entries",
+      "owner_drawings",
+      "sales_invoices",
+      "purchase_invoices",
+      "cashboxes",
+      "company_bank_accounts",
+    ],
+    [["treasury-registers-full"]],
+  );
 
   // بناء سجل الحركات الخام دون اشتقاق أو عرض أرصدة غير معتمدة
   const { movements } = useMemo(() => {
@@ -652,9 +680,12 @@ export function TreasuryRegistersPage() {
         onSupplierPayment={() => setSupplierPaymentOpen(true)}
         onExpense={openExpense}
         onTransfer={() => setTransferOpen(true)}
-        onRefresh={() => { void refetch(); }}
+        onRefresh={() => {
+          void refetch();
+        }}
         onStatement={() => {
-          const entityParam = selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
+          const entityParam =
+            selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
           navigate({ to: `/statements/cash${entityParam}` as never });
         }}
       />

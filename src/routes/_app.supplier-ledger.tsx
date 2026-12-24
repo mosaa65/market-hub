@@ -7,6 +7,7 @@ import { PartyPicker, type PartyOption } from "@/components/commerce/party-picke
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import {
   SUPPLIER_LEDGER_COLUMNS,
   SUPPLIER_LEDGER_COLUMN_DEFINITIONS,
@@ -208,7 +209,7 @@ function SupplierLedgerPage() {
 
   // 3. Fetch Supplier Ledger Statement (مع حارس منع استبدال بيانات مورد بآخر)
   const fetchStatement = useCallback(
-    async (supplierId: string) => {
+    async (supplierId: string, options?: { silent?: boolean }) => {
       const reqId = ++statementReqIdRef.current;
       if (!supplierId) {
         setMovements([]);
@@ -216,9 +217,12 @@ function SupplierLedgerPage() {
         setLoadingMovements(false);
         return;
       }
-      setMovements([]);
-      setOpeningBalance(0);
-      setLoadingMovements(true);
+      // التحديث اللحظي يبقي الكشف الحالي ظاهراً حتى تصل النسخة الجديدة.
+      if (!options?.silent) {
+        setMovements([]);
+        setOpeningBalance(0);
+        setLoadingMovements(true);
+      }
       try {
         // كشف المورد عبر الباك اند (get_supplier_statement المنقولة — المرحلة 12).
         const data = await supplierStatementFn({
@@ -270,6 +274,15 @@ function SupplierLedgerPage() {
     fetchSuppliers();
     fetchRecentVouchers();
   }, [fetchSuppliers, fetchRecentVouchers]);
+
+  // تحديث لحظي: حركات حساب المورد وسندات الصرف وأرصدة الموردين.
+  useRealtimeRefresh("supplier-ledger", ["supplier_ledger", "supplier_payments"], () => {
+    void fetchRecentVouchers();
+    if (selectedSupplierId) void fetchStatement(selectedSupplierId, { silent: true });
+  });
+  useRealtimeRefresh("supplier-ledger", ["suppliers"], () => {
+    void fetchSuppliers();
+  });
 
   useEffect(() => {
     if (selectedSupplierId) {
