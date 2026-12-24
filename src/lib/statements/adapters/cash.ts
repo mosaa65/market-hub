@@ -17,6 +17,7 @@ import { round2 } from "../engine";
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { documentPartyName, normalizeWalkInName } from "@/lib/parties/walk-in-names";
 import type { LedgerEntry, StatementEntity } from "../types";
 
 export const CASH_ENTITY_ID = "treasury";
@@ -126,6 +127,7 @@ interface PurchasePaidRow {
   currency_code?: string | null;
   exchange_rate?: number | string | null;
   original_amount?: number | string | null;
+  walk_in_name?: string | null;
   suppliers?: { name: string } | null;
   customers?: { name: string } | null;
 }
@@ -353,7 +355,12 @@ function supplierPaymentToCashEntry(
 ): LedgerEntry | null {
   const paid = Number(row.paid ?? 0);
   if (paid <= 0) return null;
-  const who = row.suppliers?.name ?? (lang === "ar" ? "مورد" : "Supplier");
+  const walkInName = normalizeWalkInName(row.walk_in_name) || null;
+  const who = documentPartyName(
+    row.walk_in_name,
+    row.suppliers?.name,
+    lang === "ar" ? "مورد" : "Supplier",
+  );
   const settlementId = movementSettlementId(row);
   return {
     id: `pinv-cash:${row.id}`,
@@ -376,6 +383,7 @@ function supplierPaymentToCashEntry(
       bankAccountId: row.bank_account_id ?? null,
       settlementId,
       counterparty: who,
+      walkInName,
       bundledWithInvoice: true,
       entityId: settlementId ?? CASH_ENTITY_ID,
     },
@@ -389,7 +397,12 @@ function customerInvoicePaymentToCashEntry(
 ): LedgerEntry | null {
   const paid = Number(row.paid ?? 0);
   if (paid <= 0) return null;
-  const who = row.customers?.name ?? (lang === "ar" ? "عميل نقدي" : "Cash sale");
+  const walkInName = normalizeWalkInName(row.walk_in_name) || null;
+  const who = documentPartyName(
+    row.walk_in_name,
+    row.customers?.name,
+    lang === "ar" ? "عميل نقدي" : "Cash sale",
+  );
   const settlementId = movementSettlementId(row);
   return {
     id: `sinv-cash:${row.id}`,
@@ -409,6 +422,7 @@ function customerInvoicePaymentToCashEntry(
       bankAccountId: row.bank_account_id ?? null,
       settlementId,
       counterparty: who,
+      walkInName,
       bundledWithInvoice: true,
       entityId: settlementId ?? CASH_ENTITY_ID,
     },
@@ -823,7 +837,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("sales_invoices")
         .select(
-          "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, customers(name)",
+          "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)",
         )
         .gt("paid", 0),
     )
@@ -849,7 +863,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("purchase_invoices")
         .select(
-          "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, suppliers(name)",
+          "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)",
         )
         .gt("paid", 0),
     )

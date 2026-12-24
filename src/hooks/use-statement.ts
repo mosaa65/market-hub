@@ -15,6 +15,8 @@ import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { buildStatement } from "@/lib/statements/engine";
 import { loadStatementSource } from "@/lib/statements/adapters";
 import { isValidTreasuryEntityId } from "@/lib/statements/adapters/cash";
+import { isWalkInCustomerId } from "@/lib/statements/adapters/customer";
+import { isWalkInSupplierId } from "@/lib/statements/adapters/supplier";
 import { loadStatementCompany, STATEMENT_COMPANY } from "@/lib/statements/company";
 import { resolveStatementLayout, defaultTemplateFor } from "@/lib/statements/templates";
 import { loadStatementRowDetails } from "@/lib/statements/details";
@@ -122,6 +124,8 @@ const REALTIME_TABLES: Record<StatementEntityType, readonly string[]> = {
 function isEntityIdValid(entityType: StatementEntityType, entityId: string): boolean {
   if (!entityId) return false;
   if (entityType === "cash") return isValidTreasuryEntityId(entityId);
+  if (entityType === "customer" && isWalkInCustomerId(entityId)) return true;
+  if (entityType === "supplier" && isWalkInSupplierId(entityId)) return true;
   return UUID_PATTERN.test(entityId);
 }
 

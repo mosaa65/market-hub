@@ -13,13 +13,19 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { normalizeWalkInName, walkInKey } from "@/lib/parties/walk-in-names";
 import { rawRest } from "../untyped";
 import type { LedgerEntry, StatementEntity } from "../types";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const WALKIN_SUPPLIER_PREFIX = "walkin:";
+
+export function isWalkInSupplierId(supplierId: string): boolean {
+  return supplierId.startsWith(WALKIN_SUPPLIER_PREFIX) && supplierId.length > WALKIN_SUPPLIER_PREFIX.length;
+}
 
 function assertSupplierUuid(supplierId: string): void {
-  if (!UUID_PATTERN.test(supplierId)) {
+  if (!UUID_PATTERN.test(supplierId) && !isWalkInSupplierId(supplierId)) {
     throw new Error(`Invalid supplier_id for supplier statement: ${supplierId}`);
   }
 }
@@ -38,6 +44,7 @@ interface PurchaseInvoiceRow {
   payment_method: string | null;
   note: string | null;
   created_at: string;
+  walk_in_name?: string | null;
   /** بنود الفاتورة — اختيارية، تُجلب لتفصيل القيد فقط */
   purchase_invoice_items?: InvoiceItemRow[] | null;
 }
@@ -217,7 +224,7 @@ function groupItemsByInvoice(rows: Record<string, unknown>[]): InvoiceItemsMap {
 }
 
 const PURCHASE_INVOICE_COLUMNS =
-  "id,invoice_number,supplier_id,total,paid,status,payment_method,note,created_at";
+  "id,invoice_number,supplier_id,total,paid,status,payment_method,note,created_at,walk_in_name";
 const PURCHASE_RETURN_COLUMNS =
   "id,return_number,supplier_id,invoice_id,total,party_settled_amount,cash_refund_amount,note,created_at";
 const PURCHASE_RETURN_COLUMNS_LEGACY =
@@ -406,6 +413,82 @@ export async function loadSupplierStatement(
   lang: "ar" | "en" = "ar",
 ): Promise<SupplierStatementData> {
   assertSupplierUuid(supplierId);
+
+  if (isWalkInSupplierId(supplierId)) {
+    const walkInName = normalizeWalkInName(supplierId.slice(WALKIN_SUPPLIER_PREFIX.length));
+    const targetKey = walkInKey(walkInName);
+    const { data, error } = await (supabase as any)
+      .from("purchase_invoices")
+      .select(PURCHASE_INVOICE_COLUMNS)
+      .not("walk_in_name", "is", null)
+      .order("created_at", { ascending: true });
+
+    if (error) {
+      throw new Error(
+        lang === "ar"
+          ? `تعذّر تحميل فواتير المورد العابر: ${error.message}`
+          : `Failed to load walk-in supplier invoices: ${error.message}`,
+      );
+    }
+
+    const matching = ((data ?? []) as PurchaseInvoiceRow[]).filter(
+      (inv) =>
+        inv.status !== "cancelled" &&
+        inv.status !== "draft" &&
+        walkInKey(normalizeWalkInName(inv.walk_in_name)) === targetKey,
+    );
+
+    const entries: LedgerEntry[] = matching
+      .filter((inv) => Number(inv.total ?? 0) > 0)
+      .map((inv) => {
+        const total = Number(inv.total ?? 0);
+        const paid = Number(inv.paid ?? 0);
+        return {
+          id: `info-pinv:${inv.id}`,
+          occurredAt: inv.created_at,
+          kind: "sale",
+          debit: Math.round(Math.min(paid, total) * 100) / 100,
+          credit: Math.round(total * 100) / 100,
+          reference: inv.invoice_number,
+          description:
+            lang === "ar"
+              ? `فاتورة مشتريات نقدية — ${walkInName}`
+              : `Cash purchase invoice — ${walkInName}`,
+          referenceId: inv.id,
+          referenceType: "purchase_invoice",
+          sourceKind: "informational",
+          derivedFrom: "purchase_invoices",
+          status: inv.status,
+          documentTotal: total,
+          paidAmount: paid,
+          remainingAmount: Math.max(0, total - paid),
+          meta: {
+            entitySource: "purchase_invoices",
+            informational: true,
+            paymentMethod: inv.payment_method,
+            walkInName,
+          },
+        };
+      });
+
+    return {
+      entity: {
+        id: supplierId,
+        type: "supplier",
+        name: walkInName,
+        phone: null,
+        email: null,
+        address: null,
+        creditLimit: null,
+        cachedBalance: 0,
+      },
+      entries,
+      cachedBalance: 0,
+      derived: false,
+      partialData: false,
+      warnings: [],
+    };
+  }
 
   const warnings: string[] = [];
   let partialData = false;
@@ -612,6 +695,7 @@ export async function loadSupplierStatement(
     const total = Number(invoice.total ?? 0);
     if (!(total > 0)) continue;
     const paid = Number(invoice.paid ?? 0);
+    const walkInName = normalizeWalkInName(invoice.walk_in_name) || null;
     informationalInvoices.push({
       id: `info-pinv:${invoice.id}`,
       occurredAt: invoice.created_at,
@@ -620,7 +704,9 @@ export async function loadSupplierStatement(
       credit: Math.round(total * 100) / 100,
       reference: invoice.invoice_number,
       description:
-        lang === "ar" ? "فاتورة مشتريات (معلوماتية)" : "Purchase invoice (informational)",
+        lang === "ar"
+          ? `فاتورة مشتريات (معلوماتية)${walkInName ? ` — ${walkInName}` : ""}`
+          : `Purchase invoice (informational)${walkInName ? ` — ${walkInName}` : ""}`,
       referenceId: invoice.id,
       referenceType: "purchase_invoice",
       sourceKind: "informational",
@@ -633,6 +719,7 @@ export async function loadSupplierStatement(
         entitySource: "purchase_invoices",
         informational: true,
         paymentMethod: invoice.payment_method,
+        walkInName,
       },
     });
   }

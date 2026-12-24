@@ -54,6 +54,9 @@ import {
   isValidTreasuryEntityId,
   treasuryEntityId,
 } from "@/lib/statements/adapters/cash";
+import { isWalkInCustomerId, WALKIN_CUSTOMER_PREFIX } from "@/lib/statements/adapters/customer";
+import { isWalkInSupplierId } from "@/lib/statements/adapters/supplier";
+import { aggregateWalkInNames } from "@/lib/parties/walk-in-names";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import {
   TreasuryAccountPicker,
@@ -132,6 +135,7 @@ interface PartyOption {
   name: string;
   phone?: string | null;
   balance?: number;
+  is_system?: boolean | null;
   /** حقول قائمة الخزينة فقط. */
   kind?: TreasuryAccountKind;
   code?: string | null;
@@ -200,6 +204,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 function isPartyIdValidFor(type: "customer" | "supplier" | "cash", id: string): boolean {
   if (!id) return false;
   if (type === "cash") return isValidTreasuryEntityId(id);
+  if (type === "customer" && isWalkInCustomerId(id)) return true;
+  if (type === "supplier" && isWalkInSupplierId(id)) return true;
   return UUID_PATTERN.test(id);
 }
 
@@ -425,17 +431,42 @@ export function StatementPage() {
           queryKey: ["statements", "parties", table],
           staleTime: 5_000,
           queryFn: async () => {
-            const { data, error: queryError } = await supabase
-              .from(table)
-              .select("id, name, phone, balance")
-              .eq("is_active", true)
-              .order("name")
-              .limit(5000);
-            if (queryError) throw queryError;
-            return ((data ?? []) as PartyOption[]).map((party) => ({
+            const invoiceTable = partyType === "customer" ? "sales_invoices" : "purchase_invoices";
+            const [partiesRes, walkInsRes] = await Promise.all([
+              supabase
+                .from(table)
+                .select("id, name, phone, balance, is_system")
+                .eq("is_active", true)
+                .order("name")
+                .limit(5000),
+              (supabase as any)
+                .from(invoiceTable)
+                .select("walk_in_name, created_at")
+                .not("walk_in_name", "is", null)
+                .order("created_at", { ascending: false })
+                .limit(1000),
+            ]);
+            if (partiesRes.error) throw partiesRes.error;
+            const regularParties = ((partiesRes.data ?? []) as PartyOption[]).map((party) => ({
               ...party,
               balance: Number(party.balance ?? 0),
             }));
+            const walkInSuggestions = walkInsRes.error
+              ? []
+              : aggregateWalkInNames(
+                  (walkInsRes.data ?? []) as Array<{
+                    walk_in_name: string | null;
+                    created_at: string | null;
+                  }>,
+                );
+            const walkInParties: PartyOption[] = walkInSuggestions.map((w) => ({
+              id: `${WALKIN_CUSTOMER_PREFIX}${w.name}`,
+              name: `${w.name} (${ar ? (partyType === "customer" ? "عميل عابر" : "مورد عابر") : "Walk-in"})`,
+              phone: null,
+              balance: 0,
+              is_system: false,
+            }));
+            return [...regularParties, ...walkInParties];
           },
         });
 
@@ -1284,6 +1315,7 @@ export function StatementPage() {
         name: party.name,
         phone: party.phone,
         balance: party.balance,
+        is_system: party.is_system,
       })),
     [filteredParties],
   );
