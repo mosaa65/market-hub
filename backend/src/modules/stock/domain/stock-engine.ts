@@ -262,12 +262,19 @@ export class StockEngine {
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.ownerType === "COMPANY" &&
       (await this.stockRepo.companyAllowsNegativeMillingFuel(tx));
+    const allowNegativeProduction =
+      a.signedQty < 0 &&
+      a.ownerType === "COMPANY" &&
+      a.movementKind === "PRODUCTION" &&
+      (a.sourceType === "production_material" || a.sourceType === "smart_manufacture") &&
+      (await this.stockRepo.companyAllowsNegativeProduction(tx));
     const permittedNegativeIssue =
       (allowNegativeSales &&
         a.ownerType === "COMPANY" &&
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
-      (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE");
+      (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE") ||
+      allowNegativeProduction;
     if (
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.movementKind !== "ISSUE"

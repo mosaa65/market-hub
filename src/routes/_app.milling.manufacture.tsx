@@ -201,6 +201,17 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const editContext = editContextQuery.data;
 
   const [warehouseId, setWarehouseId] = useState("");
+  useRealtimeSubscription(
+    warehouseId
+      ? {
+          domain: "production",
+          table: "product_batches",
+          filter: `warehouse_id=eq.${warehouseId}`,
+          queryKeys: [["company-production-batches", warehouseId]],
+          mode: "invalidate",
+        }
+      : null,
+  );
   const [productionDate, setProductionDate] = useState(localDate);
   const [notes, setNotes] = useState("");
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);

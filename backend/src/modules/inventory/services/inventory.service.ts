@@ -136,7 +136,7 @@ export class InventoryService {
       if (!batch) throw new BusinessRuleError("Batch not found");
 
       const qty = Number(batch.quantity);
-      if (qty > 0) {
+      if (qty > 0 && input.syncInventory !== false) {
         const isTracked = await this.inventoryRepo.isProductTracked(tx, batch.product_id);
         if (isTracked) {
           await this.stockEngine.postStockDelta(tx, {

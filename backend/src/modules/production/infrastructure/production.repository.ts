@@ -75,7 +75,8 @@ export class ProductionRepository {
   async getProduct(tx: PoolClient, productId: string): Promise<ProductDetails | null> {
     const { rows } = await tx.query(
       `SELECT p.id::text, p.sku, p.name, p.name_ar, p.item_class, p.item_nature,
-              p.inventory_policy, p.tracking, coalesce(p.track_expiry, false) AS track_expiry,
+              public.item_effective_policy(p.id)::text AS inventory_policy,
+              p.tracking, coalesce(p.track_expiry, false) AS track_expiry,
               coalesce(p.is_sellable, true) AS is_sellable, coalesce(p.is_custody_item, false) AS is_custody_item,
               p.package_weight_kg::numeric, p.unit_id::text, p.base_uom_id::text, p.batch_dispatch_strategy,
               public.production_inventory_account_code(COALESCE(p.item_class, 'FINISHED_GOOD')::public.item_class) AS inventory_account_code

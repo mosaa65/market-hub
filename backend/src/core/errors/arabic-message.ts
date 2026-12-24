@@ -137,6 +137,11 @@ const RULES: Rule[] = [
     () => "لا يمكن تغيير معامل تحويل وحدة مستخدمة في فواتير",
   ],
   [
+    /insufficient stock for item .* in warehouse .*: available (-?\d+(?:\.\d+)?), requested (\d+(?:\.\d+)?)/i,
+    (m) => `الكمية المتاحة (${m[1]}) أقل من الكمية المطلوب خصمها (${m[2]}) — لم يتم تنفيذ الحذف`,
+  ],
+  [/^batch .* not found$/i, () => "الدفعة غير موجودة أو سبق حذفها"],
+  [
     /insufficient stock|not enough stock|quantity_nonnegative/i,
     () => "الرصيد المخزني غير كافٍ لإتمام العملية",
   ],

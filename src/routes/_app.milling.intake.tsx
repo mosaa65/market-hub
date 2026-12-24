@@ -1018,10 +1018,13 @@ function MillingIntakePage() {
       setPaidAuto(true);
       setDiscount("");
 
-      void qc.invalidateQueries({ queryKey: ["milling"] });
-      // أرصدة الحبوب تُعاد جلبها فوراً حتى للاستعلامات غير النشطة (شاشة الطحن)
-      // لتظهر الحبوب المستلمة مباشرة عند اختيار العميل هناك.
-      void qc.invalidateQueries({ queryKey: ["milling", "balances"], refetchType: "all" });
+      // لا ننتظر وصول حدث websocket بعد الكتابة: حدّث شاشة السجلات والأرصدة
+      // مباشرة قبل أن ينتقل المستخدم إلى الطحن أو يفتح السجلات.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["milling"] }),
+        qc.invalidateQueries({ queryKey: ["milling", "balances"], refetchType: "all" }),
+        qc.invalidateQueries({ queryKey: ["milling-records-list"], refetchType: "all" }),
+      ]);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });

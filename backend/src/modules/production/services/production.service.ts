@@ -178,9 +178,9 @@ export class ProductionService {
         ownerType: "COMPANY",
         ownerId: null,
       });
-      if (beforeQty < baseQty) {
+      if (beforeQty < baseQty && product.tracking === "BATCH") {
         throw new BusinessRuleError(
-          `رصيد المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}`,
+          `رصيد دفعات المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}. السماح بالإنتاج بالسالب لا يلغي تتبع الدفعات.`,
         );
       }
 

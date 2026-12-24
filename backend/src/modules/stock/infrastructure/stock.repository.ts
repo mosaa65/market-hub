@@ -52,6 +52,13 @@ export class StockRepository {
     return rows[0]?.allow_negative_sales ?? false;
   }
 
+  async companyAllowsNegativeProduction(tx: PoolClient): Promise<boolean> {
+    const { rows } = await tx.query<{ allow_negative_production: boolean | null }>(
+      "SELECT allow_negative_production FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return rows[0]?.allow_negative_production ?? false;
+  }
+
   async companyAllowsNegativeMillingFuel(tx: PoolClient): Promise<boolean> {
     const { rows } = await tx.query<{ allow_negative_milling_fuel: boolean | null }>(
       "SELECT allow_negative_milling_fuel FROM public.company_settings WHERE id = 1 FOR SHARE",

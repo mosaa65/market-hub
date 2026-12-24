@@ -809,7 +809,7 @@ export const nestApi = {
       }),
 
     deleteBatch: (dto: { batchId: string; syncInventory?: boolean }) =>
-      request<{ deleted: boolean }>("inventory/batches/delete", {
+      request<{ ok: boolean }>("inventory/batches/delete", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

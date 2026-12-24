@@ -378,17 +378,11 @@ function BatchesPage() {
   /* ---------------- delete with inventory sync ---------------- */
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      try {
-        const res = await deleteProductBatchFn({
-          data: { batchId: id, syncInventory: settings.auto_sync_inventory },
-        });
-        if (res?.deleted) return;
-        if (res && res.deleted === false) return; // الدفعة غير موجودة — لا خطأ
-      } catch {
-        // Fallback
-      }
-      const { error } = await supabase.from("product_batches").delete().eq("id", id);
-      if (error) throw error;
+      const res = await deleteProductBatchFn({
+        data: { batchId: id, syncInventory: settings.auto_sync_inventory },
+      });
+      if (res?.ok === true) return;
+      throw new Error("لم يؤكد الخادم حذف الدفعة؛ لم يُحذف أي رصيد من المتصفح.");
     },
     onSuccess: () => {
       toast.success(isRtl ? "تم حذف الدفعة بنجاح وتعديل المخزون" : t("common.deleted"));
