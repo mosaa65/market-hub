@@ -57,6 +57,8 @@ import {
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
 import { useI18n } from "@/lib/i18n";
+import type { CurrencySettlement } from "@/lib/currency/purchase-currency";
+import { InvoiceCurrencySettlementCard } from "./invoice-currency-settlement-card";
 import { cn } from "@/lib/utils";
 
 export interface VortexInvoiceItem {
@@ -138,6 +140,11 @@ export interface VortexInvoiceDetailsSheetProps {
    * بطاقة هامش الربح وعمود الربح كليًا.
    */
   profit?: { loading: boolean; analysis: InvoiceProfitAnalysis | null } | null;
+  /**
+   * تسوية العملة (اختياري): عملة الفاتورة والدفعات بعملاتها والمتبقي بكل عملة.
+   * تُعرض فقط عندما تتضمن الفاتورة عملة غير الأساسية.
+   */
+  currencySettlement?: CurrencySettlement | null;
 }
 
 export function VortexInvoiceDetailsSheet({
@@ -166,6 +173,7 @@ export function VortexInvoiceDetailsSheet({
   onReturnInvoice,
   onViewRevisions,
   profit = null,
+  currencySettlement = null,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -955,6 +963,10 @@ export function VortexInvoiceDetailsSheet({
               </div>
             </div>
           </div>
+
+          {currencySettlement?.involvesForeign && (
+            <InvoiceCurrencySettlementCard settlement={currencySettlement} isRtl={isRtl} />
+          )}
 
           {invoice.note && (
             <div className="p-3.5 rounded-2xl bg-card border border-border/70 text-xs space-y-1">

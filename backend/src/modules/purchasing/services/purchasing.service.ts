@@ -177,9 +177,7 @@ export class PurchasingService {
         );
       }
       if (!Number.isFinite(costFxRate) || costFxRate <= 0) {
-        throw new BusinessRuleError(
-          `سعر الصرف غير صالح لبند التكلفة بالعملة ${costCurrency}`,
-        );
+        throw new BusinessRuleError(`سعر الصرف غير صالح لبند التكلفة بالعملة ${costCurrency}`);
       }
       const baseAmount = costFxRate === 1 ? origAmt : round2(origAmt * costFxRate);
       resolved.push({
@@ -529,9 +527,7 @@ export class PurchasingService {
         const alloc = allocatedPerLine[i];
         const lineDiscount = lineDiscounts[i] ?? 0;
         const lineNonRecoverableTax = !taxRecoverable ? round2(line.taxAmount ?? 0) : 0;
-        nonRecoverableTaxCapitalized = round2(
-          nonRecoverableTaxCapitalized + lineNonRecoverableTax,
-        );
+        nonRecoverableTaxCapitalized = round2(nonRecoverableTaxCapitalized + lineNonRecoverableTax);
         // تحويل وحدة السطر إلى وحدة الأساس — المصدر الموثوق هو product_uoms.
         const uomSnapshot = lineUomSnapshots.get(i);
         const factor = uomSnapshot?.factor ?? 1;
@@ -597,10 +593,7 @@ export class PurchasingService {
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
           valuationVariance = round2(valuationVariance + round2(netLineCost - layerDelta));
         } else {
-          costByAccount.set(
-            debitCode,
-            round2((costByAccount.get(debitCode) ?? 0) + netLineCost),
-          );
+          costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + netLineCost));
         }
       }
 
@@ -1793,7 +1786,8 @@ export class PurchasingService {
           enteredQuantity: factor !== 1 ? line.quantity : null,
           baseQuantity: factor !== 1 ? baseQuantity : null,
           uomConversionFactor: factor !== 1 ? factor : null,
-          enteredUnitCost: factor !== 1 ? (line.originalUnitCost ?? line.unitCost) : null,
+          // تكلفة الوحدة المُدخلة بالأساسي مثل الإنشاء؛ الأصلية بعملة المستند في originalUnitCost.
+          enteredUnitCost: factor !== 1 ? line.unitCost : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
           currencyCode: header.currency_code ?? null,
           exchangeRate: fxRate,
@@ -1827,10 +1821,7 @@ export class PurchasingService {
           costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + layerDelta));
           valuationVariance = round2(valuationVariance + round2(netLineCost - layerDelta));
         } else {
-          costByAccount.set(
-            debitCode,
-            round2((costByAccount.get(debitCode) ?? 0) + netLineCost),
-          );
+          costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + netLineCost));
         }
       }
 

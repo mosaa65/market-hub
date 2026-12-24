@@ -683,6 +683,7 @@ export class PurchasingRepository {
       tax_rate: string | null;
       tracking: string | null;
       uom_label: string | null;
+      original_unit_cost: string | null;
     }>(
       `SELECT pii.id::text, pii.product_id::text, pii.quantity::text,
               pii.entered_quantity::text, pii.unit_cost::text, pii.entered_unit_cost::text,
@@ -693,7 +694,8 @@ export class PurchasingRepository {
               pii.effective_unit_cost::text,
               p.name AS product_name, p.name_ar AS product_name_ar, p.sku,
               p.tax_rate::text, p.tracking::text,
-              coalesce(u.name_ar, u.name) AS uom_label
+              coalesce(u.name_ar, u.name) AS uom_label,
+              pii.original_unit_cost::text AS original_unit_cost
          FROM public.purchase_invoice_items pii
          LEFT JOIN public.products p ON p.id = pii.product_id
          LEFT JOIN public.units u ON u.id = pii.uom_id
