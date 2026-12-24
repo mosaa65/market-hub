@@ -102,7 +102,7 @@ export function PurchaseCostRows({
   // طرق الدفع المفعّلة للمشتريات. الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
   const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
     usePaymentMethodsForContext("purchases", { includeCredit: true });
-  const { data: currencyRows = [] } = useCurrencies();
+  const { currencies: currencyRows } = useCurrencies();
   const paymentMethods = React.useMemo(
     () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
     [allPaymentMethods],
@@ -117,7 +117,9 @@ export function PurchaseCostRows({
   const docCcy = (invoiceCurrency || baseCurrency || "YER").trim().toUpperCase();
   const baseCcy = (baseCurrency || docCcy).trim().toUpperCase();
   const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
-  const currencyChoices = Array.from(new Set([baseCcy, docCcy, ...activeCurrencies].filter(Boolean)));
+  const currencyChoices = Array.from(
+    new Set([baseCcy, docCcy, ...activeCurrencies].filter(Boolean)),
+  );
   const resolveRowCurrency = (c: LandedCostDraftItem) =>
     (c.currencyCode || docCcy).trim().toUpperCase();
   const resolveRowRate = (c: LandedCostDraftItem) => {
@@ -128,10 +130,7 @@ export function PurchaseCostRows({
     return 1;
   };
   const hasMixedCurrencies = costs.some((c) => resolveRowCurrency(c) !== docCcy);
-  const totalBase = costs.reduce(
-    (sum, c) => sum + (Number(c.amount) || 0) * resolveRowRate(c),
-    0,
-  );
+  const totalBase = costs.reduce((sum, c) => sum + (Number(c.amount) || 0) * resolveRowRate(c), 0);
   const totalDisplay = hasMixedCurrencies
     ? totalBase
     : costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);

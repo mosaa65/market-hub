@@ -51,6 +51,7 @@ import {
 import {
   defaultEventConfig,
   clearEventFieldOverrides,
+  legacyFieldToEventField,
   eventFieldValue,
   resolveEventFields,
   syncV1Mirrors,
@@ -700,11 +701,15 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
     }
   };
 
-  const setField = (key: FieldKey, value: boolean) =>
+  const setField = (key: FieldKey, value: boolean) => {
+    // المفتاح العام (V1) قد يختلف اسمه عن مفتاح حقل الحدث (V2)، فنحوّله قبل مسح التخصيص.
+    // حقل بلا مقابل في الأحداث لا يمس تخصيصاتها (تمرير undefined كان سيمسحها كلها).
+    const eventField = legacyFieldToEventField(key);
     update({
       fields: { ...draft.fields, [key]: value },
-      v2Events: clearEventFieldOverrides(draft, key),
+      v2Events: eventField ? clearEventFieldOverrides(draft, eventField) : draft.v2Events,
     });
+  };
 
   const setAllFields = (value: boolean) =>
     update({
