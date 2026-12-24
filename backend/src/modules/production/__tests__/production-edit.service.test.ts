@@ -182,6 +182,7 @@ function buildServiceFixture(overrides?: {
   } as any;
 
   const productionRepo = {
+    getBaseCurrency: async () => "YER",
     lockProductionOrderForEdit: async () =>
       mockHeader ? { ...mockHeader, revision_count: currentRevision } : null,
     getOrderMaterialsSnapshot: async () => [

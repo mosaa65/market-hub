@@ -19,7 +19,8 @@
     "backup-restore-staging": "node dist/backup-worker/restore.js",
     "test:gdrive-backup": "npm run build && node --test dist/modules/google-drive-backup/__tests__/*.spec.js",
     "test:stock-adjustment-it": "node --import tsx --test src/modules/stock/services/stock-adjustment.integration.test.ts",
-    "test:purchase-edit-it": "node --import tsx --test src/modules/purchasing/services/purchase-edit-payment.integration.test.ts"
+    "test:purchase-edit-it": "node --import tsx --test src/modules/purchasing/services/purchase-edit-payment.integration.test.ts",
+    "test:production-it": "node --import tsx --test src/modules/production/services/production-direct-cost.integration.test.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.0",
