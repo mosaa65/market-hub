@@ -883,6 +883,38 @@ describe("Communication Engine — Grain intake message honours settings", () =>
     assert.ok(text.includes("إجمالي الأجور"));
   });
 
+  const receiptOnlyCtx = () =>
+    buildUnifiedContext({
+      event: "milling_document_share",
+      language: "ar",
+      customer: { id: "c-ro", name: "سالم", phone: "771234567", balance: 12000 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "MD-9",
+        date: "2026-12-07",
+        grainLines: [{ name: "بر", bags: 10, weightKg: 500 }],
+      },
+    });
+
+  it("titles a receipt-only intake without the word fees", () => {
+    const text = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("سند استلام الحبوب"), text);
+    assert.ok(!text.includes("وأجور الطحن"), text);
+  });
+
+  it("hides the customer balance when it is turned off in the grain intake settings", () => {
+    const shown = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed" }).text;
+    assert.ok(shown.includes("الرصيد الإجمالي على حسابكم"), shown);
+    const settings = normalizeCommunicationSettings({
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      v2Events: {
+        milling_intake: { fields: { showCustomerAccountBalance: false } },
+      },
+    } as never);
+    const text = renderMessage(receiptOnlyCtx(), { forcedStyle: "detailed", settings }).text;
+    assert.ok(!text.includes("الرصيد الإجمالي على حسابكم") && !text.includes("12,000"), text);
+  });
+
   it("shows kg for milling fees billed by weight", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
