@@ -4,6 +4,10 @@
  * مصدر واحد لما يظهر في مكوّن «الأعمدة الظاهرة» لكل نوع كشف، مع الافتراضي.
  * الأعمدة غير المنطقية لنوع الكشف لا تُعرض أصلاً (مثل «الطرف المقابل» في كشف
  * العميل — فهو العميل نفسه — أو «حالة السداد» في كشف الصندوق).
+ *
+ * الافتراضي هو المهم فقط: التاريخ والمرجع، النوع، البيان، مدين، دائن، الرصيد،
+ * والعملة. بقية الأعمدة (المتبقي، حالة السداد، طريقة الدفع…) يفعّلها المستخدم.
+ * والعمود الاختياري الفارغ في كل صفوف الكشف يُخفى تلقائياً ما لم يختره المستخدم.
  */
 
 import type { ColumnDefinition } from "@/lib/records/column-registry";
@@ -14,6 +18,8 @@ type Scope = "all" | "party" | "cash";
 interface Def extends ColumnDefinition {
   key: StatementFieldKey;
   scope: Scope;
+  /** ظاهر افتراضياً في هذه الأنواع فقط (يتجاوز defaultVisible) */
+  defaultFor?: StatementEntityType[];
 }
 
 const MOVEMENT = { groupAr: "الحركة", groupEn: "Movement" };
@@ -129,7 +135,7 @@ const DEFS: Def[] = [
     key: "remainingAmount",
     labelAr: "المتبقي على المستند",
     labelEn: "Remaining",
-    defaultVisible: true,
+    defaultVisible: false,
     scope: "party",
     ...DOCUMENT,
   },
@@ -137,7 +143,7 @@ const DEFS: Def[] = [
     key: "settlementStatus",
     labelAr: "حالة السداد",
     labelEn: "Settlement",
-    defaultVisible: true,
+    defaultVisible: false,
     scope: "party",
     ...DOCUMENT,
   },
@@ -171,7 +177,7 @@ const DEFS: Def[] = [
     key: "paymentMethod",
     labelAr: "طريقة الدفع",
     labelEn: "Payment method",
-    defaultVisible: true,
+    defaultVisible: false,
     scope: "all",
     ...PAYMENT,
   },
@@ -179,7 +185,8 @@ const DEFS: Def[] = [
     key: "treasury",
     labelAr: "الصندوق / البنك / المحفظة",
     labelEn: "Cashbox / bank / wallet",
-    defaultVisible: true,
+    defaultVisible: false,
+    defaultFor: ["cash"],
     scope: "all",
     ...PAYMENT,
   },
@@ -195,7 +202,7 @@ const DEFS: Def[] = [
     key: "currency",
     labelAr: "العملة وسعر الصرف",
     labelEn: "Currency & rate",
-    defaultVisible: false,
+    defaultVisible: true,
     scope: "all",
     ...PAYMENT,
   },
@@ -234,9 +241,44 @@ export function defaultStatementColumnVisibility(
   entityType: StatementEntityType,
 ): Record<StatementFieldKey, boolean> {
   const visibility = { index: true, reference: true } as Record<StatementFieldKey, boolean>;
-  for (const def of DEFS)
-    visibility[def.key] = inScope(def, entityType) && def.defaultVisible !== false;
+  for (const def of DEFS) {
+    const byDefault = def.defaultFor
+      ? def.defaultFor.includes(entityType)
+      : def.defaultVisible !== false;
+    visibility[def.key] = inScope(def, entityType) && byDefault;
+  }
   return visibility;
+}
+
+/** أعمدة أساسية لا تُخفى تلقائياً حتى لو كانت قيمها فارغة (أرقام الكشف نفسها). */
+const NEVER_AUTO_HIDE = new Set<StatementFieldKey>([
+  "index",
+  "reference",
+  "date",
+  "kind",
+  "description",
+  "debit",
+  "credit",
+  "balance",
+]);
+
+/**
+ * يُخفي الأعمدة الاختيارية الفارغة في كل الصفوف — إلا ما اختاره المستخدم صراحةً.
+ * `isEmpty(key)` يعيد true عندما لا يحمل أي صف قيمة لهذا العمود.
+ */
+export function hideEmptyStatementColumns(
+  visibility: Record<StatementFieldKey, boolean>,
+  explicitChoices: Partial<Record<StatementFieldKey, boolean>>,
+  emptyKeys: ReadonlySet<StatementFieldKey>,
+): Record<StatementFieldKey, boolean> {
+  if (emptyKeys.size === 0) return visibility;
+  const next = { ...visibility };
+  for (const key of emptyKeys) {
+    if (NEVER_AUTO_HIDE.has(key)) continue;
+    if (explicitChoices[key] !== undefined) continue;
+    next[key] = false;
+  }
+  return next;
 }
 
 /** يُلزم الأعمدة خارج نطاق نوع الكشف بالإخفاء مهما كان المحفوظ */

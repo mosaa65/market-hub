@@ -86,6 +86,10 @@ export class CurrencyService {
         decimal_places: input.decimal_places,
         is_active: input.is_active,
       });
+      const nextSymbol = input.symbol?.trim();
+      if (nextSymbol && nextSymbol !== existing.symbol) {
+        await this.currencyRepo.syncBaseCurrencySymbol(tx, input.code, nextSymbol);
+      }
       await this.currencyRepo.insertAudit(
         tx,
         "currency.updated",

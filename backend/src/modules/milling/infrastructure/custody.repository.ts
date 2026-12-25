@@ -2,6 +2,15 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 
+/** Serialize custody reads/writes, including an empty ledger. A separate statement
+ * ensures READ COMMITTED obtains a fresh snapshot after a competing writer commits. */
+async function lockCustodyOwner(tx: PoolClient, customerId: string, warehouseId: string) {
+  await tx.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
+    [`custody:${customerId.toLowerCase()}:${warehouseId.toLowerCase()}`],
+  );
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
@@ -33,6 +42,7 @@ export class CustodyRepository {
       editReason?: string | null;
     },
   ): Promise<string> {
+    await lockCustodyOwner(tx, m.customerId, m.warehouseId);
     const isIn = m.movementType === "INTAKE" || m.movementType === "OUTPUT";
     // عقد القاعدة: custody_entry_type = INTAKE | MILLING | DELIVERY | ADJUSTMENT | OPENING.
     // MILLING = صرف حبوب للطحن · ADJUSTMENT = دخول ناتج الطحن إلى أمانة العميل
@@ -117,6 +127,7 @@ export class CustodyRepository {
     warehouseId: string,
     itemId: string,
   ): Promise<{ kg: number; bags: number }> {
+    await lockCustodyOwner(tx, customerId, warehouseId);
     // قفل الرصيد بالعميل والمستودع والصنف معًا، لتجنب استخدام رصيد من مستودع آخر.
     const { rows } = await tx.query<{ balance_kg: string | null; balance_bags: string | null }>(
       `WITH locked_rows AS (
@@ -845,7 +856,7 @@ export class CustodyDocumentRepository {
       createdBy: string;
     },
   ): Promise<string> {
-    const isIn = a.bagsDelta > 0 || a.kgDelta > 0;
+    await lockCustodyOwner(tx, a.customerId, a.warehouseId);
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.custody_ledger
          (customer_id, warehouse_id, entry_type, item_id, doc_number,
@@ -858,10 +869,10 @@ export class CustodyDocumentRepository {
         a.warehouseId,
         a.itemId,
         a.referenceNumber,
-        isIn ? String(Math.abs(a.bagsDelta)) : "0",
-        isIn ? "0" : String(Math.abs(a.bagsDelta)),
-        isIn ? String(Math.abs(a.kgDelta)) : "0",
-        isIn ? "0" : String(Math.abs(a.kgDelta)),
+        String(Math.max(0, a.bagsDelta)),
+        String(Math.max(0, -a.bagsDelta)),
+        String(Math.max(0, a.kgDelta)),
+        String(Math.max(0, -a.kgDelta)),
         `تسوية أمانة — ${a.reason}`,
         a.createdBy,
       ],

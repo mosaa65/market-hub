@@ -621,6 +621,25 @@ async function main() {
     assert.equal(state.movements.at(-1)?.uom, undefined);
   }
 
+  // Included mill packaging follows production policy, not the sales or fuel policy.
+  for (const allowed of [false, true]) {
+    const { engine, state, tx } = createFixture({ allowNegativeProduction: allowed,
+      allowNegativeSales: true, allowNegativeMillingFuel: true, productCost: 7 });
+    const run = () => engine.postStockDelta(tx, {
+      productId: PRODUCT_ID, warehouseId: WAREHOUSE_ID, ownerType: "COMPANY", ownerId: null,
+      signedQty: -4, unitCost: null, movementKind: "ISSUE", sourceType: "milling_packaging",
+      sourceId: ACTOR_ID, note: "included packaging", actorId: ACTOR_ID, movementTypeLegacy: "adjustment",
+    });
+    if (allowed) {
+      const posted = await run();
+      assert.equal(state.inventoryQty, -4);
+      assert.equal(posted.totalCost, 28);
+    } else {
+      await assert.rejects(run, BusinessRuleError);
+      assert.equal(state.inventoryQty, 0);
+    }
+  }
+
   console.log("All StockEngine negative-balance, production-policy & return tests passed!");
 }
 

@@ -130,9 +130,45 @@ export function getDisplayDecimals(
   settings = getNumberFormatSettings(),
 ) {
   if (settings.source === "currency") {
-    return currencyMinorUnits(currencyCode ?? getDefaultCurrencyCode());
+    return currencyDisplayPlaces(currencyCode ?? getDefaultCurrencyCode());
   }
   return settings.maxDecimals;
+}
+
+/**
+ * منازل كل عملة كما ضبطها المستخدم في كتالوج العملات (`currencies.decimal_places`).
+ * تُسجَّل عند تحميل قائمة العملات؛ وفي وضع «حسب العملة» تتقدم على المعيار الدولي،
+ * فما يختاره المحاسب لعملة ما هو ما يظهر في كل الشاشات.
+ */
+const catalogPlaces = new Map<string, number>();
+
+export function registerCurrencyDecimals(
+  rows: ReadonlyArray<{ code: string; decimal_places?: number | null }>,
+) {
+  let changed = false;
+  for (const row of rows) {
+    const code = String(row.code ?? "")
+      .trim()
+      .toUpperCase();
+    const places = Number(row.decimal_places);
+    if (!/^[A-Z]{3}$/.test(code) || !Number.isFinite(places)) continue;
+    const next = Math.min(6, Math.max(0, Math.round(places)));
+    if (catalogPlaces.get(code) !== next) {
+      catalogPlaces.set(code, next);
+      changed = true;
+    }
+  }
+  if (changed && memory?.source === "currency" && typeof window !== "undefined") {
+    window.dispatchEvent?.(new Event(NUMBER_FORMAT_EVENT));
+  }
+}
+
+/** منازل العرض لعملة: إعداد الكتالوج أولًا ثم المعيار الدولي. */
+export function currencyDisplayPlaces(currencyCode?: string | null): number {
+  const code = String(currencyCode ?? "")
+    .trim()
+    .toUpperCase();
+  return catalogPlaces.get(code) ?? currencyMinorUnits(code);
 }
 
 let defaultCurrencyResolver: () => string | null | undefined = () => null;
@@ -151,6 +187,7 @@ function getDefaultCurrencyCode() {
 /** للاختبارات فقط. */
 export function __resetNumberFormatForTests() {
   memory = null;
+  catalogPlaces.clear();
 }
 
 /** يقرأ الإعداد «قيد التعديل» من نموذج إعدادات المنشأة (قبل الحفظ). */

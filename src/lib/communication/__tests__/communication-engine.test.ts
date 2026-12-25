@@ -1259,9 +1259,18 @@ describe("Communication Engine — Document Currency & Base Equivalent (item 2.7
     });
     const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
     assert.ok(rendered.text.includes("$"), `expected USD symbol in message: ${rendered.text}`);
-    assert.ok(rendered.text.includes("≈"), `expected approximate base marker in message: ${rendered.text}`);
-    assert.ok(rendered.text.includes("265,000"), `expected converted total 265,000 in message: ${rendered.text}`);
-    assert.ok(rendered.text.includes("ر.ي"), `expected base currency symbol in equivalent: ${rendered.text}`);
+    assert.ok(
+      rendered.text.includes("≈"),
+      `expected approximate base marker in message: ${rendered.text}`,
+    );
+    assert.ok(
+      rendered.text.includes("265,000"),
+      `expected converted total 265,000 in message: ${rendered.text}`,
+    );
+    assert.ok(
+      rendered.text.includes("ر.ي"),
+      `expected base currency symbol in equivalent: ${rendered.text}`,
+    );
     assert.ok(!rendered.text.includes("100.00 ر.ي") && !rendered.text.includes("100 ر.ي"));
   });
 
@@ -1290,10 +1299,204 @@ describe("Communication Engine — Document Currency & Base Equivalent (item 2.7
     });
     const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
     // Converted SAR payment: 200 * 700 = 140,000 YER
-    assert.ok(rendered.text.includes("140,000"), `expected base equivalent 140,000: ${rendered.text}`);
+    assert.ok(
+      rendered.text.includes("140,000"),
+      `expected base equivalent 140,000: ${rendered.text}`,
+    );
     assert.ok(rendered.text.includes("≈"), `expected ≈ marker: ${rendered.text}`);
     // Ensure payment amount itself is not labelled as 200 YER
     assert.ok(!rendered.text.includes("200.00 ر.ي") && !rendered.text.includes("200 ر.ي"));
   });
 });
 
+describe("Communication Engine — Contradictory settlement amounts (v266)", () => {
+  const customer = { id: "c1", name: "أحمد", phone: "0771234567" };
+
+  it("never says fully paid when total is 5,000 and paid is 0 (remaining wrongly 0)", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "invoice_share",
+        language: "ar",
+        customer,
+        invoice: { id: "i1", invoiceNumber: "INV-1", total: 5000, paid: 0, remaining: 0 },
+      }),
+    );
+    for (const text of [rendered.text, rendered.smsText]) {
+      assert.ok(!text.includes("مسددة بالكامل"), text);
+      assert.ok(text.includes("آجلة"), text);
+      assert.ok(text.includes("5,000"), text);
+    }
+    assert.ok(rendered.text.includes("المتبقي: 5,000"), rendered.text);
+  });
+
+  it("derives remaining from total − paid when the caller omits remaining", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "ar",
+      customer,
+      invoice: { id: "i2", invoiceNumber: "INV-2", total: 5000, paid: 2000 },
+    });
+    assert.equal(ctx.invoice?.remaining, 3000);
+    const rendered = renderMessage(ctx);
+    assert.ok(rendered.text.includes("سُدِّد جزء منها"), rendered.text);
+    assert.ok(!rendered.text.includes("مسددة بالكامل"));
+  });
+
+  it("derives paid from total − remaining when the caller omits paid", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "ar",
+      customer,
+      invoice: { id: "i3", invoiceNumber: "INV-3", total: 5000, remaining: 0 },
+    });
+    assert.equal(ctx.invoice?.paid, 5000);
+    assert.ok(renderMessage(ctx).text.includes("مسددة بالكامل"));
+  });
+
+  it("omits payment status and paid/remaining when no settlement figures are known", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "invoice_share",
+        language: "ar",
+        customer,
+        invoice: { id: "i4", invoiceNumber: "INV-4", total: 5000 },
+      }),
+    );
+    for (const text of [rendered.text, rendered.smsText]) {
+      assert.ok(!text.includes("حالة السداد"), text);
+      assert.ok(!text.includes("المدفوع"), text);
+      assert.ok(!text.includes("المتبقي"), text);
+      assert.ok(text.includes("5,000"), text);
+    }
+  });
+
+  it("keeps a genuinely settled invoice as fully paid", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "invoice_share",
+        language: "ar",
+        customer,
+        invoice: { id: "i5", invoiceNumber: "INV-5", total: 5000, paid: 5000, remaining: 0 },
+      }),
+    );
+    assert.ok(rendered.text.includes("مسددة بالكامل"));
+  });
+
+  it("describePaymentStatus trusts paid over a contradictory zero remaining", () => {
+    assert.ok(
+      describePaymentStatus({ total: 5000, paid: 0, remaining: 0 }, "ar")?.includes("آجلة"),
+    );
+    assert.ok(
+      describePaymentStatus({ total: 5000, paid: 1000, remaining: 0 }, "ar")?.includes(
+        "سُدِّد جزء",
+      ),
+    );
+    assert.equal(describePaymentStatus({ total: 5000 }, "ar"), null);
+  });
+
+  it("does not print an unknown customer balance as 0", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "invoice_share",
+        language: "ar",
+        customer: { ...customer, balance: null },
+        invoice: { id: "i6", invoiceNumber: "INV-6", total: 5000, paid: 5000, remaining: 0 },
+      }),
+    );
+    assert.ok(!rendered.text.includes("الرصيد الإجمالي على حسابكم"), rendered.text);
+  });
+
+  it("milling fees: missing remaining is not treated as settled", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "milling_document_share",
+        language: "ar",
+        customer,
+        milling: { stage: "intake", ticketNumber: "M-1", grandTotal: 5000, paidAmount: 0 },
+      }),
+    );
+    for (const text of [rendered.text, rendered.smsText]) {
+      assert.ok(!text.includes("مسددة بالكامل"), text);
+      assert.ok(text.includes("آجلة"), text);
+    }
+    assert.ok(rendered.text.includes("المتبقي على هذه الفاتورة: 5,000"), rendered.text);
+  });
+
+  it("milling fees: zero remaining with zero paid is corrected", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "milling_document_share",
+        language: "ar",
+        customer,
+        milling: {
+          stage: "intake",
+          ticketNumber: "M-2",
+          grandTotal: 5000,
+          paidAmount: 0,
+          remainingAmount: 0,
+        },
+      }),
+    );
+    assert.ok(!rendered.text.includes("مسددة بالكامل"), rendered.text);
+  });
+
+  it("negative customer balance is worded as a credit, not '-500'", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "payment_received",
+        language: "ar",
+        customer: { ...customer, balance: -500 },
+        payment: {
+          id: "p1",
+          receiptNumber: "R-1",
+          date: "2026-12-20",
+          amount: 1000,
+          method: "cash",
+          remainingBalance: -500,
+        },
+      }),
+    );
+    for (const text of [rendered.text, rendered.smsText]) {
+      assert.ok(!text.includes("-500"), text);
+      assert.ok(text.includes("رصيد دائن لكم"), text);
+    }
+  });
+
+  it("generic documents (payroll, returns…) are not labelled as a sales invoice with a payment status", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "general_customer_notice",
+        language: "ar",
+        customer,
+        document: {
+          title: "سند صرف راتب",
+          number: "PV-1",
+          date: "2026-12-20",
+          amount: 5000,
+          amountLabel: "المبلغ",
+          method: "bank",
+        },
+      }),
+    );
+    for (const text of [rendered.text, rendered.smsText]) {
+      assert.ok(text.includes("سند صرف راتب"), text);
+      assert.ok(text.includes("PV-1"), text);
+      assert.ok(text.includes("5,000"), text);
+      assert.ok(!text.includes("فاتورة مبيعات"), text);
+      assert.ok(!text.includes("حالة السداد"), text);
+      assert.ok(!text.includes("مسددة"), text);
+    }
+  });
+
+  it("English messages follow the same settlement rules", () => {
+    const rendered = renderMessage(
+      buildUnifiedContext({
+        event: "invoice_share",
+        language: "en",
+        customer,
+        invoice: { id: "i7", invoiceNumber: "INV-7", total: 5000, paid: 0, remaining: 0 },
+      }),
+    );
+    assert.ok(!/fully paid/i.test(rendered.text), rendered.text);
+  });
+});

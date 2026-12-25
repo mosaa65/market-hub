@@ -165,6 +165,7 @@ import {
   type ItemNature,
   type ItemTracking,
 } from "@/lib/items";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 /** وصف مختصر وأيقونة لكل دور صنف — تُعرض في قائمة «دور المنتج». */
 const ITEM_ROLE_HINTS: Record<
@@ -617,6 +618,15 @@ function ProductsPage() {
     () => productPages?.pages.flatMap((page) => page.rows) ?? [],
     [productPages],
   );
+
+  useEffect(() => {
+    // نافذة التفاصيل كانت تحتفظ بنسخة الصنف لحظة فتحها؛ بعد الحفظ أو بعد شراء غيّر
+    // التكلفة تبقى تعرض القيم القديمة. نحدّثها من صف القائمة الجديد.
+    if (!selectedProductDetailId) return;
+    const fresh = products.find((p) => p.id === selectedProductDetailId);
+    if (fresh)
+      setSelectedProductDetail((current) => (current && current !== fresh ? fresh : current));
+  }, [products, selectedProductDetailId]);
 
   useRealtimeTable<ProductRow>(
     {
@@ -2758,7 +2768,10 @@ function ProductsPage() {
             // The list and its count changed. Taxonomy lookups are deliberately
             // NOT invalidated here: saving a product never adds a category, and
             // re-reading all five lookup tables on every save is pure waste.
-            void qc.invalidateQueries({ queryKey: productKeys.all, refetchType: "active" });
+            invalidateProductCaches(qc, editing?.id);
+          }}
+          onPartialSave={() => {
+            invalidateProductCaches(qc, editing?.id);
           }}
         />
       )}
@@ -2986,6 +2999,7 @@ function ProductDialog({
   meta,
   onClose,
   onSaved,
+  onPartialSave,
 }: {
   initial: ProductRow | null;
   initialBarcode?: string;
@@ -3011,6 +3025,8 @@ function ProductDialog({
   canManageReferenceData?: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** حفظ جزئي أثناء التعديل: تُحدَّث البيانات وتبقى النافذة مفتوحة. */
+  onPartialSave?: () => void;
 }) {
   const { t, lang } = useI18n();
   const { config } = useCatalogModules();
@@ -3125,6 +3141,49 @@ function ProductDialog({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [saving, scannerOpen, quickAddKind, onClose]);
 
+  /*
+   * حالة التكلفة الحية للصنف عند فتحه للتعديل.
+   *
+   * تكلفة الصنف هي المتوسط المتحرك لطبقات تكلفة الشركة، ويحدّثها محرك المخزون مع كل
+   * شراء أو بيع. نسخة الصنف في القائمة قد تكون أقدم من آخر حركة، فلا نعتمد عليها:
+   * نقرأ التكلفة والرصيد من قاعدة البيانات مباشرة. والتعديل اليدوي مسموح فقط حين
+   * يكون رصيد الشركة صفراً (تحرسه قاعدة البيانات أيضاً).
+   */
+  const productCostStateQuery = useQuery({
+    queryKey: ["product-cost-state", initial?.id],
+    enabled: !!initial?.id,
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const [productResult, layersResult] = await Promise.all([
+        (supabase.from("products") as any).select("cost_price").eq("id", initial!.id).single(),
+        (supabase as any)
+          .from("item_cost_layers")
+          .select("quantity")
+          .eq("product_id", initial!.id)
+          .eq("owner_type", "COMPANY"),
+      ]);
+      if (productResult.error) throw productResult.error;
+      if (layersResult.error) throw layersResult.error;
+      const onHand = ((layersResult.data ?? []) as { quantity: number | string }[]).reduce(
+        (sum, row) => sum + Number(row.quantity || 0),
+        0,
+      );
+      return {
+        costPrice: Number(productResult.data?.cost_price ?? 0) || 0,
+        onHand,
+      };
+    },
+  });
+  const costState = productCostStateQuery.data;
+  const costLockedByStock = Boolean(initial && costState && Math.abs(costState.onHand) > 1e-9);
+  const costTouchedRef = useRef(false);
+  useEffect(() => {
+    // التكلفة الحية تحل محل نسخة القائمة ما دام المستخدم لم يكتب تكلفة بنفسه.
+    if (!costState || costTouchedRef.current) return;
+    setForm((current) => ({ ...current, cost_price: String(costState.costPrice) }));
+  }, [costState]);
+
   const productUomSchemaQuery = useQuery({
     queryKey: ["product-uom-schema-ready"],
     staleTime: 5 * 60 * 1000,
@@ -3139,6 +3198,9 @@ function ProductDialog({
     queryKey: ["product-uom-settings", initial?.id],
     enabled: !!initial?.id && productUomSchemaReady,
     retry: false,
+    // تُقرأ الوحدات والأسعار والباركود من قاعدة البيانات عند كل فتح للتعديل.
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       if (!initial?.id) return { rows: [], prices: [], barcodes: [] };
       const { data: rows, error: rowsError } = await (supabase as any)
@@ -3319,6 +3381,18 @@ function ProductDialog({
       );
       return;
     }
+    const costFieldChanged = !initial
+      ? true
+      : costTouchedRef.current &&
+        Number(form.cost_price || 0) !== Number(costState?.costPrice ?? initial.cost_price ?? 0);
+    if (initial && costFieldChanged && (costLockedByStock || !costState)) {
+      toast.error(
+        lang === "ar"
+          ? "لا يمكن تعديل تكلفة صنف له رصيد في المخزون؛ التكلفة تُحسب تلقائياً من المشتريات. يمكن تعديلها فقط عندما يكون الرصيد صفراً."
+          : "The cost of an item with stock on hand cannot be edited; it is computed from purchases. It can only be edited when stock is zero.",
+      );
+      return;
+    }
     setSaving(true);
     /*
      * `try/finally` is what actually guarantees the form unlocks.
@@ -3329,6 +3403,12 @@ function ProductDialog({
      * no way to retry except closing the drawer. `finally` runs on success, on a
      * returned PostgREST error, and on a thrown network error alike.
      */
+    const willSaveUoms = Boolean(
+      canManageUoms && productUomSchemaReady && config.enableUnits && form.unit_id,
+    );
+    const deferDeactivation = Boolean(
+      initial && willSaveUoms && initial.is_active && !form.is_active,
+    );
     try {
       const payload = {
         name: form.name.trim() || form.name_ar.trim(),
@@ -3347,7 +3427,9 @@ function ProductDialog({
               purchase_uom_id: policy.is_purchasable ? purchaseUomId || form.unit_id || null : null,
             }
           : {}),
-        cost_price: Number(form.cost_price) || 0,
+        // التكلفة تُرسل عند الإنشاء، وعند التعديل فقط إذا غيّرها المستخدم فعلاً. إرسالها
+        // دائماً كان يكتب نسخة قديمة من القائمة فوق المتوسط المتحرك الذي حدّثته مشتريات لاحقة.
+        ...(costFieldChanged ? { cost_price: Number(form.cost_price) || 0 } : {}),
         sale_price: Number(form.sale_price) || 0,
         tax_rate: Number(form.tax_rate) || 0,
         min_stock:
@@ -3368,7 +3450,9 @@ function ProductDialog({
         shelf_location: form.shelf_location.trim() || null,
         origin_id: config.enableOrigins ? form.origin_id || null : null,
         quality_grade_id: config.enableQualityGrades ? form.quality_grade_id || null : null,
-        is_active: form.is_active,
+        // إيقاف الصنف يُؤجَّل حتى تُحفظ وحداته: حفظ الوحدات يرفض الصنف غير النشط،
+        // فكان الإيقاف مع تعديل الوحدات في نفس الحفظ يترك الصنف محفوظاً جزئياً.
+        is_active: deferDeactivation ? true : form.is_active,
         item_nature: policy.item_nature,
         inventory_policy: policy.inventory_policy,
         tracking: policy.tracking,
@@ -3407,7 +3491,7 @@ function ProductDialog({
         return;
       }
 
-      if (canManageUoms && productUomSchemaReady && config.enableUnits && form.unit_id) {
+      if (willSaveUoms) {
         const baseUnit = meta.units.find((unit) => unit.id === form.unit_id);
         const baseIncrement = ["COUNT", "PACKAGING"].includes(baseUnit?.dimension_code ?? "")
           ? 1
@@ -3526,9 +3610,20 @@ function ProductDialog({
           });
         } catch (uomError) {
           console.error("[products] item unit settings save failed", uomError);
+          if (initial) {
+            // التعديل: تبقى النافذة مفتوحة بكل ما أدخله المستخدم ليصحح ويعيد الحفظ؛
+            // إعادة الحفظ آمنة لأنها تحدّث الصنف نفسه ولا تنشئ صنفاً جديداً.
+            toast.error(
+              lang === "ar"
+                ? `حُفظت بيانات الصنف الأساسية، لكن تعذر حفظ الوحدات والأسعار والباركود: ${(uomError as Error).message}. صحّح ثم أعد الحفظ.`
+                : `The item details were saved, but its units, prices and barcodes were not: ${(uomError as Error).message}. Fix it and save again.`,
+            );
+            onPartialSave?.();
+            return;
+          }
           toast.error(
             lang === "ar"
-              ? `حُفظت بيانات الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
+              ? `حُفظ الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
               : `The item was saved, but its units were not: ${(uomError as Error).message}`,
           );
           onSaved();
@@ -3536,15 +3631,32 @@ function ProductDialog({
         }
       }
 
-      if (userId) saveUserItemPolicyPreferences(userId, policy);
+      if (deferDeactivation && initial) {
+        const { error: deactivateError } = await (supabase.from("products") as any)
+          .update({ is_active: false })
+          .eq("id", initial.id);
+        if (deactivateError) {
+          toast.error(
+            lang === "ar"
+              ? `حُفظ الصنف، لكن تعذر إيقافه: ${deactivateError.message}`
+              : `The item was saved, but could not be deactivated: ${deactivateError.message}`,
+          );
+          onPartialSave?.();
+          return;
+        }
+      }
+
+      // تفضيلات سياسة الصنف الافتراضية تُحفظ عند إنشاء صنف جديد فقط؛ تعديل صنف
+      // قائم لا يجوز أن يغيّر الإعدادات الافتراضية للأصناف التي ستُنشأ لاحقاً.
+      if (!initial && userId) saveUserItemPolicyPreferences(userId, policy);
       toast.success(
         lang === "ar"
           ? initial
-            ? "تم تحديث المنتج وحفظ إعداداتك لهذا المستخدم"
-            : "تم إنشاء المنتج وحفظ إعداداتك لهذا المستخدم"
+            ? "تم تحديث الصنف"
+            : "تم إنشاء الصنف"
           : initial
-            ? "Product updated; your settings were saved for this user"
-            : "Product created; your settings were saved for this user",
+            ? "Item updated"
+            : "Item created",
       );
       onSaved();
     } catch (unexpectedError) {
@@ -3799,14 +3911,23 @@ function ProductDialog({
                     <VortexCurrencyInput
                       data-form-nav=""
                       value={form.cost_price === "" ? null : Number(form.cost_price)}
-                      onValueChange={(value) =>
-                        setForm({ ...form, cost_price: value == null ? "" : String(value) })
-                      }
+                      onValueChange={(value) => {
+                        costTouchedRef.current = true;
+                        setForm({ ...form, cost_price: value == null ? "" : String(value) });
+                      }}
                       min={0}
+                      disabled={costLockedByStock}
                       currencySymbol={getCompanyCurrencySymbol()}
                       placeholder="0.00"
                       className="h-10 rounded-xl text-sm"
                     />
+                    {costLockedByStock && (
+                      <span className="block text-[11px] leading-snug text-muted-foreground">
+                        {lang === "ar"
+                          ? "متوسط التكلفة من المشتريات. يُعدَّل يدوياً فقط عندما يكون الرصيد صفراً."
+                          : "Average cost from purchases. Editable only when stock is zero."}
+                      </span>
+                    )}
                   </label>
                 )}
               </div>
@@ -4261,13 +4382,17 @@ function ProductDialog({
                           }
                           // ميزة «أساس السعر»: سعر الوحدة الإضافية ÷ معاملها = سعر
                           // وحدة الأساس، فيُكتب في سعر البيع أو التكلفة مباشرة.
-                          onBasePriceChange={(kind, value) =>
+                          onBasePriceChange={(kind, value) => {
+                            if (kind === "purchase") {
+                              if (costLockedByStock) return;
+                              costTouchedRef.current = true;
+                            }
                             setForm((current) =>
                               kind === "sale"
                                 ? { ...current, sale_price: value == null ? "" : String(value) }
                                 : { ...current, cost_price: value == null ? "" : String(value) },
-                            )
-                          }
+                            );
+                          }}
                           onCreateUnit={
                             canManageReferenceData ? () => openQuickAdd("unit") : undefined
                           }

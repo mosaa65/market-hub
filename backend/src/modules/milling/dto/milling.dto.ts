@@ -199,6 +199,8 @@ export const millingDocumentProcessSchema = z.object({
   directLaborCost: z.number().min(0).optional(),
   notes: z.string().nullable().optional(),
   requestId: z.string().min(8).max(120).nullable().optional(),
+}).refine((d) => d.bagsOut > 0 || d.kgOut > 0, {
+  message: "يجب تحديد كمية الحبوب المصروفة للطحن",
 });
 
 export class MillingDocumentProcessDto extends createZodDto(millingDocumentProcessSchema) {}

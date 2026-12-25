@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
@@ -1290,6 +1291,9 @@ export class SmartManufactureService {
 
       for (const o of outputs) {
         const prod = await this.productionRepo.getProduct(tx, o.item_id);
+        if (!prod || prod.is_custody_item) {
+          throw new BusinessRuleError("نواتج التصنيع الذكي يجب أن تكون أصنافاً مملوكة للمنشأة، لا أمانات العملاء");
+        }
         const qtyBase = await this.productionRepo.toBaseUnits(
           tx,
           o.item_id,
@@ -1305,22 +1309,14 @@ export class SmartManufactureService {
         });
       }
 
-      // قفل تكلفة القمح وقراءة التكلفة قبل الصرف
-      const before = await this.stockRepo.lockCostLayer(tx, {
-        productId: input.grainItemId,
-        warehouseId: input.warehouseId,
-        ownerType: "COMPANY",
-        ownerId: null,
-      });
-      const grainAvgCost =
-        before.qty > 0
-          ? roundN(before.value / before.qty, 6)
-          : ((await this.stockRepo.productCostPrice(tx, input.grainItemId, input.warehouseId)) ??
-            0);
-      const totalGrainCost = roundN(grainAvgCost * grainQtyBase, 2);
+      const grainProduct = await this.productionRepo.getProduct(tx, input.grainItemId);
+      if (!grainProduct || grainProduct.is_custody_item) {
+        throw new BusinessRuleError("التصنيع الذكي يتطلب حبوباً مملوكة للمنشأة، لا أمانات العملاء");
+      }
 
+      const manufactureId = randomUUID();
       // 1. صرف القمح (production_out)
-      await this.stockEngine.postStockDelta(tx, {
+      const issued = await this.stockEngine.postStockDelta(tx, {
         productId: input.grainItemId,
         warehouseId: input.warehouseId,
         ownerType: "COMPANY",
@@ -1329,11 +1325,14 @@ export class SmartManufactureService {
         unitCost: null,
         movementKind: "PRODUCTION",
         sourceType: "smart_manufacture",
-        sourceId: null,
+        sourceId: manufactureId,
         note: `تصنيع ذكي — صرف حبوب — ${input.notes ?? ""}`,
         actorId: session.userId,
         movementTypeLegacy: "production_out",
       });
+
+      // Use the actual inventory value released, not a separately rounded preview average.
+      const totalGrainCost = roundN(issued.totalCost, 2);
 
       // 2. توزيع التكلفة نسبياً وتوريد النواتج (production_in)
       const totalOutQty = outputsBase.reduce((s, o) => s + o.qtyBase, 0);
@@ -1348,29 +1347,37 @@ export class SmartManufactureService {
         memo: string;
       }> = [];
 
-      for (const o of outputsBase) {
+      let remainingCost = totalGrainCost;
+      let outputInventoryDelta = 0;
+      for (const [index, o] of outputsBase.entries()) {
         const share = o.qtyBase / totalOutQty;
-        const lineCost = roundN(totalGrainCost * share, 2);
-        o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 6) : 0;
+        const lineCost = index === outputsBase.length - 1
+          ? remainingCost
+          : Math.min(remainingCost, roundN(totalGrainCost * share, 2));
+        remainingCost = roundN(remainingCost - lineCost, 2);
+        o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 9) : 0;
 
-        await this.stockEngine.postStockDelta(tx, {
+        const received = await this.stockEngine.postStockDelta(tx, {
           productId: o.itemId,
           warehouseId: input.warehouseId,
           ownerType: "COMPANY",
           ownerId: null,
           signedQty: o.qtyBase,
           unitCost: o.cost,
+          exactValue: lineCost,
           movementKind: "PRODUCTION",
           sourceType: "smart_manufacture",
-          sourceId: null,
+          sourceId: manufactureId,
           note: `تصنيع ذكي — ناتج تام — ${input.notes ?? ""}`,
           actorId: session.userId,
           movementTypeLegacy: "production_in",
         });
 
-        outputLinesForJournal.push({
+        const delta = roundN(received.layerDelta, 2);
+        outputInventoryDelta = roundN(outputInventoryDelta + delta, 2);
+        if (delta !== 0) outputLinesForJournal.push({
           account_code: o.inventoryAccountCode,
-          debit: lineCost,
+          ...(delta > 0 ? { debit: delta } : { credit: -delta }),
           memo: "إنتاج تام من التصنيع الذكي",
         });
       }
@@ -1378,15 +1385,21 @@ export class SmartManufactureService {
       // 3. قيد محاسبي دقيق: Dr منتج تام (1313) ونواتج جانبية (1314) / Cr مخزون خامات القمح (1311)
       if (totalGrainCost > 0) {
         outputLinesForJournal.push({
-          account_code: "1311", // مخزون مواد أولية (حبوب قمح)
+          account_code: grainProduct.inventory_account_code || inventoryAccountCodeForClass(grainProduct.item_class),
           credit: totalGrainCost,
           memo: "صرف خامات للتصنيع الذكي",
         });
 
+        const variance = roundN(totalGrainCost - outputInventoryDelta, 2);
+        if (variance !== 0) outputLinesForJournal.push({
+          account_code: "5112",
+          ...(variance > 0 ? { debit: variance } : { credit: -variance }),
+          memo: "فرق تسوية تكلفة مخزون النواتج السالب",
+        });
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `تصنيع ذكي — ${input.notes ?? "بدون ملاحظات"}`,
           sourceType: "smart_manufacture",
-          sourceId: null,
+          sourceId: manufactureId,
           isSystem: true,
           lines: outputLinesForJournal,
         });

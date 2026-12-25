@@ -10,6 +10,8 @@ import {
 } from "@/lib/reports/report-execution.functions";
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
+import { useReportUrlState } from "../shared/use-report-url-state";
+import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
 import { ReportDimensionsBar } from "../shared/report-dimensions-bar";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
@@ -48,13 +50,15 @@ export function GroupedRankingTemplate({
 }: GroupedRankingTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>(() => {
-    const now = new Date();
-    return {
-      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
-      endDate: todayKey(),
-    };
-  });
+  // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
+  const {
+    state: urlState,
+    update: updateUrlState,
+    filters,
+    legacyValues,
+    setLegacyValue,
+    resetFilters,
+  } = useReportUrlState();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "net_sales");
@@ -91,14 +95,16 @@ export function GroupedRankingTemplate({
     return (definition as any).customGroupBy || "product";
   }, [definition.id, definition.domain, definition.dataProviderId]);
 
-  const [selectedDimensions, setSelectedDimensions] = useState<ReportDimensionKey[]>([
-    defaultInitialDimension,
-  ]);
-
-  // تحديث البعد عند تغير التقرير
-  useEffect(() => {
-    setSelectedDimensions([defaultInitialDimension]);
-  }, [defaultInitialDimension]);
+  // أبعاد التجميع في الرابط (group=product,customer)؛ بدونها البعد الافتراضي للتقرير.
+  // الانتقال لتقرير آخر يُسقط group من الرابط فيعود البعد الافتراضي تلقائيًا.
+  const selectedDimensions = useMemo<ReportDimensionKey[]>(() => {
+    const allowed = new Set(getDomainDimensions(definition.domain || "sales").map((d) => d.key));
+    const fromUrl = (urlState.group ?? []).filter((key): key is ReportDimensionKey =>
+      allowed.has(key as ReportDimensionKey),
+    );
+    return fromUrl.length > 0 ? fromUrl : [defaultInitialDimension];
+  }, [urlState.group, definition.domain, defaultInitialDimension]);
+  const setSelectedDimensions = (dims: ReportDimensionKey[]) => updateUrlState({ group: dims });
 
   // حساب الأعمدة الديناميكية: أعمدة الأبعاد المختارة أولاً، ثم أعمدة المؤشرات والحسابات
   const computedColumns = useMemo<ReportColumnDefinition[]>(() => {
@@ -275,14 +281,15 @@ export function GroupedRankingTemplate({
       />
 
       <ReportFiltersBar
+        toolbarOnly
         definition={definition}
         filters={definition.filters}
-        values={filters}
+        values={legacyValues}
         onChange={(k, v) => {
           setPage(1);
-          setFilters((prev) => ({ ...prev, [k]: v }));
+          setLegacyValue(k, v);
         }}
-        onReset={() => setFilters({})}
+        onReset={resetFilters}
         onPreview={() => fetchData(true)}
         columns={computedColumns}
         columnVisibility={columnVisibility}
@@ -316,11 +323,17 @@ export function GroupedRankingTemplate({
         }}
       />
 
+      <ReportWorkspaceBar
+        definition={definition}
+        loading={loading}
+        onRefresh={() => fetchData(true)}
+      />
+
       {error ? (
         <ReportErrorState error={error} onRetry={() => fetchData(true)} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
-          onResetFilters={() => setFilters({})}
+          onResetFilters={resetFilters}
           context={{
             hasAnyFilters: Object.keys(filters).some((k) => Boolean(filters[k])),
             hasRequiredFilter: true,

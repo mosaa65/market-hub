@@ -252,6 +252,9 @@ export class StockEngine {
           : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 9);
 
       if (companyAvgCost > 0) {
+        // يعرّف الكتابة كتحديث من محرك المخزون، فيسمح بها حارس التعديل اليدوي للتكلفة
+        // (guard_manual_product_cost_edit) حتى والصنف له رصيد.
+        await tx.query(`SELECT set_config('app.cost_source', 'stock_engine', true)`);
         await tx.query(
           `UPDATE public.products
               SET cost_price = $1,
@@ -335,13 +338,18 @@ export class StockEngine {
       a.movementKind === "PRODUCTION" &&
       (a.sourceType === "production_material" || a.sourceType === "smart_manufacture") &&
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
+    // Included packaging is a milling input; the owner approved the existing production policy.
+    const allowNegativeIncludedPackaging =
+      a.signedQty < 0 && a.ownerType === "COMPANY" && a.movementKind === "ISSUE" &&
+      a.sourceType === "milling_packaging" &&
+      (await this.stockRepo.companyAllowsNegativeProduction(tx));
     const permittedNegativeIssue =
       (allowNegativeSales &&
         a.ownerType === "COMPANY" &&
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
       (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE") ||
-      allowNegativeProduction;
+      allowNegativeProduction || allowNegativeIncludedPackaging;
     if (
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.movementKind !== "ISSUE"

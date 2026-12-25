@@ -133,8 +133,30 @@ export class CurrencyRepository {
     return rows[0];
   }
 
+  /**
+   * يعتمد العملة الأساسية ويزامن رمز العرض المستخدم في الطباعة والشاشات
+   * (`company_settings.currency_symbol`) مع رمز العملة في الكتالوج، حتى لا تبقى
+   * المبالغ تُعرض برمز العملة السابقة.
+   */
   async setBaseCurrency(tx: PoolClient, code: string): Promise<void> {
-    await tx.query(`UPDATE public.company_settings SET currency = $1 WHERE id = 1`, [code]);
+    await tx.query(
+      `UPDATE public.company_settings cs
+          SET currency = $1,
+              currency_symbol = COALESCE(
+                (SELECT nullif(trim(c.symbol), '') FROM public.currencies c WHERE c.code = $1),
+                cs.currency_symbol
+              )
+        WHERE cs.id = 1`,
+      [code],
+    );
+  }
+
+  /** عند تعديل رمز العملة الأساسية في الكتالوج يتحدث رمز العرض في إعدادات المنشأة. */
+  async syncBaseCurrencySymbol(tx: PoolClient, code: string, symbol: string): Promise<void> {
+    await tx.query(
+      `UPDATE public.company_settings SET currency_symbol = $2 WHERE id = 1 AND currency = $1`,
+      [code, symbol],
+    );
   }
 
   async listRates(

@@ -36,6 +36,7 @@ import { todayKey } from "@/lib/time/business-date";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { fetchAllRows } from "@/lib/catalog/fetch-all-rows";
+import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
 
 const db = supabase as any;
 
@@ -269,7 +270,13 @@ export async function fetchSellableCatalog(
         factor_to_base: Number(row.factor_to_base),
         sale_price: prices.get(row.id) ?? basePrice * Number(row.factor_to_base),
         ...(includeCost
-          ? { cost_price: costs.get(row.id) ?? (baseCost ?? 0) * Number(row.factor_to_base) }
+          ? {
+              cost_price: resolveUomUnitCost(
+                baseCost,
+                Number(row.factor_to_base),
+                costs.get(row.id),
+              ),
+            }
           : {}),
         quantity_increment: Number(row.quantity_increment ?? 1),
         label: unit

@@ -941,7 +941,7 @@ export function MillingRecordsPage() {
         id: record.customer_id || "",
         name: record.customer_name || "",
         phone: record.customer_phone,
-        balance: Number(record.customer_balance ?? 0),
+        balance: record.customer_balance == null ? null : Number(record.customer_balance),
       },
       milling: {
         stage: isDelivery ? "delivery" : isIntake ? "intake" : "milled",

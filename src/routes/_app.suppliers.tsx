@@ -947,8 +947,8 @@ function SuppliersPage() {
         onLedger={() => {
           if (selectedSupplier) {
             void navigate({
-              to: "/supplier-ledger" as never,
-              search: { supplierId: selectedSupplier.id } as never,
+              to: "/statements/supplier" as never,
+              search: { entityId: selectedSupplier.id } as never,
             });
           }
         }}

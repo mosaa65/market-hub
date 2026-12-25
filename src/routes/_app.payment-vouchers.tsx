@@ -39,6 +39,7 @@ import {
 } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
+import { useRealtimeRefresh } from "@/hooks/use-realtime-refresh";
 import { RecordsView } from "@/components/ui/records-view";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
@@ -168,49 +169,53 @@ function SupplierPaymentVouchersPage() {
   );
 
   // Load all vouchers - resilient query with fallback
-  const fetchVouchers = useCallback(async () => {
-    setLoading(true);
-    try {
-      let result = await (supabase as any)
-        .from("supplier_payments")
-        .select(
-          `
-          *,
-          suppliers ( id, name, phone, balance )
-        `,
-        )
-        .order("created_at", { ascending: false })
-        .limit(200);
-
-      if (result.error) {
-        console.warn(
-          "Primary supplier_payments query returned error, using fallback:",
-          result.error,
-        );
-        result = await (supabase as any)
+  const fetchVouchers = useCallback(
+    async (options?: { silent?: boolean }) => {
+      // التحديث اللحظي يعيد القراءة بصمت دون إظهار هيكل التحميل فوق البيانات.
+      if (!options?.silent) setLoading(true);
+      try {
+        let result = await (supabase as any)
           .from("supplier_payments")
           .select(
             `
+          *,
+          suppliers ( id, name, phone, balance )
+        `,
+          )
+          .order("created_at", { ascending: false })
+          .limit(200);
+
+        if (result.error) {
+          console.warn(
+            "Primary supplier_payments query returned error, using fallback:",
+            result.error,
+          );
+          result = await (supabase as any)
+            .from("supplier_payments")
+            .select(
+              `
             id, voucher_number, supplier_id, amount, payment_method, account_code,
             currency_code, exchange_rate, original_amount,
             payment_date, notes, cashbox_id, bank_account_id, created_at,
             revision_count, last_edited_at, last_edit_reason,
             suppliers ( id, name, phone, balance )
           `,
-          )
-          .order("created_at", { ascending: false })
-          .limit(200);
-      }
+            )
+            .order("created_at", { ascending: false })
+            .limit(200);
+        }
 
-      if (result.error) throw result.error;
-      setVouchers((result.data as any) ?? []);
-    } catch (err: any) {
-      console.error("Failed to load supplier vouchers:", err);
-      toast.error(isAr ? "تعذر تحميل سندات الصرف" : "Failed to load payment vouchers");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAr]);
+        if (result.error) throw result.error;
+        setVouchers((result.data as any) ?? []);
+      } catch (err: any) {
+        console.error("Failed to load supplier vouchers:", err);
+        toast.error(isAr ? "تعذر تحميل سندات الصرف" : "Failed to load payment vouchers");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAr],
+  );
 
   // Load suppliers list
   const fetchSuppliers = useCallback(async () => {
@@ -246,6 +251,15 @@ function SupplierPaymentVouchersPage() {
     fetchVouchers();
     fetchSuppliers();
   }, [fetchVouchers, fetchSuppliers]);
+
+  // تحديث لحظي: سندات الصرف وحركات حساب المورد (كل سند صرف يكتب حركة في
+  // supplier_ledger، فتبقى الشاشة حية حتى قبل نشر supplier_payments).
+  useRealtimeRefresh("payment-vouchers", ["supplier_payments", "supplier_ledger"], () => {
+    void fetchVouchers({ silent: true });
+  });
+  useRealtimeRefresh("payment-vouchers", ["suppliers"], () => {
+    void fetchSuppliers();
+  });
 
   const currentSupplier = useMemo(() => {
     return suppliers.find((s) => s.id === selectedSupplierId);

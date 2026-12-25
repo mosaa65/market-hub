@@ -23,9 +23,14 @@ import {
   Package,
 } from "lucide-react";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
-import { executeSalesGroupedReport } from "@/lib/reports/report-execution.functions";
+import {
+  executePurchasesGroupedReport,
+  executeSalesGroupedReport,
+} from "@/lib/reports/report-execution.functions";
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
+import { useReportUrlState } from "../shared/use-report-url-state";
+import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
@@ -78,13 +83,8 @@ export function ChartReportTemplate({
 }: ChartReportTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>(() => {
-    const now = new Date();
-    return {
-      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
-      endDate: todayKey(),
-    };
-  });
+  // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
+  const { filters, legacyValues, setLegacyValue, resetFilters } = useReportUrlState();
 
   const [chartMode, setChartMode] = useState<"bar" | "area" | "pie">("bar");
   const canViewCost = useCanViewReportCost();
@@ -103,6 +103,16 @@ export function ChartReportTemplate({
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
   const [exportDialogMode, setExportDialogMode] = useState<"print" | "export">("print");
 
+  // تقارير المشتريات والموردين تُرسم من بيانات المشتريات، لا من المبيعات.
+  const isPurchases =
+    definition.dataProviderId === "dp-purchase-register" ||
+    definition.domain === "purchases" ||
+    definition.domain === "suppliers";
+  // «الصافي» حقل مختلف بين المبيعات والمشتريات؛ هامش الربح يخص المبيعات وحدها.
+  const netField = isPurchases ? "net_purchases" : "net_sales";
+  const effectiveMetric = isPurchases && metricKey === "gross_margin" ? "net_sales" : metricKey;
+  const valueField = effectiveMetric === "net_sales" ? netField : effectiveMetric;
+
   const groupBy =
     definition.id === "rep-customers-sales-turnover" || definition.id === "rep-sales-customer"
       ? "customer"
@@ -113,20 +123,28 @@ export function ChartReportTemplate({
           : definition.id === "rep-sales-payment-method"
             ? "payment_method"
             : (definition as any).customGroupBy || "product";
+  const purchaseGroupBy: "supplier" | "product" | "warehouse" | "payment_method" = [
+    "supplier",
+    "product",
+    "warehouse",
+    "payment_method",
+  ].includes((definition as any).customGroupBy)
+    ? (definition as any).customGroupBy
+    : "supplier";
 
   async function fetchData(showFeedback = false) {
     setLoading(true);
     setError(null);
     try {
-      const result = await executeSalesGroupedReport({
-        data: {
-          reportId: definition.id,
-          filters,
-          pagination: { page: 1, pageSize: 30 },
-          sort: { field: metricKey, order: "desc" },
-          groupBy,
-        },
-      });
+      const request = {
+        reportId: definition.id,
+        filters,
+        pagination: { page: 1, pageSize: 30 },
+        sort: { field: valueField, order: "desc" as const },
+      };
+      const result = isPurchases
+        ? await executePurchasesGroupedReport({ data: { ...request, groupBy: purchaseGroupBy } })
+        : await executeSalesGroupedReport({ data: { ...request, groupBy } });
 
       // نتيجة فارغة تبقى فارغة: لا نعرض أبدًا أرقامًا نموذجية باسم بيانات المنشأة.
       setRows(result?.rows ?? []);
@@ -149,7 +167,7 @@ export function ChartReportTemplate({
 
   useEffect(() => {
     fetchData(false);
-  }, [filters, metricKey, definition.id]);
+  }, [filters, valueField, definition.id]);
 
   // تجهيز البيانات المناسبة للرسم البياني
   const chartData = useMemo(() => {
@@ -161,29 +179,30 @@ export function ChartReportTemplate({
         row.customer_name ||
         row.item_name ||
         row.branch_name ||
+        row.supplier_name ||
         row.name ||
         `عنصر ${index + 1}`;
 
       return {
         name: String(name),
-        value: Number(row[metricKey]) || 0,
+        value: Number(row[valueField]) || 0,
         quantity: Number(row.quantity || row.total_quantity || 0),
-        net_sales: Number(row.net_sales || 0),
+        net_sales: Number(row[netField] || 0),
         gross_margin: Number(row.gross_margin || 0),
         raw: row,
       };
     });
-  }, [rows, metricKey]);
+  }, [rows, valueField, netField]);
 
   const totalChartValue = useMemo(() => {
     return chartData.reduce((acc, curr) => acc + (curr.value || 0), 0) || 1;
   }, [chartData]);
 
   const metricLabel = useMemo(() => {
-    if (metricKey === "quantity") return "الكميات المباعة";
-    if (metricKey === "gross_margin") return "هامش الربح";
-    return "صافي المبيعات";
-  }, [metricKey]);
+    if (effectiveMetric === "quantity") return isPurchases ? "الكميات المشتراة" : "الكميات المباعة";
+    if (effectiveMetric === "gross_margin") return "هامش الربح";
+    return isPurchases ? "صافي المشتريات" : "صافي المبيعات";
+  }, [effectiveMetric, isPurchases]);
 
   const exportPayload: ReportExportPayload = useMemo(
     () => ({
@@ -222,11 +241,12 @@ export function ChartReportTemplate({
       />
 
       <ReportFiltersBar
+        toolbarOnly
         definition={definition}
         filters={definition.filters}
-        values={filters}
-        onChange={(k, v) => setFilters((prev) => ({ ...prev, [k]: v }))}
-        onReset={() => setFilters({})}
+        values={legacyValues}
+        onChange={setLegacyValue}
+        onReset={resetFilters}
         onPreview={() => fetchData(true)}
         columns={definition.columns}
         onPrint={handleOpenPrint}
@@ -241,11 +261,17 @@ export function ChartReportTemplate({
         visibleColumnsCount={definition.columns.length}
       />
 
+      <ReportWorkspaceBar
+        definition={definition}
+        loading={loading}
+        onRefresh={() => fetchData(true)}
+      />
+
       {error ? (
         <ReportErrorState error={error} onRetry={fetchData} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
-          onResetFilters={() => setFilters({})}
+          onResetFilters={resetFilters}
           context={{
             hasAnyFilters: Object.keys(filters).some((k) => Boolean(filters[k])),
             hasRequiredFilter: true,
@@ -298,12 +324,12 @@ export function ChartReportTemplate({
                   type="button"
                   onClick={() => setMetricKey("net_sales")}
                   className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
-                    metricKey === "net_sales"
+                    effectiveMetric === "net_sales"
                       ? "bg-primary text-primary-foreground font-bold shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  صافي المبيعات
+                  {isPurchases ? "صافي المشتريات" : "صافي المبيعات"}
                 </button>
                 <button
                   type="button"
@@ -316,7 +342,7 @@ export function ChartReportTemplate({
                 >
                   الكمية
                 </button>
-                {canViewCost && (
+                {canViewCost && !isPurchases && (
                   <button
                     type="button"
                     onClick={() => setMetricKey("gross_margin")}

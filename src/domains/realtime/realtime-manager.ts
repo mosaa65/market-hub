@@ -18,14 +18,35 @@ interface ManagedChannel {
   refCount: number;
   subscriptions: Map<string, RealtimeSubscriptionConfig>;
   debounceTimer: ReturnType<typeof setTimeout> | null;
-  pendingQueryKeys: Set<string>;
+  /**
+   * المفاتيح المعلّقة للإبطال: المفتاح النصي للتجميع فقط، والقيمة هي المصفوفة
+   * الأصلية. لا نعيد بناء المفتاح من JSON لأن `undefined` يتحول إلى `null`
+   * فلا يطابق مفتاحاً مثل `["inventory", undefined]` (عرض كل المستودعات).
+   */
+  pendingQueryKeys: Map<string, readonly unknown[]>;
+  /** أقصر مهلة تجميع يطلبها المشتركون في هذه القناة. */
+  debounceMs: number;
+  /** مؤقت إعادة بناء القناة بعد إغلاق غير متوقع. */
+  rebuildTimer: ReturnType<typeof setTimeout> | null;
 }
+
+/** المهلة الافتراضية لتجميع دفعات الأحداث قبل إعادة القراءة من الخادم. */
+const DEFAULT_DEBOUNCE_MS = 300;
+/** انتظار قبل إعادة بناء قناة أُغلقت وهي ما زالت مستخدمة. */
+const REBUILD_DELAY_MS = 1_500;
 
 export class RealtimeManager {
   private static instance: RealtimeManager | null = null;
   private queryClient: QueryClient | null = null;
   private channels = new Map<string, ManagedChannel>();
   private nextHandleId = 1;
+  /**
+   * عدّاد لاسم موضوع القناة في Supabase. `supabase.channel(name)` يعيد القناة
+   * الموجودة بنفس الاسم، فلو أُعيد الاشتراك (تنقل بين الشاشات أو StrictMode)
+   * قبل أن تكتمل مغادرة القناة القديمة لاستلمنا قناة تُغلق ولن تصلها أحداث.
+   * اسم فريد لكل قناة يمنع ذلك.
+   */
+  private nextChannelSeq = 1;
   private isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
   private listenersAttached = false;
   private lastVisibilityReconcileAt = 0;
@@ -64,14 +85,16 @@ export class RealtimeManager {
     let managed = this.channels.get(channelKey);
 
     if (!managed) {
-      const channel = supabase.channel(channelKey);
       managed = {
         channelKey,
-        channel,
+        channel: null as unknown as RealtimeChannel,
         refCount: 0,
         subscriptions: new Map(),
         debounceTimer: null,
-        pendingQueryKeys: new Set(),
+        pendingQueryKeys: new Map(),
+        debounceMs:
+          config.debounceMs && config.debounceMs > 0 ? config.debounceMs : DEFAULT_DEBOUNCE_MS,
+        rebuildTimer: null,
       };
       this.channels.set(channelKey, managed);
 
@@ -82,40 +105,9 @@ export class RealtimeManager {
         lastErrorCode: null,
       });
 
-      channel.on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema,
-          table: config.table,
-          ...(config.filter ? { filter: config.filter } : {}),
-        },
-        (payload: RealtimePayload) => {
-          this.handleEvent(channelKey, payload);
-        },
-      );
-
-      channel.subscribe((status) => {
-        const now = new Date().toISOString();
-        if (status === "SUBSCRIBED") {
-          realtimeStatusStore.updateChannel(channelKey, {
-            status: "subscribed",
-            lastSubscribedAt: now,
-            lastErrorCode: null,
-          });
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          realtimeStatusStore.updateChannel(channelKey, {
-            status: "error",
-            lastErrorCode: status,
-          });
-          // Fallback on error: schedule full reconcile for active queries
-          this.reconcileChannel(channelKey);
-        } else if (status === "CLOSED") {
-          realtimeStatusStore.updateChannel(channelKey, {
-            status: "closed",
-          });
-        }
-      });
+      managed.channel = this.openChannel(managed, schema, config.table, config.filter);
+    } else if (config.debounceMs && config.debounceMs > 0) {
+      managed.debounceMs = Math.min(managed.debounceMs, config.debounceMs);
     }
 
     managed.refCount++;
@@ -134,6 +126,87 @@ export class RealtimeManager {
     };
   }
 
+  /**
+   * يفتح قناة Supabase جديدة باسم موضوع فريد ويربطها بالقناة المُدارة.
+   * إذا أُغلقت القناة وهي ما زالت مستخدمة (انقطاع الشبكة، انتهاء الجلسة،
+   * رفض الانضمام) نعيد بناءها ونطابق البيانات حتى لا يتوقف التحديث اللحظي بصمت.
+   */
+  private openChannel(
+    managed: ManagedChannel,
+    schema: string,
+    table: string,
+    filter?: string,
+  ): RealtimeChannel {
+    const { channelKey } = managed;
+    const channel = supabase.channel(`${channelKey}-${this.nextChannelSeq++}`);
+    // يُربط قبل subscribe حتى تُقبل استدعاءات الحالة المتزامنة.
+    managed.channel = channel;
+    const isCurrent = () =>
+      this.channels.get(channelKey) === managed && managed.channel === channel;
+
+    channel.on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema,
+        table,
+        ...(filter ? { filter } : {}),
+      },
+      (payload: RealtimePayload) => {
+        if (!isCurrent()) return;
+        this.handleEvent(channelKey, payload);
+      },
+    );
+
+    let wasSubscribed = false;
+    channel.subscribe((status) => {
+      if (!isCurrent()) return;
+      const now = new Date().toISOString();
+      if (status === "SUBSCRIBED") {
+        realtimeStatusStore.updateChannel(channelKey, {
+          status: "subscribed",
+          lastSubscribedAt: now,
+          lastErrorCode: null,
+        });
+        // إعادة الاتصال بعد انقطاع: نطابق ما فات أثناء الانقطاع.
+        if (wasSubscribed) void this.reconcileChannel(channelKey);
+        wasSubscribed = true;
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        realtimeStatusStore.updateChannel(channelKey, {
+          status: "error",
+          lastErrorCode: status,
+        });
+        // Fallback on error: schedule full reconcile for active queries
+        void this.reconcileChannel(channelKey);
+      } else if (status === "CLOSED") {
+        realtimeStatusStore.updateChannel(channelKey, {
+          status: "closed",
+        });
+        this.scheduleRebuild(managed, schema, table, filter);
+      }
+    });
+
+    return channel;
+  }
+
+  private scheduleRebuild(
+    managed: ManagedChannel,
+    schema: string,
+    table: string,
+    filter?: string,
+  ): void {
+    if (managed.rebuildTimer || managed.refCount <= 0) return;
+    managed.rebuildTimer = setTimeout(() => {
+      managed.rebuildTimer = null;
+      if (this.channels.get(managed.channelKey) !== managed || managed.refCount <= 0) return;
+      const stale = managed.channel;
+      realtimeStatusStore.updateChannel(managed.channelKey, { status: "reconnecting" });
+      managed.channel = this.openChannel(managed, schema, table, filter);
+      void supabase.removeChannel(stale).catch(() => undefined);
+      void this.reconcileChannel(managed.channelKey);
+    }, REBUILD_DELAY_MS);
+  }
+
   public async unsubscribe(handleId: string, channelKey: string): Promise<void> {
     const managed = this.channels.get(channelKey);
     if (!managed) return;
@@ -149,6 +222,10 @@ export class RealtimeManager {
       if (managed.debounceTimer) {
         clearTimeout(managed.debounceTimer);
         managed.debounceTimer = null;
+      }
+      if (managed.rebuildTimer) {
+        clearTimeout(managed.rebuildTimer);
+        managed.rebuildTimer = null;
       }
       this.channels.delete(channelKey);
       realtimeStatusStore.removeChannel(channelKey);
@@ -202,7 +279,7 @@ export class RealtimeManager {
         }
         // Only invalidate when patch did not handle this event directly
         if (!patched) {
-          managed.pendingQueryKeys.add(JSON.stringify(queryKey));
+          managed.pendingQueryKeys.set(JSON.stringify(queryKey), queryKey);
         }
       }
     }
@@ -216,25 +293,20 @@ export class RealtimeManager {
       clearTimeout(managed.debounceTimer);
     }
 
-    // Default debounce 300ms for coalescing bursts
-    const debounceMs = 300;
+    // Coalesce bursts (a posted invoice writes many rows) into one refetch.
+    const debounceMs = managed.debounceMs || DEFAULT_DEBOUNCE_MS;
 
     managed.debounceTimer = setTimeout(() => {
       managed.debounceTimer = null;
-      const keysToReconcile = Array.from(managed.pendingQueryKeys);
+      const keysToReconcile = Array.from(managed.pendingQueryKeys.values());
       managed.pendingQueryKeys.clear();
 
       if (this.queryClient) {
-        for (const rawKey of keysToReconcile) {
-          try {
-            const queryKey = JSON.parse(rawKey);
-            void this.queryClient.invalidateQueries({
-              queryKey,
-              refetchType: "active",
-            });
-          } catch {
-            // ignore parse error
-          }
+        for (const queryKey of keysToReconcile) {
+          void this.queryClient.invalidateQueries({
+            queryKey,
+            refetchType: "active",
+          });
         }
       }
 
@@ -312,6 +384,9 @@ export class RealtimeManager {
       if (managed) {
         if (managed.debounceTimer) {
           clearTimeout(managed.debounceTimer);
+        }
+        if (managed.rebuildTimer) {
+          clearTimeout(managed.rebuildTimer);
         }
         await supabase.removeChannel(managed.channel);
       }

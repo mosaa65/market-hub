@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -8,6 +16,8 @@ import {
   Check,
   CircleDollarSign,
   Coins,
+  Eye,
+  LayoutList,
   Crown,
   Hash,
   Languages,
@@ -44,21 +54,81 @@ import {
   knownCurrency,
   type KnownCurrency,
 } from "@/lib/currency/currency-catalog";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
+import { NumberPrecisionPanel } from "@/components/settings/sections/number-precision-panel";
+import { BaseCurrencyPicker } from "@/components/settings/sections/currency/base-currency-picker";
+import {
+  InvoicePreviewCard,
+  SymbolAndTaxPanel,
+} from "@/components/settings/sections/currency/currency-display-panels";
+import {
+  parseTaxRate,
+  pendingDisplayDecimals,
+} from "@/components/settings/sections/currency/currency-display-helpers";
+import { readNumberFormatFromForm } from "@/lib/number-format-settings";
 import { cn } from "@/lib/utils";
 
 /**
- * CurrenciesSection — كتالوج العملات بأسلوب واجهات الإعدادات (الرسائل/الترقيم):
+ * CurrenciesSection — المرجع الوحيد لكل ما يخص العملة (حلّ محل «الفواتير والعملة»):
  *
- *  • بطاقة العملة الأساسية في الأعلى بعلمها ومعاينة مبلغ حي.
- *  • مؤشرات سريعة: المفعّلة، المعطّلة، المسعّرة، الأسعار القديمة.
- *  • قائمة جانبية بأعلام الدول (بحث + تصفية) ومحرّر تفصيلي للعملة المحددة.
- *  • إضافة عملة باختيار سريع من كتالوج العملات الشائعة يملأ كل الحقول.
+ *  • بطاقة العملة الأساسية في الأعلى بعلمها، ومعاينة حية بالدقة الفعلية،
+ *    ومنتقي اعتماد عملة أساسية يمر عبر مسار الخادم المحمي فقط.
+ *  • تبويب «كتالوج العملات»: قائمة بأعلام الدول (بحث + تصفية) ومحرّر تفصيلي،
+ *    وإضافة عملة باختيار سريع من العملات الشائعة.
+ *  • تبويب «عرض المبالغ والضريبة»: دقة عرض الأرقام المركزية، رمز العرض في
+ *    المستندات، الضريبة الافتراضية، ومعاينة فاتورة حية. تُحفظ مع شريط الحفظ العام.
  */
 
 interface CurrenciesSectionProps {
   canEdit: boolean;
   lang: string;
+  form?: Record<string, any>;
+  setForm?: Dispatch<SetStateAction<any>>;
+  applySavedPatch?: (patch: Record<string, unknown>) => void;
+}
+
+type CurrencyTab = "catalog" | "display";
+const TAB_STORAGE_KEY = "settings.currencies.tab";
+
+function readStoredTab(): CurrencyTab {
+  if (typeof window === "undefined") return "catalog";
+  try {
+    return window.localStorage.getItem(TAB_STORAGE_KEY) === "display" ? "display" : "catalog";
+  } catch {
+    return "catalog";
+  }
+}
+
+/**
+ * اعتماد عملة أساسية — مسار واحد مشترك بين المنتقي والمحرّر: تأكيد، ثم الخادم
+ * (يرفض بعد وجود قيود مرحّلة)، ثم مزامنة النموذج دون اعتباره تعديلًا غير محفوظ.
+ */
+function useMakeBaseCurrency(
+  isAr: boolean,
+  applySavedPatch?: (patch: Record<string, unknown>) => void,
+) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const setBase = useSetBaseCurrency();
+  const run = async (row: CurrencyRow) => {
+    const ok = await confirmAction({
+      title: t(`اعتماد ${row.name_ar} عملةً أساسية؟`, `Make ${row.name_en} the base currency?`),
+      description: t(
+        "يؤثر التغيير على العمليات الجديدة فقط؛ تبقى المستندات السابقة بعملتها وسعرها المجمّد. يُرفض التغيير إذا وُجدت قيود مالية مرحّلة. تأكد من تسجيل أسعار الصرف مقابل العملة الجديدة.",
+        "Only new operations are affected; past documents keep their frozen currency and rate. The change is refused once posted journals exist. Make sure exchange rates exist against the new base.",
+      ),
+      confirmLabel: t("اعتماد", "Confirm"),
+      tone: "default",
+    });
+    if (!ok) return;
+    try {
+      await setBase.mutateAsync(row.code);
+      applySavedPatch?.({ currency: row.code, currency_symbol: row.symbol });
+      toast.success(t("تم تغيير العملة الأساسية", "Base currency changed"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("تعذر التغيير", "Update failed"));
+    }
+  };
+  return { run, isPending: setBase.isPending };
 }
 
 type Filter = "all" | "active" | "inactive";
@@ -67,13 +137,9 @@ type Selection = { kind: "currency"; code: string } | { kind: "new" };
 const SAMPLE_AMOUNT = 1250000.4567;
 const STALE_DAYS = 30;
 
+/** مبلغ نموذجي بالدقة المطلوبة — بلا أصفار حشو، كما يظهر في كل الشاشات. */
 function sampleAmount(decimals: number): string {
-  return toSystemDigits(
-    new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(SAMPLE_AMOUNT),
-  );
+  return toSystemDigits(formatAmountNumber(SAMPLE_AMOUNT, { maxDecimals: decimals }));
 }
 
 function formatRate(value: number): string {
@@ -97,10 +163,29 @@ function currencyName(row: { name_ar: string; name_en: string }, isAr: boolean) 
 /*                                Main section                                */
 /* -------------------------------------------------------------------------- */
 
-export function CurrenciesSection({ canEdit, lang }: CurrenciesSectionProps) {
+export function CurrenciesSection({
+  canEdit,
+  lang,
+  form,
+  setForm,
+  applySavedPatch,
+}: CurrenciesSectionProps) {
   const isAr = lang === "ar";
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const { currencies, baseCurrency, isLoading, error, refetch } = useCurrencies();
+  const makeBase = useMakeBaseCurrency(isAr, applySavedPatch);
+  const hasForm = Boolean(form && setForm);
+  const [tab, setTabState] = useState<CurrencyTab>(() => (hasForm ? readStoredTab() : "catalog"));
+  const setTab = (next: CurrencyTab) => {
+    setTabState(next);
+    try {
+      window.localStorage.setItem(TAB_STORAGE_KEY, next);
+    } catch {
+      /* التخزين غير متاح */
+    }
+  };
+  const settingsForm = form ?? {};
+  const displayDecimals = pendingDisplayDecimals(settingsForm, baseCurrency);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelectionState] = useState<Selection | null>(null);
@@ -184,172 +269,404 @@ export function CurrenciesSection({ canEdit, lang }: CurrenciesSectionProps) {
         isAr={isAr}
         loading={isLoading}
         onRefresh={() => void refetch()}
+        decimals={hasForm ? displayDecimals : undefined}
+        displaySymbol={
+          hasForm ? String(settingsForm.currency_symbol ?? "").trim() || undefined : undefined
+        }
+        action={
+          canEdit ? (
+            <BaseCurrencyPicker
+              currencies={currencies}
+              baseCurrency={baseCurrency}
+              isAr={isAr}
+              disabled={isLoading || !!error}
+              busy={makeBase.isPending}
+              onPick={(row) => void makeBase.run(row)}
+            />
+          ) : null
+        }
       />
 
-      {/* ───────────────────────────── المؤشرات ───────────────────────────── */}
+      {/* ───────────────────────────── التبويبات ───────────────────────────── */}
+      {hasForm && (
+        <CurrencyTabs
+          value={tab}
+          onChange={setTab}
+          isAr={isAr}
+          catalogCount={currencies.length}
+          decimalsLabel={
+            displayDecimals === 0
+              ? t("بدون كسور", "No decimals")
+              : t(`حتى ${toSystemDigits(displayDecimals)}`, `Up to ${displayDecimals}`)
+          }
+        />
+      )}
+
+      {hasForm && tab === "display" ? (
+        <DisplayTab
+          form={settingsForm}
+          setForm={setForm!}
+          base={baseRow}
+          baseCode={baseCurrency}
+          canEdit={canEdit}
+          isAr={isAr}
+          decimals={displayDecimals}
+        />
+      ) : (
+        <>
+          {/* ───────────────────────────── المؤشرات ───────────────────────────── */}
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <SettingsStat
+              tone="success"
+              icon={<BadgeCheck />}
+              label={t("عملات مفعّلة", "Active currencies")}
+              value={toSystemDigits(activeCount)}
+            />
+            <SettingsStat
+              tone="neutral"
+              icon={<PowerOff />}
+              label={t("عملات معطّلة", "Inactive")}
+              value={toSystemDigits(currencies.length - activeCount)}
+            />
+            <SettingsStat
+              tone="info"
+              icon={<TrendingUp />}
+              label={t("لها سعر صرف", "With exchange rate")}
+              value={`${toSystemDigits(pricedCount)} / ${toSystemDigits(foreign.length)}`}
+            />
+            <SettingsStat
+              tone={staleCount > 0 ? "warning" : "success"}
+              icon={staleCount > 0 ? <AlertTriangle /> : <Check />}
+              label={t("تحتاج تحديث السعر", "Rates need update")}
+              value={toSystemDigits(staleCount)}
+            />
+          </div>
+
+          {/* ───────────────────────────── المحتوى ───────────────────────────── */}
+          {isLoading ? (
+            <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
+              <div className="h-80 animate-pulse rounded-xl border border-border/60 bg-muted/40" />
+              <div className="h-80 animate-pulse rounded-xl border border-border/60 bg-muted/40" />
+            </div>
+          ) : error ? (
+            <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-3 text-sm text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span className="flex-1">
+                {t("تعذر تحميل العملات: ", "Could not load currencies: ")}
+                {error.message}
+              </span>
+              <ActionButton
+                size="sm"
+                tone="outline"
+                icon={<RefreshCw />}
+                onClick={() => void refetch()}
+              >
+                {t("إعادة المحاولة", "Retry")}
+              </ActionButton>
+            </div>
+          ) : (
+            <div className="grid items-start gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
+              {/* القائمة الجانبية */}
+              <SettingsPanel
+                icon={<Coins />}
+                title={t("العملات", "Currencies")}
+                meta={
+                  <span className="flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center rounded-full bg-tone-neutral px-2 text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
+                      {toSystemDigits(currencies.length)}
+                    </span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setSelection({ kind: "new" })}
+                        className={cn(
+                          "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition",
+                          selection?.kind === "new"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-primary/10 text-primary hover:bg-primary/15",
+                        )}
+                      >
+                        <Plus className="size-3.5" />
+                        {t("إضافة", "Add")}
+                      </button>
+                    )}
+                  </span>
+                }
+                bodyClassName="p-0"
+                className="lg:sticky lg:top-3"
+              >
+                <div className="space-y-2 border-b border-border/50 p-2">
+                  <SearchInput
+                    value={search}
+                    onValueChange={setSearch}
+                    size="md"
+                    enableVoice={false}
+                    placeholder={t("ابحث: ريال، USD، $", "Search: riyal, USD, $")}
+                    aria-label={t("البحث في العملات", "Search currencies")}
+                    clearLabel={t("مسح البحث", "Clear search")}
+                    resultCount={search ? filtered.length : undefined}
+                  />
+                  <div className="flex gap-1 rounded-lg bg-muted/50 p-0.5" role="tablist">
+                    {filters.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={filter === f.id}
+                        onClick={() => setFilter(f.id)}
+                        className={cn(
+                          "flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition",
+                          filter === f.id
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {f.label}
+                        <span className="tabular-nums opacity-60">{toSystemDigits(f.count)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ul className="max-h-[60vh] divide-y divide-border/40 overflow-y-auto overscroll-contain custom-scrollbar lg:max-h-[560px]">
+                  {filtered.length === 0 ? (
+                    <li className="px-4 py-8 text-center text-[13px] text-muted-foreground">
+                      {t("لا توجد عملات تطابق البحث.", "No currencies match.")}
+                    </li>
+                  ) : (
+                    filtered.map((row) => (
+                      <CurrencyListItem
+                        key={row.code}
+                        row={row}
+                        isAr={isAr}
+                        isBase={row.code === baseCurrency}
+                        baseCurrency={baseCurrency}
+                        active={selection?.kind === "currency" && selection.code === row.code}
+                        onSelect={() => setSelection({ kind: "currency", code: row.code })}
+                      />
+                    ))
+                  )}
+                </ul>
+              </SettingsPanel>
+
+              {/* المحرّر */}
+              <div ref={editorRef} className="min-w-0 scroll-mt-3">
+                {selection?.kind === "new" && canEdit ? (
+                  <NewCurrencyPanel
+                    isAr={isAr}
+                    lang={lang}
+                    existing={currencies}
+                    onCancel={() =>
+                      setSelection(sorted[0] ? { kind: "currency", code: sorted[0].code } : null)
+                    }
+                    onCreated={(code) => setSelection({ kind: "currency", code })}
+                  />
+                ) : selectedRow ? (
+                  <CurrencyDetail
+                    key={`${selectedRow.code}-${selectedRow.name_ar}-${selectedRow.symbol}-${selectedRow.decimal_places}-${selectedRow.is_active}`}
+                    row={selectedRow}
+                    baseCurrency={baseCurrency}
+                    canEdit={canEdit}
+                    isAr={isAr}
+                    lang={lang}
+                    onMakeBase={() => void makeBase.run(selectedRow)}
+                    makingBase={makeBase.isPending}
+                    onBaseSymbolSaved={(next) => applySavedPatch?.({ currency_symbol: next })}
+                  />
+                ) : (
+                  <div className="grid min-h-60 place-items-center rounded-xl border border-dashed border-border/70 text-sm text-muted-foreground">
+                    {t("اختر عملة من القائمة", "Pick a currency from the list")}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                   Tabs                                     */
+/* -------------------------------------------------------------------------- */
+
+function CurrencyTabs({
+  value,
+  onChange,
+  isAr,
+  catalogCount,
+  decimalsLabel,
+}: {
+  value: CurrencyTab;
+  onChange: (tab: CurrencyTab) => void;
+  isAr: boolean;
+  catalogCount: number;
+  decimalsLabel: string;
+}) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const tabs: {
+    id: CurrencyTab;
+    icon: ReactNode;
+    label: string;
+    short: string;
+    hint: string;
+    badge: string;
+  }[] = [
+    {
+      id: "catalog",
+      icon: <LayoutList />,
+      label: t("كتالوج العملات", "Currency catalogue"),
+      short: t("الكتالوج", "Catalogue"),
+      hint: t("العملات، الرموز، التفعيل وأسعار الصرف", "Currencies, symbols & rates"),
+      badge: toSystemDigits(catalogCount),
+    },
+    {
+      id: "display",
+      icon: <Eye />,
+      label: t("عرض المبالغ والضريبة", "Amounts & tax"),
+      short: t("العرض والضريبة", "Display & tax"),
+      hint: t("الدقة العشرية، رمز المستندات والضريبة", "Precision, symbol & tax"),
+      badge: decimalsLabel,
+    },
+  ];
+  return (
+    <div
+      role="tablist"
+      aria-label={t("أقسام العملات", "Currency sections")}
+      className="grid grid-cols-2 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1"
+    >
+      {tabs.map((tab) => {
+        const selected = value === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(tab.id)}
+            className={cn(
+              "flex min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start transition",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              selected
+                ? "bg-card text-foreground shadow-sm ring-1 ring-border/60"
+                : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "grid size-8 shrink-0 place-items-center rounded-lg [&_svg]:size-4",
+                selected
+                  ? "bg-tone-primary text-tone-primary-fg"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
+              {tab.icon}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate text-[12.5px] font-bold">
+                  <span className="sm:hidden">{tab.short}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </span>
+                <span className="hidden shrink-0 rounded-full bg-tone-neutral px-1.5 py-px text-[10px] font-semibold tabular-nums text-tone-neutral-fg sm:inline">
+                  {tab.badge}
+                </span>
+              </span>
+              <span className="hidden truncate text-[10.5px] text-muted-foreground sm:block">
+                {tab.hint}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*                         Display, precision & tax tab                        */
+/* -------------------------------------------------------------------------- */
+
+function DisplayTab({
+  form,
+  setForm,
+  base,
+  baseCode,
+  canEdit,
+  isAr,
+  decimals,
+}: {
+  form: Record<string, any>;
+  setForm: Dispatch<SetStateAction<any>>;
+  base: CurrencyRow | undefined;
+  baseCode: string;
+  canEdit: boolean;
+  isAr: boolean;
+  decimals: number;
+}) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const settings = readNumberFormatFromForm(form);
+  const symbol = String(form.currency_symbol ?? "").trim() || base?.symbol || baseCode;
+  const taxRate = parseTaxRate(form.tax_rate);
+
+  return (
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <SettingsStat
-          tone="success"
-          icon={<BadgeCheck />}
-          label={t("عملات مفعّلة", "Active currencies")}
-          value={toSystemDigits(activeCount)}
-        />
-        <SettingsStat
-          tone="neutral"
-          icon={<PowerOff />}
-          label={t("عملات معطّلة", "Inactive")}
-          value={toSystemDigits(currencies.length - activeCount)}
+          tone="primary"
+          icon={<Hash />}
+          label={t("دقة العرض", "Display precision")}
+          value={
+            decimals === 0
+              ? t("بدون كسور", "None")
+              : t(`حتى ${toSystemDigits(decimals)} منازل`, `Up to ${decimals}`)
+          }
         />
         <SettingsStat
           tone="info"
-          icon={<TrendingUp />}
-          label={t("لها سعر صرف", "With exchange rate")}
-          value={`${toSystemDigits(pricedCount)} / ${toSystemDigits(foreign.length)}`}
+          icon={<Sparkles />}
+          label={t("مصدر المنازل", "Decimals source")}
+          value={
+            settings.source === "currency" ? t("حسب العملة", "By currency") : t("ثابت", "Fixed")
+          }
         />
         <SettingsStat
-          tone={staleCount > 0 ? "warning" : "success"}
-          icon={staleCount > 0 ? <AlertTriangle /> : <Check />}
-          label={t("تحتاج تحديث السعر", "Rates need update")}
-          value={toSystemDigits(staleCount)}
+          tone="success"
+          icon={<CircleDollarSign />}
+          label={t("رمز المستندات", "Document symbol")}
+          value={symbol}
+        />
+        <SettingsStat
+          tone={taxRate > 0 ? "warning" : "neutral"}
+          icon={<BadgeCheck />}
+          label={t("الضريبة الافتراضية", "Default tax")}
+          value={taxRate === 0 ? t("بدون", "None") : `${toSystemDigits(taxRate)}%`}
         />
       </div>
 
-      {/* ───────────────────────────── المحتوى ───────────────────────────── */}
-      {isLoading ? (
-        <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
-          <div className="h-80 animate-pulse rounded-xl border border-border/60 bg-muted/40" />
-          <div className="h-80 animate-pulse rounded-xl border border-border/60 bg-muted/40" />
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <NumberPrecisionPanel
+            form={form}
+            setForm={setForm}
+            canEdit={canEdit}
+            isAr={isAr}
+            currencyCode={baseCode}
+            currencySymbol={symbol}
+          />
+          <SymbolAndTaxPanel
+            form={form}
+            setForm={setForm}
+            base={base}
+            canEdit={canEdit}
+            isAr={isAr}
+          />
         </div>
-      ) : error ? (
-        <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-3 text-sm text-destructive">
-          <AlertTriangle className="size-4 shrink-0" />
-          <span className="flex-1">
-            {t("تعذر تحميل العملات: ", "Could not load currencies: ")}
-            {error.message}
-          </span>
-          <ActionButton
-            size="sm"
-            tone="outline"
-            icon={<RefreshCw />}
-            onClick={() => void refetch()}
-          >
-            {t("إعادة المحاولة", "Retry")}
-          </ActionButton>
+        <div className="min-w-0 xl:sticky xl:top-3">
+          <InvoicePreviewCard form={form} base={base} baseCode={baseCode} isAr={isAr} />
         </div>
-      ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
-          {/* القائمة الجانبية */}
-          <SettingsPanel
-            icon={<Coins />}
-            title={t("العملات", "Currencies")}
-            meta={
-              <span className="flex items-center gap-1.5">
-                <span className="inline-flex h-5 items-center rounded-full bg-tone-neutral px-2 text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
-                  {toSystemDigits(currencies.length)}
-                </span>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setSelection({ kind: "new" })}
-                    className={cn(
-                      "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition",
-                      selection?.kind === "new"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-primary/10 text-primary hover:bg-primary/15",
-                    )}
-                  >
-                    <Plus className="size-3.5" />
-                    {t("إضافة", "Add")}
-                  </button>
-                )}
-              </span>
-            }
-            bodyClassName="p-0"
-            className="lg:sticky lg:top-3"
-          >
-            <div className="space-y-2 border-b border-border/50 p-2">
-              <SearchInput
-                value={search}
-                onValueChange={setSearch}
-                size="md"
-                enableVoice={false}
-                placeholder={t("ابحث: ريال، USD، $", "Search: riyal, USD, $")}
-                aria-label={t("البحث في العملات", "Search currencies")}
-                clearLabel={t("مسح البحث", "Clear search")}
-                resultCount={search ? filtered.length : undefined}
-              />
-              <div className="flex gap-1 rounded-lg bg-muted/50 p-0.5" role="tablist">
-                {filters.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === f.id}
-                    onClick={() => setFilter(f.id)}
-                    className={cn(
-                      "flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition",
-                      filter === f.id
-                        ? "bg-card text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {f.label}
-                    <span className="tabular-nums opacity-60">{toSystemDigits(f.count)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <ul className="max-h-[60vh] divide-y divide-border/40 overflow-y-auto overscroll-contain custom-scrollbar lg:max-h-[560px]">
-              {filtered.length === 0 ? (
-                <li className="px-4 py-8 text-center text-[13px] text-muted-foreground">
-                  {t("لا توجد عملات تطابق البحث.", "No currencies match.")}
-                </li>
-              ) : (
-                filtered.map((row) => (
-                  <CurrencyListItem
-                    key={row.code}
-                    row={row}
-                    isAr={isAr}
-                    isBase={row.code === baseCurrency}
-                    baseCurrency={baseCurrency}
-                    active={selection?.kind === "currency" && selection.code === row.code}
-                    onSelect={() => setSelection({ kind: "currency", code: row.code })}
-                  />
-                ))
-              )}
-            </ul>
-          </SettingsPanel>
-
-          {/* المحرّر */}
-          <div ref={editorRef} className="min-w-0 scroll-mt-3">
-            {selection?.kind === "new" && canEdit ? (
-              <NewCurrencyPanel
-                isAr={isAr}
-                lang={lang}
-                existing={currencies}
-                onCancel={() =>
-                  setSelection(sorted[0] ? { kind: "currency", code: sorted[0].code } : null)
-                }
-                onCreated={(code) => setSelection({ kind: "currency", code })}
-              />
-            ) : selectedRow ? (
-              <CurrencyDetail
-                key={`${selectedRow.code}-${selectedRow.name_ar}-${selectedRow.symbol}-${selectedRow.decimal_places}-${selectedRow.is_active}`}
-                row={selectedRow}
-                baseCurrency={baseCurrency}
-                canEdit={canEdit}
-                isAr={isAr}
-                lang={lang}
-              />
-            ) : (
-              <div className="grid min-h-60 place-items-center rounded-xl border border-dashed border-border/70 text-sm text-muted-foreground">
-                {t("اختر عملة من القائمة", "Pick a currency from the list")}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -364,12 +681,20 @@ function BaseCurrencyHero({
   isAr,
   loading,
   onRefresh,
+  decimals: displayDecimals,
+  displaySymbol,
+  action,
 }: {
   code: string;
   row?: CurrencyRow;
   isAr: boolean;
   loading: boolean;
   onRefresh: () => void;
+  /** الدقة الفعلية في الشاشات (قيد التعديل)؛ وإلا فمنازل العملة. */
+  decimals?: number;
+  /** رمز العرض في المستندات إن اختلف عن رمز الكتالوج. */
+  displaySymbol?: string;
+  action?: ReactNode;
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const known = knownCurrency(code);
@@ -380,8 +705,8 @@ function BaseCurrencyHero({
         ? known.name_ar
         : known.name_en
       : code;
-  const symbol = row?.symbol ?? known?.symbol ?? code;
-  const decimals = row?.decimal_places ?? known?.decimal_places ?? 2;
+  const symbol = displaySymbol ?? row?.symbol ?? known?.symbol ?? code;
+  const decimals = displayDecimals ?? row?.decimal_places ?? known?.decimal_places ?? 2;
 
   return (
     <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/[0.12] via-card to-card p-4 shadow-sm sm:p-5">
@@ -416,7 +741,7 @@ function BaseCurrencyHero({
             )}
           </p>
         </div>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="flex-1 rounded-xl border border-border/60 bg-background/70 px-3.5 py-2 text-end backdrop-blur sm:flex-none">
             <div className="text-[10px] font-medium text-muted-foreground">
               {t("هكذا تظهر المبالغ", "Amounts look like")}
@@ -434,6 +759,7 @@ function BaseCurrencyHero({
           >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
           </button>
+          {action}
         </div>
       </div>
     </section>
@@ -555,17 +881,22 @@ function CurrencyDetail({
   canEdit,
   isAr,
   lang,
+  onMakeBase,
+  makingBase,
+  onBaseSymbolSaved,
 }: {
   row: CurrencyRow;
   baseCurrency: string;
   canEdit: boolean;
   isAr: boolean;
   lang: string;
+  onMakeBase: () => void;
+  makingBase: boolean;
+  onBaseSymbolSaved?: (symbol: string) => void;
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const navigate = useNavigate();
   const update = useUpdateCurrency();
-  const setBase = useSetBaseCurrency();
   const [nameAr, setNameAr] = useState(row.name_ar);
   const [nameEn, setNameEn] = useState(row.name_en);
   const [symbol, setSymbol] = useState(row.symbol);
@@ -609,28 +940,11 @@ function CurrencyDetail({
         decimal_places: decimals,
         is_active: active,
       });
+      // الخادم يزامن رمز عرض المنشأة مع رمز العملة الأساسية؛ نعكسه على النموذج.
+      if (isBase && symbol.trim() !== row.symbol) onBaseSymbolSaved?.(symbol.trim());
       toast.success(t("تم حفظ العملة", "Currency saved"));
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : t("تعذر الحفظ", "Save failed"));
-    }
-  };
-
-  const makeBase = async () => {
-    const ok = await confirmAction({
-      title: t(`اعتماد ${row.name_ar} عملةً أساسية؟`, `Make ${row.name_en} the base currency?`),
-      description: t(
-        "يؤثر التغيير على العمليات الجديدة فقط؛ تبقى المستندات السابقة بعملتها وسعرها المجمّد. تأكد من تسجيل أسعار الصرف مقابل العملة الجديدة.",
-        "Only new operations are affected; past documents keep their frozen currency and rate. Make sure exchange rates exist against the new base.",
-      ),
-      confirmLabel: t("اعتماد", "Confirm"),
-      tone: "default",
-    });
-    if (!ok) return;
-    try {
-      await setBase.mutateAsync(row.code);
-      toast.success(t("تم تغيير العملة الأساسية", "Base currency changed"));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("تعذر التغيير", "Update failed"));
     }
   };
 
@@ -683,8 +997,8 @@ function CurrencyDetail({
               size="sm"
               tone="outline"
               icon={<Crown />}
-              onClick={() => void makeBase()}
-              loading={setBase.isPending}
+              onClick={onMakeBase}
+              loading={makingBase}
               disabled={dirty}
               title={dirty ? t("احفظ التعديلات أولًا", "Save changes first") : undefined}
             >
