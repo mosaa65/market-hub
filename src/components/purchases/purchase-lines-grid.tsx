@@ -490,63 +490,57 @@ interface LandedShareCellProps {
   onChange: (value: number | null) => void;
 }
 
-/** حقل حصة الصنف من التكاليف: يعرض التوزيع التلقائي، والكتابة فيه تثبّت حصة يدوية. */
+/**
+ * حقل حصة الصنف من التكاليف: يعرض التوزيع التلقائي، والكتابة فيه تثبّت حصة يدوية.
+ * صف واحد بارتفاع بقية خلايا البند — لا شارة «تلقائي» ولا رقم تحت الحقل؛ تكلفة الوحدة
+ * بعد التحميل في التلميح، وزر صغير بجانب الحقل يعيد الحصة اليدوية إلى التوزيع التلقائي.
+ */
 function LandedShareCell({ isRtl, index, alloc, manual, onChange }: LandedShareCellProps) {
   const isManual = manual !== undefined;
   const shown = isManual ? manual : Math.round((alloc?.totalAllocated ?? 0) * 100) / 100;
+  const unitCostHint =
+    alloc && alloc.allocatedPerUnit > 0
+      ? `${isRtl ? "تكلفة الوحدة بعد التحميل" : "Unit cost after landed costs"}: ${toSystemDigits(
+          money(alloc.effectiveUnitCost),
+        )}`
+      : undefined;
   return (
-    <div className="min-w-24">
-      <div className="relative">
-        <AmountInput
-          min={0}
-          showInWords={false}
-          value={shown}
-          onValueChange={(v) => {
-            // إعادة تنسيق القيمة عند المغادرة لا تُعد تعديلاً يدوياً.
-            if (!isManual && Math.abs((v ?? 0) - shown) < 0.005) return;
-            onChange(v ?? 0);
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          className={cn(
-            "h-8 rounded-lg text-center [text-align:center]",
-            isManual
-              ? "border-amber-500/50 bg-amber-500/10 font-bold text-amber-800 dark:text-amber-200"
-              : "border-dashed border-border/80 bg-surface-2/40 text-muted-foreground",
-          )}
-          containerClassName="[&_input]:h-8 [&_input]:text-center"
-          aria-label={
-            isRtl
-              ? `حصة البند ${index + 1} من التكاليف${isManual ? " (يدوية)" : " (تلقائية)"}`
-              : `Line ${index + 1} cost share${isManual ? " (manual)" : " (auto)"}`
-          }
-        />
-      </div>
-      <div className="mt-1 flex items-center justify-center gap-1 text-[9px] leading-none">
-        {isManual ? (
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={() => onChange(null)}
-            className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-300"
-            title={isRtl ? "العودة للتوزيع التلقائي" : "Back to automatic split"}
-          >
-            <RotateCcw className="size-2.5" />
-            {isRtl ? "يدوي" : "Manual"}
-          </button>
-        ) : (
-          <span className="rounded-full bg-muted px-1.5 py-0.5 font-semibold text-muted-foreground">
-            {isRtl ? "تلقائي" : "Auto"}
-          </span>
+    <div className="flex min-w-24 items-center gap-1" title={unitCostHint}>
+      <AmountInput
+        min={0}
+        showInWords={false}
+        value={shown}
+        onValueChange={(v) => {
+          // إعادة تنسيق القيمة عند المغادرة لا تُعد تعديلاً يدوياً.
+          if (!isManual && Math.abs((v ?? 0) - shown) < 0.005) return;
+          onChange(v ?? 0);
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        className={cn(
+          "h-8 rounded-lg text-center [text-align:center]",
+          isManual
+            ? "border-amber-500/50 bg-amber-500/10 font-bold text-amber-800 dark:text-amber-200"
+            : "border-dashed border-border/80 bg-surface-2/40 text-muted-foreground",
         )}
-        {alloc && alloc.allocatedPerUnit > 0 && (
-          <span
-            className="font-mono font-bold text-emerald-600 dark:text-emerald-400"
-            title={isRtl ? "تكلفة الوحدة بعد التحميل" : "Unit cost after landed costs"}
-          >
-            {toSystemDigits(money(alloc.effectiveUnitCost))}
-          </span>
-        )}
-      </div>
+        containerClassName="flex-1 [&_input]:h-8 [&_input]:text-center"
+        aria-label={
+          isRtl
+            ? `حصة البند ${index + 1} من التكاليف${isManual ? " (يدوية)" : " (تلقائية)"}`
+            : `Line ${index + 1} cost share${isManual ? " (manual)" : " (auto)"}`
+        }
+      />
+      {isManual && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => onChange(null)}
+          className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-500/15 text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-300"
+          title={isRtl ? "العودة للتوزيع التلقائي" : "Back to automatic split"}
+          aria-label={isRtl ? "العودة للتوزيع التلقائي" : "Back to automatic split"}
+        >
+          <RotateCcw className="size-3" />
+        </button>
+      )}
     </div>
   );
 }

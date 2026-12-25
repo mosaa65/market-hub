@@ -148,9 +148,24 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     valueRef.current = value;
 
     // مزامنة من الخارج — لكن لا نُقاتل المستخدم أثناء الكتابة.
+    // `editing` يعني «المستخدم كتب في الحقل منذ التركيز»، لا مجرد التركيز: حقل مُركَّز
+    // لم يُكتب فيه (مثل الانتقال إليه تلقائيًا بعد اختيار عملة الدفع) يقبل القيمة الجديدة
+    // المعاد حسابها ويظللها، وإلا بقي الرقم القديم ظاهرًا ثم أُعيد إرساله عند المغادرة.
     React.useEffect(() => {
       if (editing.current) return;
       setText(hasAmount(value) ? formatStored(value, decimals) : "");
+      const el = inputRef.current;
+      if (el && typeof document !== "undefined" && document.activeElement === el) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === el && !editing.current) {
+            try {
+              el.select();
+            } catch {
+              /* ignore */
+            }
+          }
+        });
+      }
     }, [value, decimals]);
 
     // استعادة موضع المؤشر بعد إعادة الرسم بالنص المجمع.
@@ -198,7 +213,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
           )}
           value={text}
           onFocus={(e) => {
-            editing.current = true;
+            editing.current = false;
             try {
               e.currentTarget.select();
             } catch {
@@ -207,7 +222,15 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
             props.onFocus?.(e);
           }}
           onBlur={(e) => {
+            const typed = editing.current;
             editing.current = false;
+            if (!typed) {
+              // لم يُكتب شيء: نعرض القيمة الخارجية الحالية كما هي ولا نُعيد إرسال نص قديم.
+              const current = valueRef.current;
+              setText(hasAmount(current) ? formatStored(current, decimals) : "");
+              props.onBlur?.(e);
+              return;
+            }
             const parsed = parseNumber(text);
             const bounded = clamp(parsed);
             setText(bounded == null ? "" : formatStored(bounded, decimals));
@@ -227,6 +250,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
             }
           }}
           onValueChange={(next) => {
+            editing.current = true;
             const grouped = groupTyped(next, decimals);
             setText(grouped);
             if (grouped === "" || grouped === "-" || grouped === ".") {

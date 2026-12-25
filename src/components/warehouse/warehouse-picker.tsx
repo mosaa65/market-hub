@@ -50,6 +50,11 @@ interface WarehousePickerProps {
   /** مفتاح حفظ الفرز؛ الافتراضي المسار الحالي. */
   sortScope?: string;
   defaultSort?: PickerSortId;
+  /**
+   * `pill`: زر كبسولة بنفس مقاس وشكل حقل التاريخ في ترويسة لوحة الفاتورة
+   * (ارتفاع 9، حواف دائرية، أيقونة بلا خلفية) ليجلسا متجاورين كقطعة واحدة.
+   */
+  variant?: "default" | "pill";
 }
 
 export function WarehousePicker({
@@ -66,7 +71,9 @@ export function WarehousePicker({
   dataFormNav = true,
   sortScope,
   defaultSort = "usage",
+  variant = "default",
 }: WarehousePickerProps) {
+  const pill = variant === "pill";
   const [open, setOpenState] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const compact = useIsCompactViewport();
@@ -134,15 +141,24 @@ export function WarehousePicker({
           }}
           disabled={disabled}
           className={cn(
-            "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/[0.035]",
-            compactOnSmall && "w-11 px-2 sm:w-auto sm:min-w-40 sm:px-2.5",
+            pill
+              ? "group h-9 min-w-0 w-full justify-between items-center gap-1.5 rounded-full border border-border/80 bg-surface px-1 text-start shadow-none transition-all duration-150 hover:border-primary/40 hover:bg-surface focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 data-[state=open]:border-primary data-[state=open]:ring-2 data-[state=open]:ring-primary/20"
+              : "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/[0.035]",
+            compactOnSmall && !pill && "w-11 px-2 sm:w-auto sm:min-w-40 sm:px-2.5",
             disabled && "cursor-not-allowed opacity-60",
             className,
           )}
         >
           {/* الجانب الأيمن: أيقونة المستودع + اسم المستودع في المنتصف تماماً */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shadow-2xs">
+            <span
+              className={cn(
+                "grid size-7 shrink-0 place-items-center",
+                pill
+                  ? "rounded-full text-primary/80 transition group-hover:bg-primary/10 group-hover:text-primary"
+                  : "rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shadow-2xs",
+              )}
+            >
               <Warehouse className="size-4" />
             </span>
             <span
@@ -158,7 +174,7 @@ export function WarehousePicker({
 
           {/* الجانب الأيسر: شارة افتراضي + سهم واحد منسدل أنيق */}
           <div className="flex shrink-0 items-center gap-1.5">
-            {selected?.is_default && (
+            {selected?.is_default && !pill && (
               <span
                 data-wh-badge
                 className={cn(
@@ -171,7 +187,10 @@ export function WarehousePicker({
             )}
             <span
               data-wh-chevron
-              className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2/70 text-muted-foreground/80 transition-colors group-hover:bg-muted group-hover:text-foreground"
+              className={cn(
+                "grid size-6 shrink-0 place-items-center text-muted-foreground/80 transition-colors group-hover:text-foreground",
+                pill ? "rounded-full" : "rounded-lg bg-surface-2/70 group-hover:bg-muted",
+              )}
             >
               <ChevronDown
                 className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")}

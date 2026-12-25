@@ -122,6 +122,10 @@ import { Route as AppSalesInvoiceNewRouteImport } from './routes/_app.sales-invo
 import { Route as AppSalesReturnsNewRouteImport } from './routes/_app.sales-returns.new'
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
 import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
+import { Route as AppTreasuryBanksRouteImport } from './routes/_app.treasury.banks'
+import { Route as AppTreasuryCashboxesRouteImport } from './routes/_app.treasury.cashboxes'
+import { Route as AppTreasuryPaymentMethodsRouteImport } from './routes/_app.treasury.payment-methods'
+import { Route as AppTreasuryWalletsRouteImport } from './routes/_app.treasury.wallets'
 import { Route as AppHrAttendanceImportRouteImport } from './routes/_app.hr.attendance.import'
 import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.employees.$employeeId'
 import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.payroll.adjustments'
@@ -701,6 +705,27 @@ const AppSuppliersSupplierIdRoute = AppSuppliersSupplierIdRouteImport.update({
   path: '/$supplierId',
   getParentRoute: () => AppSuppliersRoute,
 } as any)
+const AppTreasuryBanksRoute = AppTreasuryBanksRouteImport.update({
+  id: '/banks',
+  path: '/banks',
+  getParentRoute: () => AppTreasuryRoute,
+} as any)
+const AppTreasuryCashboxesRoute = AppTreasuryCashboxesRouteImport.update({
+  id: '/cashboxes',
+  path: '/cashboxes',
+  getParentRoute: () => AppTreasuryRoute,
+} as any)
+const AppTreasuryPaymentMethodsRoute =
+  AppTreasuryPaymentMethodsRouteImport.update({
+    id: '/payment-methods',
+    path: '/payment-methods',
+    getParentRoute: () => AppTreasuryRoute,
+  } as any)
+const AppTreasuryWalletsRoute = AppTreasuryWalletsRouteImport.update({
+  id: '/wallets',
+  path: '/wallets',
+  getParentRoute: () => AppTreasuryRoute,
+} as any)
 const AppHrAttendanceImportRoute = AppHrAttendanceImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -790,7 +815,7 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
-  '/treasury': typeof AppTreasuryRoute
+  '/treasury': typeof AppTreasuryRouteWithChildren
   '/trial-balance': typeof AppTrialBalanceRoute
   '/units': typeof AppUnitsRoute
   '/users': typeof AppUsersRoute
@@ -846,6 +871,10 @@ export interface FileRoutesByFullPath {
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
+  '/treasury/banks': typeof AppTreasuryBanksRoute
+  '/treasury/cashboxes': typeof AppTreasuryCashboxesRoute
+  '/treasury/payment-methods': typeof AppTreasuryPaymentMethodsRoute
+  '/treasury/wallets': typeof AppTreasuryWalletsRoute
   '/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -910,7 +939,7 @@ export interface FileRoutesByTo {
   '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
-  '/treasury': typeof AppTreasuryRoute
+  '/treasury': typeof AppTreasuryRouteWithChildren
   '/trial-balance': typeof AppTrialBalanceRoute
   '/units': typeof AppUnitsRoute
   '/users': typeof AppUsersRoute
@@ -966,6 +995,10 @@ export interface FileRoutesByTo {
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
+  '/treasury/banks': typeof AppTreasuryBanksRoute
+  '/treasury/cashboxes': typeof AppTreasuryCashboxesRoute
+  '/treasury/payment-methods': typeof AppTreasuryPaymentMethodsRoute
+  '/treasury/wallets': typeof AppTreasuryWalletsRoute
   '/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -1032,7 +1065,7 @@ export interface FileRoutesById {
   '/_app/suppliers': typeof AppSuppliersRouteWithChildren
   '/_app/tax-declarations': typeof AppTaxDeclarationsRoute
   '/_app/transfers': typeof AppTransfersRoute
-  '/_app/treasury': typeof AppTreasuryRoute
+  '/_app/treasury': typeof AppTreasuryRouteWithChildren
   '/_app/trial-balance': typeof AppTrialBalanceRoute
   '/_app/units': typeof AppUnitsRoute
   '/_app/users': typeof AppUsersRoute
@@ -1088,6 +1121,10 @@ export interface FileRoutesById {
   '/_app/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
+  '/_app/treasury/banks': typeof AppTreasuryBanksRoute
+  '/_app/treasury/cashboxes': typeof AppTreasuryCashboxesRoute
+  '/_app/treasury/payment-methods': typeof AppTreasuryPaymentMethodsRoute
+  '/_app/treasury/wallets': typeof AppTreasuryWalletsRoute
   '/_app/hr/attendance/import': typeof AppHrAttendanceImportRoute
   '/_app/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
   '/_app/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
@@ -1210,6 +1247,10 @@ export interface FileRouteTypes {
     | '/sales-returns/new'
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
+    | '/treasury/banks'
+    | '/treasury/cashboxes'
+    | '/treasury/payment-methods'
+    | '/treasury/wallets'
     | '/hr/attendance/import'
     | '/hr/employees/$employeeId'
     | '/hr/payroll/adjustments'
@@ -1330,6 +1371,10 @@ export interface FileRouteTypes {
     | '/sales-returns/new'
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
+    | '/treasury/banks'
+    | '/treasury/cashboxes'
+    | '/treasury/payment-methods'
+    | '/treasury/wallets'
     | '/hr/attendance/import'
     | '/hr/employees/$employeeId'
     | '/hr/payroll/adjustments'
@@ -1451,6 +1496,10 @@ export interface FileRouteTypes {
     | '/_app/sales-returns/new'
     | '/_app/statements/$entityType'
     | '/_app/suppliers/$supplierId'
+    | '/_app/treasury/banks'
+    | '/_app/treasury/cashboxes'
+    | '/_app/treasury/payment-methods'
+    | '/_app/treasury/wallets'
     | '/_app/hr/attendance/import'
     | '/_app/hr/employees/$employeeId'
     | '/_app/hr/payroll/adjustments'
@@ -2259,6 +2308,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSuppliersSupplierIdRouteImport
       parentRoute: typeof AppSuppliersRoute
     }
+    '/_app/treasury/banks': {
+      id: '/_app/treasury/banks'
+      path: '/banks'
+      fullPath: '/treasury/banks'
+      preLoaderRoute: typeof AppTreasuryBanksRouteImport
+      parentRoute: typeof AppTreasuryRoute
+    }
+    '/_app/treasury/cashboxes': {
+      id: '/_app/treasury/cashboxes'
+      path: '/cashboxes'
+      fullPath: '/treasury/cashboxes'
+      preLoaderRoute: typeof AppTreasuryCashboxesRouteImport
+      parentRoute: typeof AppTreasuryRoute
+    }
+    '/_app/treasury/payment-methods': {
+      id: '/_app/treasury/payment-methods'
+      path: '/payment-methods'
+      fullPath: '/treasury/payment-methods'
+      preLoaderRoute: typeof AppTreasuryPaymentMethodsRouteImport
+      parentRoute: typeof AppTreasuryRoute
+    }
+    '/_app/treasury/wallets': {
+      id: '/_app/treasury/wallets'
+      path: '/wallets'
+      fullPath: '/treasury/wallets'
+      preLoaderRoute: typeof AppTreasuryWalletsRouteImport
+      parentRoute: typeof AppTreasuryRoute
+    }
     '/_app/hr/attendance/import': {
       id: '/_app/hr/attendance/import'
       path: '/import'
@@ -2568,6 +2645,24 @@ const AppSuppliersRouteWithChildren = AppSuppliersRoute._addFileChildren(
   AppSuppliersRouteChildren,
 )
 
+interface AppTreasuryRouteChildren {
+  AppTreasuryBanksRoute: typeof AppTreasuryBanksRoute
+  AppTreasuryCashboxesRoute: typeof AppTreasuryCashboxesRoute
+  AppTreasuryPaymentMethodsRoute: typeof AppTreasuryPaymentMethodsRoute
+  AppTreasuryWalletsRoute: typeof AppTreasuryWalletsRoute
+}
+
+const AppTreasuryRouteChildren: AppTreasuryRouteChildren = {
+  AppTreasuryBanksRoute: AppTreasuryBanksRoute,
+  AppTreasuryCashboxesRoute: AppTreasuryCashboxesRoute,
+  AppTreasuryPaymentMethodsRoute: AppTreasuryPaymentMethodsRoute,
+  AppTreasuryWalletsRoute: AppTreasuryWalletsRoute,
+}
+
+const AppTreasuryRouteWithChildren = AppTreasuryRoute._addFileChildren(
+  AppTreasuryRouteChildren,
+)
+
 interface AppRouteChildren {
   AppAnalyticsRoute: typeof AppAnalyticsRoute
   AppAuditRoute: typeof AppAuditRoute
@@ -2622,7 +2717,7 @@ interface AppRouteChildren {
   AppSuppliersRoute: typeof AppSuppliersRouteWithChildren
   AppTaxDeclarationsRoute: typeof AppTaxDeclarationsRoute
   AppTransfersRoute: typeof AppTransfersRoute
-  AppTreasuryRoute: typeof AppTreasuryRoute
+  AppTreasuryRoute: typeof AppTreasuryRouteWithChildren
   AppTrialBalanceRoute: typeof AppTrialBalanceRoute
   AppUnitsRoute: typeof AppUnitsRoute
   AppUsersRoute: typeof AppUsersRoute
@@ -2685,7 +2780,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSuppliersRoute: AppSuppliersRouteWithChildren,
   AppTaxDeclarationsRoute: AppTaxDeclarationsRoute,
   AppTransfersRoute: AppTransfersRoute,
-  AppTreasuryRoute: AppTreasuryRoute,
+  AppTreasuryRoute: AppTreasuryRouteWithChildren,
   AppTrialBalanceRoute: AppTrialBalanceRoute,
   AppUnitsRoute: AppUnitsRoute,
   AppUsersRoute: AppUsersRoute,

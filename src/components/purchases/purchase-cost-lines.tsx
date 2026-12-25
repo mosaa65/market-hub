@@ -19,7 +19,8 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { Modal } from "@/components/ui/modal";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
-import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
+import { CurrencySelect } from "@/components/currency/currency-select";
 
 export interface LandedCostDraftItem {
   id: string;
@@ -99,27 +100,11 @@ export function PurchaseCostRows({
   invoiceExchangeRate,
   baseCurrency,
 }: PurchaseCostRowsProps) {
-  // طرق الدفع المفعّلة للمشتريات. الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
-  const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
-    usePaymentMethodsForContext("purchases", { includeCredit: true });
-  const { currencies: currencyRows } = useCurrencies();
-  const paymentMethods = React.useMemo(
-    () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
-    [allPaymentMethods],
-  );
-  const activeCurrencies = React.useMemo(
-    () => currencyRows.filter((c) => c.is_active).map((c) => c.code.trim().toUpperCase()),
-    [currencyRows],
-  );
-
   if (costs.length === 0) return null;
 
   const docCcy = (invoiceCurrency || baseCurrency || "YER").trim().toUpperCase();
   const baseCcy = (baseCurrency || docCcy).trim().toUpperCase();
   const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
-  const currencyChoices = Array.from(
-    new Set([baseCcy, docCcy, ...activeCurrencies].filter(Boolean)),
-  );
   const resolveRowCurrency = (c: LandedCostDraftItem) =>
     (c.currencyCode || docCcy).trim().toUpperCase();
   const resolveRowRate = (c: LandedCostDraftItem) => {
@@ -195,8 +180,6 @@ export function PurchaseCostRows({
         const rowRate = resolveRowRate(cost);
         const isRowForeignToBase = rowCurrency !== baseCcy;
         const rowBaseAmount = Math.round(amount * rowRate * 100) / 100;
-        const settlementMethod =
-          cost.paymentMethod === "bank" ? "bank_transfer" : cost.paymentMethod;
         return (
           <tr
             key={cost.id}
@@ -206,62 +189,29 @@ export function PurchaseCostRows({
               {toSystemDigits(index + 1)}
             </td>
 
-            {/* نوع التكلفة هو «اسم البند» */}
+            {/* نوع التكلفة هو «اسم البند» — سطر واحد */}
             <td className="px-3 py-2 align-middle">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400">
                   <Truck className="size-3.5" />
                 </span>
-                <div className="min-w-0">
-                  <p className="break-words text-xs font-semibold leading-snug text-foreground">
-                    {label}
-                  </p>
-                  <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <Layers className="size-2.5" />
-                    {isRtl ? "على كل الأصناف" : "All items"}
-                  </p>
-                </div>
+                <p className="min-w-0 truncate text-xs font-semibold text-foreground" title={label}>
+                  {label}
+                </p>
               </div>
             </td>
 
-            {/* طريقة الدفع — تحت عمودي الوحدة والكمية */}
+            {/* تحت عمودي الوحدة والكمية: نطاق التوزيع فقط — السداد والعملة في لوحة الملخص */}
             <td colSpan={2} className="px-2 py-2 align-middle">
-              <PaymentMethodSelect
-                context="purchases"
-                methods={paymentMethods}
-                loading={paymentMethodsLoading}
-                triggerClassName="h-8 rounded-lg text-[11px]"
-                hideReference
-                includeCredit={cost.paymentMethod === "credit"}
-                value={cost.paymentMethodId || settlementMethod}
-                onChange={(method) =>
-                  onChange(cost.id, {
-                    paymentMethodId: method.id,
-                    paymentMethod: toLandedCostSettlement(method.legacyValue),
-                  })
-                }
-                settlement={{
-                  method: settlementMethod,
-                  paymentMethodId: cost.paymentMethodId ?? null,
-                  cashboxId: cost.cashboxId ?? null,
-                  bankAccountId: cost.bankAccountId ?? null,
-                  reference: cost.paymentReference ?? "",
-                }}
-                onSettlementChange={(next) =>
-                  onChange(cost.id, {
-                    paymentMethodId: next.paymentMethodId ?? cost.paymentMethodId ?? null,
-                    paymentMethod: toLandedCostSettlement(next.method),
-                    cashboxId: next.cashboxId ?? null,
-                    bankAccountId: next.bankAccountId ?? null,
-                    paymentReference: next.reference?.trim() ? next.reference : null,
-                  })
-                }
-              />
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                <Layers className="size-3" />
+                {isRtl ? "على كل الأصناف" : "All items"}
+              </span>
             </td>
 
-            {/* المبلغ + عملة بند التكلفة المستقلة */}
+            {/* المبلغ فقط — بعملة سداد التكاليف (تظهر رمزًا بجانب الحقل عند اختلافها) */}
             <td className="px-2 py-2 align-middle">
-              <div className="flex min-w-28 flex-col gap-1">
+              <div className="flex min-w-28 items-center gap-1">
                 <AmountInput
                   data-form-nav
                   min={0}
@@ -272,57 +222,14 @@ export function PurchaseCostRows({
                   autoFocus={cost.id === focusCostId}
                   placeholder={isRtl ? "المبلغ" : "Amount"}
                   className="h-8 rounded-lg border-amber-500/30 bg-surface text-center [text-align:center]"
-                  containerClassName="[&_input]:h-8 [&_input]:text-center"
+                  containerClassName="flex-1 [&_input]:h-8 [&_input]:text-center"
                   aria-label={isRtl ? `مبلغ ${label}` : `${label} amount`}
                 />
-                <div className="flex items-center gap-1">
-                  <select
-                    aria-label={isRtl ? `عملة ${label}` : `${label} currency`}
-                    value={rowCurrency}
-                    onChange={(e) => {
-                      const nextCcy = e.target.value.trim().toUpperCase();
-                      const matchRow = currencyRows.find(
-                        (r) => r.code.trim().toUpperCase() === nextCcy,
-                      );
-                      const nextRate =
-                        nextCcy === baseCcy
-                          ? 1
-                          : nextCcy === docCcy
-                            ? docFx
-                            : Number(matchRow?.last_rate) > 0
-                              ? Number(matchRow?.last_rate)
-                              : null;
-                      onChange(cost.id, {
-                        currencyCode: nextCcy,
-                        exchangeRate: nextRate,
-                      });
-                    }}
-                    className="h-6 rounded border border-border/80 bg-surface px-1 text-[10px] font-semibold text-foreground"
-                  >
-                    {currencyChoices.map((code) => (
-                      <option key={code} value={code}>
-                        {code}
-                      </option>
-                    ))}
-                  </select>
-                  {isRowForeignToBase && (
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      aria-label={isRtl ? `سعر صرف ${label}` : `${label} exchange rate`}
-                      value={cost.exchangeRate ?? (rowCurrency === docCcy ? docFx : "")}
-                      onChange={(e) => {
-                        const parsed = Number(e.target.value);
-                        onChange(cost.id, {
-                          exchangeRate: Number.isFinite(parsed) && parsed > 0 ? parsed : null,
-                        });
-                      }}
-                      placeholder={isRtl ? "سعر الصرف" : "FX rate"}
-                      className="h-6 w-20 rounded border border-border/80 bg-surface px-1.5 text-center font-mono text-[10px] text-foreground"
-                    />
-                  )}
-                </div>
+                {rowCurrency !== docCcy && (
+                  <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+                    {rowCurrency}
+                  </span>
+                )}
               </div>
             </td>
 
@@ -377,6 +284,170 @@ export function PurchaseCostRows({
         </tr>
       )}
     </tbody>
+  );
+}
+
+/* ───────────────────────────── سداد التكاليف (لوحة الملخص) ───────────────────────────── */
+
+export interface PurchaseCostSettlementProps {
+  isRtl: boolean;
+  costs: LandedCostDraftItem[];
+  /** يطبّق التعديل على كل بنود التكاليف (السداد موحّد). */
+  onChangeAll: (patch: Partial<LandedCostDraftItem>) => void;
+  invoiceCurrency?: string | null;
+  invoiceExchangeRate?: number | null;
+  baseCurrency?: string | null;
+  rateDate?: string | null;
+  disabled?: boolean;
+}
+
+/**
+ * قسم «سداد التكاليف» في لوحة الملخص — يظهر فقط عند وجود تكاليف شراء.
+ * طريقة الدفع والصندوق/البنك وعملة الدفع وسعرها تُختار مرة واحدة لكل التكاليف بنفس منتقيات
+ * سداد الفاتورة، بدل منتقيات مصغّرة مكدسة داخل كل صف من صفوف الجدول.
+ */
+export function PurchaseCostSettlement({
+  isRtl,
+  costs,
+  onChangeAll,
+  invoiceCurrency,
+  invoiceExchangeRate,
+  baseCurrency,
+  rateDate,
+  disabled = false,
+}: PurchaseCostSettlementProps) {
+  // طرق الدفع المفعّلة للمشتريات. الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
+  const hasLegacyCredit = costs.some((c) => c.paymentMethod === "credit");
+  const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
+    usePaymentMethodsForContext("purchases", { includeCredit: hasLegacyCredit });
+  const paymentMethods = React.useMemo(
+    () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
+    [allPaymentMethods],
+  );
+
+  const baseCcy = (baseCurrency || invoiceCurrency || "YER").trim().toUpperCase();
+  const docCcy = (invoiceCurrency || baseCcy).trim().toUpperCase();
+  const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
+  const ref = costs[0];
+  const currency = (ref?.currencyCode || docCcy).trim().toUpperCase();
+  const isForeign = currency !== baseCcy;
+  const fx = useEffectiveRate(currency, baseCcy, rateDate, isForeign && currency !== docCcy);
+  const storedRate = Number(ref?.exchangeRate) > 0 ? Number(ref?.exchangeRate) : null;
+  const rate = !isForeign ? 1 : (storedRate ?? (currency === docCcy ? docFx : fx.rate));
+
+  const mixed = costs.some(
+    (c) =>
+      c.paymentMethod !== ref?.paymentMethod ||
+      (c.paymentMethodId ?? null) !== (ref?.paymentMethodId ?? null) ||
+      (c.cashboxId ?? null) !== (ref?.cashboxId ?? null) ||
+      (c.bankAccountId ?? null) !== (ref?.bankAccountId ?? null) ||
+      (c.currencyCode || docCcy).trim().toUpperCase() !== currency,
+  );
+
+  // سعر عملة أجنبية لم يُثبَّت بعد: يُملأ تلقائيًا بالسعر الفعّال حال وصوله.
+  React.useEffect(() => {
+    if (!isForeign || currency === docCcy || storedRate != null || !fx.rateReady) return;
+    if (!(fx.rate > 0)) return;
+    onChangeAll({ exchangeRate: fx.rate });
+  }, [isForeign, currency, docCcy, storedRate, fx.rateReady, fx.rate, onChangeAll]);
+
+  if (!ref) return null;
+  const settlementMethod = ref.paymentMethod === "bank" ? "bank_transfer" : ref.paymentMethod;
+  const total = costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+  return (
+    <div className="space-y-1.5 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Truck className="size-2.5" />
+          </span>
+          {isRtl ? "سداد التكاليف" : "Costs payment"}
+        </span>
+        <span className="font-mono text-[11px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+          {toSystemDigits(money(total, currency))}
+        </span>
+      </div>
+
+      <PaymentMethodSelect
+        context="purchases"
+        methods={paymentMethods}
+        loading={paymentMethodsLoading}
+        hideReference
+        includeCredit={hasLegacyCredit}
+        disabled={disabled}
+        value={ref.paymentMethodId || settlementMethod}
+        onChange={(method) =>
+          onChangeAll({
+            paymentMethodId: method.id,
+            paymentMethod: toLandedCostSettlement(method.legacyValue),
+          })
+        }
+        settlement={{
+          method: settlementMethod,
+          paymentMethodId: ref.paymentMethodId ?? null,
+          cashboxId: ref.cashboxId ?? null,
+          bankAccountId: ref.bankAccountId ?? null,
+          reference: ref.paymentReference ?? "",
+        }}
+        onSettlementChange={(next) =>
+          onChangeAll({
+            paymentMethodId: next.paymentMethodId ?? ref.paymentMethodId ?? null,
+            paymentMethod: toLandedCostSettlement(next.method),
+            cashboxId: next.cashboxId ?? null,
+            bankAccountId: next.bankAccountId ?? null,
+            paymentReference: next.reference?.trim() ? next.reference : null,
+          })
+        }
+      />
+
+      <div className="flex items-stretch gap-1.5">
+        <div className="min-w-0 flex-1">
+          <CurrencySelect
+            value={currency}
+            onChange={(code) => {
+              const next = (code || baseCcy).trim().toUpperCase();
+              onChangeAll({
+                currencyCode: next,
+                exchangeRate: next === baseCcy ? 1 : next === docCcy ? docFx : null,
+              });
+            }}
+            baseCurrency={baseCcy}
+            rateDate={rateDate ?? undefined}
+            disabled={disabled}
+            showRate={false}
+            label={isRtl ? "عملة سداد التكاليف" : "Costs currency"}
+          />
+        </div>
+        {isForeign && (
+          <div
+            className="w-28 shrink-0"
+            title={isRtl ? "سعر الصرف بالعملة الأساسية" : "Rate in base"}
+          >
+            <AmountInput
+              min={0}
+              showInWords={false}
+              disabled={disabled}
+              value={rate > 0 ? rate : null}
+              onValueChange={(v) => onChangeAll({ exchangeRate: v && v > 0 ? v : null })}
+              onFocus={(e) => e.currentTarget.select()}
+              placeholder={isRtl ? "سعر الصرف" : "FX rate"}
+              className="h-10 rounded-lg border-border/80 bg-surface text-center font-mono text-xs [text-align:center]"
+              containerClassName="[&_input]:h-10 [&_input]:text-center"
+              aria-label={isRtl ? "سعر صرف عملة التكاليف" : "Costs exchange rate"}
+            />
+          </div>
+        )}
+      </div>
+
+      {mixed && (
+        <p className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+          {isRtl
+            ? "بنود التكاليف مسجلة بطرق سداد مختلفة — أي اختيار هنا يوحّدها كلها."
+            : "Costs use different payment settings — any choice here applies to all."}
+        </p>
+      )}
+    </div>
   );
 }
 

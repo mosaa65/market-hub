@@ -12,7 +12,6 @@ import { StockSettingsSection } from "./sections/stock-settings-section";
 import { SubscriptionSection } from "./sections/subscription-section";
 import { AppearanceSection } from "./sections/appearance-section";
 import { NumberFormatSection } from "./sections/number-format-section";
-import { PaymentMethodsSection } from "./sections/payment-methods-section";
 import { BackupSection } from "@/components/settings/sections/backup-section";
 import { SidebarNavigationSection } from "./sections/sidebar-navigation-section";
 import { CommunicationSection } from "./sections/communication-section";
@@ -88,11 +87,6 @@ registerSettingsSection({
   id: "exchange-rates",
   routeId: "exchange-rates-settings",
   component: ExchangeRatesSection,
-});
-registerSettingsSection({
-  id: "payment-methods",
-  routeId: "payment-methods-settings",
-  component: PaymentMethodsSection,
 });
 registerSettingsSection({
   id: "document-numbering",
