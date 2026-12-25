@@ -1772,10 +1772,13 @@ export function StatementPage() {
                   columns={statementColumnDefs}
                   columnVisibility={visibleColumns}
                   onToggleColumn={(key) =>
-                    setVisibleColumns((current) => ({
-                      ...current,
-                      [key]: !visibleColumns[key as StatementFieldKey],
-                    }))
+                    setVisibleColumns((current) => {
+                      const scoped = scopeStatementColumnVisibility(partyType, current);
+                      return {
+                        ...current,
+                        [key]: !scoped[key as StatementFieldKey],
+                      };
+                    })
                   }
                   onResetColumns={() =>
                     setVisibleColumns(defaultStatementColumnVisibility(partyType))
