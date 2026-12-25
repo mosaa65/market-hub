@@ -5,6 +5,8 @@ import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
 import { MovementStatementTemplate } from "./templates/movement-statement-template";
 import { ExceptionsTemplate } from "./templates/exceptions-template";
+import { DailySummaryTemplate } from "./templates/daily-summary-template";
+import { PeriodComparisonTemplate } from "./templates/period-comparison-template";
 import { ReportEmptyState } from "./shared/report-states";
 import { isReportAvailable } from "@/lib/reports/availability";
 
@@ -55,6 +57,12 @@ export function ReportTemplateRenderer({ definition }: ReportTemplateRendererPro
   }
   if (definition.viewTemplate === "status_exceptions") {
     return <ExceptionsTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "summary") {
+    return <DailySummaryTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "comparison") {
+    return <PeriodComparisonTemplate definition={definition} />;
   }
 
   if (showChart) {

@@ -15,13 +15,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { applyCostVisibility, COST_VIEWER_ROLES } from "./cost-visibility";
+import { applyCostVisibility, COST_VIEWER_ROLES, isCostColumn } from "./cost-visibility";
 import {
   InventoryMovementsFilterSchema,
   PurchaseRegisterFilterSchema,
   SalesRegisterFilterSchema,
 } from "./data-providers/filter-schemas";
 import {
+  BUSINESS_UTC_OFFSET_MINUTES,
   calculateGrossMargin,
   calculateMarginPercentage,
   calculateRunningInventoryMovements,
@@ -1090,8 +1091,36 @@ const comparisonRequestSchema = z.object({
   reportId: z.string().min(1),
   filters: SalesRegisterFilterSchema,
   metricKey: z.string().min(1).max(64),
+  /** عدة مؤشرات في طلب واحد: الصفوف تُجلب وتُجمع مرة واحدة لكل فترة. */
+  metricKeys: z.array(z.string().min(1).max(64)).max(12).optional(),
   comparisonMode: z.enum(["previous_period", "previous_year"]).default("previous_period"),
 });
+
+/** فلاتر سجل المبيعات المشتركة بين المقارنة والملخص اليومي. */
+function applySalesRegisterFilters(query: any, filters: Record<string, any>) {
+  if (filters.customerIds?.length) query = query.in("customer_id", filters.customerIds);
+  else if (filters.customerId) query = query.eq("customer_id", filters.customerId);
+  if (filters.productIds?.length) query = query.in("product_id", filters.productIds);
+  else if (filters.productId) query = query.eq("product_id", filters.productId);
+  if (filters.statuses?.length) query = query.in("status", filters.statuses);
+  else if (filters.status) query = query.eq("status", filters.status);
+  else query = query.neq("status", "cancelled");
+  if (filters.paymentMethods?.length) query = query.in("payment_method", filters.paymentMethods);
+  else if (filters.paymentMethod) query = query.eq("payment_method", filters.paymentMethod);
+  const term = searchTerm(filters.search);
+  if (term)
+    query = query.or(
+      `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
+    );
+  return query;
+}
+
+/** يوم المنشأة (YYYY-MM-DD) للحظة مخزنة بتوقيت UTC. */
+function businessDateKey(iso: string): string {
+  return new Date(Date.parse(iso) + BUSINESS_UTC_OFFSET_MINUTES * 60_000)
+    .toISOString()
+    .slice(0, 10);
+}
 
 /**
  * يحسب كتلة المقارنة بين فترتين على الخادم.
@@ -1099,7 +1128,7 @@ const comparisonRequestSchema = z.object({
  * تُشتق الفترة السابقة من طول الفترة الحالية، ثم تُجمع القيم مرتين على الخادم،
  * فلا يصل أي تجميع خام إلى المتصفح.
  */
-const executeComparisonReport = createServerFn({ method: "POST" })
+export const executeComparisonReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => comparisonRequestSchema.parse(data))
   .handler(async ({ data, context }: any) => {
@@ -1115,14 +1144,9 @@ const executeComparisonReport = createServerFn({ method: "POST" })
     const buildQuery = (startIso: string, endIso: string) => {
       let query = supabase
         .from("sales_register")
-        .select("invoice_item_id,quantity,unit_price,tax,total,net_amount,line_cost");
+        .select("invoice_item_id,invoice_id,quantity,unit_price,tax,total,net_amount,line_cost");
       query = query.gte("created_at", startIso).lte("created_at", endIso);
-      if (filters.customerId) query = query.eq("customer_id", filters.customerId);
-      if (filters.productId) query = query.eq("product_id", filters.productId);
-      query = filters.status
-        ? query.eq("status", filters.status)
-        : query.neq("status", "cancelled");
-      if (filters.paymentMethod) query = query.eq("payment_method", filters.paymentMethod);
+      query = applySalesRegisterFilters(query, filters);
       return query.order("invoice_item_id", { ascending: true });
     };
 
@@ -1142,13 +1166,21 @@ const executeComparisonReport = createServerFn({ method: "POST" })
 
     const aggregate = (rows: Array<Record<string, any>>) => {
       const acc = new SalesAccumulator();
-      for (const row of rows) acc.addRow(row);
-      return acc.result();
+      const invoices = new Set<string>();
+      for (const row of rows) {
+        acc.addRow(row);
+        if (row.invoice_id) invoices.add(row.invoice_id);
+      }
+      return { ...acc.result(), invoiceCount: invoices.size };
     };
 
     const currentAggregate = aggregate((currentResult.data ?? []) as Array<Record<string, any>>);
     const previousAggregate = aggregate((previousResult.data ?? []) as Array<Record<string, any>>);
 
+    const canViewCost = await canViewReportCost(supabase, (context as any).userId);
+    if (!canViewCost && isCostColumn(data.metricKey)) {
+      throw new Error("لا تملك صلاحية عرض التكلفة والهامش");
+    }
     const metricKey = data.metricKey;
     const metricLabels: Record<
       string,
@@ -1160,6 +1192,33 @@ const executeComparisonReport = createServerFn({ method: "POST" })
       totalCost: { labelAr: "إجمالي التكلفة", format: "money" },
       grossMargin: { labelAr: "هامش الربح الإجمالي", format: "money" },
       marginPercentage: { labelAr: "نسبة هامش الربح", format: "percentage" },
+      invoiceCount: { labelAr: "عدد الفواتير", format: "integer" },
+      totalQuantity: { labelAr: "الكمية المباعة", format: "quantity" },
+      totalTax: { labelAr: "الضريبة", format: "money" },
+    };
+    const compare = (key: string) => {
+      const info = metricLabels[key] ?? { labelAr: key, format: "money" as const };
+      const rawCurrent = (currentAggregate as any)[key];
+      const rawPrevious = (previousAggregate as any)[key];
+      const currentValue = rawCurrent == null ? null : toNumber(rawCurrent);
+      const previousValue = rawPrevious == null ? null : toNumber(rawPrevious);
+      const absoluteDelta =
+        currentValue === null || previousValue === null
+          ? null
+          : round2(currentValue - previousValue);
+      const percentChange =
+        absoluteDelta === null || !previousValue
+          ? null
+          : round2((absoluteDelta / Math.abs(previousValue)) * 100);
+      return {
+        metricKey: key,
+        metricLabelAr: info.labelAr,
+        format: info.format,
+        currentValue,
+        previousValue,
+        absoluteDelta,
+        percentChange,
+      };
     };
     const meta = metricLabels[metricKey] ?? { labelAr: metricKey, format: "money" as const };
 
@@ -1183,7 +1242,118 @@ const executeComparisonReport = createServerFn({ method: "POST" })
         previousEndDate: filters.endDate ? previous.endDate : null,
         format: meta.format,
       },
+      // مؤشرات التكلفة والهامش لا تُرسل لمن لا يملك صلاحية رؤيتها.
+      comparisons: (canViewCost
+        ? (data.metricKeys ?? [])
+        : (data.metricKeys ?? []).filter((key: string) => !isCostColumn(key))
+      ).map(compare),
+      costHidden: !canViewCost,
+      period: {
+        currentStartDate: filters.startDate ?? null,
+        currentEndDate: filters.endDate ?? null,
+        previousStartDate: filters.startDate ? previous.startDate : null,
+        previousEndDate: filters.endDate ? previous.endDate : null,
+      },
     };
+  });
+
+const dailySummaryRequestSchema = z.object({
+  reportId: z.string().min(1),
+  filters: SalesRegisterFilterSchema,
+  pagination: paginationSchema,
+  sort: sortSchema,
+});
+
+/**
+ * الملخص اليومي للمبيعات: صف لكل يوم من أيام المنشأة (Asia/Aden) بإجمالياته.
+ * التجميع كله هنا في الخادم؛ الواجهة تعرض الصفوف والإجماليات كما هي.
+ */
+export const executeSalesDailySummaryReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => dailySummaryRequestSchema.parse(data))
+  .handler(async ({ data, context }: any) => {
+    const { filters } = data;
+    const page = data.pagination?.page ?? 1;
+    const pageSize = data.pagination?.pageSize ?? 50;
+    const supabase: any = (context as any).supabase;
+    const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
+
+    const rawRows = await fetchAllReportRows<Record<string, any>>(() => {
+      let query = supabase
+        .from("sales_register")
+        .select(
+          "invoice_item_id,invoice_id,created_at,quantity,unit_price,tax,total,net_amount,line_cost",
+        );
+      if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
+      if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
+      query = applySalesRegisterFilters(query, filters);
+      return query.order("invoice_item_id", { ascending: true });
+    }, "SalesDailySummary");
+
+    const days = new Map<string, { acc: SalesAccumulator; invoices: Set<string> }>();
+    const overall = new SalesAccumulator();
+    const allInvoices = new Set<string>();
+    for (const row of rawRows) {
+      const key = businessDateKey(row.created_at);
+      const day = days.get(key) ?? { acc: new SalesAccumulator(), invoices: new Set<string>() };
+      day.acc.addRow(row);
+      overall.addRow(row);
+      if (row.invoice_id) {
+        day.invoices.add(row.invoice_id);
+        allInvoices.add(row.invoice_id);
+      }
+      days.set(key, day);
+    }
+
+    const rows = [...days.entries()].map(([businessDate, day]) => {
+      const totals = day.acc.result();
+      return {
+        id: businessDate,
+        business_date: businessDate,
+        invoice_count: day.invoices.size,
+        quantity: totals.totalQuantity,
+        gross_sales: totals.grossSales,
+        discounts: totals.itemDiscounts,
+        net_sales: totals.netSales,
+        tax: totals.totalTax,
+        total_cost: totals.totalCost,
+        gross_margin: totals.grossMargin,
+        margin_percentage: totals.marginPercentage,
+        average_invoice: day.invoices.size ? round2(totals.netSales / day.invoices.size) : null,
+      };
+    });
+    const sortField = data.sort?.field ?? "business_date";
+    const ascending = (data.sort?.order ?? "desc") === "asc";
+    rows.sort((a: any, b: any) => {
+      const left = a[sortField] ?? 0;
+      const right = b[sortField] ?? 0;
+      return (left < right ? -1 : left > right ? 1 : 0) * (ascending ? 1 : -1);
+    });
+
+    const totals = overall.result();
+    const dayCount = rows.length;
+    const totalRowCount = dayCount;
+    return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
+      reportId: data.reportId,
+      executedAt: new Date().toISOString(),
+      totalRowCount,
+      rows: rows.slice((page - 1) * pageSize, page * pageSize),
+      metrics: {
+        totalRowCount,
+        dayCount,
+        invoiceCount: allInvoices.size,
+        averageDailySales: dayCount ? round2(totals.netSales / dayCount) : null,
+        ...totals,
+      },
+      costBasisNotice: salesCostBasis(totals),
+      meta: {
+        appliedFilters: filters,
+        currencySymbol: "ر.ي",
+        page,
+        pageSize,
+        totalPages: Math.ceil(totalRowCount / pageSize) || 1,
+      },
+    });
   });
 
 const exceptionsFilterSchema = z.object({

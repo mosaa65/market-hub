@@ -129,8 +129,19 @@ console.log("\n▶ [14.6] اختبارات أعمدة «العملة الأصل�
   };
   checkOriginalColumn("rep-purchases-register", "سجل المشتريات");
   checkOriginalColumn("rep-suppliers-payables", "مستحقات الموردين");
-  checkOriginalColumn("rep-sales-daily-summary", "الملخص اليومي للمبيعات");
   checkOriginalColumn("rep-operations-daily-audit", "التدقيق اليومي للعمليات");
+
+  // الملخص اليومي صار صفًا لكل يوم بعملة الأساس؛ جمع مبالغ بعملات مختلفة في يوم واحد لا معنى له.
+  const daily = ReportRegistry.get("rep-sales-daily-summary");
+  assert(daily?.viewTemplate === "summary", "الملخص اليومي: قالب summary");
+  assert(
+    daily?.columns.some((c) => c.key === "business_date") === true,
+    "الملخص اليومي: صف لكل يوم عمل",
+  );
+  assert(
+    daily?.columns.some((c) => c.key === "original_total") === false,
+    "الملخص اليومي: لا عمود بعملة المستند في صف يومي مجمّع",
+  );
 }
 console.log("\n════════════════════════════════════════════════════════");
 console.log("  🎉 نجاح جميع اختبارات مزودات البيانات والسجل المركزي 100%!");
