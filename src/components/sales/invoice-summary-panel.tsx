@@ -2,26 +2,27 @@ import * as React from "react";
 import { formatPct, profitTone, PROFIT_TONE_TEXT, type ProfitFigures } from "@/lib/pricing/profit";
 import {
   AlertCircle,
-  CalendarDays,
   CheckCircle2,
   FileText,
   Loader2,
   Percent,
   Plus,
   Sparkles,
-  ShoppingBag,
   StickyNote,
-  User,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { money as formatMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
-import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import {
+  InvoiceSettlementCard,
+  settlementSubmitClass,
+  type SettlementRow,
+} from "@/components/commerce/invoice-settlement-card";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import {
@@ -107,6 +108,18 @@ export interface InvoiceSummaryPanelProps {
   onDateChange: (value: string) => void;
   /** اسم المستودع المكتوب في ترويسة المستند. */
   warehouseLabel: string;
+  /** منتقي المستودع بجانب التاريخ (بنفس مقاسه). إن غاب يُعرض اسم المستودع نصًا. */
+  warehouseSlot?: React.ReactNode;
+  /** عملة المستند التي تُعرض بها المبالغ. الافتراضي: الأساسية. */
+  documentCurrency?: string;
+  /** عملة حقل المبلغ المدفوع (قد تختلف عن عملة المستند). */
+  paymentCurrency?: string;
+  /** قيمة «سداد كامل» بعملة الدفع. الافتراضي: الإجمالي. */
+  fullPaidAmount?: number;
+  /** سعر صرف عملة الدفع مقابل عملة المستند — سطر واحد داخل بطاقة الإجماليات. */
+  exchangeRateLabel?: string | null;
+  /** المدفوع بعملة الدفع (لصف المدفوع عند اختلاف العملة). */
+  paidInPayment?: number;
   /** فتحة اختيار العملة (العملة الأجنبية للفاتورة) — تُعرض في الترويسة. */
   currencySlot?: React.ReactNode;
   /** تلميح الإجمالي بالأساسي عندما تكون عملة الفاتورة أجنبية. */
@@ -165,6 +178,12 @@ export function InvoiceSummaryPanel({
   date,
   onDateChange,
   warehouseLabel,
+  warehouseSlot,
+  documentCurrency,
+  paymentCurrency,
+  fullPaidAmount,
+  exchangeRateLabel,
+  paidInPayment,
   currencySlot,
   baseEquivalentHint,
   profitSummary = null,
@@ -172,6 +191,10 @@ export function InvoiceSummaryPanel({
   submitLabel,
 }: InvoiceSummaryPanelProps) {
   const selected = customers.find((c) => c.id === customerId);
+  const money = (amount: number) => formatMoney(amount, documentCurrency || undefined);
+  const payMoney = (amount: number) =>
+    formatMoney(amount, paymentCurrency || documentCurrency || undefined);
+  const fullPaid = fullPaidAmount ?? total;
   const isCash = Boolean(selected?.is_system);
   const others = React.useMemo(
     () => customers.filter((c) => c.id !== cashCustomerId),
@@ -197,7 +220,7 @@ export function InvoiceSummaryPanel({
       if (event.key === "1") {
         if (isCreditMethod) return;
         event.preventDefault();
-        onPaidChange(String(total));
+        onPaidChange(String(fullPaid));
       } else if (event.key === "2") {
         event.preventDefault();
         onPaidChange("0");
@@ -205,9 +228,58 @@ export function InvoiceSummaryPanel({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isCreditMethod, onPaidChange, total]);
+  }, [isCreditMethod, onPaidChange, fullPaid]);
 
   const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const showExchange = Boolean(
+    exchangeRateLabel &&
+    paymentCurrency &&
+    paymentCurrency !== documentCurrency &&
+    !isCreditMethod &&
+    paymentMethod !== "split",
+  );
+  // صفوف تظهر عند وجود قيمة فقط؛ المجموع الفرعي لا يُكرر الصافي إلا إذا فصل بينهما خصم.
+  const settlementRows: SettlementRow[] = [
+    ...(discountN > 0
+      ? [
+          { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+          { label: isRtl ? "الخصم" : "Discount", value: `−${money(discountN)}` },
+        ]
+      : []),
+    ...(profitSummary && profitSummary.revenue > 0
+      ? [
+          {
+            label: isRtl ? "الربح المتوقع · الهامش" : "Expected profit · margin",
+            value: `${toSystemDigits(money(profitSummary.profit))} · ${toSystemDigits(
+              formatPct(profitSummary.marginPct),
+            )}`,
+            className: cn("font-semibold", PROFIT_TONE_TEXT[profitTone(profitSummary.marginPct)]),
+          },
+        ]
+      : []),
+  ];
+  const afterPaidRows: SettlementRow[] = [
+    ...(advanceApplied > 0
+      ? [
+          {
+            label: isRtl ? "المخصوم من رصيد العميل" : "Applied customer credit",
+            value: `−${money(advanceApplied)}`,
+          },
+        ]
+      : []),
+    ...(remaining > 0
+      ? [
+          {
+            label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
+            value: money(remaining),
+            tone: "amber" as const,
+          },
+        ]
+      : []),
+    ...(change > 0
+      ? [{ label: isRtl ? "الباقي للعميل" : "Change", value: money(change), tone: "sky" as const }]
+      : []),
+  ];
   const [splitOpen, setSplitOpen] = React.useState(false);
   const splitConfirmedRef = React.useRef(false);
   const splitPaid = React.useMemo(
@@ -228,7 +300,7 @@ export function InvoiceSummaryPanel({
       )}
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
-        {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
+        {/* ═══ ترويسة: التاريخ • المستودع (منتقيان متجاوران بنفس المقاس) ═══ */}
         <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
           <div className="shrink-0">
             <PosDatePicker
@@ -239,15 +311,16 @@ export function InvoiceSummaryPanel({
               fiscalGuard
             />
           </div>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
-            <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate text-[11px] font-semibold text-foreground">
-              {warehouseLabel}
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
-            {toSystemDigits(lineCount)}
-          </span>
+          {warehouseSlot ? (
+            <div className="min-w-0 flex-1">{warehouseSlot}</div>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
+              <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate text-[11px] font-semibold text-foreground">
+                {warehouseLabel}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* ═══ ① الجهة (العميل) ═══ */}
@@ -371,7 +444,7 @@ export function InvoiceSummaryPanel({
                 type="button"
                 tabIndex={-1}
                 disabled={isCreditMethod}
-                onClick={() => onPaidChange(String(total))}
+                onClick={() => onPaidChange(String(fullPaid))}
                 title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
                 className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -410,7 +483,7 @@ export function InvoiceSummaryPanel({
             }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
             containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
-            placeholder={toSystemDigits(money(total))}
+            placeholder={toSystemDigits(payMoney(fullPaid))}
           />
 
           {remainingError && (
@@ -488,115 +561,26 @@ export function InvoiceSummaryPanel({
        *   • ثم زر الإصدار ملاصقًا — الرقم ثم القرار، بلا بحث.
        */}
       <div className="hidden shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2 lg:block">
-        <div className="mb-2">
-          <PosTotalsCard
-            countLabel={isRtl ? "عدد البنود" : "Line items"}
-            count={lineCount}
-            rows={[
-              {
-                label: isRtl ? "إجمالي الكميات" : "Total quantity",
-                value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
-              },
-              { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
-              ...(discountN > 0
-                ? [{ label: isRtl ? "الخصم" : "Discount", value: `−${money(discountN)}` }]
-                : []),
-              ...(profitSummary && profitSummary.revenue > 0
-                ? [
-                    {
-                      label: isRtl ? "الربح المتوقع · الهامش" : "Expected profit · margin",
-                      value: `${toSystemDigits(money(profitSummary.profit))} · ${toSystemDigits(
-                        formatPct(profitSummary.marginPct),
-                      )}`,
-                      className: cn(
-                        "font-semibold",
-                        PROFIT_TONE_TEXT[profitTone(profitSummary.marginPct)],
-                      ),
-                    },
-                  ]
-                : []),
-            ]}
-            highlightRows={[
-              { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
-              ...(advanceApplied > 0
-                ? [
-                    {
-                      label: isRtl ? "المخصوم من رصيد العميل" : "Applied customer credit",
-                      value: `−${money(advanceApplied)}`,
-                    },
-                  ]
-                : []),
-              {
-                label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
-                value: money(remaining),
-                className: remaining > 0 ? "font-semibold text-amber-700 dark:text-amber-300" : "",
-              },
-              ...(change > 0
-                ? [{ label: isRtl ? "الباقي للعميل" : "Change", value: money(change) }]
-                : []),
-            ]}
-            totalLabel=""
-            total=""
-            showTotal={false}
-          />
-        </div>
-        <div className="relative overflow-hidden rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.07] via-card to-card px-3 py-2.5 shadow-sm">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                {isRtl ? "صافي الفاتورة الإجمالي" : "Net invoice total"}
-              </span>
-              <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
-                {toSystemDigits(money(total))}
-              </span>
-              <span className="block text-[9px] text-muted-foreground">
-                {isRtl
-                  ? `${toSystemDigits(lineCount)} بند · المجموع ${toSystemDigits(money(subtotal))}`
-                  : `${lineCount} lines · ${money(subtotal)}`}
-              </span>
-              {baseEquivalentHint && (
-                <span className="block text-[10px] font-medium text-primary/80">
-                  {baseEquivalentHint}
-                </span>
-              )}
-            </div>
-            <span
-              className={cn(
-                "shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold",
-                remaining > 0
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                  : change > 0
-                    ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-              )}
-            >
-              {remaining > 0
-                ? isRtl
-                  ? "آجل"
-                  : "Credit"
-                : change > 0
-                  ? isRtl
-                    ? "باقٍ"
-                    : "Change"
-                  : isRtl
-                    ? "مدفوع"
-                    : "Paid"}
-            </span>
-          </div>
+        <InvoiceSettlementCard
+          isRtl={isRtl}
+          lineCount={lineCount}
+          totalQuantity={totalQuantity}
+          rows={settlementRows}
+          paidLabel={isRtl ? "المبلغ المدفوع" : "Paid"}
+          paidValue={showExchange ? payMoney(paidInPayment ?? 0) : money(effectivePaid)}
+          exchange={
+            showExchange
+              ? { rate: exchangeRateLabel as string, converted: `≈ ${money(effectivePaid)}` }
+              : null
+          }
+          afterPaidRows={afterPaidRows}
+          totalLabel={isRtl ? "صافي الفاتورة" : "Net total"}
+          total={toSystemDigits(money(total))}
+          totalHints={[baseEquivalentHint]}
+          paidRatio={total > 0 ? effectivePaid / total : 0}
+          showProgress={total > 0}
+        />
 
-          {/* شريط التوزيع: كم من الإجمالي سُدّد وكم بقي آجلًا (نسب مقروءة). */}
-          {total > 0 && (
-            <div
-              className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2"
-              role="presentation"
-            >
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
-                style={{ width: `${Math.min(100, Math.max(0, (effectivePaid / total) * 100))}%` }}
-              />
-            </div>
-          )}
-        </div>
         <div className="mt-2 flex gap-2" dir="ltr">
           <button
             type="button"
@@ -614,14 +598,10 @@ export function InvoiceSummaryPanel({
             data-summary-submit
             onClick={onSubmit}
             disabled={!canSubmit || submitting}
-            className={cn(
-              "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
-              hasCreditBalance
-                ? "bg-amber-600 text-white shadow-md shadow-amber-600/20 hover:bg-amber-700 focus-visible:ring-amber-400"
-                : isBalanced
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:opacity-95"
-                  : "bg-foreground text-background shadow-md hover:opacity-95 focus-visible:ring-primary",
-            )}
+            className={settlementSubmitClass({
+              hasCredit: hasCreditBalance,
+              balanced: isBalanced,
+            })}
             dir={isRtl ? "rtl" : "ltr"}
           >
             {submitting ? (
