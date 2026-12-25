@@ -165,6 +165,7 @@ import {
   type ItemNature,
   type ItemTracking,
 } from "@/lib/items";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 /** وصف مختصر وأيقونة لكل دور صنف — تُعرض في قائمة «دور المنتج». */
 const ITEM_ROLE_HINTS: Record<
@@ -617,6 +618,15 @@ function ProductsPage() {
     () => productPages?.pages.flatMap((page) => page.rows) ?? [],
     [productPages],
   );
+
+  useEffect(() => {
+    // نافذة التفاصيل كانت تحتفظ بنسخة الصنف لحظة فتحها؛ بعد الحفظ أو بعد شراء غيّر
+    // التكلفة تبقى تعرض القيم القديمة. نحدّثها من صف القائمة الجديد.
+    if (!selectedProductDetailId) return;
+    const fresh = products.find((p) => p.id === selectedProductDetailId);
+    if (fresh)
+      setSelectedProductDetail((current) => (current && current !== fresh ? fresh : current));
+  }, [products, selectedProductDetailId]);
 
   useRealtimeTable<ProductRow>(
     {
@@ -2758,10 +2768,10 @@ function ProductsPage() {
             // The list and its count changed. Taxonomy lookups are deliberately
             // NOT invalidated here: saving a product never adds a category, and
             // re-reading all five lookup tables on every save is pure waste.
-            void qc.invalidateQueries({ queryKey: productKeys.all, refetchType: "active" });
+            invalidateProductCaches(qc, editing?.id);
           }}
           onPartialSave={() => {
-            void qc.invalidateQueries({ queryKey: productKeys.all, refetchType: "active" });
+            invalidateProductCaches(qc, editing?.id);
           }}
         />
       )}
@@ -3188,6 +3198,9 @@ function ProductDialog({
     queryKey: ["product-uom-settings", initial?.id],
     enabled: !!initial?.id && productUomSchemaReady,
     retry: false,
+    // تُقرأ الوحدات والأسعار والباركود من قاعدة البيانات عند كل فتح للتعديل.
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       if (!initial?.id) return { rows: [], prices: [], barcodes: [] };
       const { data: rows, error: rowsError } = await (supabase as any)

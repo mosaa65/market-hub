@@ -99,6 +99,7 @@ import {
   type CompletenessItem,
   type PriceLadderRow,
 } from "./product-create-summary";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 /* ─────────────────────────────────────────────────────────── ثوابت ── */
 
@@ -1034,14 +1035,14 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 ? `${editing ? "حُفظت بيانات الصنف" : "حُفظ الصنف"}، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
                 : `The item was saved, but its units were not: ${(uomError as Error).message}`,
             );
-            void qc.invalidateQueries({ queryKey: productKeys.all });
+            invalidateProductCaches(qc, saved.id);
             navigate({ to: "/products", search: { productId: saved.id } as any });
             return;
           }
         }
 
         if (userId && !editing) saveUserItemPolicyPreferences(userId, policy);
-        void qc.invalidateQueries({ queryKey: productKeys.all });
+        invalidateProductCaches(qc, saved.id);
         toast.success(
           editing
             ? ar
