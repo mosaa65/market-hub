@@ -2760,6 +2760,9 @@ function ProductsPage() {
             // re-reading all five lookup tables on every save is pure waste.
             void qc.invalidateQueries({ queryKey: productKeys.all, refetchType: "active" });
           }}
+          onPartialSave={() => {
+            void qc.invalidateQueries({ queryKey: productKeys.all, refetchType: "active" });
+          }}
         />
       )}
 
@@ -2986,6 +2989,7 @@ function ProductDialog({
   meta,
   onClose,
   onSaved,
+  onPartialSave,
 }: {
   initial: ProductRow | null;
   initialBarcode?: string;
@@ -3011,6 +3015,8 @@ function ProductDialog({
   canManageReferenceData?: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** حفظ جزئي أثناء التعديل: تُحدَّث البيانات وتبقى النافذة مفتوحة. */
+  onPartialSave?: () => void;
 }) {
   const { t, lang } = useI18n();
   const { config } = useCatalogModules();
@@ -3384,6 +3390,12 @@ function ProductDialog({
      * no way to retry except closing the drawer. `finally` runs on success, on a
      * returned PostgREST error, and on a thrown network error alike.
      */
+    const willSaveUoms = Boolean(
+      canManageUoms && productUomSchemaReady && config.enableUnits && form.unit_id,
+    );
+    const deferDeactivation = Boolean(
+      initial && willSaveUoms && initial.is_active && !form.is_active,
+    );
     try {
       const payload = {
         name: form.name.trim() || form.name_ar.trim(),
@@ -3425,7 +3437,9 @@ function ProductDialog({
         shelf_location: form.shelf_location.trim() || null,
         origin_id: config.enableOrigins ? form.origin_id || null : null,
         quality_grade_id: config.enableQualityGrades ? form.quality_grade_id || null : null,
-        is_active: form.is_active,
+        // إيقاف الصنف يُؤجَّل حتى تُحفظ وحداته: حفظ الوحدات يرفض الصنف غير النشط،
+        // فكان الإيقاف مع تعديل الوحدات في نفس الحفظ يترك الصنف محفوظاً جزئياً.
+        is_active: deferDeactivation ? true : form.is_active,
         item_nature: policy.item_nature,
         inventory_policy: policy.inventory_policy,
         tracking: policy.tracking,
@@ -3464,7 +3478,7 @@ function ProductDialog({
         return;
       }
 
-      if (canManageUoms && productUomSchemaReady && config.enableUnits && form.unit_id) {
+      if (willSaveUoms) {
         const baseUnit = meta.units.find((unit) => unit.id === form.unit_id);
         const baseIncrement = ["COUNT", "PACKAGING"].includes(baseUnit?.dimension_code ?? "")
           ? 1
@@ -3583,12 +3597,38 @@ function ProductDialog({
           });
         } catch (uomError) {
           console.error("[products] item unit settings save failed", uomError);
+          if (initial) {
+            // التعديل: تبقى النافذة مفتوحة بكل ما أدخله المستخدم ليصحح ويعيد الحفظ؛
+            // إعادة الحفظ آمنة لأنها تحدّث الصنف نفسه ولا تنشئ صنفاً جديداً.
+            toast.error(
+              lang === "ar"
+                ? `حُفظت بيانات الصنف الأساسية، لكن تعذر حفظ الوحدات والأسعار والباركود: ${(uomError as Error).message}. صحّح ثم أعد الحفظ.`
+                : `The item details were saved, but its units, prices and barcodes were not: ${(uomError as Error).message}. Fix it and save again.`,
+            );
+            onPartialSave?.();
+            return;
+          }
           toast.error(
             lang === "ar"
-              ? `حُفظت بيانات الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
+              ? `حُفظ الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
               : `The item was saved, but its units were not: ${(uomError as Error).message}`,
           );
           onSaved();
+          return;
+        }
+      }
+
+      if (deferDeactivation && initial) {
+        const { error: deactivateError } = await (supabase.from("products") as any)
+          .update({ is_active: false })
+          .eq("id", initial.id);
+        if (deactivateError) {
+          toast.error(
+            lang === "ar"
+              ? `حُفظ الصنف، لكن تعذر إيقافه: ${deactivateError.message}`
+              : `The item was saved, but could not be deactivated: ${deactivateError.message}`,
+          );
+          onPartialSave?.();
           return;
         }
       }
