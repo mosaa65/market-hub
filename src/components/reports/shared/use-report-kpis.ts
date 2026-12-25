@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useCanViewReportCost } from "@/hooks/use-can-view-report-cost";
 import { resolveComparePeriod } from "@/lib/reports/report-period";
-import { buildReportKpis, reportKpiDomain } from "@/lib/reports/report-kpis";
+import {
+  buildReportKpis,
+  kpiSource,
+  reportKpiDomain,
+  type ReportKpiDomain,
+} from "@/lib/reports/report-kpis";
 import {
   executePurchasesGroupedReport,
   executeSalesGroupedReport,
@@ -13,7 +18,7 @@ type Metrics = Record<string, unknown> | null;
 
 /** إجماليات الفترة الحالية وفترة المقارنة من نفس دوال الخادم التي تبني التقرير. */
 function useReportTotals(
-  domain: "sales" | "purchases" | null,
+  domain: ReportKpiDomain | null,
   reportId: string,
   filters: Record<string, unknown>,
   compareRange: { from: string; to: string } | null,
@@ -30,7 +35,7 @@ function useReportTotals(
     let active = true;
     const run = (periodFilters: Record<string, unknown>) => {
       const request = { reportId, filters: periodFilters, pagination: { page: 1, pageSize: 1 } };
-      return domain === "purchases"
+      return kpiSource(domain) === "purchases"
         ? executePurchasesGroupedReport({
             data: { ...request, sort: { field: "net_purchases", order: "desc" as const } },
           })
