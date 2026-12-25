@@ -256,6 +256,17 @@ export interface ProductionMaterialInput {
   quantity: number;
   uom_id: string | null;
   batch_id?: string | null;
+  /** نواتج (أصناف) تتحمل تكلفة هذه المادة وحدها؛ null = مشتركة على كل النواتج بالوزن. */
+  allocation_target_product_ids?: string[] | null;
+}
+
+/** أكياس/عبوات المنشأة المستردة: تدخل المخزون بقيمة ثابتة تُخصم من تكلفة الحبوب. */
+export interface ProductionRecoveryInput {
+  product_id: string;
+  quantity: number;
+  uom_id: string | null;
+  /** قيمة الوحدة بالوحدة المختارة. */
+  unit_value: number;
 }
 
 export interface ProductionOutputInput {
@@ -313,6 +324,7 @@ export async function createAndPostProductionOrder(input: {
   expenses: ProductionExpenseInput[];
   direct_costs?: ProductionDirectCostInput[];
   losses: ProductionLossInput[];
+  recoveries?: ProductionRecoveryInput[];
 }): Promise<string> {
   const res = await createAndPostProductionOrderFn({
     data: {
@@ -325,6 +337,7 @@ export async function createAndPostProductionOrder(input: {
       expenses: input.expenses ?? [],
       directCosts: input.direct_costs ?? [],
       losses: input.losses ?? [],
+      recoveries: input.recoveries ?? [],
     },
   });
   return (res as unknown as { orderId: string }).orderId;
@@ -351,6 +364,7 @@ export interface UpdateProductionOrderInput {
   expenses: ProductionExpenseInput[];
   direct_costs?: ProductionDirectCostInput[];
   losses: ProductionLossInput[];
+  recoveries?: ProductionRecoveryInput[];
 }
 
 export type UpdateProductionOrderResult = Awaited<
@@ -386,6 +400,7 @@ export async function updateProductionOrder(
     expenses: input.expenses ?? [],
     directCosts: input.direct_costs ?? [],
     losses: input.losses ?? [],
+    recoveries: input.recoveries ?? [],
   });
 }
 

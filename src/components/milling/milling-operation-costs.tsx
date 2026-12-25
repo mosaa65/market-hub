@@ -55,6 +55,7 @@ export function MillingOperationCosts({
   variant = "card",
   showBalance = true,
   hideCompactHeader = false,
+  hint,
 }: {
   warehouseId: string;
   /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
@@ -80,6 +81,8 @@ export function MillingOperationCosts({
   showBalance?: boolean;
   /** Hide the compact group heading when embedded inside another basket. */
   hideCompactHeader?: boolean;
+  /** نص صغير بجانب عنوان البند المختصر (أساس الاحتساب مثلاً). */
+  hint?: string;
 }) {
   const { currencySymbol: currency } = useCompanyCurrency();
   const settings = useMillingCostsSettings();
@@ -176,7 +179,7 @@ export function MillingOperationCosts({
     return (
       <BasketGroup
         label={hideCompactHeader ? undefined : (title ?? "تكاليف التشغيل")}
-        hint="داخلية · لا تظهر للعميل"
+        hint={hint ?? "داخلية · لا تظهر للعميل"}
         value={summary}
         icon={<Fuel />}
         className={cn(hideCompactHeader && "border-border/60")}
