@@ -48,4 +48,18 @@ export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
     const result = await computeDueInvoices(ctx.supabase, "customer", filters, sort);
     return { ...result, meta: { asOfDate: result.asOfDate } };
   },
+
+  // ── الموردون والمدفوعات (R5) ──
+  "rep-suppliers-balances": (ctx, filters, sort) =>
+    computePartyBalancesReport(ctx.supabase, "supplier", filters, sort),
+  "rep-suppliers-aging": async (ctx, filters, sort) => {
+    const result = await computePartyAgingReport(ctx.supabase, "supplier", filters, sort);
+    return { ...result, meta: { asOfDate: result.asOfDate } };
+  },
+  "rep-suppliers-payments": (ctx, filters, sort) =>
+    computeVoucherRegister(ctx.supabase, "supplier", filters, sort),
+  "rep-suppliers-due-invoices": async (ctx, filters, sort) => {
+    const result = await computeDueInvoices(ctx.supabase, "supplier", filters, sort);
+    return { ...result, meta: { asOfDate: result.asOfDate } };
+  },
 };

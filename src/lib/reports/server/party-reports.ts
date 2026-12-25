@@ -389,7 +389,7 @@ export async function computeVoucherRegister(
 /**
  * الفواتير المستحقة والمتأخرة: المتبقي = الإجمالي − المدفوع.
  * تاريخ الاستحقاق: موعد السداد المعلّق في `payment_due_reminders` للعملاء،
- * وإلا تاريخ الفاتورة (فالتأخير = عمر الفاتورة).
+ * و`due_date` لقيد الفاتورة في دفتر المورد، وإلا تاريخ الفاتورة (فالتأخير = عمرها).
  */
 export async function computeDueInvoices(
   supabase: any,
@@ -434,21 +434,40 @@ export async function computeDueInvoices(
       invoiceRemaining(row) > 0,
   );
 
-  const reminders = isCustomer
-    ? await fetchRowsByIds<Record<string, any>>(supabase, {
-        source: "payment_due_reminders",
-        columns: ["id", "due_date", "status", "reminded_count", "last_reminded_at", "amount"],
-        idColumn: "sales_invoice_id",
-        ids: open.map((row) => row.invoice_id),
-        context: "CustomerDueReminders",
-      })
-    : [];
+  // تاريخ الاستحقاق: موعد التذكير المعلّق للعميل، و`due_date` في دفتر المورد للفاتورة.
+  const dueByInvoice = new Map<string, string>();
   const reminderByInvoice = new Map<string, Record<string, any>>();
-  for (const reminder of reminders) {
-    if (reminder.status !== "pending") continue;
-    const existing = reminderByInvoice.get(reminder.sales_invoice_id);
-    if (!existing || reminder.due_date < existing.due_date)
-      reminderByInvoice.set(reminder.sales_invoice_id, reminder);
+  const ids = open.map((row) => row.invoice_id);
+  if (isCustomer) {
+    const reminders = await fetchRowsByIds<Record<string, any>>(supabase, {
+      source: "payment_due_reminders",
+      columns: ["id", "due_date", "status", "reminded_count", "last_reminded_at"],
+      idColumn: "sales_invoice_id",
+      ids,
+      context: "CustomerDueReminders",
+    });
+    for (const reminder of reminders) {
+      if (reminder.status !== "pending") continue;
+      const existing = reminderByInvoice.get(reminder.sales_invoice_id);
+      if (!existing || reminder.due_date < existing.due_date)
+        reminderByInvoice.set(reminder.sales_invoice_id, reminder);
+    }
+    for (const [invoiceId, reminder] of reminderByInvoice)
+      dueByInvoice.set(invoiceId, String(reminder.due_date).slice(0, 10));
+  } else {
+    const ledger = await fetchRowsByIds<Record<string, any>>(supabase, {
+      source: "supplier_ledger_report_rows",
+      columns: ["ledger_entry_id", "reference_type", "due_date"],
+      idColumn: "reference_id",
+      ids,
+      context: "SupplierDueDates",
+    });
+    for (const row of ledger) {
+      if (row.reference_type !== "purchase_invoice" || !row.due_date) continue;
+      const due = String(row.due_date).slice(0, 10);
+      const existing = dueByInvoice.get(row.reference_id);
+      if (!existing || due < existing) dueByInvoice.set(row.reference_id, due);
+    }
   }
 
   const term = searchTerm(filters.search);
@@ -459,7 +478,7 @@ export async function computeDueInvoices(
   for (const row of open) {
     if (!matchesSearch(term, row.invoice_number, row[`${kind}_name`])) continue;
     const reminder = reminderByInvoice.get(row.invoice_id);
-    const dueDate = reminder?.due_date ?? businessDateKey(row.created_at);
+    const dueDate = dueByInvoice.get(row.invoice_id) ?? businessDateKey(row.created_at);
     const daysOverdue = Math.max(0, daysBetween(dueDate, asOf));
     if (filters.overdueOnly && daysOverdue <= 0) continue;
     if (filters.dueFrom && dueDate < filters.dueFrom) continue;

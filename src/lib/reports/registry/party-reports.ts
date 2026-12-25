@@ -334,7 +334,7 @@ function dueInvoicesReport(kind: PartyKind): ReportDefinition {
     titleEn: isCustomer ? "Customer Due Invoices" : "Supplier Due Invoices",
     descriptionAr: isCustomer
       ? "الفواتير غير المسددة كلياً مع المتبقي وتاريخ الاستحقاق (موعد التذكير أو تاريخ الفاتورة)."
-      : "فواتير الشراء غير المسددة كلياً مع المتبقي وأيام التأخير.",
+      : "فواتير الشراء غير المسددة كلياً مع المتبقي وتاريخ الاستحقاق من دفتر المورد وأيام التأخير.",
     dataProviderId: "dp-server-report",
     dataSourceName: isCustomer ? "sales_invoice_register" : "purchase_invoice_register",
     rowGrainAr: "فاتورة",
@@ -411,10 +411,14 @@ export const CUSTOMER_ACCOUNT_REPORTS: ReportDefinition[] = [
   REPORT_CUSTOMERS_DUE_INVOICES,
 ];
 
-/** أدوات البناء للموردين (R5). */
-export const partyReportBuilders = {
-  balancesReport,
-  agingReport,
-  voucherReport,
-  dueInvoicesReport,
-};
+export const REPORT_SUPPLIERS_BALANCES = balancesReport("supplier");
+export const REPORT_SUPPLIERS_AGING = agingReport("supplier");
+export const REPORT_SUPPLIERS_PAYMENTS = voucherReport("supplier");
+export const REPORT_SUPPLIERS_DUE_INVOICES = dueInvoicesReport("supplier");
+
+export const SUPPLIER_ACCOUNT_REPORTS: ReportDefinition[] = [
+  REPORT_SUPPLIERS_BALANCES,
+  REPORT_SUPPLIERS_AGING,
+  REPORT_SUPPLIERS_PAYMENTS,
+  REPORT_SUPPLIERS_DUE_INVOICES,
+];

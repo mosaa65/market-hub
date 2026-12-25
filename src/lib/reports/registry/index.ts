@@ -10,7 +10,7 @@
 
 import type { ReportDefinition, ReportDomain } from "../types";
 import { COMMON_REPORT_FILTERS } from "./filter-registry";
-import { CUSTOMER_ACCOUNT_REPORTS } from "./party-reports";
+import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
 
 export const REPORT_SALES_PRODUCT: ReportDefinition = {
   id: "rep-sales-product",
@@ -1639,6 +1639,7 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   REPORT_PURCHASES_REGISTER,
   ...CUSTOMER_ACCOUNT_REPORTS,
   REPORT_CUSTOMERS_TURNOVER,
+  ...SUPPLIER_ACCOUNT_REPORTS,
   REPORT_SUPPLIERS_PAYABLES,
   REPORT_OPERATIONS_DAILY_AUDIT,
   REPORT_OPERATIONS_EXCEPTIONS,
