@@ -251,7 +251,7 @@ function SupplierProfilePage() {
             });
           }}
           onStatement={goStatement}
-          onLedger={() => navigate({ to: "/supplier-ledger" })}
+          onLedger={goStatement}
           onPay={() => setPaymentOpen(true)}
           onRefund={isCashSupplier ? undefined : () => setRefundOpen(true)}
           onNewPurchase={() =>

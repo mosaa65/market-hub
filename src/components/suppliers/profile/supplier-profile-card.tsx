@@ -251,7 +251,7 @@ export function SupplierProfileCard({
               className="inline-flex items-center gap-1 text-[10px] font-bold text-primary hover:underline"
             >
               <BookOpen className="size-3" />
-              {isAr ? "دفتر الموردين" : "Ledger"}
+              {isAr ? "كشف الحساب" : "Statement"}
               <ExternalLink className="size-3" />
             </button>
           }

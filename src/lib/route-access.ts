@@ -135,7 +135,6 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   // المباشر رغم أنها مالية بحتة. قواعدها FINANCE صراحةً: المالك والمدير
   // والمحاسب.
   "/opening-balances": { allowedRoles: FINANCE },
-  "/supplier-ledger": { allowedRoles: FINANCE },
   "/fiscal-periods": { allowedRoles: FINANCE },
   "/fixed-assets": { allowedRoles: FINANCE },
   "/prepayments": { allowedRoles: FINANCE },

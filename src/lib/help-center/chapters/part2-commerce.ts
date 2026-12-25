@@ -869,7 +869,7 @@ export const PART2_ARTICLES: HelpArticle[] = [
     roles: ["owner", "manager", "accountant"],
     appRoutes: [
       { path: "/suppliers", label: "دليل الموردين" },
-      { path: "/supplier-ledger", label: "أستاذ الموردين" },
+      { path: "/statements/supplier", label: "كشف حساب المورد" },
       { path: "/payment-vouchers", label: "سندات الصرف" },
     ],
     keywords: ["موردين", "سند صرف", "spv", "سداد", "أستاذ المورد", "suppliers", "payment vouchers"],
@@ -886,7 +886,7 @@ export const PART2_ARTICLES: HelpArticle[] = [
           "أضف اسم المورد، الهاتف، العنوان، والرقم الضريبي. ويمكن فتح ملفه الكامل بالنقر على اسمه.",
       },
       {
-        title: "مراجعة دفتر أستاذ المورد (/supplier-ledger)",
+        title: "مراجعة كشف حساب المورد (/statements/supplier)",
         detail: "اختر المورد لعرض كافة الفواتير والسداد والمرتجعات مع الرصيد التراكمي الدقيق.",
       },
       {

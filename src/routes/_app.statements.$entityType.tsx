@@ -35,7 +35,7 @@ import { exportStatementToCsv, statementFilename } from "@/lib/statements/export
 import { Ltr } from "@/components/ltr-value";
 import { detailCellText, fmtAmount, fmtOrDash } from "@/lib/statements/format";
 import {
-  defaultStatementColumnVisibility,
+  hideEmptyStatementColumns,
   scopeStatementColumnVisibility,
   statementColumnDefinitions,
 } from "@/lib/statements/column-definitions";
@@ -301,9 +301,18 @@ export function StatementPage() {
   const [columnChoices, setVisibleColumns] = useState<Partial<Record<StatementFieldKey, boolean>>>(
     () => ({ ...(savedPreferences.visibleColumns ?? {}) }),
   );
+  // الأعمدة الاختيارية الفارغة في كل صفوف الكشف الحالي (تُحسب بعد تحميل الكشف).
+  const [emptyColumnKeys, setEmptyColumnKeys] = useState<ReadonlySet<StatementFieldKey>>(
+    () => new Set(),
+  );
   const visibleColumns = useMemo(
-    () => scopeStatementColumnVisibility(partyType, columnChoices),
-    [partyType, columnChoices],
+    () =>
+      hideEmptyStatementColumns(
+        scopeStatementColumnVisibility(partyType, columnChoices),
+        columnChoices,
+        emptyColumnKeys,
+      ),
+    [partyType, columnChoices, emptyColumnKeys],
   );
   const statementColumnDefs = useMemo(() => statementColumnDefinitions(partyType), [partyType]);
 
@@ -563,6 +572,31 @@ export function StatementPage() {
   const totalCredit = result?.totalCredit ?? 0;
   const closingBalance = result?.closingBalance ?? 0;
   const rawRows = useMemo(() => result?.transactions ?? [], [result]);
+
+  // عمود بلا أي قيمة في كل صفوف الكشف لا يُعرض كعمود فراغات — ما لم يختره المستخدم.
+  useEffect(() => {
+    if (detailsLoading) return;
+    const base = (baseCurrencyCode ?? "").trim();
+    const empty = new Set<StatementFieldKey>();
+    if (rawRows.length > 0) {
+      for (const def of statementColumnDefs) {
+        const key = def.key as StatementFieldKey;
+        const hasValue = rawRows.some((row) => {
+          if (key === "paymentMethod") return String(row.meta?.paymentMethod ?? "").trim() !== "";
+          if (key === "currency") return Boolean(row.currencyCode || row.details?.currency || base);
+          const text = detailCellText(row, key, lang);
+          return text.trim() !== "" && text !== "—";
+        });
+        if (!hasValue) empty.add(key);
+      }
+    }
+    setEmptyColumnKeys((current) => {
+      if (current.size === empty.size && [...empty].every((key) => current.has(key))) {
+        return current;
+      }
+      return empty;
+    });
+  }, [rawRows, detailsLoading, statementColumnDefs, lang, baseCurrencyCode]);
   // قناتا البحث كما في سجل المبيعات: الكتابة فورية، والتصفية الثقيلة تتبع قيمة مؤجلة.
   const deferredSearch = useDeferredValue(tableSearch);
   const isFilterPending = tableSearch !== deferredSearch;
@@ -1097,6 +1131,12 @@ export function StatementPage() {
         return (
           <Ltr className="font-mono text-xs text-primary">{detailCellText(row, key, lang)}</Ltr>
         );
+      case "currency": {
+        const text = detailCellText(row, key, lang);
+        // حركة بلا عملة محفوظة مسجلة بالعملة الأساسية للشركة.
+        const shown = text === "—" ? (baseCurrencyCode ?? "—") : text;
+        return <Ltr className="font-mono text-xs font-semibold text-foreground">{shown}</Ltr>;
+      }
       default: {
         const text = detailCellText(row, key, lang);
         if (text === "—" && detailsLoading) {
@@ -1802,9 +1842,7 @@ export function StatementPage() {
                       [key]: !visibleColumns[key as StatementFieldKey],
                     }))
                   }
-                  onResetColumns={() =>
-                    setVisibleColumns(defaultStatementColumnVisibility(partyType))
-                  }
+                  onResetColumns={() => setVisibleColumns({})}
                 >
                   <QuickFilterBar
                     value={quickFilter}

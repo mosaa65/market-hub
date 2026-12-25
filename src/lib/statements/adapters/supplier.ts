@@ -485,6 +485,12 @@ export async function loadSupplierStatement(
   }
 
   const supplier = supplierRes.data;
+  /*
+   * اتجاه الإشارة: suppliers.balance مخزَّن باتجاه المورد (له = دائن − مدين، موجب
+   * عندما ندين له)، بينما محرك الكشف يحسب رصيد الدفتر دائماً مدين − دائن. بدون
+   * هذا التحويل يظهر كل مورد سليم كأنه «تعاكس إشارة» بفرق ضعف رصيده.
+   */
+  const cachedLedgerBalance = supplier ? -Number(supplier.balance ?? 0) : null;
   const entity: StatementEntity | null = supplier
     ? {
         id: supplier.id,
@@ -494,7 +500,7 @@ export async function loadSupplierStatement(
         email: supplier.email,
         address: supplier.address,
         creditLimit: null,
-        cachedBalance: Number(supplier.balance ?? 0),
+        cachedBalance: cachedLedgerBalance,
       }
     : null;
 
@@ -640,7 +646,7 @@ export async function loadSupplierStatement(
   return {
     entity,
     entries: [...entries, ...informationalInvoices],
-    cachedBalance: supplier ? Number(supplier.balance ?? 0) : null,
+    cachedBalance: cachedLedgerBalance,
     derived: false,
     partialData,
     warnings,
