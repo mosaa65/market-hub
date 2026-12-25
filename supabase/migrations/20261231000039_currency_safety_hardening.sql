@@ -3,20 +3,18 @@
 --  M1 — حزمة migration للسلامة (بند M1 من خطة 2026-12-24) — موسى العواضي
 -- ----------------------------------------------------------------------------
 --  المحتوى:
---   1) FK من أعمدة currency_code إلى currencies(code) (H8) بعد تنظيف القيم
---      اليتيمة داخل المعاملة نفسها (فقط القيم الفارغة/غير المعروفة تُنظَّف
---      إلى العملة الأساسية من company_settings — راجع ملاحظة كل قسم).
+--   1) FK من أعمدة currency_code إلى currencies(code) (H8) بعد رفض القيم
+--      اليتيمة؛ لا يغيّر الترحيل عملة تاريخية غير معروفة بالتخمين.
 --   2) Trigger يمنع تغيير عملة البنك/المحفظة (currency_code) وعَدّل
 --      account_id أي وعاء له حركات (H4).
 --   3) ON DELETE RESTRICT بدل SET NULL لمراجع الأوعية في جداول الحركات
 --      المالية الحرجة (H9) — حذف صندوق له حركات يُرفض بدل ضياع الأثر.
---   4) [B] currency_code NOT NULL على جداول الحركات النقدية مع backfill
---      محافظ بالعملة الأساسية فقط للسجلات ذات exchange_rate = 1.
+--   4) currency_code NOT NULL على جداول الحركات النقدية بعد رفض السجلات
+--      التي لا تحمل عملة؛ لا يستنتج الترحيل عملة حركة قديمة.
 --   5) أعمدة عمولة التحويل fee_amount / fee_currency_code / fee_borne_by
 --      على treasury_transfers (عقد Y9).
---   6) backfill سطور دفع البيع: currency_code = currency_code (توسم صريح
---      لسطور البيع القديمة — يكمل M2/M8).
---   7) مزامنة company_bank_accounts.currency مع currency_code (M8 جزئي).
+--   6) فحص تطابق company_bank_accounts.currency مع currency_code؛ لا يغيّر
+--      بيانات الحسابات البنكية تلقائياً.
 --
 --  قواعد الملزمة: إضافات فقط، قابلة للتكرار، لا إعادة تسمية ولا تغيير أنواع.
 --  الشرط: M0 (docs/operations/m0-currency-health-check.sql) شُغّل أولاً
@@ -25,39 +23,19 @@
 
 BEGIN;
 
--- ── 0) العملة الأساسية كدالة (تُستخدم في التنظيف والـ backfill) ──────────────
-CREATE OR REPLACE FUNCTION public.fn_base_currency()
-RETURNS char(3)
-LANGUAGE sql STABLE
-SET search_path TO 'public'
-AS $$
-  SELECT coalesce(
-    NULLIF(upper(btrim(currency)), ''),
-    'YER'
-  )::char(3)
-  FROM public.company_settings WHERE id = 1
-  LIMIT 1;
-$$;
-
-REVOKE ALL ON FUNCTION public.fn_base_currency() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_base_currency() TO service_role;
-
--- ── 1) تنظيف القيم اليتيمة ثم FK (H8) ────────────────────────────────────────
--- القاعدة: القيمة اليتيمة تُستبدل بالأساسية فقط عندما يكون سعر الصرف 1 أو NULL
--- (أي كان يُعامَل كأساسي فعلاً). ما عدا ذلك يُترك ليُراجع يدوياً (يرفع الفشل).
+-- ── 1) تحقق من أكواد العملة اليتيمة ثم أضف FK (H8) ──────────────────────────
 
 DO $$
 DECLARE
   t text;
-  base char(3) := public.fn_base_currency();
-  cleaned bigint;
+  invalid_count bigint;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'treasury_vouchers','customer_payments','supplier_payments',
     'customer_payment_splits','expense_payments','expense_entries',
     'cheques_register','sales_invoices','purchase_invoices',
     'sales_returns','purchase_returns','journal_entries','journal_lines',
-    'customer_ledger','supplier_ledger','cashboxes','company_bank_accounts'
+    'customer_ledger','supplier_ledger'
   ]
   LOOP
     IF NOT EXISTS (
@@ -66,20 +44,13 @@ BEGIN
     ) THEN CONTINUE; END IF;
 
     EXECUTE format(
-      'UPDATE public.%I SET currency_code = $1
-        WHERE currency_code IS NOT NULL
-          AND currency_code::text NOT IN (SELECT code FROM public.currencies)
-          AND NOT EXISTS (
-                SELECT 1 FROM information_schema.columns c2
-                 WHERE c2.table_schema=''public'' AND c2.table_name=%L
-                   AND c2.column_name=''exchange_rate'')
-          OR (currency_code::text NOT IN (SELECT code FROM public.currencies)
-              AND coalesce(exchange_rate, 1) = 1)',
-      t, t
-    ) USING base;
-    GET DIAGNOSTICS cleaned = ROW_COUNT;
-    IF cleaned > 0 THEN
-      RAISE NOTICE 'cleaned % orphan currency rows in %', cleaned, t;
+      'SELECT count(*) FROM public.%I x
+        WHERE x.currency_code IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM public.currencies c WHERE c.code = x.currency_code)',
+      t
+    ) INTO invalid_count;
+    IF invalid_count > 0 THEN
+      RAISE EXCEPTION 'M1: % قيمة عملة يتيمة في %؛ راجع فحص M0 رقم 6 وصححها صراحةً قبل إعادة المحاولة', invalid_count, t;
     END IF;
   END LOOP;
 END $$;
@@ -101,16 +72,19 @@ BEGIN
        WHERE table_schema='public' AND table_name=t AND column_name='currency_code'
     ) THEN CONTINUE; END IF;
 
-    EXECUTE format(
-      'ALTER TABLE public.%I
-         ADD CONSTRAINT %I FOREIGN KEY (currency_code)
-         REFERENCES public.currencies(code)',
-      t, t || '_currency_code_fkey'
-    );
-  EXCEPTION WHEN duplicate_object THEN
-    RAISE NOTICE 'FK on % already exists — skipping', t;
-  WHEN foreign_key_violation THEN
-    RAISE EXCEPTION 'M1: قيم عملة يتيمة في % (بسعر ≠ 1) — راجع فحص M0 رقم 6 ونظّفها يدوياً قبل إعادة المحاولة', t;
+    BEGIN
+      EXECUTE format(
+        'ALTER TABLE public.%I
+           ADD CONSTRAINT %I FOREIGN KEY (currency_code)
+           REFERENCES public.currencies(code)',
+        t, t || '_currency_code_fkey'
+      );
+    EXCEPTION
+      WHEN duplicate_object THEN
+        RAISE NOTICE 'FK on % already exists — skipping', t;
+      WHEN foreign_key_violation THEN
+        RAISE EXCEPTION 'M1: قيم عملة يتيمة في %؛ راجع فحص M0 رقم 6 وصححها قبل إعادة المحاولة', t;
+    END;
   END LOOP;
 END $$;
 
@@ -227,27 +201,8 @@ BEGIN
   END LOOP;
 END $$;
 
--- ── 4) [B] currency_code NOT NULL على جداول الحركات النقدية ─────────────────
--- backfill محافظ: فقط السجلات ذات exchange_rate = 1 أو NULL تُوسم بالأساسية.
--- ما عداها (سعر ≠ 1 بلا عملة) يُترك NULL ليرفع الفشل ويُراجع يدوياً (الخطة §6).
-DO $$
-DECLARE
-  t text;
-  base char(3) := public.fn_base_currency();
-BEGIN
-  FOREACH t IN ARRAY ARRAY[
-    'treasury_vouchers','customer_payments','supplier_payments',
-    'customer_payment_splits','expense_payments','cheques_register'
-  ]
-  LOOP
-    EXECUTE format(
-      'UPDATE public.%I SET currency_code = $1
-        WHERE currency_code IS NULL AND coalesce(exchange_rate, 1) = 1',
-      t
-    ) USING base;
-  END LOOP;
-END $$;
-
+-- ── 4) currency_code NOT NULL على جداول الحركات النقدية ─────────────────────
+-- لا نخمن عملة السجلات القديمة: إذا وُجد NULL يتوقف الترحيل ويطلب مراجعتها.
 DO $$
 DECLARE
   t text;
@@ -262,7 +217,7 @@ BEGIN
       'SELECT count(*) FROM public.%I WHERE currency_code IS NULL', t
     ) INTO bad;
     IF bad > 0 THEN
-      RAISE EXCEPTION 'M1: % سجل في % بلا عملة وبسعر ≠ 1 — راجعها يدوياً قبل إعادة المحاولة (فحص M0 رقم 4)', bad, t;
+      RAISE EXCEPTION 'M1: % سجل في % بلا عملة؛ راجع فحص M0 رقم 4 وصححها قبل إعادة المحاولة', bad, t;
     END IF;
     EXECUTE format(
       'ALTER TABLE public.%I ALTER COLUMN currency_code SET NOT NULL', t
@@ -287,30 +242,24 @@ COMMENT ON COLUMN public.treasury_transfers.fee_currency_code IS
 COMMENT ON COLUMN public.treasury_transfers.fee_borne_by IS
   'من يتحمل العمولة: sender / receiver / third_party.';
 
--- ── 6) backfill سطور دفع البيع: توسم صريح بعملة الفاتورة (يكمل M2) ──────────
--- سطور الدفع القديمة الموسومة 'YER' افتراضياً مع فاتورة بعملة أخرى وسعر الفاتورة —
--- التوقيع المؤكد لخلل C2 — يُصحَّح بعملة الفاتورة وسعرها؛ الأعمق يُترك لـ M8.
-UPDATE public.customer_payment_splits cps
-   SET currency_code = si.currency_code,
-       exchange_rate = si.exchange_rate
-  FROM public.sales_invoices si
- WHERE cps.invoice_id = si.id
-   AND si.currency_code IS NOT NULL
-   AND cps.currency_code = 'YER'
-   AND si.currency_code <> 'YER'
-   AND cps.exchange_rate = 1
-   AND si.exchange_rate <> 1;
-
--- ── 7) مزامنة company_bank_accounts.currency مع currency_code (M8 جزئي) ─────
+-- ── 6) تحقق من company_bank_accounts.currency ───────────────────────────────
+-- عملة القسط مستقلة عن عملة الفاتورة؛ لا يمكن استنتاجها من رأس الفاتورة.
+-- لذلك لا نعيد وسم customer_payment_splits ولا نغيّر عملة حساب بنكي بالتخمين.
 DO $$
+DECLARE
+  mismatched bigint;
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
      WHERE table_schema='public' AND table_name='company_bank_accounts' AND column_name='currency'
   ) THEN
-    UPDATE public.company_bank_accounts
-       SET currency = btrim(currency_code::text)
-     WHERE currency IS DISTINCT FROM btrim(currency_code::text);
+    SELECT count(*) INTO mismatched
+      FROM public.company_bank_accounts
+     WHERE upper(nullif(btrim(currency), ''))
+           IS DISTINCT FROM upper(nullif(btrim(currency_code::text), ''));
+    IF mismatched > 0 THEN
+      RAISE EXCEPTION 'M1: % حساب بنكي تختلف عملته النصية عن currency_code؛ راجعها يدوياً قبل إعادة المحاولة', mismatched;
+    END IF;
   END IF;
 END $$;
 

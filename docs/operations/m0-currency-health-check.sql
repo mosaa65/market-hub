@@ -19,9 +19,11 @@ FROM public.journal_lines jl
 JOIN public.journal_entries je ON je.id = jl.entry_id
 WHERE je.source_type IN ('sale', 'sales_invoice')
   AND jl.currency_code IS NOT NULL
-  AND jl.exchange_rate IS NOT NULL
-  AND jl.original_amount IS NOT NULL
-  AND abs(jl.original_amount * jl.exchange_rate - jl.base_amount) > 0.01;
+  AND jl.exchange_rate > 0
+  AND (
+       (jl.original_debit > 0 AND abs(jl.original_debit * jl.exchange_rate - jl.debit) > 0.01)
+    OR (jl.original_credit > 0 AND abs(jl.original_credit * jl.exchange_rate - jl.credit) > 0.01)
+  );
 
 -- ── 3) حركات نقدية بلا وعاء ──────────────────────────────────────────────────
 SELECT 'movements_without_vessel' AS check_id, source_table, count(*) AS affected_rows
@@ -95,19 +97,18 @@ FROM information_schema.role_table_grants
 WHERE table_schema = 'public' AND table_name = 'cashboxes'
 ORDER BY grantee, privilege_type;
 
--- ── 9) تكرار الافتتاحي لنفس الوعاء (M9 يمنعه لاحقاً) ─────────────────────────
-SELECT 'duplicate_opening_balance_lines' AS check_id, cashbox_id, currency_code, count(*) AS affected_rows
-FROM public.stock_opening_balance_lines
-WHERE cashbox_id IS NOT NULL
-GROUP BY cashbox_id, currency_code
-HAVING count(*) > 1;
-
--- ── 10) بيع سطر دفعه بعملة الفاتورة رغم دفع بعملة أخرى — توقيع C2 في البيانات ─
-SELECT 'C2_signature_split_paid_other_currency' AS check_id, count(*) AS affected_rows
-FROM public.sale_payment_splits sps
-JOIN public.sales s ON s.id = sps.sale_id
-WHERE sps.currency_code IS NOT NULL
-  AND s.currency_code IS NOT NULL
-  AND sps.currency_code <> s.currency_code
-  AND abs(coalesce(sps.exchange_rate, 1) - 1) < 0.0001
-  AND sps.currency_code <> (SELECT currency FROM public.company_settings LIMIT 1);
+-- ── 9) أقساط الدفع التي لا تطابق قيمتها الأساسية الأصل × السعر ───────────────
+-- اختلاف عملة القسط عن عملة الفاتورة مسموح ولا يعد خطأ.
+SELECT 'payment_split_amount_rate_mismatch' AS check_id, source_table, count(*) AS affected_rows
+FROM (
+  SELECT 'customer_payment_splits' AS source_table, id
+    FROM public.customer_payment_splits
+   WHERE original_amount IS NOT NULL AND exchange_rate > 0
+     AND abs(original_amount * exchange_rate - amount) > 0.01
+  UNION ALL
+  SELECT 'payment_splits', id
+    FROM public.payment_splits
+   WHERE original_amount IS NOT NULL AND exchange_rate > 0
+     AND abs(original_amount * exchange_rate - amount) > 0.01
+) s
+GROUP BY source_table;
