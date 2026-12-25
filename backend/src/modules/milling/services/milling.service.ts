@@ -94,6 +94,11 @@ interface MillingFeeInvoiceInput {
 
 /** تصنيفات أصناف الأمانات القابلة للتسليم للعميل: الحبوب الخام ونواتج الطحن. */
 const CUSTODY_DELIVERY_ITEM_CLASSES = new Set(["RAW_MATERIAL", "FINISHED_GOOD", "BY_PRODUCT"]);
+/**
+ * نواتج الطحن (دقيق، نخالة…) — وحدها يجوز تسليمها بالسالب عند تفعيل
+ * company_settings.allow_negative_custody_delivery؛ الحبوب الخام تبقى مقيدة برصيدها الفعلي.
+ */
+const CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES = new Set(["FINISHED_GOOD", "BY_PRODUCT"]);
 
 @Injectable()
 export class MillingService {
@@ -612,6 +617,7 @@ export class MillingService {
    * قواعد تسليم الأمانات لكل صنف من بيانات الكتالوج داخل المعاملة:
    * الصنف يجب أن يكون موجوداً ونشطاً ومؤهلاً للأمانات (is_custody_item) وبتصنيف أمانة معروف،
    * وإلا يُرفض الطلب حتى لو أُرسل مباشرة إلى الـ API دون المرور بالواجهة.
+   * allowsNegative صحيح فقط لنواتج الطحن عند تفعيل إعداد التسليم بالسالب.
    */
   private async resolveCustodyDeliveryRules(
     tx: any,
@@ -637,7 +643,9 @@ export class MillingService {
       rules.set(key, {
         name: item.name,
         itemClass,
-        allowsNegative: companyAllowsNegative,
+        // السالب لنواتج الطحن المؤهلة فقط؛ المواد الخام لا تتجاوز رصيدها حتى مع تفعيل الإعداد.
+        allowsNegative:
+          companyAllowsNegative && CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES.has(itemClass),
       });
     }
     return rules;
@@ -1292,7 +1300,7 @@ export class MillingService {
 
       const allowsNegative = rules.get(input.itemId.toLowerCase())?.allowsNegative === true;
 
-      // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً، إلا عند تفعيل التسليم السالب.
+      // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً، إلا لنواتج الطحن عند تفعيل التسليم السالب.
       if (
         !allowsNegative &&
         (currentBalance.kg < input.kg || (input.bags > 0 && currentBalance.bags < input.bags))
