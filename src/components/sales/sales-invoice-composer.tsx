@@ -29,6 +29,7 @@
  * mill's revenue — the one outcome the custody design exists to prevent.
  */
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { formatExchangeLabel } from "@/components/commerce/invoice-settlement-card";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -165,6 +166,8 @@ interface Customer {
   /** P1-6: the seeded cash customer, which must never carry debt. */
   is_system?: boolean | null;
 }
+
+const round2Money = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 
 /**
  * The options a mill product can be sold in.
@@ -372,16 +375,33 @@ export function SalesInvoiceComposer({
   const finderRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { currencySymbol, currencyCode: baseCurrency } = useCompanyCurrency();
-  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
-  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const baseCode = (baseCurrency || "YER").trim().toUpperCase();
+  /**
+   * عملة المستند (أسعار البنود والخصم): الأساسية دائمًا للفاتورة الجديدة — أسعار الأصناف
+   * مخزنة بالأساسية، فلا يجوز أن يعيد اختيار عملة الدفع تفسيرها بعملة أخرى. عند تعديل
+   * فاتورة قديمة أُصدرت بعملة أجنبية تبقى عملتها وسعرها مجمّدين من رأس الفاتورة.
+   */
+  const [editDocCurrency, setEditDocCurrency] = useState<{ code: string; rate: number } | null>(
+    null,
+  );
+  const docCurrency = (editDocCurrency?.code || baseCode).trim().toUpperCase();
+  const isForeignDoc = docCurrency !== baseCode;
+  const docRate = isForeignDoc ? (editDocCurrency?.rate ?? 1) : 1;
+  /** عملة الدفع (المبلغ المدفوع والصندوق) — مستقلة عن عملة المستند. */
+  const effectiveCurrency = (currencyCode || docCurrency).trim().toUpperCase();
+  const isForeignCurrency = effectiveCurrency !== baseCode;
   const fx = useEffectiveRate(
     effectiveCurrency,
-    baseCurrency || "YER",
+    baseCode,
     invoiceDate,
-    isForeignCurrency,
+    isForeignCurrency && effectiveCurrency !== docCurrency,
   );
-  const fxRate = isForeignCurrency ? fx.rate : 1;
-  const displayMoney = (amount: number) => money(amount, baseCurrency);
+  /** سعر عملة الدفع بالأساسية (1 وحدة دفع = fxRate أساسي). */
+  const fxRate = !isForeignCurrency ? 1 : effectiveCurrency === docCurrency ? docRate : fx.rate;
+  const payRateReady = !isForeignCurrency || effectiveCurrency === docCurrency || fx.rateReady;
+  /** وحدة الدفع الواحدة بعملة المستند. */
+  const payToDocFactor = docRate > 0 ? fxRate / docRate : 1;
+  const displayMoney = (amount: number) => money(amount, docCurrency);
   /** آخر نسخة من `submit`، حتى يصل إليها اختصار Ctrl+Enter دون إعادة تسجيل. */
   const submitRef = useRef<(() => Promise<void> | Promise<unknown>) | null>(null);
 
@@ -607,6 +627,7 @@ export function SalesInvoiceComposer({
     const invRate = Number((inv as any).exchange_rate) > 0 ? Number((inv as any).exchange_rate) : 1;
     const invIsForeign = Boolean(invCurrency) && invCurrency !== baseCurrency.toUpperCase();
     setCurrencyCode(invIsForeign ? invCurrency : "");
+    setEditDocCurrency(invIsForeign ? { code: invCurrency, rate: invRate } : null);
     const toInv = (baseAmount: number) =>
       invIsForeign ? Math.round((baseAmount / invRate) * 100) / 100 : baseAmount;
 
@@ -1129,26 +1150,61 @@ export function SalesInvoiceComposer({
   const isCashParty = Boolean(selectedCustomer?.is_system);
   const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
 
-  // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة في السداد النقدي / الفوري
-  const prevSalesTotalRef = useRef(total);
+  /** الإجمالي معبّرًا عنه بعملة الدفع — قيمة «سداد كامل» وتعبئة الحقل التلقائية. */
+  const totalInPay =
+    Math.abs(payToDocFactor - 1) < 1e-12 ? total : round2Money(total / payToDocFactor);
+  /**
+   * المدفوع يُكتب بعملة الدفع ويُحوَّل هنا إلى عملة المستند لقواعد السداد المشتركة.
+   * فرق أقل من وحدة تقريب واحدة عن الإجمالي يعني سدادًا كاملًا (لا متبقٍ وهمي 0.01).
+   */
+  const paidInDocRaw = useMemo(() => {
+    if (paymentMethod === "split" || Math.abs(payToDocFactor - 1) < 1e-12) return paid;
+    const trimmed = paid.trim();
+    if (trimmed === "") return paid;
+    const n = Number(trimmed);
+    if (!Number.isFinite(n)) return paid;
+    const inDoc = round2Money(n * payToDocFactor);
+    const tolerance = round2Money(Math.max(0.01, payToDocFactor * 0.005));
+    return String(total > 0 && Math.abs(inDoc - total) <= tolerance ? total : inDoc);
+  }, [paid, paymentMethod, payToDocFactor, total]);
+
+  // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة (بعملة الدفع) في السداد الفوري.
+  // تغيير عملة الدفع يمسح القيمة المعبأة بالعملة السابقة ويكتب الإجمالي بالعملة الجديدة.
+  const prevSalesTotalRef = useRef(totalInPay);
+  const prevSalesPayCurrencyRef = useRef(effectiveCurrency);
   useEffect(() => {
-    if (isEditMode && !editHydrated) return;
-    if (skipNextAutoPaidRef.current) {
-      skipNextAutoPaidRef.current = false;
-      prevSalesTotalRef.current = total;
+    if (isEditMode && !editHydrated) {
+      prevSalesPayCurrencyRef.current = effectiveCurrency;
+      prevSalesTotalRef.current = totalInPay;
       return;
     }
     const isCredit = getPaymentMethodDefinition(paymentMethod)?.isCreditTerm;
+    const currencyChanged = prevSalesPayCurrencyRef.current !== effectiveCurrency;
+    prevSalesPayCurrencyRef.current = effectiveCurrency;
+    if (currencyChanged && paymentMethod !== "split") {
+      if (isCredit) {
+        if (paid !== "0") setPaid("0");
+      } else {
+        setPaid(totalInPay > 0 ? String(totalInPay) : "");
+      }
+      prevSalesTotalRef.current = totalInPay;
+      return;
+    }
+    if (skipNextAutoPaidRef.current) {
+      skipNextAutoPaidRef.current = false;
+      prevSalesTotalRef.current = totalInPay;
+      return;
+    }
     if (isCredit) {
       if (paid !== "0") setPaid("0");
     } else if (paymentMethod !== "split") {
       // إذا كان الحقل فارغاً أو مساوياً للإجمالي السابق، يُعبأ تلقائياً بالقيمة الجديدة
       if (paid === "" || paid === String(prevSalesTotalRef.current)) {
-        setPaid(total > 0 ? String(total) : "");
+        setPaid(totalInPay > 0 ? String(totalInPay) : "");
       }
     }
-    prevSalesTotalRef.current = total;
-  }, [total, paymentMethod, isEditMode, editHydrated, paid]);
+    prevSalesTotalRef.current = totalInPay;
+  }, [totalInPay, effectiveCurrency, paymentMethod, isEditMode, editHydrated, paid]);
 
   // P1-4: the payment arithmetic is the shared panel's, not this screen's.
   // While editing, the original version's debt is still inside the customer's
@@ -1167,7 +1223,7 @@ export function SalesInvoiceComposer({
 
   const payment = usePaymentPanel({
     total,
-    state: { method: paymentMethod, paidRaw: paid, customerId: partyId },
+    state: { method: paymentMethod, paidRaw: paidInDocRaw, customerId: partyId },
     customers,
     editBaseline,
   });
@@ -1370,7 +1426,7 @@ export function SalesInvoiceComposer({
     try {
       // العملة الأجنبية: الأسعار والخصم مُدخلان بعملة الفاتورة، والخادم يحوّل الاثنين
       // إلى الأساسي بسعر الصرف. المدفوع والمبالغ النقدية الأخرى تبقى بالأساسية.
-      if (isForeignCurrency && !fx.rateReady) {
+      if (cashPaid > 0 && !payRateReady) {
         toast.error(
           isRtl
             ? `لا يوجد سعر صرف فعّال للعملة ${effectiveCurrency}؛ حدّث سعر اليوم من زر التحديث في قائمة العملات أو من شاشة أسعار الصرف`
@@ -1381,7 +1437,14 @@ export function SalesInvoiceComposer({
       // الخصم يُرسل بعملة الفاتورة (عملة المستند) والخادم يحوّله للأساسي بسعر الفاتورة.
       // `paid` يُرسل بالأساسية (تعاقد الخادم: total بالأساسية).
       const toBase = (value: number) => Math.round(value * 100) / 100;
-      const cashBase = isForeignCurrency ? toBase(cashPaid * fxRate) : cashPaid;
+      const cashBase = isForeignDoc ? toBase(cashPaid * docRate) : cashPaid;
+      // المبلغ الأصلي بعملة الدفع: ما كتبه المستخدم عند السداد الكامل/المطابق، وإلا التحويل.
+      const typedPaid = paid.trim() === "" ? totalInPay : Number(paid) || 0;
+      const convertedOriginal = round2Money(cashBase / (fxRate > 0 ? fxRate : 1));
+      const paymentOriginal =
+        Math.abs(convertedOriginal - typedPaid) <= 0.01
+          ? round2Money(typedPaid)
+          : convertedOriginal;
       const result = await createSalesInvoice({
         warehouseId,
         customerId: partyId || null,
@@ -1395,18 +1458,19 @@ export function SalesInvoiceComposer({
         discount: discountN,
         // عملة الفاتورة الحقيقية التي أُدخلت بها الأسعار في الواجهة (لا يُفرض الأساسية).
         // الخادم يحلّ العقد: الأسعار والخصم بعملة الفاتورة → الأساسي بسعرها.
-        currencyCode: effectiveCurrency,
-        exchangeRate: isForeignCurrency ? fxRate : 1,
+        currencyCode: docCurrency,
+        exchangeRate: docRate,
         // الدفع مستقل عن عملة الفاتورة: عملة الدفع وسعرها ومبلغه الأصلي المنفصل.
         paymentCurrencyCode: cashPaid > 0 ? effectiveCurrency : null,
         paymentExchangeRate: cashPaid > 0 ? fxRate : null,
-        paymentOriginalAmount: cashPaid > 0 ? Math.round(cashPaid * 100) / 100 : null,
+        paymentOriginalAmount: cashPaid > 0 ? paymentOriginal : null,
         paymentSplits:
           paymentMethod === "split"
             ? paymentSplits.map((split) => ({
                 method: split.method,
                 amount:
-                  split.baseAmount ?? (isForeignCurrency ? toBase(split.amount) : split.amount),
+                  split.baseAmount ??
+                  (isForeignDoc ? toBase(split.amount * docRate) : split.amount),
                 currencyCode: split.currencyCode ?? null,
                 exchangeRate: split.exchangeRate ?? 1,
                 originalAmount: split.amount,
@@ -1624,7 +1688,7 @@ export function SalesInvoiceComposer({
         saleDate: invoiceDate,
         paymentMethod: resolvedLegacyMethod,
         // المدفوع يُرسل بالأساسية (في وضع التعديل يُملأ الحقل بعملة الفاتورة، فنحوّله).
-        paid: isForeignCurrency ? Math.round(cashPaid * fxRate * 100) / 100 : cashPaid,
+        paid: isForeignDoc ? Math.round(cashPaid * docRate * 100) / 100 : cashPaid,
         discount: discountN,
         note: composedNote,
         cashboxId: settlement.cashboxId || null,
@@ -1992,21 +2056,6 @@ export function SalesInvoiceComposer({
                         </span>
                       </button>
                     )}
-                    {hasMultiWarehouse && warehouses.length > 1 && (
-                      <select
-                        value={warehouseId}
-                        onChange={(e) => setWarehouseId(e.target.value)}
-                        data-form-nav
-                        aria-label={t("common.warehouse")}
-                        className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
-                      >
-                        {warehouses.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {isRtl ? w.name_ar || w.name : w.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
                   </div>
                 </div>
 
@@ -2029,17 +2078,6 @@ export function SalesInvoiceComposer({
                         }
                       />
                     </div>
-                    {hasMultiWarehouse && warehouses.length > 1 && (
-                      <WarehousePicker
-                        options={warehouses}
-                        value={warehouseId}
-                        onChange={setWarehouseId}
-                        lang={isRtl ? "ar" : "en"}
-                        disabled={loading || (isEditMode && !editHydrated)}
-                        compactOnSmall
-                        className="h-11 shrink-0 lg:hidden"
-                      />
-                    )}
                   </div>
 
                   <div
@@ -2137,7 +2175,7 @@ export function SalesInvoiceComposer({
                     if (getPaymentMethodDefinition(method)?.isCreditTerm) {
                       setPaid("0");
                     } else {
-                      setPaid(total > 0 ? String(total) : "");
+                      setPaid(totalInPay > 0 ? String(totalInPay) : "");
                     }
                   }}
                   settlement={settlement}
@@ -2159,6 +2197,27 @@ export function SalesInvoiceComposer({
                       warehouses.find((w) => w.id === warehouseId)?.name ||
                       (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
                   }
+                  warehouseSlot={
+                    hasMultiWarehouse && warehouses.length > 1 ? (
+                      <WarehousePicker
+                        options={warehouses}
+                        value={warehouseId}
+                        onChange={setWarehouseId}
+                        lang={isRtl ? "ar" : "en"}
+                        disabled={loading || (isEditMode && !editHydrated)}
+                        variant="pill"
+                      />
+                    ) : undefined
+                  }
+                  documentCurrency={docCurrency}
+                  paymentCurrency={effectiveCurrency}
+                  fullPaidAmount={totalInPay}
+                  paidInPayment={paid.trim() === "" ? totalInPay : Number(paid) || 0}
+                  exchangeRateLabel={
+                    payRateReady
+                      ? formatExchangeLabel(effectiveCurrency, docCurrency, payToDocFactor)
+                      : null
+                  }
                   currencySlot={
                     <CurrencySelect
                       value={currencyCode}
@@ -2171,10 +2230,11 @@ export function SalesInvoiceComposer({
                   }
                   profitSummary={profitSummary}
                   baseEquivalentHint={
-                    isForeignCurrency && fx.rateReady
-                      ? `${isRtl ? "≈ بالأساسي" : "≈ in base"}: ${toSystemDigits(
-                          displayMoney(total),
-                        )} ${baseCurrency}`
+                    isForeignDoc
+                      ? `${isRtl ? "≈ بالأساسي" : "≈ in base"} ${money(
+                          round2Money(total * docRate),
+                          baseCode,
+                        )}`
                       : null
                   }
                   remainingError={

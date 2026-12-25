@@ -40,7 +40,7 @@ import {
   round2,
 } from "@/lib/currency/purchase-currency";
 import { usePurchasePaymentVessel } from "@/hooks/use-purchase-payment-vessel";
-import { PurchaseCurrencyBreakdown } from "./purchase-currency-breakdown";
+import { formatExchangeLabel } from "@/components/commerce/invoice-settlement-card";
 import { todayKey } from "@/lib/time/business-date";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "@/components/ui/sonner";
@@ -77,6 +77,7 @@ import { PurchaseLinesGrid, type PurchaseCartLine, type UnitOption } from "./pur
 import { PurchaseSummaryPanel, type SummarySupplier } from "./purchase-summary-panel";
 import {
   PurchaseCostRows,
+  PurchaseCostSettlement,
   PurchaseCostTypePicker,
   type LandedCostDraftItem,
   type LandedCostTypeItem,
@@ -1028,10 +1029,27 @@ export function PurchaseInvoiceComposer({
     return landedCosts.filter((c) => !c.lineKey || keys.has(c.lineKey));
   }, [landedCosts, cart]);
 
-  // Total Landed Costs
+  /**
+   * التكاليف معبّرًا عنها بعملة المستند للعرض والمعاينة فقط (الإجمالي وحصص الأصناف).
+   * بند مدفوع بعملة أخرى يُحوَّل بسعره؛ الخادم يعيد التحويل نفسه عند الترحيل.
+   */
+  const activeLandedCostsInDoc = useMemo(() => {
+    const docR = isForeignDoc ? docRate : 1;
+    return activeLandedCosts.map((c) => {
+      const ccy = (c.currencyCode || docCurrency).trim().toUpperCase();
+      if (ccy === docCurrency) return c;
+      const rowRate =
+        ccy === baseCode ? 1 : Number(c.exchangeRate) > 0 ? Number(c.exchangeRate) : null;
+      if (rowRate == null) return c;
+      const amount = Number(c.amount) || 0;
+      return { ...c, amount: Math.round(((amount * rowRate) / docR) * 100) / 100 };
+    });
+  }, [activeLandedCosts, docCurrency, baseCode, isForeignDoc, docRate]);
+
+  // Total Landed Costs (بعملة المستند)
   const totalLandedCosts = useMemo(() => {
-    return activeLandedCosts.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
-  }, [activeLandedCosts]);
+    return activeLandedCostsInDoc.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  }, [activeLandedCostsInDoc]);
   const landedCostsCount = useMemo(
     () => activeLandedCosts.filter((c) => Number(c.amount) > 0).length,
     [activeLandedCosts],
@@ -1084,7 +1102,23 @@ export function PurchaseInvoiceComposer({
         description: landedCostTypeLabel(type, isRtl),
       });
       setFocusCostId(draft.id);
-      setLandedCosts((prev) => [...prev, draft]);
+      // البند الجديد يرث سداد البنود الحالية (نفس الصندوق والعملة) لأن السداد موحّد في اللوحة.
+      setLandedCosts((prev) => {
+        const ref = prev[0];
+        const inherited: LandedCostDraftItem = ref
+          ? {
+              ...draft,
+              paymentMethod: ref.paymentMethod === "credit" ? "cash" : ref.paymentMethod,
+              paymentMethodId:
+                ref.paymentMethod === "credit" ? null : (ref.paymentMethodId ?? null),
+              cashboxId: ref.cashboxId ?? null,
+              bankAccountId: ref.bankAccountId ?? null,
+              currencyCode: ref.currencyCode ?? null,
+              exchangeRate: ref.exchangeRate ?? null,
+            }
+          : draft;
+        return [...prev, inherited];
+      });
     },
     [newLandedCostDraft, isRtl],
   );
@@ -1112,6 +1146,11 @@ export function PurchaseInvoiceComposer({
     setLandedCosts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   }, []);
 
+  /** سداد التكاليف موحّد من لوحة الملخص: طريقة الدفع والصندوق والعملة تُطبَّق على كل البنود. */
+  const handleAllCostsChange = useCallback((patch: Partial<LandedCostDraftItem>) => {
+    setLandedCosts((prev) => prev.map((c) => ({ ...c, ...patch })));
+  }, []);
+
   // Allocated costs map for lines grid and the costs table
   // الحصص اليدوية لأصناف ما زالت في الفاتورة فقط.
   const activeManualShares = useMemo(() => {
@@ -1127,11 +1166,11 @@ export function PurchaseInvoiceComposer({
     () =>
       previewLandedCostAllocation(
         allocationLines,
-        activeLandedCosts,
+        activeLandedCostsInDoc,
         landedSplitMethod,
         activeManualShares,
       ),
-    [allocationLines, activeLandedCosts, landedSplitMethod, activeManualShares],
+    [allocationLines, activeLandedCostsInDoc, landedSplitMethod, activeManualShares],
   );
 
   /**
@@ -1929,7 +1968,7 @@ export function PurchaseInvoiceComposer({
             {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
             <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
-                {/* ترويسة المستند: البحث والمستودع فقط */}
+                {/* ترويسة المستند: بحث الصنف (المستودع انتقل بجانب التاريخ في لوحة الملخص) */}
                 <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
                   <div ref={finderRef} className="min-w-0 flex-1">
                     <PurchaseProductFinder
@@ -1947,15 +1986,6 @@ export function PurchaseInvoiceComposer({
                       }}
                     />
                   </div>
-                  <WarehousePicker
-                    options={warehouses}
-                    value={warehouseId}
-                    onChange={setWarehouseId}
-                    lang={isRtl ? "ar" : "en"}
-                    disabled={loading || (isEditMode && !editHydrated)}
-                    compactOnSmall
-                    className="h-11 shrink-0"
-                  />
                 </div>
 
                 {/* البنود + التكاليف — الجسم الوحيد الذي يتمرّر */}
@@ -2095,19 +2125,15 @@ export function PurchaseInvoiceComposer({
                   paymentCurrency={payCurrency}
                   fullPaidAmount={totalInPay}
                   remainingError={paymentVessel.mismatchMessage}
-                  currencyBreakdown={
-                    <PurchaseCurrencyBreakdown
-                      isRtl={isRtl}
-                      baseCurrency={baseCode}
-                      documentCurrency={docCurrency}
-                      documentRate={isForeignDoc ? docRate : 1}
-                      paymentCurrency={payCurrency}
-                      paymentRate={isForeignPaymentCurrency ? payRate : 1}
-                      totalBase={totalBase}
-                      paidOriginal={paidNum}
-                      paidBase={paidBaseNum}
-                      remainingBase={remainingBase}
-                    />
+                  paidInPayment={paidNum}
+                  exchangeRateLabel={
+                    payRateReady
+                      ? formatExchangeLabel(
+                          payCurrency,
+                          docCurrency,
+                          (isForeignPaymentCurrency ? payRate : 1) / (isForeignDoc ? docRate : 1),
+                        )
+                      : null
                   }
                   lineCount={cart.length}
                   totalQuantity={totalQuantity}
@@ -2126,6 +2152,30 @@ export function PurchaseInvoiceComposer({
                   date={invoiceDate}
                   onDateChange={setInvoiceDate}
                   warehouseLabel={warehouseLabel}
+                  warehouseSlot={
+                    <WarehousePicker
+                      options={warehouses}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang={isRtl ? "ar" : "en"}
+                      disabled={loading || (isEditMode && !editHydrated)}
+                      variant="pill"
+                    />
+                  }
+                  costsSlot={
+                    activeLandedCosts.length > 0 ? (
+                      <PurchaseCostSettlement
+                        isRtl={isRtl}
+                        costs={activeLandedCosts}
+                        onChangeAll={handleAllCostsChange}
+                        invoiceCurrency={docCurrency}
+                        invoiceExchangeRate={isForeignDoc ? docRate : 1}
+                        baseCurrency={baseCode}
+                        rateDate={invoiceDate}
+                        disabled={submitting}
+                      />
+                    ) : null
+                  }
                   currencySlot={
                     <div className="space-y-2">
                       <div className="space-y-1">
