@@ -1575,7 +1575,17 @@ function PurchasePOSPage() {
       );
     }
 
-    const purchaseSplits = splitPaymentLines
+    const purchaseSplits: Array<{
+      method: string;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      amount: number;
+      currencyCode: string | null;
+      exchangeRate: number;
+      originalAmount: number | null;
+      reference: string | null;
+    }> = splitPaymentLines
       .map((line) => {
         const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
         return method
@@ -1594,6 +1604,26 @@ function PurchasePOSPage() {
           : null;
       })
       .filter((line): line is NonNullable<typeof line> => Boolean(line && line.amount > 0));
+    // الجزء غير المخصّص من الإجمالي يبقى آجلًا؛ نرسله سطرًا صريحًا حتى يقبل الخادم
+    // توزيعًا مثل «نقد + آجل» بدل رفضه لأن الطرق أقل من اثنتين.
+    const splitDeferred = round2(total - splitPaidN);
+    if (
+      paymentMethod === "split" &&
+      splitDeferred > 0 &&
+      !purchaseSplits.some((line) => line.method === "credit")
+    ) {
+      purchaseSplits.push({
+        method: "credit",
+        paymentMethodId: null,
+        cashboxId: null,
+        bankAccountId: null,
+        amount: splitDeferred,
+        currencyCode: baseCurrency || null,
+        exchangeRate: 1,
+        originalAmount: splitDeferred,
+        reference: null,
+      });
+    }
 
     if (paymentMethod === "split") {
       if (
