@@ -6,7 +6,7 @@
  */
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Truck,
   UserPlus,
@@ -33,6 +33,7 @@ import {
   custodyDelivery,
   executeUpdateMillingDelivery,
   fetchCustodyBalances,
+  fetchOutputItems,
   getMillingDeliveryEditContext,
   buildCustodyDeliveryDoc,
   capacityKgOf,
@@ -261,6 +262,17 @@ function MillingDeliveryPage() {
     placeholderData: () => undefined,
   });
 
+  // نواتج الطحن المؤهلة للأمانات (نشطة + is_custody_item) — تظهر للتسليم حتى بلا حركة سابقة.
+  const outputItems = useQuery({
+    queryKey: ["milling", "output-items"],
+    queryFn: fetchOutputItems,
+    enabled: Boolean(customerId && warehouseId),
+  });
+  const eligibleOutputIds = useMemo(
+    () => (outputItems.isSuccess ? new Set(outputItems.data.map((p) => p.id)) : null),
+    [outputItems.isSuccess, outputItems.data],
+  );
+
   // الأرصدة الفعلية مع استرداد كميات السند قيد التعديل للعميل/المستودع الأصلي
   const effectiveBalances = useMemo(() => {
     const base = (balances.data ?? []).map((b) => ({ ...b }));
@@ -299,12 +311,59 @@ function MillingDeliveryPage() {
     return Array.from(byItem.values());
   }, [balances.data, isEditMode, editContextQuery.data, customerId, warehouseId]);
 
-  // النواتج والحبوب المتاحة للتسليم
+  // دمج نواتج الطحن المؤهلة التي لا رصيد لها بعد: تمثيل برصيد صفر دون تكرار ما له حركات.
+  const balancesWithOutputs = useMemo(() => {
+    if (!customerId || !warehouseId || !balances.isSuccess || !outputItems.data) {
+      return effectiveBalances;
+    }
+    const present = new Set(effectiveBalances.map((b) => b.item_id));
+    const zeroRows = outputItems.data
+      .filter((p) => !present.has(p.id))
+      .map(
+        (p) =>
+          ({
+            customer_id: customerId,
+            warehouse_id: warehouseId,
+            item_id: p.id,
+            sku: p.sku || "",
+            name_ar: p.name_ar || p.name || "صنف ناتج",
+            item_class: p.item_class,
+            bags_balance: 0,
+            kg_balance: 0,
+            // سعة العبوة لاحتساب الوزن تلقائياً من الأكياس عند غياب رصيد سابق.
+            package_weight_kg: p.package_weight_kg ?? null,
+          }) as CustodyBalance,
+      );
+    return zeroRows.length > 0 ? [...effectiveBalances, ...zeroRows] : effectiveBalances;
+  }, [effectiveBalances, outputItems.data, balances.isSuccess, customerId, warehouseId]);
+
+  // النواتج والحبوب المتاحة للتسليم:
+  // الحبوب الخام برصيد موجب فقط، ونواتج الطحن المؤهلة دائماً (برصيدها الحقيقي أو صفر).
   const available = useMemo(() => {
-    return effectiveBalances.filter(
-      (b) => allowNegativeCustodyDelivery || Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0,
+    const editItemIds = new Set(
+      isEditMode ? (editContextQuery.data?.lines ?? []).map((l) => l.item_id) : [],
     );
-  }, [effectiveBalances, allowNegativeCustodyDelivery]);
+    return balancesWithOutputs.filter((b) => {
+      const positive = Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0;
+      if (isRawGrainClass(b.item_class)) return positive;
+      if (eligibleOutputIds) return eligibleOutputIds.has(b.item_id) || editItemIds.has(b.item_id);
+      // قبل تحميل قائمة النواتج المؤهلة: نفس السلوك السابق للنواتج.
+      return positive || allowNegativeCustodyDelivery;
+    });
+  }, [
+    balancesWithOutputs,
+    eligibleOutputIds,
+    isEditMode,
+    editContextQuery.data,
+    allowNegativeCustodyDelivery,
+  ]);
+
+  // السالب مسموح لنواتج الطحن فقط عند تفعيل الإعداد؛ الحبوب الخام تبقى مقيدة برصيدها.
+  const allowsNegativeFor = useCallback(
+    (itemClass?: string | null): boolean =>
+      allowNegativeCustodyDelivery && !isRawGrainClass(itemClass),
+    [allowNegativeCustodyDelivery],
+  );
 
   // تعبئة تلقائية للعميل والمستودع والصنف عند التحويل من شاشة الأرصدة أو الكشوفات
   useEffect(() => {
@@ -358,7 +417,7 @@ function MillingDeliveryPage() {
         const bal = available.find((b) => b.item_id === line.itemId);
         if (!bal) return null;
         const cap = (value: number, balance: number) =>
-          allowNegativeCustodyDelivery ? value : Math.min(value, Math.max(0, balance || 0));
+          allowsNegativeFor(bal.item_class) ? value : Math.min(value, Math.max(0, balance || 0));
         const bags = cap(line.bags, Number(bal.bags_balance));
         const kg = cap(line.kg, Number(bal.kg_balance));
         if (bags <= 0 && kg <= 0) return null;
@@ -385,7 +444,7 @@ function MillingDeliveryPage() {
     balances.isSuccess,
     balances.isFetching,
     available,
-    allowNegativeCustodyDelivery,
+    allowsNegativeFor,
   ]);
 
   const effectiveCustomers = useMemo(() => {
@@ -549,7 +608,6 @@ function MillingDeliveryPage() {
 
   // التحقق من تجاوز الكمية المتاحة
   const hasOverdeliver = useMemo(() => {
-    if (allowNegativeCustodyDelivery) return false;
     return lines.some((l) => {
       if (!l.itemId) return false;
       const bBags = Number(l.bags) || 0;
@@ -557,9 +615,10 @@ function MillingDeliveryPage() {
       if (bBags <= 0 && bKg <= 0) return false;
       const b = balanceFor(l.itemId);
       if (!b) return true;
+      if (allowsNegativeFor(b.item_class)) return false;
       return bBags > Number(b.bags_balance) + 0.0005 || bKg > Number(b.kg_balance) + 0.0005;
     });
-  }, [lines, available, allowNegativeCustodyDelivery]);
+  }, [lines, available, allowsNegativeFor]);
 
   // بنود عمود التسليم الموحّد: الاسم والنوع والرصيد المتاح وتجاوزه لكل صنف
   const gridLines = useMemo<CustodyDeliveryGridLine[]>(
@@ -573,6 +632,7 @@ function MillingDeliveryPage() {
         const kg = Number(line.kg) || 0;
         const balBags = Number(b?.bags_balance ?? 0);
         const balKg = Number(b?.kg_balance ?? 0);
+        const lineAllowsNegative = Boolean(b) && allowsNegativeFor(b?.item_class);
         return {
           index,
           key: line.itemId,
@@ -582,11 +642,11 @@ function MillingDeliveryPage() {
           bags: line.bags,
           kg: line.kg,
           available: b ? { bags: balBags, kg: balKg } : null,
-          overBags: !allowNegativeCustodyDelivery && bags > 0 && (!b || bags > balBags + 0.0005),
-          overKg: !allowNegativeCustodyDelivery && kg > 0 && (!b || kg > balKg + 0.0005),
+          overBags: !lineAllowsNegative && bags > 0 && (!b || bags > balBags + 0.0005),
+          overKg: !lineAllowsNegative && kg > 0 && (!b || kg > balKg + 0.0005),
         };
       }),
-    [lines, available, isEditMode, editContextQuery.data, allowNegativeCustodyDelivery],
+    [lines, available, isEditMode, editContextQuery.data, allowsNegativeFor],
   );
 
   const addedItemIds = useMemo(() => new Set(lines.map((l) => l.itemId)), [lines]);
@@ -1265,7 +1325,8 @@ function MillingDeliveryPage() {
                     <div className="flex items-start gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
                       <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
                       <span>
-                        التسليم بالسالب مفعّل: ما يتجاوز الرصيد يُسجَّل عجزاً على حساب أمانة العميل.
+                        التسليم بالسالب مفعّل لنواتج الطحن: ما يتجاوز الرصيد يُسجَّل عجزاً على حساب
+                        أمانة العميل، أما الحبوب الخام فلا تُسلَّم بأكثر من رصيدها.
                       </span>
                     </div>
                   )}
@@ -1408,6 +1469,7 @@ function MillingDeliveryPage() {
           defaultClass="FINISHED_GOOD"
           classes={["FINISHED_GOOD", "BY_PRODUCT", "RAW_MATERIAL"]}
           onSaved={(productId) => {
+            void qc.invalidateQueries({ queryKey: ["milling", "output-items"] });
             handlePickItem({
               item_id: productId,
               name_ar: "صنف جديد",
