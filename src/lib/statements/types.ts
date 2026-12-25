@@ -48,7 +48,6 @@ export type StatementFieldKey =
   | "treasury"
   | "counterparty"
   | "paymentReference"
-  | "relatedDocument"
   | "currency"
   | "createdBy"
   | "notes";
@@ -68,7 +67,6 @@ export const STATEMENT_DETAIL_FIELD_KEYS = [
   "treasury",
   "counterparty",
   "paymentReference",
-  "relatedDocument",
   "currency",
   "createdBy",
   "notes",

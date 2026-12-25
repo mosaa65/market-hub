@@ -305,6 +305,13 @@ export function GroupedRankingTemplate({
         isCustomMultiMethod={isCustomMultiMethod}
         totalColumnsCount={computedColumns.length}
         visibleColumnsCount={visibleColumns.length}
+        sortField={sortField}
+        sortOrder={sortOrder}
+        onSortChange={(field, order) => {
+          setSortField(field);
+          setSortOrder(order);
+          setPage(1);
+        }}
         selectedDimensions={selectedDimensions}
         onToggleDimension={(dimKey) => {
           if (selectedDimensions.includes(dimKey)) {

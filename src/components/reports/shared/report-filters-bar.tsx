@@ -66,6 +66,9 @@ interface ReportFiltersBarProps {
   isCustomMultiMethod?: boolean;
   selectedDimensions?: ReportDimensionKey[];
   onToggleDimension?: (dimension: ReportDimensionKey) => void;
+  sortField?: string;
+  sortOrder?: "asc" | "desc";
+  onSortChange?: (field: string, order: "asc" | "desc") => void;
   /**
    * يعرض صف الأدوات العلوي فقط (القالب، والأعمدة، وطريقة العرض، والطباعة والتصدير).
    * الفترة والبحث والفلاتر صارت في ReportWorkspaceBar.
@@ -126,6 +129,9 @@ export function ReportFiltersBar({
   isCustomMultiMethod,
   selectedDimensions = [],
   onToggleDimension,
+  sortField,
+  sortOrder,
+  onSortChange,
   toolbarOnly = false,
 }: ReportFiltersBarProps) {
   const [searchDraft, setSearchDraft] = useState(values.search || "");
@@ -766,6 +772,41 @@ export function ReportFiltersBar({
           >
             <span>إلغاء</span>
           </Button>
+
+          {/* ترتيب القائمة لتقرير العملاء وتقرير الموردين */}
+          {onSortChange &&
+            (definition?.domain === "customers" || definition?.domain === "suppliers") && (
+              <Select
+                value={sortField && sortOrder ? `${sortField}:${sortOrder}` : ""}
+                onValueChange={(val) => {
+                  const [field, order] = val.split(":");
+                  if (field && (order === "asc" || order === "desc")) {
+                    onSortChange(field, order);
+                  }
+                }}
+              >
+                <SelectTrigger className="h-7 w-auto min-w-[170px] text-xs">
+                  <SelectValue placeholder="ترتيب حسب..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {definition.domain === "customers" ? (
+                    <>
+                      <SelectItem value="net_sales:desc">الرصيد / المبيعات: الأكبر</SelectItem>
+                      <SelectItem value="net_sales:asc">الرصيد / المبيعات: الأصغر</SelectItem>
+                      <SelectItem value="customer_name:asc">الاسم: أ - ي</SelectItem>
+                      <SelectItem value="customer_name:desc">الاسم: ي - أ</SelectItem>
+                    </>
+                  ) : (
+                    <>
+                      <SelectItem value="total:desc">الرصيد / المستحق: الأكبر</SelectItem>
+                      <SelectItem value="total:asc">الرصيد / المستحق: الأصغر</SelectItem>
+                      <SelectItem value="supplier_name:asc">الاسم: أ - ي</SelectItem>
+                      <SelectItem value="supplier_name:desc">الاسم: ي - أ</SelectItem>
+                    </>
+                  )}
+                </SelectContent>
+              </Select>
+            )}
         </div>
 
         {/* أزرار الطباعة والتصدير */}

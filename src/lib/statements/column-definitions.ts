@@ -57,14 +57,6 @@ const DEFS: Def[] = [
     ...MOVEMENT,
   },
   {
-    key: "relatedDocument",
-    labelAr: "المستند المرتبط",
-    labelEn: "Related document",
-    defaultVisible: false,
-    scope: "all",
-    ...MOVEMENT,
-  },
-  {
     key: "counterparty",
     labelAr: "الطرف المقابل",
     labelEn: "Counterparty",

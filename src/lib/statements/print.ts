@@ -11,7 +11,6 @@ import type {
 } from "./print-sections";
 import {
   alignStyle,
-  renderEntityAndSummary,
   renderFilterAndWarnings,
   renderHeader,
   renderInformationalSection,
@@ -211,7 +210,6 @@ function buildStatementHtml(options: StatementPrintOptions): string {
 <body>
 <div class="page">
   ${renderHeader(layout, company, title, result.period.label, result.generatedAt, lang)}
-  ${isDebtsMode ? "" : renderEntityAndSummary(result, currencySymbol, lang)}
   ${isDebtsMode ? "" : renderFilterAndWarnings(result, lang)}
   ${isDebtsMode ? "" : renderIntegrityWarning(result, lang)}
   ${body}

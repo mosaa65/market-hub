@@ -13,14 +13,20 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { normalizeWalkInName, walkInKey } from "@/lib/parties/walk-in-names";
 import type { LedgerEntry, StatementEntity, StatementSourceKind } from "../types";
 import { customerLedgerTable } from "../untyped";
 import { formatAmountNumber } from "@/lib/format-preferences";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const WALKIN_CUSTOMER_PREFIX = "walkin:";
+
+export function isWalkInCustomerId(customerId: string): boolean {
+  return customerId.startsWith(WALKIN_CUSTOMER_PREFIX) && customerId.length > WALKIN_CUSTOMER_PREFIX.length;
+}
 
 function assertCustomerUuid(customerId: string): void {
-  if (!UUID_PATTERN.test(customerId)) {
+  if (!UUID_PATTERN.test(customerId) && !isWalkInCustomerId(customerId)) {
     throw new Error(`Invalid customer_id for customer statement: ${customerId}`);
   }
 }
@@ -112,6 +118,7 @@ interface CustomerInvoiceRow {
   paid: number | null;
   status: string | null;
   payment_method: string | null;
+  walk_in_name?: string | null;
   customer_payment_splits?: Array<{ method?: string; amount?: number }> | null;
 }
 
@@ -165,7 +172,7 @@ async function enrichReferences(
   // جلب فواتير هذا العميل لإثراء المراجع فقط — لا تُدرج فواتير بلا قيد ذمة في الكشف.
   const invoicesRes = await supabase
     .from("sales_invoices")
-    .select("id, invoice_number, created_at, total, paid, status, payment_method")
+    .select("id, invoice_number, created_at, total, paid, status, payment_method, walk_in_name")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: true });
 
@@ -303,6 +310,7 @@ async function enrichReferences(
       const pd = Number(inv.paid ?? 0);
       if (tot <= 0) continue;
       const isFullySettled = pd + 0.005 >= tot;
+      const walkInName = normalizeWalkInName(inv.walk_in_name) || null;
       informationalEntries.push({
         id: `info-sinv:${inv.id}`,
         occurredAt: inv.created_at,
@@ -312,8 +320,8 @@ async function enrichReferences(
         reference: inv.invoice_number ?? null,
         description:
           lang === "ar"
-            ? `فاتورة بيع${isFullySettled ? " نقدية مسددة" : " بلا قيد ذمة"} (معلوماتية)`
-            : `Sales invoice${isFullySettled ? " (settled cash)" : " (no receivable entry)"} (informational)`,
+            ? `${isFullySettled ? "فاتورة نقدية" : "فاتورة بيع"}${walkInName ? ` — ${walkInName}` : ""}`
+            : `${isFullySettled ? "Cash invoice" : "Sales invoice"}${walkInName ? ` — ${walkInName}` : ""}`,
         referenceId: inv.id,
         referenceType: "sales_invoice",
         sourceKind: "informational",
@@ -326,6 +334,7 @@ async function enrichReferences(
           entitySource: "sales_invoices",
           informational: true,
           paymentMethod: inv.payment_method,
+          walkInName,
         },
       });
     }
@@ -420,6 +429,83 @@ export async function loadCustomerStatement(
   lang: "ar" | "en" = "ar",
 ): Promise<CustomerStatementData> {
   assertCustomerUuid(customerId);
+
+  if (isWalkInCustomerId(customerId)) {
+    const walkInName = normalizeWalkInName(customerId.slice(WALKIN_CUSTOMER_PREFIX.length));
+    const targetKey = walkInKey(walkInName);
+    const { data, error } = await (supabase as any)
+      .from("sales_invoices")
+      .select("id, invoice_number, created_at, total, paid, status, payment_method, walk_in_name")
+      .not("walk_in_name", "is", null)
+      .order("created_at", { ascending: true });
+
+    if (error) {
+      throw new Error(
+        lang === "ar"
+          ? `تعذّر تحميل فواتير العميل العابر: ${error.message}`
+          : `Failed to load walk-in customer invoices: ${error.message}`,
+      );
+    }
+
+    const matchingInvoices = ((data ?? []) as CustomerInvoiceRow[]).filter(
+      (inv) =>
+        inv.status !== "cancelled" &&
+        inv.status !== "draft" &&
+        walkInKey(normalizeWalkInName(inv.walk_in_name)) === targetKey,
+    );
+
+    const entries: LedgerEntry[] = matchingInvoices
+      .filter((inv) => Number(inv.total ?? 0) > 0)
+      .map((inv) => {
+        const tot = Number(inv.total ?? 0);
+        const pd = Number(inv.paid ?? 0);
+        const isFullySettled = pd + 0.005 >= tot;
+        return {
+          id: `info-sinv:${inv.id}`,
+          occurredAt: inv.created_at,
+          kind: "sale",
+          debit: Math.round(tot * 100) / 100,
+          credit: Math.round(Math.min(pd, tot) * 100) / 100,
+          reference: inv.invoice_number ?? null,
+          description:
+            lang === "ar"
+              ? `${isFullySettled ? "فاتورة نقدية" : "فاتورة بيع"} — ${walkInName}`
+              : `${isFullySettled ? "Cash invoice" : "Sales invoice"} — ${walkInName}`,
+          referenceId: inv.id,
+          referenceType: "sales_invoice",
+          sourceKind: "informational",
+          derivedFrom: "sales_invoices",
+          status: inv.status,
+          documentTotal: Math.round(tot * 100) / 100,
+          paidAmount: Math.round(pd * 100) / 100,
+          remainingAmount: Math.round(Math.max(0, tot - pd) * 100) / 100,
+          meta: {
+            entitySource: "sales_invoices",
+            informational: true,
+            paymentMethod: inv.payment_method,
+            walkInName,
+          },
+        };
+      });
+
+    return {
+      entity: {
+        id: customerId,
+        type: "customer",
+        name: walkInName,
+        phone: null,
+        email: null,
+        address: null,
+        creditLimit: null,
+        cachedBalance: 0,
+      },
+      entries,
+      cachedBalance: 0,
+      hasLedgerData: false,
+      partialData: false,
+      warnings: [],
+    };
+  }
 
   const fallbackLabel = {
     receipt: lang === "ar" ? "سند قبض" : "Receipt",

@@ -52,6 +52,8 @@ export interface PickerSurfaceProps {
   widthClassName?: string;
   /** أقصى ارتفاع على سطح المكتب قبل تقييده بالمساحة المتاحة. */
   maxHeight?: string;
+  /** جهة الفتح المفضلة على سطح المكتب (تتبدل تلقائياً عند ضيق المساحة). */
+  side?: "top" | "bottom";
   className?: string;
   /** خصائص إضافية لعنصر المنبثقة (مثل سمة تخطي التنقل). */
   contentProps?: Record<string, unknown>;
@@ -69,6 +71,7 @@ export function PickerSurface({
   focusRef,
   widthClassName = "w-[min(380px,calc(100vw-1rem))]",
   maxHeight = "32rem",
+  side = "bottom",
   className,
   contentProps,
   onEscapeKeyDown,
@@ -82,7 +85,7 @@ export function PickerSurface({
   if (!compact) {
     return (
       <PopoverContent
-        side="bottom"
+        side={side}
         align={isArabic ? "end" : "start"}
         sideOffset={5}
         onOpenAutoFocus={focus}

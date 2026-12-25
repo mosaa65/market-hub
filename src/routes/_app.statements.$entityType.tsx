@@ -18,7 +18,6 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   WalletCards,
-  ListFilter,
   Filter as FilterIcon,
   ArrowDownUp,
   X,
@@ -33,7 +32,7 @@ import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
 import { Ltr } from "@/components/ltr-value";
-import { detailCellText, fmtAmount, fmtOrDash } from "@/lib/statements/format";
+import { detailCellText, directionLabel, fmtAmount, fmtOrDash } from "@/lib/statements/format";
 import {
   hideEmptyStatementColumns,
   scopeStatementColumnVisibility,
@@ -41,7 +40,10 @@ import {
 } from "@/lib/statements/column-definitions";
 import { StatementAccountInsights } from "@/components/statements/account-insights";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
+import {
+  CORE_PAYMENT_METHOD_IDS,
+  paymentMethodLabel as paymentMethodLabelFromCatalog,
+} from "@/lib/payments/payment-methods";
 import { kindLabel } from "@/lib/statements/engine";
 import {
   DEFAULT_COMPANY_INFO,
@@ -54,6 +56,9 @@ import {
   isValidTreasuryEntityId,
   treasuryEntityId,
 } from "@/lib/statements/adapters/cash";
+import { isWalkInCustomerId, WALKIN_CUSTOMER_PREFIX } from "@/lib/statements/adapters/customer";
+import { isWalkInSupplierId } from "@/lib/statements/adapters/supplier";
+import { aggregateWalkInNames } from "@/lib/parties/walk-in-names";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import {
   TreasuryAccountPicker,
@@ -132,6 +137,7 @@ interface PartyOption {
   name: string;
   phone?: string | null;
   balance?: number;
+  is_system?: boolean | null;
   /** حقول قائمة الخزينة فقط. */
   kind?: TreasuryAccountKind;
   code?: string | null;
@@ -200,6 +206,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 function isPartyIdValidFor(type: "customer" | "supplier" | "cash", id: string): boolean {
   if (!id) return false;
   if (type === "cash") return isValidTreasuryEntityId(id);
+  if (type === "customer" && isWalkInCustomerId(id)) return true;
+  if (type === "supplier" && isWalkInSupplierId(id)) return true;
   return UUID_PATTERN.test(id);
 }
 
@@ -247,9 +255,13 @@ export function StatementPage() {
   );
   // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
   // فنصفّر الاختيار ونحترم معرّفات الرابط الصالحة فقط لكل نوع.
+  const [partyList, setPartyList] = useState<PartyOption[]>([]);
+  const [loadingParties, setLoadingParties] = useState(false);
   const [lastPartyType, setLastPartyType] = useState(partyType);
+  const [isSwitchingType, setIsSwitchingType] = useState(false);
   if (lastPartyType !== partyType) {
     setLastPartyType(partyType);
+    setIsSwitchingType(true);
     setPartyId(
       pickInitialPartyId(
         partyType,
@@ -259,13 +271,14 @@ export function StatementPage() {
       ),
     );
   }
-  const [partyList, setPartyList] = useState<PartyOption[]>([]);
-  const [loadingParties, setLoadingParties] = useState(false);
+  useEffect(() => {
+    if (!isSwitchingType) return;
+    if (loadingParties) return;
+    const timer = window.setTimeout(() => setIsSwitchingType(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [isSwitchingType, loadingParties]);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
-  // ── فهرس الحسابات: تصفية قائمة العملاء/الموردين قبل اختيار الطرف ──
-  const [partyIndexOpen, setPartyIndexOpen] = useState(false);
-  const [partyIndex, setPartyIndex] = useState<FilterValues>({});
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
 
@@ -336,6 +349,18 @@ export function StatementPage() {
     setTableSearch("");
     setQuickFilter("all");
   }, [partyId, partyType]);
+
+  // تحديث قائمة الأطراف لحظيًا عند إضافة/تعديل عميل أو مورد أو فاتورة عابرة
+  useRealtimeInvalidate(
+    `statements:parties:${partyType}`,
+    partyType === "customer"
+      ? ["customers", "sales_invoices"]
+      : partyType === "supplier"
+        ? ["suppliers", "purchase_invoices"]
+        : ["cashboxes", "company_bank_accounts"],
+    [["statements", "parties", partyType === "customer" ? "customers" : "suppliers"]],
+    { enabled: partyType !== "cash" },
+  );
 
   // جلب أطراف الحسابات
   useEffect(() => {
@@ -420,19 +445,44 @@ export function StatementPage() {
       try {
         const list = await queryClient.fetchQuery({
           queryKey: ["statements", "parties", table],
-          staleTime: 60_000,
+          staleTime: 5_000,
           queryFn: async () => {
-            const { data, error: queryError } = await supabase
-              .from(table)
-              .select("id, name, phone, balance")
-              .eq("is_active", true)
-              .order("name")
-              .limit(5000);
-            if (queryError) throw queryError;
-            return ((data ?? []) as PartyOption[]).map((party) => ({
+            const invoiceTable = partyType === "customer" ? "sales_invoices" : "purchase_invoices";
+            const [partiesRes, walkInsRes] = await Promise.all([
+              supabase
+                .from(table)
+                .select("id, name, phone, balance, is_system")
+                .eq("is_active", true)
+                .order("name")
+                .limit(5000),
+              (supabase as any)
+                .from(invoiceTable)
+                .select("walk_in_name, created_at")
+                .not("walk_in_name", "is", null)
+                .order("created_at", { ascending: false })
+                .limit(1000),
+            ]);
+            if (partiesRes.error) throw partiesRes.error;
+            const regularParties = ((partiesRes.data ?? []) as PartyOption[]).map((party) => ({
               ...party,
               balance: Number(party.balance ?? 0),
             }));
+            const walkInSuggestions = walkInsRes.error
+              ? []
+              : aggregateWalkInNames(
+                  (walkInsRes.data ?? []) as Array<{
+                    walk_in_name: string | null;
+                    created_at: string | null;
+                  }>,
+                );
+            const walkInParties: PartyOption[] = walkInSuggestions.map((w) => ({
+              id: `${WALKIN_CUSTOMER_PREFIX}${w.name}`,
+              name: `${w.name} (${ar ? (partyType === "customer" ? "عميل عابر" : "مورد عابر") : "Walk-in"})`,
+              phone: null,
+              balance: 0,
+              is_system: false,
+            }));
+            return [...regularParties, ...walkInParties];
           },
         });
 
@@ -568,10 +618,13 @@ export function StatementPage() {
     [settings.currencySymbolOverride, company?.currencySymbol],
   );
 
-  const totalDebit = result?.totalDebit ?? 0;
-  const totalCredit = result?.totalCredit ?? 0;
-  const closingBalance = result?.closingBalance ?? 0;
-  const rawRows = useMemo(() => result?.transactions ?? [], [result]);
+  const totalDebit = isResultAligned ? (result?.totalDebit ?? 0) : 0;
+  const totalCredit = isResultAligned ? (result?.totalCredit ?? 0) : 0;
+  const closingBalance = isResultAligned ? (result?.closingBalance ?? 0) : 0;
+  const rawRows = useMemo(
+    () => (isResultAligned ? (result?.transactions ?? []) : []),
+    [isResultAligned, result],
+  );
 
   // عمود بلا أي قيمة في كل صفوف الكشف لا يُعرض كعمود فراغات — ما لم يختره المستخدم.
   useEffect(() => {
@@ -644,8 +697,26 @@ export function StatementPage() {
       });
     }
 
-    if (quickFilter === "debit") rows = rows.filter((row) => row.debit > 0);
-    if (quickFilter === "credit") rows = rows.filter((row) => row.credit > 0);
+    if (quickFilter === "debit" || quickFilter === "inflow") rows = rows.filter((row) => row.debit > 0);
+    if (quickFilter === "credit" || quickFilter === "outflow") rows = rows.filter((row) => row.credit > 0);
+    if (quickFilter === "sales" && partyType === "customer") rows = rows.filter((row) => row.kind === "sale");
+    if (quickFilter === "sales" && partyType === "cash")
+      rows = rows.filter((row) => row.referenceType === "sales_invoice");
+    if (quickFilter === "purchases") rows = rows.filter((row) => row.kind === "sale");
+    if (quickFilter === "payments") rows = rows.filter((row) => row.kind === "payment");
+    if (quickFilter === "returns") rows = rows.filter((row) => row.kind === "return");
+    if (quickFilter === "unpaid")
+      rows = rows.filter(
+        (row) =>
+          row.kind === "sale" &&
+          (row.details?.remainingAmount ?? row.remainingAmount ?? 0) > 0.004,
+      );
+    if (quickFilter === "cash_invoices")
+      rows = rows.filter((row) => row.kind === "sale" && row.sourceKind === "informational");
+    if (quickFilter === "collections")
+      rows = rows.filter((row) => row.referenceType === "customer_payment");
+    if (quickFilter === "expenses") rows = rows.filter((row) => row.kind === "expense");
+    if (quickFilter === "transfers") rows = rows.filter((row) => row.kind === "transfer");
 
     // ── الفهارس المتقدمة ──
     const idx = movementIndex;
@@ -740,87 +811,127 @@ export function StatementPage() {
     [rawRows, partyType, lang],
   );
 
-  const paymentMethodOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          rawRows.map(
-            (row) =>
-              String(row.meta?.paymentMethod ?? "")
-                .trim()
-                .toLowerCase() || "none",
-          ),
-        ),
-      ).map((pm) => ({
-        value: pm,
-        label:
-          pm === "none"
-            ? ar
-              ? "بدون طريقة دفع"
-              : "No payment method"
-            : paymentMethodLabelFromCatalog(pm, ar ? "ar" : "en"),
-      })),
-    [rawRows, ar],
-  );
+  const paymentMethodOptions = useMemo(() => {
+    const methods = new Set<string>([...CORE_PAYMENT_METHOD_IDS, "split"]);
+    for (const row of rawRows) {
+      const pm = String(row.meta?.paymentMethod ?? "")
+        .trim()
+        .toLowerCase();
+      methods.add(pm || "none");
+    }
+    methods.add("none");
+    return Array.from(methods).map((pm) => ({
+      value: pm,
+      label:
+        pm === "none"
+          ? ar
+            ? "بدون طريقة دفع"
+            : "No payment method"
+          : paymentMethodLabelFromCatalog(pm, ar ? "ar" : "en"),
+    }));
+  }, [rawRows, ar]);
 
-  const filterDefinitions = [
-    { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
-    {
-      key: "kind",
-      label: ar ? "نوع الحركة" : "Movement type",
-      type: "select" as const,
-      options: kindOptions,
-    },
-    {
-      key: "payment_method",
-      label: ar ? "طريقة الدفع" : "Payment method",
-      type: "select" as const,
-      options: paymentMethodOptions,
-    },
-    {
-      key: "amount",
-      label: ar ? "قيمة الحركة" : "Movement amount",
-      type: "number-range" as const,
-    },
-    {
-      key: "debit",
-      label: ar ? "المدين" : "Debit",
-      type: "number-range" as const,
-    },
-    {
-      key: "credit",
-      label: ar ? "الدائن" : "Credit",
-      type: "number-range" as const,
-    },
-    {
-      key: "balance",
-      label: ar ? "الرصيد بعد الحركة" : "Running balance",
-      type: "number-range" as const,
-    },
-    {
-      key: "reference",
-      label: ar ? "رقم المرجع" : "Reference",
-      type: "select" as const,
-      options: [
-        { value: "has", label: ar ? "له مرجع" : "Has reference" },
-        { value: "none", label: ar ? "بدون مرجع" : "No reference" },
-      ],
-    },
-    {
-      key: "weekday",
-      label: ar ? "يوم الأسبوع" : "Weekday",
-      type: "select" as const,
-      options: (ar ? WEEKDAY_OPTIONS_AR : WEEKDAY_OPTIONS_EN).map((label, index) => ({
-        value: String(index),
-        label,
-      })),
-    },
-    {
-      key: "include_zero",
-      label: ar ? "إظهار الحركات المسددة" : "Include settled movements",
-      type: "boolean" as const,
-    },
-  ];
+  const filterDefinitions = useMemo(() => {
+    const base = [
+      { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
+      {
+        key: "kind",
+        label: ar ? "نوع الحركة" : "Movement type",
+        type: "select" as const,
+        options: kindOptions,
+      },
+      {
+        key: "payment_method",
+        label: ar ? "طريقة الدفع" : "Payment method",
+        type: "select" as const,
+        options: paymentMethodOptions,
+      },
+      {
+        key: "amount",
+        label: ar ? "قيمة الحركة" : "Movement amount",
+        type: "number-range" as const,
+      },
+      {
+        key: "debit",
+        label: ar ? "المدين" : "Debit",
+        type: "number-range" as const,
+      },
+      {
+        key: "credit",
+        label: ar ? "الدائن" : "Credit",
+        type: "number-range" as const,
+      },
+      {
+        key: "balance",
+        label: ar ? "الرصيد بعد الحركة" : "Running balance",
+        type: "number-range" as const,
+      },
+      {
+        key: "reference",
+        label: ar ? "رقم المرجع" : "Reference",
+        type: "select" as const,
+        options: [
+          { value: "has", label: ar ? "له مرجع" : "Has reference" },
+          { value: "none", label: ar ? "بدون مرجع" : "No reference" },
+        ],
+      },
+      {
+        key: "weekday",
+        label: ar ? "يوم الأسبوع" : "Weekday",
+        type: "select" as const,
+        options: (ar ? WEEKDAY_OPTIONS_AR : WEEKDAY_OPTIONS_EN).map((label, index) => ({
+          value: String(index),
+          label,
+        })),
+      },
+      {
+        key: "include_zero",
+        label: ar ? "إظهار الحركات المسددة" : "Include settled movements",
+        type: "boolean" as const,
+      },
+    ];
+    if (partyType === "cash") return base;
+    return [
+      ...base,
+      {
+        key: "party_balance",
+        label:
+          partyType === "supplier"
+            ? ar
+              ? "فهرس: المستحق للمورد"
+              : "Index: Owed to supplier"
+            : ar
+              ? "فهرس: مديونية العميل"
+              : "Index: Customer debt",
+        type: "number-range" as const,
+        placeholder: ar ? "مثال: 1000000" : "e.g. 1000000",
+      },
+      {
+        key: "party_balance_state",
+        label: ar ? "فهرس: حالة الرصيد" : "Index: Balance state",
+        type: "select" as const,
+        options: [
+          {
+            value: "positive",
+            label:
+              partyType === "supplier" ? (ar ? "علينا له" : "We owe") : ar ? "مدين" : "Owes us",
+          },
+          {
+            value: "negative",
+            label:
+              partyType === "supplier"
+                ? ar
+                  ? "له علينا رصيد مقدم"
+                  : "Advance"
+                : ar
+                  ? "دائن (رصيد مقدم)"
+                  : "Credit",
+          },
+          { value: "zero", label: ar ? "مُصفّر" : "Settled" },
+        ],
+      },
+    ];
+  }, [ar, partyType, kindOptions, paymentMethodOptions]);
 
   const movementFilterCount = MOVEMENT_FILTER_KEYS.filter((key) => {
     const value = recordFilters[key];
@@ -872,10 +983,28 @@ export function StatementPage() {
     if (deferredSearch.trim()) {
       parts.push(ar ? `بحث: ${deferredSearch.trim()}` : `Search: ${deferredSearch.trim()}`);
     }
-    if (quickFilter === "debit") {
-      parts.push(ar ? "عرض: المدين فقط" : "Quick: Debit only");
-    } else if (quickFilter === "credit") {
-      parts.push(ar ? "عرض: الدائن فقط" : "Quick: Credit only");
+    if (quickFilter !== "all") {
+      const quickLabels: Record<string, { ar: string; en: string }> = {
+        debit: { ar: "المدين فقط", en: "Debit only" },
+        credit: { ar: "الدائن فقط", en: "Credit only" },
+        inflow: { ar: "الوارد فقط", en: "Inflow only" },
+        outflow: { ar: "الصادر فقط", en: "Outflow only" },
+        sales: { ar: "فواتير البيع", en: "Sales" },
+        purchases: { ar: "فواتير التوريد", en: "Purchases" },
+        payments: { ar: "التحصيلات / السدادات", en: "Payments" },
+        returns: { ar: "المرتجعات", en: "Returns" },
+        unpaid: { ar: "غير مسددة", en: "Unpaid" },
+        cash_invoices: { ar: "الفواتير النقدية", en: "Cash invoices" },
+        collections: { ar: "تحصيلات العملاء", en: "Collections" },
+        expenses: { ar: "المصروفات", en: "Expenses" },
+        transfers: { ar: "التحويلات", en: "Transfers" },
+      };
+      const ql = quickLabels[quickFilter];
+      parts.push(
+        ar
+          ? `عرض: ${ql ? ql.ar : quickFilter}`
+          : `Quick: ${ql ? ql.en : quickFilter}`,
+      );
     }
     if (movementIndex.kind) {
       parts.push(
@@ -1126,7 +1255,6 @@ export function StatementPage() {
           </Ltr>
         );
       }
-      case "relatedDocument":
       case "paymentReference":
         return (
           <Ltr className="font-mono text-xs text-primary">{detailCellText(row, key, lang)}</Ltr>
@@ -1212,118 +1340,35 @@ export function StatementPage() {
     setSortValue(`${field}-${next.direction}`);
   }
 
-  const partyIndexDefinitions = useMemo(
-    () => [
-      {
-        key: "balance",
-        label:
-          partyType === "supplier"
-            ? ar
-              ? "المستحق للمورد"
-              : "Owed to supplier"
-            : ar
-              ? "مديونية العميل"
-              : "Customer debt",
-        type: "number-range" as const,
-        placeholder: ar ? "مثال: 1000000" : "e.g. 1000000",
-      },
-      {
-        key: "balance_state",
-        label: ar ? "حالة الرصيد" : "Balance state",
-        type: "select" as const,
-        options: [
-          {
-            value: "positive",
-            label:
-              partyType === "supplier" ? (ar ? "علينا له" : "We owe") : ar ? "مدين" : "Owes us",
-          },
-          {
-            value: "negative",
-            label:
-              partyType === "supplier"
-                ? ar
-                  ? "له علينا رصيد مقدم"
-                  : "Advance"
-                : ar
-                  ? "دائن (رصيد مقدم)"
-                  : "Credit",
-          },
-          { value: "zero", label: ar ? "مُصفّر" : "Settled" },
-        ],
-      },
-      {
-        key: "has_phone",
-        label: ar ? "رقم الجوال" : "Phone number",
-        type: "select" as const,
-        options: [
-          { value: "yes", label: ar ? "لديه رقم" : "Has phone" },
-          { value: "no", label: ar ? "بدون رقم" : "No phone" },
-        ],
-      },
-      {
-        key: "order",
-        label: ar ? "ترتيب القائمة" : "List order",
-        type: "select" as const,
-        options: [
-          { value: "balance-desc", label: ar ? "الرصيد: الأكبر" : "Balance: high" },
-          { value: "balance-asc", label: ar ? "الرصيد: الأصغر" : "Balance: low" },
-          { value: "name", label: ar ? "الاسم" : "Name" },
-        ],
-      },
-    ],
-    [ar, partyType],
+  const partyBalanceIndex = useMemo(
+    () => parseNumberRange(recordFilters.party_balance),
+    [recordFilters.party_balance],
   );
 
-  const partyBalanceIndex = useMemo(() => parseNumberRange(partyIndex.balance), [partyIndex]);
-
   const filteredParties = useMemo<PartyOption[]>(() => {
-    const state = typeof partyIndex.balance_state === "string" ? partyIndex.balance_state : "";
-    const phone = typeof partyIndex.has_phone === "string" ? partyIndex.has_phone : "";
-    const order = typeof partyIndex.order === "string" ? partyIndex.order : "";
-    const list = partyList.filter((party) => {
+    const state =
+      typeof recordFilters.party_balance_state === "string"
+        ? recordFilters.party_balance_state
+        : "";
+    return partyList.filter((party) => {
       const balance = Number(party.balance ?? 0);
       if (!matchesNumberRange(balance, partyBalanceIndex)) return false;
       if (state === "positive" && !(balance > 0.005)) return false;
       if (state === "negative" && !(balance < -0.005)) return false;
       if (state === "zero" && Math.abs(balance) > 0.005) return false;
-      if (phone === "yes" && !String(party.phone ?? "").trim()) return false;
-      if (phone === "no" && String(party.phone ?? "").trim()) return false;
       return true;
     });
-    if (order === "balance-desc")
-      list.sort((a, b) => Number(b.balance ?? 0) - Number(a.balance ?? 0));
-    else if (order === "balance-asc")
-      list.sort((a, b) => Number(a.balance ?? 0) - Number(b.balance ?? 0));
-    return list;
-  }, [partyList, partyIndex, partyBalanceIndex]);
+  }, [partyList, recordFilters.party_balance_state, partyBalanceIndex]);
 
-  const partyIndexActiveCount = Object.entries(partyIndex).filter(([key, value]) => {
-    if (key === "order" || value == null || value === "") return false;
-    if (typeof value === "object") return Boolean(value.from || value.to);
-    return true;
-  }).length;
-
-  const filteredPartiesTotal = useMemo(
-    () => filteredParties.reduce((sum, party) => sum + Number(party.balance ?? 0), 0),
-    [filteredParties],
-  );
-
-  function applyPartyIndex(next: FilterValues) {
-    setPartyIndex(next);
-    setPartyIndexOpen(false);
-  }
-
-  // لا نبدّل الحساب المختار تلقائيًا بصمت عند تفعيل الفهرس — نحتفظ باختيار المستخدم ونُنبّهه فقط.
-  const selectedOutsideIndex =
-    partyType !== "cash" &&
-    partyIndexActiveCount > 0 &&
-    Boolean(partyId) &&
-    !filteredParties.some((party) => party.id === partyId);
-
-  // تصفير الفهرس عند الانتقال بين كشف العملاء والموردين.
-  useEffect(() => {
-    setPartyIndex({});
-  }, [partyType]);
+  const partyIndexActiveCount =
+    partyType === "cash"
+      ? 0
+      : (["party_balance", "party_balance_state"] as const).filter((key) => {
+          const value = recordFilters[key];
+          if (value == null || value === "") return false;
+          if (typeof value === "object") return Boolean(value.from || value.to);
+          return true;
+        }).length;
 
   const selectedAccountOptions = useMemo<PartyOption[]>(
     () =>
@@ -1332,6 +1377,7 @@ export function StatementPage() {
         name: party.name,
         phone: party.phone,
         balance: party.balance,
+        is_system: party.is_system,
       })),
     [filteredParties],
   );
@@ -1350,7 +1396,8 @@ export function StatementPage() {
     [partyList],
   );
 
-  const statementFilterCount = (from || to ? 1 : 0) + (includeZero ? 1 : 0) + movementFilterCount;
+  const statementFilterCount =
+    (from || to ? 1 : 0) + (includeZero ? 1 : 0) + movementFilterCount + partyIndexActiveCount;
 
   /** شرائح الفلاتر النشطة تحت صف الحساب — قابلة للإزالة فرديًا مثل سجلات المبيعات. */
   const statementFilterChips = useMemo(() => {
@@ -1366,6 +1413,8 @@ export function StatementPage() {
     }
     for (const def of filterDefinitions) {
       if (def.key === "date" || def.key === "include_zero") continue;
+      if (partyType === "cash" && (def.key === "party_balance" || def.key === "party_balance_state"))
+        continue;
       const value = recordFilters[def.key];
       if (value == null || value === "") continue;
       let text = "";
@@ -1487,15 +1536,6 @@ export function StatementPage() {
               )}
             </div>
 
-            {(partyType === "customer" || partyType === "supplier") && (
-              <ToolbarAction
-                label={ar ? "فهرس" : "Index"}
-                icon={<ListFilter />}
-                badge={partyIndexActiveCount > 0 ? filteredParties.length : 0}
-                active={partyIndexOpen || partyIndexActiveCount > 0}
-                onClick={() => setPartyIndexOpen(true)}
-              />
-            )}
             <ToolbarAction
               label={ar ? "فلترة" : "Filter"}
               icon={<FilterIcon />}
@@ -1542,51 +1582,8 @@ export function StatementPage() {
           )}
         </div>
 
-        {partyIndexActiveCount > 0 && partyType !== "cash" && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2 text-[11px]">
-            <ListFilter className="h-3.5 w-3.5 text-primary" />
-            <span className="font-semibold text-foreground">
-              {ar
-                ? `${filteredParties.length} من ${partyList.length} ${partyType === "customer" ? "عميل" : "مورد"} مطابق للفهرس`
-                : `${filteredParties.length} of ${partyList.length} accounts match`}
-            </span>
-            {partyBalanceIndex && (
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-primary">
-                {describeNumberRange(partyBalanceIndex, ar)}
-              </span>
-            )}
-            <span className="text-muted-foreground">
-              {ar ? "إجمالي أرصدتهم:" : "Total balance:"}{" "}
-              <b className="font-mono text-foreground">
-                <Ltr>{money(filteredPartiesTotal)}</Ltr>
-              </b>
-            </span>
-            {filteredParties.length === 0 && (
-              <span className="text-amber-700">
-                {ar
-                  ? "لا توجد حسابات مطابقة — عدّل الفهرس."
-                  : "No matching accounts — adjust the index."}
-              </span>
-            )}
-            {selectedOutsideIndex && (
-              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-700 font-semibold">
-                {ar
-                  ? "الحساب المعروض حاليًا خارج نطاق الفهرس النشط"
-                  : "Currently selected account is outside the active index"}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setPartyIndex({})}
-              className="ms-auto font-bold text-primary hover:underline"
-            >
-              {ar ? "إلغاء الفهرس" : "Clear index"}
-            </button>
-          </div>
-        )}
-
         {/* بطاقات الإجماليات الأربع — بعناوين سياقية صحيحة لكل نوع حساب */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:hidden">
           <VortexMetricCard
             animateValue
             tinted
@@ -1594,7 +1591,7 @@ export function StatementPage() {
             title={ar ? "إجمالي الحركات" : "Total movements"}
             value={rawRows.length}
             type="count"
-            subtitle={ar ? "عملية دفترية في الكشف" : "ledger entries in statement"}
+            subtitle={ar ? "حركة في الكشف" : "movements in statement"}
             icon={<Activity className="text-sky-500" />}
             tone="info"
           />
@@ -1654,7 +1651,13 @@ export function StatementPage() {
             value={closingBalance}
             type="currency"
             currency={currencySymbol}
-            subtitle={ar ? "الرصيد بعد آخر حركة" : "Balance after latest movement"}
+            subtitle={
+              isResultAligned && result
+                ? directionLabel(result.direction, partyType, lang)
+                : ar
+                  ? "الرصيد بعد آخر حركة"
+                  : "Balance after latest movement"
+            }
             icon={<WalletCards className="text-primary" />}
             tone="default"
             highlight
@@ -1662,12 +1665,14 @@ export function StatementPage() {
         </div>
 
         {isResultAligned && result ? (
-          <StatementAccountInsights
-            result={result}
-            entityType={partyType}
-            lang={ar ? "ar" : "en"}
-            currencySymbol={currencySymbol}
-          />
+          <div className="print:hidden">
+            <StatementAccountInsights
+              result={result}
+              entityType={partyType}
+              lang={ar ? "ar" : "en"}
+              currencySymbol={currencySymbol}
+            />
+          </div>
         ) : null}
 
         {partialData && warnings.length > 0 && (
@@ -1701,16 +1706,6 @@ export function StatementPage() {
           </div>
         )}
 
-        <RecordsFilterPanel
-          open={partyIndexOpen}
-          onClose={() => setPartyIndexOpen(false)}
-          definitions={partyIndexDefinitions}
-          values={partyIndex}
-          onSubmit={applyPartyIndex}
-          title={
-            ar ? (partyType === "customer" ? "فهرس العملاء" : "فهرس الموردين") : "Accounts index"
-          }
-        />
         <RecordsFilterPanel
           open={filtersOpen}
           onClose={() => setFiltersOpen(false)}
@@ -1792,7 +1787,7 @@ export function StatementPage() {
               columns={recordColumns}
               sort={controlledSort}
               onSortChange={setSortFromTable}
-              loading={Boolean(partyId) && isLoading}
+              loading={isSwitchingType || loadingParties || (Boolean(partyId) && isLoading)}
               error={isError ? error : null}
               onRetry={() => void refetch()}
               minWidth={720}
@@ -1837,10 +1832,13 @@ export function StatementPage() {
                   columns={statementColumnDefs}
                   columnVisibility={visibleColumns}
                   onToggleColumn={(key) =>
-                    setVisibleColumns((current) => ({
-                      ...current,
-                      [key]: !visibleColumns[key as StatementFieldKey],
-                    }))
+                    setVisibleColumns((current) => {
+                      const scoped = scopeStatementColumnVisibility(partyType, current);
+                      return {
+                        ...current,
+                        [key]: !scoped[key as StatementFieldKey],
+                      };
+                    })
                   }
                   onResetColumns={() => setVisibleColumns({})}
                 >
@@ -1848,48 +1846,133 @@ export function StatementPage() {
                     value={quickFilter}
                     onChange={setQuickFilter}
                     ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
-                    items={[
-                      {
-                        id: "all",
-                        label: ar ? "الكل" : "All",
-                        count: rawRows.length,
-                        tone: "primary",
-                      },
-                      {
-                        id: "debit",
-                        label:
-                          partyType === "customer"
-                            ? ar
-                              ? "مدين (فواتير)"
-                              : "Debit (Sales)"
-                            : partyType === "supplier"
-                              ? ar
-                                ? "مدين (سدادات)"
-                                : "Debit (Payments)"
-                              : ar
-                                ? "وارد"
-                                : "Incoming",
-                        count: rawRows.filter((row) => row.debit > 0).length,
-                        tone: "success",
-                      },
-                      {
-                        id: "credit",
-                        label:
-                          partyType === "customer"
-                            ? ar
-                              ? "دائن (سدادات)"
-                              : "Credit (Payments)"
-                            : partyType === "supplier"
-                              ? ar
-                                ? "دائن (فواتير)"
-                                : "Credit (Purchases)"
-                              : ar
-                                ? "صادر"
-                                : "Outgoing",
-                        count: rawRows.filter((row) => row.credit > 0).length,
-                        tone: "warning",
-                      },
-                    ]}
+                    items={
+                      partyType === "customer"
+                        ? [
+                            {
+                              id: "all",
+                              label: ar ? "الكل" : "All",
+                              count: rawRows.length,
+                              tone: "primary",
+                            },
+                            {
+                              id: "sales",
+                              label: ar ? "فواتير البيع" : "Sales",
+                              count: rawRows.filter((r) => r.kind === "sale").length,
+                              tone: "info",
+                            },
+                            {
+                              id: "payments",
+                              label: ar ? "التحصيلات" : "Payments",
+                              count: rawRows.filter((r) => r.kind === "payment").length,
+                              tone: "success",
+                            },
+                            {
+                              id: "returns",
+                              label: ar ? "المرتجعات" : "Returns",
+                              count: rawRows.filter((r) => r.kind === "return").length,
+                              tone: "warning",
+                            },
+                            {
+                              id: "unpaid",
+                              label: ar ? "غير مسددة" : "Unpaid",
+                              count: rawRows.filter(
+                                (r) =>
+                                  r.kind === "sale" &&
+                                  (r.details?.remainingAmount ?? r.remainingAmount ?? 0) > 0.004,
+                              ).length,
+                              tone: "danger",
+                            },
+                            {
+                              id: "cash_invoices",
+                              label: ar ? "نقدية" : "Cash invoices",
+                              count: rawRows.filter(
+                                (r) => r.kind === "sale" && r.sourceKind === "informational",
+                              ).length,
+                            },
+                          ]
+                        : partyType === "supplier"
+                          ? [
+                              {
+                                id: "all",
+                                label: ar ? "الكل" : "All",
+                                count: rawRows.length,
+                                tone: "primary",
+                              },
+                              {
+                                id: "purchases",
+                                label: ar ? "فواتير التوريد" : "Purchases",
+                                count: rawRows.filter((r) => r.kind === "sale").length,
+                                tone: "info",
+                              },
+                              {
+                                id: "payments",
+                                label: ar ? "السدادات" : "Payments",
+                                count: rawRows.filter((r) => r.kind === "payment").length,
+                                tone: "success",
+                              },
+                              {
+                                id: "returns",
+                                label: ar ? "المرتجعات" : "Returns",
+                                count: rawRows.filter((r) => r.kind === "return").length,
+                                tone: "warning",
+                              },
+                              {
+                                id: "unpaid",
+                                label: ar ? "غير مسددة" : "Unpaid",
+                                count: rawRows.filter(
+                                  (r) =>
+                                    r.kind === "sale" &&
+                                    (r.details?.remainingAmount ?? r.remainingAmount ?? 0) > 0.004,
+                                ).length,
+                                tone: "danger",
+                              },
+                            ]
+                          : [
+                              {
+                                id: "all",
+                                label: ar ? "الكل" : "All",
+                                count: rawRows.length,
+                                tone: "primary",
+                              },
+                              {
+                                id: "inflow",
+                                label: ar ? "وارد" : "Inflow",
+                                count: rawRows.filter((r) => r.debit > 0).length,
+                                tone: "success",
+                              },
+                              {
+                                id: "outflow",
+                                label: ar ? "صادر" : "Outflow",
+                                count: rawRows.filter((r) => r.credit > 0).length,
+                                tone: "danger",
+                              },
+                              {
+                                id: "sales",
+                                label: ar ? "مبيعات نقدية" : "Cash sales",
+                                count: rawRows.filter((r) => r.referenceType === "sales_invoice")
+                                  .length,
+                                tone: "info",
+                              },
+                              {
+                                id: "collections",
+                                label: ar ? "تحصيلات" : "Collections",
+                                count: rawRows.filter((r) => r.referenceType === "customer_payment")
+                                  .length,
+                              },
+                              {
+                                id: "expenses",
+                                label: ar ? "مصروفات" : "Expenses",
+                                count: rawRows.filter((r) => r.kind === "expense").length,
+                                tone: "warning",
+                              },
+                              {
+                                id: "transfers",
+                                label: ar ? "تحويلات" : "Transfers",
+                                count: rawRows.filter((r) => r.kind === "transfer").length,
+                              },
+                            ]
+                    }
                   />
                 </RecordsToolbar>
               }
