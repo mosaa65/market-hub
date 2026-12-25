@@ -38,6 +38,7 @@ import {
   Percent,
   Wand2,
   ReceiptText,
+  Undo2,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { CustodyDeliveryFinder } from "@/components/milling/custody-delivery-finder";
@@ -54,6 +55,16 @@ import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labe
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "@/components/ui/sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { ModuleGuard } from "@/lib/modules";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -66,6 +77,7 @@ import {
 import {
   executeUpdateMillingOperation,
   getMillingOperationEditContext,
+  reverseMillingOperation,
 } from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
@@ -105,6 +117,9 @@ import {
   millingFeeTotalsParts,
   useMillingFeeCheckout,
 } from "@/components/milling/milling-fee-checkout";
+import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
@@ -163,6 +178,8 @@ function MillingMillPage() {
   const isEditMode = Boolean(editId);
   const [editReason, setEditReason] = useState("");
   const [hydratedEditId, setHydratedEditId] = useState("");
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseReason, setReverseReason] = useState("");
 
   // الحقول الأساسية
   const [customerId, setCustomerId] = useState(initialCustomerId || "");
@@ -226,6 +243,28 @@ function MillingMillPage() {
   const [notes, setNotes] = useState("");
   /** الفاقد والملاحظة مطويان افتراضياً تحت زر «معلومات إضافية» كما في سلة نقطة البيع. */
   const [showExtra, setShowExtra] = useState(false);
+  /** سند النجاح بعد اعتماد عملية الطحن: بطاقة «تم تسجيل عملية الطحن» مع أزرار الطباعة والواتساب. */
+  const [millingSuccess, setMillingSuccess] = useState<{
+    number: string;
+    invoiceId: string | null;
+    invoiceNumber: string | null;
+    feeQuantity: number;
+    subtotal: number;
+    discount: number;
+    total: number;
+    paid: number;
+    remaining: number;
+    paymentMethod: string | null;
+    date: string;
+    customerId: string;
+    customerName: string;
+    customerPhone: string | null;
+    warehouseName: string;
+    grains: Array<{ name: string; bags: number; kg: number }>;
+    outputs: Array<{ name: string; bags: number; kg: number }>;
+  } | null>(null);
+  /** سند طباعة معاينة عملية الطحن المعتمدة (يشبه سند سجل عمليات الطحن). */
+  const [successPrintDoc, setSuccessPrintDoc] = useState<UnifiedDocumentData | null>(null);
   // تكاليف التشغيل (الديزل) مطلوبة فقط متى كانت مفعّلة في الإعدادات.
   const operatingCostsEnabled = Boolean(costsSettings.data?.enabled);
   const canPostMilling =
@@ -373,13 +412,15 @@ function MillingMillPage() {
     });
     setPackaging({
       ...EMPTY_PACKAGING,
+      // «ضمن الخدمة» فقط — المفوترة وأكياس العميل تُعكس بتعديل العملية ثم يعاد صرفها،
+      // ونعرضها هنا للاطلاع بلا سعر وبلا إعادة إرسال (لا يتغير أثرها).
       lines: (ctx.packaging ?? [])
-        .filter((p) => p.billing === "INCLUDED")
+        .filter((p) => p.direction === "ISSUED")
         .map((p) => ({
           productId: p.productId,
           quantity: String(p.quantity),
-          billing: "INCLUDED" as const,
-          unitPrice: "",
+          billing: (p.billing === "BILLED" ? "BILLED" : "INCLUDED") as "BILLED" | "INCLUDED",
+          unitPrice: p.billing === "BILLED" ? String(p.unitPrice) : "",
         })),
     });
     setNotes(ctx.notes ?? "");
@@ -718,7 +759,12 @@ function MillingMillPage() {
   const feeEnabled = !isEditMode && (costsSettings.data?.feeStage ?? "milling") === "milling";
   const packagingItems = usePackagingItems(warehouseId);
   const pkgTotals = packagingTotals(packaging, packagingItems.items);
-  const packagingBlock = packagingBlockingReason(packaging, packagingItems.items, feeEnabled);
+  const packagingBlock = packagingBlockingReason(
+    packaging,
+    packagingItems.items,
+    feeEnabled,
+    isEditMode,
+  );
   // أجور الطحن والتجهيز والدفع — نُقلت من شاشة الاستلام إلى عملية الطحن نفسها.
   const feeCheckout = useMillingFeeCheckout({
     enabled: feeEnabled,
@@ -825,7 +871,7 @@ function MillingMillPage() {
           dieselProductId: operationCosts.dieselProductId || "",
           dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
           directLaborCost: Number(operationCosts.directLaborCost) || 0,
-          packaging: packagingPayload(packaging).packaging,
+          packaging: packagingPayload(packaging).packaging.filter((l) => l.billing === "INCLUDED"),
           notes: notes.trim() || null,
           editReason,
           expectedRevision: editContext.data?.revisionCount,
@@ -878,7 +924,15 @@ function MillingMillPage() {
         return;
       }
       const fee = (res as any).fee as
-        { invoiceId: string | null; invoiceNumber: string | null; remaining: number } | undefined;
+        | {
+            invoiceId: string | null;
+            invoiceNumber: string | null;
+            feeQuantity?: number;
+            total?: number;
+            paid?: number;
+            remaining?: number;
+          }
+        | undefined;
       // إشعار الانتقال إلى التسليم (دقيقتان): يجهّز شاشة التسليم بنفس العميل
       // والمستودع والنواتج المطحونة وكمياتها. تُلتقط القيم قبل تفريغ النموذج.
       const handoffCustomerId = customerId;
@@ -888,8 +942,54 @@ function MillingMillPage() {
         .map((o) => ({ itemId: o.itemId, bags: Number(o.bags) || 0, kg: Number(o.kg) || 0 }));
       const handoffCustomerName =
         (customers.data ?? []).find((c) => c.id === handoffCustomerId)?.name ?? "";
+      const handoffCustomerPhone =
+        (customers.data ?? []).find((c) => c.id === handoffCustomerId)?.phone ?? null;
       const handoffKg = handoffLines.reduce((sum, l) => sum + l.kg, 0);
       const handoffBags = handoffLines.reduce((sum, l) => sum + l.bags, 0);
+      // سند النجاح (بطاقة «تم تسجيل عملية الطحن» مع أزرار الطباعة والواتساب):
+      // يُبنى من لقطة القيم قبل تفريغ النموذج، وبنفس نمط سند الاستلام والتسليم.
+      const grainSnapshot = grains
+        .filter((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0))
+        .map((g) => {
+          const item = (balances.data ?? []).find((b) => b.item_id === g.itemId);
+          return {
+            name: item?.name_ar || "حبوب",
+            bags: Number(g.bags) || 0,
+            kg: Number(g.kg) || 0,
+          };
+        });
+      const outputSnapshot = outputs
+        .filter((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0))
+        .map((o) => {
+          const item = (outputItems.data ?? []).find((p) => p.id === o.itemId);
+          return {
+            name: item?.name_ar || item?.name || "ناتج",
+            bags: Number(o.bags) || 0,
+            kg: Number(o.kg) || 0,
+          };
+        });
+      setMillingSuccess({
+        number: docNumber,
+        invoiceId: fee?.invoiceId ?? null,
+        invoiceNumber: fee?.invoiceNumber ?? null,
+        feeQuantity: Number(fee?.feeQuantity ?? 0),
+        subtotal: Number(fee?.total ?? 0),
+        discount: feeCheckout.currentDiscount || 0,
+        total: Number(fee?.total ?? 0),
+        paid: Number(fee?.paid ?? 0),
+        remaining: Number(fee?.remaining ?? 0),
+        paymentMethod: feeCheckout.paymentMethod || null,
+        date: new Date().toISOString(),
+        customerId: handoffCustomerId,
+        customerName: handoffCustomerName,
+        customerPhone: handoffCustomerPhone,
+        warehouseName:
+          (warehouses.data ?? []).find((w) => w.id === handoffWarehouseId)?.name_ar ||
+          (warehouses.data ?? []).find((w) => w.id === handoffWarehouseId)?.name ||
+          "—",
+        grains: grainSnapshot,
+        outputs: outputSnapshot,
+      });
       // بطاقتان متراكمتان بنفس تصميم إشعارات الاستلام: نجاح العملية برقمها، ثم
       // الخطوة التالية (التسليم) بزر أيقوني صغير.
       toast.success(docNumber ? `تم تسجيل عملية الطحن ${docNumber}` : "تم تسجيل عملية الطحن", {
@@ -972,6 +1072,76 @@ function MillingMillPage() {
     feeCheckout.reset();
     grainSearchInputRef.current?.focus();
   }
+
+  /** يبني سند طباعة عملية الطحن المعتمدة من لقطة السند ويفتح المعاينة. */
+  function openSuccessPrint() {
+    if (!millingSuccess) return;
+    const doc: UnifiedDocumentData = {
+      docType: "mill_document",
+      id: millingSuccess.number,
+      title: "سند تشغيل وطحن الحبوب",
+      number: millingSuccess.number,
+      relatedRef: millingSuccess.invoiceNumber
+        ? `فاتورة أجور ${millingSuccess.invoiceNumber}`
+        : undefined,
+      date: millingSuccess.date,
+      partyLabel: "العميل:",
+      partyName: millingSuccess.customerName,
+      partyPhone: millingSuccess.customerPhone || undefined,
+      warehouse: millingSuccess.warehouseName,
+      movementType: "طحن حبوب أمانات",
+      status: "تم الطحن",
+      subtotal: millingSuccess.subtotal,
+      discount: millingSuccess.discount,
+      total: millingSuccess.total,
+      paid: millingSuccess.paid,
+      balance: millingSuccess.remaining,
+      currency: currencySymbol,
+      lines: [
+        ...millingSuccess.grains.map((g) => ({
+          product: `حبوب مصروفة: ${g.name}`,
+          qty: g.bags || g.kg,
+          unit: g.bags ? "" : "كجم",
+          note: g.bags && g.kg ? `${fmtNum(g.kg)} كجم` : undefined,
+        })),
+        ...millingSuccess.outputs.map((o) => ({
+          product: `ناتج: ${o.name}`,
+          qty: o.bags || o.kg,
+          unit: o.bags ? "" : "كجم",
+          note: o.bags && o.kg ? `${fmtNum(o.kg)} كجم` : undefined,
+        })),
+      ],
+      options: { showFinancialDetails: false, showBarcode: true, showSignatures: true },
+    } as UnifiedDocumentData;
+    setMillingSuccess(null);
+    setSuccessPrintDoc(doc);
+  }
+
+  // عكس الطحنة من شاشة التعديل (عندما تحجب فاتورة الأجور تعديل الكميات):
+  // يعكس كل الآثار ويلغي الفاتورة ثم يعود لسجل العمليات لإعادة التسجيل.
+  const reverseMutation = useMutation({
+    mutationFn: async () => {
+      if (!editId) return { ok: false as const, message: "لا توجد عملية محددة" };
+      const res = await reverseMillingOperation(editId, reverseReason.trim());
+      if (!res.ok) return { ok: false as const, message: res.message };
+      return { ok: true as const, data: res.data };
+    },
+    onSuccess: (res) => {
+      if (!res.ok) {
+        toast.error(res.message || "تعذر عكس الطحنة");
+        return;
+      }
+      toast.success(
+        `تم عكس الطحنة ${editId} — أُعيد ${fmtNum(res.data?.grainsReturnedKg ?? 0)} كجم حبوب للأمانة، أعد تسجيل العملية بالكميات الصحيحة`,
+      );
+      setReverseOpen(false);
+      setReverseReason("");
+      setHydratedEditId("");
+      void qc.invalidateQueries({ queryKey: ["milling"] });
+      void navigate({ to: "/milling/operations" });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
+  });
 
   // اختصار Ctrl+Enter للحفظ السريع
   useEffect(() => {
@@ -1084,11 +1254,23 @@ function MillingMillPage() {
                 ) : editContext.data?.reversedAt ? (
                   <p className="text-[11px] text-rose-500">هذه العملية معكوسة ولا يمكن تعديلها.</p>
                 ) : (editContext.data?.blockers?.length ?? 0) > 0 ? (
-                  <ul className="text-[11px] text-rose-500 list-disc ps-4">
-                    {editContext.data!.blockers.map((b) => (
-                      <li key={b}>{b}</li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <ul className="text-[11px] text-rose-500 list-disc ps-4">
+                      {editContext.data!.blockers.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                    {editContext.data!.blockers.some((b) => b.includes("فاتورة أجور")) && (
+                      <button
+                        type="button"
+                        onClick={() => setReverseOpen(true)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-bold text-white shadow-xs transition hover:bg-rose-700 active:scale-95 cursor-pointer"
+                      >
+                        <Undo2 className="size-3.5" />
+                        عكس الطحنة ثم إعادة التسجيل
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <input
                     value={editReason}
@@ -1335,6 +1517,7 @@ function MillingMillPage() {
                   value={packaging}
                   onChange={setPackaging}
                   billingAllowed={feeEnabled}
+                  billingLocked={isEditMode}
                   currency={currencySymbol}
                   disabled={submit.isPending}
                 />
@@ -1752,6 +1935,85 @@ function MillingMillPage() {
           disabled={submit.isPending}
         />
 
+        {/* سند النجاح بعد اعتماد عملية الطحن: بطاقة «تم تسجيل عملية الطحن» مع رقم
+            الفاتورة والمبلغ وأزرار الطباعة وواتساب — بنفس نمط شاشتي الاستلام والتسليم. */}
+        {millingSuccess && (
+          <OperationSuccessModal
+            open={Boolean(millingSuccess)}
+            onClose={() => setMillingSuccess(null)}
+            operationId={`milling-op-${millingSuccess.number}`}
+            title="تم اعتماد عملية الطحن بنجاح"
+            subtitle="سند تشغيل وطحن الحبوب — يمكنك طباعته أو إرساله للعميل عبر واتساب."
+            amount={millingSuccess.total > 0 ? millingSuccess.total : undefined}
+            currency={currencySymbol}
+            referenceNumber={millingSuccess.number}
+            customer={
+              millingSuccess.customerId
+                ? {
+                    id: millingSuccess.customerId,
+                    name: millingSuccess.customerName,
+                    phone: millingSuccess.customerPhone || undefined,
+                    balance: null,
+                  }
+                : null
+            }
+            invoice={
+              millingSuccess.invoiceNumber
+                ? {
+                    id: millingSuccess.invoiceId || millingSuccess.number,
+                    invoiceNumber: millingSuccess.invoiceNumber,
+                    date: millingSuccess.date,
+                    subtotal: millingSuccess.subtotal,
+                    discount: millingSuccess.discount,
+                    total: millingSuccess.total,
+                    paid: millingSuccess.paid,
+                    remaining: millingSuccess.remaining,
+                    status: millingSuccess.remaining === 0 ? "paid" : "partial",
+                  }
+                : null
+            }
+            eventType="milling_processing"
+            onPrint={openSuccessPrint}
+            millingContext={{
+              stage: "milled",
+              ticketNumber: millingSuccess.number,
+              invoiceNumber: millingSuccess.invoiceNumber,
+              date: millingSuccess.date,
+              status: "تم الطحن",
+              grainLines: millingSuccess.grains.map((g) => ({
+                name: g.name,
+                bags: g.bags,
+                weightKg: g.kg,
+              })),
+              bagCount: millingSuccess.grains.reduce((s, g) => s + g.bags, 0),
+              totalWeightKg: millingSuccess.grains.reduce((s, g) => s + g.kg, 0),
+              items: millingSuccess.outputs.map((o) => ({
+                name: o.name,
+                bags: o.bags,
+                weightKg: o.kg,
+              })),
+              serviceLines:
+                millingSuccess.total > 0
+                  ? [
+                      {
+                        name: feeCheckout.serviceItem?.name_ar || "أجور الطحن والتجهيز",
+                        quantity: millingSuccess.feeQuantity || null,
+                        unit: feeCheckout.unitLabel,
+                        unitPrice: Number(feeCheckout.feePerUnit) || null,
+                        total: millingSuccess.subtotal,
+                      },
+                    ]
+                  : undefined,
+              subtotal: millingSuccess.subtotal,
+              discount: millingSuccess.discount,
+              grandTotal: millingSuccess.total,
+              paidAmount: millingSuccess.paid,
+              remainingAmount: millingSuccess.remaining,
+              paymentMethod: millingSuccess.paymentMethod,
+            }}
+          />
+        )}
+
         {/* نافذة إضافة ناتج جديد من داخل الشاشة */}
         <QuickProductDialog
           open={quickOutputOpen}
@@ -1807,6 +2069,72 @@ function MillingMillPage() {
             }, 100);
           }}
         />
+
+        {/* معاينة وطباعة سند تشغيل وطحن الحبوب بعد الاعتماد */}
+        {successPrintDoc && (
+          <LuxuryPrintPreviewModal
+            open={Boolean(successPrintDoc)}
+            onClose={() => setSuccessPrintDoc(null)}
+            doc={successPrintDoc}
+            documentType="mill_document"
+            title="معاينة وطباعة سند تشغيل وطحن الحبوب"
+          />
+        )}
+
+        {/* تأكيد عكس الطحنة من شاشة التعديل (عندما تحجب فاتورة الأجور التعديل) */}
+        <Dialog
+          open={reverseOpen}
+          onOpenChange={(open) => {
+            if (!reverseMutation.isPending) {
+              setReverseOpen(open);
+              if (!open) setReverseReason("");
+            }
+          }}
+        >
+          <DialogContent dir="rtl" className="sm:max-w-md">
+            <DialogHeader className="text-start">
+              <DialogTitle className="flex items-center gap-2">
+                <Undo2 className="size-5 text-rose-500" />
+                عكس الطحنة {editId}
+              </DialogTitle>
+              <DialogDescription>
+                ستُعكس كل آثار العملية (إعادة الحبوب للأمانة وسحب النواتج وإعادة الوقود ومواد التعبئة
+                وعكس القيود) وتُلغى فاتورة الأجور المرتبطة بها، ثم يمكنك إعادة تسجيلها بالكميات
+                الصحيحة. لا يمكن التراجع عن العكس.
+              </DialogDescription>
+            </DialogHeader>
+            <Textarea
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              placeholder="سبب العكس (إلزامي) — مثال: تصحيح كمية الدقيق"
+              rows={3}
+            />
+            <DialogFooter className="gap-2 sm:justify-start">
+              <Button
+                onClick={() => reverseMutation.mutate()}
+                disabled={reverseReason.trim().length < 3 || reverseMutation.isPending}
+                className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+              >
+                {reverseMutation.isPending ? (
+                  <RefreshCw className="size-4 animate-spin" />
+                ) : (
+                  <Undo2 className="size-4" />
+                )}
+                تأكيد العكس
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setReverseOpen(false);
+                  setReverseReason("");
+                }}
+                disabled={reverseMutation.isPending}
+              >
+                إلغاء
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </ModuleGuard>
   );

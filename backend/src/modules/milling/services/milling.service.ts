@@ -854,11 +854,6 @@ export class MillingService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingEditRole(session, tx);
       const settings = await this.millingCostsSettings(tx);
-      if (!settings.enabled) {
-        throw new BusinessRuleError(
-          "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن إعادة ترحيل وقود وأجور العملية",
-        );
-      }
       const reason = (input.editReason ?? "").trim();
       if (reason.length < 3) throw new ValidationError("سبب التعديل إلزامي (3 أحرف على الأقل)");
 
@@ -896,10 +891,15 @@ export class MillingService {
             billing: "INCLUDED" as const,
             unitPrice: 0,
           })),
-      );
-      if (nextPackaging.some((l) => l.billing !== "INCLUDED")) {
+      ).filter((l) => l.billing === "INCLUDED");
+      if (settings.enabled && input.packaging?.some((l) => l.billing !== "INCLUDED")) {
         throw new BusinessRuleError(
           "لا يمكن إضافة مواد تعبئة مفوترة عند التعديل — اجعلها «ضمن الخدمة» أو اعكس العملية وأعد تسجيلها",
+        );
+      }
+      if (!settings.enabled && nextPackaging.length > 0) {
+        throw new BusinessRuleError(
+          "ميزة تكاليف الطحن معطلة في إعدادات المنشأة — لا يمكن تعديل مواد التعبئة لهذه العملية",
         );
       }
       if (nextPackaging.length > 0) await assertPackagingSchema(tx);
@@ -942,16 +942,19 @@ export class MillingService {
         }
       }
 
-      // 3) إعادة ترحيل التكاليف
-      const costs = await this.postOperationCostEntries(session, tx, {
-        operationId: op.operation_id,
-        operationNumber: op.operation_number,
-        warehouseId: op.warehouse_id,
-        dieselProductId: input.dieselProductId,
-        dieselQuantity: input.dieselQuantity,
-        directLaborCost: input.directLaborCost ?? 0,
-      });
-      if (!costs.productId || costs.quantity <= 0) {
+      // 3) إعادة ترحيل التكاليف (عند تعطيل ميزة التكاليف: بلا وقود ولا عمالة)
+      const costs = settings.enabled
+        ? await this.postOperationCostEntries(session, tx, {
+            operationId: op.operation_id,
+            operationNumber: op.operation_number,
+            warehouseId: op.warehouse_id,
+            dieselProductId: input.dieselProductId,
+            dieselQuantity: input.dieselQuantity,
+            directLaborCost: input.directLaborCost ?? 0,
+            entryDate: op.created_at ? String(op.created_at).slice(0, 10) : null,
+          })
+        : { productId: null, quantity: 0, dieselCost: 0, dieselUnitCost: 0, laborCost: 0 };
+      if (settings.enabled && (!costs.productId || costs.quantity <= 0)) {
         throw new BusinessRuleError("يجب اختيار صنف الديزل وتحديد الكمية المصروفة لكل عملية طحن");
       }
       if (nextPackaging.length > 0) {
@@ -1046,7 +1049,7 @@ export class MillingService {
       );
 
       const updatedOp = await this.lockOperationRow(tx, op.operation_number);
-      const after = await this.loadOperationLines(tx, op.operation_number);
+      const afterLines = await this.loadOperationLines(tx, op.operation_number);
       await this.custodyDocRepo.insertMillingRevision(tx, {
         documentType: "milling_operation",
         documentId: op.operation_id,
@@ -1055,7 +1058,7 @@ export class MillingService {
         editReason: reason,
         editedBy: session.userId,
         beforeSnapshot,
-        afterSnapshot: this.operationSnapshot(updatedOp, after),
+        afterSnapshot: this.operationSnapshot(updatedOp, afterLines),
         reversedJournalEntryId: reversedEntryIds[0] ?? null,
         newJournalEntryId: null,
       });
@@ -1651,7 +1654,10 @@ export class MillingService {
               moi.prepaid_quantity_applied::text, moi.fee_quantity::text,
               moi.gross_amount::text, moi.discount::text, moi.total::text,
               moi.reversed_at, si.invoice_number, si.status::text AS invoice_status,
-              si.paid::text AS invoice_paid, si.sale_date::text AS sale_date
+              (SELECT si2.paid::text FROM public.sales_invoices si2 WHERE si2.id = moi.sales_invoice_id)
+                AS invoice_paid,
+              (SELECT (si2.created_at AT TIME ZONE 'Asia/Riyadh')::date::text
+                 FROM public.sales_invoices si2 WHERE si2.id = moi.sales_invoice_id) AS sale_date
          FROM public.milling_operation_invoices moi
          LEFT JOIN public.sales_invoices si ON si.id = moi.sales_invoice_id
         WHERE moi.operation_id = $1::uuid

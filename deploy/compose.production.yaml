@@ -165,8 +165,15 @@ services:
       BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-tenant-backups}
       BACKUP_STORAGE_PREFIX: ${BACKUP_STORAGE_PREFIX:-system/}
       BACKUP_HOST_PATH: ${BACKUP_HOST_PATH:-./backups}
+      BACKUP_ADDITIONAL_PATH_1: ${BACKUP_ADDITIONAL_PATH_1:-}
+      BACKUP_ADDITIONAL_PATH_2: ${BACKUP_ADDITIONAL_PATH_2:-}
+      BACKUP_ADDITIONAL_PATH_3: ${BACKUP_ADDITIONAL_PATH_3:-}
     volumes:
       - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
+      # مسارات النسخ الإضافية: تُربط دائماً حتى تتمكن الحاوية من الكتابة عليها.
+      - ${BACKUP_ADDITIONAL_PATH_1:-./backups-2}:/var/lib/vortex-backups-1
+      - ${BACKUP_ADDITIONAL_PATH_2:-./backups-3}:/var/lib/vortex-backups-2
+      - ${BACKUP_ADDITIONAL_PATH_3:-./backups-4}:/var/lib/vortex-backups-3
     expose:
       - "3001"
     networks:

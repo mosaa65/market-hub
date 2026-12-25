@@ -4,6 +4,7 @@
 !package-lock.json
 !tsconfig.json
 !nest-cli.json
+!docker-entrypoint-backup-worker.sh
 !src/
 !src/**
 # Keep test source out of the Docker build context and production dist image.
