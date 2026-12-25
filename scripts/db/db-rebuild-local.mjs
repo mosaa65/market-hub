@@ -24,7 +24,7 @@ const REPO = resolve(process.cwd());
 const STACK = join(REPO, "deploy/supabase-stack");
 const MIGRATIONS = join(REPO, "supabase/migrations");
 const DB_VOLUME = join(STACK, "volumes/db/data");
-const DB_CONTAINER = "vortex-erp-premium-db";
+const DB_CONTAINER = "supabase-db";
 const COMPOSE_ARGS = [
   "--project-name",
   "supabase",
@@ -228,6 +228,10 @@ psql(
 // مسح شامل لمخطط public قبل الترحيلات — يضمن أن كل جولة تبدأ من صفحة بيضاء
 // (مخلفات جولة فاشلة لا تفسد الترحيلات غير الـ idempotent مثل 001 و 002)
 psqlFile(join(REPO, "scripts/db/db-rebuild-clean-public.sql"));
+// بدء الدلاء المطلوبة مبكراً: ترحيل 20261216000001 يتحقق من وجود دلو
+// tenant-backups قبل أن يحين موعد بذور النظام (13_storage_buckets).
+// البذرة idempotent ولا تلمس مخطط public؛ تتطلب فقط storage.buckets المتوفر في صورة db.
+psqlFile(join(REPO, "supabase/seeds/01_system/13_storage_buckets.sql"));
 const migFiles = readdirSync(MIGRATIONS)
   .filter((f) => /^\d+_/.test(f))
   .sort();
