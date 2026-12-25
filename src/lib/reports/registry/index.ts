@@ -35,7 +35,7 @@ export const REPORT_SALES_PRODUCT: ReportDefinition = {
   columns: [
     {
       key: "sku",
-      labelAr: "رمز الصنف (SKU)",
+      labelAr: "رمز الصنف",
       labelEn: "SKU",
       dataType: "code",
       essential: true,

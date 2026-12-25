@@ -2,6 +2,7 @@ import React from "react";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ReportDefinition } from "@/lib/reports/types";
+import { toSystemDigits } from "@/lib/format-preferences";
 
 interface ReportHeaderProps {
   definition: ReportDefinition;
@@ -26,7 +27,6 @@ export function ReportHeader({
         <h1 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
           {definition.titleAr}
         </h1>
-        <span className="text-[11px] text-muted-foreground font-mono">({definition.titleEn})</span>
 
         {costBasisNotice === "ACTUAL" && (
           <Badge
@@ -34,7 +34,7 @@ export function ReportHeader({
             className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] py-0"
           >
             <ShieldCheck className="h-3 w-3" />
-            تكلفة محققة (Actual)
+            تكلفة فعلية
           </Badge>
         )}
         {costBasisNotice === "MIXED" && (
@@ -45,7 +45,7 @@ export function ReportHeader({
           >
             <ShieldAlert className="h-3 w-3" />
             {uncostedLines
-              ? `${uncostedLines} بند بلا تكلفة محسوبة`
+              ? `${toSystemDigits(String(uncostedLines))} بند بلا تكلفة محسوبة`
               : "بعض البنود بلا تكلفة محسوبة"}
           </Badge>
         )}

@@ -46,6 +46,8 @@ export interface ReportColumnDefinition {
   key: string;
   labelAr: string;
   labelEn: string;
+  /** ترجمة القيم الخام لهذا العمود (تتقدم على القاموس العام في labels-ar). */
+  valueMap?: Record<string, string>;
   dataType: ColumnDataType;
   essential?: boolean;
   defaultVisible: boolean;

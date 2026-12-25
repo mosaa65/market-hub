@@ -3,6 +3,7 @@ import type { ReportColumnDefinition } from "@/lib/reports/types";
 import { Ltr } from "@/components/ltr-value";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { reportValueLabel } from "@/lib/reports/labels-ar";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 
 interface ReportDataTableProps {
@@ -126,7 +127,7 @@ export function ReportDataTable({
       case "code":
         return <span className="font-mono text-xs">{String(val)}</span>;
       default:
-        return String(val);
+        return reportValueLabel(col.key, val, col.valueMap);
     }
   }
 
