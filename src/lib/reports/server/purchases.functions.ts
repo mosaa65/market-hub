@@ -8,14 +8,12 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PurchaseRegisterFilterSchema } from "../data-providers/filter-schemas";
 import { resolveDateRangeBoundaries } from "../rules";
 import { PurchaseAccumulator, purchaseLineFigures } from "../line-economics";
-import {
-  fetchAllReportRows,
-  paginationSchema,
-  resolveInvoiceWarehouses,
-  searchTerm,
-  sortSchema,
-} from "./shared";
-import { withReportResponse } from "./contract";
+import { fetchAllReportRows, paginationSchema, sortSchema } from "./shared";
+import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { aggregateRows } from "./aggregate";
+import { cachedReport, reportCacheKey } from "./cache";
+import { fetchRowsByIds, fetchRowsKeyset } from "./fetch";
+import { applyPurchaseLineFilters } from "./filters";
 
 const purchasesRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -56,38 +54,7 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
       const supabase: any = (context as any).supabase;
 
       let pageQuery = supabase.from("purchase_register").select("*", { count: "exact" });
-      const applyFilters = (query: any) => {
-        if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-        if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-        if (filters.supplierIds && filters.supplierIds.length > 0) {
-          query = query.in("supplier_id", filters.supplierIds);
-        } else if (filters.supplierId) {
-          query = query.eq("supplier_id", filters.supplierId);
-        }
-        if (filters.productIds && filters.productIds.length > 0) {
-          query = query.in("product_id", filters.productIds);
-        } else if (filters.productId) {
-          query = query.eq("product_id", filters.productId);
-        }
-        if (filters.statuses && filters.statuses.length > 0) {
-          query = query.in("status", filters.statuses);
-        } else if (filters.status) {
-          query = query.eq("status", filters.status);
-        } else {
-          query = query.neq("status", "cancelled");
-        }
-        if (filters.paymentMethods && filters.paymentMethods.length > 0) {
-          query = query.in("payment_method", filters.paymentMethods);
-        } else if (filters.paymentMethod) {
-          query = query.eq("payment_method", filters.paymentMethod);
-        }
-        const term = searchTerm(filters.search);
-        if (term)
-          query = query.or(
-            `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
-          );
-        return query;
-      };
+      const applyFilters = (query: any) => applyPurchaseLineFilters(query, filters);
       pageQuery = applyFilters(pageQuery)
         .order(sortField, { ascending })
         .range((page - 1) * pageSize, page * pageSize - 1);
@@ -148,189 +115,164 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
   .validator((data: unknown) => groupedPurchasesRequestSchema.parse(data))
   .handler(
     withReportResponse(async ({ data, context }: any) => {
-      const { filters, groupBy, dimensions } = data;
-      const activeDimensions: Array<"supplier" | "product" | "warehouse" | "payment_method"> =
-        dimensions && dimensions.length > 0 ? dimensions : [groupBy || "supplier"];
-
-      const page = data.pagination?.page ?? 1;
-      const pageSize = data.pagination?.pageSize ?? 50;
-      const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
-      const supabase: any = (context as any).supabase;
-
-      const buildQuery = () => {
-        let query = supabase
-          .from("purchase_register")
-          .select(
-            "purchase_item_id,invoice_id,supplier_id,product_id,sku,item_name,item_name_ar,quantity,unit_cost,tax,total,net_amount,allocated_additional_cost,payment_method,base_uom_name_ar",
-          );
-        if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-        if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-        if (filters.supplierIds && filters.supplierIds.length > 0) {
-          query = query.in("supplier_id", filters.supplierIds);
-        } else if (filters.supplierId) {
-          query = query.eq("supplier_id", filters.supplierId);
-        }
-        if (filters.productIds && filters.productIds.length > 0) {
-          query = query.in("product_id", filters.productIds);
-        } else if (filters.productId) {
-          query = query.eq("product_id", filters.productId);
-        }
-        if (filters.statuses && filters.statuses.length > 0) {
-          query = query.in("status", filters.statuses);
-        } else if (filters.status) {
-          query = query.eq("status", filters.status);
-        } else {
-          query = query.neq("status", "cancelled");
-        }
-        if (filters.paymentMethods && filters.paymentMethods.length > 0) {
-          query = query.in("payment_method", filters.paymentMethods);
-        } else if (filters.paymentMethod) {
-          query = query.eq("payment_method", filters.paymentMethod);
-        }
-        const term = searchTerm(filters.search);
-        if (term)
-          query = query.or(
-            `invoice_number.ilike.%${term}%,item_name.ilike.%${term}%,sku.ilike.%${term}%`,
-          );
-
-        return query.order("purchase_item_id", { ascending: true });
-      };
-
-      // كل صفوف المصدر لا أول 1000 فقط، والخطأ يظهر للمستخدم بدل تقرير فارغ صامت.
-      const rawRows = await fetchAllReportRows<Record<string, any>>(buildQuery, "PurchasesGrouped");
-      const warehouseByInvoice = activeDimensions.includes("warehouse" as any)
-        ? await resolveInvoiceWarehouses(
-            supabase,
-            "purchase_invoices",
-            rawRows.map((row) => row.invoice_id),
-          )
-        : new Map<string, { id: string | null; name: string }>();
-      const supplierIds = [...new Set(rawRows.map((row) => row.supplier_id).filter(Boolean))];
-      const suppliersResult: any = supplierIds.length
-        ? await supabase.from("suppliers").select("id,name").in("id", supplierIds)
-        : { data: [], error: null };
-      if (suppliersResult.error)
-        throw new Error(`[PurchasesGrouped suppliers] ${suppliersResult.error.message}`);
-      const supplierNames = new Map(
-        (suppliersResult?.data ?? []).map((supplier: any) => [supplier.id, supplier.name]),
-      );
-
-      const pmLabel = (value: string | null | undefined) =>
-        value ? paymentMethodLabel(value, "ar") : "—";
-
-      const allInvoiceIds = new Set<string>();
-      // نفس معادلات قيد الشراء (line-economics).
-      const overall = new PurchaseAccumulator();
-      const groups = new Map<string, any>();
-
-      for (const row of rawRows) {
-        const figures = purchaseLineFigures(row);
-        overall.add(figures);
-
-        // بناء مفتاح تجميع مركب يضم كل الأبعاد المفعلة
-        const compositeParts = activeDimensions.map((dim) => {
-          if (dim === "supplier") return row.supplier_id || "unknown";
-          if (dim === "warehouse")
-            return warehouseByInvoice.get(row.invoice_id)?.id || "no-warehouse";
-          if (dim === "payment_method") return row.payment_method || "credit";
-          return row.product_id || row.item_name_ar || row.item_name || "other";
-        });
-        const key = compositeParts.join("::");
-
-        const existing =
-          groups.get(key) ??
-          (() => {
-            const base: Record<string, any> = {
-              id: key,
-              invoice_ids: new Set<string>(),
-              acc: new PurchaseAccumulator(),
-            };
-
-            if (activeDimensions.includes("supplier")) {
-              base.supplier_id = row.supplier_id;
-              base.supplier_name = row.supplier_id
-                ? (supplierNames.get(row.supplier_id) ?? "مورد غير محدد")
-                : "مورد غير محدد";
-            }
-            if (activeDimensions.includes("product")) {
-              base.product_id = row.product_id;
-              base.sku = row.sku || "—";
-              base.product_name = row.item_name_ar || row.item_name || "صنف غير محدد";
-              base.item_name_ar = base.product_name;
-              base.base_uom_name_ar = row.base_uom_name_ar ?? null;
-            }
-            if (activeDimensions.includes("payment_method")) {
-              base.payment_method = row.payment_method || "credit";
-              base.payment_method_name = pmLabel(row.payment_method);
-            }
-            if (activeDimensions.includes("warehouse")) {
-              const warehouse = warehouseByInvoice.get(row.invoice_id);
-              base.warehouse_id = warehouse?.id ?? null;
-              base.warehouse_name = warehouse?.name ?? "بدون مستودع";
-            }
-
-            return base;
-          })();
-
-        existing.acc.add(figures);
-        if (row.invoice_id) allInvoiceIds.add(row.invoice_id);
-        if (row.invoice_id) existing.invoice_ids.add(row.invoice_id);
-
-        groups.set(key, existing);
-      }
-
-      const rows = Array.from(groups.values()).map((group) => {
-        const { acc, invoice_ids, ...dimensions } = group;
-        const t = (acc as PurchaseAccumulator).result();
-        return {
-          ...dimensions,
-          invoice_count: (invoice_ids as Set<string>).size,
-          quantity: t.totalQuantity,
-          gross_purchases: t.grossPurchases,
-          discounts: t.itemDiscounts,
-          net_purchases: t.netPurchases,
-          tax: t.totalTax,
-          total_with_tax: t.grandTotal,
-          additional_costs: t.additionalCosts,
-          inventory_cost: t.inventoryCost,
-        };
-      });
-
+      const supabase: any = context.supabase;
+      const dimensions: PurchaseDimension[] =
+        data.dimensions && data.dimensions.length > 0
+          ? data.dimensions
+          : [data.groupBy || "supplier"];
       const sortField = data.sort?.field ?? "net_purchases";
       const sortOrder = data.sort?.order ?? "desc";
-      rows.sort((a: any, b: any) => {
-        const left = a[sortField] ?? 0;
-        const right = b[sortField] ?? 0;
-        return left < right
-          ? sortOrder === "asc"
-            ? -1
-            : 1
-          : left > right
-            ? sortOrder === "asc"
-              ? 1
-              : -1
-            : 0;
-      });
-
-      const totalRowCount = rows.length;
-      return {
+      const key = reportCacheKey({
+        userId: context.userId,
         reportId: data.reportId,
-        executedAt: new Date().toISOString(),
-        totalRowCount,
-        rows: rows.slice((page - 1) * pageSize, page * pageSize),
-        metrics: {
-          totalRowCount,
-          // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة التي تشمل أكثر من صنف.
-          invoiceCount: allInvoiceIds.size,
-          ...overall.result(),
-        },
-        meta: {
-          appliedFilters: filters,
-          currencySymbol: "ر.ي",
-          page,
-          pageSize,
-          totalPages: Math.ceil(totalRowCount / pageSize) || 1,
-        },
-      };
+        kind: "purchases-grouped",
+        filters: data.filters,
+        sort: data.sort,
+        extra: dimensions,
+      });
+      const result = await cachedReport(key, () =>
+        computePurchasesGrouped(supabase, data.filters, dimensions, sortField, sortOrder),
+      );
+      return buildReportResponse({
+        reportId: data.reportId,
+        allRows: result.rows,
+        metrics: result.metrics,
+        filters: data.filters,
+        page: data.pagination?.page,
+        pageSize: data.pagination?.pageSize,
+      });
     }),
   );
+
+type PurchaseDimension = "supplier" | "product" | "warehouse" | "payment_method";
+
+const PURCHASE_LINE_COLUMNS = [
+  "purchase_item_id",
+  "invoice_id",
+  "supplier_id",
+  "supplier_name",
+  "warehouse_id",
+  "product_id",
+  "sku",
+  "item_name",
+  "item_name_ar",
+  "quantity",
+  "unit_cost",
+  "tax",
+  "total",
+  "net_amount",
+  "allocated_additional_cost",
+  "payment_method",
+  "base_uom_name_ar",
+] as const;
+
+interface PurchaseGroupAcc {
+  dims: Record<string, unknown>;
+  purchases: PurchaseAccumulator;
+  invoices: Set<string>;
+}
+
+/** يجمع بنود المشتريات في الخادم حسب الأبعاد المختارة بمحرك التجميع الواحد. */
+export async function computePurchasesGrouped(
+  supabase: any,
+  filters: Record<string, any>,
+  dimensions: PurchaseDimension[],
+  sortField: string,
+  sortOrder: "asc" | "desc",
+) {
+  const lines = await fetchRowsKeyset<Record<string, any>>(supabase, {
+    source: "purchase_register",
+    columns: PURCHASE_LINE_COLUMNS,
+    key: "purchase_item_id",
+    apply: (query) => applyPurchaseLineFilters(query, filters),
+    context: "PurchasesGrouped",
+  });
+
+  const warehouses = dimensions.includes("warehouse")
+    ? await fetchRowsByIds<Record<string, any>>(supabase, {
+        source: "warehouses",
+        columns: ["id", "name", "name_ar"],
+        idColumn: "id",
+        ids: lines.map((row) => row.warehouse_id),
+        context: "PurchasesGroupedWarehouses",
+      })
+    : [];
+  const warehouseName = new Map(warehouses.map((w) => [w.id, w.name_ar || w.name]));
+
+  const keyOf = (row: Record<string, any>) =>
+    dimensions
+      .map((dim) => {
+        if (dim === "supplier") return row.supplier_id || "unknown";
+        if (dim === "warehouse") return row.warehouse_id || "no-warehouse";
+        if (dim === "payment_method") return row.payment_method || "credit";
+        return row.product_id || row.item_name_ar || row.item_name || "other";
+      })
+      .join("::");
+  const dimsOf = (row: Record<string, any>) => {
+    const dims: Record<string, unknown> = {};
+    if (dimensions.includes("supplier")) {
+      dims.supplier_id = row.supplier_id ?? null;
+      dims.supplier_name = row.supplier_name ?? "مورد غير محدد";
+    }
+    if (dimensions.includes("product")) {
+      dims.product_id = row.product_id ?? null;
+      dims.sku = row.sku || "—";
+      dims.product_name = row.item_name_ar || row.item_name || "صنف غير محدد";
+      dims.item_name_ar = dims.product_name;
+      dims.base_uom_name_ar = row.base_uom_name_ar ?? null;
+    }
+    if (dimensions.includes("payment_method")) {
+      dims.payment_method = row.payment_method || "credit";
+      dims.payment_method_name = row.payment_method
+        ? paymentMethodLabel(row.payment_method, "ar")
+        : "—";
+    }
+    if (dimensions.includes("warehouse")) {
+      dims.warehouse_id = row.warehouse_id ?? null;
+      dims.warehouse_name = row.warehouse_id
+        ? (warehouseName.get(row.warehouse_id) ?? "مستودع غير معروف")
+        : "بدون مستودع";
+    }
+    return dims;
+  };
+
+  const newAcc = (dims: Record<string, unknown>): PurchaseGroupAcc => ({
+    dims,
+    purchases: new PurchaseAccumulator(),
+    invoices: new Set(),
+  });
+  const aggregated = aggregateRows(lines, {
+    keyOf,
+    init: (row) => newAcc(dimsOf(row)),
+    initTotals: () => newAcc({}),
+    add: (acc, row) => {
+      acc.purchases.add(purchaseLineFigures(row));
+      if (row.invoice_id) acc.invoices.add(row.invoice_id);
+    },
+    finalize: (acc, id) => {
+      const t = acc.purchases.result();
+      return {
+        id,
+        ...acc.dims,
+        invoice_count: acc.invoices.size,
+        quantity: t.totalQuantity,
+        gross_purchases: t.grossPurchases,
+        discounts: t.itemDiscounts,
+        net_purchases: t.netPurchases,
+        tax: t.totalTax,
+        total_with_tax: t.grandTotal,
+        additional_costs: t.additionalCosts,
+        inventory_cost: t.inventoryCost,
+      };
+    },
+  });
+  const totalsAcc = aggregated.totals!;
+  return {
+    rows: sortReportRows(aggregated.rows, sortField, sortOrder),
+    metrics: {
+      // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة متعددة الأصناف.
+      invoiceCount: totalsAcc.invoices.size,
+      ...totalsAcc.purchases.result(),
+    } as Record<string, number | null>,
+  };
+}

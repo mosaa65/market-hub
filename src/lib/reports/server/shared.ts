@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { COST_VIEWER_ROLES } from "../cost-visibility";
+import { MAX_REPORT_ROWS, ReportRowLimitError } from "./fetch";
 
 export const paginationSchema = z
   .object({
@@ -46,6 +47,7 @@ export async function fetchAllReportRows<T>(
     if (page.length === 0) break;
     rows.push(...page);
     offset += page.length;
+    if (rows.length > MAX_REPORT_ROWS) throw new ReportRowLimitError(MAX_REPORT_ROWS);
 
     if (count != null ? offset >= count : page.length < REPORT_QUERY_CHUNK_SIZE) break;
   }
@@ -68,42 +70,9 @@ export async function canViewReportCost(
 
 export const IN_FILTER_CHUNK_SIZE = 200;
 
-/**
- * أسماء المستودعات الحقيقية لكل فاتورة. سجلات البنود لا تحمل المستودع، فنقرأه من رأس الفاتورة
- * بدل اسم «المستودع الرئيسي» الثابت الذي كان يُطبع لكل البنود.
- */
-export async function resolveInvoiceWarehouses(
-  supabase: any,
-  invoiceTable: "sales_invoices" | "purchase_invoices",
-  invoiceIds: string[],
-): Promise<Map<string, { id: string | null; name: string }>> {
-  const result = new Map<string, { id: string | null; name: string }>();
-  const ids = [...new Set(invoiceIds.filter(Boolean))];
-  const warehouseByInvoice = new Map<string, string | null>();
-  for (let i = 0; i < ids.length; i += IN_FILTER_CHUNK_SIZE) {
-    const chunk = ids.slice(i, i + IN_FILTER_CHUNK_SIZE);
-    const { data, error } = await supabase
-      .from(invoiceTable)
-      .select("id,warehouse_id")
-      .in("id", chunk);
-    if (error) throw new Error(`[${invoiceTable} warehouses] ${error.message}`);
-    for (const invoice of data ?? []) warehouseByInvoice.set(invoice.id, invoice.warehouse_id);
-  }
-  const warehouseIds = [...new Set([...warehouseByInvoice.values()].filter(Boolean))] as string[];
-  const names = new Map<string, string>();
-  if (warehouseIds.length) {
-    const { data, error } = await supabase
-      .from("warehouses")
-      .select("id,name")
-      .in("id", warehouseIds);
-    if (error) throw new Error(`[warehouses] ${error.message}`);
-    for (const warehouse of data ?? []) names.set(warehouse.id, warehouse.name);
-  }
-  for (const [invoiceId, warehouseId] of warehouseByInvoice) {
-    result.set(invoiceId, {
-      id: warehouseId,
-      name: warehouseId ? (names.get(warehouseId) ?? "مستودع غير معروف") : "بدون مستودع",
-    });
-  }
-  return result;
+/** شرط بحث PostgREST على عدة أعمدة (`a.ilike.%x%,b.ilike.%x%`)، أو نص فارغ. */
+export function orSearchFilter(value: string | undefined, columns: readonly string[]): string {
+  const term = searchTerm(value);
+  if (!term) return "";
+  return columns.map((column) => `${column}.ilike.%${term}%`).join(",");
 }

@@ -7,12 +7,12 @@
 export type CostBasisNotice = "ACTUAL" | "REFERENCE_ONLY" | "MIXED";
 
 export interface ReportResponseMeta {
-  appliedFilters: Record<string, unknown>;
+  appliedFilters: Record<string, any>;
   currencySymbol: string;
   page: number;
   pageSize: number;
   totalPages: number;
-  [key: string]: unknown;
+  [key: string]: any;
 }
 
 export interface ReportResponse<Row = Record<string, unknown>> {
