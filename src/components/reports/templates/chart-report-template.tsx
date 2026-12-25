@@ -14,14 +14,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from "recharts";
-import {
-  BarChart3,
-  TrendingUp,
-  PieChart as PieIcon,
-  Sparkles,
-  ArrowUpRight,
-  Package,
-} from "lucide-react";
+import { BarChart3, TrendingUp, PieChart as PieIcon, ArrowUpRight, Package } from "lucide-react";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import {
   executePurchasesGroupedReport,
@@ -37,9 +30,12 @@ import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { toast } from "@/components/ui/sonner";
+import {
+  isPurchasesReport,
+  resolveFixedDimension,
+  type PurchaseDimension,
+  type SalesDimension,
+} from "../shared/report-dimension";
 
 interface ChartReportTemplateProps {
   definition: ReportDefinition;
@@ -76,15 +72,13 @@ export function ChartReportTemplate({
   definition,
   onPrint,
   onExport,
-  onSelectReport,
   currentView = "chart",
   onViewChange,
-  isCustomMultiMethod,
 }: ChartReportTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
   // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
-  const { filters, legacyValues, setLegacyValue, resetFilters } = useReportUrlState();
+  const { filters, resetFilters } = useReportUrlState();
 
   const [chartMode, setChartMode] = useState<"bar" | "area" | "pie">("bar");
   const canViewCost = useCanViewReportCost();
@@ -104,35 +98,18 @@ export function ChartReportTemplate({
   const [exportDialogMode, setExportDialogMode] = useState<"print" | "export">("print");
 
   // تقارير المشتريات والموردين تُرسم من بيانات المشتريات، لا من المبيعات.
-  const isPurchases =
-    definition.dataProviderId === "dp-purchase-register" ||
-    definition.domain === "purchases" ||
-    definition.domain === "suppliers";
+  const isPurchases = isPurchasesReport(definition);
   // «الصافي» حقل مختلف بين المبيعات والمشتريات؛ هامش الربح يخص المبيعات وحدها.
   const netField = isPurchases ? "net_purchases" : "net_sales";
   const effectiveMetric = isPurchases && metricKey === "gross_margin" ? "net_sales" : metricKey;
   const valueField = effectiveMetric === "net_sales" ? netField : effectiveMetric;
 
-  const groupBy =
-    definition.id === "rep-customers-sales-turnover" || definition.id === "rep-sales-customer"
-      ? "customer"
-      : definition.id === "rep-sales-branch"
-        ? "branch"
-        : definition.id === "rep-sales-warehouse"
-          ? "warehouse"
-          : definition.id === "rep-sales-payment-method"
-            ? "payment_method"
-            : (definition as any).customGroupBy || "product";
-  const purchaseGroupBy: "supplier" | "product" | "warehouse" | "payment_method" = [
-    "supplier",
-    "product",
-    "warehouse",
-    "payment_method",
-  ].includes((definition as any).customGroupBy)
-    ? (definition as any).customGroupBy
-    : "supplier";
+  // الرسم يتبع نفس البعد الثابت للتقرير؛ تقارير السجل التفصيلي تُرسم حسب الصنف أو المورد.
+  const fixedDimension = resolveFixedDimension(definition);
+  const groupBy = fixedDimension as SalesDimension;
+  const purchaseGroupBy = fixedDimension as PurchaseDimension;
 
-  async function fetchData(showFeedback = false) {
+  async function fetchData() {
     setLoading(true);
     setError(null);
     try {
@@ -152,10 +129,6 @@ export function ChartReportTemplate({
       if ((result as any)?.costBasisNotice) {
         setCostBasisNotice((result as any).costBasisNotice);
       }
-
-      if (showFeedback) {
-        toast.success("تم تحديث بيانات التقرير");
-      }
     } catch (err: any) {
       setRows([]);
       setMetrics({});
@@ -166,7 +139,7 @@ export function ChartReportTemplate({
   }
 
   useEffect(() => {
-    fetchData(false);
+    fetchData();
   }, [filters, valueField, definition.id]);
 
   // تجهيز البيانات المناسبة للرسم البياني
@@ -241,34 +214,21 @@ export function ChartReportTemplate({
       />
 
       <ReportFiltersBar
-        toolbarOnly
         definition={definition}
-        filters={definition.filters}
-        values={legacyValues}
-        onChange={setLegacyValue}
-        onReset={resetFilters}
-        onPreview={() => fetchData(true)}
         columns={definition.columns}
         onPrint={handleOpenPrint}
         onExport={handleOpenExport}
-        currentTemplate={definition.viewTemplate}
         loading={loading}
-        onSelectReport={onSelectReport}
         currentView={currentView}
         onViewChange={onViewChange}
-        isCustomMultiMethod={isCustomMultiMethod}
         totalColumnsCount={definition.columns.length}
         visibleColumnsCount={definition.columns.length}
       />
 
-      <ReportWorkspaceBar
-        definition={definition}
-        loading={loading}
-        onRefresh={() => fetchData(true)}
-      />
+      <ReportWorkspaceBar definition={definition} loading={loading} />
 
       {error ? (
-        <ReportErrorState error={error} onRetry={fetchData} />
+        <ReportErrorState error={error} onRetry={() => fetchData()} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           onResetFilters={resetFilters}
@@ -371,16 +331,6 @@ export function ChartReportTemplate({
                   تمثيل بياني تفاعلي مدعوم بقيم التقرير والفلاتر المطبقة
                 </p>
               </div>
-
-              {isCustomMultiMethod && (
-                <Badge
-                  variant="outline"
-                  className="bg-amber-500/10 text-amber-600 border-amber-500/30 gap-1 text-[11px]"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  قالب تجميعي مخصص
-                </Badge>
-              )}
             </div>
 
             <div className="h-72 w-full pt-2">

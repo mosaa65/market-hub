@@ -6,7 +6,6 @@ import {
   ListFilter,
   Loader2,
   Package,
-  RefreshCw,
   Search,
   TicketPercent,
   TrendingUp,
@@ -166,12 +165,10 @@ function useReportTotals(
 
 export interface ReportWorkspaceBarProps {
   definition: ReportDefinition;
-  /** يعيد تحميل بيانات القالب (الجدول أو التجميع أو الرسم). */
-  onRefresh?: () => void;
   loading?: boolean;
 }
 
-export function ReportWorkspaceBar({ definition, onRefresh, loading }: ReportWorkspaceBarProps) {
+export function ReportWorkspaceBar({ definition, loading }: ReportWorkspaceBarProps) {
   const { state, filters, update, resetFilters } = useReportUrlState();
   const { currencySymbol } = useReportCompanyInfo();
   const canViewCost = useCanViewReportCost();
@@ -339,25 +336,12 @@ export function ReportWorkspaceBar({ definition, onRefresh, loading }: ReportWor
           ) : null}
         </Button>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-9 w-9 rounded-full p-0"
-          onClick={() => {
-            onRefresh?.();
-            totals.refresh();
-          }}
-          disabled={loading}
-          title="تحديث البيانات"
-          aria-label="تحديث البيانات"
-        >
-          {loading || totals.loading ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : (
-            <RefreshCw className="size-4" aria-hidden />
-          )}
-        </Button>
+        {loading || totals.loading ? (
+          <Loader2
+            className="size-4 animate-spin text-muted-foreground"
+            aria-label="جارٍ تحميل البيانات"
+          />
+        ) : null}
       </div>
 
       {chips.length || hasAnything ? (

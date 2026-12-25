@@ -15,8 +15,6 @@ import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
-import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { toast } from "@/components/ui/sonner";
 
 interface DetailedTableTemplateProps {
   definition: ReportDefinition;
@@ -32,15 +30,13 @@ export function DetailedTableTemplate({
   definition,
   onPrint,
   onExport,
-  onSelectReport,
   currentView = "detailed_table",
   onViewChange,
-  isCustomMultiMethod,
 }: DetailedTableTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
   // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
-  const { filters, legacyValues, setLegacyValue, resetFilters } = useReportUrlState();
+  const { filters, resetFilters } = useReportUrlState();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "created_at");
@@ -78,7 +74,7 @@ export function DetailedTableTemplate({
     return new SalesRegisterDataProvider();
   }, [definition.dataProviderId]);
 
-  async function fetchData(showFeedback = false) {
+  async function fetchData() {
     setLoading(true);
     setError(null);
     try {
@@ -98,10 +94,6 @@ export function DetailedTableTemplate({
         setMetrics({});
         setTotalRowCount(0);
       }
-
-      if (showFeedback) {
-        toast.success("تم تحديث بيانات التقرير بنجاح");
-      }
     } catch (err: any) {
       setError(err?.message || "حدث خطأ أثناء تحميل بيانات التقرير");
       setRows([]);
@@ -113,7 +105,7 @@ export function DetailedTableTemplate({
   }
 
   useEffect(() => {
-    fetchData(false);
+    fetchData();
   }, [filters, page, pageSize, sortField, sortOrder, definition.id]);
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
@@ -180,51 +172,24 @@ export function DetailedTableTemplate({
       />
 
       <ReportFiltersBar
-        toolbarOnly
         definition={definition}
-        filters={definition.filters}
-        values={legacyValues}
-        onChange={(k, v) => {
-          setPage(1);
-          setLegacyValue(k, v);
-        }}
-        onReset={resetFilters}
-        onPreview={() => fetchData(true)}
         columns={definition.columns}
         columnVisibility={columnVisibility}
         onChangeVisibility={setColumnVisibility}
         onResetVisibility={() => setColumnVisibility(defaultVisibility(columnRegistry))}
         onPrint={handleOpenPrint}
         onExport={handleOpenExport}
-        currentTemplate={definition.viewTemplate}
         loading={loading}
-        onSelectReport={onSelectReport}
         currentView={currentView}
         onViewChange={onViewChange}
-        isCustomMultiMethod={isCustomMultiMethod}
         totalColumnsCount={definition.columns.length}
         visibleColumnsCount={visibleColumns.length}
-        sortField={sortField}
-        sortOrder={sortOrder}
-        onSortChange={(field, order) => {
-          setSortField(field);
-          setSortOrder(order);
-          setPage(1);
-        }}
-        selectedDimensions={[]}
-        onToggleDimension={(dimKey) => {
-          onViewChange?.("grouped");
-        }}
       />
 
-      <ReportWorkspaceBar
-        definition={definition}
-        loading={loading}
-        onRefresh={() => fetchData(true)}
-      />
+      <ReportWorkspaceBar definition={definition} loading={loading} />
 
       {error ? (
-        <ReportErrorState error={error} onRetry={() => fetchData(true)} />
+        <ReportErrorState error={error} onRetry={() => fetchData()} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           onResetFilters={resetFilters}
