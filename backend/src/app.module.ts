@@ -18,6 +18,8 @@ import { MillingModule } from "./modules/milling/milling.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { HrModule } from "./modules/hr/hr.module";
 import { GoogleDriveBackupModule } from "./modules/google-drive-backup/google-drive-backup.module";
+import { CashierModule } from "./modules/cashier/cashier.module";
+import { FinanceMaintenanceModule } from "./modules/finance-maintenance/finance-maintenance.module";
 
 @Module({
   imports: [
@@ -40,6 +42,8 @@ import { GoogleDriveBackupModule } from "./modules/google-drive-backup/google-dr
     ReportsModule,
     HrModule,
     GoogleDriveBackupModule,
+    CashierModule,
+    FinanceMaintenanceModule,
   ],
 })
 export class AppModule {}

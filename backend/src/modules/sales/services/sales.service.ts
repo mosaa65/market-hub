@@ -113,6 +113,33 @@ export class SalesService {
    * يُطبّق على كل قسط له عملة محددة ووعاء محدد؛ إن لم تكن الدالة متاحة
    * في المستودع (اختبارات وهمية) يتم تجاوزها بهدوء للتوافق.
    */
+  /**
+   * M3: كل tender نقدي (صندوق/بنك) يجب أن يحمل عملة صراحةً بعد أن صار
+   * الصندوق النقدي متعدد العملات — حركة بلا عملة لا تُفترض أساسية بصمت.
+   * التحويلات غير النقدية (customer_credit/credit) تُستبعد في partitionSplitPayment.
+   */
+  private assertTenderCurrencyPresent(
+    tenders: ReadonlyArray<{
+      currencyCode?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
+      amount?: number;
+    }>,
+  ): void {
+    for (const t of tenders) {
+      const hasVessel = Boolean(t.cashboxId || t.bankAccountId);
+      if (!hasVessel) continue;
+      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
+      if (!ccy) {
+        throw new BusinessRuleError(
+          "كل دفعة نقدية يجب أن تحدد عملتها صراحةً (عملة الصندوق/البنك أو غيرها) — أعد اختيار العملة في شاشة الدفع",
+        );
+      }
+    }
+  }
+
   private async assertTenderVesselCurrency(
     tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
     tenders: ReadonlyArray<{
@@ -290,6 +317,20 @@ export class SalesService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      // M3 (النموذج B): الصندوق لم يعد يفرض عملة — أي حركة نقدية بلا عملة صريحة
+      // كانت ستُفترض أساسية بصمت. نرفض الدفع النقدي بلا عملة حتى لو لم يُبنَ
+      // سطر دفع موثق (directTenderSplits تشترط وجود paymentCurrencyCode).
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        !input.paymentCurrencyCode &&
+        (input.cashboxId || input.bankAccountId)
+      ) {
+        throw new BusinessRuleError(
+          "كل دفعة نقدية يجب أن تحدد عملتها صراحةً (عملة الصندوق/البنك أو غيرها) — أعد اختيار العملة في شاشة الدفع",
+        );
+      }
+      this.assertTenderCurrencyPresent(recordedTenderSplits);
       // بند 1.5: كل سطر دفع بعملة يجب أن يطابق عملة وعائه (صندوق/بنك).
       await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
@@ -1278,6 +1319,8 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      // M3: عملة الدفع إلزامية على كل قسط نقدي (النموذج B — الصندوق متعدد العملات).
+      this.assertTenderCurrencyPresent(tenderSplits);
       // بند 1.5: عملة الدفع لكل قسط يجب أن تطابق عملة وعائه.
       await this.assertTenderVesselCurrency(tx, tenderSplits);
 
