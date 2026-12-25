@@ -105,6 +105,9 @@ import {
   millingFeeTotalsParts,
   useMillingFeeCheckout,
 } from "@/components/milling/milling-fee-checkout";
+import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
@@ -226,6 +229,28 @@ function MillingMillPage() {
   const [notes, setNotes] = useState("");
   /** الفاقد والملاحظة مطويان افتراضياً تحت زر «معلومات إضافية» كما في سلة نقطة البيع. */
   const [showExtra, setShowExtra] = useState(false);
+  /** سند النجاح بعد اعتماد عملية الطحن: بطاقة «تم تسجيل عملية الطحن» مع أزرار الطباعة والواتساب. */
+  const [millingSuccess, setMillingSuccess] = useState<{
+    number: string;
+    invoiceId: string | null;
+    invoiceNumber: string | null;
+    feeQuantity: number;
+    subtotal: number;
+    discount: number;
+    total: number;
+    paid: number;
+    remaining: number;
+    paymentMethod: string | null;
+    date: string;
+    customerId: string;
+    customerName: string;
+    customerPhone: string | null;
+    warehouseName: string;
+    grains: Array<{ name: string; bags: number; kg: number }>;
+    outputs: Array<{ name: string; bags: number; kg: number }>;
+  } | null>(null);
+  /** سند طباعة معاينة عملية الطحن المعتمدة (يشبه سند سجل عمليات الطحن). */
+  const [successPrintDoc, setSuccessPrintDoc] = useState<UnifiedDocumentData | null>(null);
   // تكاليف التشغيل (الديزل) مطلوبة فقط متى كانت مفعّلة في الإعدادات.
   const operatingCostsEnabled = Boolean(costsSettings.data?.enabled);
   const canPostMilling =
@@ -878,7 +903,15 @@ function MillingMillPage() {
         return;
       }
       const fee = (res as any).fee as
-        { invoiceId: string | null; invoiceNumber: string | null; remaining: number } | undefined;
+        | {
+            invoiceId: string | null;
+            invoiceNumber: string | null;
+            feeQuantity?: number;
+            total?: number;
+            paid?: number;
+            remaining?: number;
+          }
+        | undefined;
       // إشعار الانتقال إلى التسليم (دقيقتان): يجهّز شاشة التسليم بنفس العميل
       // والمستودع والنواتج المطحونة وكمياتها. تُلتقط القيم قبل تفريغ النموذج.
       const handoffCustomerId = customerId;
@@ -888,8 +921,54 @@ function MillingMillPage() {
         .map((o) => ({ itemId: o.itemId, bags: Number(o.bags) || 0, kg: Number(o.kg) || 0 }));
       const handoffCustomerName =
         (customers.data ?? []).find((c) => c.id === handoffCustomerId)?.name ?? "";
+      const handoffCustomerPhone =
+        (customers.data ?? []).find((c) => c.id === handoffCustomerId)?.phone ?? null;
       const handoffKg = handoffLines.reduce((sum, l) => sum + l.kg, 0);
       const handoffBags = handoffLines.reduce((sum, l) => sum + l.bags, 0);
+      // سند النجاح (بطاقة «تم تسجيل عملية الطحن» مع أزرار الطباعة والواتساب):
+      // يُبنى من لقطة القيم قبل تفريغ النموذج، وبنفس نمط سند الاستلام والتسليم.
+      const grainSnapshot = grains
+        .filter((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0))
+        .map((g) => {
+          const item = (balances.data ?? []).find((b) => b.item_id === g.itemId);
+          return {
+            name: item?.name_ar || "حبوب",
+            bags: Number(g.bags) || 0,
+            kg: Number(g.kg) || 0,
+          };
+        });
+      const outputSnapshot = outputs
+        .filter((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0))
+        .map((o) => {
+          const item = (outputItems.data ?? []).find((p) => p.id === o.itemId);
+          return {
+            name: item?.name_ar || item?.name || "ناتج",
+            bags: Number(o.bags) || 0,
+            kg: Number(o.kg) || 0,
+          };
+        });
+      setMillingSuccess({
+        number: docNumber,
+        invoiceId: fee?.invoiceId ?? null,
+        invoiceNumber: fee?.invoiceNumber ?? null,
+        feeQuantity: Number(fee?.feeQuantity ?? 0),
+        subtotal: Number(fee?.total ?? 0),
+        discount: feeCheckout.currentDiscount || 0,
+        total: Number(fee?.total ?? 0),
+        paid: Number(fee?.paid ?? 0),
+        remaining: Number(fee?.remaining ?? 0),
+        paymentMethod: feeCheckout.paymentMethod || null,
+        date: new Date().toISOString(),
+        customerId: handoffCustomerId,
+        customerName: handoffCustomerName,
+        customerPhone: handoffCustomerPhone,
+        warehouseName:
+          (warehouses.data ?? []).find((w) => w.id === handoffWarehouseId)?.name_ar ||
+          (warehouses.data ?? []).find((w) => w.id === handoffWarehouseId)?.name ||
+          "—",
+        grains: grainSnapshot,
+        outputs: outputSnapshot,
+      });
       // بطاقتان متراكمتان بنفس تصميم إشعارات الاستلام: نجاح العملية برقمها، ثم
       // الخطوة التالية (التسليم) بزر أيقوني صغير.
       toast.success(docNumber ? `تم تسجيل عملية الطحن ${docNumber}` : "تم تسجيل عملية الطحن", {
@@ -971,6 +1050,50 @@ function MillingMillPage() {
     setNotes("");
     feeCheckout.reset();
     grainSearchInputRef.current?.focus();
+  }
+
+  /** يبني سند طباعة عملية الطحن المعتمدة من لقطة السند ويفتح المعاينة. */
+  function openSuccessPrint() {
+    if (!millingSuccess) return;
+    const doc: UnifiedDocumentData = {
+      docType: "mill_document",
+      id: millingSuccess.number,
+      title: "سند تشغيل وطحن الحبوب",
+      number: millingSuccess.number,
+      relatedRef: millingSuccess.invoiceNumber
+        ? `فاتورة أجور ${millingSuccess.invoiceNumber}`
+        : undefined,
+      date: millingSuccess.date,
+      partyLabel: "العميل:",
+      partyName: millingSuccess.customerName,
+      partyPhone: millingSuccess.customerPhone || undefined,
+      warehouse: millingSuccess.warehouseName,
+      movementType: "طحن حبوب أمانات",
+      status: "تم الطحن",
+      subtotal: millingSuccess.subtotal,
+      discount: millingSuccess.discount,
+      total: millingSuccess.total,
+      paid: millingSuccess.paid,
+      balance: millingSuccess.remaining,
+      currency: currencySymbol,
+      lines: [
+        ...millingSuccess.grains.map((g) => ({
+          product: `حبوب مصروفة: ${g.name}`,
+          qty: g.bags || g.kg,
+          unit: g.bags ? "" : "كجم",
+          note: g.bags && g.kg ? `${fmtNum(g.kg)} كجم` : undefined,
+        })),
+        ...millingSuccess.outputs.map((o) => ({
+          product: `ناتج: ${o.name}`,
+          qty: o.bags || o.kg,
+          unit: o.bags ? "" : "كجم",
+          note: o.bags && o.kg ? `${fmtNum(o.kg)} كجم` : undefined,
+        })),
+      ],
+      options: { showFinancialDetails: false, showBarcode: true, showSignatures: true },
+    } as UnifiedDocumentData;
+    setMillingSuccess(null);
+    setSuccessPrintDoc(doc);
   }
 
   // اختصار Ctrl+Enter للحفظ السريع
@@ -1752,6 +1875,85 @@ function MillingMillPage() {
           disabled={submit.isPending}
         />
 
+        {/* سند النجاح بعد اعتماد عملية الطحن: بطاقة «تم تسجيل عملية الطحن» مع رقم
+            الفاتورة والمبلغ وأزرار الطباعة وواتساب — بنفس نمط شاشتي الاستلام والتسليم. */}
+        {millingSuccess && (
+          <OperationSuccessModal
+            open={Boolean(millingSuccess)}
+            onClose={() => setMillingSuccess(null)}
+            operationId={`milling-op-${millingSuccess.number}`}
+            title="تم اعتماد عملية الطحن بنجاح"
+            subtitle="سند تشغيل وطحن الحبوب — يمكنك طباعته أو إرساله للعميل عبر واتساب."
+            amount={millingSuccess.total > 0 ? millingSuccess.total : undefined}
+            currency={currencySymbol}
+            referenceNumber={millingSuccess.number}
+            customer={
+              millingSuccess.customerId
+                ? {
+                    id: millingSuccess.customerId,
+                    name: millingSuccess.customerName,
+                    phone: millingSuccess.customerPhone || undefined,
+                    balance: null,
+                  }
+                : null
+            }
+            invoice={
+              millingSuccess.invoiceNumber
+                ? {
+                    id: millingSuccess.invoiceId || millingSuccess.number,
+                    invoiceNumber: millingSuccess.invoiceNumber,
+                    date: millingSuccess.date,
+                    subtotal: millingSuccess.subtotal,
+                    discount: millingSuccess.discount,
+                    total: millingSuccess.total,
+                    paid: millingSuccess.paid,
+                    remaining: millingSuccess.remaining,
+                    status: millingSuccess.remaining === 0 ? "paid" : "partial",
+                  }
+                : null
+            }
+            eventType="milling_processing"
+            onPrint={openSuccessPrint}
+            millingContext={{
+              stage: "milled",
+              ticketNumber: millingSuccess.number,
+              invoiceNumber: millingSuccess.invoiceNumber,
+              date: millingSuccess.date,
+              status: "تم الطحن",
+              grainLines: millingSuccess.grains.map((g) => ({
+                name: g.name,
+                bags: g.bags,
+                weightKg: g.kg,
+              })),
+              bagCount: millingSuccess.grains.reduce((s, g) => s + g.bags, 0),
+              totalWeightKg: millingSuccess.grains.reduce((s, g) => s + g.kg, 0),
+              items: millingSuccess.outputs.map((o) => ({
+                name: o.name,
+                bags: o.bags,
+                weightKg: o.kg,
+              })),
+              serviceLines:
+                millingSuccess.total > 0
+                  ? [
+                      {
+                        name: feeCheckout.serviceItem?.name_ar || "أجور الطحن والتجهيز",
+                        quantity: millingSuccess.feeQuantity || null,
+                        unit: feeCheckout.unitLabel,
+                        unitPrice: Number(feeCheckout.feePerUnit) || null,
+                        total: millingSuccess.subtotal,
+                      },
+                    ]
+                  : undefined,
+              subtotal: millingSuccess.subtotal,
+              discount: millingSuccess.discount,
+              grandTotal: millingSuccess.total,
+              paidAmount: millingSuccess.paid,
+              remainingAmount: millingSuccess.remaining,
+              paymentMethod: millingSuccess.paymentMethod,
+            }}
+          />
+        )}
+
         {/* نافذة إضافة ناتج جديد من داخل الشاشة */}
         <QuickProductDialog
           open={quickOutputOpen}
@@ -1807,6 +2009,17 @@ function MillingMillPage() {
             }, 100);
           }}
         />
+
+        {/* معاينة وطباعة سند تشغيل وطحن الحبوب بعد الاعتماد */}
+        {successPrintDoc && (
+          <LuxuryPrintPreviewModal
+            open={Boolean(successPrintDoc)}
+            onClose={() => setSuccessPrintDoc(null)}
+            doc={successPrintDoc}
+            documentType="mill_document"
+            title="معاينة وطباعة سند تشغيل وطحن الحبوب"
+          />
+        )}
       </div>
     </ModuleGuard>
   );
