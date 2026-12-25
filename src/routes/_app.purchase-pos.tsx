@@ -94,6 +94,7 @@ import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { fromBase, toBase } from "@/lib/currency/purchase-currency";
 import { usePurchasePaymentVessel } from "@/hooks/use-purchase-payment-vessel";
 import { PurchaseCurrencyBreakdown } from "@/components/purchases/purchase-currency-breakdown";
+import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -732,9 +733,9 @@ function PurchasePOSPage() {
                 unit_id: row.unit_id,
                 factor_to_base: factor,
                 purchase_price:
-                  (priceById.get(row.id) ?? 0) > 0
-                    ? Number(priceById.get(row.id))
-                    : Math.round(baseCost * safeFactor(factor) * 10000) / 10000,
+                  Math.round(
+                    resolveUomUnitCost(baseCost, safeFactor(factor), priceById.get(row.id)) * 10000,
+                  ) / 10000,
                 label,
                 quantity_increment: Number(row.quantity_increment ?? 1),
                 is_default_purchase: row.is_default_purchase === true,

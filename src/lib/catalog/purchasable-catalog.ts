@@ -13,6 +13,7 @@ import type {
   PurchasableProduct,
   PurchasableUom,
 } from "@/components/purchases/purchase-product-finder";
+import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
 
 const db = supabase as any;
 
@@ -107,7 +108,7 @@ export async function fetchPurchasableCatalog(isRtl: boolean): Promise<Purchasab
       list.push({
         unit_id: row.unit_id,
         factor_to_base: factor,
-        cost_price: uomPrice != null && uomPrice > 0 ? uomPrice : bCost * factor,
+        cost_price: resolveUomUnitCost(bCost, factor, uomPrice),
         quantity_increment: Number(row.quantity_increment) || 1,
         label: unit
           ? formatUnitLabel(
@@ -131,10 +132,9 @@ export async function fetchPurchasableCatalog(isRtl: boolean): Promise<Purchasab
       ? p.unit.short_name || (isRtl ? p.unit.name_ar || p.unit.name : p.unit.name || p.unit.name_ar)
       : null;
     const defaultUom = uoms.find((u) => u.is_default_purchase) ?? uoms[0];
-    const effectiveCost =
-      defaultUom && defaultUom.cost_price > 0
-        ? defaultUom.cost_price
-        : baseCost * (defaultUom?.factor_to_base ?? 1);
+    const effectiveCost = defaultUom
+      ? resolveUomUnitCost(baseCost, defaultUom.factor_to_base, defaultUom.cost_price)
+      : baseCost;
 
     return {
       id: p.id,
