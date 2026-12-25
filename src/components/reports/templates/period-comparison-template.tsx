@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import {
   Bar,
   BarChart,
@@ -83,47 +84,28 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
   const { companyName, currencySymbol } = useReportCompanyInfo();
   const { state, filters } = useReportUrlState();
   const comparisonMode = state.compare === "last_year" ? "previous_year" : "previous_period";
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [comparisons, setComparisons] = useState<ComparisonRow[]>([]);
-  const [period, setPeriod] = useState<Record<string, string | null>>({});
-  const [reloadKey, setReloadKey] = useState(0);
   const hasPeriod = Boolean(state.from && state.to);
 
-  useEffect(() => {
-    if (!hasPeriod) {
-      setComparisons([]);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    setError(null);
-    executeComparisonReport({
-      data: {
-        reportId: definition.id,
-        filters,
-        metricKey: "netSales",
-        metricKeys: METRIC_KEYS,
-        comparisonMode,
-      },
-    })
-      .then((result: any) => {
-        if (!active) return;
-        setComparisons(result?.comparisons ?? []);
-        setPeriod(result?.period ?? {});
-      })
-      .catch((err: Error) => {
-        if (!active) return;
-        setComparisons([]);
-        setError(err?.message || "تعذر تحميل المقارنة");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [definition.id, filters, comparisonMode, hasPeriod, reloadKey]);
+  const request = useMemo(
+    () => ({
+      reportId: definition.id,
+      filters,
+      metricKey: "netSales" as const,
+      metricKeys: METRIC_KEYS,
+      comparisonMode,
+    }),
+    [definition.id, filters, comparisonMode],
+  );
+  const { data, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "comparison",
+    request,
+    enabled: hasPeriod,
+    errorMessage: "تعذر تحميل المقارنة",
+    fetcher: (req) => executeComparisonReport({ data: req as any }),
+  });
+  const comparisons = hasPeriod ? ((data.comparisons as ComparisonRow[] | undefined) ?? []) : [];
+  const period = (data.period as Record<string, string | null> | undefined) ?? {};
 
   const format = (value: number | null, row: ComparisonRow) => {
     if (value === null) return "—";
@@ -229,7 +211,7 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
           description="حدّد تاريخ البداية والنهاية، ثم اختر المقارنة بالفترة السابقة أو بنفس الفترة من العام الماضي."
         />
       ) : error ? (
-        <ReportErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {previousLabel ? (

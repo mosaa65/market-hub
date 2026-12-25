@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import type {
   ReportColumnDefinition,
   ReportDefinition,
@@ -45,15 +46,6 @@ export function GroupedRankingTemplate({
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "net_sales");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(definition.defaultSortOrder || "desc");
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
-  const [totalRowCount, setTotalRowCount] = useState(0);
-  const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
-    "ACTUAL",
-  );
 
   // التجميع ثابت من تعريف التقرير؛ لا يختار المستخدم أبعادًا.
   const fixedDimension = useMemo(() => resolveFixedDimension(definition), [definition]);
@@ -104,61 +96,42 @@ export function GroupedRankingTemplate({
     });
   }, [columnRegistry]);
 
-  async function fetchData() {
-    setLoading(true);
-    setError(null);
-    try {
-      const isPurchases = isPurchasesReport(definition);
-
-      const result = isPurchases
-        ? await executePurchasesGroupedReport({
+  const request = useMemo(
+    () => ({
+      reportId: definition.id,
+      filters,
+      pagination: { page, pageSize },
+      sort: { field: sortField, order: sortOrder },
+      dimensions: selectedDimensions,
+    }),
+    [definition.id, filters, page, pageSize, sortField, sortOrder, selectedDimensions],
+  );
+  const { data, rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "grouped",
+    request,
+    errorMessage: "حدث خطأ أثناء تحميل بيانات التقرير التجميعي",
+    fetcher: (req) =>
+      isPurchasesReport(definition)
+        ? executePurchasesGroupedReport({
             data: {
-              reportId: definition.id,
-              filters,
-              pagination: { page, pageSize },
-              sort: { field: sortField, order: sortOrder },
-              dimensions: selectedDimensions as Array<
+              ...req,
+              dimensions: req.dimensions as Array<
                 "supplier" | "product" | "warehouse" | "payment_method"
               >,
             },
           })
-        : await executeSalesGroupedReport({
+        : executeSalesGroupedReport({
             data: {
-              reportId: definition.id,
-              filters,
-              pagination: { page, pageSize },
-              sort: { field: sortField, order: sortOrder },
-              dimensions: selectedDimensions as Array<
+              ...req,
+              dimensions: req.dimensions as Array<
                 "product" | "customer" | "branch" | "warehouse" | "payment_method"
               >,
             },
-          });
-
-      if (result && result.rows) {
-        setRows(result.rows);
-        setMetrics(result.metrics || {});
-        setTotalRowCount(result.totalRowCount ?? result.rows.length);
-        if ((result as any).costBasisNotice) {
-          setCostBasisNotice((result as any).costBasisNotice);
-        }
-      } else {
-        setRows([]);
-        setMetrics({});
-        setTotalRowCount(0);
-      }
-    } catch (err: any) {
-      setError(err?.message || "حدث خطأ أثناء تحميل بيانات التقرير التجميعي");
-      setRows([]);
-      setMetrics({});
-      setTotalRowCount(0);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    fetchData();
-  }, [filters, page, pageSize, sortField, sortOrder, definition.id, selectedDimensions]);
+          }),
+  });
+  const costBasisNotice =
+    (data.costBasisNotice as "ACTUAL" | "REFERENCE_ONLY" | "MIXED" | undefined) ?? "ACTUAL";
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
 
@@ -227,7 +200,7 @@ export function GroupedRankingTemplate({
       }
     >
       {error ? (
-        <ReportErrorState error={error} onRetry={() => fetchData()} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           onResetFilters={resetFilters}

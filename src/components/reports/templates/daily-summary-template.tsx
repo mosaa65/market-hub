@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalendarDays, Receipt, TrendingUp, Wallet } from "lucide-react";
 import type { ReportDefinition } from "@/lib/reports/types";
@@ -38,12 +39,6 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
   const [pageSize, setPageSize] = useState(31);
   const [sortField, setSortField] = useState(definition.defaultSortField || "business_date");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(definition.defaultSortOrder || "desc");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
-  const [totalRowCount, setTotalRowCount] = useState(0);
-  const [reloadKey, setReloadKey] = useState(0);
 
   const columnRegistry = useMemo(
     () => createReportColumnRegistry(definition.id, definition.columns),
@@ -61,37 +56,22 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
     [definition, columnVisibility, canViewCost],
   );
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    executeSalesDailySummaryReport({
-      data: {
-        reportId: definition.id,
-        filters,
-        pagination: { page, pageSize },
-        sort: { field: sortField, order: sortOrder },
-      },
-    })
-      .then((result: any) => {
-        if (!active) return;
-        setRows(result?.rows ?? []);
-        setMetrics(result?.metrics ?? {});
-        setTotalRowCount(result?.totalRowCount ?? 0);
-      })
-      .catch((err: Error) => {
-        if (!active) return;
-        setRows([]);
-        setMetrics({});
-        setError(err?.message || "تعذر تحميل الملخص اليومي");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [definition.id, filters, page, pageSize, sortField, sortOrder, reloadKey]);
+  const request = useMemo(
+    () => ({
+      reportId: definition.id,
+      filters,
+      pagination: { page, pageSize },
+      sort: { field: sortField, order: sortOrder },
+    }),
+    [definition.id, filters, page, pageSize, sortField, sortOrder],
+  );
+  const { rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "daily-summary",
+    request,
+    errorMessage: "تعذر تحميل الملخص اليومي",
+    fetcher: (data) => executeSalesDailySummaryReport({ data }),
+  });
 
   const kpis: ReportKpi[] = KPI_SPECS.filter(
     (spec) => spec.key !== "grossMargin" || canViewCost,
@@ -162,7 +142,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
       }
     >
       {error ? (
-        <ReportErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           title="لا توجد مبيعات في الفترة"

@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import { SalesRegisterDataProvider } from "@/lib/reports/data-providers/sales-register";
 import { PurchaseRegisterDataProvider } from "@/lib/reports/data-providers/purchase-register";
@@ -36,12 +37,6 @@ export function DetailedTableTemplate({
   const [sortField, setSortField] = useState(definition.defaultSortField || "created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(definition.defaultSortOrder || "desc");
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<any[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
-  const [totalRowCount, setTotalRowCount] = useState(0);
-
   const columnRegistry = useMemo(
     () => createReportColumnRegistry(definition.id, definition.columns),
     [definition.id, definition.columns],
@@ -65,39 +60,21 @@ export function DetailedTableTemplate({
     return new SalesRegisterDataProvider();
   }, [definition.dataProviderId]);
 
-  async function fetchData() {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await dataProvider.execute({
-        reportId: definition.id,
-        filters,
-        pagination: { page, pageSize },
-        sort: { field: sortField, order: sortOrder },
-      });
-
-      if (result && result.rows) {
-        setRows(result.rows);
-        setMetrics(result.metrics || {});
-        setTotalRowCount(result.totalRowCount ?? result.rows.length);
-      } else {
-        setRows([]);
-        setMetrics({});
-        setTotalRowCount(0);
-      }
-    } catch (err: any) {
-      setError(err?.message || "حدث خطأ أثناء تحميل بيانات التقرير");
-      setRows([]);
-      setMetrics({});
-      setTotalRowCount(0);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    fetchData();
-  }, [filters, page, pageSize, sortField, sortOrder, definition.id]);
+  const request = useMemo(
+    () => ({
+      reportId: definition.id,
+      filters,
+      pagination: { page, pageSize },
+      sort: { field: sortField, order: sortOrder },
+    }),
+    [definition.id, filters, page, pageSize, sortField, sortOrder],
+  );
+  const { rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "detailed",
+    request,
+    fetcher: (req) => dataProvider.execute(req),
+  });
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
 
@@ -174,7 +151,7 @@ export function DetailedTableTemplate({
       }
     >
       {error ? (
-        <ReportErrorState error={error} onRetry={() => fetchData()} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           onResetFilters={resetFilters}

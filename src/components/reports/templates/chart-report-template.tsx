@@ -1,5 +1,6 @@
 import { formatAmountNumber } from "@/lib/format-preferences";
 import React, { useState, useMemo, useEffect } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import {
   BarChart,
   Bar,
@@ -79,14 +80,6 @@ export function ChartReportTemplate({
     "net_sales",
   );
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
-  const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
-    "ACTUAL",
-  );
-
   // تقارير المشتريات والموردين تُرسم من بيانات المشتريات، لا من المبيعات.
   const isPurchases = isPurchasesReport(definition);
   // «الصافي» حقل مختلف بين المبيعات والمشتريات؛ هامش الربح يخص المبيعات وحدها.
@@ -99,38 +92,27 @@ export function ChartReportTemplate({
   const groupBy = fixedDimension as SalesDimension;
   const purchaseGroupBy = fixedDimension as PurchaseDimension;
 
-  async function fetchData() {
-    setLoading(true);
-    setError(null);
-    try {
-      const request = {
-        reportId: definition.id,
-        filters,
-        pagination: { page: 1, pageSize: 30 },
-        sort: { field: valueField, order: "desc" as const },
-      };
-      const result = isPurchases
-        ? await executePurchasesGroupedReport({ data: { ...request, groupBy: purchaseGroupBy } })
-        : await executeSalesGroupedReport({ data: { ...request, groupBy } });
-
-      // نتيجة فارغة تبقى فارغة: لا نعرض أبدًا أرقامًا نموذجية باسم بيانات المنشأة.
-      setRows(result?.rows ?? []);
-      setMetrics(result?.metrics || {});
-      if ((result as any)?.costBasisNotice) {
-        setCostBasisNotice((result as any).costBasisNotice);
-      }
-    } catch (err: any) {
-      setRows([]);
-      setMetrics({});
-      setError(err?.message || "حدث خطأ أثناء تحميل بيانات التقرير");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    fetchData();
-  }, [filters, valueField, definition.id]);
+  const request = useMemo(
+    () => ({
+      reportId: definition.id,
+      filters,
+      pagination: { page: 1, pageSize: 30 },
+      sort: { field: valueField, order: "desc" as const },
+    }),
+    [definition.id, filters, valueField],
+  );
+  // نتيجة فارغة تبقى فارغة: لا نعرض أبدًا أرقامًا نموذجية باسم بيانات المنشأة.
+  const { data, rows, metrics, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "chart",
+    request,
+    fetcher: (req) =>
+      isPurchases
+        ? executePurchasesGroupedReport({ data: { ...req, groupBy: purchaseGroupBy } })
+        : executeSalesGroupedReport({ data: { ...req, groupBy } }),
+  });
+  const costBasisNotice =
+    (data.costBasisNotice as "ACTUAL" | "REFERENCE_ONLY" | "MIXED" | undefined) ?? "ACTUAL";
 
   // تجهيز البيانات المناسبة للرسم البياني
   const chartData = useMemo(() => {
@@ -195,7 +177,7 @@ export function ChartReportTemplate({
       }}
     >
       {error ? (
-        <ReportErrorState error={error} onRetry={() => fetchData()} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           onResetFilters={resetFilters}

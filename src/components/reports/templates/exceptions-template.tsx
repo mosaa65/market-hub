@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import {
   AlertTriangle,
   Ban,
@@ -141,12 +142,6 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(definition.defaultSortOrder || "desc");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Record<string, number | null>>({});
-  const [totalRowCount, setTotalRowCount] = useState(0);
-  const [reloadKey, setReloadKey] = useState(0);
 
   const columnRegistry = useMemo(
     () => createReportColumnRegistry(definition.id, definition.columns),
@@ -183,30 +178,13 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
     [definition.id, config, filters, state, page, pageSize, sortField, sortOrder],
   );
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    executeExceptionsReport({ data: request })
-      .then((result: any) => {
-        if (!active) return;
-        setRows(result?.rows ?? []);
-        setMetrics(result?.metrics ?? {});
-        setTotalRowCount(result?.totalRowCount ?? 0);
-      })
-      .catch((err: Error) => {
-        if (!active) return;
-        setRows([]);
-        setMetrics({});
-        setError(err?.message || "تعذر تحميل تقرير الاستثناءات");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [request, reloadKey]);
+  const { rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
+    definition,
+    kind: "exceptions",
+    request,
+    errorMessage: "تعذر تحميل تقرير الاستثناءات",
+    fetcher: (data) => executeExceptionsReport({ data }),
+  });
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
   const kpis: ReportKpi[] = config.counts
@@ -280,7 +258,7 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
       }
     >
       {error ? (
-        <ReportErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           title={config.emptyTitle}

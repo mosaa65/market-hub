@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useReportQuery } from "../shared/use-report-query";
 import { PackageSearch } from "lucide-react";
 import type { ReportDefinition } from "@/lib/reports/types";
 import { executeInventoryMovementsReport } from "@/lib/reports/report-execution.functions";
@@ -51,11 +52,6 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
   const { state, filters, update } = useReportUrlState();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<Record<string, any>[]>([]);
-  const [metrics, setMetrics] = useState<Metrics>({});
-  const [totalRowCount, setTotalRowCount] = useState(0);
 
   const productId = state.productIds.length === 1 ? state.productIds[0] : null;
   const warehouseId = state.warehouseIds.length === 1 ? state.warehouseIds[0] : undefined;
@@ -95,36 +91,22 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     [definition.id, filters, productId, warehouseId, page, pageSize],
   );
 
-  const [reloadKey, setReloadKey] = useState(0);
-  useEffect(() => {
-    if (!request) {
-      setRows([]);
-      setMetrics({});
-      setTotalRowCount(0);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    setError(null);
-    executeInventoryMovementsReport({ data: request })
-      .then((result: any) => {
-        if (!active) return;
-        setRows(result?.rows ?? []);
-        setMetrics(result?.metrics ?? {});
-        setTotalRowCount(result?.totalRowCount ?? 0);
-      })
-      .catch((err: Error) => {
-        if (!active) return;
-        setRows([]);
-        setError(err?.message || "تعذر تحميل كشف حركة الصنف");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [request, reloadKey]);
+  const query = useReportQuery({
+    definition,
+    kind: "movement-statement",
+    request,
+    enabled: Boolean(request),
+    errorMessage: "تعذر تحميل كشف حركة الصنف",
+    fetcher: (data) => executeInventoryMovementsReport({ data: data! }),
+  });
+  const { loading, error, refetch } = query;
+  // بلا صنف مختار لا نعرض بيانات صنف سابق محفوظة كبيانات مؤقتة.
+  const rows = useMemo(() => (request ? query.rows : []), [request, query.rows]);
+  const metrics = useMemo(
+    () => (request ? query.metrics : {}) as Metrics,
+    [request, query.metrics],
+  );
+  const totalRowCount = request ? query.totalRowCount : 0;
 
   useEffect(() => setPage(1), [productId, warehouseId, filters]);
 
@@ -232,7 +214,7 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
           onResetFilters={tooManyProducts ? () => update({ productIds: [] }) : undefined}
         />
       ) : error ? (
-        <ReportErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />
+        <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
           title="لا توجد حركات لهذا الصنف في الفترة"
