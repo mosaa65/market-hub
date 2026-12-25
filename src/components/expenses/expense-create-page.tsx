@@ -10,6 +10,7 @@
  *   Alt+N adds a line, Alt+Delete removes the focused line, Ctrl+Enter posts.
  */
 
+import { expenseDescriptionHint, isCommonExpenseCategory } from "@/lib/expenses/category-catalog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "@/components/ui/sonner";
@@ -256,10 +257,9 @@ export function ExpenseCreatePage({
     const categories = (lookups.data?.categories ?? [])
       .filter(
         (category) =>
-          category.account_costing_scope == null ||
-          category.account_costing_scope === "GENERAL" ||
-          category.account_costing_scope === "MILLING_SERVICE" ||
-          selectedCategoryIds.has(category.id),
+          // البنود الظاهرة فقط: الإنتاج والمطحنة والرواتب تُدار من شاشاتها
+          // (إخفاء في الواجهة لا حذف). البند المختار مسبقًا يبقى ظاهرًا.
+          isCommonExpenseCategory(category) || selectedCategoryIds.has(category.id),
       )
       .sort((a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)));
     const seen = new Set<string>();
@@ -726,7 +726,10 @@ export function ExpenseCreatePage({
                           }
                         }}
                         aria-label={ar ? "بيان البند" : "Line description"}
-                        placeholder={ar ? "بيان المصروف..." : "Expense description..."}
+                        placeholder={expenseDescriptionHint(
+                          line.category_id ? categoriesById.get(line.category_id) : null,
+                          ar,
+                        )}
                         className={cn(
                           POS_FIELD_CLASS,
                           "col-span-2 col-start-2 h-10 w-full md:col-span-1 md:col-start-auto",
