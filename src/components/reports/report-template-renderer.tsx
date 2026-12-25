@@ -3,6 +3,7 @@ import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/typ
 import { DetailedTableTemplate } from "./templates/detailed-table-template";
 import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
+import { MovementStatementTemplate } from "./templates/movement-statement-template";
 import { ReportEmptyState } from "./shared/report-states";
 import { isReportAvailable } from "@/lib/reports/availability";
 
@@ -45,6 +46,11 @@ export function ReportTemplateRenderer({ definition }: ReportTemplateRendererPro
         description="أوقفنا عرض هذا التقرير مؤقتًا حتى يُبنى على مصدر بياناته الصحيح، بدل عرض بيانات لا تخصه."
       />
     );
+  }
+
+  // القوالب الخاصة لها عارض واحد بلا رسم بياني.
+  if (definition.viewTemplate === "movement_statement") {
+    return <MovementStatementTemplate definition={definition} />;
   }
 
   if (showChart) {

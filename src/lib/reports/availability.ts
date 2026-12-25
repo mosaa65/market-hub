@@ -5,7 +5,6 @@ import type { ReportDefinition, ReportViewTemplateType } from "./types";
  * فيظهر مثلًا «بطاقة الصنف» أو «الأصناف المنخفضة» ببيانات مبيعات لا علاقة لها بالتقرير.
  */
 const UNSUPPORTED_TEMPLATES = new Set<ReportViewTemplateType>([
-  "movement_statement",
   "status_exceptions",
   "summary",
   "comparison",

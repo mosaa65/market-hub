@@ -1,4 +1,15 @@
-import { BadgePercent, Coins, FileText, Package, TicketPercent, TrendingUp } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  BadgePercent,
+  Coins,
+  FileText,
+  Package,
+  PackageCheck,
+  PackageOpen,
+  TicketPercent,
+  TrendingUp,
+} from "lucide-react";
 import { DashboardStatCard } from "@/components/dashboard/dashboard-sections";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { compareModeLabel, type ReportCompareMode } from "@/lib/reports/report-period";
@@ -15,6 +26,10 @@ const KPI_ICONS: Record<string, React.ReactNode> = {
   marginPercentage: <BadgePercent />,
   additionalCosts: <TicketPercent />,
   inventoryCost: <Package />,
+  openingBalance: <PackageOpen />,
+  totalInbound: <ArrowDownToLine />,
+  totalOutbound: <ArrowUpFromLine />,
+  closingBalance: <PackageCheck />,
 };
 
 export function formatKpi(kpi: Pick<ReportKpi, "value" | "kind">, currency: string): string {
@@ -32,6 +47,8 @@ interface ReportKpiCardsProps {
   comparing?: boolean;
   compare?: ReportCompareMode;
   icons?: Record<string, React.ReactNode>;
+  /** تنسيق بديل للقيمة (الكميات بوحدتها مثلًا). */
+  formatValue?: (kpi: ReportKpi) => string;
 }
 
 /** صف بطاقات المؤشرات أعلى التقرير. يتمرر مع الصفحة ولا يلتصق. */
@@ -42,6 +59,7 @@ export function ReportKpiCards({
   comparing = false,
   compare = "none",
   icons = KPI_ICONS,
+  formatValue,
 }: ReportKpiCardsProps) {
   if (!kpis.length) return null;
   return (
@@ -50,7 +68,7 @@ export function ReportKpiCards({
         <DashboardStatCard
           key={kpi.key}
           title={kpi.label}
-          value={formatKpi(kpi, currencySymbol)}
+          value={formatValue ? formatValue(kpi) : formatKpi(kpi, currencySymbol)}
           subtitle={
             kpi.hint ??
             (comparing && kpi.previous !== null

@@ -18,6 +18,18 @@ interface ReportDataTableProps {
   totals?: Record<string, number | null>;
   /** عدد كل صفوف التقرير بعد الفلترة، لمعرفة هل الصفحة الحالية هي كل البيانات. */
   totalRowCount?: number;
+  /**
+   * صفوف ثابتة قبل البيانات وبعدها (رصيد أول المدة وآخرها في كشف الحركة).
+   * `label` يُكتب في أول عمود، وبقية القيم تُنسّق كأعمدة الجدول.
+   */
+  leadingRows?: ReportEdgeRow[];
+  trailingRows?: ReportEdgeRow[];
+}
+
+export interface ReportEdgeRow {
+  key: string;
+  label: string;
+  values: Record<string, unknown>;
 }
 
 /** مفتاح إجمالي الخادم لكل عمود قابل للجمع؛ أول مفتاح موجود يُستخدم. */
@@ -37,6 +49,8 @@ const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   gross_margin: ["grossMargin"],
   margin_percentage: ["marginPercentage"],
   quantity: ["totalQuantity"],
+  inbound_quantity: ["totalInbound"],
+  outbound_quantity: ["totalOutbound"],
   tax: ["totalTax"],
   invoice_count: ["invoiceCount"],
   gross_purchases: ["grossPurchases"],
@@ -54,6 +68,8 @@ export function ReportDataTable({
   currencySymbol = getCompanyCurrencySymbol(),
   totals,
   totalRowCount,
+  leadingRows = [],
+  trailingRows = [],
 }: ReportDataTableProps) {
   // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
   // للتحقق من كون عملة المستند أجنبية (لعرض «أصلي ≈ أساسي»).
@@ -173,6 +189,31 @@ export function ReportDataTable({
     return "";
   }
 
+  function renderEdgeRow(edge: ReportEdgeRow) {
+    return (
+      <tr key={edge.key} className="bg-primary/5 font-semibold text-foreground">
+        {visibleColumns.map((col, idx) => (
+          <td
+            key={col.key}
+            className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${
+              col.align === "left"
+                ? "text-left"
+                : col.align === "center"
+                  ? "text-center"
+                  : "text-right"
+            }`}
+          >
+            {idx === 0
+              ? edge.label
+              : edge.values[col.key] === undefined
+                ? null
+                : formatCellValue(edge.values[col.key], col)}
+          </td>
+        ))}
+      </tr>
+    );
+  }
+
   return (
     <div className="w-full rounded-xl border border-border bg-card shadow-xs">
       {/* ── Responsive Table ── */}
@@ -241,6 +282,8 @@ export function ReportDataTable({
                 </tr>
               ))}
 
+            {rows.length > 0 && leadingRows.map(renderEdgeRow)}
+
             {rows.map((row, rIdx) => (
               <tr
                 key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
@@ -265,6 +308,8 @@ export function ReportDataTable({
                 })}
               </tr>
             ))}
+
+            {rows.length > 0 && trailingRows.map(renderEdgeRow)}
           </tbody>
 
           {hasAggregates && rows.length > 0 && (
