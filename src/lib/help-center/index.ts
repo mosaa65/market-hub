@@ -258,7 +258,9 @@ export function getHelpSlugForAppRoute(pathname: string, searchStr?: string): st
   if (clean === "/settings" && searchStr) {
     const params = new URLSearchParams(searchStr);
     const sec = params.get("section");
-    if (sec === "company" || sec === "invoicing") return "company-profile-and-tax";
+    if (sec === "company" || sec === "invoicing" || sec === "currencies") {
+      return "company-profile-and-tax";
+    }
     if (sec === "warehouses") return "branches-and-warehouses";
     if (sec === "payment-methods" || sec === "treasury") return "payment-methods-setup";
     if (sec === "number-format" || sec === "printing" || sec === "communication") {

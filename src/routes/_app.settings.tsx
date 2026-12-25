@@ -13,8 +13,16 @@ import { useCommunicationSettings } from "@/lib/communication/settings-store";
 
 interface SettingsSnapshot {
   form: Record<string, unknown>;
-  enablePosServiceFee: boolean;
 }
+
+function omitKeys(source: Record<string, unknown>, keys: string[]) {
+  const next = { ...source };
+  for (const key of keys) delete next[key];
+  return next;
+}
+
+/** روابط قديمة: «الفواتير والعملة» دُمجت في «العملات». */
+const SECTION_ALIASES: Record<string, string> = { invoicing: "currencies" };
 
 function cloneSnapshot(value: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
@@ -32,7 +40,10 @@ export const Route = createFileRoute("/_app/settings")({
    * than rendering nothing.
    */
   validateSearch: (search: Record<string, unknown>) => ({
-    section: typeof search.section === "string" && search.section ? search.section : undefined,
+    section:
+      typeof search.section === "string" && search.section
+        ? (SECTION_ALIASES[search.section] ?? search.section)
+        : undefined,
   }),
   component: SettingsPage,
 });
@@ -70,14 +81,6 @@ function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<SettingsSnapshot | null>(null);
 
-  const [enablePosServiceFee, setEnablePosServiceFee] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("pos_enable_service_fee");
-      return saved !== null ? saved === "true" : false;
-    }
-    return false;
-  });
-
   useEffect(() => {
     if (sectionFromUrl === "expense-categories" || sectionFromUrl === "expense-cost-centers") {
       void navigate({
@@ -99,36 +102,22 @@ function SettingsPage() {
       .maybeSingle()
       .then(({ data }) => {
         let nextForm: Record<string, unknown> = form;
-        let nextServiceFee = enablePosServiceFee;
         if (data) {
           nextForm = data as Record<string, unknown>;
-          const catalog = ((data as any).catalog_modules as any) || {};
-          if (catalog.enablePosServiceFee !== undefined) {
-            nextServiceFee = Boolean(catalog.enablePosServiceFee);
-          } else if ((data as any).enable_pos_service_fee !== undefined) {
-            nextServiceFee = Boolean((data as any).enable_pos_service_fee);
-          }
           setCompanySettingsCache({
             currency: data.currency,
           });
         }
         setForm(nextForm);
-        setEnablePosServiceFee(nextServiceFee);
-        setSavedSnapshot({
-          form: cloneSnapshot(nextForm),
-          enablePosServiceFee: nextServiceFee,
-        });
+        setSavedSnapshot({ form: cloneSnapshot(nextForm) });
         setHasLoadedSettings(true);
       });
   }, []);
 
   const isDirty = useMemo(() => {
     if (!savedSnapshot) return false;
-    return (
-      JSON.stringify(form) !== JSON.stringify(savedSnapshot.form) ||
-      enablePosServiceFee !== savedSnapshot.enablePosServiceFee
-    );
-  }, [enablePosServiceFee, form, savedSnapshot]);
+    return JSON.stringify(form) !== JSON.stringify(savedSnapshot.form);
+  }, [form, savedSnapshot]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -143,9 +132,17 @@ function SettingsPage() {
   const resetChanges = () => {
     if (!savedSnapshot || saveState === "saving") return;
     setForm(cloneSnapshot(savedSnapshot.form));
-    setEnablePosServiceFee(savedSnapshot.enablePosServiceFee);
     setSaveState("idle");
     setSaveError(null);
+  };
+
+  /**
+   * تغيير حُفظ في الخادم من داخل قسم (مثل اعتماد عملة أساسية): يُطبَّق على النموذج
+   * وعلى النسخة المحفوظة معًا، فلا يظهر كتعديل غير محفوظ ولا يُكتب فوقه لاحقًا.
+   */
+  const applySavedPatch = (patch: Record<string, unknown>) => {
+    setForm((current: Record<string, unknown>) => ({ ...current, ...patch }));
+    setSavedSnapshot((snap) => (snap ? { form: { ...snap.form, ...cloneSnapshot(patch) } } : snap));
   };
 
   const failSave = (message: string) => {
@@ -173,14 +170,17 @@ function SettingsPage() {
     setSaveState("saving");
     setSaveError(null);
     const currentCatalog = (form.catalog_modules as Record<string, unknown>) || {};
+    // العملة الأساسية لا تُكتب من هنا: تغييرها يمر فقط عبر مسار الخادم المحمي
+    // (يرفض التغيير بعد ترحيل قيود). حفظ النموذج بقيمة قديمة كان يعيدها بصمت.
+    const { currency: _baseCurrency, ...formWithoutBase } = form;
     const payload = {
-      ...form,
+      ...(form.id ? formWithoutBase : form),
       id: form.id ?? 1,
       tax_rate: taxRate,
       catalog_modules: {
-        ...currentCatalog,
+        // «أجور الخدمة» في نقطة البيع أُلغيت؛ نزيل مفتاحها القديم عند أول حفظ.
+        ...omitKeys(currentCatalog, ["enablePosServiceFee"]),
         millingMode: getMillingMode(),
-        enablePosServiceFee,
         ...(communicationSettingsLoading ? {} : { communications: communicationSettings }),
       },
     };
@@ -200,16 +200,10 @@ function SettingsPage() {
       }
 
       const persisted = (result.data ?? payload) as Record<string, unknown>;
-      if (typeof window !== "undefined") {
-        localStorage.setItem("pos_enable_service_fee", String(enablePosServiceFee));
-      }
       cacheCompanyProfile(persisted);
       setCompanySettingsCache({ currency: String(persisted.currency ?? "YER") });
       setForm(persisted);
-      setSavedSnapshot({
-        form: cloneSnapshot(persisted),
-        enablePosServiceFee,
-      });
+      setSavedSnapshot({ form: cloneSnapshot(persisted) });
       setSaveState("idle");
       toast.success(isAr ? "تم حفظ الإعدادات" : "Settings saved");
     } catch (error) {
@@ -232,8 +226,7 @@ function SettingsPage() {
       <SettingsLayout
         form={form}
         setForm={setForm}
-        enablePosServiceFee={enablePosServiceFee}
-        setEnablePosServiceFee={setEnablePosServiceFee}
+        applySavedPatch={applySavedPatch}
         canEdit={canEdit}
         lang={lang}
         initialSectionId={sectionFromUrl}

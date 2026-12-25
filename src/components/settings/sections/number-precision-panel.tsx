@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import {
   DISPLAY_DECIMAL_OPTIONS,
-  currencyMinorUnits,
+  currencyDisplayPlaces,
   normalizeNumberFormat,
   readNumberFormatFromForm,
   type NumberFormatSettings,
@@ -36,7 +36,7 @@ export function NumberPrecisionPanel({
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const settings = readNumberFormatFromForm(form);
-  const currencyPlaces = currencyMinorUnits(currencyCode);
+  const currencyPlaces = currencyDisplayPlaces(currencyCode);
   const effective = settings.source === "currency" ? currencyPlaces : settings.maxDecimals;
 
   const update = (patch: Partial<NumberFormatSettings>) =>
@@ -78,8 +78,8 @@ export function NumberPrecisionPanel({
               "currency",
               t("حسب العملة", "By currency"),
               t(
-                `المعيار الدولي (${currencyCode}: ${toSystemDigits(String(currencyPlaces))})`,
-                `ISO standard (${currencyCode}: ${currencyPlaces})`,
+                `منازل كل عملة من الكتالوج (${currencyCode}: ${toSystemDigits(String(currencyPlaces))})`,
+                `Each currency's catalogue decimals (${currencyCode}: ${currencyPlaces})`,
               ),
             ],
           ] as const

@@ -451,7 +451,7 @@ export const PART1_ARTICLES: HelpArticle[] = [
     roles: ["owner", "manager"],
     appRoutes: [
       { path: "/settings?section=company", label: "بيانات المنشأة" },
-      { path: "/settings?section=invoicing", label: "الفواتير والعملة" },
+      { path: "/settings?section=currencies", label: "العملات والضريبة" },
     ],
     keywords: [
       "بيانات المنشأة",
@@ -485,7 +485,7 @@ export const PART1_ARTICLES: HelpArticle[] = [
       {
         title: "ضبط العملة الأساسية والضريبة",
         detail:
-          "انتقل إلى الإعدادات ← الفواتير والعملة (/settings?section=invoicing)، وحدد العملة الأساسية (مثل ر.ي) ونسبة الضريبة الافتراضية، وخيار شمولية السعر للضريبة، وخيارات POS.",
+          "انتقل إلى الإعدادات ← العملات (/settings?section=currencies)، واعتمد العملة الأساسية من زر «تغيير العملة الأساسية»، ثم من تبويب «عرض المبالغ والضريبة» حدد الدقة العشرية ورمز العملة في المستندات ونسبة الضريبة الافتراضية.",
       },
       {
         title: "حفظ التغييرات وتحديث الذاكرة المؤقتة",

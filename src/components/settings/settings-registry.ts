@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react";
 import { ROUTE_BY_ID } from "@/lib/navigation/route-registry";
 import { routeIcon } from "@/lib/navigation/route-icons";
 import { CompanySection } from "./sections/company-section";
-import { InvoicingSection } from "./sections/invoicing-section";
 import { CurrenciesSection } from "./sections/currencies-section";
 import { ExchangeRatesSection } from "./sections/exchange-rates-section";
 import { DocumentNumberingSection } from "./sections/document-numbering-section";
@@ -80,11 +79,6 @@ export function getDefaultSettingsSectionId(): SettingsSectionId {
 
 // Registration order == display order (same order as the main sidebar).
 registerSettingsSection({ id: "company", routeId: "company-settings", component: CompanySection });
-registerSettingsSection({
-  id: "invoicing",
-  routeId: "invoicing-settings",
-  component: InvoicingSection,
-});
 registerSettingsSection({
   id: "currencies",
   routeId: "currencies-settings",

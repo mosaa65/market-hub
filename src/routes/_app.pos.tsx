@@ -14,7 +14,6 @@ import {
   ChevronDown,
   UserPlus,
   Warehouse as WarehouseIcon,
-  Wrench,
   ShoppingBag,
   Sparkles,
   AlertCircle,
@@ -457,15 +456,6 @@ function POSPage() {
   // Quotation preview (read-only, never persists).
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
-  // Settings & Split Payment
-  const [enableServiceFeeSetting, setEnableServiceFeeSetting] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("pos_enable_service_fee");
-      return saved !== null ? saved === "true" : false;
-    }
-    return false;
-  });
-
   const [postSaleRequest, setPostSaleRequest] = useState<PrintRequest | null>(null);
   const lastSalePrintRequestRef = useRef<PrintRequest | null>(null);
 
@@ -475,11 +465,6 @@ function POSPage() {
   const splitConfirmedRef = useRef(false);
 
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
-
-  const [serviceOpen, setServiceOpen] = useState(false);
-  const [serviceName, setServiceName] = useState("");
-  const [servicePrice, setServicePrice] = useState("");
-  const [serviceNote, setServiceNote] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [lastInvoice, setLastInvoice] = useState<{ id: string; number: string } | null>(null);
@@ -582,10 +567,6 @@ function POSPage() {
         });
     },
     onSettingsChange: (settings) => {
-      if (settings?.enable_pos_service_fee !== undefined) {
-        setEnableServiceFeeSetting(Boolean(settings.enable_pos_service_fee));
-        localStorage.setItem("pos_enable_service_fee", String(settings.enable_pos_service_fee));
-      }
       setCompanySettings(settings);
     },
   });
@@ -945,18 +926,6 @@ function POSPage() {
                 .id,
         );
       }
-
-      // Fetch company settings to sync enable_pos_service_fee
-      void supabase
-        .from("company_settings")
-        .select("*")
-        .limit(1)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data && (data as any).enable_pos_service_fee !== undefined) {
-            setEnableServiceFeeSetting(Boolean((data as any).enable_pos_service_fee));
-          }
-        });
     } catch (err: any) {
       setCatalogLoading(false);
       console.error("Error loading POS meta:", err);
@@ -1695,39 +1664,6 @@ function POSPage() {
           : entry,
       ),
     );
-  }
-
-  function addService() {
-    const price = Number(servicePrice);
-    if (!serviceName.trim() || !Number.isFinite(price) || price < 0) {
-      return toast.error(
-        lang === "ar"
-          ? "يرجى إدخال اسم الخدمة وسعرها المتفق عليه"
-          : "Enter a service name and price",
-      );
-    }
-    const id = `service-${crypto.randomUUID()}`;
-    setCart((c) => [
-      ...c,
-      {
-        product_id: id,
-        line_id: id,
-        name: serviceNote.trim()
-          ? `${serviceName.trim()} — ${serviceNote.trim()}`
-          : serviceName.trim(),
-        unit_price: price,
-        base_price: price,
-        tax_rate: 0,
-        quantity: 1,
-        quantity_increment: 1,
-        is_service: true,
-      },
-    ]);
-    setServiceName("");
-    setServicePrice("");
-    setServiceNote("");
-    setServiceOpen(false);
-    toast.success(lang === "ar" ? "تمت إضافة الخدمة للسلة" : "Service added to cart");
   }
 
   function handleScan(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -2759,21 +2695,6 @@ function POSPage() {
                   </button>
                 ))}
 
-              {/* Custom Service Fee button */}
-              {enableServiceFeeSetting && (
-                <button
-                  type="button"
-                  onClick={() => setServiceOpen(true)}
-                  className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-3 text-violet-700 transition hover:bg-violet-500/20 dark:text-violet-300 lg:inline-flex"
-                  title={lang === "ar" ? "إضافة خدمة أو أجرة تركيب" : "Add custom labor/service"}
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  <span className="text-[11px] font-semibold">
-                    {lang === "ar" ? "خدمة" : "Service"}
-                  </span>
-                </button>
-              )}
-
               {/* Page Guide */}
               <PageGuideButton config={posGuideConfig} className="!size-8 shrink-0 sm:!size-9" />
             </div>
@@ -2885,22 +2806,6 @@ function POSPage() {
                           </span>
                         </button>
                       ))}
-
-                    {enableServiceFeeSetting && (
-                      <button
-                        type="button"
-                        onClick={() => setServiceOpen(true)}
-                        className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 px-3 text-violet-700 transition hover:bg-violet-500/20 dark:text-violet-300"
-                        title={
-                          lang === "ar" ? "إضافة خدمة أو أجرة تركيب" : "Add custom labor/service"
-                        }
-                      >
-                        <Wrench className="h-3.5 w-3.5" />
-                        <span className="text-[11px] font-semibold">
-                          {lang === "ar" ? "خدمة" : "Service"}
-                        </span>
-                      </button>
-                    )}
 
                     <PageGuideButton config={posGuideConfig} className="!size-9 shrink-0" />
                   </div>
@@ -4126,69 +4031,6 @@ function POSPage() {
           );
         }}
       />
-
-      {/* Add Custom Service Dialog */}
-      {serviceOpen && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              addService();
-            }}
-            className="panel-elevated w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-border/80"
-          >
-            <div className="mb-4 flex items-center justify-between border-b border-border/60 pb-3">
-              <h3 className="font-bold text-foreground">
-                {lang === "ar" ? "إضافة خدمة أو أجرة" : "Add service"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setServiceOpen(false)}
-                className="rounded-full p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <input
-                autoFocus
-                value={serviceName}
-                onChange={(e) => setServiceName(e.target.value)}
-                placeholder={
-                  lang === "ar" ? "اسم الخدمة (مثال: تغيير زيت أو صيانة)" : "Service name"
-                }
-                className="h-10 w-full rounded-2xl border border-input bg-surface px-3.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-              <AmountInput
-                label={lang === "ar" ? "السعر المتفق عليه" : "Agreed price"}
-                min={0}
-                value={servicePrice}
-                onValueChange={(v) => setServicePrice(v)}
-                placeholder={lang === "ar" ? "السعر المتفق عليه" : "Agreed price"}
-                className="h-10 w-full rounded-2xl border border-input bg-surface px-3.5 text-sm font-mono outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-              <input
-                value={serviceNote}
-                onChange={(e) => setServiceNote(e.target.value)}
-                placeholder={lang === "ar" ? "ملاحظة اختيارية" : "Optional note"}
-                className="h-10 w-full rounded-2xl border border-input bg-surface px-3.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setServiceOpen(false)}
-                className="h-9 rounded-full border border-border px-4 text-xs font-medium hover:bg-surface-2"
-              >
-                {t("common.cancel")}
-              </button>
-              <button className="h-9 rounded-full bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-500 shadow-sm shadow-violet-500/25">
-                {lang === "ar" ? "إضافة للسلة" : "Add to cart"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Mobile product picker — reuses the SAME filtered products & search state with 60-items batching. */}
       <MobileProductPicker

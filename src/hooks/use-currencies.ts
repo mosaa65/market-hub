@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { registerCurrencyDecimals } from "@/lib/number-format-settings";
 import { nestApi } from "@/lib/api/nest-client";
 
 export interface CurrencyRow {
@@ -35,6 +36,7 @@ export function useCurrencies(enabled = true) {
     queryKey: CURRENCIES_KEY,
     queryFn: async () => {
       const res = await nestApi.currency.listCurrencies();
+      registerCurrencyDecimals(res.currencies ?? []);
       return {
         baseCurrency: res.baseCurrency,
         currencies: (res.currencies ?? []) as CurrencyRow[],
