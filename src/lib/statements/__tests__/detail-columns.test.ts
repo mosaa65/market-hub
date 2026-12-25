@@ -7,6 +7,7 @@ import { resolveStatementLayout } from "../templates";
 import { DEFAULT_STATEMENT_SETTINGS } from "../settings";
 import {
   defaultStatementColumnVisibility,
+  hideEmptyStatementColumns,
   scopeStatementColumnVisibility,
   statementColumnDefinitions,
 } from "../column-definitions";
@@ -104,10 +105,24 @@ check("أكثر من 15 عموداً في كشف العميل", customerKeys.len
 const scoped = scopeStatementColumnVisibility("customer", { counterparty: true, balance: false });
 check("خارج النطاق يُخفى", scoped.counterparty === false);
 check("الأساسي لا يُخفى", scoped.balance === true);
+const customerDefaults = defaultStatementColumnVisibility("customer");
+check("افتراضي المتبقي مخفي للعميل", customerDefaults.remainingAmount === false);
 check(
-  "افتراضي المتبقي ظاهر للعميل",
-  defaultStatementColumnVisibility("customer").remainingAmount === true,
+  "الافتراضي: المدين والدائن والرصيد والعملة",
+  customerDefaults.debit && customerDefaults.credit && customerDefaults.balance && customerDefaults.currency,
 );
+check(
+  "الخزينة افتراضية للصندوق فقط",
+  defaultStatementColumnVisibility("cash").treasury === true && customerDefaults.treasury === false,
+);
+const autoHidden = hideEmptyStatementColumns(
+  scopeStatementColumnVisibility("customer", { warehouse: true }),
+  { warehouse: true },
+  new Set(["currency", "warehouse", "debit"] as const),
+);
+check("العمود الفارغ يُخفى تلقائياً", autoHidden.currency === false);
+check("اختيار المستخدم الصريح يبقى ظاهراً", autoHidden.warehouse === true);
+check("المدين لا يُخفى تلقائياً", autoHidden.debit === true);
 
 console.log("\n▸ تطابق الطباعة والتصدير مع الشاشة");
 const result = { entityType: "customer", transactions: [row] } as unknown as StatementResult;
