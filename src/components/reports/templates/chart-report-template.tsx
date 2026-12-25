@@ -30,6 +30,7 @@ import {
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
+import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
@@ -240,6 +241,7 @@ export function ChartReportTemplate({
       />
 
       <ReportFiltersBar
+        toolbarOnly
         definition={definition}
         filters={definition.filters}
         values={legacyValues}
@@ -257,6 +259,12 @@ export function ChartReportTemplate({
         isCustomMultiMethod={isCustomMultiMethod}
         totalColumnsCount={definition.columns.length}
         visibleColumnsCount={definition.columns.length}
+      />
+
+      <ReportWorkspaceBar
+        definition={definition}
+        loading={loading}
+        onRefresh={() => fetchData(true)}
       />
 
       {error ? (

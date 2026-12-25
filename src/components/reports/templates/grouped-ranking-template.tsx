@@ -11,6 +11,7 @@ import {
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
+import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
 import { ReportDimensionsBar } from "../shared/report-dimensions-bar";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
@@ -280,6 +281,7 @@ export function GroupedRankingTemplate({
       />
 
       <ReportFiltersBar
+        toolbarOnly
         definition={definition}
         filters={definition.filters}
         values={legacyValues}
@@ -312,6 +314,12 @@ export function GroupedRankingTemplate({
           }
           setPage(1);
         }}
+      />
+
+      <ReportWorkspaceBar
+        definition={definition}
+        loading={loading}
+        onRefresh={() => fetchData(true)}
       />
 
       {error ? (

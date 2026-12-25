@@ -5,6 +5,7 @@ import { PurchaseRegisterDataProvider } from "@/lib/reports/data-providers/purch
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
+import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
@@ -179,6 +180,7 @@ export function DetailedTableTemplate({
       />
 
       <ReportFiltersBar
+        toolbarOnly
         definition={definition}
         filters={definition.filters}
         values={legacyValues}
@@ -206,6 +208,12 @@ export function DetailedTableTemplate({
         onToggleDimension={(dimKey) => {
           onViewChange?.("grouped");
         }}
+      />
+
+      <ReportWorkspaceBar
+        definition={definition}
+        loading={loading}
+        onRefresh={() => fetchData(true)}
       />
 
       {error ? (
