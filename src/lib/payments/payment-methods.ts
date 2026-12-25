@@ -724,7 +724,9 @@ const ICON_REGISTRY: Record<string, LucideIcon> = {
   wallet: Wallet,
   card: CreditCard,
   credit: Coins,
-  split: Coins,
+  // الدفع المجزأ: نفس أيقونة «الطبقات» التي يعرضها منتقي الدفع في فاتورة المبيعات،
+  // لا عملات «الآجل» حتى لا يُقرأ المجزأ كأنه آجل.
+  split: Layers,
   cheque: FileCheck2,
   exchange: Scale,
   "exchange-house": Store,
