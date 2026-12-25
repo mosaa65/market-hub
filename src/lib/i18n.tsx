@@ -1538,7 +1538,7 @@ const ar: Dict = {
   "nav.production_orders": "سجل التشغيلات",
   "nav.milling_intake": "استلام الحبوب",
   "nav.milling_milling": "طحن الحبوب",
-  "nav.milling_delivery": "تسليم الحبوب والنواتج",
+  "nav.milling_delivery": "تسليم الحبوب",
   "nav.milling_records": "سجلات الاستلام والتسليم",
   "nav.milling_operations": "سجل عمليات الطحن",
   "nav.milling_balances": "كشف أرصدة الحبوب والنواتج",

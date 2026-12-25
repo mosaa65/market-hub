@@ -1232,7 +1232,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "milling-delivery",
     path: "/milling/delivery",
-    titleAr: "تسليم الحبوب والنواتج",
+    titleAr: "تسليم الحبوب",
     titleEn: "Grains & Outputs Delivery",
     descriptionAr: "تسليم النواتج والحبوب للعميل بسند تسليم رسمي",
     descriptionEn: "Deliver milled outputs and grains with an official delivery voucher",
