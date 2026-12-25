@@ -211,6 +211,7 @@ export function GroupedRankingTemplate({
         />
       ) : (
         <ReportDataTable
+          drillFrom={definition}
           totals={metrics}
           totalRowCount={totalRowCount}
           columns={visibleColumns}

@@ -162,6 +162,7 @@ export function DetailedTableTemplate({
         />
       ) : (
         <ReportDataTable
+          drillFrom={definition}
           totals={metrics}
           totalRowCount={totalRowCount}
           columns={visibleColumns}

@@ -271,6 +271,7 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
         />
       ) : (
         <ReportDataTable
+          drillFrom={definition}
           columns={visibleColumns}
           rows={rows}
           loading={loading}

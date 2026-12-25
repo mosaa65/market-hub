@@ -1,5 +1,11 @@
+import type { KeyboardEvent, MouseEvent } from "react";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
-import type { ReportColumnDefinition } from "@/lib/reports/types";
+import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
+import { useNavigate } from "@tanstack/react-router";
+import { useNumberFormatSettings } from "@/hooks/use-number-format";
+import { resolveRowLink, type ReportRowLink } from "@/lib/reports/row-link";
+import { formatQuantity } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
@@ -36,6 +42,8 @@ interface ReportDataTableProps {
    */
   leadingRows?: ReportEdgeRow[];
   trailingRows?: ReportEdgeRow[];
+  /** التقرير الذي يحدد وجهة النقر على الصف (فاتورة، كشف حساب، كشف صنف). */
+  drillFrom?: Pick<ReportDefinition, "id" | "domain" | "dataSourceName" | "drillDown">;
 }
 
 export interface ReportEdgeRow {
@@ -82,7 +90,17 @@ export function ReportDataTable({
   totalRowCount,
   leadingRows = [],
   trailingRows = [],
+  drillFrom,
 }: ReportDataTableProps) {
+  const navigate = useNavigate();
+  // يعاد رسم الأرقام فور تغيير دقة العرض أو نمط الأرقام في الإعدادات.
+  useNumberFormatSettings();
+  const openRow = (link: ReportRowLink) =>
+    void navigate({
+      to: link.to as never,
+      params: link.params as never,
+      search: link.search as never,
+    });
   // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
   // للتحقق من كون عملة المستند أجنبية (لعرض «أصلي ≈ أساسي»).
   const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
@@ -102,7 +120,7 @@ export function ReportDataTable({
         if (isNaN(num)) return String(val);
         return (
           <Ltr>
-            <span className="font-mono font-medium">{formatAmountNumber(num)}</span>{" "}
+            <span className="font-mono font-medium">{toSystemDigits(formatAmountNumber(num))}</span>{" "}
             <span className="text-[10px] text-muted-foreground">{unit}</span>
           </Ltr>
         );
@@ -120,12 +138,16 @@ export function ReportDataTable({
         const baseValue = Math.round(original * rate * 100) / 100;
         return (
           <Ltr>
-            <span className="font-mono font-medium">{formatAmountNumber(original)}</span>{" "}
+            <span className="font-mono font-medium">
+              {toSystemDigits(formatAmountNumber(original))}
+            </span>{" "}
             <span className="text-[10px] text-muted-foreground">{isForeign ? currency : unit}</span>
             {isForeign && (
               <>
                 <span className="mx-1 text-[10px] text-muted-foreground">≈</span>
-                <span className="font-mono">{formatAmountNumber(baseValue)}</span>{" "}
+                <span className="font-mono">
+                  {toSystemDigits(formatAmountNumber(baseValue))}
+                </span>{" "}
                 <span className="text-[10px] text-muted-foreground">{unit}</span>
               </>
             )}
@@ -135,14 +157,18 @@ export function ReportDataTable({
       case "percentage": {
         const num = Number(val);
         if (isNaN(num)) return String(val);
-        return <Ltr className="font-mono">{num.toFixed(2)}%</Ltr>;
+        return (
+          <Ltr className="font-mono">
+            {toSystemDigits(formatAmountNumber(num, { maxDecimals: 2 }))}%
+          </Ltr>
+        );
       }
       case "quantity": {
         const num = Number(val);
         if (isNaN(num)) return String(val);
         return (
           <Ltr>
-            <span className="font-mono">{num.toLocaleString("en-US")}</span>{" "}
+            <span className="font-mono">{formatQuantity(num)}</span>{" "}
             {col.unit && <span className="text-[10px] text-muted-foreground">{col.unit}</span>}
           </Ltr>
         );
@@ -306,30 +332,50 @@ export function ReportDataTable({
 
             {rows.length > 0 && leadingRows.map(renderEdgeRow)}
 
-            {rows.map((row, rIdx) => (
-              <tr
-                key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
-                className="hover:bg-muted/40 transition-colors"
-              >
-                {visibleColumns.map((col) => {
-                  const alignClass =
-                    col.align === "left"
-                      ? "text-left font-mono"
-                      : col.align === "center"
-                        ? "text-center"
-                        : "text-right";
+            {rows.map((row, rIdx) => {
+              const link = drillFrom ? resolveRowLink(drillFrom, row) : null;
+              return (
+                <tr
+                  key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
+                  className={`transition-colors hover:bg-muted/40 ${link ? "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none" : ""}`}
+                  {...(link
+                    ? {
+                        tabIndex: 0,
+                        role: "link",
+                        title: link.label,
+                        "aria-label": link.label,
+                        onClick: (event: MouseEvent<HTMLTableRowElement>) => {
+                          // تحديد نص الخلية للنسخ لا يفتح المستند.
+                          if (window.getSelection()?.toString()) return;
+                          if (event.defaultPrevented) return;
+                          openRow(link);
+                        },
+                        onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => {
+                          if (event.key === "Enter") openRow(link);
+                        },
+                      }
+                    : {})}
+                >
+                  {visibleColumns.map((col) => {
+                    const alignClass =
+                      col.align === "left"
+                        ? "text-left font-mono"
+                        : col.align === "center"
+                          ? "text-center"
+                          : "text-right";
 
-                  return (
-                    <td
-                      key={col.key}
-                      className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
-                    >
-                      {formatCellValue(row[col.key], col, row)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+                    return (
+                      <td
+                        key={col.key}
+                        className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
+                      >
+                        {formatCellValue(row[col.key], col, row)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
 
             {rows.length > 0 && trailingRows.map(renderEdgeRow)}
           </tbody>

@@ -58,7 +58,9 @@ export function SavedReportsMenu({
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" aria-label="تقاريري المحفوظة">
             <Bookmark className="size-4" />
-            <span className="max-w-40 truncate">{active ? active.name : "تقاريري المحفوظة"}</span>
+            <span className="hidden max-w-40 truncate sm:inline">
+              {active ? active.name : "تقاريري المحفوظة"}
+            </span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
