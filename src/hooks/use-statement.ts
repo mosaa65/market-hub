@@ -151,8 +151,8 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
   const effectiveIncludeZeroRows = includeZeroRows ?? settings.includeZeroRowsDefault;
   const isValidId = isEntityIdValid(entityType, entityId);
 
-  const realtimeQueryKeys = useMemo(() => {
-    const keys: readonly unknown[][] = [
+  const realtimeQueryKeys = useMemo<readonly (readonly unknown[])[]>(() => {
+    const keys: (readonly unknown[])[] = [
       statementKeys.source(entityType, entityId),
       statementKeys.details(entityType, entityId),
     ];

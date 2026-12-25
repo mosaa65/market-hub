@@ -255,6 +255,8 @@ export function StatementPage() {
   );
   // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
   // فنصفّر الاختيار ونحترم معرّفات الرابط الصالحة فقط لكل نوع.
+  const [partyList, setPartyList] = useState<PartyOption[]>([]);
+  const [loadingParties, setLoadingParties] = useState(false);
   const [lastPartyType, setLastPartyType] = useState(partyType);
   const [isSwitchingType, setIsSwitchingType] = useState(false);
   if (lastPartyType !== partyType) {
@@ -275,8 +277,6 @@ export function StatementPage() {
     const timer = window.setTimeout(() => setIsSwitchingType(false), 220);
     return () => window.clearTimeout(timer);
   }, [isSwitchingType, loadingParties]);
-  const [partyList, setPartyList] = useState<PartyOption[]>([]);
-  const [loadingParties, setLoadingParties] = useState(false);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
@@ -1828,7 +1828,6 @@ export function StatementPage() {
                               count: rawRows.filter(
                                 (r) => r.kind === "sale" && r.sourceKind === "informational",
                               ).length,
-                              tone: "default",
                             },
                           ]
                         : partyType === "supplier"
@@ -1899,7 +1898,6 @@ export function StatementPage() {
                                 label: ar ? "تحصيلات" : "Collections",
                                 count: rawRows.filter((r) => r.referenceType === "customer_payment")
                                   .length,
-                                tone: "default",
                               },
                               {
                                 id: "expenses",
@@ -1911,7 +1909,6 @@ export function StatementPage() {
                                 id: "transfers",
                                 label: ar ? "تحويلات" : "Transfers",
                                 count: rawRows.filter((r) => r.kind === "transfer").length,
-                                tone: "default",
                               },
                             ]
                     }
