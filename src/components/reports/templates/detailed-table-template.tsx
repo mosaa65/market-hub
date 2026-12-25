@@ -1,8 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
-import { SalesRegisterDataProvider } from "@/lib/reports/data-providers/sales-register";
-import { PurchaseRegisterDataProvider } from "@/lib/reports/data-providers/purchase-register";
+import { getReportDataProvider } from "@/lib/reports/data-providers/registry";
 import { useReportUrlState } from "../shared/use-report-url-state";
 import { ReportLayout } from "../shared/report-layout";
 import { ReportKpiSection } from "../shared/report-kpi-cards";
@@ -53,12 +52,10 @@ export function DetailedTableTemplate({
     );
   }, [definition.id]);
 
-  const dataProvider = useMemo(() => {
-    if (definition.dataProviderId === "dp-purchase-register") {
-      return new PurchaseRegisterDataProvider();
-    }
-    return new SalesRegisterDataProvider();
-  }, [definition.dataProviderId]);
+  const dataProvider = useMemo(
+    () => getReportDataProvider(definition.dataProviderId),
+    [definition.dataProviderId],
+  );
 
   const request = useMemo(
     () => ({

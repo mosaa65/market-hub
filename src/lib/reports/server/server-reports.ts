@@ -1,0 +1,51 @@
+/**
+ * جدول تقارير الخادم العامة: كل تقرير جديد يُعرّف هنا بمعالج واحد يعيد
+ * `{ rows, metrics }` قبل الترقيم، ويمر عبر `executeServerReport`.
+ *
+ * هذا الملف لا يُستورد في الواجهة؛ الواجهة تعرف المعرّف فقط.
+ */
+import type { CostBasisNotice } from "./contract";
+import {
+  computeDueInvoices,
+  computePartyAgingReport,
+  computePartyBalancesReport,
+  computeVoucherRegister,
+} from "./party-reports";
+
+export interface ServerReportContext {
+  supabase: any;
+  userId?: string;
+  canViewCost: boolean;
+}
+
+export interface ServerReportResult {
+  rows: Record<string, any>[];
+  metrics: Record<string, number | null>;
+  costBasisNotice?: CostBasisNotice;
+  uncostedLines?: number;
+  openingRow?: Record<string, any>;
+  closingRow?: Record<string, any>;
+  meta?: Record<string, any>;
+}
+
+export type ServerReportHandler = (
+  ctx: ServerReportContext,
+  filters: Record<string, any>,
+  sort: { field?: string; order?: "asc" | "desc" },
+) => Promise<ServerReportResult>;
+
+export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
+  // ── العملاء والتحصيل (R4) ──
+  "rep-customers-balances": (ctx, filters, sort) =>
+    computePartyBalancesReport(ctx.supabase, "customer", filters, sort),
+  "rep-customers-aging": async (ctx, filters, sort) => {
+    const result = await computePartyAgingReport(ctx.supabase, "customer", filters, sort);
+    return { ...result, meta: { asOfDate: result.asOfDate } };
+  },
+  "rep-customers-receipts": (ctx, filters, sort) =>
+    computeVoucherRegister(ctx.supabase, "customer", filters, sort),
+  "rep-customers-due-invoices": async (ctx, filters, sort) => {
+    const result = await computeDueInvoices(ctx.supabase, "customer", filters, sort);
+    return { ...result, meta: { asOfDate: result.asOfDate } };
+  },
+};
