@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
 import {
@@ -196,6 +197,7 @@ export class MillingService {
     productId: string | null;
     quantity: number;
     dieselCost: number;
+    dieselUnitCost: number;
     laborCost: number;
   }> {
     const productId = args.dieselProductId ?? null;
@@ -213,6 +215,7 @@ export class MillingService {
     }
 
     let dieselCost = 0;
+    let dieselUnitCost = 0;
     if (productId && quantity > 0) {
       const { rows } = await tx.query(
         `SELECT p.name_ar AS name, p.item_class::text, p.item_nature::text, p.is_custody_item,
@@ -235,7 +238,7 @@ export class MillingService {
       if (quantity !== Math.round(quantity * 1000) / 1000) {
         throw new BusinessRuleError("كمية الوقود تتجاوز دقة المخزون (ثلاث منازل عشرية)");
       }
-      const { totalCost } = await this.stockEngine.postStockDelta(tx, {
+      const { totalCost, unitCost } = await this.stockEngine.postStockDelta(tx, {
         productId,
         warehouseId: args.warehouseId,
         ownerType: "COMPANY",
@@ -250,6 +253,7 @@ export class MillingService {
         movementTypeLegacy: "adjustment",
       });
       dieselCost = round2(totalCost);
+      dieselUnitCost = unitCost;
       if (dieselCost > 0) {
         const inventoryAccount = product.inventory_account_code || "1311";
         await this.accountingService.createJournalEntryInner(tx, session, {
@@ -296,7 +300,7 @@ export class MillingService {
       });
     }
 
-    return { productId, quantity, dieselCost, laborCost };
+    return { productId, quantity, dieselCost, dieselUnitCost, laborCost };
   }
 
   private async postMillingOperationCosts(
@@ -319,18 +323,18 @@ export class MillingService {
     const settings = await this.millingCostsSettings(tx);
     // تكاليف التشغيل اختيارية: عند تعطيل ميزتها تُسجَّل العملية بلا وقود ولا عمالة
     // (السجل يبقى لأنه رقم العملية ومفتاح التكرار ومرجع العكس).
-    const { productId, quantity, dieselCost, laborCost } = settings.enabled
+    const { productId, quantity, dieselCost, dieselUnitCost, laborCost } = settings.enabled
       ? await this.postOperationCostEntries(session, tx, args)
-      : { productId: null, quantity: 0, dieselCost: 0, laborCost: 0 };
+      : { productId: null, quantity: 0, dieselCost: 0, dieselUnitCost: 0, laborCost: 0 };
 
     await tx.query(
       `INSERT INTO public.milling_operation_costs
          (operation_id, operation_number, request_id, milling_document_id, customer_id, warehouse_id,
           diesel_product_id, diesel_quantity, diesel_unit_cost, diesel_total_cost,
-          direct_labor_cost, created_by)
+          direct_labor_cost, created_by, created_at)
        VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8::numeric,
-               CASE WHEN $8::numeric > 0 THEN round($9::numeric / $8::numeric, 9) ELSE 0 END,
-               $9::numeric, $10::numeric, $11::uuid)`,
+               $12::numeric,
+               $9::numeric, $10::numeric, $11::uuid, $13::timestamptz)`,
       [
         args.operationId,
         args.operationNumber,
@@ -343,16 +347,11 @@ export class MillingService {
         String(dieselCost),
         String(laborCost),
         session.userId,
+        String(dieselUnitCost),
+        resolveBusinessTimestamp(args.entryDate),
       ],
     );
-    // حفظ تكلفة الوحدة الفعلية على العملية لاستخدامها حرفياً عند أي عكس لاحق
-    await tx.query(
-      `UPDATE public.milling_operation_costs
-          SET diesel_unit_cost = CASE WHEN $2::numeric > 0
-                                      THEN round($3::numeric / $2::numeric, 9) ELSE 0 END
-        WHERE operation_id = $1::uuid`,
-      [args.operationId, String(quantity), String(dieselCost)],
-    );
+    // تكلفة الوحدة من حركة المخزون نفسها، لا من إجمالي قيد مقرب إلى منزلتين.
     return { dieselCost, laborCost };
   }
 
@@ -561,8 +560,8 @@ export class MillingService {
         ownerType: "COMPANY",
         ownerId: null,
         signedQty: qty,
-        unitCost: unitCost > 0 ? unitCost : null,
-        exactUnitCost: unitCost > 0 ? unitCost : null,
+        unitCost,
+        exactUnitCost: unitCost,
         movementKind: "ISSUE",
         sourceType: "milling_fuel_reversal",
         sourceId: op.operation_id,
@@ -830,6 +829,9 @@ export class MillingService {
         grainsReturnedKg,
         outputsWithdrawnKg,
       };
+    }).then((result) => {
+      this.cacheService.delete("catalog:customers");
+      return result;
     });
   }
 
@@ -1021,8 +1023,7 @@ export class MillingService {
             SET diesel_product_id = $2::uuid,
                 diesel_quantity = $3::numeric,
                 diesel_total_cost = $4::numeric,
-                diesel_unit_cost = CASE WHEN $3::numeric > 0
-                                        THEN round($4::numeric / $3::numeric, 9) ELSE 0 END,
+                diesel_unit_cost = $10::numeric,
                 direct_labor_cost = $5::numeric,
                 notes = $6,
                 revision_count = $7::int,
@@ -1040,6 +1041,7 @@ export class MillingService {
           nextRevision,
           session.userId,
           reason,
+          String(costs.dieselUnitCost),
         ],
       );
 
@@ -1829,6 +1831,7 @@ export class MillingService {
         operationId,
         operationNumber: referenceNumber,
         requestId: input.requestId ?? null,
+        entryDate: input.documentDate ?? null,
         customerId: input.customerId,
         warehouseId: input.warehouseId,
         dieselProductId: input.dieselProductId,
@@ -1945,7 +1948,7 @@ export class MillingService {
       return { ok: true, referenceNumber, ...operationCosts, prepaidApplied, ...feeResult };
     })
       .then((res) => {
-        if (res.remaining > 0) this.cacheService.delete("catalog:customers");
+        this.cacheService.delete("catalog:customers");
         return res;
       });
   }
@@ -1967,14 +1970,18 @@ export class MillingService {
           `التسليم مسموح فقط من مستند استلام/معالجة — الحالة الحالية: ${doc.status}`,
         );
       }
-      // جميع السطور على نفس العميل — تحقق قبل أي إدراج
-      if (input.lines.some((l) => false)) {
-        // غير مطلوب حالياً: المستند يحدد العميل
+      const grouped = new Map<string, { itemId: string; bags: number; kg: number }>();
+      for (const line of input.lines) {
+        const current = grouped.get(line.itemId) ?? { itemId: line.itemId, bags: 0, kg: 0 };
+        current.bags += line.bags;
+        current.kg += line.kg;
+        grouped.set(line.itemId, current);
       }
+      const deliveryLines = [...grouped.values()].sort((a, b) => a.itemId.localeCompare(b.itemId));
 
       const customerId = doc.customer_id;
       const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
-      for (const line of input.lines) {
+      for (const line of deliveryLines) {
         const balance = await this.custodyRepo.lockCustodyBalance(
           tx,
           customerId,
@@ -1992,7 +1999,7 @@ export class MillingService {
       }
 
       const deliveryNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
-      for (const line of input.lines) {
+      for (const line of deliveryLines) {
         await this.custodyRepo.insertCustodyMovement(tx, {
           customerId,
           warehouseId: doc.warehouse_id,
@@ -2035,7 +2042,8 @@ export class MillingService {
           input.warehouseId,
           input.itemId,
         );
-        if (balance.kg < Math.abs(input.kgDelta) || balance.bags < Math.abs(input.bagsDelta)) {
+        if ((input.kgDelta < 0 && balance.kg < -input.kgDelta) ||
+            (input.bagsDelta < 0 && balance.bags < -input.bagsDelta)) {
           throw new BusinessRuleError(
             `الرصيد لا يكفي لخصم التسوية: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${Math.abs(input.kgDelta)} كجم / ${Math.abs(input.bagsDelta)} كيس)`,
           );
@@ -2957,7 +2965,7 @@ export class MillingService {
         };
       })
       .then((res) => {
-        if (res.remaining > 0) this.cacheService.delete("catalog:customers");
+        this.cacheService.delete("catalog:customers");
         return res;
       });
   }
