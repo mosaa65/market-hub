@@ -7,6 +7,7 @@ import {
   currencyMinorUnits,
   getDisplayDecimals,
   normalizeNumberFormat,
+  registerCurrencyDecimals,
   syncNumberFormatFromCompanyRow,
 } from "@/lib/number-format-settings";
 
@@ -48,6 +49,23 @@ describe("display precision — max places, never padding zeros", () => {
     expect(formatAmountNumber(0.000333333, { maxDecimals: 9 })).toBe("0.000333333");
     expect(formatAmountNumber(-1234.123456789, { maxDecimals: 9 })).toBe("-1,234.123456789");
     expect(hasRealFraction(5000)).toBe(false);
+  });
+
+  it("currency mode follows the decimals set in the currency catalogue", () => {
+    applyNumberFormatSettings({ maxDecimals: 2, source: "currency" });
+    // المستخدم ضبط الريال اليمني بلا كسور والدولار بثلاث منازل في كتالوج العملات.
+    registerCurrencyDecimals([
+      { code: "YER", decimal_places: 0 },
+      { code: "usd", decimal_places: 3 },
+    ]);
+    expect(getDisplayDecimals("YER")).toBe(0);
+    expect(formatAmountNumber(1500.6, { currency: "YER" })).toBe("1,501");
+    expect(formatAmountNumber(10.12345, { currency: "USD" })).toBe("10.123");
+    // عملة غير مسجّلة تعود إلى المعيار الدولي.
+    expect(getDisplayDecimals("KWD")).toBe(3);
+    // الوضع الثابت لا يتأثر بالكتالوج.
+    applyNumberFormatSettings({ maxDecimals: 2, source: "fixed" });
+    expect(getDisplayDecimals("USD")).toBe(2);
   });
 
   it("currency-aware places do not assume 2 for every currency", () => {

@@ -146,7 +146,6 @@ const ICONS: Record<string, LucideIcon> = {
   "treasury-registers": Wallet,
   "communication-settings": MessageSquare,
   "company-settings": Building2,
-  "invoicing-settings": CircleDollarSign,
   "fx-gain-loss": ArrowRightLeft,
   "fx-revaluation": ArrowRightLeft,
   "currencies-settings": CircleDollarSign,

@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app-shell";
 import { installKeyboardBridge } from "@/lib/keyboard/keyboard-bridge";
 import { useNumberFormatSettings } from "@/hooks/use-number-format";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useCurrencies } from "@/hooks/use-currencies";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   // دقة العرض ونمط الأرقام مركزيان: نعيد رسم الغلاف عند تغييرهما، ونحمّل
   // إعدادات المنشأة مبكرًا حتى تُطبَّق الدقة المحفوظة على كل الشاشات.
-  useNumberFormatSettings();
+  const numberFormat = useNumberFormatSettings();
   useCompanyCurrency();
   const {
     session,
@@ -30,6 +31,8 @@ function AppLayout() {
     permissionLoadError,
     retryPermissionLoad,
   } = useAuth();
+  // في وضع «حسب العملة» نحمّل منازل كل عملة من كتالوج العملات.
+  useCurrencies(Boolean(session) && numberFormat.source === "currency");
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const routeSearch = useRouterState({ select: (st) => st.location.search });
   const { t } = useI18n();

@@ -91,11 +91,12 @@ export function usePurchasePaymentVessel({
       return;
     const match = findVesselForCurrency(pool, currency);
     if (!match) return;
-    setSettlement((current) =>
-      kind === "CASH"
-        ? { ...current, cashboxId: match.id, cashboxName: match.name_ar ?? null }
-        : { ...current, bankAccountId: match.id, bankAccountName: match.name_ar ?? null },
-    );
+    // النقد خرج مبكرًا أعلاه، فالمطابقة هنا دائمًا لحساب بنكي/محفظة.
+    setSettlement((current) => ({
+      ...current,
+      bankAccountId: match.id,
+      bankAccountName: match.name_ar ?? null,
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency, kind, vessel?.id, vesselCurrency, disabled, pool]);
 

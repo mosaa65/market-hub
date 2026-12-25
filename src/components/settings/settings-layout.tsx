@@ -20,8 +20,8 @@ import { filterSettingsSections } from "./settings-search";
 interface SettingsLayoutProps {
   form: any;
   setForm: Dispatch<SetStateAction<any>>;
-  enablePosServiceFee: boolean;
-  setEnablePosServiceFee: (v: boolean) => void;
+  /** يطبّق تغييرًا حفظه قسم بنفسه في الخادم على النموذج دون اعتباره غير محفوظ. */
+  applySavedPatch: (patch: Record<string, unknown>) => void;
   canEdit: boolean;
   lang: string;
   /** Section to open, from `?section=` in the URL. */
@@ -44,8 +44,7 @@ interface SettingsLayoutProps {
 export function SettingsLayout({
   form,
   setForm,
-  enablePosServiceFee,
-  setEnablePosServiceFee,
+  applySavedPatch,
   canEdit,
   lang,
   initialSectionId,
@@ -141,8 +140,7 @@ export function SettingsLayout({
                 key={activeSectionId}
                 form={form}
                 setForm={setForm}
-                enablePosServiceFee={enablePosServiceFee}
-                setEnablePosServiceFee={setEnablePosServiceFee}
+                applySavedPatch={applySavedPatch}
                 printMode={"ask"}
                 setPrintMode={() => {}}
                 defaultPrintTemplate={undefined}
