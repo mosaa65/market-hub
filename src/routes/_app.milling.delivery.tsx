@@ -1364,7 +1364,10 @@ function MillingDeliveryPage() {
                     id: deliverySuccess.customer.id,
                     name: deliverySuccess.customer.name,
                     phone: deliverySuccess.customer.phone,
-                    balance: Number(deliverySuccess.customer.balance ?? 0),
+                    balance:
+                      deliverySuccess.customer.balance == null
+                        ? null
+                        : Number(deliverySuccess.customer.balance),
                   }
                 : null
             }

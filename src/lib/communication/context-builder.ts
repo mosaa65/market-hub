@@ -12,6 +12,7 @@ import { todayKey } from "@/lib/time/business-date";
 import type {
   CommunicationEventType,
   CustomerContext,
+  DocumentShareContext,
   DueReminderContext,
   ExpenseContext,
   InvoiceContext,
@@ -37,6 +38,7 @@ export interface BuildContextOptions {
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
   dueReminder?: DueReminderContext | null;
+  document?: DocumentShareContext | null;
   company?: Partial<CompanyProfile> | null;
   currencyCode?: string | null;
   exchangeRate?: number | null;
@@ -53,6 +55,46 @@ export interface BuildContextOptions {
     | string;
 }
 
+function finiteOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * يوفّق بين الإجمالي والمدفوع والمتبقي قبل بناء أي رسالة، حتى لا تخرج رسالة
+ * متناقضة مثل «الإجمالي 5,000 — المدفوع 0 — المتبقي 0 — مسددة بالكامل».
+ *
+ * - إن غاب المتبقي يُحسب من (الإجمالي − المدفوع) بدل اعتباره صفراً.
+ * - إن غاب المدفوع ووُجد المتبقي يُحسب المدفوع من (الإجمالي − المتبقي).
+ * - إن وصل الاثنان والمتبقي أقل مما يغطيه المدفوع فعلاً (المدفوع + المتبقي < الإجمالي)
+ *   فالمتبقي الممرَّر غير صحيح (غالباً صفر افتراضي)، فيُعاد حسابه من المدفوع.
+ * - إن لم يصل أيٌّ منهما تكون حالة السداد «غير معروفة» ولا تُطبع.
+ */
+export function reconcileSettlementAmounts(input: {
+  total: unknown;
+  paid: unknown;
+  remaining: unknown;
+}): { total: number; paid: number; remaining: number; known: boolean } {
+  const total = finiteOrNull(input.total) ?? 0;
+  const paidGiven = finiteOrNull(input.paid);
+  const remainingGiven = finiteOrNull(input.remaining);
+  const known = paidGiven != null || remainingGiven != null;
+  const paid =
+    paidGiven != null
+      ? paidGiven
+      : remainingGiven != null
+        ? round2(Math.max(0, total - remainingGiven))
+        : 0;
+  let remaining = remainingGiven != null ? remainingGiven : round2(Math.max(0, total - paid));
+  if (paidGiven != null && total > 0 && remaining + paid < total - 0.005) {
+    remaining = round2(Math.max(0, total - paid));
+  }
+  return { total, paid, remaining: Math.max(0, remaining), known };
+}
+
 export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommunicationContext {
   const company = options.company
     ? ({ contacts: [], ...options.company } as CompanyProfile)
@@ -65,7 +107,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       name: options.customer.name || "",
       phone: options.customer.phone || null,
       email: options.customer.email || null,
-      balance: Number(options.customer.balance ?? 0),
+      balance: finiteOrNull(options.customer.balance),
       creditLimit: Number(options.customer.creditLimit ?? 0),
       preferredLanguage: options.customer.preferredLanguage,
       hasLedgerActivity: options.customer.hasLedgerActivity,
@@ -74,6 +116,11 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
 
   let invoiceCtx: InvoiceContext | null = null;
   if (options.invoice) {
+    const settlement = reconcileSettlementAmounts({
+      total: options.invoice.total,
+      paid: options.invoice.paid,
+      remaining: options.invoice.remaining,
+    });
     invoiceCtx = {
       id: options.invoice.id || "",
       invoiceNumber: options.invoice.invoiceNumber || "",
@@ -81,9 +128,10 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       subtotal: Number(options.invoice.subtotal ?? 0),
       tax: Number(options.invoice.tax ?? 0),
       discount: Number(options.invoice.discount ?? 0),
-      total: Number(options.invoice.total ?? 0),
-      paid: Number(options.invoice.paid ?? 0),
-      remaining: Number(options.invoice.remaining ?? 0),
+      total: settlement.total,
+      paid: settlement.paid,
+      remaining: settlement.remaining,
+      paymentKnown: options.invoice.paymentKnown ?? settlement.known,
       dueDate: options.invoice.dueDate,
       status: options.invoice.status,
       linesCount: options.invoice.linesCount,
@@ -207,6 +255,11 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
 
   let expenseCtx: ExpenseContext | null = null;
   if (options.expense) {
+    const expenseSettlement = reconcileSettlementAmounts({
+      total: options.expense.total,
+      paid: options.expense.paid,
+      remaining: options.expense.remaining,
+    });
     expenseCtx = {
       id: options.expense.id,
       reference: options.expense.reference || "",
@@ -214,9 +267,9 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       payeeName: options.expense.payeeName ?? null,
       payeePhone: options.expense.payeePhone ?? null,
       categoryName: options.expense.categoryName ?? null,
-      total: Number(options.expense.total ?? 0),
-      paid: Number(options.expense.paid ?? 0),
-      remaining: Number(options.expense.remaining ?? 0),
+      total: expenseSettlement.total,
+      paid: expenseSettlement.paid,
+      remaining: expenseSettlement.remaining,
       method: options.expense.method ?? null,
       methodId: options.expense.methodId ?? null,
       description: options.expense.description ?? null,
@@ -246,6 +299,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     millingDocumentNumber: options.millingDocumentNumber,
     millingStatus: options.millingStatus,
     dueReminder: options.dueReminder ?? null,
+    document: options.document ?? null,
     currencyCode: options.currencyCode ?? null,
     exchangeRate: options.exchangeRate ?? null,
     baseCurrencyCode: options.baseCurrencyCode ?? null,

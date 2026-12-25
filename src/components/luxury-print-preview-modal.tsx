@@ -73,6 +73,12 @@ export interface LuxuryPrintPreviewModalProps {
   customerName?: string | null;
 }
 
+/** عنوان المستند في الرسالة: عنوانه المطبوع، وإلا «مستند». */
+function modalTitleForMessage(title: unknown, rtl: boolean): string {
+  const text = String(title ?? "").trim();
+  return text || (rtl ? "مستند" : "Document");
+}
+
 /** Converts any input format to safe UnifiedDocumentData */
 function toUnifiedData(
   input: UnifiedDocumentData | InvoiceDoc | null | undefined,
@@ -472,49 +478,124 @@ export function LuxuryPrintPreviewModal({
     status?: string;
   };
   const invoiceTotal = Number(unifiedDoc.total ?? 0);
-  const invoicePaid = Number(invoiceData.paid ?? 0);
-  const invoiceRemaining = Number(
-    invoiceData.remaining ?? invoiceData.balance ?? Math.max(invoiceTotal - invoicePaid, 0),
+  /*
+   * المدفوع/المتبقي يُمرّران كما هما (undefined إن لم يحملهما المستند) ويتولى
+   * buildUnifiedContext التوفيق بينهما؛ لا نحوّل الغائب إلى صفر فتخرج الرسالة
+   * «المدفوع 0 — المتبقي 0 — مسددة بالكامل».
+   */
+  const optionalAmount = (raw: unknown): number | undefined => {
+    if (raw === undefined || raw === null || raw === "") return undefined;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const invoicePaidRaw = optionalAmount(invoiceData.paid);
+  const invoiceRemainingRaw = optionalAmount(invoiceData.remaining ?? invoiceData.balance);
+  const resolvedDocType = String(
+    request?.documentType || documentType || unifiedDoc.docType || resolvedDocumentType,
   );
-  const isDelivery = documentType === "delivery_note" || unifiedDoc.docType === "delivery_note";
-  const isMilling = documentType === "mill_document" || unifiedDoc.docType === "mill_document";
+  const isDelivery =
+    resolvedDocType === "delivery_note" ||
+    resolvedDocType === "delivery" ||
+    unifiedDoc.docType === "delivery_note";
+  const isMilling =
+    !isDelivery &&
+    (resolvedDocType === "mill_document" ||
+      resolvedDocType === "mill" ||
+      resolvedDocType === "milling_document" ||
+      unifiedDoc.docType === "mill_document");
+  const isSalesInvoice =
+    resolvedDocType === "customer_invoice" ||
+    resolvedDocType === "sales_invoice" ||
+    resolvedDocType === "invoice";
+  const isPurchaseInvoice = resolvedDocType === "purchase_invoice";
+  /* المستندات غير الفواتير (سند راتب/قبض، مرتجع، عرض سعر، تشغيلة...) لا تُرسل
+     كـ«فاتورة مبيعات» بحالة سداد مستنتجة؛ تُرسل بعنوانها وقيمتها فقط. */
+  const isGenericDocument = !isDelivery && !isMilling && !isSalesInvoice && !isPurchaseInvoice;
   const docLines = Array.isArray(unifiedDoc.lines) ? unifiedDoc.lines : [];
+  const docCurrencyCode =
+    (unifiedDoc as any).currencyCode ??
+    (unifiedDoc as any).currency_code ??
+    (invoiceData as any).currencyCode ??
+    (invoiceData as any).currency_code ??
+    (unifiedDoc as any).currency ??
+    null;
+  const docExchangeRate =
+    Number(
+      (unifiedDoc as any).exchangeRate ??
+        (unifiedDoc as any).exchange_rate ??
+        (invoiceData as any).exchangeRate ??
+        (invoiceData as any).exchange_rate ??
+        0,
+    ) || null;
+  const genericAmountLabel = (() => {
+    const ar = rtl;
+    switch (resolvedDocType) {
+      case "payment_receipt":
+        return ar ? "المبلغ" : "Amount";
+      case "sales_return":
+      case "purchase_return":
+        return ar ? "قيمة المرتجع" : "Return value";
+      case "quotation":
+        return ar ? "إجمالي العرض" : "Quotation total";
+      default:
+        return labels?.grandTotal || (ar ? "الإجمالي" : "Total");
+    }
+  })();
 
   const renderedInvoiceMessage = renderMessage(
     buildUnifiedContext({
-      event: isDelivery || isMilling ? "milling_document_share" : "invoice_share",
+      event:
+        isDelivery || isMilling
+          ? "milling_document_share"
+          : isPurchaseInvoice
+            ? "purchase_invoice_share"
+            : isSalesInvoice
+              ? "invoice_share"
+              : "general_customer_notice",
       language: rtl ? "ar" : "en",
       customer: {
         id: "",
         name: customerName || unifiedDoc.partyName || "",
         phone: customerPhone || unifiedDoc.partyPhone || null,
-        balance: invoiceRemaining,
+        // رصيد حساب الطرف غير معروف هنا؛ متبقي الفاتورة ليس رصيد الحساب.
+        balance: null,
       },
-      invoice: {
-        id: "",
-        invoiceNumber: String(unifiedDoc.number || ""),
-        date: String(unifiedDoc.date || new Date().toISOString()),
-        subtotal: Number(invoiceData.subtotal ?? invoiceTotal),
-        total: invoiceTotal,
-        paid: invoicePaid,
-        remaining: invoiceRemaining,
-        status: invoiceData.status,
-        currencyCode:
-          (unifiedDoc as any).currencyCode ??
-          (unifiedDoc as any).currency_code ??
-          (invoiceData as any).currencyCode ??
-          (invoiceData as any).currency_code ??
-          (unifiedDoc as any).currency ??
-          null,
-        exchangeRate:
-          Number(
-            (unifiedDoc as any).exchangeRate ??
-              (unifiedDoc as any).exchange_rate ??
-              (invoiceData as any).exchangeRate ??
-              (invoiceData as any).exchange_rate ??
-              0,
-          ) || null,
-      },
+      invoice: isGenericDocument
+        ? null
+        : {
+            id: "",
+            invoiceNumber: String(unifiedDoc.number || ""),
+            date: String(unifiedDoc.date || new Date().toISOString()),
+            subtotal: Number(invoiceData.subtotal ?? invoiceTotal),
+            total: invoiceTotal,
+            paid: invoicePaidRaw,
+            remaining: invoiceRemainingRaw,
+            status: invoiceData.status,
+            currencyCode: docCurrencyCode,
+            exchangeRate: docExchangeRate,
+          },
+      document: isGenericDocument
+        ? {
+            title: String(modalTitleForMessage(unifiedDoc.title, rtl)),
+            number: String(unifiedDoc.number || "") || null,
+            date: String(unifiedDoc.date || new Date().toISOString()),
+            amount: invoiceTotal,
+            amountLabel: genericAmountLabel,
+            method: unifiedDoc.payment || null,
+            status: unifiedDoc.status || null,
+            partyLabel: unifiedDoc.partyLabel
+              ? String(unifiedDoc.partyLabel).replace(/[:：]\s*$/, "")
+              : null,
+            lines: docLines.map((l: any) => ({
+              name: String(l.product || ""),
+              quantity: Number(l.qty ?? 0),
+              unit: l.unit || null,
+              total: l.total == null ? null : Number(l.total),
+            })),
+            currencyCode: docCurrencyCode,
+            exchangeRate: docExchangeRate,
+          }
+        : null,
       milling: isDelivery
         ? {
             stage: "delivery",
@@ -552,8 +633,8 @@ export function LuxuryPrintPreviewModal({
                   weightKg: l.remainingKg || (l.unit === "كجم" ? l.qty : undefined),
                 })),
               grandTotal: invoiceTotal,
-              paidAmount: invoicePaid,
-              remainingAmount: invoiceRemaining,
+              paidAmount: invoicePaidRaw ?? null,
+              remainingAmount: invoiceRemainingRaw ?? null,
             }
           : undefined,
       millingDocumentNumber: String(unifiedDoc.number || ""),
