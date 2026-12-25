@@ -92,6 +92,9 @@ interface MillingFeeInvoiceInput {
   bagExchange?: MillingBagExchangeInput | null;
 }
 
+/** تصنيفات أصناف الأمانات القابلة للتسليم للعميل: الحبوب الخام ونواتج الطحن. */
+const CUSTODY_DELIVERY_ITEM_CLASSES = new Set(["RAW_MATERIAL", "FINISHED_GOOD", "BY_PRODUCT"]);
+
 @Injectable()
 export class MillingService {
   constructor(
@@ -603,6 +606,41 @@ export class MillingService {
     );
     reversedEntryIds.push(...packagingReversal.reversedEntryIds);
     return { fuelRestocked, reversedEntryIds };
+  }
+
+  /**
+   * قواعد تسليم الأمانات لكل صنف من بيانات الكتالوج داخل المعاملة:
+   * الصنف يجب أن يكون موجوداً ونشطاً ومؤهلاً للأمانات (is_custody_item) وبتصنيف أمانة معروف،
+   * وإلا يُرفض الطلب حتى لو أُرسل مباشرة إلى الـ API دون المرور بالواجهة.
+   */
+  private async resolveCustodyDeliveryRules(
+    tx: any,
+    itemIds: string[],
+  ): Promise<Map<string, { name: string; itemClass: string; allowsNegative: boolean }>> {
+    const companyAllowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+    const items = await this.custodyRepo.getCustodyDeliveryItems(tx, itemIds);
+    const rules = new Map<string, { name: string; itemClass: string; allowsNegative: boolean }>();
+    for (const itemId of itemIds) {
+      const key = itemId.toLowerCase();
+      if (rules.has(key)) continue;
+      const item = items.get(key);
+      if (!item) {
+        throw new BusinessRuleError("الصنف المطلوب تسليمه غير موجود في كتالوج الأصناف");
+      }
+      if (!item.isActive) {
+        throw new BusinessRuleError(`لا يمكن تسليم الصنف «${item.name}» لأنه غير نشط`);
+      }
+      const itemClass = item.itemClass ?? "";
+      if (!item.isCustodyItem || !CUSTODY_DELIVERY_ITEM_CLASSES.has(itemClass)) {
+        throw new BusinessRuleError(`الصنف «${item.name}» غير مؤهل للتسليم من أمانات المطحنة`);
+      }
+      rules.set(key, {
+        name: item.name,
+        itemClass,
+        allowsNegative: companyAllowsNegative,
+      });
+    }
+    return rules;
   }
 
   /** يمنع ترك رصيد نواتج سالب في أمانة العميل ما لم تسمح المنشأة بالسالب. */
@@ -1243,6 +1281,8 @@ export class MillingService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
 
+      const rules = await this.resolveCustodyDeliveryRules(tx, [input.itemId]);
+
       const currentBalance = await this.custodyRepo.lockCustodyBalance(
         tx,
         input.customerId,
@@ -1250,7 +1290,7 @@ export class MillingService {
         input.itemId,
       );
 
-      const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+      const allowsNegative = rules.get(input.itemId.toLowerCase())?.allowsNegative === true;
 
       // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً، إلا عند تفعيل التسليم السالب.
       if (
@@ -1305,6 +1345,11 @@ export class MillingService {
         left.itemId.localeCompare(right.itemId),
       );
 
+      const rules = await this.resolveCustodyDeliveryRules(
+        tx,
+        deliveryLines.map((line) => line.itemId),
+      );
+
       for (const line of deliveryLines) {
         const currentBalance = await this.custodyRepo.lockCustodyBalance(
           tx,
@@ -1312,7 +1357,7 @@ export class MillingService {
           input.warehouseId,
           line.itemId,
         );
-        const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+        const allowsNegative = rules.get(line.itemId.toLowerCase())?.allowsNegative === true;
         if (
           !allowsNegative &&
           (currentBalance.kg < line.kg || (line.bags > 0 && currentBalance.bags < line.bags))
@@ -1986,8 +2031,12 @@ export class MillingService {
       const deliveryLines = [...grouped.values()].sort((a, b) => a.itemId.localeCompare(b.itemId));
 
       const customerId = doc.customer_id;
-      const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+      const rules = await this.resolveCustodyDeliveryRules(
+        tx,
+        deliveryLines.map((line) => line.itemId),
+      );
       for (const line of deliveryLines) {
+        const allowsNegative = rules.get(line.itemId.toLowerCase())?.allowsNegative === true;
         const balance = await this.custodyRepo.lockCustodyBalance(
           tx,
           customerId,
@@ -3738,7 +3787,10 @@ export class MillingService {
         a.itemId.localeCompare(b.itemId),
       );
 
-      const allowNegative = await this.custodyRepo.getAllowNegativeCustodyDelivery(tx);
+      const rules = await this.resolveCustodyDeliveryRules(
+        tx,
+        deliveryLines.map((line) => line.itemId),
+      );
 
       // احتساب الكميات القديمة لهذا السند كي تُستعاد افتراضياً عند التحقق من الرصيد المتاح
       const oldDeliveredByItem = new Map<string, { bags: number; kg: number }>();
@@ -3749,28 +3801,27 @@ export class MillingService {
         oldDeliveredByItem.set(row.item_id, cur);
       }
 
-      if (!allowNegative) {
-        for (const line of deliveryLines) {
-          const bal = await this.custodyRepo.lockCustodyBalance(
-            tx,
-            input.customerId,
-            input.warehouseId,
-            line.itemId,
+      for (const line of deliveryLines) {
+        if (rules.get(line.itemId.toLowerCase())?.allowsNegative === true) continue;
+        const bal = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          input.customerId,
+          input.warehouseId,
+          line.itemId,
+        );
+        const reclaimed =
+          input.customerId === voucher.customerId && input.warehouseId === voucher.warehouseId
+            ? (oldDeliveredByItem.get(line.itemId) ?? { bags: 0, kg: 0 })
+            : { bags: 0, kg: 0 };
+        const effectiveKg = bal.kg + reclaimed.kg;
+        const effectiveBags = bal.bags + reclaimed.bags;
+        if (
+          effectiveKg + 0.0005 < line.kg ||
+          (line.bags > 0 && effectiveBags + 0.0005 < line.bags)
+        ) {
+          throw new BusinessRuleError(
+            `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح بعد استرداد السند (${effectiveKg} كجم / ${effectiveBags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
           );
-          const reclaimed =
-            input.customerId === voucher.customerId && input.warehouseId === voucher.warehouseId
-              ? (oldDeliveredByItem.get(line.itemId) ?? { bags: 0, kg: 0 })
-              : { bags: 0, kg: 0 };
-          const effectiveKg = bal.kg + reclaimed.kg;
-          const effectiveBags = bal.bags + reclaimed.bags;
-          if (
-            effectiveKg + 0.0005 < line.kg ||
-            (line.bags > 0 && effectiveBags + 0.0005 < line.bags)
-          ) {
-            throw new BusinessRuleError(
-              `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح بعد استرداد السند (${effectiveKg} كجم / ${effectiveBags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
-            );
-          }
         }
       }
 

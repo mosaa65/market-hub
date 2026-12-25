@@ -18,6 +18,8 @@ function fixture(overrides: Record<string, any> = {}) {
     return { rows: [] };
   }};
   const custody = { lockCustodyBalance: async () => ({ kg: 100, bags: 10 }), companyAllowsNegativeCustodyDelivery: async () => false,
+    getCustodyDeliveryItems: async (_t: any, ids: string[]) => new Map(ids.map((id) => [id.toLowerCase(),
+      { id, name: "دقيق", itemClass: "FINISHED_GOOD", isActive: true, isCustodyItem: true }])),
     nextCustodyReceiptNumber: async () => "CST-1", insertCustodyMovement: async (_t: any, x: any) => { movements.push(x); return P; }, ...overrides.custody };
   const doc = { getDocumentForUpdate: async () => ({ id: P, status: "RECEIVED", customer_id: U, warehouse_id: W }),
     updateDocumentStatus: async () => {}, insertAdjustment: async (_t: any, x: any) => { movements.push(x); return P; }, ...overrides.doc };
