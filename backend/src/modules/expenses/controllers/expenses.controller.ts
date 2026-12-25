@@ -6,6 +6,7 @@ import { ServerSession } from "../../../core/auth/session-context";
 import { ExpensesService } from "../services/expenses.service";
 import {
   CreateExpenseDto,
+  CreateAndPostExpenseDto,
   SubmitExpenseDto,
   DecideExpenseDto,
   PostExpenseDto,
@@ -29,6 +30,18 @@ export class ExpensesController {
   @ApiResponse({ status: 201, description: "تم إنشاء المصروف بنجاح" })
   async createExpense(@CurrentUser() session: ServerSession, @Body() dto: CreateExpenseDto) {
     const result = await this.expensesService.createExpense(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("direct")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "صرف مباشر: إنشاء المصروف واعتماده وترحيله وسداده في معاملة واحدة" })
+  @ApiResponse({ status: 201, description: "تم صرف المصروف وترحيله" })
+  async createAndPostExpense(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CreateAndPostExpenseDto,
+  ) {
+    const result = await this.expensesService.createAndPostExpense(session, dto);
     return { ok: true, ...result };
   }
 

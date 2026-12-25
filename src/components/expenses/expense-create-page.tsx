@@ -441,57 +441,54 @@ export function ExpenseCreatePage({
       }
     }
 
-    try {
-      const created = await mutations.create.mutateAsync({
-        lines: payloadLines,
-        expense_date: header.expense_date,
-        due_date: null,
-        supplier_invoice_number: null,
-        entry_type: "DIRECT" as const,
-        payee_type: "NONE" as const,
-        payee_name: null,
-        supplier_id: null,
-        employee_id: null,
-        warehouse_id: header.warehouse_id || null,
-        cost_center_id: header.cost_center_id || null,
-        project_id: null,
-        description: derivedDescription || null,
-        note: null,
-        tax_mode: "NONE" as const,
-        tax_recoverable: false,
-        submit: isSubmitForApproval || isDirectPost,
-        silent: isDirectPost,
-        idempotency_key: idempotencyKeyRef.current,
-      });
+    const header_payload = {
+      lines: payloadLines,
+      expense_date: header.expense_date,
+      due_date: null,
+      supplier_invoice_number: null,
+      entry_type: "DIRECT" as const,
+      payee_type: "NONE" as const,
+      payee_name: null,
+      supplier_id: null,
+      employee_id: null,
+      warehouse_id: header.warehouse_id || null,
+      cost_center_id: header.cost_center_id || null,
+      project_id: null,
+      description: derivedDescription || null,
+      note: null,
+      tax_mode: "NONE" as const,
+      tax_recoverable: false,
+      idempotency_key: idempotencyKeyRef.current,
+    };
 
-      if (isDirectPost && created?.id) {
-        if (created.status !== "SUBMITTED") {
-          throw new Error(
-            ar
-              ? "تعذر إرسال المصروف للاعتماد قبل الصرف المباشر"
-              : "Expense was not submitted for approval before direct payment",
-          );
-        }
-        const approved = await mutations.decide.mutateAsync({
-          id: created.id,
-          approve: true,
-          version: created.version,
-          reason: ar ? "صرف واعتماد مباشر بصلاحية الإدارة" : "Direct approval by management",
+    try {
+      if (isDirectPost) {
+        /*
+         * الصرف المباشر في طلب واحد ذري على الخادم (إنشاء ← اعتماد ← ترحيل ← سداد).
+         * كانت الشاشة ترسل ثلاث طلبات منفصلة، فإذا فشل الترحيل بقي المصروف
+         * «معتمدًا» في السجلات بينما تعرض هذه الشاشة خطأ.
+         */
+        await mutations.createDirect.mutateAsync({
+          ...header_payload,
+          submit: true,
           silent: true,
+          approval_reason: ar
+            ? "صرف واعتماد مباشر بصلاحية الإدارة"
+            : "Direct approval by management",
+          payment: {
+            paymentMethod: effectiveMethod,
+            paymentMethodId: effectiveMethod,
+            cashboxId: settlement.cashboxId || null,
+            bankAccountId: settlement.bankAccountId || null,
+            paymentDate: header.expense_date,
+            referenceNo: settlement.reference || null,
+          },
         });
-        await mutations.post.mutateAsync({
-          id: created.id,
-          version: approved?.version ?? created.version,
-          payNow: true,
-          paymentMethod: effectiveMethod,
-          paymentMethodId: effectiveMethod,
-          cashboxId: settlement.cashboxId || null,
-          bankAccountId: settlement.bankAccountId || null,
-          accountId: settlement.chartAccountId || accountId || null,
-          accountLabel: null,
-          paymentDate: header.expense_date,
-          referenceNo: settlement.reference || null,
-          silent: true,
+      } else {
+        await mutations.create.mutateAsync({
+          ...header_payload,
+          submit: isSubmitForApproval,
+          silent: true, // رسالة واحدة من هذه الشاشة
         });
       }
 
@@ -510,7 +507,9 @@ export function ExpenseCreatePage({
       );
       void navigate({ to: (returnTo ?? "/expenses") as any });
     } catch (e: any) {
-      toast.error(e?.message || (ar ? "تعذر حفظ المصروف" : "Failed to save expense"));
+      toast.error(
+        mutations.describeError(e) || (ar ? "تعذر حفظ المصروف" : "Failed to save expense"),
+      );
     }
   }
 

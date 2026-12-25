@@ -323,9 +323,14 @@ export class ExpensesRepository {
     tx: PoolClient,
     idempotencyKey: string,
     createdBy: string,
-  ): Promise<{ id: string; reference: string } | null> {
-    const { rows } = await tx.query<{ id: string; reference: string }>(
-      `SELECT id::text, reference
+  ): Promise<{ id: string; reference: string; status?: string; version?: number } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      reference: string;
+      status?: string;
+      version?: number;
+    }>(
+      `SELECT id::text, reference, status::text AS status, version
          FROM public.expense_entries
         WHERE create_idempotency_key = $1 AND created_by = $2::uuid
         LIMIT 1`,
