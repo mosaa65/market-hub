@@ -3,6 +3,7 @@ import type { ReportExportPayload } from "@/lib/reports/export/types";
 import type { ReportDefinition } from "@/lib/reports/types";
 import { ReportExportDialog } from "./report-export-dialog";
 import { ReportHeader } from "./report-header";
+import { SavedReportControls } from "./saved-report-controls";
 import { ReportToolbar, type ReportToolbarProps } from "./report-toolbar";
 
 export interface ReportLayoutProps {
@@ -74,7 +75,12 @@ export function ReportLayout({
         companyName={companyName}
         costBasisNotice={costBasisNotice}
         uncostedLines={uncostedLines}
-        actions={headerActions}
+        actions={
+          <>
+            {headerActions}
+            <SavedReportControls definition={definition} />
+          </>
+        }
       />
 
       {kpis}

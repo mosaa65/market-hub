@@ -23,6 +23,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  Bookmark,
   Calculator,
   ChevronDown,
   ChevronLeft,
@@ -48,6 +49,12 @@ import {
 } from "@/lib/navigation";
 import { routeIcon } from "@/lib/navigation/route-icons";
 import { groupTitle, screensLabel } from "./sidebar-labels";
+import { useSavedReportsList } from "@/components/reports/shared/use-saved-reports";
+import {
+  SAVED_REPORT_PARAM,
+  savedReportDomainPath,
+  savedReportSearch,
+} from "@/lib/reports/saved-reports/config";
 import {
   useVisibleSidebarChildren,
   useVisibleSidebarSections,
@@ -316,6 +323,8 @@ export const AppSidebar = memo(function AppSidebar({
 
   const sections = useVisibleSidebarSections();
   const childrenByParent = useVisibleSidebarChildren();
+  const { reports: savedReports } = useSavedReportsList();
+  const activeSavedId = new URLSearchParams(searchStr).get(SAVED_REPORT_PARAM);
   const activeReportId = new URLSearchParams(searchStr).get("report");
   const allEntries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
   const entryById = useMemo(() => new Map(allEntries.map((e) => [e.id, e])), [allEntries]);
@@ -433,8 +442,12 @@ export const AppSidebar = memo(function AppSidebar({
   const renderLink = (entry: RouteSearchEntry, tone: SidebarTone, allowFavorite = true) => {
     const favorite = preferences.favorites.includes(entry.id);
     const children = childrenByParent[entry.id] ?? [];
-    // تقارير المجال تظهر تحته حين يكون المجال هو الشاشة المفتوحة فقط، فلا تطول القائمة.
-    const showChildren = !collapsed && entry.id === activeId && children.length > 0;
+    const domainPath = entry.category === "reports" ? entry.path.split("?")[0] : null;
+    const saved = domainPath
+      ? savedReports.filter((r) => savedReportDomainPath(r.domain) === domainPath)
+      : [];
+    // تقارير المجال وتقاريري المحفوظة تظهر تحته حين يكون المجال هو الشاشة المفتوحة فقط.
+    const showChildren = !collapsed && entry.id === activeId && children.length + saved.length > 0;
     const link = (
       <SidebarLink
         key={entry.id}
@@ -478,6 +491,33 @@ export const AppSidebar = memo(function AppSidebar({
                     )}
                   >
                     {entryTitle(child, isAr, t)}
+                  </Link>
+                </li>
+              );
+            })}
+            {saved.length > 0 ? (
+              <li className="mt-1 px-2 pt-1 text-[11px] font-semibold text-muted-foreground">
+                تقاريري المحفوظة
+              </li>
+            ) : null}
+            {saved.map((report) => {
+              const childActive = report.id === activeSavedId;
+              return (
+                <li key={report.id}>
+                  <Link
+                    to={domainPath as string}
+                    search={savedReportSearch(report) as never}
+                    onClick={onNavigate}
+                    aria-current={childActive ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] leading-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                      childActive
+                        ? "bg-sidebar-accent font-semibold text-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+                    )}
+                  >
+                    <Bookmark className="size-3 shrink-0" />
+                    <span className="min-w-0 truncate">{report.name}</span>
                   </Link>
                 </li>
               );
