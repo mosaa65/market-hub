@@ -64,6 +64,14 @@ import {
 } from "@/lib/api/purchasing-bridge";
 import type { PrintRequest } from "@/lib/printing";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import {
+  PaymentSplitCatalogDialog,
+  type PaymentSplitTender,
+} from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import {
   InvoiceEditConfirmDialog,
@@ -169,6 +177,17 @@ export function PurchaseInvoiceComposer({
   // Payment & Details
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({ method: "cash" });
+  // الدفع المجزأ (بأكثر من طريقة) — نفس منطق فاتورة المبيعات والشراء السريع.
+  const [paymentSplits, setPaymentSplits] = useState<PaymentSplitTender[]>([]);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
@@ -549,17 +568,55 @@ export function PurchaseInvoiceComposer({
     setNote(cleanedNote);
 
     const uiMethod = inv.payment_method_id || inv.payment_method || "cash";
-    setPaymentMethod(uiMethod);
-    setSettlement({
-      method: inv.payment_method || uiMethod,
-      paymentMethodId: inv.payment_method_id || uiMethod,
-      cashboxId: inv.cashbox_id || undefined,
-      bankAccountId: inv.bank_account_id || undefined,
-      reference: inv.payment_reference || undefined,
-    });
+    if (inv.payment_method === "split" && splits.length > 0) {
+      // فاتورة مجزأة: نعيد بناء أسطر التوزيع من صفوف الدفع المحفوظة.
+      const fullSplits = splits as Array<{
+        method?: string | null;
+        payment_method_id?: string | null;
+        cashbox_id?: string | null;
+        bank_account_id?: string | null;
+        amount?: string | number | null;
+        reference?: string | null;
+        currency_code?: string | null;
+        exchange_rate?: string | number | null;
+        original_amount?: string | number | null;
+      }>;
+      setPaymentMethod("split");
+      setSettlement({ method: "split", paymentMethodId: "split" });
+      setPaymentSplits(
+        fullSplits.map((row) => {
+          const base = Number(row.amount) || 0;
+          const rate = Number(row.exchange_rate) > 0 ? Number(row.exchange_rate) : 1;
+          const original = Number(row.original_amount) > 0 ? Number(row.original_amount) : 0;
+          return {
+            method: row.method || "cash",
+            amount: round2(original > 0 ? original : base / rate),
+            payment_method_id: row.payment_method_id || row.method || "cash",
+            reference: row.reference || undefined,
+            cashboxId: row.cashbox_id ?? null,
+            bankAccountId: row.bank_account_id ?? null,
+            currencyCode: row.currency_code ?? null,
+            exchangeRate: rate,
+            baseAmount: base,
+          };
+        }),
+      );
+      setPaid(String(round2(splits.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))));
+    } else {
+      setPaymentMethod(uiMethod);
+      setSettlement({
+        method: inv.payment_method || uiMethod,
+        paymentMethodId: inv.payment_method_id || uiMethod,
+        cashboxId: inv.cashbox_id || undefined,
+        bankAccountId: inv.bank_account_id || undefined,
+        reference: inv.payment_reference || undefined,
+      });
+    }
 
     const cashPaidOnInv = Math.max(0, Number(inv.paid || 0) - Number(inv.advance_applied || 0));
-    if (uiMethod === "credit" && cashPaidOnInv <= 0) {
+    if (inv.payment_method === "split" && splits.length > 0) {
+      // المدفوع محسوب من أسطر التوزيع أعلاه.
+    } else if (uiMethod === "credit" && cashPaidOnInv <= 0) {
       setPaid("0");
     } else if (singleLeg && legCurrency) {
       // المدفوع يُعرض بعملة الدفع الأصلية كما أُدخل (مثلاً 500 ر.س لا ما يقابلها بالريال).
@@ -795,6 +852,9 @@ export function PurchaseInvoiceComposer({
   const total = Math.max(0, Math.round((subtotal - discountNum) * 100) / 100);
 
   const isCredit = paymentMethod === "credit";
+  const isSplit = paymentMethod === "split";
+  /** مجموع قنوات الدفع الفعلية بالأساسي (الآجل ضمن التوزيع لا يُحتسب مدفوعًا). */
+  const splitPaidBase = splitCashTenderTotal(paymentSplits);
   // الإجمالي بالأساسي بنفس تقريب الخادم، ثم المدفوع بعملة الدفع ومقابله بالأساسي.
   const totalBase = useMemo(
     () =>
@@ -810,16 +870,25 @@ export function PurchaseInvoiceComposer({
   );
   /** الإجمالي معبّرًا عنه بعملة الدفع — قيمة «سداد كامل». */
   const totalInPay = isForeignPaymentCurrency ? fromBase(totalBase, payRate) : totalBase;
-  const paidNum = isCredit ? 0 : paid === "" ? totalInPay : Math.max(0, Number(paid) || 0);
+  // في الدفع المجزأ كل سطر بعملته؛ المدفوع يُعرض ويُرسل بالعملة الأساسية.
+  const effPayCurrency = isSplit ? baseCode : payCurrency;
+  const effIsForeignPay = !isSplit && isForeignPaymentCurrency;
+  const paidNum = isCredit
+    ? 0
+    : isSplit
+      ? splitPaidBase
+      : paid === ""
+        ? totalInPay
+        : Math.max(0, Number(paid) || 0);
   const paidBaseNum = isCredit
     ? 0
-    : paidInBase(paidNum, isForeignPaymentCurrency ? payRate : 1, totalBase);
+    : isSplit
+      ? splitPaidBase
+      : paidInBase(paidNum, isForeignPaymentCurrency ? payRate : 1, totalBase);
   const remainingBase = Math.max(0, round2(totalBase - paidBaseNum));
   /** المتبقي بعملة المستند (للعرض مع الإجمالي) وبعملة الدفع. */
   const remaining = isForeignDoc ? fromBase(remainingBase, docRate) : remainingBase;
-  const remainingInPay = isForeignPaymentCurrency
-    ? fromBase(remainingBase, payRate)
-    : remainingBase;
+  const remainingInPay = effIsForeignPay ? fromBase(remainingBase, payRate) : remainingBase;
   /** المدفوع معبّرًا عنه بعملة المستند (لملخص الإجمالي). */
   const paidInDoc = isForeignDoc ? fromBase(paidBaseNum, docRate) : paidBaseNum;
   // الدفع يخرج من الصندوق المحدد/الافتراضي؛ الصندوق النقدي يقبل عملات متعددة.
@@ -828,14 +897,64 @@ export function PurchaseInvoiceComposer({
     settlement,
     setSettlement,
     paymentCurrency: payCurrency,
-    cashTender: paidNum,
-    disabled: isCredit,
+    cashTender: isSplit ? 0 : paidNum,
+    disabled: isCredit || isSplit,
     lang: isRtl ? "ar" : "en",
   });
-  const resolvedCashboxId =
-    settlement.cashboxId || (paidNum > 0 ? paymentVessel.cashboxId : null) || null;
-  const resolvedBankAccountId =
-    settlement.bankAccountId || (paidNum > 0 ? paymentVessel.bankAccountId : null) || null;
+  const resolvedCashboxId = isSplit
+    ? null
+    : settlement.cashboxId || (paidNum > 0 ? paymentVessel.cashboxId : null) || null;
+  const resolvedBankAccountId = isSplit
+    ? null
+    : settlement.bankAccountId || (paidNum > 0 ? paymentVessel.bankAccountId : null) || null;
+  /** أسطر التوزيع كما يتوقعها الخادم: المبلغ بالأساسي مع عملة السطر ومبلغه الأصلي. */
+  const buildPurchaseSplits = () => {
+    const lines = paymentSplits
+      .filter((split) => Number(split.amount) > 0)
+      .map((split) => {
+        const rate = Number(split.exchangeRate) > 0 ? Number(split.exchangeRate) : 1;
+        return {
+          method: split.method,
+          amount: round2(split.baseAmount ?? Number(split.amount) * rate),
+          paymentMethodId: split.payment_method_id || null,
+          cashboxId: split.cashboxId ?? null,
+          bankAccountId: split.bankAccountId ?? null,
+          currencyCode: split.currencyCode || baseCode,
+          exchangeRate: rate,
+          originalAmount: round2(Number(split.amount)) || null,
+          reference: split.reference?.trim() || null,
+        };
+      });
+    // صفوف الدفع المحفوظة لا تشمل الجزء الآجل؛ نعيده صراحةً حتى يبقى التوزيع
+    // (مثل: نقد + آجل) صالحًا عند التعديل أو عند ترك جزء دون تخصيص.
+    const deferred = round2(totalBase - splitPaidBase);
+    if (deferred > 0 && !lines.some((line) => line.method === "credit")) {
+      lines.push({
+        method: "credit",
+        amount: deferred,
+        paymentMethodId: null,
+        cashboxId: null,
+        bankAccountId: null,
+        currencyCode: baseCode,
+        exchangeRate: 1,
+        originalAmount: deferred,
+        reference: null,
+      });
+    }
+    return lines;
+  };
+  const splitInitialLines: SplitPaymentEditorLine[] = paymentSplits.map((split, index) => ({
+    key: `${split.payment_method_id}-${index}`,
+    methodId: split.payment_method_id,
+    amount: String(split.amount),
+    reference: split.reference,
+    cashboxId: split.cashboxId,
+    bankAccountId: split.bankAccountId,
+    currencyCode: split.currencyCode,
+    exchangeRate: split.exchangeRate,
+    baseAmount: split.baseAmount,
+  }));
+  const splitMethodsCount = new Set(paymentSplits.map((split) => split.payment_method_id)).size;
   const totalQuantity = useMemo(() => {
     return cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0);
   }, [cart]);
@@ -844,7 +963,7 @@ export function PurchaseInvoiceComposer({
   const prevPurchaseTotalRef = useRef(totalInPay);
   const prevPurchasePaymentCurrencyRef = useRef(payCurrency);
   useEffect(() => {
-    if (isEditMode && !editHydrated) {
+    if ((isEditMode && !editHydrated) || paymentMethod === "split") {
       prevPurchasePaymentCurrencyRef.current = payCurrency;
       prevPurchaseTotalRef.current = totalInPay;
       return;
@@ -1403,6 +1522,23 @@ export function PurchaseInvoiceComposer({
       );
     }
 
+    if (isSplit) {
+      const purchaseSplits = buildPurchaseSplits();
+      if (purchaseSplits.length < 2) {
+        toast.error(
+          isRtl
+            ? "الدفع المجزأ يتطلب طريقتين على الأقل؛ عدّل التوزيع"
+            : "Split payment needs at least two methods; edit the split",
+        );
+        return;
+      }
+      if (splitPaidBase > totalBase + 0.01) {
+        toast.error(
+          isRtl ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
+        );
+        return;
+      }
+    }
     if (isEditMode) {
       if (!editContext || !editHydrated) {
         return toast.error(
@@ -1425,7 +1561,7 @@ export function PurchaseInvoiceComposer({
         toast.error(paymentVessel.mismatchMessage);
         return;
       }
-      const missingPaymentRate = isForeignPaymentCurrency && !payRateReady;
+      const missingPaymentRate = effIsForeignPay && !payRateReady;
       const missingDocumentRate = !isEditMode && isForeignDoc && !docFx.rateReady;
       if (missingPaymentRate || missingDocumentRate) {
         const missingCurrency = missingPaymentRate ? payCurrency : docCurrency;
@@ -1455,11 +1591,14 @@ export function PurchaseInvoiceComposer({
             supplierId,
             walkInName: activeWalkInName || null,
             invoiceDate,
-            paymentMethod: toLegacyPaymentValue(paymentMethod),
+            paymentMethod: isSplit ? "split" : toLegacyPaymentValue(paymentMethod),
             cashboxId: resolvedCashboxId,
             bankAccountId: resolvedBankAccountId,
-            paymentReference: settlement.reference || settlement.paymentReference || null,
-            paymentMethodId: settlement.paymentMethodId || paymentMethod,
+            paymentReference: isSplit
+              ? null
+              : settlement.reference || settlement.paymentReference || null,
+            paymentMethodId: isSplit ? null : settlement.paymentMethodId || paymentMethod,
+            paymentSplits: isSplit ? buildPurchaseSplits() : null,
             // المدفوع بالأساسي = مبلغ عملة الدفع × سعرها (السداد الكامل يطابق الإجمالي حرفيًا).
             paid: toBase(paidBaseNum),
             // الخصم يُرسل بعملة الفاتورة (عقد 1.1) — الخادم يحوّله للأساسي.
@@ -1468,9 +1607,10 @@ export function PurchaseInvoiceComposer({
             currencyCode: docCurrency,
             exchangeRate: isForeignDoc ? docRate : 1,
             // الدفع مستقل عن عملة الفاتورة.
-            paymentCurrencyCode: paidNum > 0 ? payCurrency : null,
-            paymentExchangeRate: paidNum > 0 ? (isForeignPaymentCurrency ? payRate : 1) : null,
-            paymentOriginalAmount: paidNum > 0 ? round2(paidNum) : null,
+            paymentCurrencyCode: !isSplit && paidNum > 0 ? payCurrency : null,
+            paymentExchangeRate:
+              !isSplit && paidNum > 0 ? (isForeignPaymentCurrency ? payRate : 1) : null,
+            paymentOriginalAmount: !isSplit && paidNum > 0 ? round2(paidNum) : null,
             note: note || null,
             inlineLandedCosts:
               validLandedCosts.length > 0
@@ -1566,9 +1706,9 @@ export function PurchaseInvoiceComposer({
                 date: invoiceDate,
                 amount: round2(paidNum),
                 method: paymentMethod,
-                methodId: settlement.paymentMethodId ?? null,
-                currencyCode: payCurrency,
-                exchangeRate: isForeignPaymentCurrency ? payRate : 1,
+                methodId: isSplit ? null : (settlement.paymentMethodId ?? null),
+                currencyCode: effPayCurrency,
+                exchangeRate: effIsForeignPay ? payRate : 1,
                 baseCurrencyCode: baseCode,
               }
             : null,
@@ -1637,18 +1777,22 @@ export function PurchaseInvoiceComposer({
         // null يمسح الاسم القديم صراحةً عند تحويل الفاتورة لمورد مسجّل.
         walkInName: activeWalkInName || null,
         invoiceDate,
-        paymentMethod: toLegacyPaymentValue(paymentMethod),
+        paymentMethod: isSplit ? "split" : toLegacyPaymentValue(paymentMethod),
         paid: round2(paidBaseNum),
         // مثل الإنشاء: عملة الدفع وسعره ليعيد الخادم صف الدفع بنفس العملة.
-        paymentCurrencyCode: paidNum > 0 ? payCurrency : null,
-        paymentExchangeRate: paidNum > 0 ? (isForeignPaymentCurrency ? payRate : 1) : null,
-        paymentOriginalAmount: paidNum > 0 ? round2(paidNum) : null,
+        paymentCurrencyCode: !isSplit && paidNum > 0 ? payCurrency : null,
+        paymentExchangeRate:
+          !isSplit && paidNum > 0 ? (isForeignPaymentCurrency ? payRate : 1) : null,
+        paymentOriginalAmount: !isSplit && paidNum > 0 ? round2(paidNum) : null,
+        paymentSplits: isSplit ? buildPurchaseSplits() : null,
         discount: discountNum,
         note: note || null,
         cashboxId: resolvedCashboxId,
         bankAccountId: resolvedBankAccountId,
-        paymentReference: settlement.reference || settlement.paymentReference || null,
-        paymentMethodId: settlement.paymentMethodId || paymentMethod,
+        paymentReference: isSplit
+          ? null
+          : settlement.reference || settlement.paymentReference || null,
+        paymentMethodId: isSplit ? null : settlement.paymentMethodId || paymentMethod,
         taxRecoverable: editContext.invoice.tax_recoverable,
         inlineLandedCosts:
           validLandedCosts.length > 0
@@ -1733,9 +1877,9 @@ export function PurchaseInvoiceComposer({
                 date: invoiceDate,
                 amount: round2(paidNum),
                 method: paymentMethod,
-                methodId: settlement.paymentMethodId ?? null,
-                currencyCode: payCurrency,
-                exchangeRate: isForeignPaymentCurrency ? payRate : 1,
+                methodId: isSplit ? null : (settlement.paymentMethodId ?? null),
+                currencyCode: effPayCurrency,
+                exchangeRate: effIsForeignPay ? payRate : 1,
                 baseCurrencyCode: baseCode,
               }
             : null,
@@ -2105,6 +2249,10 @@ export function PurchaseInvoiceComposer({
                   paymentMethod={paymentMethod}
                   onPaymentMethodChange={(method) => {
                     setPaymentMethod(method);
+                    if (method !== "split") {
+                      setPaymentSplits([]);
+                      setSplitEditorOpen(false);
+                    }
                     if (method === "credit") {
                       setPaid("0");
                     } else {
@@ -2122,12 +2270,27 @@ export function PurchaseInvoiceComposer({
                   effectivePaid={paidInDoc}
                   remaining={remaining}
                   documentCurrency={docCurrency}
-                  paymentCurrency={payCurrency}
-                  fullPaidAmount={totalInPay}
+                  paymentCurrency={effPayCurrency}
+                  fullPaidAmount={isSplit ? totalBase : totalInPay}
+                  onChooseSplit={() => {
+                    splitConfirmedRef.current = false;
+                    setPaymentMethod("split");
+                    setSettlement({ method: "split", paymentMethodId: "split" });
+                    setSplitEditorOpen(true);
+                  }}
+                  onEditSplit={() => {
+                    splitConfirmedRef.current = false;
+                    setSplitEditorOpen(true);
+                  }}
+                  splitMethodsCount={splitMethodsCount}
+                  splitPaidBase={splitPaidBase}
+                  splitRemainingBase={Math.max(0, round2(totalBase - splitPaidBase))}
+                  baseCurrency={baseCode}
                   remainingError={paymentVessel.mismatchMessage}
                   paidInPayment={paidNum}
                   exchangeRateLabel={
-                    payRateReady
+                    // في الدفع المجزأ كل سطر بعملته، فلا سعر صرف واحد للعرض.
+                    !isSplit && payRateReady
                       ? formatExchangeLabel(
                           payCurrency,
                           docCurrency,
@@ -2370,6 +2533,44 @@ export function PurchaseInvoiceComposer({
           onPrint={() => {
             setSuccessModalOpen(false);
             setLuxuryPreviewOpen(true);
+          }}
+        />
+
+        <PaymentSplitCatalogDialog
+          open={splitEditorOpen}
+          onOpenChange={(open) => {
+            setSplitEditorOpen(open);
+            if (open) {
+              splitConfirmedRef.current = false;
+            } else {
+              // إغلاق دون تأكيد ودون توزيع سابق يعيد الطريقة إلى النقد.
+              if (!splitConfirmedRef.current && paymentSplits.length === 0) {
+                setPaymentMethod("cash");
+                setSettlement({ method: "cash" });
+                setPaid(totalInPay > 0 ? String(totalInPay) : "");
+              }
+              splitConfirmedRef.current = false;
+            }
+          }}
+          total={totalBase}
+          context="purchases"
+          initialLines={splitInitialLines}
+          allowDeferred={!isCashSupplierSelected}
+          disabled={submitting}
+          accountOptions={{
+            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+          }}
+          defaultCashboxId={defaultCashbox?.id}
+          defaultBankAccountId={defaultBank?.id}
+          defaultWalletAccountId={defaultWallet?.id}
+          onConfirm={(tenders) => {
+            splitConfirmedRef.current = true;
+            setPaymentSplits(tenders);
+            setPaymentMethod("split");
+            setSettlement({ method: "split", paymentMethodId: "split" });
+            setPaid(String(splitCashTenderTotal(tenders)));
           }}
         />
 

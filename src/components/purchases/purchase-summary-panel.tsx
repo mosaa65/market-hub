@@ -96,6 +96,16 @@ export interface PurchaseSummaryPanelProps {
   onOpenLandedCosts?: () => void;
   isEditMode?: boolean;
   submitLabel?: string;
+  /** يفتح نافذة توزيع الدفع على أكثر من طريقة (الدفع المجزأ). */
+  onChooseSplit?: () => void;
+  /** يعيد فتح التوزيع الحالي لتعديله. */
+  onEditSplit?: () => void;
+  splitMethodsCount?: number;
+  /** المدفوع فعليًا عبر قنوات التوزيع بالعملة الأساسية. */
+  splitPaidBase?: number;
+  /** المتبقي (آجل) من التوزيع بالعملة الأساسية. */
+  splitRemainingBase?: number;
+  baseCurrency?: string;
 }
 
 const stepLabel =
@@ -150,6 +160,12 @@ export function PurchaseSummaryPanel({
   landedCostsTotal = 0,
   isEditMode = false,
   submitLabel,
+  onChooseSplit,
+  onEditSplit,
+  splitMethodsCount = 0,
+  splitPaidBase = 0,
+  splitRemainingBase = 0,
+  baseCurrency,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
   // كل مبالغ الملخص بعملة المستند، وحقل المدفوع بعملة الدفع — لا رمز العملة الأساسية دائمًا.
@@ -168,6 +184,8 @@ export function PurchaseSummaryPanel({
   const shownRemainingError = cashSupplierError ?? remainingError;
   const isBalanced = remaining === 0;
   const isCreditMethod = paymentMethod === "credit";
+  const isSplitMethod = paymentMethod === "split";
+  const baseMoney = (amount: number) => formatMoney(amount, baseCurrency || undefined);
   const hasCreditBalance = isCreditMethod || remaining > 0;
   const discountN = Math.max(0, Number(discount) || 0);
   const grandTotal = Math.max(0, Math.round((total + landedCostsTotal) * 100) / 100);
@@ -183,6 +201,7 @@ export function PurchaseSummaryPanel({
   React.useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      if (isSplitMethod) return;
       if (event.key === "1") {
         if (isCreditMethod) return;
         event.preventDefault();
@@ -195,7 +214,7 @@ export function PurchaseSummaryPanel({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isCashSupplier, isCreditMethod, onPaidChange, fullPaid]);
+  }, [isCashSupplier, isCreditMethod, isSplitMethod, onPaidChange, fullPaid]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const showExchange = Boolean(
@@ -301,15 +320,38 @@ export function PurchaseSummaryPanel({
             </span>
             {isRtl ? "طريقة السداد" : "Payment method"}
           </span>
-          {paymentMethod !== "split" && (
-            <DynamicPaymentSelector
-              context="purchases"
-              value={paymentMethod}
-              onChange={onPaymentMethodChange}
-              settlement={settlement}
-              onSettlementChange={onSettlementChange}
-              includeCredit={!isCashSupplier}
-            />
+          <DynamicPaymentSelector
+            context="purchases"
+            value={paymentMethod}
+            onChange={(method) => {
+              if (method !== "split") onPaymentMethodChange(method);
+            }}
+            settlement={settlement}
+            onSettlementChange={onSettlementChange}
+            includeCredit={!isCashSupplier}
+            onChooseSplit={onChooseSplit}
+            isSplitMode={isSplitMethod}
+            splitSummary={
+              isSplitMethod
+                ? `${toSystemDigits(splitMethodsCount)} ${isRtl ? "طرق" : "methods"}`
+                : undefined
+            }
+          />
+          {isSplitMethod && (
+            <p className="rounded-lg border border-primary/20 bg-primary/[0.04] px-2.5 py-1.5 text-[10px] font-semibold text-primary">
+              {isRtl
+                ? `المدفوع ${toSystemDigits(baseMoney(splitPaidBase))} · الآجل ${toSystemDigits(baseMoney(splitRemainingBase))}`
+                : `Paid ${baseMoney(splitPaidBase)} · deferred ${baseMoney(splitRemainingBase)}`}
+              {onEditSplit && (
+                <button
+                  type="button"
+                  onClick={onEditSplit}
+                  className="ms-2 underline underline-offset-2"
+                >
+                  {isRtl ? "تعديل التوزيع" : "Edit split"}
+                </button>
+              )}
+            </p>
           )}
           {currencySlot && (
             <div className="space-y-1 pt-1">
@@ -336,7 +378,7 @@ export function PurchaseSummaryPanel({
               <button
                 type="button"
                 tabIndex={-1}
-                disabled={isCreditMethod}
+                disabled={isCreditMethod || isSplitMethod}
                 onClick={() => onPaidChange(String(fullPaid))}
                 title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
                 className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -347,9 +389,10 @@ export function PurchaseSummaryPanel({
                 <button
                   type="button"
                   tabIndex={-1}
+                  disabled={isSplitMethod}
                   onClick={() => onPaidChange("0")}
                   title={isRtl ? "آجل بالكامل — Alt+2" : "Full credit — Alt+2"}
-                  className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-amber-500/40 hover:text-amber-600"
+                  className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-amber-500/40 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {isRtl ? "آجل" : "Credit"}
                 </button>
@@ -361,7 +404,7 @@ export function PurchaseSummaryPanel({
             value={paid === "" ? null : Number(paid)}
             onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
             min={0}
-            disabled={isCreditMethod}
+            disabled={isCreditMethod || isSplitMethod}
             data-form-nav
             onKeyDown={(e) => {
               if (e.key === "Enter") {

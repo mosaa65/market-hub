@@ -58,8 +58,13 @@ export interface CreatePurchaseUnifiedArgs {
   } | null;
   paymentSplits?: Array<{
     method: string;
+    /** المبلغ بالعملة الأساسية. */
     amount: number;
     paymentMethodId?: string | null;
+    /** عملة السطر وسعره المجمّد ومبلغه الأصلي بعملته. */
+    currencyCode?: string | null;
+    exchangeRate?: number | null;
+    originalAmount?: number | null;
     cashboxId?: string | null;
     bankAccountId?: string | null;
     reference?: string | null;
