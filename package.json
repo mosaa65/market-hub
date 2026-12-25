@@ -61,7 +61,8 @@
     "test:calculator": "npx tsx src/lib/calculator/__tests__/engine.test.ts",
     "test:daily-journal": "npx tsx src/lib/accounting/__tests__/daily-journal.test.ts",
     "audit:customer-balances": "node scripts/checks/audit-customer-balances.mjs",
-    "test:report-url-state": "tsx src/lib/reports/__tests__/report-url-state.test.ts"
+    "test:report-url-state": "tsx src/lib/reports/__tests__/report-url-state.test.ts",
+    "test:report-kpis": "tsx src/lib/reports/__tests__/report-kpis.test.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.15",
