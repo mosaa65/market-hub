@@ -328,10 +328,16 @@ export class StockEngine {
     }
 
     const allowNegativeSales = await this.stockRepo.companyAllowsNegativeSales(tx);
-    const allowNegativeMillingFuel =
+    // وقود الطحن (الديزل) مدخل تشغيل مثل مواد الإنتاج: يُسمح بصرفه بالسالب متى فعّلت
+    // المنشأة «صرف ديزل الطحن بالسالب» أو «صرف مواد الإنتاج بالسالب» — كان الإعداد الأول
+    // بلا مفتاح في الشاشة فيبقى الديزل مرفوضاً حتى مع تفعيل السالب.
+    const isMillingFuel =
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
-      a.ownerType === "COMPANY" &&
-      (await this.stockRepo.companyAllowsNegativeMillingFuel(tx));
+      a.ownerType === "COMPANY";
+    const allowNegativeMillingFuel =
+      isMillingFuel &&
+      ((await this.stockRepo.companyAllowsNegativeMillingFuel(tx)) ||
+        (await this.stockRepo.companyAllowsNegativeProduction(tx)));
     const allowNegativeProduction =
       a.signedQty < 0 &&
       a.ownerType === "COMPANY" &&
@@ -340,7 +346,9 @@ export class StockEngine {
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
     // Included packaging is a milling input; the owner approved the existing production policy.
     const allowNegativeIncludedPackaging =
-      a.signedQty < 0 && a.ownerType === "COMPANY" && a.movementKind === "ISSUE" &&
+      a.signedQty < 0 &&
+      a.ownerType === "COMPANY" &&
+      a.movementKind === "ISSUE" &&
       a.sourceType === "milling_packaging" &&
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
     const permittedNegativeIssue =
@@ -349,7 +357,8 @@ export class StockEngine {
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
       (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE") ||
-      allowNegativeProduction || allowNegativeIncludedPackaging;
+      allowNegativeProduction ||
+      allowNegativeIncludedPackaging;
     if (
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.movementKind !== "ISSUE"

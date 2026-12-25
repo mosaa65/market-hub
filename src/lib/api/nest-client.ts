@@ -2079,13 +2079,10 @@ export const nestApi = {
         paid?: number;
         advanceApplied?: number;
         remaining?: number;
-      }>(
-        "milling/custody/milling-multi",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
+      }>("milling/custody/milling-multi", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     documentDelivery: (dto: {
       documentId: string;
@@ -2365,6 +2362,16 @@ export const nestApi = {
         grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         blockers: string[];
+        /** فاتورة أجور العملية — تُعدَّل في مكانها بالكمية الجديدة عند حفظ التعديل. */
+        feeInvoice?: {
+          invoiceId: string | null;
+          invoiceNumber: string | null;
+          billingBasis: string;
+          feePerUnit: number;
+          feeQuantity: number;
+          discount: number;
+          total: number;
+        } | null;
       }>(`milling/operations/${encodeURIComponent(operationNumber)}/edit-context`),
 
     getOperationRevisions: (operationNumber: string) =>

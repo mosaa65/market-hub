@@ -2282,6 +2282,8 @@ export async function executeUpdateMillingOperation(
     dieselProductId: string;
     dieselQuantity: number;
     directLaborCost?: number;
+    /** false عند تعطيل تكاليف الطحن في الإعدادات: لا يُطلب الديزل في التعديل. */
+    requireOperatingCosts?: boolean;
     /** مواد التعبئة ضمن الخدمة؛ undefined يُبقي المواد السابقة كما هي. */
     packaging?: MillingPackagingLinePayload[];
     notes?: string | null;
@@ -2297,7 +2299,8 @@ export async function executeUpdateMillingOperation(
   );
   if (grains.length === 0) return { ok: false, message: "سجّل صنف حبوب واحداً على الأقل." };
   if (outputs.length === 0) return { ok: false, message: "أضف ناتجاً واحداً على الأقل." };
-  if (!input.dieselProductId || !(input.dieselQuantity > 0)) {
+  const requireCosts = input.requireOperatingCosts !== false;
+  if (requireCosts && (!input.dieselProductId || !(input.dieselQuantity > 0))) {
     return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
   }
   if (!input.editReason || input.editReason.trim().length < 3) {
@@ -2307,9 +2310,9 @@ export async function executeUpdateMillingOperation(
     const res = await updateMillingOperationFn(operationNumber, {
       grains: grains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
       outputs: outputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
-      dieselProductId: input.dieselProductId,
-      dieselQuantity: input.dieselQuantity,
-      directLaborCost: input.directLaborCost ?? 0,
+      dieselProductId: requireCosts ? input.dieselProductId : input.dieselProductId || null,
+      dieselQuantity: requireCosts ? input.dieselQuantity : 0,
+      directLaborCost: requireCosts ? (input.directLaborCost ?? 0) : 0,
       packaging: input.packaging ? cleanPackagingLines(input.packaging) : undefined,
       notes: input.notes ?? null,
       editReason: input.editReason.trim(),
