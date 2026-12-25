@@ -604,6 +604,15 @@ const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
       defaultVisible: true,
     },
     {
+      key: "stock_status",
+      labelAr: "الحالة",
+      labelEn: "Status",
+      dataType: "status_badge",
+      essential: true,
+      defaultVisible: true,
+      align: "center",
+    },
+    {
       key: "warehouse_name",
       labelAr: "المستودع",
       labelEn: "Warehouse",

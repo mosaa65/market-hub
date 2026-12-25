@@ -36,7 +36,8 @@ import { TemplateTypeIndicator } from "./template-type-indicator";
 import { useReportUrlState } from "./use-report-url-state";
 
 /** مجموعة الفلاتر التي يعرضها شيت الفلترة حسب مصدر التقرير. */
-export type ReportFilterSet = "sales" | "purchases" | "inventory" | "products_only" | "none";
+export type ReportFilterSet =
+  "sales" | "purchases" | "inventory" | "products_only" | "customers_only" | "none";
 
 const PAYMENT_OPTIONS: FilterOption[] = Array.from(
   new Map(
@@ -122,6 +123,10 @@ function filterDefinitions(set: ReportFilterSet): FilterDefinition[] {
       ];
     case "products_only":
       return [products];
+    case "customers_only":
+      return [
+        { key: "customers", label: "العميل", type: "multi-select", loadOptions: LOADERS.customers },
+      ];
     default:
       return [];
   }

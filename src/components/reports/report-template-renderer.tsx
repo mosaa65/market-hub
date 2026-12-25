@@ -4,6 +4,7 @@ import { DetailedTableTemplate } from "./templates/detailed-table-template";
 import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
 import { MovementStatementTemplate } from "./templates/movement-statement-template";
+import { ExceptionsTemplate } from "./templates/exceptions-template";
 import { ReportEmptyState } from "./shared/report-states";
 import { isReportAvailable } from "@/lib/reports/availability";
 
@@ -51,6 +52,9 @@ export function ReportTemplateRenderer({ definition }: ReportTemplateRendererPro
   // القوالب الخاصة لها عارض واحد بلا رسم بياني.
   if (definition.viewTemplate === "movement_statement") {
     return <MovementStatementTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "status_exceptions") {
+    return <ExceptionsTemplate definition={definition} />;
   }
 
   if (showChart) {

@@ -3,7 +3,19 @@ import type { ReportColumnDefinition } from "@/lib/reports/types";
 import { Ltr } from "@/components/ltr-value";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
-import { reportValueLabel } from "@/lib/reports/labels-ar";
+import {
+  REPORT_BADGE_TONES,
+  reportValueLabel,
+  type ReportBadgeTone,
+} from "@/lib/reports/labels-ar";
+
+const BADGE_CLASS: Record<ReportBadgeTone, string> = {
+  neutral: "border-border bg-muted text-muted-foreground",
+  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  warning: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  danger: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  info: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+};
 import { getCompanyCurrencySymbol } from "@/lib/format";
 
 interface ReportDataTableProps {
@@ -139,6 +151,16 @@ export function ReportDataTable({
         const str = String(val);
         if (str.includes("T")) return str.split("T")[0];
         return str;
+      }
+      case "status_badge": {
+        const tone = REPORT_BADGE_TONES[String(val)] ?? "neutral";
+        return (
+          <span
+            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${BADGE_CLASS[tone]}`}
+          >
+            {reportValueLabel(col.key, val, col.valueMap)}
+          </span>
+        );
       }
       case "code":
         return <span className="font-mono text-xs">{String(val)}</span>;

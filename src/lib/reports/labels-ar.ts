@@ -93,6 +93,12 @@ export const CLASSIFICATION_GAP_REASON_LABELS: Record<string, string> = {
   "unclassified GOOD+TRACKED item": "سلعة متتبَّعة بلا تصنيف",
 };
 
+export const STOCK_STATUS_LABELS: Record<string, string> = {
+  out_of_stock: "نافد",
+  low_stock: "منخفض",
+  slow_moving: "راكد",
+};
+
 export const BOOLEAN_LABELS: Record<string, string> = {
   true: "نعم",
   false: "لا",
@@ -101,6 +107,7 @@ export const BOOLEAN_LABELS: Record<string, string> = {
 /** قاموس كل عمود معروف بمفتاحه في السجل. */
 export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> = {
   status: INVOICE_STATUS_LABELS,
+  stock_status: STOCK_STATUS_LABELS,
   invoice_status: INVOICE_STATUS_LABELS,
   payment_status: INVOICE_STATUS_LABELS,
   movement_type: MOVEMENT_TYPE_LABELS,
@@ -113,6 +120,34 @@ export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> 
   inventory_policy: INVENTORY_POLICY_LABELS,
   reason: CLASSIFICATION_GAP_REASON_LABELS,
   valuation_is_reference_based: BOOLEAN_LABELS,
+};
+
+export type ReportBadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
+
+/** لون شارة الحالة لكل قيمة خام معروفة. */
+export const REPORT_BADGE_TONES: Record<string, ReportBadgeTone> = {
+  draft: "neutral",
+  confirmed: "info",
+  completed: "success",
+  posted: "success",
+  paid: "success",
+  cancelled: "danger",
+  returned: "warning",
+  partially_returned: "warning",
+  overdue: "danger",
+  out_of_stock: "danger",
+  low_stock: "warning",
+  slow_moving: "neutral",
+  opening: "neutral",
+  purchase: "success",
+  sale: "info",
+  sale_return: "warning",
+  purchase_return: "warning",
+  adjustment: "neutral",
+  transfer_in: "success",
+  transfer_out: "info",
+  production_in: "success",
+  production_out: "info",
 };
 
 /** يترجم قيمة خلية إلى العربية إن عُرفت؛ غير ذلك يعيدها كما هي. */

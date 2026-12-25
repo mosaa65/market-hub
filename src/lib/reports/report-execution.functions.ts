@@ -1218,7 +1218,7 @@ const exceptionsRequestSchema = z.object({
  * كل مصدر يُستعلم عنه مباشرة من العرض المخصص له في قاعدة البيانات (RLS نافذة)،
  * والفرز والعدّ يحدثان في الخادم قبل إعادة صفحة واحدة للواجهة.
  */
-const executeExceptionsReport = createServerFn({ method: "POST" })
+export const executeExceptionsReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => exceptionsRequestSchema.parse(data))
   .handler(async ({ data, context }: any) => {
@@ -1288,7 +1288,12 @@ const executeExceptionsReport = createServerFn({ method: "POST" })
       }
 
       if (data.source === "inventory_low_stock") {
-        allRows = allRows.filter((row) => row.quantity <= row.min_stock);
+        allRows = allRows
+          .filter((row) => row.quantity <= row.min_stock)
+          .map((row) => ({
+            ...row,
+            stock_status: row.quantity <= 0 ? "out_of_stock" : "low_stock",
+          }));
       } else {
         // الأصناف الراكدة: رصيد قائم دون أي حركة صادرة خلال الفترة المحددة.
         const movements = await fetchAllReportRows<Record<string, any>>(
@@ -1323,7 +1328,18 @@ const executeExceptionsReport = createServerFn({ method: "POST" })
         executedAt: new Date().toISOString(),
         totalRowCount,
         rows: allRows.slice((page - 1) * pageSize, page * pageSize),
-        metrics: { totalRowCount, totalValue, exceptionCount: totalRowCount },
+        metrics: {
+          totalRowCount,
+          totalValue,
+          exceptionCount: totalRowCount,
+          ...(data.source === "inventory_low_stock"
+            ? {
+                outOfStockCount: allRows.filter((row) => row.stock_status === "out_of_stock")
+                  .length,
+                lowStockCount: allRows.filter((row) => row.stock_status === "low_stock").length,
+              }
+            : {}),
+        },
         meta: {
           appliedFilters: filters,
           currencySymbol: "ر.ي",
@@ -1370,6 +1386,7 @@ const executeExceptionsReport = createServerFn({ method: "POST" })
     const totalRowCount = pageResult.count ?? metricRows.length;
     const cancelledCount = metricRows.filter((row) => row.status === "cancelled").length;
     const returnedCount = metricRows.filter((row) => row.status === "returned").length;
+    const draftCount = metricRows.filter((row) => row.status === "draft").length;
 
     return {
       reportId: data.reportId,
@@ -1380,6 +1397,7 @@ const executeExceptionsReport = createServerFn({ method: "POST" })
         totalRowCount,
         cancelledCount,
         returnedCount,
+        draftCount,
         exceptionCount: totalRowCount,
         exceptionValue: round2(metricRows.reduce((sum, row) => sum + toNumber(row.total), 0)),
       },
