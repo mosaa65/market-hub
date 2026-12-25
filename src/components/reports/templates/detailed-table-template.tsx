@@ -2,25 +2,21 @@ import { useState, useMemo, useEffect } from "react";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import { SalesRegisterDataProvider } from "@/lib/reports/data-providers/sales-register";
 import { PurchaseRegisterDataProvider } from "@/lib/reports/data-providers/purchase-register";
-import { ReportHeader } from "../shared/report-header";
-import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
-import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
+import { ReportLayout } from "../shared/report-layout";
+import { ReportKpiSection } from "../shared/report-kpi-cards";
+import { isPurchasesReport } from "../shared/report-dimension";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
 import { defaultVisibility } from "@/lib/records/column-registry";
-import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 
 interface DetailedTableTemplateProps {
   definition: ReportDefinition;
-  onPrint?: () => void;
-  onExport?: () => void;
-  onSelectReport?: (reportId: string) => void;
   currentView?: ReportViewTemplateType;
   onViewChange?: (view: ReportViewTemplateType) => void;
   isCustomMultiMethod?: boolean;
@@ -28,8 +24,6 @@ interface DetailedTableTemplateProps {
 
 export function DetailedTableTemplate({
   definition,
-  onPrint,
-  onExport,
   currentView = "detailed_table",
   onViewChange,
 }: DetailedTableTemplateProps) {
@@ -47,9 +41,6 @@ export function DetailedTableTemplate({
   const [rows, setRows] = useState<any[]>([]);
   const [metrics, setMetrics] = useState<Record<string, number | null>>({});
   const [totalRowCount, setTotalRowCount] = useState(0);
-
-  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
-  const [exportDialogMode, setExportDialogMode] = useState<"print" | "export">("print");
 
   const columnRegistry = useMemo(
     () => createReportColumnRegistry(definition.id, definition.columns),
@@ -130,22 +121,6 @@ export function DetailedTableTemplate({
     [definition, rows, metrics, filters, currencySymbol],
   );
 
-  const handleOpenPrint = () => {
-    if (onPrint) onPrint();
-    else {
-      setExportDialogMode("print");
-      setIsExportDialogOpen(true);
-    }
-  };
-
-  const handleOpenExport = () => {
-    if (onExport) onExport();
-    else {
-      setExportDialogMode("export");
-      setIsExportDialogOpen(true);
-    }
-  };
-
   const canViewCost = useCanViewReportCost();
   const visibleColumns = useMemo(() => {
     return definition.columns.filter(
@@ -154,40 +129,50 @@ export function DetailedTableTemplate({
     );
   }, [definition, columnVisibility, canViewCost]);
 
+  const costBasisNotice =
+    typeof metrics.uncostedLines === "number" && typeof metrics.costedLines === "number"
+      ? metrics.uncostedLines === 0
+        ? "ACTUAL"
+        : metrics.costedLines === 0
+          ? "REFERENCE_ONLY"
+          : "MIXED"
+      : definition.costBasisNotice;
+
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card shadow-xs p-2 sm:p-3 overflow-hidden">
-      <ReportHeader
-        definition={definition}
-        companyName={companyName}
-        costBasisNotice={
-          typeof metrics.uncostedLines === "number" && typeof metrics.costedLines === "number"
-            ? metrics.uncostedLines === 0
-              ? "ACTUAL"
-              : metrics.costedLines === 0
-                ? "REFERENCE_ONLY"
-                : "MIXED"
-            : definition.costBasisNotice
-        }
-        uncostedLines={metrics.uncostedLines ?? undefined}
-      />
-
-      <ReportFiltersBar
-        definition={definition}
-        columns={definition.columns}
-        columnVisibility={columnVisibility}
-        onChangeVisibility={setColumnVisibility}
-        onResetVisibility={() => setColumnVisibility(defaultVisibility(columnRegistry))}
-        onPrint={handleOpenPrint}
-        onExport={handleOpenExport}
-        loading={loading}
-        currentView={currentView}
-        onViewChange={onViewChange}
-        totalColumnsCount={definition.columns.length}
-        visibleColumnsCount={visibleColumns.length}
-      />
-
-      <ReportWorkspaceBar definition={definition} loading={loading} />
-
+    <ReportLayout
+      definition={definition}
+      companyName={companyName}
+      costBasisNotice={costBasisNotice}
+      uncostedLines={metrics.uncostedLines ?? undefined}
+      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
+      exportPayload={exportPayload}
+      toolbar={{
+        filterSet: isPurchasesReport(definition) ? "purchases" : "sales",
+        loading,
+        columns: definition.columns,
+        columnVisibility,
+        onChangeVisibility: setColumnVisibility,
+        onResetVisibility: () => setColumnVisibility(defaultVisibility(columnRegistry)),
+        visibleColumnsCount: visibleColumns.length,
+        currentView,
+        onViewChange,
+      }}
+      footer={
+        totalRowCount > 0 ? (
+          <ReportPagination
+            page={page}
+            pageSize={pageSize}
+            totalPages={totalPages}
+            totalRowCount={totalRowCount}
+            onPageChange={setPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setPage(1);
+            }}
+          />
+        ) : null
+      }
+    >
       {error ? (
         <ReportErrorState error={error} onRetry={() => fetchData()} />
       ) : rows.length === 0 && !loading ? (
@@ -211,27 +196,6 @@ export function DetailedTableTemplate({
           currencySymbol={currencySymbol}
         />
       )}
-
-      {totalRowCount > 0 && (
-        <ReportPagination
-          page={page}
-          pageSize={pageSize}
-          totalPages={totalPages}
-          totalRowCount={totalRowCount}
-          onPageChange={setPage}
-          onPageSizeChange={(newSize) => {
-            setPageSize(newSize);
-            setPage(1);
-          }}
-        />
-      )}
-
-      <ReportExportDialog
-        open={isExportDialogOpen}
-        onOpenChange={setIsExportDialogOpen}
-        payload={exportPayload}
-        defaultMode={exportDialogMode}
-      />
-    </div>
+    </ReportLayout>
   );
 }

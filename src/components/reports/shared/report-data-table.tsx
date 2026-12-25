@@ -1,7 +1,6 @@
-import { ArrowUpDown, ArrowUp, ArrowDown, Table2, Building2 } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import type { ReportColumnDefinition } from "@/lib/reports/types";
 import { Ltr } from "@/components/ltr-value";
-import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { getCompanyCurrencySymbol } from "@/lib/format";
@@ -55,7 +54,6 @@ export function ReportDataTable({
   totals,
   totalRowCount,
 }: ReportDataTableProps) {
-  const { companyName } = useReportCompanyInfo();
   // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
   // للتحقق من كون عملة المستند أجنبية (لعرض «أصلي ≈ أساسي»).
   const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
@@ -175,32 +173,14 @@ export function ReportDataTable({
   }
 
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-      {/* ── Table Top Bar بتنسيق ألوان النظام ── */}
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <Table2 className="h-4 w-4 text-primary" />
-          <span className="text-xs sm:text-sm font-semibold tracking-tight text-foreground font-mono">
-            جدول البيانات التفصيلية
-          </span>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground font-mono">
-            {rows.length} سجل
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Building2 className="h-4 w-4 text-primary" />
-          {companyName && (
-            <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
-          )}
-        </div>
-      </div>
-
+    <div className="w-full rounded-xl border border-border bg-card shadow-xs">
       {/* ── Responsive Table ── */}
-      <div className="overflow-x-auto [scrollbar-width:thin]">
+      {/* التمرير داخل الجدول بارتفاع ما تبقى تحت شريط الأدوات، فيبقى رأسه ظاهرًا
+          (التمرير الأفقي يمنع التصاق الرأس بمنطقة الصفحة نفسها). */}
+      <div className="max-h-[calc(100dvh-4rem-var(--report-toolbar-h,3.5rem)-2rem)] overflow-auto rounded-xl [scrollbar-width:thin]">
         <table className="w-full text-xs text-right border-collapse">
           <thead>
-            <tr className="border-b border-border bg-muted/30 font-semibold text-foreground">
+            <tr className="sticky top-0 z-10 border-b border-border bg-muted font-semibold text-foreground shadow-[0_1px_0_var(--border)]">
               {visibleColumns.map((col) => {
                 const isSorted = sortField === col.key;
                 const alignClass =
@@ -288,7 +268,7 @@ export function ReportDataTable({
 
           {hasAggregates && rows.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-border bg-muted/40 font-bold text-foreground">
+              <tr className="sticky bottom-0 border-t-2 border-border bg-muted font-bold text-foreground">
                 {visibleColumns.map((col, idx) => {
                   const alignClass =
                     col.align === "left"

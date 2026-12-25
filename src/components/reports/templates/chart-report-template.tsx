@@ -20,12 +20,10 @@ import {
   executePurchasesGroupedReport,
   executeSalesGroupedReport,
 } from "@/lib/reports/report-execution.functions";
-import { ReportHeader } from "../shared/report-header";
-import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
-import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
+import { ReportLayout } from "../shared/report-layout";
+import { ReportKpiSection } from "../shared/report-kpi-cards";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
-import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
@@ -39,9 +37,6 @@ import {
 
 interface ChartReportTemplateProps {
   definition: ReportDefinition;
-  onPrint?: () => void;
-  onExport?: () => void;
-  onSelectReport?: (reportId: string) => void;
   currentView?: ReportViewTemplateType;
   onViewChange?: (view: ReportViewTemplateType) => void;
   isCustomMultiMethod?: boolean;
@@ -70,8 +65,6 @@ const TOOLTIP_STYLE = {
 
 export function ChartReportTemplate({
   definition,
-  onPrint,
-  onExport,
   currentView = "chart",
   onViewChange,
 }: ChartReportTemplateProps) {
@@ -93,9 +86,6 @@ export function ChartReportTemplate({
   const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
     "ACTUAL",
   );
-
-  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
-  const [exportDialogMode, setExportDialogMode] = useState<"print" | "export">("print");
 
   // تقارير المشتريات والموردين تُرسم من بيانات المشتريات، لا من المبيعات.
   const isPurchases = isPurchasesReport(definition);
@@ -188,45 +178,22 @@ export function ChartReportTemplate({
     [definition, rows, metrics, filters, currencySymbol],
   );
 
-  const handleOpenPrint = () => {
-    if (onPrint) onPrint();
-    else {
-      setExportDialogMode("print");
-      setIsExportDialogOpen(true);
-    }
-  };
-
-  const handleOpenExport = () => {
-    if (onExport) onExport();
-    else {
-      setExportDialogMode("export");
-      setIsExportDialogOpen(true);
-    }
-  };
-
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card shadow-xs p-2 sm:p-3 overflow-hidden">
-      <ReportHeader
-        definition={definition}
-        companyName={companyName}
-        costBasisNotice={costBasisNotice}
-        uncostedLines={metrics.uncostedLines ?? undefined}
-      />
-
-      <ReportFiltersBar
-        definition={definition}
-        columns={definition.columns}
-        onPrint={handleOpenPrint}
-        onExport={handleOpenExport}
-        loading={loading}
-        currentView={currentView}
-        onViewChange={onViewChange}
-        totalColumnsCount={definition.columns.length}
-        visibleColumnsCount={definition.columns.length}
-      />
-
-      <ReportWorkspaceBar definition={definition} loading={loading} />
-
+    <ReportLayout
+      definition={definition}
+      companyName={companyName}
+      costBasisNotice={costBasisNotice}
+      uncostedLines={metrics.uncostedLines ?? undefined}
+      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
+      exportPayload={exportPayload}
+      toolbar={{
+        filterSet: isPurchases ? "purchases" : "sales",
+        showSearch: false,
+        loading,
+        currentView,
+        onViewChange,
+      }}
+    >
       {error ? (
         <ReportErrorState error={error} onRetry={() => fetchData()} />
       ) : rows.length === 0 && !loading ? (
@@ -563,13 +530,6 @@ export function ChartReportTemplate({
           </div>
         </div>
       )}
-
-      <ReportExportDialog
-        open={isExportDialogOpen}
-        onOpenChange={setIsExportDialogOpen}
-        payload={exportPayload}
-        defaultMode={exportDialogMode}
-      />
-    </div>
+    </ReportLayout>
   );
 }

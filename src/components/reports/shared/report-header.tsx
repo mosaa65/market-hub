@@ -9,10 +9,8 @@ interface ReportHeaderProps {
   costBasisNotice?: "ACTUAL" | "REFERENCE_ONLY" | "MIXED";
   /** عدد البنود التي لم تُحسب تكلفتها (تُستبعد من الربح بدل اعتبارها صفرًا). */
   uncostedLines?: number;
-  loading?: boolean;
-  onRefresh?: () => void;
-  onPrint?: () => void;
-  onExport?: () => void;
+  /** عناصر في طرف الرأس (حفظ التقرير، التقارير المحفوظة). */
+  actions?: React.ReactNode;
 }
 
 export function ReportHeader({
@@ -20,9 +18,10 @@ export function ReportHeader({
   companyName,
   costBasisNotice,
   uncostedLines,
+  actions,
 }: ReportHeaderProps) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border bg-card/60 px-4 py-2.5">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-border px-1 pb-2.5 sm:px-2">
       <div className="flex items-center gap-2.5 flex-wrap">
         <h1 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
           {definition.titleAr}
@@ -61,9 +60,14 @@ export function ReportHeader({
         )}
       </div>
 
-      {companyName && (
-        <span className="text-xs text-foreground font-semibold font-mono">{companyName}</span>
-      )}
+      <div className="flex items-center gap-2">
+        {companyName && (
+          <span className="hidden text-xs font-semibold text-muted-foreground sm:inline">
+            {companyName}
+          </span>
+        )}
+        {actions}
+      </div>
     </div>
   );
 }

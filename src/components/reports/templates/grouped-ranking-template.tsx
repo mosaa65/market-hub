@@ -8,16 +8,14 @@ import {
   executeSalesGroupedReport,
   executePurchasesGroupedReport,
 } from "@/lib/reports/report-execution.functions";
-import { ReportHeader } from "../shared/report-header";
-import { ReportFiltersBar } from "../shared/report-filters-bar";
 import { useReportUrlState } from "../shared/use-report-url-state";
-import { ReportWorkspaceBar } from "../shared/report-workspace-bar";
+import { ReportLayout } from "../shared/report-layout";
+import { ReportKpiSection } from "../shared/report-kpi-cards";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
 import { defaultVisibility } from "@/lib/records/column-registry";
-import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
@@ -29,9 +27,6 @@ import { isPurchasesReport, resolveFixedDimension } from "../shared/report-dimen
 
 interface GroupedRankingTemplateProps {
   definition: ReportDefinition;
-  onPrint?: () => void;
-  onExport?: () => void;
-  onSelectReport?: (reportId: string) => void;
   currentView?: ReportViewTemplateType;
   onViewChange?: (view: ReportViewTemplateType) => void;
   isCustomMultiMethod?: boolean;
@@ -39,8 +34,6 @@ interface GroupedRankingTemplateProps {
 
 export function GroupedRankingTemplate({
   definition,
-  onPrint,
-  onExport,
   currentView = "grouped",
   onViewChange,
 }: GroupedRankingTemplateProps) {
@@ -61,9 +54,6 @@ export function GroupedRankingTemplate({
   const [costBasisNotice, setCostBasisNotice] = useState<"ACTUAL" | "REFERENCE_ONLY" | "MIXED">(
     "ACTUAL",
   );
-
-  const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
-  const [exportDialogMode, setExportDialogMode] = useState<"print" | "export">("print");
 
   // التجميع ثابت من تعريف التقرير؛ لا يختار المستخدم أبعادًا.
   const fixedDimension = useMemo(() => resolveFixedDimension(definition), [definition]);
@@ -192,22 +182,6 @@ export function GroupedRankingTemplate({
     [definition, rows, metrics, filters, currencySymbol],
   );
 
-  const handleOpenPrint = () => {
-    if (onPrint) onPrint();
-    else {
-      setExportDialogMode("print");
-      setIsExportDialogOpen(true);
-    }
-  };
-
-  const handleOpenExport = () => {
-    if (onExport) onExport();
-    else {
-      setExportDialogMode("export");
-      setIsExportDialogOpen(true);
-    }
-  };
-
   const canViewCost = useCanViewReportCost();
   const visibleColumns = useMemo(() => {
     return computedColumns.filter(
@@ -217,31 +191,41 @@ export function GroupedRankingTemplate({
   }, [computedColumns, columnVisibility, definition, canViewCost]);
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card shadow-xs p-2 sm:p-3 overflow-hidden">
-      <ReportHeader
-        definition={definition}
-        companyName={companyName}
-        costBasisNotice={costBasisNotice}
-        uncostedLines={metrics.uncostedLines ?? undefined}
-      />
-
-      <ReportFiltersBar
-        definition={definition}
-        columns={computedColumns}
-        columnVisibility={columnVisibility}
-        onChangeVisibility={setColumnVisibility}
-        onResetVisibility={() => setColumnVisibility(defaultVisibility(columnRegistry))}
-        onPrint={handleOpenPrint}
-        onExport={handleOpenExport}
-        loading={loading}
-        currentView={currentView}
-        onViewChange={onViewChange}
-        totalColumnsCount={computedColumns.length}
-        visibleColumnsCount={visibleColumns.length}
-      />
-
-      <ReportWorkspaceBar definition={definition} loading={loading} />
-
+    <ReportLayout
+      definition={definition}
+      companyName={companyName}
+      costBasisNotice={costBasisNotice}
+      uncostedLines={metrics.uncostedLines ?? undefined}
+      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
+      exportPayload={exportPayload}
+      toolbar={{
+        filterSet: isPurchasesReport(definition) ? "purchases" : "sales",
+        searchPlaceholder: "بحث بالاسم...",
+        loading,
+        columns: computedColumns,
+        columnVisibility,
+        onChangeVisibility: setColumnVisibility,
+        onResetVisibility: () => setColumnVisibility(defaultVisibility(columnRegistry)),
+        visibleColumnsCount: visibleColumns.length,
+        currentView,
+        onViewChange,
+      }}
+      footer={
+        totalRowCount > 0 ? (
+          <ReportPagination
+            page={page}
+            pageSize={pageSize}
+            totalPages={totalPages}
+            totalRowCount={totalRowCount}
+            onPageChange={setPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setPage(1);
+            }}
+          />
+        ) : null
+      }
+    >
       {error ? (
         <ReportErrorState error={error} onRetry={() => fetchData()} />
       ) : rows.length === 0 && !loading ? (
@@ -265,27 +249,6 @@ export function GroupedRankingTemplate({
           currencySymbol={currencySymbol}
         />
       )}
-
-      {totalRowCount > 0 && (
-        <ReportPagination
-          page={page}
-          pageSize={pageSize}
-          totalPages={totalPages}
-          totalRowCount={totalRowCount}
-          onPageChange={setPage}
-          onPageSizeChange={(newSize) => {
-            setPageSize(newSize);
-            setPage(1);
-          }}
-        />
-      )}
-
-      <ReportExportDialog
-        open={isExportDialogOpen}
-        onOpenChange={setIsExportDialogOpen}
-        payload={exportPayload}
-        defaultMode={exportDialogMode}
-      />
-    </div>
+    </ReportLayout>
   );
 }
