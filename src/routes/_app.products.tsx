@@ -3125,6 +3125,49 @@ function ProductDialog({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [saving, scannerOpen, quickAddKind, onClose]);
 
+  /*
+   * حالة التكلفة الحية للصنف عند فتحه للتعديل.
+   *
+   * تكلفة الصنف هي المتوسط المتحرك لطبقات تكلفة الشركة، ويحدّثها محرك المخزون مع كل
+   * شراء أو بيع. نسخة الصنف في القائمة قد تكون أقدم من آخر حركة، فلا نعتمد عليها:
+   * نقرأ التكلفة والرصيد من قاعدة البيانات مباشرة. والتعديل اليدوي مسموح فقط حين
+   * يكون رصيد الشركة صفراً (تحرسه قاعدة البيانات أيضاً).
+   */
+  const productCostStateQuery = useQuery({
+    queryKey: ["product-cost-state", initial?.id],
+    enabled: !!initial?.id,
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const [productResult, layersResult] = await Promise.all([
+        (supabase.from("products") as any).select("cost_price").eq("id", initial!.id).single(),
+        (supabase as any)
+          .from("item_cost_layers")
+          .select("quantity")
+          .eq("product_id", initial!.id)
+          .eq("owner_type", "COMPANY"),
+      ]);
+      if (productResult.error) throw productResult.error;
+      if (layersResult.error) throw layersResult.error;
+      const onHand = ((layersResult.data ?? []) as { quantity: number | string }[]).reduce(
+        (sum, row) => sum + Number(row.quantity || 0),
+        0,
+      );
+      return {
+        costPrice: Number(productResult.data?.cost_price ?? 0) || 0,
+        onHand,
+      };
+    },
+  });
+  const costState = productCostStateQuery.data;
+  const costLockedByStock = Boolean(initial && costState && Math.abs(costState.onHand) > 1e-9);
+  const costTouchedRef = useRef(false);
+  useEffect(() => {
+    // التكلفة الحية تحل محل نسخة القائمة ما دام المستخدم لم يكتب تكلفة بنفسه.
+    if (!costState || costTouchedRef.current) return;
+    setForm((current) => ({ ...current, cost_price: String(costState.costPrice) }));
+  }, [costState]);
+
   const productUomSchemaQuery = useQuery({
     queryKey: ["product-uom-schema-ready"],
     staleTime: 5 * 60 * 1000,
@@ -3319,6 +3362,18 @@ function ProductDialog({
       );
       return;
     }
+    const costFieldChanged = !initial
+      ? true
+      : costTouchedRef.current &&
+        Number(form.cost_price || 0) !== Number(costState?.costPrice ?? initial.cost_price ?? 0);
+    if (initial && costFieldChanged && (costLockedByStock || !costState)) {
+      toast.error(
+        lang === "ar"
+          ? "لا يمكن تعديل تكلفة صنف له رصيد في المخزون؛ التكلفة تُحسب تلقائياً من المشتريات. يمكن تعديلها فقط عندما يكون الرصيد صفراً."
+          : "The cost of an item with stock on hand cannot be edited; it is computed from purchases. It can only be edited when stock is zero.",
+      );
+      return;
+    }
     setSaving(true);
     /*
      * `try/finally` is what actually guarantees the form unlocks.
@@ -3347,7 +3402,9 @@ function ProductDialog({
               purchase_uom_id: policy.is_purchasable ? purchaseUomId || form.unit_id || null : null,
             }
           : {}),
-        cost_price: Number(form.cost_price) || 0,
+        // التكلفة تُرسل عند الإنشاء، وعند التعديل فقط إذا غيّرها المستخدم فعلاً. إرسالها
+        // دائماً كان يكتب نسخة قديمة من القائمة فوق المتوسط المتحرك الذي حدّثته مشتريات لاحقة.
+        ...(costFieldChanged ? { cost_price: Number(form.cost_price) || 0 } : {}),
         sale_price: Number(form.sale_price) || 0,
         tax_rate: Number(form.tax_rate) || 0,
         min_stock:
@@ -3801,14 +3858,23 @@ function ProductDialog({
                     <VortexCurrencyInput
                       data-form-nav=""
                       value={form.cost_price === "" ? null : Number(form.cost_price)}
-                      onValueChange={(value) =>
-                        setForm({ ...form, cost_price: value == null ? "" : String(value) })
-                      }
+                      onValueChange={(value) => {
+                        costTouchedRef.current = true;
+                        setForm({ ...form, cost_price: value == null ? "" : String(value) });
+                      }}
                       min={0}
+                      disabled={costLockedByStock}
                       currencySymbol={getCompanyCurrencySymbol()}
                       placeholder="0.00"
                       className="h-10 rounded-xl text-sm"
                     />
+                    {costLockedByStock && (
+                      <span className="block text-[11px] leading-snug text-muted-foreground">
+                        {lang === "ar"
+                          ? "متوسط التكلفة من المشتريات. يُعدَّل يدوياً فقط عندما يكون الرصيد صفراً."
+                          : "Average cost from purchases. Editable only when stock is zero."}
+                      </span>
+                    )}
                   </label>
                 )}
               </div>
@@ -4263,13 +4329,17 @@ function ProductDialog({
                           }
                           // ميزة «أساس السعر»: سعر الوحدة الإضافية ÷ معاملها = سعر
                           // وحدة الأساس، فيُكتب في سعر البيع أو التكلفة مباشرة.
-                          onBasePriceChange={(kind, value) =>
+                          onBasePriceChange={(kind, value) => {
+                            if (kind === "purchase") {
+                              if (costLockedByStock) return;
+                              costTouchedRef.current = true;
+                            }
                             setForm((current) =>
                               kind === "sale"
                                 ? { ...current, sale_price: value == null ? "" : String(value) }
                                 : { ...current, cost_price: value == null ? "" : String(value) },
-                            )
-                          }
+                            );
+                          }}
                           onCreateUnit={
                             canManageReferenceData ? () => openQuickAdd("unit") : undefined
                           }
