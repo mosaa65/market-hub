@@ -92,18 +92,19 @@ WHERE a.code = '1111'
   AND NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'BANK');
 
 INSERT INTO public.company_bank_accounts (
-  name_ar, name_en, kind, bank_name, currency, account_id, is_default, is_active, notes
+  name_ar, name_en, kind, bank_name, currency, account_id, is_default, is_active, notes, brand_key
 )
 SELECT
-  'المحفظة الإلكترونية الرئيسية',
-  'Main E-Wallet',
+  'جيب',
+  'Jaib',
   'WALLET',
-  'محفظة إلكترونية عامة',
+  'محفظة جيب',
   coalesce((SELECT nullif(btrim(cs.currency), '') FROM public.company_settings cs WHERE cs.id = 1), 'YER'),
   a.id,
   NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'WALLET' AND is_default = true),
   true,
-  'محفظة إلكترونية افتراضية عامة حتى إضافة محافظ المنشأة الخاصة.'
+  'محفظة جيب — المحفظة الافتراضية للمنشأة حتى إضافة محافظ أخرى.',
+  'jaib'
 FROM public.accounts a
 WHERE a.code = '1131'
   AND NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'WALLET');

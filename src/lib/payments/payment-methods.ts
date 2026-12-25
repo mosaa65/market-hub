@@ -180,7 +180,7 @@ export const PAYMENT_UI_TEXT = {
   transferReference: { ar: "رقم الحوالة / المرجع", en: "Transfer / payment reference" },
   defaultTill: { ar: "الصندوق الرئيسي", en: "Main till" },
   defaultBankAccount: { ar: "الحساب البنكي الرئيسي", en: "Main bank account" },
-  defaultWallet: { ar: "المحفظة الإلكترونية الرئيسية", en: "Main e-wallet" },
+  defaultWallet: { ar: "محفظة جيب", en: "Jaib wallet" },
   requiredSuffix: { ar: "(مطلوب)", en: "(required)" },
   optionalSuffix: { ar: "(اختياري)", en: "(optional)" },
 } as const;

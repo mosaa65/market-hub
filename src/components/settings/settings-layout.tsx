@@ -68,6 +68,14 @@ export function SettingsLayout({
   // An unknown ?section= falls back to the default section with a clean URL.
   useEffect(() => {
     if (initialSectionId && !getSettingsSection(initialSectionId)) {
+      // طرق الدفع والخزينة انتقلت من الإعدادات إلى شاشات «الخزينة» المستقلة.
+      if (
+        (initialSectionId as string) === "payment-methods" ||
+        (initialSectionId as string) === "treasury"
+      ) {
+        void navigate({ to: "/treasury/payment-methods", replace: true });
+        return;
+      }
       void navigate({ to: "/settings", search: { section: undefined } as any, replace: true });
     }
   }, [initialSectionId, navigate]);

@@ -5,6 +5,8 @@
 
 import {
   LayoutDashboard,
+  Banknote,
+  Smartphone,
   LineChart,
   BarChart3,
   ScanBarcode,
@@ -143,6 +145,9 @@ const ICONS: Record<string, LucideIcon> = {
   "platform-admin": Crown,
   settings: Settings,
   "treasury-registers": Wallet,
+  "treasury-cashboxes": Banknote,
+  "treasury-banks": Landmark,
+  "treasury-wallets": Smartphone,
   "communication-settings": MessageSquare,
   "company-settings": Building2,
   "invoicing-settings": CircleDollarSign,

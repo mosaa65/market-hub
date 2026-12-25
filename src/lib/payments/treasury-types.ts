@@ -44,6 +44,8 @@ export interface CompanyBankAccount {
   } | null;
   is_default: boolean;
   is_active: boolean;
+  /** هوية المحفظة/البنك للعرض (jaib, floosak, one_cash …) — لا أثر محاسبي. */
+  brand_key?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
