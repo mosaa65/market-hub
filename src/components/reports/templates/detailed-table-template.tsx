@@ -4,6 +4,7 @@ import { SalesRegisterDataProvider } from "@/lib/reports/data-providers/sales-re
 import { PurchaseRegisterDataProvider } from "@/lib/reports/data-providers/purchase-register";
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
+import { useReportUrlState } from "../shared/use-report-url-state";
 import { ReportDataTable } from "../shared/report-data-table";
 import { ReportPagination } from "../shared/report-pagination";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
@@ -37,13 +38,8 @@ export function DetailedTableTemplate({
 }: DetailedTableTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>(() => {
-    const now = new Date();
-    return {
-      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
-      endDate: todayKey(),
-    };
-  });
+  // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
+  const { filters, legacyValues, setLegacyValue, resetFilters } = useReportUrlState();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "created_at");
@@ -185,12 +181,12 @@ export function DetailedTableTemplate({
       <ReportFiltersBar
         definition={definition}
         filters={definition.filters}
-        values={filters}
+        values={legacyValues}
         onChange={(k, v) => {
           setPage(1);
-          setFilters((prev) => ({ ...prev, [k]: v }));
+          setLegacyValue(k, v);
         }}
-        onReset={() => setFilters({})}
+        onReset={resetFilters}
         onPreview={() => fetchData(true)}
         columns={definition.columns}
         columnVisibility={columnVisibility}
@@ -216,7 +212,7 @@ export function DetailedTableTemplate({
         <ReportErrorState error={error} onRetry={() => fetchData(true)} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
-          onResetFilters={() => setFilters({})}
+          onResetFilters={resetFilters}
           context={{
             hasAnyFilters: Object.keys(filters).some((k) => Boolean(filters[k])),
             hasRequiredFilter: true,

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
+import { useReportUrlState } from "./shared/use-report-url-state";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import { DetailedTableTemplate } from "./templates/detailed-table-template";
 import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
@@ -41,14 +42,15 @@ export function ReportTemplateRenderer({
     return "detailed_table";
   };
 
-  const [internalView, setInternalView] = useState<"detailed_table" | "grouped" | "chart">(() =>
-    getInitialView(definition),
-  );
-
-  // تحديث القالب المختار عند تغيير التقرير
-  useEffect(() => {
-    setInternalView(getInitialView(definition));
-  }, [definition.id, definition.viewTemplate]);
+  // طريقة العرض في الرابط (view=table|grouped|chart) حتى تبقى بعد التحديث وعند المشاركة.
+  const { state: urlState, update: updateUrlState } = useReportUrlState();
+  const urlView =
+    urlState.view === "table"
+      ? "detailed_table"
+      : urlState.view === "grouped" || urlState.view === "chart"
+        ? urlState.view
+        : null;
+  const internalView = urlView ?? getInitialView(definition);
 
   const currentView = controlledActiveView || internalView;
   const handleViewChange = (newView: ReportViewTemplateType) => {
@@ -59,7 +61,7 @@ export function ReportTemplateRenderer({
           ? "grouped"
           : "detailed_table";
 
-    setInternalView(normalized);
+    updateUrlState({ view: normalized === "detailed_table" ? "table" : normalized });
     controlledOnViewChange?.(normalized);
   };
 

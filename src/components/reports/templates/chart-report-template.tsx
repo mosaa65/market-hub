@@ -26,6 +26,7 @@ import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/typ
 import { executeSalesGroupedReport } from "@/lib/reports/report-execution.functions";
 import { ReportHeader } from "../shared/report-header";
 import { ReportFiltersBar } from "../shared/report-filters-bar";
+import { useReportUrlState } from "../shared/use-report-url-state";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportExportDialog } from "../shared/report-export-dialog";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
@@ -78,13 +79,8 @@ export function ChartReportTemplate({
 }: ChartReportTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>(() => {
-    const now = new Date();
-    return {
-      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
-      endDate: todayKey(),
-    };
-  });
+  // الفترة والفلاتر محفوظة في الرابط ومشتركة بين الجدول والتجميع والرسم.
+  const { filters, legacyValues, setLegacyValue, resetFilters } = useReportUrlState();
 
   const [chartMode, setChartMode] = useState<"bar" | "area" | "pie">("bar");
   const canViewCost = useCanViewReportCost();
@@ -224,9 +220,9 @@ export function ChartReportTemplate({
       <ReportFiltersBar
         definition={definition}
         filters={definition.filters}
-        values={filters}
-        onChange={(k, v) => setFilters((prev) => ({ ...prev, [k]: v }))}
-        onReset={() => setFilters({})}
+        values={legacyValues}
+        onChange={setLegacyValue}
+        onReset={resetFilters}
         onPreview={() => fetchData(true)}
         columns={definition.columns}
         onPrint={handleOpenPrint}
@@ -245,7 +241,7 @@ export function ChartReportTemplate({
         <ReportErrorState error={error} onRetry={fetchData} />
       ) : rows.length === 0 && !loading ? (
         <ReportEmptyState
-          onResetFilters={() => setFilters({})}
+          onResetFilters={resetFilters}
           context={{
             hasAnyFilters: Object.keys(filters).some((k) => Boolean(filters[k])),
             hasRequiredFilter: true,
