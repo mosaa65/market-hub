@@ -9,7 +9,6 @@ import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { z } from "zod";
 import {
   FileSpreadsheet,
