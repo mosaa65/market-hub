@@ -140,6 +140,7 @@ BEGIN
       RAISE EXCEPTION 'لا يمكن تغيير الحساب المحاسبي للصندوق بعد تسجيل حركات عليه (% حركة) — أنشئ صندوقاً جديداً', v_has_moves
         USING ERRCODE = 'check_violation';
     END IF;
+  END IF;
   RETURN NEW;
 END;
 $$;
