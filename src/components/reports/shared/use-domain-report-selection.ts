@@ -55,7 +55,19 @@ export function useDomainReportSelection(domain: ReportDomain, defaultReportId: 
     setActiveReportId(reportId);
     const path = REPORT_DOMAINS_CONFIG.find((entry) => entry.id === domain)?.path;
     if (!path) return;
-    navigate({ to: path as never, search: { report: reportId } as never });
+    // نُبقي الفترة والمقارنة والبحث عند الانتقال بين التقارير (كما في أنظمة ERP)،
+    // ونُسقط الفلاتر والتجميع وطريقة العرض لأنها تخص التقرير السابق.
+    navigate({
+      to: path as never,
+      search: ((prev: Record<string, unknown>) => ({
+        report: reportId,
+        from: prev?.from,
+        to: prev?.to,
+        period: prev?.period,
+        cmp: prev?.cmp,
+        q: prev?.q,
+      })) as never,
+    });
   };
 
   return { activeReportId, selectReport };

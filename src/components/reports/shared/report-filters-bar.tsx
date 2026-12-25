@@ -66,6 +66,11 @@ interface ReportFiltersBarProps {
   isCustomMultiMethod?: boolean;
   selectedDimensions?: ReportDimensionKey[];
   onToggleDimension?: (dimension: ReportDimensionKey) => void;
+  /**
+   * يعرض صف الأدوات العلوي فقط (القالب، والأعمدة، وطريقة العرض، والطباعة والتصدير).
+   * الفترة والبحث والفلاتر صارت في ReportWorkspaceBar.
+   */
+  toolbarOnly?: boolean;
 }
 
 const optionSourceByControl = {
@@ -121,6 +126,7 @@ export function ReportFiltersBar({
   isCustomMultiMethod,
   selectedDimensions = [],
   onToggleDimension,
+  toolbarOnly = false,
 }: ReportFiltersBarProps) {
   const [searchDraft, setSearchDraft] = useState(values.search || "");
   const [optionsBySource, setOptionsBySource] = useState<
@@ -147,6 +153,8 @@ export function ReportFiltersBar({
   }, [searchDraft, values.search, onChange]);
 
   useEffect(() => {
+    // في وضع صف الأدوات لا تُعرض المنتقيات، فلا داعي لتحميل خياراتها.
+    if (toolbarOnly) return;
     let active = true;
     setOptionsLoading(true);
     const domainSources = ["customers", "suppliers", "warehouses", "products", "branches"] as const;
@@ -164,7 +172,7 @@ export function ReportFiltersBar({
     return () => {
       active = false;
     };
-  }, []);
+  }, [toolbarOnly]);
 
   function handlePresetChange(preset: string) {
     setSelectedPreset(preset);
@@ -218,6 +226,71 @@ export function ReportFiltersBar({
       onSelectReport(reportId);
     }
   };
+
+  const templateControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      <ReportTemplateSelector
+        currentDomain={definition?.domain || "sales"}
+        activeReportId={definition?.id}
+        onSelectReport={handleSelectReport}
+      />
+      <ReportTemplateCreatorDialog
+        currentDomain={definition?.domain || "sales"}
+        activeReportId={definition?.id}
+        onTemplateCreated={handleSelectReport}
+      />
+      <ReportColumnVisibilityButton
+        columns={columns || definition?.columns}
+        columnVisibility={columnVisibility}
+        onChangeVisibility={onChangeVisibility}
+        onResetVisibility={onResetVisibility}
+        onClick={onOpenColumnPicker}
+        visibleCount={visibleColumnsCount}
+        totalCount={totalColumnsCount || definition?.columns.length}
+      />
+      <TemplateTypeIndicator
+        currentView={currentView}
+        onViewChange={onViewChange}
+        isCustomMultiMethod={isCustomMultiMethod}
+      />
+    </div>
+  );
+
+  if (toolbarOnly) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2 shadow-xs">
+        {templateControls}
+        <div className="flex items-center gap-1.5">
+          {onPrint && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onPrint}
+              disabled={loading}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+              title="طباعة التقرير"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">طباعة</span>
+            </Button>
+          )}
+          {onExport && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onExport}
+              disabled={loading}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+              title="تصدير Excel / CSV"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">تصدير</span>
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">

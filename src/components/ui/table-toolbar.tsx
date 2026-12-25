@@ -52,11 +52,16 @@ export interface FilterPickerConfig {
 export interface FilterDefinition {
   key: string;
   label: string;
-  type: "select" | "date-range" | "text" | "boolean" | "number-range";
+  type: "select" | "multi-select" | "date-range" | "text" | "boolean" | "number-range";
   options?: FilterOption[];
   placeholder?: string;
   /** عند تمريره يُعرض فلتر `select` كقائمة غنية قابلة للبحث. */
   picker?: FilterPickerConfig;
+  /**
+   * لنوع `multi-select`: بحث في الخادم بدل الاكتفاء بـ `options` (العملاء والأصناف
+   * أكثر من أن تُحمَّل دفعة واحدة). القيمة تُحفظ معرّفات مفصولة بفواصل.
+   */
+  loadOptions?: (search: string) => Promise<FilterOption[]>;
 }
 
 /** معامل فهرس الأرقام: أكبر من / أصغر من / بين قيمتين. */

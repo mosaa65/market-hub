@@ -1,5 +1,6 @@
 import * as React from "react";
 import { FilterOptionPicker } from "@/components/ui/filter-option-picker";
+import { FilterMultiPicker } from "@/components/ui/filter-multi-picker";
 import {
   autoEnrichFilterDefinition,
   isSentinelFilterValue,
@@ -78,7 +79,7 @@ function filterIcon(type: FilterDefinition["type"]) {
           ? ToggleLeft
           : type === "number-range"
             ? Hash
-            : ListFilter;
+            : ListFilter; // select و multi-select
   return <Icon className="size-3.5" aria-hidden />;
 }
 
@@ -386,6 +387,17 @@ function FilterControl({
         value={current}
         onChange={(v) => onChange(v || undefined)}
         allLabel={t("common.all")}
+        isArabic={lang === "ar"}
+      />
+    );
+  }
+
+  if (def.type === "multi-select") {
+    return (
+      <FilterMultiPicker
+        def={def}
+        value={typeof value === "string" ? value : undefined}
+        onChange={(v) => onChange(v || undefined)}
         isArabic={lang === "ar"}
       />
     );
