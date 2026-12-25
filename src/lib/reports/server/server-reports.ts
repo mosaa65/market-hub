@@ -5,6 +5,7 @@
  * هذا الملف لا يُستورد في الواجهة؛ الواجهة تعرف المعرّف فقط.
  */
 import type { CostBasisNotice } from "./contract";
+import { computeInventoryValuationReport, computeStockMovementSummary } from "./inventory-reports";
 import {
   computeDueInvoices,
   computePartyAgingReport,
@@ -62,4 +63,10 @@ export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
     const result = await computeDueInvoices(ctx.supabase, "supplier", filters, sort);
     return { ...result, meta: { asOfDate: result.asOfDate } };
   },
+
+  // ── المخزون (R6) ──
+  "rep-inventory-valuation": (ctx, filters, sort) =>
+    computeInventoryValuationReport(ctx.supabase, filters, sort),
+  "rep-inventory-movement-summary": (ctx, filters, sort) =>
+    computeStockMovementSummary(ctx.supabase, filters, sort),
 };

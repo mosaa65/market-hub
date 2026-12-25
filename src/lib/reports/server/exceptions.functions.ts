@@ -4,9 +4,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { resolveDateRangeBoundaries, round2 } from "../rules";
+import { resolveDateRangeBoundaries, round2, round3 } from "../rules";
 import { fetchAllReportRows, paginationSchema, searchTerm, sortSchema, toNumber } from "./shared";
 import { withReportResponse } from "./contract";
+import { fetchRowsKeyset } from "./fetch";
+import { lastIssueByPosition } from "./calculations/stock-summary";
+import { classificationGapCode } from "./calculations/classification-gaps";
+import { daysBetween } from "./calculations/party-ledger";
+import { businessDateKey, todayBusinessDate } from "./party-reports";
+
+/** أيام الركود الافتراضية حين لا يحدد المستخدم «أيام بلا حركة». */
+export const DEFAULT_IDLE_DAYS = 90;
+
+function addDays(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
 
 const exceptionsFilterSchema = z.object({
   startDate: z.string().optional(),
@@ -18,6 +31,8 @@ const exceptionsFilterSchema = z.object({
   status: z.string().optional(),
   paymentMethod: z.string().optional(),
   search: z.string().optional(),
+  /** الراكد: أيام بلا حركة صادر حتى تاريخ الاحتساب (افتراضياً 90). */
+  daysWithoutMovement: z.coerce.number().int().min(1).max(3650).optional(),
 });
 
 const exceptionsRequestSchema = z.object({
@@ -56,14 +71,24 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
           .from("item_classification_gaps")
           .select("id,sku,name_ar,item_nature,item_class,inventory_policy,reason");
         if (error) throw new Error(`[Exceptions classification gaps] ${error.message}`);
-        const allRows = (gaps ?? []) as Array<Record<string, any>>;
+        // الرمز يُحسب هنا من حقول الصنف، ولا يُرسل نص العرض الإنجليزي.
+        const allRows = ((gaps ?? []) as Array<Record<string, any>>).map(
+          ({ reason: _viewReason, ...row }) => ({
+            ...row,
+            reason_code: classificationGapCode(row),
+          }),
+        );
         const totalRowCount = allRows.length;
         return {
           reportId: data.reportId,
           executedAt: new Date().toISOString(),
           totalRowCount,
           rows: allRows.slice((page - 1) * pageSize, page * pageSize),
-          metrics: { totalRowCount, gapCount: totalRowCount },
+          metrics: {
+            totalRowCount,
+            gapCount: totalRowCount,
+            missingSkuCount: allRows.filter((row) => row.reason_code === "missing_sku").length,
+          },
           meta: {
             appliedFilters: filters,
             currencySymbol: "ر.ي",
@@ -116,30 +141,81 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
             .map((row) => ({
               ...row,
               stock_status: row.quantity <= 0 ? "out_of_stock" : "low_stock",
+              // النقص حتى الحد الأدنى، والمقترح طلبه يعيد الرصيد إلى الحد الأدنى على الأقل.
+              shortage: round3(Math.max(0, row.min_stock - row.quantity)),
+              suggested_order_quantity: round3(
+                Math.max(0, row.min_stock - Math.max(0, row.quantity)),
+              ),
             }));
         } else {
-          // الأصناف الراكدة: رصيد قائم دون أي حركة صادرة خلال الفترة المحددة.
-          const movements = await fetchAllReportRows<Record<string, any>>(
-            () =>
-              supabase
-                .from("stock_movements")
-                .select("product_id,warehouse_id", { count: "exact" })
+          // الأصناف الراكدة: رصيد قائم بلا حركة صادر منذ «أيام بلا حركة» (افتراضياً 90)
+          // حتى تاريخ الاحتساب (نهاية الفترة أو اليوم)، مع تاريخ آخر صادر وأيام الركود.
+          const idleDays = filters.daysWithoutMovement ?? DEFAULT_IDLE_DAYS;
+          const asOf = filters.endDate ?? todayBusinessDate();
+          const { endIso } = resolveDateRangeBoundaries(null, asOf);
+          const windowStart = resolveDateRangeBoundaries(
+            addDays(asOf, -(idleDays - 1)),
+            null,
+          ).startIso;
+          const issueColumns = [
+            "movement_id",
+            "product_id",
+            "warehouse_id",
+            "quantity",
+            "created_at",
+          ];
+          const recent = await fetchRowsKeyset<Record<string, any>>(supabase, {
+            source: "stock_movement_report_rows",
+            columns: issueColumns,
+            key: "movement_id",
+            apply: (query) => {
+              query = query
                 .eq("owner_type", "COMPANY")
                 .is("owner_id", null)
-                .gte("created_at", boundaries.startIso)
-                .lte("created_at", boundaries.endIso)
                 .lt("quantity", 0)
-                .order("id", { ascending: true }),
-            "Exceptions slow moving",
-          );
-          const activeStockPositions = new Set(
-            movements
-              .filter((movement) => movement.product_id && movement.warehouse_id)
-              .map((movement) => `${movement.product_id}:${movement.warehouse_id}`),
-          );
-          allRows = allRows.filter(
-            (row) => !activeStockPositions.has(`${row.item_id}:${row.warehouse_id}`),
-          );
+                .gte("created_at", windowStart)
+                .lte("created_at", endIso);
+              if (filters.warehouseId) query = query.eq("warehouse_id", filters.warehouseId);
+              if (filters.productId) query = query.eq("product_id", filters.productId);
+              return query;
+            },
+            context: "Slow moving recent issues",
+          });
+          const active = new Set(lastIssueByPosition(recent as any).keys());
+          allRows = allRows.filter((row) => !active.has(`${row.item_id}:${row.warehouse_id}`));
+
+          // آخر صادر قبل النافذة للأصناف الراكدة فقط، بالمفتاح الثابت على دفعات من
+          // الأصناف حتى لا يقطع حد الصفوف النتيجة.
+          const stagnantIds = [...new Set(allRows.map((row) => row.item_id))];
+          const older: Record<string, any>[] = [];
+          for (let i = 0; i < stagnantIds.length; i += 100) {
+            const chunk = stagnantIds.slice(i, i + 100);
+            older.push(
+              ...(await fetchRowsKeyset<Record<string, any>>(supabase, {
+                source: "stock_movement_report_rows",
+                columns: issueColumns,
+                key: "movement_id",
+                apply: (query) =>
+                  query
+                    .eq("owner_type", "COMPANY")
+                    .is("owner_id", null)
+                    .lt("quantity", 0)
+                    .lt("created_at", windowStart)
+                    .in("product_id", chunk),
+                context: "Slow moving last issue",
+              })),
+            );
+          }
+          const lastIssue = lastIssueByPosition(older as any);
+          allRows = allRows.map((row) => {
+            const at = lastIssue.get(`${row.item_id}:${row.warehouse_id}`) ?? null;
+            const lastDate = at ? businessDateKey(at) : null;
+            return {
+              ...row,
+              last_issue_at: lastDate,
+              idle_days: lastDate ? daysBetween(lastDate, asOf) : null,
+            };
+          });
         }
 
         const totalRowCount = allRows.length;

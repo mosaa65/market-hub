@@ -10,6 +10,8 @@
 
 import type { ReportDefinition, ReportDomain } from "../types";
 import { COMMON_REPORT_FILTERS } from "./filter-registry";
+import { CLASSIFICATION_GAP_LABELS_AR } from "../server/calculations/classification-gaps";
+import { INVENTORY_SERVER_REPORTS } from "./inventory-reports";
 import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
 
 export const REPORT_SALES_PRODUCT: ReportDefinition = {
@@ -643,6 +645,22 @@ const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
       defaultVisible: true,
     },
     {
+      key: "shortage",
+      labelAr: "النقص",
+      labelEn: "Shortage",
+      dataType: "quantity",
+      defaultVisible: true,
+      aggregate: "sum",
+    },
+    {
+      key: "suggested_order_quantity",
+      labelAr: "الكمية المقترح طلبها",
+      labelEn: "Suggested Order",
+      dataType: "quantity",
+      defaultVisible: true,
+      aggregate: "sum",
+    },
+    {
       key: "reference_valuation",
       labelAr: "القيمة المرجعية",
       labelEn: "Reference Value",
@@ -683,7 +701,8 @@ const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
   viewTemplate: "status_exceptions",
   titleAr: "الأصناف الراكدة",
   titleEn: "Slow-Moving Inventory",
-  descriptionAr: "يرصد الأصناف ذات الرصيد القائم التي لم تسجل حركة صرف خلال الفترة المختارة.",
+  descriptionAr:
+    "يرصد الأصناف ذات الرصيد القائم التي لم تسجل حركة صادر منذ 90 يوماً (أو «أيام بلا حركة») حتى نهاية الفترة، مع آخر صادر وأيام الركود.",
   dataProviderId: "dp-inventory-valuation",
   dataSourceName: "inventory_valuation",
   rowGrainAr: "رصيد صنف راكد",
@@ -736,6 +755,20 @@ const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
       essential: true,
       defaultVisible: true,
       aggregate: "sum",
+    },
+    {
+      key: "last_issue_at",
+      labelAr: "آخر حركة صادر",
+      labelEn: "Last Issue",
+      dataType: "date",
+      defaultVisible: true,
+    },
+    {
+      key: "idle_days",
+      labelAr: "أيام الركود",
+      labelEn: "Idle Days",
+      dataType: "quantity",
+      defaultVisible: true,
     },
   ],
   metrics: [
@@ -817,10 +850,11 @@ const REPORT_ITEM_CLASSIFICATION_GAPS: ReportDefinition = {
       defaultVisible: true,
     },
     {
-      key: "reason",
+      key: "reason_code",
       labelAr: "سبب المراجعة",
       labelEn: "Reason",
       dataType: "text",
+      valueMap: CLASSIFICATION_GAP_LABELS_AR,
       essential: true,
       defaultVisible: true,
     },
@@ -1636,6 +1670,7 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   REPORT_INVENTORY_ITEM_CARD,
   REPORT_INVENTORY_LOW_STOCK,
   REPORT_INVENTORY_SLOW_MOVING,
+  ...INVENTORY_SERVER_REPORTS,
   REPORT_PURCHASES_REGISTER,
   ...CUSTOMER_ACCOUNT_REPORTS,
   REPORT_CUSTOMERS_TURNOVER,
@@ -1670,4 +1705,5 @@ export class ReportRegistry {
 
 export * from "./filter-registry";
 export * from "./party-reports";
+export * from "./inventory-reports";
 export * from "./column-bridge";
