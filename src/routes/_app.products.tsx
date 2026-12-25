@@ -3536,15 +3536,17 @@ function ProductDialog({
         }
       }
 
-      if (userId) saveUserItemPolicyPreferences(userId, policy);
+      // تفضيلات سياسة الصنف الافتراضية تُحفظ عند إنشاء صنف جديد فقط؛ تعديل صنف
+      // قائم لا يجوز أن يغيّر الإعدادات الافتراضية للأصناف التي ستُنشأ لاحقاً.
+      if (!initial && userId) saveUserItemPolicyPreferences(userId, policy);
       toast.success(
         lang === "ar"
           ? initial
-            ? "تم تحديث المنتج وحفظ إعداداتك لهذا المستخدم"
-            : "تم إنشاء المنتج وحفظ إعداداتك لهذا المستخدم"
+            ? "تم تحديث الصنف"
+            : "تم إنشاء الصنف"
           : initial
-            ? "Product updated; your settings were saved for this user"
-            : "Product created; your settings were saved for this user",
+            ? "Item updated"
+            : "Item created",
       );
       onSaved();
     } catch (unexpectedError) {
