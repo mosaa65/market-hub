@@ -191,12 +191,15 @@ CREATE TABLE IF NOT EXISTS storage.objects (
   metadata jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  last_accessed_at timestamptz,
   path_tokens text[] GENERATED ALWAYS AS (string_to_array(name, '/')) STORED,
   version text,
   owner_id text,
   user_metadata jsonb,
   UNIQUE (bucket_id, name)
 );
+-- صورة storage-api الحديثة تتوقع last_accessed_at؛ نضمن وجوده على القواعد القديمة أيضاً.
+ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS last_accessed_at timestamptz;
 CREATE INDEX IF NOT EXISTS bname ON storage.objects (bucket_id);
 CREATE INDEX IF NOT EXISTS name_prefix ON storage.objects (bucket_id, name text_pattern_ops);
 CREATE INDEX IF NOT EXISTS idx_frozen_objects ON storage.objects (bucket_id) WHERE version IS NOT NULL;
