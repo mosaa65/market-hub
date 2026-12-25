@@ -155,10 +155,13 @@ export function packagingBlockingReason(
   state: MillingPackagingState,
   items: PackagingItem[],
   billingAllowed: boolean,
+  billingLocked = false,
 ): string | null {
   for (const l of state.lines) {
     if (!l.productId || !(Number(l.quantity) > 0)) continue;
     const it = items.find((i) => i.id === l.productId);
+    // في التعديل: السطر المفوتر (أصلاً) يُعكس ثم يعاد صرفُه بنفسه ولا يُفوتر مرة ثانية.
+    if (l.billing === "BILLED" && billingLocked) continue;
     if (l.billing === "BILLED" && !billingAllowed)
       return "فوترة مواد التعبئة غير متاحة هنا — اجعلها «ضمن الخدمة».";
     if (l.billing === "BILLED" && !(Number(l.unitPrice) > 0))
@@ -332,6 +335,7 @@ export function MillingPackagingSection({
   value,
   onChange,
   billingAllowed,
+  billingLocked,
   currency,
   disabled,
 }: {
@@ -342,6 +346,8 @@ export function MillingPackagingSection({
   onChange: (next: MillingPackagingState) => void;
   /** false في مرحلة أجور الاستلام أو التعديل: المواد «ضمن الخدمة» فقط. */
   billingAllowed: boolean;
+  /** في وضع التعديل: نوع الفوترة السابق يُعرض للاطلاع فقط ولا يُغيَّر. */
+  billingLocked?: boolean;
   currency: string;
   disabled?: boolean;
 }) {
@@ -365,7 +371,7 @@ export function MillingPackagingSection({
         {
           productId: item.id,
           quantity: outputBags > 0 ? String(outputBags) : "",
-          billing: billingAllowed && item.salePrice > 0 ? "BILLED" : "INCLUDED",
+          billing: billingAllowed && !billingLocked && item.salePrice > 0 ? "BILLED" : "INCLUDED",
           unitPrice: item.salePrice > 0 ? String(item.salePrice) : "",
         },
       ],
@@ -378,8 +384,8 @@ export function MillingPackagingSection({
   const billingToggle = (line: PackagingLineDraft, idx: number) => (
     <PackagingBillingPicker
       value={line.billing}
-      billingAllowed={billingAllowed}
-      disabled={disabled}
+      billingAllowed={billingAllowed && !billingLocked}
+      disabled={disabled || billingLocked}
       onChange={(billing) => setLine(idx, { billing })}
     />
   );

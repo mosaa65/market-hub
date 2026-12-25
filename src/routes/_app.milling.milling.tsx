@@ -398,13 +398,15 @@ function MillingMillPage() {
     });
     setPackaging({
       ...EMPTY_PACKAGING,
+      // «ضمن الخدمة» فقط — المفوترة وأكياس العميل تُعكس بتعديل العملية ثم يعاد صرفها،
+      // ونعرضها هنا للاطلاع بلا سعر وبلا إعادة إرسال (لا يتغير أثرها).
       lines: (ctx.packaging ?? [])
-        .filter((p) => p.billing === "INCLUDED")
+        .filter((p) => p.direction === "ISSUED")
         .map((p) => ({
           productId: p.productId,
           quantity: String(p.quantity),
-          billing: "INCLUDED" as const,
-          unitPrice: "",
+          billing: (p.billing === "BILLED" ? "BILLED" : "INCLUDED") as "BILLED" | "INCLUDED",
+          unitPrice: p.billing === "BILLED" ? String(p.unitPrice) : "",
         })),
     });
     setNotes(ctx.notes ?? "");
@@ -743,7 +745,12 @@ function MillingMillPage() {
   const feeEnabled = !isEditMode && (costsSettings.data?.feeStage ?? "milling") === "milling";
   const packagingItems = usePackagingItems(warehouseId);
   const pkgTotals = packagingTotals(packaging, packagingItems.items);
-  const packagingBlock = packagingBlockingReason(packaging, packagingItems.items, feeEnabled);
+  const packagingBlock = packagingBlockingReason(
+    packaging,
+    packagingItems.items,
+    feeEnabled,
+    isEditMode,
+  );
   // أجور الطحن والتجهيز والدفع — نُقلت من شاشة الاستلام إلى عملية الطحن نفسها.
   const feeCheckout = useMillingFeeCheckout({
     enabled: feeEnabled,
@@ -850,7 +857,9 @@ function MillingMillPage() {
           dieselProductId: operationCosts.dieselProductId || "",
           dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
           directLaborCost: Number(operationCosts.directLaborCost) || 0,
-          packaging: packagingPayload(packaging).packaging,
+          packaging: packagingPayload(packaging).packaging.filter(
+            (l) => l.billing === "INCLUDED",
+          ),
           notes: notes.trim() || null,
           editReason,
           expectedRevision: editContext.data?.revisionCount,
@@ -1458,6 +1467,7 @@ function MillingMillPage() {
                   value={packaging}
                   onChange={setPackaging}
                   billingAllowed={feeEnabled}
+                  billingLocked={isEditMode}
                   currency={currencySymbol}
                   disabled={submit.isPending}
                 />

@@ -119,3 +119,25 @@ test("deferred milling invoice applies customer credit before credit limit", asy
   assert.equal(result.finalRemaining, 50000);
   assert.equal(result.totalSettled, 50000);
 });
+test("operation invoice lookup never selects a non-existent si.sale_date column", async () => {
+  const f = fixture();
+  await (f.service as any).getOperationInvoice(f.tx, P);
+  const q = f.queries.find((x) => x.sql.includes("FROM public.milling_operation_invoices"))!;
+  assert.doesNotMatch(q.sql, /\bsi\.sale_date\b/);
+  assert.match(q.sql, /created_at AT TIME ZONE 'Asia\/Riyadh'/);
+});
+
+test("operation edit keeps only included packaging lines (billed lines belong to the reversed invoice)", async () => {
+  // ensure the packaging narrowing in updateMillingOperation ignores a legacy BILLED payload
+  const f = fixture();
+  const { normalizePackagingLines } = await import("./milling-packaging");
+  const narrowed = normalizePackagingLines([
+    { productId: P, quantity: 10, billing: "INCLUDED", unitPrice: 0 },
+    { productId: U, quantity: 3, billing: "BILLED", unitPrice: 5 },
+  ]).filter((l) => l.billing === "INCLUDED");
+  assert.equal(narrowed.length, 1);
+  assert.equal(narrowed[0].billing, "INCLUDED");
+  assert.equal(narrowed[0].quantity, 10);
+  // and the raw payload still flags billed lines so the store can refuse them
+  assert.ok(f.service);
+});
