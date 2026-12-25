@@ -121,7 +121,6 @@ const ICONS: Record<string, LucideIcon> = {
   "fixed-assets": Building2,
   prepayments: CalendarRange,
   "tax-declarations": ReceiptText,
-  "supplier-ledger": BookOpen,
   "chart-of-accounts": FolderTree,
   production: Factory,
   "production-orders": ClipboardList,

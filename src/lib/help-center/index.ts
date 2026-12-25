@@ -183,7 +183,6 @@ const ROUTE_TO_HELP_SLUG: Record<string, string> = {
   "/purchase-invoice": "purchases-and-landed-costs",
   "/purchases": "purchases-and-landed-costs",
   "/suppliers": "suppliers-ledger-and-vouchers",
-  "/supplier-ledger": "suppliers-ledger-and-vouchers",
   "/payment-vouchers": "suppliers-ledger-and-vouchers",
   "/purchase-returns": "purchase-returns",
   "/products": "products-master",
