@@ -824,6 +824,7 @@ export class SalesRepository {
       /** بند 14.6/المرحلة 7: عملة الفاتورة وسعرها المجمّد (لتحرير فاتورة أجنبية). */
       currency_code: string | null;
       exchange_rate: string | null;
+      base_currency_code: string | null;
       revision_count: number;
       last_edited_at: string | null;
       last_edited_by: string | null;
@@ -839,6 +840,7 @@ export class SalesRepository {
               payment_method_id, payment_reference, note,
               created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
               currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
+              base_currency_code::text AS base_currency_code,
               coalesce(revision_count, 1) AS revision_count,
               last_edited_at::text, last_edited_by::text, last_edit_reason,
               (to_jsonb(sales_invoices) ->> 'walk_in_name') AS walk_in_name

@@ -17,6 +17,7 @@ function buildService(overrides: { vesselCurrency?: string | null } = {}) {
     invoice?: any;
     item?: any;
     journal?: any;
+    paymentSplit?: any;
   } = {};
 
   const txRunner = {
@@ -37,8 +38,20 @@ function buildService(overrides: { vesselCurrency?: string | null } = {}) {
     revenueAccountCodeForProduct: async () => "4111",
     resolveVesselAccountCode: async () => "1101",
     resolveVesselCurrency: async () => overrides.vesselCurrency ?? null,
+    insertCustomerPaymentSplit: async (_tx: unknown, args: any) => {
+      captured.paymentSplit = args;
+      return "split-1";
+    },
     getSalesCogsByInventoryAccount: async () => [],
     recalculateCustomerBalance: async () => 0,
+    customerBalanceLock: async () => undefined,
+    getCustomerBalance: async () => 0,
+    customerCreditLimitAllows: async () => ({
+      allowed: true,
+      creditLimit: 0,
+      projectedBalance: 0,
+    }),
+    insertCustomerLedgerEntry: async () => "led-1",
     findZeroCostProducts: async () => [],
   };
   const identityRepo = { hasRole: async () => true };
@@ -210,4 +223,61 @@ test("createSale rejects a payment currency that differs from its vessel currenc
   }
   assert.match(message, /لا تطابق عملة الدفع/);
   assert.equal(captured.invoice, undefined);
+});
+
+// ─── M2 (إصلاح C2): سطر الدفع يحمل عملته الخاصة ولا تُستبدل بعملة الفاتورة ───
+
+test("M2: base-currency invoice paid in USD keeps the USD currency on the cash journal line", async () => {
+  // فاتورة بالريال اليمني (الأساسية) دُفعت 100 دولار نقداً في صندوق —
+  // قبل الإصلاح كان سطر الدفع يُوسم (YER، سعر 1، أصلي 100) فيختفي الدولار
+  // من الأستاذ ومن إعادة التقييم.
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    customerId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    // لا currencyCode ⇒ فاتورة بالأساسية YER
+    paid: 265000,
+    paymentCurrencyCode: "USD",
+    paymentExchangeRate: 2650,
+    paymentOriginalAmount: 100,
+    items: [{ quantity: 1, unitPrice: 265000, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  assert.equal(captured.invoice.currencyCode, "YER");
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  // سطر الدفع يحمل الدولار وسعره الفعلي، لا الريال بسعر 1.
+  assert.equal(cashLine.currency_code, "USD");
+  assert.equal(cashLine.exchange_rate, 2650);
+  assert.equal(cashLine.original_debit, 100);
+  assert.equal(cashLine.debit, 265000);
+});
+
+test("M2: explicit tender-split currency survives journal tagging untouched", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    customerId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "split",
+    paid: 132500,
+    paymentSplits: [
+      {
+        method: "cash",
+        amount: 132500,
+        cashboxId: "44444444-4444-4444-8444-444444444444",
+        currencyCode: "USD",
+        exchangeRate: 2650,
+        originalAmount: 50,
+      },
+      { method: "credit", amount: 132500 },
+    ],
+    items: [{ quantity: 1, unitPrice: 265000, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  assert.equal(cashLine.currency_code, "USD");
+  assert.equal(cashLine.exchange_rate, 2650);
+  assert.equal(cashLine.original_debit, 50);
 });

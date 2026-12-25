@@ -529,6 +529,11 @@ export class SalesService {
           journalLines.push({
             account_code: cashAccount,
             debit: cashPaid,
+            // M2: سطر الدفع المباشر يحمل عملة الدفع الصريحة إن وُجدت (قد تخالف
+            // عملة الفاتورة)، وإلا يُوسم بعملة الفاتورة في الخطوة التالية.
+            currency_code: input.paymentCurrencyCode ?? undefined,
+            exchange_rate: input.paymentExchangeRate ?? undefined,
+            original_debit: input.paymentOriginalAmount ?? undefined,
             memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
           });
         }
@@ -604,20 +609,24 @@ export class SalesService {
       }
 
       if (journalLines.length >= 2) {
-        // عملة القيد = عملة الفاتورة وسعرها المجمّد؛ وتُشتق المبالغ الأصلية
-        // لسطور المنشأ (ذمم/نقد/إيراد/ضريبة). أما سطور تكلفة البضاعة (COGS) فهي
-        // بالأساسي دائماً، ونضع عليها عملة الأساس وسعر 1 صراحةً.
+        // M2 (إصلاح C2): كل سطر يحمل عملته الخاصة — لا تُستبدل أبداً بعملة الفاتورة.
+        //  • سطور الدفع (تحصيل مجزأ/مباشر): عملة القسط وسعره كما دخل فعلاً من الواجهة،
+        //    لأن الدفع بعملة أجنبية في فاتورة بالأساسية أمر مشروع ولا يُسمح بطمسه.
+        //  • سطور تكلفة البضاعة (COGS): بالأساسي دائماً بسعر 1 صراحةً.
+        //  • بقية سطور المنشأ (ذمم/إيراد/ضريبة): بعملة الفاتورة وسعرها المجمّد.
         const baseCode = effective.baseCurrencyCode;
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
-        const taggedLines = journalLines.map((l) =>
-          cogsMarkers.test(l.memo ?? "")
-            ? { ...l, currency_code: baseCode, exchange_rate: 1 }
-            : {
-                ...l,
-                currency_code: effective.currencyCode,
-                exchange_rate: effective.exchangeRate,
-              },
-        );
+        const taggedLines = journalLines.map((l) => {
+          if (l.currency_code != null) return l; // سطر دفع موسوم صراحةً — يُحترم كما هو
+          if (cogsMarkers.test(l.memo ?? "")) {
+            return { ...l, currency_code: baseCode, exchange_rate: 1 };
+          }
+          return {
+            ...l,
+            currency_code: effective.currencyCode,
+            exchange_rate: effective.exchangeRate,
+          };
+        });
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع ${invoiceNumber}`,
           entryDate: input.saleDate ?? null,
@@ -1552,6 +1561,11 @@ export class SalesService {
             journalLines.push({
               account_code: splitAccount,
               debit: Number(s.amount),
+              // M2: سطر الدفع يحمل عملة القسط وسعره الفعليين — لا يعيرَض عملة الفاتورة
+              // حتى لا يختفي الدفع بعملة أجنبية من الأستاذ وإعادة التقييم.
+              currency_code: s.currencyCode ?? null,
+              exchange_rate: s.exchangeRate ?? 1,
+              original_debit: s.originalAmount ?? s.amount,
               memo: `تحصيل مجزأ — فاتورة مبيعات معدّلة ${header.invoice_number} (v${nextRevision})`,
             });
           }
@@ -1564,6 +1578,10 @@ export class SalesService {
           journalLines.push({
             account_code: cashAccount,
             debit: cashPaid,
+            // M2: نفس قاعدة الدفع المباشر في createSale.
+            currency_code: input.paymentCurrencyCode ?? undefined,
+            exchange_rate: input.paymentExchangeRate ?? undefined,
+            original_debit: input.paymentOriginalAmount ?? undefined,
             memo: `تحصيل فاتورة مبيعات معدّلة ${header.invoice_number} (v${nextRevision})`,
           });
         }
@@ -1624,6 +1642,22 @@ export class SalesService {
 
       let newJournalEntryId: string | null = null;
       if (journalLines.length >= 2) {
+        // M2 (إصلاح C2) في مسار التعديل — نفس قواعد createSale:
+        // سطر بعملة صريحة (دفع) يُحترم كما هو؛ COGS بالأساسي بسعر 1؛
+        // البقية بعملة الفاتورة وسعرها.
+        const baseCode = header.base_currency_code?.trim().toUpperCase() || "YER";
+        const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
+        const taggedLines = journalLines.map((l) => {
+          if (l.currency_code != null) return l;
+          if (cogsMarkers.test(l.memo ?? "")) {
+            return { ...l, currency_code: baseCode, exchange_rate: 1 };
+          }
+          return {
+            ...l,
+            currency_code: header.currency_code ?? baseCode,
+            exchange_rate: fxRate,
+          };
+        });
         const je = await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع معدّلة ${header.invoice_number} (v${nextRevision})`,
           entryDate: targetSaleDate,
@@ -1632,7 +1666,7 @@ export class SalesService {
           isSystem: true,
           currencyCode: header.currency_code ?? undefined,
           exchangeRate: fxRate,
-          lines: journalLines,
+          lines: taggedLines,
         });
         newJournalEntryId = je.entryId;
       }
