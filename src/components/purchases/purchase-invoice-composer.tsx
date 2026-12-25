@@ -91,6 +91,7 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { usePurchasableProducts } from "@/hooks/use-product-catalog";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 interface SavedPurchaseInvoice {
   id: string;
@@ -1467,6 +1468,8 @@ export function PurchaseInvoiceComposer({
         .maybeSingle();
 
       const invoiceNumber = invoiceRow?.invoice_number ?? String(purchaseId).slice(0, 8);
+      // الشراء غيّر متوسط التكلفة؛ تُحدَّث الأصناف والكتالوجات دون انتظار Realtime.
+      invalidateProductCaches(queryClient);
 
       const doc: InvoiceDoc = {
         title: isRtl ? "فاتورة مشتريات" : "Purchase Invoice",
@@ -1632,6 +1635,8 @@ export function PurchaseInvoiceComposer({
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.suppliers });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.costLayers });
+      // الشراء يغيّر متوسط التكلفة؛ تُحدَّث الأصناف والكتالوجات دون انتظار Realtime.
+      invalidateProductCaches(queryClient);
 
       const doc: InvoiceDoc = {
         title: isRtl ? "فاتورة مشتريات (معدّلة)" : "Purchase Invoice (Revised)",

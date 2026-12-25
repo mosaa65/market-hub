@@ -94,6 +94,8 @@ import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { fromBase, toBase } from "@/lib/currency/purchase-currency";
 import { usePurchasePaymentVessel } from "@/hooks/use-purchase-payment-vessel";
 import { PurchaseCurrencyBreakdown } from "@/components/purchases/purchase-currency-breakdown";
+import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -732,9 +734,9 @@ function PurchasePOSPage() {
                 unit_id: row.unit_id,
                 factor_to_base: factor,
                 purchase_price:
-                  (priceById.get(row.id) ?? 0) > 0
-                    ? Number(priceById.get(row.id))
-                    : Math.round(baseCost * safeFactor(factor) * 10000) / 10000,
+                  Math.round(
+                    resolveUomUnitCost(baseCost, safeFactor(factor), priceById.get(row.id)) * 10000,
+                  ) / 10000,
                 label,
                 quantity_increment: Number(row.quantity_increment ?? 1),
                 is_default_purchase: row.is_default_purchase === true,
@@ -1752,6 +1754,11 @@ function PurchasePOSPage() {
       const remainingDebt = Math.max(0, total - paidN);
       const effectivePaid = Math.min(Math.max(paidN, 0), total);
       const finalInvoiceNumber = invoiceNumber ?? String(invoiceId ?? "").slice(0, 8);
+
+      // الشراء غيّر متوسط التكلفة وربما تكلفة الوحدات: نعيد تحميل الكتالوج هنا وفي
+      // باقي الشاشات صراحةً، دون الاعتماد على وصول حدث Realtime.
+      void loadAll();
+      invalidateProductCaches(walkInQueryClient);
 
       // Unified Operation Success Experience (matches Sales POS & Custody Delivery)
       setPurchaseSuccess({

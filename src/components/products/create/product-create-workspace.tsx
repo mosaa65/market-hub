@@ -99,6 +99,7 @@ import {
   type CompletenessItem,
   type PriceLadderRow,
 } from "./product-create-summary";
+import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
 /* ─────────────────────────────────────────────────────────── ثوابت ── */
 
@@ -414,6 +415,10 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
     queryKey: ["product-create-edit", productId],
     enabled: editing && Boolean(productId),
     retry: false,
+    // يُقرأ الصنف من قاعدة البيانات عند كل فتح للتعديل؛ نسخة الكاش قد تسبق آخر شراء
+    // أو تعديل، فتظهر تكلفة أو أسعار وحدات قديمة وتُحفظ فوق الجديدة.
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data: product, error: productError } = await (supabase as any)
         .from("products")
@@ -918,12 +923,17 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
             policy.tracking === "BATCH" && dispatch !== "INHERIT" ? dispatch : null,
           is_custody_item: false,
         };
-        const finalPayload = editing
-          ? (() => {
-              const { cost_price: _ignoreCost, ...rest } = payload;
-              return rest;
-            })()
-          : payload;
+        // عند التعديل تُرسل التكلفة فقط إذا غيّرها المستخدم عن القيمة المحمّلة من قاعدة
+        // البيانات؛ وقاعدة البيانات ترفض تعديلها يدوياً إن كان للصنف رصيد (المتوسط المتحرك).
+        const loadedCost = Number((editProductQuery.data?.product as any)?.cost_price ?? 0) || 0;
+        const costChanged = (Number(form.cost_price) || 0) !== loadedCost;
+        const finalPayload =
+          editing && !costChanged
+            ? (() => {
+                const { cost_price: _unchangedCost, ...rest } = payload;
+                return rest;
+              })()
+            : payload;
         const { data: saved, error } = await (
           editing
             ? (supabase.from("products") as any).update(finalPayload).eq("id", productId)
@@ -1025,14 +1035,14 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 ? `${editing ? "حُفظت بيانات الصنف" : "حُفظ الصنف"}، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
                 : `The item was saved, but its units were not: ${(uomError as Error).message}`,
             );
-            void qc.invalidateQueries({ queryKey: productKeys.all });
+            invalidateProductCaches(qc, saved.id);
             navigate({ to: "/products", search: { productId: saved.id } as any });
             return;
           }
         }
 
         if (userId && !editing) saveUserItemPolicyPreferences(userId, policy);
-        void qc.invalidateQueries({ queryKey: productKeys.all });
+        invalidateProductCaches(qc, saved.id);
         toast.success(
           editing
             ? ar

@@ -252,6 +252,9 @@ export class StockEngine {
           : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 9);
 
       if (companyAvgCost > 0) {
+        // يعرّف الكتابة كتحديث من محرك المخزون، فيسمح بها حارس التعديل اليدوي للتكلفة
+        // (guard_manual_product_cost_edit) حتى والصنف له رصيد.
+        await tx.query(`SELECT set_config('app.cost_source', 'stock_engine', true)`);
         await tx.query(
           `UPDATE public.products
               SET cost_price = $1,
