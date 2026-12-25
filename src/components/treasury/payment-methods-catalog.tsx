@@ -1,22 +1,17 @@
 /**
- * إعدادات وطرق الدفع والخزينة العامة (Comprehensive Payment Methods & Treasury Section)
+ * كتالوج طرق الدفع — شاشة مستقلة ضمن «الخزينة» (لم تعد تبويبًا في الإعدادات).
  *
- * دراسة معمارية متكاملة لبيئة الأعمال والتجارة ونقاط البيع:
- * 1. كتالوج طرق الدفع المعتمدة (النظامية والمخصصة للمنشأة كالمحافظ والبنوك المحلية).
- * 2. مؤشرات حيوية فورية (KPI Vitals): الطرق المفعلة، جاهزية الربط بالدليل، الصناديق، والبنوك.
- * 3. تتبع دورة الترحيل المحاسبي التلقائي لكل طريقة (Accounting Route Preview).
- * 4. ربط الحسابات المالية الافتراضية (الصناديق 1101، البنوك 1111، المحافظ 1131، والذمم 1201).
- * 5. إدارة الصناديق والخزائن (Cashboxes & Tills)، الحسابات البنكية والمحافظ (Banks & Wallets)، وسجل أوراق القبض (Cheques).
- * 6. إضافة وتخصيص وحذف طرق الدفع الخاصة بالمنشأة بأمان تام.
+ *  - تفعيل الطرق وترتيب ظهورها في نقطة البيع وأماكن ظهورها.
+ *  - ربط كل طريقة بصندوق/بنك/محفظة محددة (حساب التسوية الافتراضي).
+ *  - إنشاء طرق خاصة بالمنشأة وحذفها بأمان.
+ *  - سجل أوراق القبض (الشيكات) كتبويب ثانٍ لأنه يتبع طريقة «شيك».
+ *
+ * الصناديق والبنوك والمحافظ صارت شاشات مستقلة؛ هنا تُختار فقط.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Switch } from "@/components/ui/switch";
-import {
-  SettingsPanel,
-  SettingsSaveBar,
-  SettingsStat,
-} from "@/components/settings/settings-blocks";
+import { SettingsPanel, SettingsSaveBar } from "@/components/settings/settings-blocks";
 import { toast } from "@/components/ui/sonner";
 import {
   AlertTriangle,
@@ -40,9 +35,11 @@ import {
   ShoppingCart,
   Trash2,
 } from "lucide-react";
-import { CashboxesManagement } from "./cashboxes-management";
-import { BankAccountsManagement } from "./bank-accounts-management";
-import { ChequesManagement } from "./cheques-management";
+import { Link } from "@tanstack/react-router";
+import { ChequesManagement } from "@/components/settings/sections/cheques-management";
+import { VortexMetricCard } from "@/components/vortex-ui";
+import { PrimaryAction } from "@/components/ui/primary-action";
+import { useCanManageTreasury } from "@/hooks/use-can-manage-treasury";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -135,7 +132,7 @@ const FAMILY_TONE: Record<string, string> = {
   OTHER: "bg-muted text-muted-foreground",
 };
 
-export function PaymentMethodsSection() {
+export function PaymentMethodsCatalog() {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const { methods, isLoading, isFallback, refetch } = usePaymentMethods();
@@ -144,12 +141,12 @@ export function PaymentMethodsSection() {
   const { setDefaultAccount } = useSetPaymentMethodDefaultAccount();
   const { remove: removeTenantMethod, isRemoving: isDeletingTenantMethod } =
     useRemoveTenantPaymentMethod();
-  const { activeCashboxes, cashboxes, defaultCashbox } = useCashboxes();
-  const { accounts: bankAccounts, banks, wallets } = useCompanyBankAccounts();
+  const { activeCashboxes } = useCashboxes();
+  const { banks, wallets } = useCompanyBankAccounts();
   const { cheques } = useCheques();
+  const canManage = useCanManageTreasury();
 
-  // Navigation tab state
-  const [mainTab, setMainTab] = useState<"catalog" | "cashboxes" | "banks" | "cheques">("catalog");
+  const [mainTab, setMainTab] = useState<"catalog" | "cheques">("catalog");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [methodToDelete, setMethodToDelete] = useState<ResolvedPaymentMethod | null>(null);
 
@@ -437,39 +434,30 @@ export function PaymentMethodsSection() {
       count: ordered.length,
     },
     {
-      id: "cashboxes" as const,
-      icon: <Banknote />,
-      label: isAr ? "الصناديق" : "Cashboxes",
-      count: activeCashboxes.length,
-    },
-    {
-      id: "banks" as const,
-      icon: <Landmark />,
-      label: isAr ? "البنوك والمحافظ" : "Banks & wallets",
-      count: bankAccounts.length,
-    },
-    {
       id: "cheques" as const,
       icon: <FileCheck2 />,
-      label: isAr ? "الشيكات" : "Cheques",
+      label: isAr ? "أوراق القبض (الشيكات)" : "Cheques",
       count: cheques.length,
     },
   ];
+  const disabledCount = ordered.length - activeEnabledCount;
+  const customCount = ordered.filter((m) => !m.isSystem).length;
 
   return (
     <div className="flex flex-col gap-3" dir={isAr ? "rtl" : "ltr"}>
-      {/* ── Compact status strip ── */}
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <SettingsStat
-          tone="primary"
-          icon={<CreditCard />}
-          label={isAr ? "طرق مفعّلة" : "Enabled methods"}
-          value={`${activeEnabledCount} / ${ordered.length}`}
+      {/* ── بطاقات الإجماليات ── */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <VortexMetricCard
+          title={isAr ? "طرق مفعّلة" : "Enabled methods"}
+          value={activeEnabledCount}
+          type="count"
+          currency={false}
+          subtitle={isAr ? `من ${ordered.length} طريقة` : `of ${ordered.length}`}
+          icon={<CreditCard className="size-5" />}
+          tone="success"
         />
-        <SettingsStat
-          tone={linkage.hasIssues ? "danger" : "success"}
-          icon={linkage.hasIssues ? <AlertTriangle /> : <CheckCircle2 />}
-          label={isAr ? "الربط المحاسبي" : "Ledger linkage"}
+        <VortexMetricCard
+          title={isAr ? "الربط المحاسبي" : "Ledger linkage"}
           value={
             linkage.hasIssues
               ? isAr
@@ -479,28 +467,29 @@ export function PaymentMethodsSection() {
                 ? "سليم"
                 : "Healthy"
           }
+          type="text"
+          currency={false}
+          subtitle={isAr ? "كل طريقة مفعّلة لها حساب تسوية" : "Every enabled method settles"}
+          icon={linkage.hasIssues ? <AlertTriangle className="size-5" /> : <CheckCircle2 className="size-5" />}
+          tone={linkage.hasIssues ? "danger" : "info"}
         />
-        <SettingsStat
+        <VortexMetricCard
+          title={isAr ? "معطّلة" : "Disabled"}
+          value={disabledCount}
+          type="count"
+          currency={false}
+          subtitle={isAr ? "لا تظهر في أي شاشة" : "Hidden everywhere"}
+          icon={<Banknote className="size-5" />}
           tone="warning"
-          icon={<Banknote />}
-          label={
-            defaultCashbox
-              ? `${isAr ? "الرئيسي:" : "Default:"} ${defaultCashbox.name_ar}`
-              : isAr
-                ? "الصناديق النشطة"
-                : "Active cashboxes"
-          }
-          value={activeCashboxes.length}
         />
-        <SettingsStat
-          tone="info"
-          icon={<Landmark />}
-          label={
-            isAr
-              ? `${banks.length} بنك · ${wallets.length} محفظة`
-              : `${banks.length} banks · ${wallets.length} wallets`
-          }
-          value={bankAccounts.length}
+        <VortexMetricCard
+          title={isAr ? "مخصصة للمنشأة" : "Custom methods"}
+          value={customCount}
+          type="count"
+          currency={false}
+          subtitle={isAr ? `${activeCashboxes.length} صندوق · ${banks.length} بنك · ${wallets.length} محفظة` : `${activeCashboxes.length} tills · ${banks.length} banks · ${wallets.length} wallets`}
+          icon={<Landmark className="size-5" />}
+          tone="default"
         />
       </div>
 
@@ -536,7 +525,7 @@ export function PaymentMethodsSection() {
       <div className="flex items-center gap-2">
         <div
           role="tablist"
-          aria-label={isAr ? "أقسام الخزينة" : "Treasury sections"}
+          aria-label={isAr ? "أقسام طرق الدفع" : "Payment method sections"}
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-xl border border-border/60 bg-muted/40 p-1 [scrollbar-width:none]"
         >
           {tabs.map((tab) => {
@@ -571,22 +560,15 @@ export function PaymentMethodsSection() {
             );
           })}
         </div>
-        {mainTab === "catalog" && (
-          <ActionButton
-            type="button"
-            size="sm"
+        {mainTab === "catalog" && canManage && (
+          <PrimaryAction
+            label={isAr ? "طريقة دفع جديدة" : "New method"}
             icon={<Plus />}
             onClick={() => setIsAddDialogOpen(true)}
-            className="shrink-0"
-          >
-            <span className="hidden sm:inline">{isAr ? "طريقة جديدة" : "New method"}</span>
-            <span className="sm:hidden">{isAr ? "جديد" : "New"}</span>
-          </ActionButton>
+          />
         )}
       </div>
 
-      {mainTab === "cashboxes" && <CashboxesManagement />}
-      {mainTab === "banks" && <BankAccountsManagement />}
       {mainTab === "cheques" && <ChequesManagement />}
 
       {mainTab === "catalog" && (
@@ -885,8 +867,20 @@ export function PaymentMethodsSection() {
                               {choices.length === 0 && (
                                 <p className="text-[11px] text-amber-700 dark:text-amber-300">
                                   {isAr
-                                    ? "لا توجد حسابات من هذا النوع بعد. أضفها من تبويب الصناديق أو البنوك."
-                                    : "No accounts of this type yet. Add one from the Cashboxes or Banks tab."}
+                                    ? "لا توجد حسابات من هذا النوع بعد. "
+                                    : "No accounts of this type yet. "}
+                                  <Link
+                                    to={
+                                      method.ledgerKind === "CASH"
+                                        ? "/treasury/cashboxes"
+                                        : method.ledgerKind === "BANK"
+                                          ? "/treasury/banks"
+                                          : "/treasury/wallets"
+                                    }
+                                    className="font-bold underline"
+                                  >
+                                    {isAr ? "أضف واحدًا الآن" : "Add one now"}
+                                  </Link>
                                 </p>
                               )}
                             </div>

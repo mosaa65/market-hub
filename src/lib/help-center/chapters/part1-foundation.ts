@@ -624,7 +624,7 @@ export const PART1_ARTICLES: HelpArticle[] = [
     planTier: "starter",
     roles: ["owner", "manager"],
     appRoutes: [
-      { path: "/settings?section=payment-methods", label: "إعدادات طرق الدفع" },
+      { path: "/treasury/payment-methods", label: "طرق الدفع" },
       { path: "/treasury", label: "الصناديق والخزينة" },
     ],
     keywords: ["طرق الدفع", "نقد", "شبكة", "بنك", "محفظة", "آجل", "payment methods"],
@@ -635,14 +635,16 @@ export const PART1_ARTICLES: HelpArticle[] = [
     ],
     prerequisites: [
       {
-        label: "تعريف الصناديق والحسابات البنكية والمحافظ في /treasury",
+        label:
+          "تعريف الصناديق (/treasury/cashboxes) والبنوك (/treasury/banks) والمحافظ (/treasury/wallets)",
         linkSlug: "treasury-and-transfers",
       },
     ],
     steps: [
       {
         title: "فتح شاشة طرق الدفع",
-        detail: "انتقل إلى الإعدادات ← طرق الدفع (/settings?section=payment-methods).",
+        detail:
+          "انتقل إلى الخزينة ← طرق الدفع (/treasury/payment-methods). الصناديق والبنوك والمحافظ لها شاشات مستقلة في القسم نفسه.",
       },
       {
         title: "تفعيل وترتيب الوسائل",
@@ -656,7 +658,8 @@ export const PART1_ARTICLES: HelpArticle[] = [
       },
     ],
     impacts: {
-      accounting: "ترحيل السداد تلقائيًا لحساب الصندوق (1101) أو البنك (1102) أو المحفظة المرتبطة.",
+      accounting:
+        "ترحيل السداد تلقائيًا لحساب الوعاء المرتبط في الدليل: الصناديق 1101–1110، البنوك 1111–1130، المحافظ من 1131.",
       partyOrTreasury: "زيادة فورية في رصيد الوعاء المالي في شاشة الخزينة وكشوف الحساب.",
     },
     example: {

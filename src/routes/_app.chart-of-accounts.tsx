@@ -49,6 +49,10 @@ import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-i
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
+import { ChartAccountFormDialog } from "@/components/accounting/chart-account-form-dialog";
+import { useCanManageTreasury } from "@/hooks/use-can-manage-treasury";
+import { PrimaryAction } from "@/components/ui/primary-action";
+import { Plus } from "lucide-react";
 
 export const Route = createFileRoute("/_app/chart-of-accounts")({
   head: () => ({
@@ -116,6 +120,13 @@ function ChartOfAccountsPage() {
   const [typeFilter, setTypeFilter] = useState<AccountTypeFilter>("ALL");
   const [scopeFilter, setScopeFilter] = useState<AccountScopeFilter>("ALL");
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
+  const canManageAccounts = useCanManageTreasury();
+  const [accountFormOpen, setAccountFormOpen] = useState(false);
+  const [accountFormParent, setAccountFormParent] = useState<string | null>(null);
+  const openAccountForm = useCallback((parentId: string | null) => {
+    setAccountFormParent(parentId);
+    setAccountFormOpen(true);
+  }, []);
 
   const fetchAccounts = useCallback(async () => {
     setLoading(true);
@@ -523,6 +534,13 @@ function ChartOfAccountsPage() {
         subtitle="استكشف الحسابات بسرعة، راجع طبيعتها وأرصدتها، وانتقل مباشرةً إلى تفاصيل الأستاذ."
         actions={
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            {canManageAccounts ? (
+              <PrimaryAction
+                label="حساب جديد"
+                icon={<Plus />}
+                onClick={() => openAccountForm(null)}
+              />
+            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -845,6 +863,17 @@ function ChartOfAccountsPage() {
                                   {a.children_count} فرعي
                                 </Badge>
                               )}
+                              {canManageAccounts && !a.is_postable && a.is_active && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAccountForm(a.id)}
+                                  title={`إضافة حساب فرعي تحت ${a.code}`}
+                                  aria-label={`إضافة حساب فرعي تحت ${a.code}`}
+                                  className="grid size-7 shrink-0 place-items-center rounded-lg border border-dashed border-primary/40 text-primary opacity-70 transition hover:bg-primary/10 hover:opacity-100 group-hover:opacity-100"
+                                >
+                                  <Plus className="size-3.5" />
+                                </button>
+                              )}
                               {a.is_system && (
                                 <span
                                   title="حساب نظام محمي"
@@ -918,6 +947,12 @@ function ChartOfAccountsPage() {
           </CardContent>
         </Card>
       </div>
+      <ChartAccountFormDialog
+        open={accountFormOpen}
+        initialParentId={accountFormParent}
+        onClose={() => setAccountFormOpen(false)}
+        onSaved={() => void fetchAccounts()}
+      />
     </div>
   );
 }

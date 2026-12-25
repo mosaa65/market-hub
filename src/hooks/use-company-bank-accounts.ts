@@ -69,6 +69,7 @@ export interface CreateCompanyBankAccountInput {
   account_id: string;
   is_default?: boolean;
   notes?: string | null;
+  brand_key?: string | null;
 }
 
 export function useCreateCompanyBankAccount() {

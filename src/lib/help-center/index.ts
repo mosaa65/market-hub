@@ -255,6 +255,15 @@ export function getHelpSlugForAppRoute(pathname: string, searchStr?: string): st
   const clean = pathname.replace(/\/+$/, "") || "/";
   if (clean === "/help" || clean.startsWith("/help/")) return null;
 
+  if (
+    clean === "/treasury/payment-methods" ||
+    clean === "/treasury/cashboxes" ||
+    clean === "/treasury/banks" ||
+    clean === "/treasury/wallets"
+  ) {
+    return "payment-methods-setup";
+  }
+
   if (clean === "/settings" && searchStr) {
     const params = new URLSearchParams(searchStr);
     const sec = params.get("section");

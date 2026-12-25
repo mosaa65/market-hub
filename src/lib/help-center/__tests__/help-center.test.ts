@@ -108,6 +108,8 @@ assert.equal(
   getHelpSlugForAppRoute("/settings", "?section=payment-methods"),
   "payment-methods-setup",
 );
+assert.equal(getHelpSlugForAppRoute("/treasury/payment-methods"), "payment-methods-setup");
+assert.equal(getHelpSlugForAppRoute("/treasury/wallets"), "payment-methods-setup");
 assert.equal(getHelpSlugForAppRoute("/fiscal-periods"), "fiscal-periods-and-year-close");
 assert.equal(getHelpSlugForAppRoute("/help"), null);
 assert.equal(getHelpSlugForAppRoute("/help/pos-cashier-journey"), null);
