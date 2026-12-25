@@ -45,8 +45,12 @@ export function ReportTemplateRenderer({ definition }: ReportTemplateRendererPro
   if (!isReportAvailable(definition)) {
     return (
       <ReportEmptyState
-        title={`تقرير «${definition.titleAr}» قيد التطوير`}
-        description="أوقفنا عرض هذا التقرير مؤقتًا حتى يُبنى على مصدر بياناته الصحيح، بدل عرض بيانات لا تخصه."
+        title={`تقرير «${definition.titleAr}» غير متاح`}
+        description={
+          definition.id === "rep-sales-branch"
+            ? "لا توجد فروع معرّفة في النظام بعد، لذلك لا يمكن تجميع المبيعات حسب الفرع."
+            : "لا يوجد مصدر بيانات لهذا التقرير بعد."
+        }
       />
     );
   }

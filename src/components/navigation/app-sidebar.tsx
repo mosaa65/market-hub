@@ -13,6 +13,7 @@
  */
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -47,7 +48,10 @@ import {
 } from "@/lib/navigation";
 import { routeIcon } from "@/lib/navigation/route-icons";
 import { groupTitle, screensLabel } from "./sidebar-labels";
-import { useVisibleSidebarSections } from "./use-visible-sidebar-sections";
+import {
+  useVisibleSidebarChildren,
+  useVisibleSidebarSections,
+} from "./use-visible-sidebar-sections";
 import { getSidebarTone, sidebarSurfaceProps, type SidebarTone } from "./sidebar-theme";
 
 /* ───────────────────────────── helpers ───────────────────────────── */
@@ -311,6 +315,8 @@ export const AppSidebar = memo(function AppSidebar({
   const navRef = useRef<HTMLElement | null>(null);
 
   const sections = useVisibleSidebarSections();
+  const childrenByParent = useVisibleSidebarChildren();
+  const activeReportId = new URLSearchParams(searchStr).get("report");
   const allEntries = useMemo(() => sections.flatMap((s) => s.entries), [sections]);
   const entryById = useMemo(() => new Map(allEntries.map((e) => [e.id, e])), [allEntries]);
 
@@ -426,7 +432,10 @@ export const AppSidebar = memo(function AppSidebar({
 
   const renderLink = (entry: RouteSearchEntry, tone: SidebarTone, allowFavorite = true) => {
     const favorite = preferences.favorites.includes(entry.id);
-    return (
+    const children = childrenByParent[entry.id] ?? [];
+    // تقارير المجال تظهر تحته حين يكون المجال هو الشاشة المفتوحة فقط، فلا تطول القائمة.
+    const showChildren = !collapsed && entry.id === activeId && children.length > 0;
+    const link = (
       <SidebarLink
         key={entry.id}
         entry={entry}
@@ -443,6 +452,39 @@ export const AppSidebar = memo(function AppSidebar({
         onToggleFavorite={allowFavorite && !collapsed ? toggleFavorite : undefined}
         onNavigate={onNavigate}
       />
+    );
+    if (!showChildren) return link;
+    return (
+      <Fragment key={entry.id}>
+        {link}
+        <li>
+          <ul className="ms-5 mt-0.5 flex flex-col gap-0.5 border-s border-sidebar-border ps-2">
+            {children.map((child) => {
+              const [to, query] = child.path.split("?");
+              const search = Object.fromEntries(new URLSearchParams(query ?? ""));
+              const childActive = Boolean(search.report) && search.report === activeReportId;
+              return (
+                <li key={child.id}>
+                  <Link
+                    to={to}
+                    search={search as never}
+                    onClick={onNavigate}
+                    aria-current={childActive ? "page" : undefined}
+                    className={cn(
+                      "block rounded-md px-2 py-1 text-[12.5px] leading-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                      childActive
+                        ? "bg-sidebar-accent font-semibold text-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+                    )}
+                  >
+                    {entryTitle(child, isAr, t)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      </Fragment>
     );
   };
 

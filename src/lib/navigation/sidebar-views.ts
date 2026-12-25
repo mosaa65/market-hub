@@ -361,12 +361,7 @@ function activityGroups(): GroupDefinition[] {
       iconId: "suppliers",
       matches: ids("suppliers", "statement-suppliers", "reports-suppliers"),
       secondaryIds: ["payment-vouchers"],
-      order: [
-        "suppliers",
-        "payment-vouchers",
-        "statement-suppliers",
-        "reports-suppliers",
-      ],
+      order: ["suppliers", "payment-vouchers", "statement-suppliers", "reports-suppliers"],
     },
     VOUCHERS,
     {
