@@ -196,3 +196,75 @@ export function handleLineCellNavigation(event: {
 
   return false;
 }
+
+/**
+ * ↑ / ↓ داخل حقول الإدخال (الكمية، السعر، المبلغ…): ينتقل إلى الخلية نفسها في
+ * السطر السابق/التالي كما في جدول فاتورة المبيعات. القوائم المنسدلة (الوحدة)
+ * لا تُسرق أسهمها. ↑ من السطر الأول يعود إلى ما قبل الجدول (حقل البحث عادةً).
+ * يعيد true إن تعامل مع الضغطة.
+ */
+export function handleLineVerticalNavigation(event: {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  nativeEvent?: KeyboardEvent;
+  preventDefault(): void;
+  stopPropagation(): void;
+  currentTarget: EventTarget;
+}): boolean {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  if (event.nativeEvent?.isComposing) return false;
+  const el = event.currentTarget as HTMLElement;
+  if (el instanceof HTMLSelectElement) return false;
+  if (el instanceof HTMLInputElement && el.type === "date") return false;
+  const grid = gridOf(el);
+  if (!grid) return false;
+  const own = el.closest<HTMLElement>(`[${LINE_CELL_ATTRIBUTE}]`) ?? el;
+  const kind = own.getAttribute(LINE_CELL_ATTRIBUTE);
+  const row = Number(own.getAttribute(LINE_ROW_ATTRIBUTE));
+  if (!kind || !Number.isFinite(row)) return false;
+  const direction = event.key === "ArrowDown" ? 1 : -1;
+  const cells = lineCells(grid);
+  const rows = Array.from(
+    new Set(
+      cells
+        .map((c) => Number(c.getAttribute(LINE_ROW_ATTRIBUTE)))
+        .filter((r) => Number.isFinite(r)),
+    ),
+  ).sort((a, b) => a - b);
+  const pos = rows.indexOf(row);
+  const nextRow = rows[pos + direction];
+  if (nextRow === undefined) {
+    if (direction === -1) {
+      event.preventDefault();
+      event.stopPropagation();
+      exitLineGridBackward(el);
+      return true;
+    }
+    return false;
+  }
+  const inRow = cells.filter((c) => Number(c.getAttribute(LINE_ROW_ATTRIBUTE)) === nextRow);
+  // نفس العمود؛ وإن كان للسطر الآخر عدد خلايا مختلف من النوع نفسه نختار الموضع نفسه.
+  const sameKindHere = cells.filter(
+    (c) =>
+      Number(c.getAttribute(LINE_ROW_ATTRIBUTE)) === row &&
+      c.getAttribute(LINE_CELL_ATTRIBUTE) === kind,
+  );
+  const ordinal = Math.max(
+    0,
+    sameKindHere.findIndex((c) => c === own || c.contains(el)),
+  );
+  const sameKind = inRow.filter((c) => c.getAttribute(LINE_CELL_ATTRIBUTE) === kind);
+  const target =
+    sameKind[Math.min(ordinal, sameKind.length - 1)] ??
+    inRow.find((c) => c.getAttribute(LINE_CELL_ATTRIBUTE) === "qty") ??
+    inRow[0];
+  if (!target) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  focusCellElement(target);
+  return true;
+}

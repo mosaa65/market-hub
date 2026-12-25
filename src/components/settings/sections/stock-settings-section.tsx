@@ -82,8 +82,11 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     millingLabor: "100",
     dieselProductId: "",
     productionFuelRate: "0.700",
+    productionFuelReferenceKg: "50",
     productionLabor: "100",
   });
+  /** عمود وزن الكيس المرجعي موجود (بعد تطبيق ترحيل 20261231000042)؟ */
+  const [hasFuelReferenceColumn, setHasFuelReferenceColumn] = useState(false);
   const [savedCostDefaults, setSavedCostDefaults] = useState(costDefaults);
   const fuelProducts = useFuelProducts();
   const [isSaving, setIsSaving] = useState(false);
@@ -175,8 +178,10 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
         millingLabor: String(Number(data?.milling_direct_labor_default ?? 100)),
         dieselProductId: data?.milling_default_diesel_product_id ?? "",
         productionFuelRate: String(Number(data?.production_fuel_rate_per_bag ?? rate)),
+        productionFuelReferenceKg: String(Number(data?.production_fuel_reference_kg ?? 50)),
         productionLabor: String(Number(data?.production_direct_labor_default ?? 100)),
       };
+      setHasFuelReferenceColumn(Boolean(data && "production_fuel_reference_kg" in data));
       setCostDefaults(defaults);
       setSavedCostDefaults(defaults);
     })();
@@ -232,6 +237,14 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
           milling_default_diesel_product_id: costDefaults.dieselProductId || null,
           production_fuel_rate_per_bag: Number(costDefaults.productionFuelRate) || 0,
           production_direct_labor_default: Number(costDefaults.productionLabor) || 0,
+          ...(hasFuelReferenceColumn
+            ? {
+                production_fuel_reference_kg:
+                  Number(costDefaults.productionFuelReferenceKg) > 0
+                    ? Number(costDefaults.productionFuelReferenceKg)
+                    : 50,
+              }
+            : {}),
         },
         { onConflict: "id" },
       );
@@ -644,8 +657,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                     <div className="grid gap-1.5">
                       <Label className="text-xs font-semibold">
                         {t(
-                          "ديزل الإنتاج والتصنيع (لتر لكل كيس مادة خام)",
-                          "Production diesel (liters per raw bag)",
+                          "ديزل الإنتاج (لتر لكل كيس مرجعي)",
+                          "Production diesel (liters per reference bag)",
                         )}
                       </Label>
                       <QuantityInput
@@ -658,6 +671,35 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                         }
                         className="h-9 font-mono text-xs font-bold"
                       />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">
+                        {t("وزن الكيس المرجعي للديزل (كجم)", "Diesel reference bag weight (kg)")}
+                      </Label>
+                      <QuantityInput
+                        decimals={3}
+                        min={0}
+                        disabled={!canEdit || !hasFuelReferenceColumn}
+                        value={Number(costDefaults.productionFuelReferenceKg) || 0}
+                        onValueChange={(v) =>
+                          setCostDefaults((c) => ({
+                            ...c,
+                            productionFuelReferenceKg: String(v ?? 0),
+                          }))
+                        }
+                        className="h-9 font-mono text-xs font-bold"
+                      />
+                      <span className="text-[10px] leading-4 text-muted-foreground">
+                        {hasFuelReferenceColumn
+                          ? t(
+                              "الديزل يُحسب بالوزن: كيس 25 كجم يأخذ نصف ديزل كيس 50 كجم.",
+                              "Diesel scales by weight: a 25 kg bag uses half of a 50 kg bag.",
+                            )
+                          : t(
+                              "يتطلب تطبيق ترحيل قاعدة البيانات الأخير؛ القيمة الحالية 50 كجم.",
+                              "Requires the latest database migration; 50 kg is used meanwhile.",
+                            )}
+                      </span>
                     </div>
                     <div className="grid gap-1.5">
                       <Label className="text-xs font-semibold">

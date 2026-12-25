@@ -20,6 +20,7 @@ import { ItemRoleBadge } from "@/components/item-role-badge";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
+  handleLineVerticalNavigation,
   lineCellProps,
   LINE_GRID_ATTRIBUTE,
 } from "@/lib/keyboard/line-grid-navigation";
@@ -62,6 +63,8 @@ export interface ProductionGridLine {
   allocatedPreview?: number | null;
   /** شارة صغيرة إضافية (مثلاً: وزن العبوة). */
   hint?: string | null;
+  /** عنصر تفاعلي صغير تحت اسم الصنف (مثل: اختيار الناتج الذي يتحمل تكلفة المادة). */
+  adornment?: React.ReactNode;
   /** تتبع بالدفعات. */
   batchMode?: "pick" | "create" | null;
   batchId?: string;
@@ -83,6 +86,10 @@ export interface ProductionLinesGridProps {
    */
   priceEditable?: boolean;
   priceLabel?: string;
+  /** نص صغير تحت تكلفة الوحدة المعروضة؛ null لإخفائه. الافتراضي «متوسط مرجح». */
+  costCaption?: string | null;
+  /** تسمية عمود الكمية بدل الافتراضي. */
+  quantityLabel?: string;
   onPriceChange?: (index: number, value: string) => void;
   onQuantityChange: (index: number, quantity: string) => void;
   onUnitChange: (index: number, uomId: string) => void;
@@ -236,6 +243,8 @@ export function ProductionLinesGrid({
   showCost = kind === "material",
   priceEditable = false,
   priceLabel,
+  costCaption,
+  quantityLabel,
   onPriceChange,
   onQuantityChange,
   onUnitChange,
@@ -266,7 +275,7 @@ export function ProductionLinesGrid({
   }, [focusLineKey, focusLineRequest, lines]);
 
   const handleKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
-    if (handleLineCellNavigation(event)) {
+    if (handleLineVerticalNavigation(event) || handleLineCellNavigation(event)) {
       const r = Number(event.currentTarget.getAttribute("data-line-row"));
       if (Number.isFinite(r)) setActiveRow(r);
       return;
@@ -341,13 +350,14 @@ export function ProductionLinesGrid({
                 </th>
                 <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
                 <th className="w-28 px-2 py-2.5 text-center">
-                  {kind === "material"
-                    ? isRtl
-                      ? "الكمية المصروفة"
-                      : "Issued qty"
-                    : isRtl
-                      ? "الكمية الناتجة"
-                      : "Output qty"}
+                  {quantityLabel ??
+                    (kind === "material"
+                      ? isRtl
+                        ? "الكمية المصروفة"
+                        : "Issued qty"
+                      : isRtl
+                        ? "الكمية الناتجة"
+                        : "Output qty")}
                 </th>
                 {hasBatchColumn && (
                   <th className="w-40 px-2 py-2.5 text-center">{isRtl ? "الدفعة" : "Batch"}</th>
@@ -403,6 +413,7 @@ export function ProductionLinesGrid({
                           </span>
                         )}
                       </span>
+                      {line.adornment && <div className="mt-1">{line.adornment}</div>}
                     </td>
 
                     <td className="px-2 py-2 text-center align-middle">
@@ -473,32 +484,21 @@ export function ProductionLinesGrid({
                                 }
                                 onKeyDown={handleKeyDown}
                                 {...lineCellProps(row, "amount")}
-                                placeholder={isRtl ? "توزيع بالقيمة" : "Value"}
-                                aria-label={
-                                  isRtl
-                                    ? `سعر التوزيع للبند ${row + 1}`
-                                    : `Allocation price line ${row + 1}`
-                                }
+                                placeholder="0"
+                                aria-label={`${priceLabel ?? (isRtl ? "القيمة" : "Value")} ${row + 1}`}
                                 className={cn(cellInputClass, "w-full")}
                               />
-                              <span className="mt-0.5 block text-[9px] text-muted-foreground">
-                                {line.priceValue === ""
-                                  ? isRtl
-                                    ? "تلقائي بالوزن"
-                                    : "Auto by weight"
-                                  : isRtl
-                                    ? "للتو"
-                                    : "value"}
-                              </span>
                             </div>
                           ) : (
                             <>
                               <span className="font-mono text-xs font-semibold tabular-nums text-foreground/85">
                                 {toSystemDigits(money(Number(line.unitCost) || 0))}
                               </span>
-                              <span className="block text-[9px] text-muted-foreground">
-                                {isRtl ? "متوسط مرجح" : "Weighted avg."}
-                              </span>
+                              {costCaption !== null && (
+                                <span className="block text-[9px] text-muted-foreground">
+                                  {costCaption ?? (isRtl ? "متوسط مرجح" : "Weighted avg.")}
+                                </span>
+                              )}
                             </>
                           )}
                         </td>
@@ -506,13 +506,6 @@ export function ProductionLinesGrid({
                           <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
                             {toSystemDigits(money(lineTotal))}
                           </span>
-                          {line.allocatedPreview != null && (
-                            <span className="block text-[9px] text-muted-foreground">
-                              {isRtl
-                                ? `نصيب تقديري ${money(Number(line.allocatedPreview))}`
-                                : `est. ${money(Number(line.allocatedPreview))}`}
-                            </span>
-                          )}
                         </td>
                       </>
                     )}
@@ -605,6 +598,7 @@ export function ProductionLinesGrid({
                       {stockChip(line)}
                       {line.hint && <span>{line.hint}</span>}
                     </div>
+                    {line.adornment && <div className="mt-1">{line.adornment}</div>}
                   </div>
                 </div>
                 <button
@@ -673,7 +667,7 @@ export function ProductionLinesGrid({
               {showCost && priceEditable && (
                 <div className="mt-1.5 flex items-center gap-2">
                   <span className="text-[10px] font-semibold text-muted-foreground">
-                    {priceLabel ?? (isRtl ? "سعر التوزيع" : "Allocation price")}
+                    {priceLabel ?? (isRtl ? "القيمة" : "Value")}
                   </span>
                   <input
                     inputMode="decimal"
@@ -683,10 +677,8 @@ export function ProductionLinesGrid({
                     }
                     onKeyDown={handleKeyDown}
                     {...lineCellProps(row, "amount")}
-                    placeholder={isRtl ? "تلقائي بالوزن" : "Auto by weight"}
-                    aria-label={
-                      isRtl ? `سعر التوزيع للبند ${row + 1}` : `Allocation price line ${row + 1}`
-                    }
+                    placeholder="0"
+                    aria-label={`${priceLabel ?? (isRtl ? "القيمة" : "Value")} ${row + 1}`}
                     className={cn(cellInputClass, "h-8 flex-1")}
                   />
                 </div>
