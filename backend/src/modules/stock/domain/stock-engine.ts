@@ -335,13 +335,18 @@ export class StockEngine {
       a.movementKind === "PRODUCTION" &&
       (a.sourceType === "production_material" || a.sourceType === "smart_manufacture") &&
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
+    // Included packaging is a milling input; the owner approved the existing production policy.
+    const allowNegativeIncludedPackaging =
+      a.signedQty < 0 && a.ownerType === "COMPANY" && a.movementKind === "ISSUE" &&
+      a.sourceType === "milling_packaging" &&
+      (await this.stockRepo.companyAllowsNegativeProduction(tx));
     const permittedNegativeIssue =
       (allowNegativeSales &&
         a.ownerType === "COMPANY" &&
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
       (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE") ||
-      allowNegativeProduction;
+      allowNegativeProduction || allowNegativeIncludedPackaging;
     if (
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.movementKind !== "ISSUE"

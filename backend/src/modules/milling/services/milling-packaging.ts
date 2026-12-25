@@ -114,6 +114,7 @@ export function normalizePackagingLines(
 ): MillingPackagingLineInput[] {
   const merged = new Map<string, MillingPackagingLineInput>();
   for (const l of lines ?? []) {
+    assertQty(l.quantity, "مادة تعبئة");
     const billing = l.billing ?? "BILLED";
     const unitPrice = billing === "INCLUDED" ? 0 : round9(Number(l.unitPrice ?? 0));
     if (billing === "BILLED" && !(unitPrice > 0)) {
@@ -406,7 +407,7 @@ export async function reversePackaging(
       ownerType: "COMPANY",
       ownerId: null,
       signedQty: r.direction === "ISSUED" ? qty : -qty,
-      unitCost: unitCost > 0 ? unitCost : null,
+      unitCost,
       movementKind: r.direction === "ISSUED" ? "RECEIPT" : "ISSUE",
       sourceType: "milling_packaging_reversal",
       sourceId: op.operation_id,
