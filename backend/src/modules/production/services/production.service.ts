@@ -24,6 +24,49 @@ import {
   UpdateProductionOrderDto,
 } from "../dto/production.dto";
 
+/**
+ * قاعدة توزيع تكلفة التشغيلة على النواتج:
+ * - QUANTITY : بالعدد/الكمية الأساسية (احتياط أخير عند غياب الكتلة والقيمة).
+ * - MASS     : بالكتلة (كجم) — الغالب: كيس 50 كجم يأخذ ضعف كيس 25 كجم و4 أضعاف كيس 10 كجم.
+ * - VALUE    : بالقيمة النسبية (الكمية × قيمة الوحدة) فقط إن أدخل المستخدم قيماً مختلفة فعلاً
+ *              لكل ناتج؛ قيمة واحدة متساوية للجميع (مثل placeholder 1) تُهمل ولا تُغيّر التوزيع.
+ * يعيد أوزان التوزيع لكل ناتج وطريقة التوزيع المعتمدة.
+ */
+export function resolveOutputAllocationWeights(
+  outputs: Array<{
+    baseQty: number;
+    massKg: number | null;
+    explicitValuePerBase: number | null;
+  }>,
+): { mode: "QUANTITY" | "MASS" | "VALUE"; weights: number[] } {
+  const allHaveExplicitValue = outputs.every(
+    (o) => o.explicitValuePerBase !== null && o.explicitValuePerBase > 0,
+  );
+  const distinctExplicitValues = new Set(
+    outputs.map((o) => roundN(o.explicitValuePerBase as number, 9)),
+  );
+  const useExplicitValue =
+    allHaveExplicitValue && (outputs.length === 1 || distinctExplicitValues.size > 1);
+  const allHaveMass = outputs.every((o) => o.massKg != null && o.massKg > 0);
+
+  if (useExplicitValue) {
+    return {
+      mode: "VALUE",
+      weights: outputs.map((o) => roundN(o.baseQty * (o.explicitValuePerBase as number), 4)),
+    };
+  }
+  if (allHaveMass) {
+    return {
+      mode: "MASS",
+      weights: outputs.map((o) => roundN(o.massKg as number, 4)),
+    };
+  }
+  return {
+    mode: "QUANTITY",
+    weights: outputs.map((o) => roundN(o.baseQty, 4)),
+  };
+}
+
 @Injectable()
 export class ProductionService {
   constructor(
@@ -643,17 +686,23 @@ export class ProductionService {
       });
     }
 
-    // C-03: إذا لم تُدخَل قيمة التوزيع لجميع النواتج، نوزّع افتراضيًا بالكتلة (massKg)،
-    // أو نرفض التوزيع الخام إذا اختلفت وحدات النواتج ولا توجد كتلة محسوبة.
-    const allHaveExplicitValue = preparedOutputs.every((po) => po.explicitValuePerBase !== null);
-    const allHaveMass = preparedOutputs.every((po) => po.massKg != null && po.massKg > 0);
+    // C-03: التوزيع الافتراضي بالكتلة (massKg) — الناتج 50 كجم يأخذ ضعف نصيب 25 كجم.
+    // قيمة التوزيع الصريحة (allocation_value_per_base) تُستخدم فقط عندما يختلف ناتج عن آخر
+    // (توزيع بالقيمة النسبية الحقيقية)؛ أما إذا كانت قيمة واحدة متساوية للجميع (مثل placeholder 1)
+    // فلا تعني شيئاً وتُهمل لصالح الكتلة. وعند غياب الكتلة لكل النواتج نرفض التوزيع إن اختلفت الوحدات.
+    const allocation = resolveOutputAllocationWeights(
+      preparedOutputs.map((po) => ({
+        baseQty: po.baseQty,
+        massKg: po.massKg,
+        explicitValuePerBase: po.explicitValuePerBase,
+      })),
+    );
     const distinctBaseUoms = new Set(
       preparedOutputs.map((po) => po.product.base_uom_id ?? po.product.unit_id ?? po.product.id),
     );
     if (
       preparedOutputs.length > 1 &&
-      !allHaveExplicitValue &&
-      !allHaveMass &&
+      allocation.mode === "QUANTITY" &&
       distinctBaseUoms.size > 1
     ) {
       throw new BusinessRuleError(
@@ -662,14 +711,9 @@ export class ProductionService {
     }
 
     let totalAllocationWeight = 0;
-    for (const po of preparedOutputs) {
-      const weight = allHaveExplicitValue
-        ? roundN(po.baseQty * (po.explicitValuePerBase as number), 4)
-        : allHaveMass
-          ? roundN(po.massKg as number, 4)
-          : roundN(po.baseQty, 4);
-      po.allocWeight = weight;
-      totalAllocationWeight = roundN(totalAllocationWeight + weight, 4);
+    for (let i = 0; i < preparedOutputs.length; i++) {
+      preparedOutputs[i].allocWeight = allocation.weights[i];
+      totalAllocationWeight = roundN(totalAllocationWeight + allocation.weights[i], 4);
     }
 
     // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──

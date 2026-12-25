@@ -869,17 +869,20 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       }));
       const cleanOutputs: ProductionOutputInput[] = outputs.map((line) => {
         const product = products.find((p) => p.id === line.productId);
-        const autoAllocValue =
+        // قيمة التوزيع يجب أن تكون حقيقية من سعر بيع/تكلفة الصنف؛ إن غابت لا نرسل placeholder
+        // (كان الرقم 1 يُجبر الخادم على التوزيع بالعدد فيختلّ نصيب الكيس 50 كجم مقابل 25 كجم).
+        // عند عدم توفرها يوزّع الخادم بالكتلة التلقائية.
+        const explicitAllocValue =
           product?.sale_price && product.sale_price > 0
             ? product.sale_price
             : product?.cost_price && product.cost_price > 0
               ? product.cost_price
-              : 1;
+              : null;
         return {
           product_id: line.productId,
           quantity: Number(line.quantity),
           uom_id: line.uomId || null,
-          allocation_value_per_base: autoAllocValue,
+          allocation_value_per_base: explicitAllocValue,
           batch_number: line.batchNumber.trim() || null,
           expiry_date: line.expiryDate || null,
         };
