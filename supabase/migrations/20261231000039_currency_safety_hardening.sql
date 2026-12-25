@@ -115,6 +115,7 @@ BEGIN
         RAISE EXCEPTION 'لا يمكن تغيير عملة الحساب البنكي/المحفظة بعد تسجيل حركات عليه (% حركة)', v_has_moves
           USING ERRCODE = 'check_violation';
       END IF;
+    END IF;
     RETURN NEW;
   END IF;
 
