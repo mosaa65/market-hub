@@ -1704,6 +1704,7 @@ export const nestApi = {
         quantity: number;
         uom_id?: string | null;
         batch_id?: string | null;
+        allocation_target_product_ids?: string[] | null;
       }>;
       outputs: Array<{
         product_id: string;
@@ -1738,6 +1739,12 @@ export const nestApi = {
         reason: string;
         product_id?: string | null;
         mass_kg?: number | null;
+      }>;
+      recoveries?: Array<{
+        product_id: string;
+        quantity: number;
+        uom_id?: string | null;
+        unit_value: number;
       }>;
     }) =>
       request<{ ok: true; orderId: string; orderNumber: string; totalCost: number }>(
@@ -1804,6 +1811,7 @@ export const nestApi = {
           total_cost: string;
           inventory_account_code: string;
           stock_movement_id: string | null;
+          allocation_target_product_ids?: string[] | null;
           batches: Array<{
             batch_id: string;
             batch_number: string;
@@ -1832,6 +1840,7 @@ export const nestApi = {
           batch_number: string | null;
           expiry_date: string | null;
           stock_movement_id: string | null;
+          output_role?: "PRODUCT" | "RECOVERY";
         }>;
         allocations: Array<{
           id: string;
@@ -1888,6 +1897,7 @@ export const nestApi = {
           quantity: number;
           uom_id?: string | null;
           batch_id?: string | null;
+          allocation_target_product_ids?: string[] | null;
         }>;
         outputs: Array<{
           product_id: string;
@@ -1922,6 +1932,12 @@ export const nestApi = {
           reason: string;
           product_id?: string | null;
           mass_kg?: number | null;
+        }>;
+        recoveries?: Array<{
+          product_id: string;
+          quantity: number;
+          uom_id?: string | null;
+          unit_value: number;
         }>;
       },
     ) =>
@@ -2079,13 +2095,10 @@ export const nestApi = {
         paid?: number;
         advanceApplied?: number;
         remaining?: number;
-      }>(
-        "milling/custody/milling-multi",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
+      }>("milling/custody/milling-multi", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     documentDelivery: (dto: {
       documentId: string;
@@ -2365,6 +2378,16 @@ export const nestApi = {
         grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         blockers: string[];
+        /** فاتورة أجور العملية — تُعدَّل في مكانها بالكمية الجديدة عند حفظ التعديل. */
+        feeInvoice?: {
+          invoiceId: string | null;
+          invoiceNumber: string | null;
+          billingBasis: string;
+          feePerUnit: number;
+          feeQuantity: number;
+          discount: number;
+          total: number;
+        } | null;
       }>(`milling/operations/${encodeURIComponent(operationNumber)}/edit-context`),
 
     getOperationRevisions: (operationNumber: string) =>

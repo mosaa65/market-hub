@@ -23,49 +23,20 @@ import {
   SmartManufactureDto,
   UpdateProductionOrderDto,
 } from "../dto/production.dto";
+import {
+  allocateProductionCosts,
+  CostAllocationError,
+  deductFromPools,
+  resolveOutputAllocationWeights,
+  type CostPool,
+} from "../domain/cost-allocation";
 
-/**
- * قاعدة توزيع تكلفة التشغيلة على النواتج:
- * - QUANTITY : بالعدد/الكمية الأساسية (احتياط أخير عند غياب الكتلة والقيمة).
- * - MASS     : بالكتلة (كجم) — الغالب: كيس 50 كجم يأخذ ضعف كيس 25 كجم و4 أضعاف كيس 10 كجم.
- * - VALUE    : بالقيمة النسبية (الكمية × قيمة الوحدة) فقط إن أدخل المستخدم قيماً مختلفة فعلاً
- *              لكل ناتج؛ قيمة واحدة متساوية للجميع (مثل placeholder 1) تُهمل ولا تُغيّر التوزيع.
- * يعيد أوزان التوزيع لكل ناتج وطريقة التوزيع المعتمدة.
+/*
+ * قاعدة توزيع تكلفة التشغيلة على النواتج أصبحت في domain/cost-allocation.ts
+ * (مجمّعات تكلفة قابلة للتخصيص + الوزن أولاً). يُعاد تصدير محلل الأوزان هنا
+ * للحفاظ على مسار الاستيراد القديم في الاختبارات.
  */
-export function resolveOutputAllocationWeights(
-  outputs: Array<{
-    baseQty: number;
-    massKg: number | null;
-    explicitValuePerBase: number | null;
-  }>,
-): { mode: "QUANTITY" | "MASS" | "VALUE"; weights: number[] } {
-  const allHaveExplicitValue = outputs.every(
-    (o) => o.explicitValuePerBase !== null && o.explicitValuePerBase > 0,
-  );
-  const distinctExplicitValues = new Set(
-    outputs.map((o) => roundN(o.explicitValuePerBase as number, 9)),
-  );
-  const useExplicitValue =
-    allHaveExplicitValue && (outputs.length === 1 || distinctExplicitValues.size > 1);
-  const allHaveMass = outputs.every((o) => o.massKg != null && o.massKg > 0);
-
-  if (useExplicitValue) {
-    return {
-      mode: "VALUE",
-      weights: outputs.map((o) => roundN(o.baseQty * (o.explicitValuePerBase as number), 4)),
-    };
-  }
-  if (allHaveMass) {
-    return {
-      mode: "MASS",
-      weights: outputs.map((o) => roundN(o.massKg as number, 4)),
-    };
-  }
-  return {
-    mode: "QUANTITY",
-    weights: outputs.map((o) => roundN(o.baseQty, 4)),
-  };
-}
+export { resolveOutputAllocationWeights };
 
 @Injectable()
 export class ProductionService {
@@ -157,7 +128,7 @@ export class ProductionService {
       productionDate: string;
       input: Pick<
         CreateProductionOrderDto,
-        "materials" | "outputs" | "expenses" | "directCosts" | "losses"
+        "materials" | "outputs" | "expenses" | "directCosts" | "losses" | "recoveries"
       >;
       revisionNumber?: number;
     },
@@ -179,6 +150,9 @@ export class ProductionService {
     let totalMaterialCost = 0;
     let totalInputMass = 0;
     const materialGroupTotals = new Map<string, number>();
+    // مجمّعات التكلفة: كل مادة مصروفة بتكلفتها الفعلية ونواتجها المخصّصة (إن وُجدت).
+    const materialPools: Array<CostPool & { massBearingRaw: boolean; rawClass: boolean }> = [];
+    const outputProductIds = new Set(input.outputs.map((o) => o.product_id));
 
     for (const mat of input.materials) {
       const product = await this.productionRepo.getProduct(tx, mat.product_id);
@@ -211,6 +185,15 @@ export class ProductionService {
       );
       const factor = mat.quantity > 0 ? baseQty / mat.quantity : 1;
       const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
+      const materialTargets = Array.from(
+        new Set((mat.allocation_target_product_ids ?? []).filter(Boolean)),
+      );
+      const missingTarget = materialTargets.find((id) => !outputProductIds.has(id));
+      if (missingTarget) {
+        throw new BusinessRuleError(
+          `المادة ${product.name_ar ?? product.name} مخصّصة لناتج غير موجود في التشغيلة — أعد اختيار الناتج أو اجعلها مشتركة`,
+        );
+      }
       if (product.item_class === "RAW_MATERIAL" && mass !== null) {
         totalInputMass = roundN(totalInputMass + mass, 6);
       }
@@ -241,6 +224,7 @@ export class ProductionService {
         totalCost: 0,
         inventoryAccountCode:
           product.inventory_account_code || inventoryAccountCodeForClass(product.item_class),
+        allocationTargetProductIds: materialTargets,
       });
 
       // إدارة دفعات المواد
@@ -343,6 +327,13 @@ export class ProductionService {
       );
 
       totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
+      materialPools.push({
+        id: materialId,
+        amount: lineCost,
+        targetProductIds: materialTargets.length ? materialTargets : null,
+        massBearingRaw: product.item_class === "RAW_MATERIAL" && mass !== null && mass > 0,
+        rawClass: product.item_class === "RAW_MATERIAL",
+      });
       const invAccount =
         product.inventory_account_code || inventoryAccountCodeForClass(product.item_class);
       materialGroupTotals.set(
@@ -616,16 +607,29 @@ export class ProductionService {
       throw new BusinessRuleError("لا يمكن إقفال تشغيلة بلا تكلفة مواد أو تحويل مسجلة");
     }
 
-    // M-01: نسبة الفاقد غير الطبيعي المحسوبة من كتلة المواد الأولية تُطبَّق على تكلفة المواد الأولية فقط
+    // M-01: نسبة الفاقد غير الطبيعي (من كتلة المواد الخام) تُطبَّق على تكلفة المواد الخام
+    // ذات الوزن فقط (الحبوب) — لا على التعبئة ولا الديزل ولا تكاليف التحويل.
+    const massRawIds = new Set(materialPools.filter((p) => p.massBearingRaw).map((p) => p.id));
+    let pools: CostPool[] = materialPools.map(({ id, amount, targetProductIds }) => ({
+      id,
+      amount,
+      targetProductIds,
+    }));
     let abnormalCost = 0;
     if (abnormalLossMass > 0 && totalInputMass > 0) {
-      abnormalCost = roundN((totalMaterialCost * abnormalLossMass) / totalInputMass, 2);
+      const ratio = Math.min(1, abnormalLossMass / totalInputMass);
+      const before = pools;
+      pools = pools.map((p) =>
+        massRawIds.has(p.id) ? { ...p, amount: roundN(p.amount * (1 - ratio), 2) } : p,
+      );
+      abnormalCost = roundN(
+        before.reduce((s, p, i) => s + (p.amount - pools[i].amount), 0),
+        2,
+      );
     }
 
-    const allocatableWip = roundN(totalWip - abnormalCost, 2);
-    let remainingWip = allocatableWip;
-
-    const preparedOutputs: Array<{
+    // ── 4-ب. أكياس المنشأة المستردة: تدخل المخزون بقيمة ثابتة تُخصم من تكلفة الحبوب ──
+    type PreparedLine = {
       product: NonNullable<Awaited<ReturnType<ProductionRepository["getProduct"]>>>;
       enteredQty: number;
       uomId: string | null;
@@ -633,10 +637,91 @@ export class ProductionService {
       massKg: number | null;
       factor: number;
       explicitValuePerBase: number | null;
-      allocWeight: number;
+      allocated: number;
+      role: "PRODUCT" | "RECOVERY";
       batchNumber: string | null;
       expiryDate: string | null;
-    }> = [];
+    };
+    const preparedRecoveries: PreparedLine[] = [];
+    const recoveries = input.recoveries ?? [];
+    for (let i = 0; i < recoveries.length; i++) {
+      const rec = recoveries[i];
+      const product = await this.productionRepo.getProduct(tx, rec.product_id);
+      if (!product) throw new NotFoundError("product", rec.product_id);
+      if (
+        product.item_class !== "PACKAGING" ||
+        product.item_nature === "SERVICE" ||
+        product.inventory_policy !== "TRACKED" ||
+        product.is_custody_item
+      ) {
+        throw new BusinessRuleError(
+          `الصنف المسترد ${product.name_ar ?? product.name} يجب أن يكون مادة تعبئة مخزنية مملوكة للمنشأة`,
+        );
+      }
+      if (product.tracking === "SERIAL") {
+        throw new BusinessRuleError("لا يمكن استرداد صنف تعبئة متتبع بالأرقام التسلسلية");
+      }
+      // يجوز أن يكون الشوال المسترد هو نفسه مادة تعبئة مصروفة (إعادة استخدام)،
+      // لكن لا يجوز أن يكون ناتجاً إنتاجياً في التشغيلة نفسها.
+      if (outputProductIds.has(product.id)) {
+        throw new BusinessRuleError(
+          `الصنف ${product.name_ar ?? product.name} لا يمكن أن يكون مسترداً وناتجاً في التشغيلة نفسها`,
+        );
+      }
+      const baseQty = await this.productionRepo.toBaseUnits(
+        tx,
+        product.id,
+        rec.quantity,
+        rec.uom_id ?? null,
+      );
+      const factor = rec.quantity > 0 ? baseQty / rec.quantity : 1;
+      // قيمة الوحدة مُدخلة بالوحدة المختارة؛ تُحوّل لقيمة الوحدة الأساسية للتخزين.
+      const total = roundN(rec.quantity * rec.unit_value, 2);
+      let batchNum: string | null = null;
+      if (product.tracking === "BATCH") {
+        batchNum = `${orderNumber}-R${String(i + 1).padStart(2, "0")}`;
+      }
+      preparedRecoveries.push({
+        product,
+        enteredQty: rec.quantity,
+        uomId: rec.uom_id ?? null,
+        baseQty,
+        massKg: null,
+        factor,
+        explicitValuePerBase: baseQty > 0 ? roundN(total / baseQty, 6) : rec.unit_value,
+        allocated: total,
+        role: "RECOVERY",
+        batchNumber: batchNum,
+        expiryDate: null,
+      });
+    }
+    const recoveryCredit = roundN(
+      preparedRecoveries.reduce((s, r) => s + r.allocated, 0),
+      2,
+    );
+    if (recoveryCredit > 0) {
+      // تُخصم من الحبوب (المواد الخام ذات الوزن) أولاً، وإلا من كل المواد الخام.
+      const rawIds = massRawIds.size
+        ? massRawIds
+        : new Set(materialPools.filter((p) => p.rawClass).map((p) => p.id));
+      try {
+        pools = deductFromPools(pools, rawIds, recoveryCredit, "قيمة الأكياس المستردة");
+      } catch (e) {
+        if (e instanceof CostAllocationError) throw new BusinessRuleError(e.message);
+        throw e;
+      }
+    }
+
+    // تكاليف التحويل (مصروفات + تكاليف مباشرة) مجمّع مشترك على كل النواتج.
+    if (totalConversionCost > 0) {
+      pools.push({
+        id: "conversion",
+        amount: roundN(totalConversionCost, 2),
+        targetProductIds: null,
+      });
+    }
+
+    const preparedOutputs: PreparedLine[] = [];
 
     for (let i = 0; i < input.outputs.length; i++) {
       const out = input.outputs[i];
@@ -680,59 +765,55 @@ export class ProductionService {
         massKg: mass,
         factor,
         explicitValuePerBase,
-        allocWeight: 0,
+        allocated: 0,
+        role: "PRODUCT",
         batchNumber: batchNum,
         expiryDate: out.expiry_date ?? null,
       });
     }
 
-    // C-03: التوزيع الافتراضي بالكتلة (massKg) — الناتج 50 كجم يأخذ ضعف نصيب 25 كجم.
-    // قيمة التوزيع الصريحة (allocation_value_per_base) تُستخدم فقط عندما يختلف ناتج عن آخر
-    // (توزيع بالقيمة النسبية الحقيقية)؛ أما إذا كانت قيمة واحدة متساوية للجميع (مثل placeholder 1)
-    // فلا تعني شيئاً وتُهمل لصالح الكتلة. وعند غياب الكتلة لكل النواتج نرفض التوزيع إن اختلفت الوحدات.
-    const allocation = resolveOutputAllocationWeights(
-      preparedOutputs.map((po) => ({
-        baseQty: po.baseQty,
-        massKg: po.massKg,
-        explicitValuePerBase: po.explicitValuePerBase,
-      })),
-    );
+    // C-03: التوزيع بالوزن (كجم) داخل كل مجمّع — كيس 50 كجم يأخذ ضعف قطمة 25 كجم.
+    // عند غياب الوزن لكل النواتج واختلاف وحداتها نرفض بدل تشويه التكلفة بالعدد.
+    const allocOutputs = preparedOutputs.map((po) => ({
+      productId: po.product.id,
+      baseQty: po.baseQty,
+      massKg: po.massKg,
+      explicitValuePerBase: po.explicitValuePerBase,
+    }));
+    const overall = resolveOutputAllocationWeights(allocOutputs);
     const distinctBaseUoms = new Set(
       preparedOutputs.map((po) => po.product.base_uom_id ?? po.product.unit_id ?? po.product.id),
     );
-    if (
-      preparedOutputs.length > 1 &&
-      allocation.mode === "QUANTITY" &&
-      distinctBaseUoms.size > 1
-    ) {
+    if (preparedOutputs.length > 1 && overall.mode === "QUANTITY" && distinctBaseUoms.size > 1) {
       throw new BusinessRuleError(
-        "تختلف وحدات النواتج ولا تتوفر أوزان بالكيلوغرام لكل ناتج — أدخل «قيمة التوزيع» لكل ناتج أو عرّف وزن العبوة لمنع تشويه التكلفة",
+        "تختلف وحدات النواتج ولا يتوفر وزن بالكيلوجرام لكل ناتج — عرّف وزن العبوة (سعة الكيس) في بطاقة الصنف ليُحسب التوزيع بالوزن",
+      );
+    }
+    try {
+      const result = allocateProductionCosts(allocOutputs, pools);
+      result.perOutput.forEach((amount, i) => {
+        preparedOutputs[i].allocated = amount;
+      });
+    } catch (e) {
+      if (e instanceof CostAllocationError) throw new BusinessRuleError(e.message);
+      throw e;
+    }
+    const zeroCost = preparedOutputs.find((po) => !(po.allocated > 0));
+    if (zeroCost && preparedOutputs.length > 1) {
+      throw new BusinessRuleError(
+        `الناتج ${zeroCost.product.name_ar ?? zeroCost.product.name} لم يتحمل أي تكلفة — خصّص له مادة أو اجعل إحدى المواد مشتركة`,
       );
     }
 
-    let totalAllocationWeight = 0;
-    for (let i = 0; i < preparedOutputs.length; i++) {
-      preparedOutputs[i].allocWeight = allocation.weights[i];
-      totalAllocationWeight = roundN(totalAllocationWeight + allocation.weights[i], 4);
-    }
-
-    // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──
+    // ── 5. توريد النواتج والأكياس المستردة للمخزون ──
     let actualOutputTotal = 0;
     let outputLayerVariance = 0;
     const outputGroupTotals = new Map<string, number>();
 
-    for (let i = 0; i < preparedOutputs.length; i++) {
-      const po = preparedOutputs[i];
-      let allocated: number;
-      if (preparedOutputs.length === 1 || i === preparedOutputs.length - 1) {
-        allocated = remainingWip;
-      } else if (totalAllocationWeight > 0) {
-        allocated = roundN((allocatableWip * po.allocWeight) / totalAllocationWeight, 2);
-      } else {
-        allocated = roundN(allocatableWip / preparedOutputs.length, 2);
-      }
-      remainingWip = roundN(remainingWip - allocated, 2);
+    for (const po of [...preparedOutputs, ...preparedRecoveries]) {
+      const allocated = roundN(po.allocated, 2);
       const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 9) : 0;
+      const isRecovery = po.role === "RECOVERY";
 
       const outputId = await this.productionRepo.insertProductionOutput(tx, {
         orderId,
@@ -743,13 +824,16 @@ export class ProductionService {
         uomConversionFactor: po.factor,
         baseQuantity: po.baseQty,
         massKg: po.massKg,
-        allocationValuePerBase: po.allocWeight > 0 ? po.allocWeight / po.baseQty : 1,
+        allocationValuePerBase: isRecovery
+          ? (po.explicitValuePerBase ?? unitCost)
+          : (po.explicitValuePerBase ?? (po.massKg && po.baseQty > 0 ? po.massKg / po.baseQty : 1)),
         allocatedCost: allocated,
         unitCost,
         inventoryAccountCode:
           po.product.inventory_account_code || inventoryAccountCodeForClass(po.product.item_class),
         batchNumber: po.batchNumber,
         expiryDate: po.expiryDate,
+        outputRole: po.role,
       });
 
       const outStockVal = await this.stockEngine.postStockDelta(tx, {
@@ -759,12 +843,14 @@ export class ProductionService {
         ownerId: null,
         signedQty: po.baseQty,
         unitCost,
-        // التكلفة المخصصة للمنتج التام تدخل المخزون كاملة دون فرق قسمة/ضرب.
+        // التكلفة المخصصة تدخل المخزون كاملة دون فرق قسمة/ضرب.
         exactValue: allocated,
         movementKind: "RECEIPT",
         sourceType: "production_output",
         sourceId: outputId,
-        note: `إنتاج تام من أمر إنتاج ${orderNumber}${revSuffix}`,
+        note: isRecovery
+          ? `أكياس مستردة من تشغيلة ${orderNumber}${revSuffix}`
+          : `إنتاج تام من أمر إنتاج ${orderNumber}${revSuffix}`,
         actorId: session.userId,
         movementTypeLegacy: "production_in",
       });
@@ -786,7 +872,7 @@ export class ProductionService {
           expiryDate: po.expiryDate,
           quantity: po.baseQty,
           unitCost,
-          note: `ناتج تشغيلة ${orderNumber}${revSuffix}`,
+          note: `${isRecovery ? "أكياس مستردة" : "ناتج"} تشغيلة ${orderNumber}${revSuffix}`,
           createdBy: session.userId,
         });
       }
@@ -1336,7 +1422,9 @@ export class SmartManufactureService {
       for (const o of outputs) {
         const prod = await this.productionRepo.getProduct(tx, o.item_id);
         if (!prod || prod.is_custody_item) {
-          throw new BusinessRuleError("نواتج التصنيع الذكي يجب أن تكون أصنافاً مملوكة للمنشأة، لا أمانات العملاء");
+          throw new BusinessRuleError(
+            "نواتج التصنيع الذكي يجب أن تكون أصنافاً مملوكة للمنشأة، لا أمانات العملاء",
+          );
         }
         const qtyBase = await this.productionRepo.toBaseUnits(
           tx,
@@ -1395,9 +1483,10 @@ export class SmartManufactureService {
       let outputInventoryDelta = 0;
       for (const [index, o] of outputsBase.entries()) {
         const share = o.qtyBase / totalOutQty;
-        const lineCost = index === outputsBase.length - 1
-          ? remainingCost
-          : Math.min(remainingCost, roundN(totalGrainCost * share, 2));
+        const lineCost =
+          index === outputsBase.length - 1
+            ? remainingCost
+            : Math.min(remainingCost, roundN(totalGrainCost * share, 2));
         remainingCost = roundN(remainingCost - lineCost, 2);
         o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 9) : 0;
 
@@ -1419,27 +1508,31 @@ export class SmartManufactureService {
 
         const delta = roundN(received.layerDelta, 2);
         outputInventoryDelta = roundN(outputInventoryDelta + delta, 2);
-        if (delta !== 0) outputLinesForJournal.push({
-          account_code: o.inventoryAccountCode,
-          ...(delta > 0 ? { debit: delta } : { credit: -delta }),
-          memo: "إنتاج تام من التصنيع الذكي",
-        });
+        if (delta !== 0)
+          outputLinesForJournal.push({
+            account_code: o.inventoryAccountCode,
+            ...(delta > 0 ? { debit: delta } : { credit: -delta }),
+            memo: "إنتاج تام من التصنيع الذكي",
+          });
       }
 
       // 3. قيد محاسبي دقيق: Dr منتج تام (1313) ونواتج جانبية (1314) / Cr مخزون خامات القمح (1311)
       if (totalGrainCost > 0) {
         outputLinesForJournal.push({
-          account_code: grainProduct.inventory_account_code || inventoryAccountCodeForClass(grainProduct.item_class),
+          account_code:
+            grainProduct.inventory_account_code ||
+            inventoryAccountCodeForClass(grainProduct.item_class),
           credit: totalGrainCost,
           memo: "صرف خامات للتصنيع الذكي",
         });
 
         const variance = roundN(totalGrainCost - outputInventoryDelta, 2);
-        if (variance !== 0) outputLinesForJournal.push({
-          account_code: "5112",
-          ...(variance > 0 ? { debit: variance } : { credit: -variance }),
-          memo: "فرق تسوية تكلفة مخزون النواتج السالب",
-        });
+        if (variance !== 0)
+          outputLinesForJournal.push({
+            account_code: "5112",
+            ...(variance > 0 ? { debit: variance } : { credit: -variance }),
+            memo: "فرق تسوية تكلفة مخزون النواتج السالب",
+          });
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `تصنيع ذكي — ${input.notes ?? "بدون ملاحظات"}`,
           sourceType: "smart_manufacture",
