@@ -177,7 +177,8 @@ export function PaymentMethodPicker({
   };
 
   const selectedMethod = value
-    ? selectableOptions.find((method) => method.id === value || method.legacyValue === value)
+    ? (selectableOptions.find((method) => method.id === value) ??
+      selectableOptions.find((method) => method.legacyValue === value))
     : undefined;
 
   const isSplit = value === "split";

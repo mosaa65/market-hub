@@ -297,6 +297,13 @@ export function attachFormNavigation(scope: HTMLElement): () => void {
   const handler = (event: KeyboardEvent) => {
     const active = document.activeElement as HTMLElement | null;
     if (!active || !scope.contains(active)) return;
+    // Only the innermost navigation scope owns the key. A dialog (add customer /
+    // supplier, …) rendered inside a screen that has its own scope used to get
+    // the key twice: the outer capture listener moved name → phone, then the
+    // dialog's own listener moved phone → the third field.
+    if (event.defaultPrevented) return;
+    const owner = active.closest(`[${FORM_NAVIGATION_ATTACHED_ATTRIBUTE}]`);
+    if (owner && owner !== scope) return;
 
     // A control that manages its own keys keeps them entirely (see the
     // attribute's comment). Checked on the element and on any wrapper, so a

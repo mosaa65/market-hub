@@ -2886,8 +2886,10 @@ function PurchasePOSPage() {
                       setPaymentSelection((s) => ({
                         ...s,
                         method: stored,
-                        paymentMethodId:
-                          stored === "cash" ? "cash" : s.paymentMethodId || method.id,
+                        // معرّف الطريقة المختارة فعلاً (الكريمي، جيب…) لا أول معرّف
+                        // حُفظ: كان `s.paymentMethodId || method.id` يُبقي المعرّف القديم
+                        // فتظهر أيقونة/اسم طريقة سابقة وتُحفظ بها الفاتورة.
+                        paymentMethodId: method.id,
                       }));
                     }}
                     includeCredit={!isCashSupplierSelected}
@@ -2896,16 +2898,28 @@ function PurchasePOSPage() {
                     className="min-w-0"
                     settlementClassName="w-[calc(200%+0.375rem)]"
                     settlement={{
+                      ...paymentSelection,
                       method: paymentMethod,
                       paymentMethodId: paymentSelection.paymentMethodId ?? null,
                       reference: transferRef,
                     }}
                     onSettlementChange={(next) => {
                       setTransferRef(next.reference ?? "");
-                      setPaymentSelection((s) => ({ ...s, reference: next.reference ?? "" }));
+                      // نفس سلوك فاتورة المبيعات: نحفظ الطريقة والوعاء (صندوق/بنك/محفظة)
+                      // الذي اختاره المنتقي، لا المرجع وحده.
+                      setPaymentSelection((s) => ({
+                        ...s,
+                        ...next,
+                        reference: next.reference ?? "",
+                      }));
                     }}
                     onChooseSplit={() => {
                       splitConfirmedRef.current = false;
+                      setPaymentSelection((s) => ({
+                        ...s,
+                        method: "split",
+                        paymentMethodId: "split",
+                      }));
                       setPaymentMethod("split");
                       setPaid("");
                       setSplitEditorOpen(true);

@@ -93,7 +93,8 @@ export function PaymentMethodAvatar({
   className?: string;
   isSplit?: boolean;
 }) {
-  const asset = methodId ? paymentMethodIconAsset(methodId) : undefined;
+  // في وضع الدفع المجزأ لا نعرض شعار آخر طريقة مختارة (محفظة/بنك) بل أيقونة المجزأ.
+  const asset = !isSplit && methodId ? paymentMethodIconAsset(methodId) : undefined;
   const gradient = isSplit
     ? METHOD_AVATAR_GRADIENTS.SPLIT
     : ledgerKind
@@ -261,8 +262,21 @@ export function PaymentMethodSelect({
     return list;
   }, [methods, includeCredit, ensureIds]);
 
-  const selected =
-    options.find((m) => m.id === value || m.legacyValue === value) ?? options[0] ?? null;
+  // طرق كثيرة تشترك في القيمة المخزّنة نفسها (كل البنوك = bank_transfer وكل المحافظ =
+  // mobile_money). البحث بـ «id أو legacyValue» في مرور واحد كان يلتقط أول طريقة
+  // بنفس القيمة فتظهر أيقونة/اسم طريقة أخرى. الترتيب الصحيح: الطريقة التي اختارها
+  // المستخدم فعلاً (settlement.paymentMethodId) ← المعرّف المطابق ← القيمة المخزّنة.
+  const selected = React.useMemo(() => {
+    const chosenId = settlement?.paymentMethodId;
+    const chosen = chosenId ? options.find((m) => m.id === chosenId) : undefined;
+    if (chosen && (chosen.id === value || chosen.legacyValue === value)) return chosen;
+    return (
+      options.find((m) => m.id === value) ??
+      options.find((m) => m.legacyValue === value) ??
+      options[0] ??
+      null
+    );
+  }, [options, value, settlement?.paymentMethodId]);
 
   /**
    * استخراج الحساب المرتبط لكل طريقة دفع بدقة
