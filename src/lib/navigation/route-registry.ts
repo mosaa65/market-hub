@@ -1243,28 +1243,26 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.milling_delivery",
   },
   {
-    id: "milling-records",
-    path: "/milling/records",
-    titleAr: "سجلات الاستلام والتسليم",
-    titleEn: "Intake & Delivery Records",
-    descriptionAr:
-      "سجل مستندات الاستلام والتسليم وفواتير الأجور مع إعادة الطباعة والتحصيل ومشاركة واتساب",
-    descriptionEn:
-      "Grain intake & delivery documents, fee invoices, reprinting, collection and WhatsApp share",
+    id: "milling-intake-records",
+    path: "/milling/intake-records",
+    titleAr: "سجلات الاستلام",
+    titleEn: "Intake Records",
+    descriptionAr: "سندات استلام حبوب العملاء (أمانات) مع إعادة الطباعة والمشاركة والتعديل",
+    descriptionEn: "Customer grain intake vouchers (custody) with reprint, share and edit",
     keywords: withSynonyms(
-      ["سجلات", "مستندات", "استلام", "تسليم", "فواتير", "أجور", "طباعة", "records", "documents"],
+      ["سجلات", "سجل الاستلام", "استلام", "سندات استلام", "أمانات", "intake records"],
       SEARCH_SYNONYMS.milling,
     ),
     category: "milling",
     moduleId: "milling_operations",
     requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
-    i18nKey: "nav.milling_records",
+    i18nKey: "nav.milling_intake_records",
   },
   {
     id: "milling-operations",
     path: "/milling/operations",
-    titleAr: "سجل عمليات الطحن",
-    titleEn: "Milling Runs Register",
+    titleAr: "سجلات الطحن",
+    titleEn: "Milling Records",
     descriptionAr:
       "سندات الطحن والتشغيل: الحبوب المصروفة والنواتج والاستخلاص والفاقد والتكاليف مع التعديل والعكس والطباعة",
     descriptionEn:
@@ -1289,6 +1287,40 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "milling_operations",
     requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
     i18nKey: "nav.milling_operations",
+  },
+  {
+    id: "milling-delivery-records",
+    path: "/milling/delivery-records",
+    titleAr: "سجلات التسليم",
+    titleEn: "Delivery Records",
+    descriptionAr: "سندات تسليم الحبوب والنواتج للعملاء مع إعادة الطباعة والمشاركة والتعديل",
+    descriptionEn: "Grain & output delivery vouchers with reprint, share and edit",
+    keywords: withSynonyms(
+      ["سجلات", "سجل التسليم", "تسليم", "سندات تسليم", "نواتج", "delivery records"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "milling",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+    i18nKey: "nav.milling_delivery_records",
+  },
+  {
+    id: "milling-custody-movements",
+    path: "/milling/custody-movements",
+    titleAr: "حركة الأمانات",
+    titleEn: "Custody Movements",
+    descriptionAr:
+      "حركة أصناف المطحنة لكل عميل: الوارد والمنصرف والرصيد الجاري لكل حركة مع كشف السالب",
+    descriptionEn:
+      "Milling item movements per customer: in, out and running balance with negative detection",
+    keywords: withSynonyms(
+      ["حركة", "حركة الأمانات", "حركة الحبوب", "وارد", "منصرف", "رصيد جاري", "movements", "ledger"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "milling",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+    i18nKey: "nav.milling_custody_movements",
   },
   {
     id: "milling-balances",

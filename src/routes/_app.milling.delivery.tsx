@@ -661,7 +661,7 @@ function MillingDeliveryPage() {
       );
       void qc.invalidateQueries({ queryKey: ["milling"] });
       void qc.invalidateQueries({ queryKey: ["milling-records-list"] });
-      void navigate({ to: "/milling/records" });
+      void navigate({ to: "/milling/delivery-records" });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
@@ -880,7 +880,7 @@ function MillingDeliveryPage() {
               تعديل سندات التسليم متاح فقط للمالك والمدير والمحاسب.
             </p>
             <Link
-              to="/milling/records"
+              to="/milling/delivery-records"
               className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
             >
               <ArrowRight className="size-3.5" />
@@ -908,7 +908,7 @@ function MillingDeliveryPage() {
                 <span>إعادة المحاولة</span>
               </button>
               <Link
-                to="/milling/records"
+                to="/milling/delivery-records"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground"
               >
                 <ArrowRight className="size-3.5" />
@@ -956,7 +956,7 @@ function MillingDeliveryPage() {
                     <span>سجل التعديلات</span>
                   </button>
                   <Link
-                    to="/milling/records"
+                    to="/milling/delivery-records"
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
                   >
                     <span>إلغاء</span>

@@ -39,6 +39,7 @@ import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { cn } from "@/lib/utils";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { toast } from "@/components/ui/sonner";
 
 export interface MillingRecordDetailLine {
@@ -196,13 +197,21 @@ export function MillingRecordDetailsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
+      {/* نفس حاوية درج فاتورة المبيعات: حافة مستقيمة بلا انحناء، زجاجية، وهالة لونية خفيفة */}
       <SheetContent
-        side={isRtl ? "left" : "right"}
-        className="w-full max-w-full overflow-y-auto border-border bg-card p-0 sm:max-w-2xl sm:rounded-s-3xl"
+        side="left"
+        className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
+        dir={isRtl ? "rtl" : "ltr"}
       >
-        <div className="flex h-full flex-col">
+        <div
+          className={cn(
+            "pointer-events-none absolute -top-12 -right-12 size-48 rounded-full blur-3xl",
+            isIntake ? "bg-amber-500/15" : "bg-emerald-500/15",
+          )}
+        />
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
           {/* Header */}
-          <div className="sticky top-0 z-20 border-b border-border bg-card/95 p-6 backdrop-blur-md">
+          <div className="sticky top-0 z-20 border-b border-border/60 bg-background/90 p-5 backdrop-blur-md sm:p-6">
             <SheetHeader className="space-y-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -395,18 +404,23 @@ export function MillingRecordDetailsSheet({
                   <User className="size-3.5 text-primary" />
                   <span>{isRtl ? "بيانات العميل" : "Customer / Account"}</span>
                 </div>
-                <div className="font-black text-base text-foreground truncate">
-                  {record.customer_name}
-                </div>
-                {record.customer_phone && (
-                  <div
-                    className="mt-1 flex items-center gap-1.5 text-xs font-mono text-muted-foreground"
-                    dir="ltr"
-                  >
-                    <Phone className="size-3 text-muted-foreground/70" />
-                    <span>{toSystemDigits(record.customer_phone)}</span>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <PartyAvatar name={record.customer_name} className="size-10" />
+                  <div className="min-w-0">
+                    <div className="font-black text-base text-foreground truncate">
+                      {record.customer_name}
+                    </div>
+                    {record.customer_phone && (
+                      <div
+                        className="mt-0.5 flex items-center gap-1.5 text-xs font-mono text-muted-foreground"
+                        dir="ltr"
+                      >
+                        <Phone className="size-3 text-muted-foreground/70" />
+                        <span>{toSystemDigits(record.customer_phone)}</span>
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
                 {record.customer_balance != null && (
                   <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">
