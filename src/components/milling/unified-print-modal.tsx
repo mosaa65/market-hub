@@ -335,7 +335,8 @@ function UnifiedPrintModal({
       id: "",
       name: data.customerName,
       phone: data.customerPhone || null,
-      balance: Number(data.remainingAmount || 0),
+      // متبقي هذه الفاتورة ليس رصيد الحساب؛ الرصيد غير متوفر في هذه المعاينة.
+      balance: null,
     },
     invoice: {
       id: "",
@@ -343,8 +344,8 @@ function UnifiedPrintModal({
       date: data.createdAt,
       subtotal: Number(data.grandTotal || 0),
       total: Number(data.grandTotal || 0),
-      paid: Number(data.paidAmount || 0),
-      remaining: Number(data.remainingAmount || 0),
+      paid: data.paidAmount ?? undefined,
+      remaining: data.remainingAmount ?? undefined,
     },
     milling: {
       stage: isDelivery ? "delivery" : isMilled ? "milled" : "intake",

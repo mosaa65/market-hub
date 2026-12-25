@@ -673,7 +673,7 @@ function CustomerReceiptsPage() {
           id: cust?.id || "",
           name: cust?.name || (isAr ? "العميل الكريم" : "Customer"),
           phone: cust?.phone || null,
-          balance: cust?.balance ?? 0,
+          balance: cust?.balance ?? null,
         },
         payment: {
           id: p.id,
@@ -681,7 +681,7 @@ function CustomerReceiptsPage() {
           date: p.payment_date,
           amount: Number(p.amount),
           method: p.payment_method || resolveMethodLabel(p.payment_method),
-          remainingBalance: cust?.balance ?? 0,
+          remainingBalance: cust?.balance ?? undefined,
           invoiceNumber: p.sales_invoices?.invoice_number || undefined,
           notes: p.note || undefined,
         },

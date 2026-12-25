@@ -27,6 +27,7 @@ import {
   type MillingCommunicationContext,
   type PayrollCommunicationContext,
   translatePaymentMethodForLanguage,
+  reconcileSettlementAmounts,
 } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
@@ -236,7 +237,15 @@ export function OperationSuccessModal({
   const hasPhone = Boolean(customer?.phone && customer.phone.trim().length > 0);
   const displayAmount = amount ?? invoice?.total ?? payment?.amount;
   const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
-  const remainingBal = invoice?.remaining ?? payment?.remainingBalance ?? customer?.balance;
+  // نفس التوفيق الذي تبني عليه الرسالة: متبقٍ غائب أو صفري لا يغطيه المدفوع لا يُعرض «مسدداً».
+  const remainingBal: number | undefined =
+    (invoice
+      ? reconcileSettlementAmounts({
+          total: invoice.total,
+          paid: invoice.paid,
+          remaining: invoice.remaining,
+        }).remaining
+      : (payment?.remainingBalance ?? customer?.balance)) ?? undefined;
   const displayCurrency = currency || getCompanyCurrencySymbol();
   // عليه كاملاً = أحمر · سداد جزئي = برتقالي · له/مسدد = أخضر
   const remainingTone =

@@ -48,7 +48,11 @@ export interface CustomerContext {
   name: string;
   phone?: string | null;
   email?: string | null;
-  balance: number;
+  /**
+   * رصيد حساب الطرف (موجب = مستحق عليه، سالب = رصيد دائن له).
+   * null = غير معروف لدى الشاشة المرسِلة؛ لا يُطبع في الرسالة بدل أن يظهر «0» مضللاً.
+   */
+  balance: number | null;
   creditLimit?: number;
   preferredLanguage?: MessageLanguage;
   hasLedgerActivity?: boolean;
@@ -64,6 +68,12 @@ export interface InvoiceContext {
   total: number;
   paid: number;
   remaining: number;
+  /**
+   * هل وصلت مبالغ السداد (المدفوع/المتبقي) فعلاً من الشاشة؟
+   * false = لا نعرف كم دُفع، فلا تُطبع «حالة السداد» ولا «المدفوع/المتبقي»
+   * بدل أن تُستنتج «مسددة بالكامل» من أصفار افتراضية.
+   */
+  paymentKnown?: boolean;
   dueDate?: string | null;
   status?: string;
   linesCount?: number;
@@ -238,6 +248,28 @@ export interface DueReminderContext {
   sourceDocumentNumber?: string | null;
 }
 
+/**
+ * مستند عام يُشارك من معاينة الطباعة وليس فاتورة بيع/شراء
+ * (سند صرف راتب، مرتجع، عرض سعر، سند قبض، تشغيلة إنتاج...).
+ * يُعرض بعنوانه الحقيقي وقيمته فقط، بلا «حالة سداد» مستنتجة.
+ */
+export interface DocumentShareContext {
+  title: string;
+  number?: string | null;
+  date?: string | null;
+  amount?: number | null;
+  amountLabel?: string | null;
+  /** طريقة الدفع/التسوية كما طُبعت على المستند. */
+  method?: string | null;
+  /** حالة المستند كما طُبعت عليه (معتمد، ملغي...). */
+  status?: string | null;
+  partyLabel?: string | null;
+  notes?: string | null;
+  lines?: InvoiceLineContext[];
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
+}
+
 export interface UnifiedCommunicationContext {
   customer?: CustomerContext | null;
   company?: CompanyProfile | null;
@@ -251,6 +283,7 @@ export interface UnifiedCommunicationContext {
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
   dueReminder?: DueReminderContext | null;
+  document?: DocumentShareContext | null;
   event: CommunicationEventType;
   currencyCode?: string | null;
   exchangeRate?: number | null;

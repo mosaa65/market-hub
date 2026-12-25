@@ -140,7 +140,7 @@ export function CustomerCommunicationMenu({
             <span>{customer.name}</span>
             {hasDebt && (
               <span className="font-mono text-[11px] font-bold text-rose-500">
-                {money(customer.balance)}
+                {money(customer.balance ?? 0)}
               </span>
             )}
           </div>

@@ -81,7 +81,8 @@ export function VortexTransactionDetailContent({
         id: "",
         name: transaction.customerName,
         phone: transaction.customerPhone,
-        balance: transaction.remainingBalance ?? 0,
+        // رصيد الحساب بعد الحركة؛ غيابه = غير معروف (لا يُطبع «0» مضللاً).
+        balance: transaction.remainingBalance ?? null,
       },
       invoice:
         transaction.type === "invoice"
@@ -90,7 +91,9 @@ export function VortexTransactionDetailContent({
               invoiceNumber: transaction.referenceNumber || transaction.id.slice(-6),
               date: transaction.date,
               total: transaction.amount,
-              remaining: transaction.remainingBalance ?? transaction.amount,
+              /* remainingBalance هنا رصيد الحساب لا متبقي الفاتورة، ولا يحمل الكشف المدفوع؛
+                 فلا تُستنتج «حالة سداد» للفاتورة من أرقام لا تخصها. */
+              paymentKnown: false,
               currencyCode: transaction.currencyCode ?? null,
               exchangeRate: transaction.exchangeRate ?? null,
             }

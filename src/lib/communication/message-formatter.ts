@@ -114,8 +114,15 @@ export function describePaymentStatus(
 ): string | null {
   const total = Number(input.total ?? 0);
   if (!(total > 0)) return null;
-  const paid = Number(input.paid ?? 0);
-  const remaining = input.remaining != null ? Number(input.remaining) : Math.max(0, total - paid);
+  const paidKnown = input.paid != null && Number.isFinite(Number(input.paid));
+  const remainingKnown = input.remaining != null && Number.isFinite(Number(input.remaining));
+  // لا مبالغ سداد إطلاقاً = الحالة غير معروفة؛ لا نستنتج «مسددة» من صفر افتراضي.
+  if (!paidKnown && !remainingKnown) return null;
+  const paid = paidKnown ? Number(input.paid) : Math.max(0, total - Number(input.remaining));
+  let remaining = remainingKnown ? Number(input.remaining) : Math.max(0, total - paid);
+  // المتبقي لا يقل أبداً عمّا لم يغطه المدفوع: «المدفوع 0 + المتبقي 0» من إجمالي 5,000
+  // تناقض في البيانات الممرّرة، والحكم للمدفوع الفعلي لا لصفر افتراضي في المتبقي.
+  if (paidKnown) remaining = Math.max(remaining, total - paid);
   const advance = Number(input.advanceApplied ?? 0);
   const t = PAYMENT_STATUS_TEXT[language === "en" ? "en" : "ar"];
   if (remaining <= 0.005) {
@@ -608,6 +615,23 @@ function extractMessageData(
     return money(parsed, ccy);
   };
   const baseAmount = (value: unknown): string => amount(value, baseCurrency);
+  /*
+   * رصيد حساب العميل: الموجب مستحق عليه، والسالب رصيد دائن له.
+   * «-500 ر.ي» في رسالة العميل تُقرأ كأنها دين أو خطأ؛ فتُكتب صراحة «رصيد دائن لكم».
+   * أرصدة الموردين تبقى كما هي (إشارتها مختلفة الدلالة).
+   */
+  const isSupplierSide =
+    context.event === "purchase_invoice_share" ||
+    context.event === "supplier_notice" ||
+    context.event === "supplier_payment_voucher";
+  const partyBalance = (value: unknown): string => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "";
+    if (!isSupplierSide && parsed < -0.005) {
+      return `${baseAmount(Math.abs(parsed))} ${ar ? "(رصيد دائن لكم)" : "(credit in your favor)"}`;
+    }
+    return baseAmount(parsed);
+  };
   const amountWithBase = (value: unknown): string => {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return "";
@@ -702,12 +726,26 @@ function extractMessageData(
       );
       const hasFeeData = !isDelivery && Number(milling?.grandTotal ?? 0) > 0;
       const hasFees = hasFeeData;
-      const feeRemaining = Number(milling?.remainingAmount ?? 0);
-      const feePaid = Number(milling?.paidAmount ?? 0);
+      /* المدفوع/المتبقي يُوفّقان مع الإجمالي: غياب المتبقي لا يعني صفراً (أي «مسددة»)،
+         ومتبقٍ صفري مع مدفوع لا يغطي الإجمالي تناقض يُصحَّح من المدفوع الفعلي. */
+      const feeTotal = Number(milling?.grandTotal ?? 0);
+      const feePaidKnown =
+        milling?.paidAmount != null && Number.isFinite(Number(milling.paidAmount));
+      const feeRemainingKnown =
+        milling?.remainingAmount != null && Number.isFinite(Number(milling.remainingAmount));
+      const feePaid = feePaidKnown
+        ? Number(milling?.paidAmount)
+        : feeRemainingKnown
+          ? Math.max(0, feeTotal - Number(milling?.remainingAmount))
+          : 0;
+      const feeRemaining = feeRemainingKnown
+        ? Math.max(Number(milling?.remainingAmount), feePaidKnown ? feeTotal - feePaid : 0, 0)
+        : Math.max(0, Math.round((feeTotal - feePaid) * 100) / 100);
+      const feeSettlementKnown = feePaidKnown || feeRemainingKnown;
       const lifecycleStatus = milling?.status ?? context.millingStatus;
       const showFeeStatus = gateOn(fields.showMillingFeeStatus, showFeeTotals);
       const statusStr =
-        hasFeeData && showFeeStatus
+        hasFeeData && showFeeStatus && feeSettlementKnown
           ? describePaymentStatus(
               {
                 total: milling?.grandTotal,
@@ -717,7 +755,7 @@ function extractMessageData(
               },
               language,
             )
-          : lifecycleStatus
+          : !hasFeeData && lifecycleStatus
             ? ar
               ? translateStatusToArabic(lifecycleStatus)
               : translateStatusToEnglish(lifecycleStatus)
@@ -970,11 +1008,8 @@ function extractMessageData(
         const showFeePaid = gateOn(fields.showMillingFeePaidAndRemaining, showFeeTotals);
         const showAdvance = fields.showMillingAdvanceApplied ?? fields.showMillingInvoiceDetails;
         const advance = Number(milling.advanceApplied ?? 0);
-        if (milling.paidAmount != null && showFeePaid) {
-          const cash = Math.max(
-            0,
-            Math.round((Number(milling.paidAmount) - advance - inKind) * 100) / 100,
-          );
+        if (feeSettlementKnown && showFeePaid) {
+          const cash = Math.max(0, Math.round((feePaid - advance - inKind) * 100) / 100);
           if (cash > 0 || (advance <= 0 && inKind <= 0)) {
             financialSummary.push({
               label: ar ? "المدفوع" : "Paid",
@@ -988,25 +1023,22 @@ function extractMessageData(
             value: amount(advance),
           });
         }
-        if (
-          gateOn(fields.showMillingFeeInvoiceBalance, showFeePaid) &&
-          milling.remainingAmount != null
-        ) {
+        if (gateOn(fields.showMillingFeeInvoiceBalance, showFeePaid) && feeSettlementKnown) {
           financialSummary.push({
             label: ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due",
-            value: amount(milling.remainingAmount),
+            value: amount(feeRemaining),
           });
         }
       }
 
-      const customerBalanceMatchesDue = balancesMatch(customer?.balance, milling?.remainingAmount);
+      const customerBalanceMatchesDue = balancesMatch(customer?.balance, feeRemaining);
       const accountBalance =
         gateOn(
           fields.showCustomerAccountBalance,
           fields.showPartyAccountBalance,
           fields.showBalances,
         ) && customer?.balance != null
-          ? amount(customer.balance)
+          ? partyBalance(customer.balance)
           : null;
 
       const compactSummary = isDelivery
@@ -1050,11 +1082,15 @@ function extractMessageData(
       const ref = invoice?.invoiceNumber;
       const dateVal = safeFormatDate(invoice?.date, language);
       const rawStatus = invoice?.status;
+      // لا مبالغ سداد من الشاشة = لا «حالة سداد» ولا «مدفوع/متبقٍ» مستنتجة من أصفار.
+      const settlementKnown = invoice?.paymentKnown !== false;
       const statusStr =
-        describePaymentStatus(
-          { total: invoice?.total, paid: invoice?.paid, remaining: invoice?.remaining },
-          language,
-        ) ??
+        (settlementKnown
+          ? describePaymentStatus(
+              { total: invoice?.total, paid: invoice?.paid, remaining: invoice?.remaining },
+              language,
+            )
+          : null) ??
         (rawStatus
           ? ar
             ? translateStatusToArabic(rawStatus)
@@ -1082,13 +1118,14 @@ function extractMessageData(
             value: amountWithBase(invoice.total),
           });
         }
-        if (invoice?.paid != null) {
+        if (settlementKnown && invoice?.paid != null) {
           financialSummary.push({
             label: ar ? "المدفوع" : "Paid",
             value: paidSummary,
           });
         }
         if (
+          settlementKnown &&
           gateOn(fields.showInvoiceRemainingBalance, fields.showBalances) &&
           invoice?.remaining != null
         ) {
@@ -1108,7 +1145,7 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         !customerBalanceMatchesDue
-          ? baseAmount(customer.balance)
+          ? partyBalance(customer.balance)
           : null;
 
       const invoiceItems =
@@ -1130,14 +1167,15 @@ function extractMessageData(
         : [];
 
       const compactSummary = ar
-        ? `${title} ${ref ? `رقم ${ref}` : ""} ${isPurchase ? "للمورد" : "للعميل"} ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)} (المدفوع: ${paidSummary} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
-        : `${title} ${ref || ""} for ${isPurchase ? "supplier" : "customer"} ${customer?.name || ""}: Total ${amountWithBase(invoice?.total)}, Paid ${paidSummary}, Remaining ${amountWithBase(invoice?.remaining)}.`;
+        ? `${title} ${ref ? `رقم ${ref}` : ""} ${isPurchase ? "للمورد" : "للعميل"} ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)}${settlementKnown ? ` (المدفوع: ${paidSummary} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""})` : ""}.`
+        : `${title} ${ref || ""} for ${isPurchase ? "supplier" : "customer"} ${customer?.name || ""}: Total ${amountWithBase(invoice?.total)}${settlementKnown ? `, Paid ${paidSummary}, Remaining ${amountWithBase(invoice?.remaining)}` : ""}.`;
 
       return {
         title,
         icon,
         documentTypeLabel: title,
         referenceNumber: ref,
+        referenceLabel: ar ? "رقم الفاتورة" : "Invoice no.",
         dateStr: dateVal,
         statusStr,
         methodStr,
@@ -1185,7 +1223,7 @@ function extractMessageData(
           financialSummary.push({
             // «الرصيد المتبقي» هنا رصيد السند المستقل — لا يُخفى مع رصيد حساب العميل العام.
             label: ar ? "الرصيد المتبقي على حسابكم" : "Remaining account balance",
-            value: baseAmount(payment.remainingBalance),
+            value: partyBalance(payment.remainingBalance),
           });
         }
         if (payment?.notes) {
@@ -1209,12 +1247,12 @@ function extractMessageData(
         ) &&
         customer?.balance != null &&
         (!customerBalanceMatchesDue || !paymentBalanceIsDisplayed)
-          ? baseAmount(customer.balance)
+          ? partyBalance(customer.balance)
           : null;
 
       const compactSummary = ar
-        ? `تم استلام دفعة بقيمة ${amountWithBase(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${baseAmount(payment.remainingBalance)}.` : ""}`
-        : `Payment received: ${amountWithBase(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining account balance: ${baseAmount(payment?.remainingBalance)}.`;
+        ? `تم استلام دفعة بقيمة ${amountWithBase(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي على حسابكم: ${partyBalance(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amountWithBase(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}.${payment?.remainingBalance != null ? ` Remaining account balance: ${partyBalance(payment.remainingBalance)}.` : ""}`;
 
       return {
         title,
@@ -1743,6 +1781,70 @@ function extractMessageData(
 
     case "general_customer_notice":
     default: {
+      const doc = context.document;
+      if (doc && doc.title) {
+        /* مستند عام من معاينة الطباعة (سند راتب، مرتجع، عرض سعر، سند قبض...):
+           يُرسل بعنوانه الحقيقي وقيمته فقط، دون «حالة سداد» أو «مدفوع/متبقٍ» لا تخصه. */
+        const docAmount = (value: unknown) =>
+          amountWithExchangeRate(value, doc.currencyCode ?? null, doc.exchangeRate ?? null);
+        const financialSummary: Array<{ label: string; value: string }> = [];
+        if (doc.amount != null && Number.isFinite(Number(doc.amount)) && Number(doc.amount) !== 0) {
+          financialSummary.push({
+            label: doc.amountLabel || (ar ? "القيمة" : "Amount"),
+            value: docAmount(doc.amount),
+          });
+        }
+        if (doc.notes) {
+          financialSummary.push({ label: ar ? "ملاحظات" : "Notes", value: safeLine(doc.notes) });
+        }
+        const docLines = fields.showInvoiceItems
+          ? (doc.lines ?? [])
+              .filter((line) => safeLine(line.name))
+              .map((line) => {
+                const quantity = number(line.quantity, language);
+                const unit = safeLine(line.unit);
+                const lineTotal =
+                  fields.showItemPrices && line.total != null && Number(line.total) !== 0
+                    ? docAmount(line.total)
+                    : "";
+                const quantityText = fields.showQuantities
+                  ? `${quantity}${unit ? ` ${unit}` : ""}`
+                  : "";
+                const details = [quantityText, lineTotal].filter(Boolean).join(" — ");
+                return `• ${safeLine(line.name)}${details ? `: ${details}` : ""}`;
+              })
+          : [];
+        const methodStr = doc.method
+          ? translatePaymentMethodForLanguage(doc.method, language, context.paymentMethodOverrides)
+          : null;
+        const statusStr = doc.status
+          ? ar
+            ? translateStatusToArabic(doc.status)
+            : translateStatusToEnglish(doc.status)
+          : null;
+        const amountText = financialSummary.length
+          ? ` ${ar ? "بقيمة" : "for"} ${financialSummary[0].value}`
+          : "";
+        return {
+          title: doc.title,
+          icon: "📄",
+          documentTypeLabel: doc.title,
+          referenceNumber: doc.number ?? null,
+          dateStr: safeFormatDate(doc.date ?? new Date().toISOString(), language),
+          statusStr,
+          statusLabel: ar ? "حالة المستند" : "Document status",
+          methodStr,
+          partyLabel: doc.partyLabel ?? null,
+          contentSections: docLines.length
+            ? [{ title: ar ? "📋 *التفاصيل:*" : "📋 *Details:*", lines: docLines }]
+            : [],
+          financialSummary,
+          accountBalance: null,
+          compactSummary: ar
+            ? `${doc.title}${doc.number ? ` رقم ${doc.number}` : ""}${amountText}.`
+            : `${doc.title}${doc.number ? ` ${doc.number}` : ""}${amountText}.`,
+        };
+      }
       const title = ar ? "إشعار للعميل" : "Customer notice";
       const icon = "📢";
       const dateVal = safeFormatDate(new Date().toISOString(), language);
