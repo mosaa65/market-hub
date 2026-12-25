@@ -21,6 +21,7 @@
     "test:company-production-cycle": "node scripts/checks/check-company-production-cycle.mjs",
     "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup/local_backup.ps1",
     "db:types": "node scripts/db/update-supabase-types.mjs",
+    "db:types:check": "node scripts/db/check-supabase-types.mjs",
     "db:cloud:push": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/push-cloud.ps1",
     "db:selfhosted:push:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/push-local-production-migrations.ps1",
     "db:selfhosted:migrate:admin:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/db/push-local-admin-migrations.ps1",

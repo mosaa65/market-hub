@@ -1,0 +1,26 @@
+# خريطة الملكية — خطة 2026-12-24 (docs/plans/2026-12-24_plan_treasury-currency-remediation-team-split-ar.md §1)
+# القاعدة: لا يعدّل أحد ملفاً خارج مساراته. طلبات التغيير عبر Issue بعنوان [طلب-عقد].
+
+# يونس العفيف — محرك الخزينة والقيود والعملات
+/backend/src/modules/treasury/ @yunis
+/backend/src/modules/accounting/ @yunis
+/backend/src/modules/currency/ @yunis
+/backend/src/modules/expenses/ @yunis
+/backend/src/common/money/ @yunis
+
+# موسى العواضي — قاعدة البيانات والمبيعات/POS والكاشير
+/supabase/migrations/ @mousa
+/supabase/migrations/README.md @mousa
+/backend/src/modules/sales/ @mousa
+/backend/src/modules/purchasing/ @mousa
+/backend/src/modules/stock/services/opening-balance* @mousa
+/backend/src/modules/cashier/ @mousa
+/backend/src/modules/finance-maintenance/ @mousa
+/backend/src/app.module.ts @mousa
+/src/integrations/supabase/types.ts @mousa
+
+# عماد الجماعي — الواجهات والتقارير وتجربة الكاشير
+# (كل ما في src عدا الملف المولَّد أعلاه)
+/src/ @emad
+/e2e/ @emad
+!/src/integrations/supabase/types.ts @mousa

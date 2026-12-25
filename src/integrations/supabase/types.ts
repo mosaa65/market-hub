@@ -1985,57 +1985,87 @@ export type Database = {
       };
     };
     Functions: {
-      request_backup_job: {
+      allocate_sales_invoice_item_batches: {
         Args: {
-          p_kind: string;
-          p_target_file?: string | null;
-          p_note?: string | null;
-        };
-        Returns: Database["public"]["Tables"]["backup_jobs"]["Row"];
-      };
-      cancel_backup_job: {
-        Args: {
-          p_job_id: string;
-        };
-        Returns: Database["public"]["Tables"]["backup_jobs"]["Row"];
-      };
-      activate_fixed_asset: {
-        Args: {
-          p_asset_id: string;
-        };
-        Returns: boolean;
-      };
-      adjust_loyalty: {
-        Args: {
-          _customer: string;
-          _points: number;
-          _kind: string;
-          _note: string;
+
         };
         Returns: string;
       };
-      backup_export_all: {
+      assert_payment_splits_balance: {
         Args: {
-          p_max_log_rows?: number;
+
         };
-        Returns: Json;
+        Returns: string;
       };
-      backup_restore_all: {
+      assert_period_open: {
         Args: {
-          p_payload: Json;
+          p_date: string;
         };
-        Returns: Json;
+        Returns: string;
       };
-      backup_schema_fingerprint: {
-        Args: Record<PropertyKey, never>;
+      assert_split_payment_document_balance: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      assign_account_costing_scope_from_parent: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      audit_item_policy_snapshot: {
+        Args: {
+          p_item_id: string;
+          p_action: string;
+          p_before: Json;
+          p_after: Json;
+          p_source: string;
+        };
+        Returns: string;
+      };
+      backup_settings_before_write: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      business_now: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      business_timestamp: {
+        Args: {
+          p_date: string;
+          p_time?: string;
+        };
+        Returns: string;
+      };
+      business_timezone: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      business_today: {
+        Args: {
+
+        };
         Returns: string;
       };
       can_author_payment_methods: {
-        Args: Record<PropertyKey, never>;
+        Args: {
+
+        };
         Returns: boolean;
       };
       can_operate_milling: {
-        Args: Record<PropertyKey, never>;
+        Args: {
+
+        };
         Returns: boolean;
       };
       can_read_expense_entry: {
@@ -2052,181 +2082,54 @@ export type Database = {
         Returns: boolean;
       };
       can_view_milling: {
-        Args: Record<PropertyKey, never>;
+        Args: {
+
+        };
         Returns: boolean;
       };
-      cancel_expense: {
+      cancel_backup_job: {
         Args: {
-          p_entry_id: string;
-          p_reason: string;
-          p_expected_version?: number;
+          p_job_id: string;
         };
         Returns: string;
       };
-      close_expense: {
+      capture_milling_service_estimate_from_intake: {
         Args: {
-          p_entry_id: string;
+
         };
         Returns: string;
       };
-      close_fiscal_year: {
+      company_costing_method: {
         Args: {
-          p_year: number;
+
         };
         Returns: string;
       };
-      consume_internal_supplies: {
+      consume_purchase_return_item_batches: {
         Args: {
-          _warehouse_id: string;
+
+        };
+        Returns: string;
+      };
+      create_opening_balance: {
+        Args: {
+          _effective_date: string;
           _lines: Json;
-          _notes: string;
+          _notes?: string;
         };
         Returns: string;
       };
-      create_expense: {
+      customer_balance_lock: {
         Args: {
-          p_lines: Json;
-          p_expense_date?: string;
-          p_due_date?: string;
-          p_entry_type?: string;
-          p_payee_type?: string;
-          p_payee_name?: string;
-          p_supplier_id?: string;
-          p_employee_id?: string;
-          p_warehouse_id?: string;
-          p_cost_center_id?: string;
-          p_project_id?: string;
-          p_description?: string;
-          p_note?: string;
-          p_tax_mode?: string;
-          p_reference?: string;
-          p_submit?: boolean;
+          p_customer_id: string;
         };
-        Returns: string;
+        Returns: number;
       };
-      create_journal_entry: {
+      customer_balance_reconciliation_report: {
         Args: {
-          p_memo: string;
-          p_entry_date: string;
-          p_source_type: string;
-          p_source_id: string;
-          p_is_system: boolean;
-          p_lines: Json;
+
         };
-        Returns: string;
-      };
-      create_milling_service_document: {
-        Args: {
-          _customer_id: string;
-          _warehouse_id: string;
-          _grain_item_id: string;
-          _bags: number;
-          _kg: number;
-          _service_item_id: string;
-          _service_unit_price: number;
-          _discount: number;
-          _payment_method: string;
-          _paid: number;
-          _notes: string;
-        };
-        Returns: Json;
-      };
-      create_purchase: {
-        Args: {
-          _warehouse_id: string;
-          _supplier_id: string;
-          _payment_method: string;
-          _paid: number;
-          _discount: number;
-          _note: string;
-          _items: Json;
-        };
-        Returns: string;
-      };
-      create_purchase_return: {
-        Args: {
-          _invoice_id: string;
-          _warehouse_id: string;
-          _supplier_id: string;
-          _refund_method: string;
-          _note: string;
-          _items: Json;
-        };
-        Returns: string;
-      };
-      create_sale: {
-        Args: {
-          _warehouse_id: string;
-          _customer_id: string;
-          _payment_method: string;
-          _paid: number;
-          _discount: number;
-          _note: string;
-          _items: Json;
-        };
-        Returns: string;
-      };
-      create_sales_return: {
-        Args: {
-          _invoice_id: string;
-          _warehouse_id: string;
-          _customer_id: string;
-          _refund_method: string;
-          _note: string;
-          _items: Json;
-        };
-        Returns: string;
-      };
-      create_stock_transfer: {
-        Args: {
-          _from: string;
-          _to: string;
-          _note: string;
-          _items: Json;
-        };
-        Returns: string;
-      };
-      create_tenant_payment_method: {
-        Args: {
-          p_name_ar: string;
-          p_name_en: string;
-          p_icon_key: string;
-          p_legacy_id: string;
-          p_ledger_kind: string;
-          p_contexts?: string[];
-          p_requires_reference?: boolean;
-        };
-        Returns: string;
-      };
-      custody_intake: {
-        Args: {
-          _customer_id: string;
-          _warehouse_id: string;
-          _item_id: string;
-          _bags: number;
-          _kg: number;
-          _notes: string;
-        };
-        Returns: string;
-      };
-      custody_link_invoice: {
-        Args: {
-          _custody_entry_id: string;
-          _invoice_id: string;
-        };
-        Returns: string;
-      };
-      custody_milling: {
-        Args: {
-          _customer_id: string;
-          _warehouse_id: string;
-          _grain_item_id: string;
-          _bags_out: number;
-          _kg_out: number;
-          _outputs: Json;
-          _notes: string;
-        };
-        Returns: string;
+        Returns: Json[];
       };
       customer_credit_limit_allows: {
         Args: {
@@ -2235,29 +2138,56 @@ export type Database = {
         };
         Returns: boolean;
       };
-      decide_expense: {
-        Args: {
-          p_entry_id: string;
-          p_approve: boolean;
-          p_reason?: string;
-          p_expected_version?: number;
-        };
-        Returns: string;
-      };
       delete_expense_category: {
         Args: {
           p_id: string;
         };
         Returns: string;
       };
-      dispose_fixed_asset: {
+      derive_payment_status: {
         Args: {
-          p_asset_id: string;
-          p_disposal_date: string;
-          p_proceeds?: number;
-          p_proceeds_account?: string;
+          p_paid: number;
+          p_total: number;
         };
         Returns: string;
+      };
+      enforce_invoice_product_flags: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      expense_actor: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      expense_assert_capability: {
+        Args: {
+          p_user: string;
+          p_capability: string;
+        };
+        Returns: string;
+      };
+      expense_can: {
+        Args: {
+          p_user: string;
+          p_capability: string;
+        };
+        Returns: boolean;
+      };
+      expense_category_management: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      expense_category_postable_accounts: {
+        Args: {
+
+        };
+        Returns: Json[];
       };
       expense_detail: {
         Args: {
@@ -2265,24 +2195,82 @@ export type Database = {
         };
         Returns: Json;
       };
+      expense_line_net: {
+        Args: {
+          p_gross: number;
+          p_tax_rate: number;
+          p_mode: string;
+        };
+        Returns: number;
+      };
+      expense_line_production_base_amount: {
+        Args: {
+          p_net_amount: number;
+          p_tax_amount: number;
+          p_tax_recoverable: boolean;
+        };
+        Returns: number;
+      };
+      expense_log_action: {
+        Args: {
+          p_entry_id: string;
+          p_action: string;
+          p_from: string;
+          p_to: string;
+          p_reason?: string;
+          p_actor?: string;
+        };
+        Returns: string;
+      };
       expense_lookups: {
         Args: {
           p_include_archived?: boolean;
         };
         Returns: Json;
       };
-      expense_report: {
+      expense_posting_account_code: {
         Args: {
-          p_group_by?: string;
-          p_date_from?: string;
-          p_date_to?: string;
-          p_status?: string[];
-          p_warehouse_id?: string;
-          p_cost_center_id?: string;
-          p_project_id?: string;
-          p_limit?: number;
+          p_role: string;
         };
-        Returns: Json[];
+        Returns: string;
+      };
+      expense_required_approval_rank: {
+        Args: {
+          p_amount: number;
+        };
+        Returns: number;
+      };
+      expense_reverse_supplier_ledger: {
+        Args: {
+          p_supplier_id: string;
+          p_source_key: string;
+          p_reference_type: string;
+          p_reference_id: string;
+          p_reversal_key: string;
+          p_note?: string;
+          p_actor?: string;
+        };
+        Returns: string;
+      };
+      expense_role_rank: {
+        Args: {
+          p_user: string;
+        };
+        Returns: number;
+      };
+      expense_round: {
+        Args: {
+          p_value: number;
+        };
+        Returns: number;
+      };
+      expense_settlement_status: {
+        Args: {
+          p_current: string;
+          p_paid: number;
+          p_total: number;
+        };
+        Returns: string;
       };
       expense_summary: {
         Args: {
@@ -2291,6 +2279,28 @@ export type Database = {
           p_warehouse_id?: string;
         };
         Returns: Json;
+      };
+      expense_write_supplier_ledger: {
+        Args: {
+          p_supplier_id: string;
+          p_entry_type: string;
+          p_side: string;
+          p_amount: number;
+          p_reference_type: string;
+          p_reference_id: string;
+          p_source_key: string;
+          p_due_date?: string;
+          p_occurred_at?: string;
+          p_note?: string;
+          p_actor?: string;
+        };
+        Returns: string;
+      };
+      fn_document_numbering_sequence_name: {
+        Args: {
+          p_document_type: string;
+        };
+        Returns: string;
       };
       fn_format_document_number: {
         Args: {
@@ -2323,42 +2333,254 @@ export type Database = {
         };
         Returns: string;
       };
-      fn_set_document_numbering: {
+      get_chart_of_accounts_tree: {
         Args: {
-          p_document_type: string;
-          p_prefix?: string;
-          p_format_tokens?: string;
-          p_padding?: number;
-          p_date_part?: string;
-          p_separator?: string;
-          p_reset_policy?: string;
-          p_next_value?: number;
+
         };
-        Returns: string;
+        Returns: Json[];
       };
-      generate_tax_declaration: {
+      get_company_cost_layer_totals: {
         Args: {
-          p_start_date: string;
-          p_end_date: string;
+          p_warehouse_id?: string;
+        };
+        Returns: Json[];
+      };
+      get_dashboard_inventory_summary: {
+        Args: {
+
         };
         Returns: Json;
       };
-      get_chart_of_accounts_tree: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json[];
-      };
-      get_supplier_statement: {
+      gin_extract_query_trgm: {
         Args: {
-          p_supplier_id: string;
-          p_start_date?: string;
-          p_end_date?: string;
+          arg1: string;
+          arg2: string;
+          arg3: number;
+          arg4: string;
+          arg5: string;
+          arg6: string;
+          arg7: string;
         };
-        Returns: Json[];
+        Returns: string;
+      };
+      gin_extract_value_trgm: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: string;
+      };
+      gin_trgm_consistent: {
+        Args: {
+          arg1: string;
+          arg2: number;
+          arg3: string;
+          arg4: number;
+          arg5: string;
+          arg6: string;
+          arg7: string;
+          arg8: string;
+        };
+        Returns: boolean;
+      };
+      gin_trgm_triconsistent: {
+        Args: {
+          arg1: string;
+          arg2: number;
+          arg3: string;
+          arg4: number;
+          arg5: string;
+          arg6: string;
+          arg7: string;
+        };
+        Returns: string;
+      };
+      grain_types_output_map_ratio_is_valid: {
+        Args: {
+          p_output_map: Json;
+        };
+        Returns: boolean;
+      };
+      gtrgm_compress: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string;
+      };
+      gtrgm_consistent: {
+        Args: {
+          arg1: string;
+          arg2: string;
+          arg3: number;
+          arg4: string;
+          arg5: string;
+        };
+        Returns: boolean;
+      };
+      gtrgm_decompress: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string;
+      };
+      gtrgm_distance: {
+        Args: {
+          arg1: string;
+          arg2: string;
+          arg3: number;
+          arg4: string;
+          arg5: string;
+        };
+        Returns: number;
+      };
+      gtrgm_in: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string;
+      };
+      gtrgm_options: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string;
+      };
+      gtrgm_out: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string;
+      };
+      gtrgm_penalty: {
+        Args: {
+          arg1: string;
+          arg2: string;
+          arg3: string;
+        };
+        Returns: string;
+      };
+      gtrgm_picksplit: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: string;
+      };
+      gtrgm_same: {
+        Args: {
+          arg1: string;
+          arg2: string;
+          arg3: string;
+        };
+        Returns: string;
+      };
+      gtrgm_union: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: string;
+      };
+      guard_allocated_expense_reversal: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_company_production_material_scope: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_company_stock_movement_scope: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_expense_category_workflow_account: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_expense_draft_post_reason: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_four_payment_method_catalogue: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_four_payment_method_write: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_production_company_stock_scope: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_purchase_invoice_walk_in_name: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_purchase_return_item_origin: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_reverse_production_with_shared_expenses: {
+        Args: {
+          p_order_id: string;
+        };
+        Returns: string;
+      };
+      guard_sales_invoice_walk_in_name: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_split_tender_approved: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      guard_supplier_payment_cash_supplier: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      handle_new_user: {
+        Args: {
+
+        };
+        Returns: string;
       };
       has_role: {
         Args: {
           _user_id: string;
           _role: string;
+        };
+        Returns: boolean;
+      };
+      is_cash_supplier: {
+        Args: {
+          p_supplier_id: string;
         };
         Returns: boolean;
       };
@@ -2383,12 +2605,6 @@ export type Database = {
       is_system_customer: {
         Args: {
           p_customer_id: string;
-        };
-        Returns: boolean;
-      };
-      is_system_supplier: {
-        Args: {
-          p_supplier_id: string;
         };
         Returns: boolean;
       };
@@ -2446,19 +2662,96 @@ export type Database = {
         };
         Returns: Json[];
       };
-      open_fiscal_year: {
+      next_expense_reference: {
         Args: {
-          p_year: number;
-        };
-        Returns: number;
-      };
-      pay_tax_settlement: {
-        Args: {
-          p_settlement_id: string;
-          p_payment_date?: string;
-          p_payment_account?: string;
+
         };
         Returns: string;
+      };
+      next_invoice_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_journal_number: {
+        Args: {
+          p_date: string;
+        };
+        Returns: string;
+      };
+      next_purchase_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_purchase_return_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_sales_return_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_stock_adjustment_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_stock_opening_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_supplier_voucher_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      next_transfer_number: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      normalize_auth_user_token_columns: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      payment_method_catalog_id: {
+        Args: {
+          p_stored: string;
+        };
+        Returns: string;
+      };
+      payment_method_catalog_view: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      payment_method_clean_label: {
+        Args: {
+          p_label: string;
+        };
+        Returns: string;
+      };
+      payment_method_is_allowed: {
+        Args: {
+          p_value: string;
+          p_context: string;
+        };
+        Returns: boolean;
       };
       payment_method_ledger_account: {
         Args: {
@@ -2466,102 +2759,257 @@ export type Database = {
         };
         Returns: string;
       };
-      post_expense: {
-        Args: {
-          p_entry_id: string;
-          p_expected_version?: number;
-          p_pay_now?: boolean;
-          p_payment_method?: string;
-          p_account_label?: string;
-          p_payment_date?: string;
-          p_idempotency_key?: string;
-          p_account_id?: string;
-        };
-        Returns: string;
-      };
-      post_purchase_invoice: {
-        Args: {
-          p_invoice_id: string;
-        };
-        Returns: string;
-      };
-      post_sales_invoice: {
-        Args: {
-          p_invoice_id: string;
-        };
-        Returns: string;
-      };
-      post_stock_delta: {
-        Args: {
-          p_product_id: string;
-          p_warehouse_id: string;
-          p_signed_qty: number;
-          p_unit_cost?: number;
-          p_movement_kind?: string;
-          p_source_type?: string;
-          p_source_id?: string;
-          p_note?: string;
-          p_owner_type?: string;
-          p_owner_id?: string;
-          p_movement_type_legacy?: string;
-        };
-        Returns: string;
-      };
-      post_stock_settlement: {
-        Args: {
-          p_warehouse_id: string;
-          p_reason: string;
-          p_note: string | null;
-          p_lines: Json;
-        };
-        Returns: string;
-      };
-      product_reference_counts: {
-        Args: {
-          p_product_id: string;
-        };
-        Returns: Json;
-      };
-      record_customer_payment: {
-        Args: {
-          _customer_id: string;
-          _invoice_id: string;
-          _amount: number;
-          _method: string;
-          _payment_date: string;
-          _note: string;
-        };
-        Returns: string;
-      };
-      record_expense_payment: {
-        Args: {
-          p_entry_id: string;
-          p_amount: number;
-          p_payment_date?: string;
-          p_payment_method?: string;
-          p_account_label?: string;
-          p_reference_no?: string;
-          p_note?: string;
-          p_idempotency_key?: string;
-          p_account_id?: string;
-        };
-        Returns: string;
-      };
-      record_supplier_payment: {
-        Args: {
-          p_supplier_id: string;
-          p_amount: number;
-          p_payment_method?: string;
-          p_account_code?: string;
-          p_payment_date?: string;
-          p_notes?: string;
-          p_due_date?: string;
-        };
-        Returns: Json;
-      };
-      remove_tenant_payment_method: {
+      payment_method_legacy_id: {
         Args: {
           p_id: string;
+        };
+        Returns: string;
+      };
+      payment_method_resolve_id: {
+        Args: {
+          p_value: string;
+        };
+        Returns: string;
+      };
+      payment_method_settings_guard: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      payment_methods_authoring_guard: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      payment_methods_delete_guard: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      platform_admin_audit: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      platform_admin_audit_self: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      policy_runtime_functions: {
+        Args: {
+
+        };
+        Returns: string[];
+      };
+      post_opening_balance: {
+        Args: {
+          _document_id: string;
+        };
+        Returns: string;
+      };
+      prevent_last_active_store_owner_removal: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      product_quantity_in_base: {
+        Args: {
+          _product_id: string;
+          _quantity: number;
+          _unit_id: string;
+          _direction: string;
+        };
+        Returns: number;
+      };
+      product_uom_factor: {
+        Args: {
+          _product_id: string;
+          _unit_id: string;
+          _direction: string;
+        };
+        Returns: number;
+      };
+      product_uom_price: {
+        Args: {
+          _product_id: string;
+          _unit_id: string;
+          _direction: string;
+          _company_id?: number;
+        };
+        Returns: number;
+      };
+      production_cost_sources: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      production_expense_line_available: {
+        Args: {
+          p_expense_line_id: string;
+        };
+        Returns: Json[];
+      };
+      production_guard_cost_allocation_write: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      production_guard_posted_void_output: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      production_inventory_account_code: {
+        Args: {
+          p_class: string;
+        };
+        Returns: string;
+      };
+      production_link_movement_to_order: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      production_mass_in_kg: {
+        Args: {
+          p_product_id: string;
+          p_base_quantity: number;
+        };
+        Returns: number;
+      };
+      production_order_cost_detail: {
+        Args: {
+          p_order_id: string;
+        };
+        Returns: Json;
+      };
+      production_order_history: {
+        Args: {
+          p_limit?: number;
+        };
+        Returns: Json[];
+      };
+      production_output_has_downstream_use: {
+        Args: {
+          p_output_id: string;
+        };
+        Returns: boolean;
+      };
+      production_product_is_company_stock: {
+        Args: {
+          p_product_id: string;
+        };
+        Returns: boolean;
+      };
+      production_quantity_in_base: {
+        Args: {
+          p_product_id: string;
+          p_quantity: number;
+          p_uom_id: string;
+        };
+        Returns: number;
+      };
+      purchase_invoice_returnable_quantities: {
+        Args: {
+          p_invoice_id: string;
+        };
+        Returns: Json[];
+      };
+      recalculate_customer_balance: {
+        Args: {
+          p_customer_id: string;
+        };
+        Returns: Json;
+      };
+      recalculate_supplier_balance: {
+        Args: {
+          p_supplier_id: string;
+          p_reason?: string;
+        };
+        Returns: number;
+      };
+      reject_cash_supplier_opening_balance: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      reject_custody_items_in_commercial_documents: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      reject_paid_credit_sale_creation: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      request_backup_job: {
+        Args: {
+          p_kind: string;
+          p_target_file?: string;
+          p_note?: string;
+        };
+        Returns: string;
+      };
+      require_purchase_batch_for_batch_items: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      required_payment_ledger_accounts: {
+        Args: {
+
+        };
+        Returns: Json[];
+      };
+      resolve_default_settlement_vessel: {
+        Args: {
+          p_method: string;
+        };
+        Returns: Json[];
+      };
+      resolve_document_settlement_account: {
+        Args: {
+          p_payment_method: string;
+          p_cashbox_id?: string;
+          p_bank_account_id?: string;
+          p_payment_method_id?: string;
+        };
+        Returns: string;
+      };
+      resolve_purchase_line: {
+        Args: {
+          p_line: Json;
+          o_product_id: string;
+          o_quantity: string;
+          o_line_type: string;
+          o_stock_effect: string;
+        };
+        Returns: string;
+      };
+      resolve_sale_line: {
+        Args: {
+          p_line: Json;
+          o_product_id: string;
+          o_quantity: string;
+          o_line_type: string;
+          o_stock_effect: string;
+          o_service_name: string;
         };
         Returns: string;
       };
@@ -2573,64 +3021,41 @@ export type Database = {
         };
         Returns: number;
       };
-      resolve_product_barcode: {
+      resolve_writable_payment_method: {
         Args: {
-          _barcode: string;
-          _company_id?: number;
-        };
-        Returns: {
-          product_id: string;
-          uom_id: string | null;
-          factor_to_base: number;
-          sale_price: number;
-        }[];
-      };
-      reverse_expense: {
-        Args: {
-          p_entry_id: string;
-          p_reason?: string;
+          p_value: string;
+          p_context: string;
+          p_strict_context?: boolean;
         };
         Returns: string;
       };
-      reverse_expense_payment: {
+      restore_sales_return_item_batches: {
         Args: {
-          p_payment_id: string;
-          p_reason?: string;
+
         };
         Returns: string;
       };
-      reverse_journal_entry: {
+      reverse_opening_balance: {
         Args: {
-          p_entry_id: string;
-          p_reason: string;
+          _document_id: string;
+          _reason: string;
         };
         Returns: string;
       };
-      run_batch_amortization: {
+      rpc_allowlist: {
         Args: {
-          p_date?: string;
+
         };
-        Returns: Json;
+        Returns: string[];
       };
-      run_batch_depreciation: {
+      sales_line_cost: {
         Args: {
-          p_date?: string;
+          p_item_id: string;
+          p_invoice_id: string;
+          p_quantity: number;
+          p_line_type?: string;
         };
-        Returns: Json;
-      };
-      run_contract_amortization: {
-        Args: {
-          p_contract_id: string;
-          p_date?: string;
-        };
-        Returns: string;
-      };
-      run_depreciation: {
-        Args: {
-          p_asset_id: string;
-          p_date?: string;
-        };
-        Returns: string;
+        Returns: number;
       };
       save_expense_category: {
         Args: {
@@ -2640,24 +3065,15 @@ export type Database = {
           p_sort_order?: number;
           p_notes?: string;
           p_is_active?: boolean;
+          p_account_id?: string;
         };
         Returns: string;
       };
-      search_products: {
+      set_limit: {
         Args: {
-          p_query?: string;
-          p_category_id?: string;
-          p_brand_id?: string;
-          p_unit_id?: string;
-          p_origin_id?: string;
-          p_active?: boolean;
-          p_low_stock?: boolean;
-          p_sort_key?: string;
-          p_sort_dir?: string;
-          p_limit?: number;
-          p_offset?: number;
+          arg1: number;
         };
-        Returns: Json[];
+        Returns: number;
       };
       set_period_status: {
         Args: {
@@ -2666,146 +3082,297 @@ export type Database = {
         };
         Returns: boolean;
       };
-      set_production_expense_category_eligibility: {
-        Args: { p_category_id: string; p_eligible: boolean };
+      show_limit: {
+        Args: {
+
+        };
+        Returns: number;
+      };
+      show_trgm: {
+        Args: {
+          arg1: string;
+        };
+        Returns: string[];
+      };
+      similarity: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      similarity_dist: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      similarity_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
         Returns: boolean;
       };
-      expense_category_management: {
-        Args: Record<PropertyKey, never>;
-        Returns: {
-          id: string;
-          name: string;
-          name_ar: string | null;
-          notes: string | null;
-          is_active: boolean;
-          production_cost_eligible: boolean;
-          account_id: string | null;
-          account_code: string | null;
-          account_name_ar: string | null;
-        }[];
-      };
-      expense_category_postable_accounts: {
-        Args: Record<PropertyKey, never>;
-        Returns: { id: string; code: string; name_ar: string | null }[];
-      };
-      set_expense_category_account: {
-        Args: { p_category_id: string; p_account_id: string | null };
-        Returns: Json;
-      };
-      settle_tax_period: {
+      strict_word_similarity: {
         Args: {
-          p_start_date: string;
-          p_end_date: string;
-          p_period_number: string;
-          p_settlement_date?: string;
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      strict_word_similarity_commutator_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: boolean;
+      };
+      strict_word_similarity_dist_commutator_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      strict_word_similarity_dist_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      strict_word_similarity_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: boolean;
+      };
+      sync_item_class_from_policy: {
+        Args: {
+
         };
         Returns: string;
       };
-      smart_manufacture: {
+      sync_product_base_uom: {
         Args: {
-          _warehouse_id: string;
-          _grain_item_id: string;
-          _grain_qty: number;
-          _outputs: Json;
-          _notes: string;
-          _grain_uom_id?: string | null;
+
         };
         Returns: string;
       };
-      production_order_history: {
-        Args: { p_limit?: number };
-        Returns: Json;
-      };
-      production_order_cost_detail: {
-        Args: { p_order_id: string };
-        Returns: Json;
-      };
-      production_order_cost_check: {
-        Args: { p_order_id: string };
-        Returns: Json;
-      };
-      create_and_post_production_order: {
+      sync_product_cost_price_from_layer: {
         Args: {
-          p_warehouse_id: string;
-          p_cost_center_id: string;
-          p_production_date: string;
-          p_notes: string | null;
-          p_materials: Json;
-          p_outputs: Json;
-          p_expenses?: Json;
-          p_losses?: Json;
+
         };
         Returns: string;
       };
-      reverse_production_order: {
-        Args: { p_order_id: string; p_reason: string };
-        Returns: string;
-      };
-      create_production_order: {
+      sync_purchase_invoice_item_batch: {
         Args: {
-          p_warehouse_id: string;
-          p_cost_center_id: string;
-          p_production_date?: string;
-          p_notes?: string | null;
+
         };
         Returns: string;
       };
-      complete_production_order: {
+      tg_customer_ledger_sync_balance: {
         Args: {
-          p_order_id: string;
-          p_materials: Json;
-          p_outputs: Json;
-          p_expenses?: Json;
-          p_losses?: Json;
+
         };
         Returns: string;
       };
-      production_cost_sources: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json[];
-      };
-      submit_expense: {
+      tg_customer_ledger_system_guard: {
         Args: {
-          p_entry_id: string;
-          p_expected_version?: number;
+
         };
         Returns: string;
       };
-      update_expense: {
+      tg_customers_system_guard: {
         Args: {
-          p_entry_id: string;
-          p_expected_version: number;
-          p_lines: Json;
-          p_expense_date?: string;
-          p_due_date?: string;
-          p_entry_type?: string;
-          p_payee_type?: string;
-          p_payee_name?: string;
-          p_supplier_id?: string;
-          p_employee_id?: string;
-          p_warehouse_id?: string;
-          p_cost_center_id?: string;
-          p_project_id?: string;
-          p_description?: string;
-          p_note?: string;
-          p_tax_mode?: string;
+
         };
         Returns: string;
       };
-      update_payment_method_identity: {
+      tg_expense_capture_approval_rank: {
         Args: {
-          p_id: string;
-          p_name_ar?: string;
-          p_name_en?: string;
-          p_icon_key?: string;
+
         };
-        Returns: Json[];
+        Returns: string;
       };
-      warehouse_reference_counts: {
+      tg_expense_entries_guard: {
         Args: {
-          p_warehouse_id: string;
+
         };
-        Returns: Json;
+        Returns: string;
+      };
+      tg_expense_lines_sync_total: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_expense_payments_sync_entry: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_guard_item_policy_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_journal_entries_no_delete: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_landed_cost_items_currency_guard: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_platform_admins_keep_superadmin: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_prevent_custody_doc_number_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_prevent_invoice_number_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_prevent_milling_doc_number_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_prevent_production_order_number_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_prevent_voucher_number_change: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_set_updated_at: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_stock_movements_engine_only: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_supplier_ledger_sync_balance: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      tg_suppliers_system_guard: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      touch_grain_type_updated_at: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      trg_purchase_invoice_to_supplier_ledger: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      trg_purchase_return_to_supplier_ledger: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      unit_is_referenced: {
+        Args: {
+          p_unit_id: string;
+        };
+        Returns: boolean;
+      };
+      unit_product_usage_count: {
+        Args: {
+          p_unit_id: string;
+        };
+        Returns: number;
+      };
+      update_opening_balance: {
+        Args: {
+          _document_id: string;
+          _effective_date: string;
+          _lines: Json;
+          _notes?: string;
+        };
+        Returns: string;
+      };
+      validate_expense_category_account: {
+        Args: {
+
+        };
+        Returns: string;
+      };
+      word_similarity: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      word_similarity_commutator_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: boolean;
+      };
+      word_similarity_dist_commutator_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      word_similarity_dist_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: number;
+      };
+      word_similarity_op: {
+        Args: {
+          arg1: string;
+          arg2: string;
+        };
+        Returns: boolean;
       };
     };
     Enums: {
