@@ -115,6 +115,8 @@ type OutputDraft = {
   uomId: string;
   batchNumber: string;
   expiryDate: string;
+  /** سعر/قيمة التوزيع للوحدة (اختياري): فراغ = توزيع تلقائي بالوزن. */
+  allocationValue: string;
 };
 type ExpenseDraft = { expenseLineId: string; amount: string; basis: string; note: string };
 type DirectCostDraft = {
@@ -148,6 +150,7 @@ const blankOutput = (): OutputDraft => ({
   uomId: "",
   batchNumber: "",
   expiryDate: "",
+  allocationValue: "",
 });
 const blankDirectCost = (defaultCategoryId = ""): DirectCostDraft => ({
   categoryId: defaultCategoryId,
@@ -568,6 +571,10 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         uomId: o.uom_id ?? o.base_uom_id ?? "",
         batchNumber: o.batch_number ?? "",
         expiryDate: o.expiry_date ? String(o.expiry_date).slice(0, 10) : "",
+        allocationValue:
+          o.allocation_value_per_base != null && Number(o.allocation_value_per_base) > 0
+            ? String(Number(o.allocation_value_per_base))
+            : "",
       })),
     );
 
@@ -761,9 +768,18 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
   const handlePickOutput = (product: ProductionProduct) => {
     const newIdx = outputs.length;
+    const defaultValue =
+      product.sale_price && product.sale_price > 0 ? String(product.sale_price) : "";
     setOutputs((current) => [
       ...current,
-      { productId: product.id, quantity: "", uomId: "", batchNumber: "", expiryDate: "" },
+      {
+        productId: product.id,
+        quantity: "",
+        uomId: "",
+        batchNumber: "",
+        expiryDate: "",
+        allocationValue: defaultValue,
+      },
     ]);
     setFocusOutputKey(outputLineKey(product.id, newIdx));
     setFocusOutputRequest((n) => n + 1);
@@ -859,6 +875,67 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const estimatedConversionCost = directCostsTotal + allocatedExpensesTotal;
   const estimatedTotalRunCost = estimatedMaterialCost + estimatedConversionCost;
 
+  // معاينة توزيع تكلفة التشغيلة على النواتج — بنفس قاعدة الخادم:
+  // قيمة صريحة لكل ناتج (إن أدخلها المستخدم) ← وإلا بالوزن (كجم) ← وإلا بالكمية.
+  const outputAllocationPreview = useMemo(() => {
+    const rows = outputs
+      .map((line, index) => {
+        const product = selectedOutputs[index];
+        const qty = Number(line.quantity) || 0;
+        if (!product || qty <= 0) return null;
+        const uom = selectedUom(product, line.uomId);
+        const baseQty = qty * Number(uom?.factor ?? 1);
+        const baseUnit = unitById.get(product.base_uom_id ?? product.unit_id ?? "");
+        const massKg =
+          baseUnit?.dimension_code === "MASS" && baseUnit.factor_to_reference
+            ? (baseQty * Number(baseUnit.factor_to_reference)) /
+              Number(kiloUnit?.factor_to_reference ?? 1000)
+            : product.package_weight_kg
+              ? baseQty * Number(product.package_weight_kg)
+              : null;
+        const typedValue = Number(line.allocationValue);
+        const explicitValue =
+          Number.isFinite(typedValue) && typedValue > 0
+            ? typedValue
+            : product.sale_price && Number(product.sale_price) > 0
+              ? Number(product.sale_price)
+              : null;
+        return { index: index, baseQty, massKg, explicitValue };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+
+    const allExplicit = rows.every((r) => r.explicitValue !== null && r.explicitValue > 0);
+    const distinctValues = new Set(rows.map((r) => Number((r.explicitValue ?? 0).toFixed(9))));
+    const useExplicit = allExplicit && (rows.length === 1 || distinctValues.size > 1);
+    const allMass = rows.every((r) => r.massKg != null && r.massKg > 0);
+    const weights = rows.map((r) =>
+      useExplicit
+        ? r.baseQty * (r.explicitValue as number)
+        : allMass
+          ? (r.massKg as number)
+          : r.baseQty,
+    );
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    const byIndex = new Map<number, number>();
+    rows.forEach((r, i) => {
+      byIndex.set(
+        r.index,
+        totalWeight > 0 ? (estimatedTotalRunCost * weights[i]) / totalWeight : 0,
+      );
+    });
+    return {
+      byIndex,
+      mode: useExplicit ? ("VALUE" as const) : allMass ? ("MASS" as const) : ("QTY" as const),
+    };
+  }, [
+    outputs,
+    selectedOutputs,
+    unitById,
+    kiloUnit?.factor_to_reference,
+    estimatedTotalRunCost,
+    selectedUom,
+  ]);
+
   const submit = useMutation({
     mutationFn: async () => {
       const cleanMaterials: ProductionMaterialInput[] = materials.map((line) => ({
@@ -868,15 +945,15 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         batch_id: line.batchId || null,
       }));
       const cleanOutputs: ProductionOutputInput[] = outputs.map((line) => {
+        // قيمة التوزيع: من حقل «سعر التوزيع» الذي أدخله المستخدم، أو من سعر البيع الحقيقي للصنف.
+        // إن غابت تماماً نرسل null فيوزّع الخادم بالوزن (لا نرسل placeholder 1).
+        const typed = Number(line.allocationValue);
         const product = products.find((p) => p.id === line.productId);
-        // قيمة التوزيع يجب أن تكون حقيقية من سعر بيع/تكلفة الصنف؛ إن غابت لا نرسل placeholder
-        // (كان الرقم 1 يُجبر الخادم على التوزيع بالعدد فيختلّ نصيب الكيس 50 كجم مقابل 25 كجم).
-        // عند عدم توفرها يوزّع الخادم بالكتلة التلقائية.
         const explicitAllocValue =
-          product?.sale_price && product.sale_price > 0
-            ? product.sale_price
-            : product?.cost_price && product.cost_price > 0
-              ? product.cost_price
+          Number.isFinite(typed) && typed > 0
+            ? typed
+            : product?.sale_price && product.sale_price > 0
+              ? product.sale_price
               : null;
         return {
           product_id: line.productId,
@@ -1804,7 +1881,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   <ProductionLinesGrid
                     kind="output"
                     isRtl
-                    showCost={false}
+                    showCost
+                    priceEditable
+                    priceLabel="سعر التوزيع / تكلفة الوحدة"
                     focusLineKey={focusOutputKey}
                     focusLineRequest={focusOutputRequest}
                     lines={outputs
@@ -1814,6 +1893,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         const product = productsById.get(line.productId);
                         const choices = getUomChoices(product);
                         const uom = selectedUom(product, line.uomId);
+                        const preview = outputAllocationPreview.byIndex.get(index);
                         return {
                           index,
                           key: outputLineKey(line.productId, index),
@@ -1825,6 +1905,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                           quantity: line.quantity,
                           uomId: line.uomId || uom?.id || "",
                           units: choices,
+                          priceValue: line.allocationValue,
+                          unitCost:
+                            preview != null && (Number(line.quantity) || 0) > 0
+                              ? preview / (Number(line.quantity) || 1)
+                              : 0,
+                          allocatedPreview: preview,
                           hint: product?.package_weight_kg
                             ? `عبوة ${fmtNum(Number(product.package_weight_kg))} كجم`
                             : null,
@@ -1835,6 +1921,9 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       })}
                     onQuantityChange={(index, quantity) => updateOutput(index, { quantity })}
                     onUnitChange={(index, uomId) => updateOutput(index, { uomId })}
+                    onPriceChange={(index, allocationValue) =>
+                      updateOutput(index, { allocationValue })
+                    }
                     onBatchNumberChange={(index, batchNumber) =>
                       updateOutput(index, { batchNumber })
                     }

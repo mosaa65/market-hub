@@ -38,6 +38,7 @@ import {
   Percent,
   Wand2,
   ReceiptText,
+  Undo2,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { CustodyDeliveryFinder } from "@/components/milling/custody-delivery-finder";
@@ -54,6 +55,16 @@ import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labe
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "@/components/ui/sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { ModuleGuard } from "@/lib/modules";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -66,6 +77,7 @@ import {
 import {
   executeUpdateMillingOperation,
   getMillingOperationEditContext,
+  reverseMillingOperation,
 } from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
@@ -166,6 +178,8 @@ function MillingMillPage() {
   const isEditMode = Boolean(editId);
   const [editReason, setEditReason] = useState("");
   const [hydratedEditId, setHydratedEditId] = useState("");
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseReason, setReverseReason] = useState("");
 
   // الحقول الأساسية
   const [customerId, setCustomerId] = useState(initialCustomerId || "");
@@ -857,9 +871,7 @@ function MillingMillPage() {
           dieselProductId: operationCosts.dieselProductId || "",
           dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
           directLaborCost: Number(operationCosts.directLaborCost) || 0,
-          packaging: packagingPayload(packaging).packaging.filter(
-            (l) => l.billing === "INCLUDED",
-          ),
+          packaging: packagingPayload(packaging).packaging.filter((l) => l.billing === "INCLUDED"),
           notes: notes.trim() || null,
           editReason,
           expectedRevision: editContext.data?.revisionCount,
@@ -1105,6 +1117,32 @@ function MillingMillPage() {
     setSuccessPrintDoc(doc);
   }
 
+  // عكس الطحنة من شاشة التعديل (عندما تحجب فاتورة الأجور تعديل الكميات):
+  // يعكس كل الآثار ويلغي الفاتورة ثم يعود لسجل العمليات لإعادة التسجيل.
+  const reverseMutation = useMutation({
+    mutationFn: async () => {
+      if (!editId) return { ok: false as const, message: "لا توجد عملية محددة" };
+      const res = await reverseMillingOperation(editId, reverseReason.trim());
+      if (!res.ok) return { ok: false as const, message: res.message };
+      return { ok: true as const, data: res.data };
+    },
+    onSuccess: (res) => {
+      if (!res.ok) {
+        toast.error(res.message || "تعذر عكس الطحنة");
+        return;
+      }
+      toast.success(
+        `تم عكس الطحنة ${editId} — أُعيد ${fmtNum(res.data?.grainsReturnedKg ?? 0)} كجم حبوب للأمانة، أعد تسجيل العملية بالكميات الصحيحة`,
+      );
+      setReverseOpen(false);
+      setReverseReason("");
+      setHydratedEditId("");
+      void qc.invalidateQueries({ queryKey: ["milling"] });
+      void navigate({ to: "/milling/operations" });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
+  });
+
   // اختصار Ctrl+Enter للحفظ السريع
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -1216,11 +1254,23 @@ function MillingMillPage() {
                 ) : editContext.data?.reversedAt ? (
                   <p className="text-[11px] text-rose-500">هذه العملية معكوسة ولا يمكن تعديلها.</p>
                 ) : (editContext.data?.blockers?.length ?? 0) > 0 ? (
-                  <ul className="text-[11px] text-rose-500 list-disc ps-4">
-                    {editContext.data!.blockers.map((b) => (
-                      <li key={b}>{b}</li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <ul className="text-[11px] text-rose-500 list-disc ps-4">
+                      {editContext.data!.blockers.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                    {editContext.data!.blockers.some((b) => b.includes("فاتورة أجور")) && (
+                      <button
+                        type="button"
+                        onClick={() => setReverseOpen(true)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[11px] font-bold text-white shadow-xs transition hover:bg-rose-700 active:scale-95 cursor-pointer"
+                      >
+                        <Undo2 className="size-3.5" />
+                        عكس الطحنة ثم إعادة التسجيل
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <input
                     value={editReason}
@@ -2030,6 +2080,61 @@ function MillingMillPage() {
             title="معاينة وطباعة سند تشغيل وطحن الحبوب"
           />
         )}
+
+        {/* تأكيد عكس الطحنة من شاشة التعديل (عندما تحجب فاتورة الأجور التعديل) */}
+        <Dialog
+          open={reverseOpen}
+          onOpenChange={(open) => {
+            if (!reverseMutation.isPending) {
+              setReverseOpen(open);
+              if (!open) setReverseReason("");
+            }
+          }}
+        >
+          <DialogContent dir="rtl" className="sm:max-w-md">
+            <DialogHeader className="text-start">
+              <DialogTitle className="flex items-center gap-2">
+                <Undo2 className="size-5 text-rose-500" />
+                عكس الطحنة {editId}
+              </DialogTitle>
+              <DialogDescription>
+                ستُعكس كل آثار العملية (إعادة الحبوب للأمانة وسحب النواتج وإعادة الوقود ومواد التعبئة
+                وعكس القيود) وتُلغى فاتورة الأجور المرتبطة بها، ثم يمكنك إعادة تسجيلها بالكميات
+                الصحيحة. لا يمكن التراجع عن العكس.
+              </DialogDescription>
+            </DialogHeader>
+            <Textarea
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              placeholder="سبب العكس (إلزامي) — مثال: تصحيح كمية الدقيق"
+              rows={3}
+            />
+            <DialogFooter className="gap-2 sm:justify-start">
+              <Button
+                onClick={() => reverseMutation.mutate()}
+                disabled={reverseReason.trim().length < 3 || reverseMutation.isPending}
+                className="gap-2 bg-rose-600 text-white hover:bg-rose-700"
+              >
+                {reverseMutation.isPending ? (
+                  <RefreshCw className="size-4 animate-spin" />
+                ) : (
+                  <Undo2 className="size-4" />
+                )}
+                تأكيد العكس
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setReverseOpen(false);
+                  setReverseReason("");
+                }}
+                disabled={reverseMutation.isPending}
+              >
+                إلغاء
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </ModuleGuard>
   );

@@ -53,6 +53,13 @@ export interface ProductionGridLine {
   baseUnitLabel?: string;
   /** تكلفة الوحدة بالوحدة المختارة (متوسط مرجح تقديري). */
   unitCost?: number | null;
+  /**
+   * قيمة/سعر الوحدة القابل للتعديل (للنواتج): تُستخدم لتوزيع تكلفة التشغيلة
+   * بالقيمة النسبية. القيمة النصية تُمرَّر كما هي حتى لا تقفز أثناء الكتابة.
+   */
+  priceValue?: string;
+  /** إجمالي تقديري لنصيب هذا الناتج من تكلفة التشغيلة (للنواتج). */
+  allocatedPreview?: number | null;
   /** شارة صغيرة إضافية (مثلاً: وزن العبوة). */
   hint?: string | null;
   /** تتبع بالدفعات. */
@@ -70,6 +77,13 @@ export interface ProductionLinesGridProps {
   focusLineKey?: string | null;
   focusLineRequest?: number;
   showCost?: boolean;
+  /**
+   * جعل عمود «القيمة/السعر» قابلًا للكتابة (للنواتج): يرسم حقل إدخال مكان
+   * تكلفة الوحدة المعروضة بالقراءة فقط. يحتاج onPriceChange.
+   */
+  priceEditable?: boolean;
+  priceLabel?: string;
+  onPriceChange?: (index: number, value: string) => void;
   onQuantityChange: (index: number, quantity: string) => void;
   onUnitChange: (index: number, uomId: string) => void;
   onBatchChange?: (index: number, batchId: string) => void;
@@ -220,6 +234,9 @@ export function ProductionLinesGrid({
   focusLineKey,
   focusLineRequest = 0,
   showCost = kind === "material",
+  priceEditable = false,
+  priceLabel,
+  onPriceChange,
   onQuantityChange,
   onUnitChange,
   onBatchChange,
@@ -338,7 +355,7 @@ export function ProductionLinesGrid({
                 {showCost && (
                   <>
                     <th className="w-28 px-2 py-2.5 text-center">
-                      {isRtl ? "تكلفة الوحدة" : "Unit cost"}
+                      {priceLabel ?? (isRtl ? "تكلفة الوحدة" : "Unit cost")}
                     </th>
                     <th className="w-28 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
                   </>
@@ -443,17 +460,59 @@ export function ProductionLinesGrid({
                     {showCost && (
                       <>
                         <td className="px-2 py-2 text-center align-middle">
-                          <span className="font-mono text-xs font-semibold tabular-nums text-foreground/85">
-                            {toSystemDigits(money(Number(line.unitCost) || 0))}
-                          </span>
-                          <span className="block text-[9px] text-muted-foreground">
-                            {isRtl ? "متوسط مرجح" : "Weighted avg."}
-                          </span>
+                          {priceEditable ? (
+                            <div className="min-w-24" title={priceLabel}>
+                              <input
+                                inputMode="decimal"
+                                value={line.priceValue ?? ""}
+                                onChange={(e) =>
+                                  onPriceChange?.(
+                                    line.index,
+                                    e.target.value.replace(/[^0-9.]/g, ""),
+                                  )
+                                }
+                                onKeyDown={handleKeyDown}
+                                {...lineCellProps(row, "amount")}
+                                placeholder={isRtl ? "توزيع بالقيمة" : "Value"}
+                                aria-label={
+                                  isRtl
+                                    ? `سعر التوزيع للبند ${row + 1}`
+                                    : `Allocation price line ${row + 1}`
+                                }
+                                className={cn(cellInputClass, "w-full")}
+                              />
+                              <span className="mt-0.5 block text-[9px] text-muted-foreground">
+                                {line.priceValue === ""
+                                  ? isRtl
+                                    ? "تلقائي بالوزن"
+                                    : "Auto by weight"
+                                  : isRtl
+                                    ? "للتو"
+                                    : "value"}
+                              </span>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="font-mono text-xs font-semibold tabular-nums text-foreground/85">
+                                {toSystemDigits(money(Number(line.unitCost) || 0))}
+                              </span>
+                              <span className="block text-[9px] text-muted-foreground">
+                                {isRtl ? "متوسط مرجح" : "Weighted avg."}
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td className="px-3 py-2 text-end align-middle">
                           <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
                             {toSystemDigits(money(lineTotal))}
                           </span>
+                          {line.allocatedPreview != null && (
+                            <span className="block text-[9px] text-muted-foreground">
+                              {isRtl
+                                ? `نصيب تقديري ${money(Number(line.allocatedPreview))}`
+                                : `est. ${money(Number(line.allocatedPreview))}`}
+                            </span>
+                          )}
                         </td>
                       </>
                     )}
@@ -608,6 +667,27 @@ export function ProductionLinesGrid({
                     onBatchNumberChange={onBatchNumberChange}
                     onExpiryChange={onExpiryChange}
                     onKeyDown={handleKeyDown}
+                  />
+                </div>
+              )}
+              {showCost && priceEditable && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span className="text-[10px] font-semibold text-muted-foreground">
+                    {priceLabel ?? (isRtl ? "سعر التوزيع" : "Allocation price")}
+                  </span>
+                  <input
+                    inputMode="decimal"
+                    value={line.priceValue ?? ""}
+                    onChange={(e) =>
+                      onPriceChange?.(line.index, e.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    onKeyDown={handleKeyDown}
+                    {...lineCellProps(row, "amount")}
+                    placeholder={isRtl ? "تلقائي بالوزن" : "Auto by weight"}
+                    aria-label={
+                      isRtl ? `سعر التوزيع للبند ${row + 1}` : `Allocation price line ${row + 1}`
+                    }
+                    className={cn(cellInputClass, "h-8 flex-1")}
                   />
                 </div>
               )}
