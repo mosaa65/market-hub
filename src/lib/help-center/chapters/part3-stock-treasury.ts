@@ -554,7 +554,7 @@ export const PART3_ARTICLES: HelpArticle[] = [
     kind: "reference",
     title: "تهيئة تصنيفات المصروفات ومراكز التكلفة (/expenses/setup)",
     shortSummary:
-      "تعريف بنود المصروفات التشغيلية والإنتاجية ومراكز التكلفة وربط كل بند بحسابه في دليل الحسابات وقواعد الاعتماد.",
+      "تعريف بنود المصروفات التشغيلية والإنتاجية ومراكز التكلفة وربط كل بند بحسابه في دليل الحسابات.",
     readMinutes: 4,
     planTier: "professional",
     roles: ["owner", "manager", "accountant"],
