@@ -60,6 +60,18 @@ import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { currencyBalanceEntries } from "@/lib/treasury/currency-balances";
+import {
+  groupLedgerByVessel,
+  ledgerCurrencyTotals,
+  reconcileVessel,
+  vesselInBranch,
+  type LedgerVesselSummary,
+  type VesselReconciliation,
+} from "@/lib/treasury/ledger-reconciliation";
+import {
+  useVesselLedgerBalances,
+  VESSEL_LEDGER_BALANCES_KEY,
+} from "@/hooks/use-vessel-ledger-balances";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({
@@ -133,6 +145,8 @@ export function TreasuryRegistersPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [selectedVesselFilter, setSelectedVesselFilter] = useState<string>("all");
+  /** E9: فلتر الفرع (بُعد تقارير، D9). الأوعية بلا فرع مشتركة وتظهر دائماً. */
+  const [branchFilter, setBranchFilter] = useState<string>("all");
   const [viewMode, setViewMode] = usePersistedViewMode("treasury-registers", "table");
   const colVis = useColumnVisibility("treasury-registers", TREASURY_REGISTERS_COLUMNS);
   const [selectedMovement, setSelectedMovement] = useState<TreasuryMovementRow | null>(null);
@@ -166,8 +180,46 @@ export function TreasuryRegistersPage() {
       "cashboxes",
       "company_bank_accounts",
     ],
-    [["treasury-registers-full"]],
+    [["treasury-registers-full"], [VESSEL_LEDGER_BALANCES_KEY]],
   );
+
+  // E2(ب): الرصيد الرسمي لكل وعاء من دفتر الأستاذ (Y11)؛ الكشف أعلاه للتفاصيل فقط.
+  const ledgerQuery = useVesselLedgerBalances(branchFilter);
+  const ledgerAvailable = Boolean(ledgerQuery.data) && !ledgerQuery.isError;
+  const ledgerByVessel = useMemo(
+    () =>
+      ledgerQuery.data
+        ? groupLedgerByVessel(
+            ledgerQuery.data.balances,
+            ledgerQuery.data.baseCurrency || baseCurrencyCode,
+            treasuryEntityId,
+          )
+        : new Map<string, LedgerVesselSummary>(),
+    [ledgerQuery.data, baseCurrencyCode],
+  );
+
+  // الفروع التي تتبعها الأوعية فعلاً (لا تظهر القائمة إن لم يُسند أي وعاء لفرع).
+  const branchIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const box of cashboxes) if (box.branch_id) ids.add(box.branch_id);
+    for (const acc of allBankAndWalletAccounts) if (acc.branch_id) ids.add(acc.branch_id);
+    return [...ids].sort();
+  }, [cashboxes, allBankAndWalletAccounts]);
+  const { data: branchOptions = [] } = useQuery({
+    queryKey: ["treasury-branch-options", branchIds],
+    enabled: branchIds.length > 0,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("warehouses")
+        .select("id, name")
+        .in("id", branchIds);
+      if (error) throw error;
+      return ((data ?? []) as Array<{ id: string; name: string }>).sort((a, b) =>
+        a.name.localeCompare(b.name, "ar"),
+      );
+    },
+  });
 
   // بناء سجل الحركات الخام دون اشتقاق أو عرض أرصدة غير معتمدة
   const { movements } = useMemo(() => {
@@ -259,9 +311,24 @@ export function TreasuryRegistersPage() {
     return { movements: rows };
   }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl, baseCurrencyCode]);
 
+  /** معرّفات أوعية الفرع المختار (مع الأوعية المشتركة بلا فرع). */
+  const branchVesselIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const box of cashboxes)
+      if (vesselInBranch(box.branch_id, branchFilter)) ids.add(treasuryEntityId("cashbox", box.id));
+    for (const acc of allBankAndWalletAccounts)
+      if (vesselInBranch(acc.branch_id, branchFilter)) ids.add(treasuryEntityId("account", acc.id));
+    return ids;
+  }, [cashboxes, allBankAndWalletAccounts, branchFilter]);
+
   // تطبيق الفلاتر والبحث والترتيب
   const filteredMovements = useMemo(() => {
     let result = [...movements];
+
+    // فلترة بالفرع: حركات أوعية الفرع والأوعية المشتركة فقط
+    if (branchFilter !== "all") {
+      result = result.filter((m) => branchVesselIds.has(m.vesselId));
+    }
 
     // فلترة بالوعاء المختار
     if (selectedVesselFilter !== "all") {
@@ -319,7 +386,7 @@ export function TreasuryRegistersPage() {
     }
 
     return result;
-  }, [movements, selectedVesselFilter, filters, query, sortKey]);
+  }, [movements, selectedVesselFilter, filters, query, sortKey, branchFilter, branchVesselIds]);
 
   // تعريف خيارات الفلاتر
   const filterDefinitions: FilterDefinition[] = [
@@ -533,10 +600,63 @@ export function TreasuryRegistersPage() {
     return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
   }, [filteredMovements]);
 
-  const currencyBalances = useMemo(
+  // E9: الرصيد حسب العملة من الأستاذ (رسمي)؛ عند تعذّره يُعرض صافي الحركات المعروضة
+  // مع توضيح أنه تشغيلي. لا يُجمع مبلغان أصليان من عملتين؛ الإجمالي بالأساسي فقط.
+  const registerCurrencyBalances = useMemo(
     () => currencyBalanceEntries(filteredMovements, baseCurrencyCode),
     [filteredMovements, baseCurrencyCode],
   );
+  const ledgerTotals = useMemo(() => {
+    if (!ledgerAvailable || !ledgerQuery.data) return null;
+    const data = ledgerQuery.data;
+    const base = data.baseCurrency || baseCurrencyCode;
+    // وعاء محدد: أرصدته فقط؛ وإلا إجماليات الخادم (الحساب المشترك يُعدّ مرة).
+    if (selectedVesselFilter !== "all") {
+      const vessel = ledgerByVessel.get(selectedVesselFilter);
+      const currencies = vessel?.currencies ?? [];
+      return {
+        rows: currencies.map((c) => [c.currencyCode, c.originalBalance] as const),
+        totalBase: vessel?.bookValueBase ?? 0,
+        totalCurrentBase: currencies.some((c) => c.currentValueBase == null)
+          ? null
+          : currencies.reduce((sum, c) => sum + (c.currentValueBase ?? 0), 0),
+      };
+    }
+    return {
+      rows: ledgerCurrencyTotals(data.totalsByCurrency, base).map(
+        (t) => [t.currencyCode, t.originalBalance] as const,
+      ),
+      totalBase: data.totalBookValueBase,
+      totalCurrentBase: data.totalCurrentValueBase,
+    };
+  }, [ledgerAvailable, ledgerQuery.data, ledgerByVessel, selectedVesselFilter, baseCurrencyCode]);
+  const currencyBalances = ledgerTotals?.rows ?? registerCurrencyBalances;
+
+  /* ─── مطابقة الكشف التشغيلي مع الأستاذ لكل وعاء (E2-ب) ─── */
+  const reconciliation = useMemo(() => {
+    const map = new Map<string, VesselReconciliation>();
+    if (loadingMovements || ledgerQuery.isLoading) return map;
+    for (const vId of branchVesselIds) {
+      const stats = vesselStats.get(vId);
+      map.set(
+        vId,
+        reconcileVessel(
+          stats ? stats.inflow - stats.outflow : 0,
+          ledgerByVessel.get(vId),
+          ledgerAvailable && !rawTreasuryData?.balancesIncomplete,
+        ),
+      );
+    }
+    return map;
+  }, [
+    branchVesselIds,
+    vesselStats,
+    ledgerByVessel,
+    ledgerAvailable,
+    loadingMovements,
+    ledgerQuery.isLoading,
+    rawTreasuryData?.balancesIncomplete,
+  ]);
 
   /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
   const vessels = useMemo(
@@ -571,7 +691,11 @@ export function TreasuryRegistersPage() {
     ],
     [activeCashboxes, banks, wallets, isRtl],
   );
-  const selectedVessel = vessels.find((v) => v.vId === selectedVesselFilter) ?? null;
+  const branchVessels = useMemo(
+    () => vessels.filter((v) => branchVesselIds.has(v.vId)),
+    [vessels, branchVesselIds],
+  );
+  const selectedVessel = branchVessels.find((v) => v.vId === selectedVesselFilter) ?? null;
   const vesselPreset: VoucherVesselPreset | null = selectedVessel
     ? {
         kind:
@@ -636,6 +760,7 @@ export function TreasuryRegistersPage() {
 
   const afterVoucher = () => {
     void refetch();
+    void ledgerQuery.refetch();
   };
 
   const openExpense = () => {
@@ -671,12 +796,25 @@ export function TreasuryRegistersPage() {
         currencySymbol={currencySymbol}
         totals={totals}
         currencyBalances={currencyBalances}
-        vessels={vessels}
+        balanceSource={ledgerTotals ? "ledger" : "register"}
+        ledgerTotalBase={ledgerTotals?.totalBase ?? null}
+        ledgerTotalCurrentBase={ledgerTotals?.totalCurrentBase ?? null}
+        ledgerError={ledgerQuery.isError}
+        ledgerAsOf={ledgerQuery.data?.asOf ?? null}
+        vessels={branchVessels}
         vesselStats={vesselStats}
+        vesselLedger={ledgerByVessel}
+        reconciliation={reconciliation}
+        branchOptions={branchOptions}
+        branchId={branchFilter}
+        onBranchChange={(id) => {
+          setBranchFilter(id);
+          setSelectedVesselFilter("all");
+        }}
         selectedVesselId={selectedVesselFilter}
         loading={loadingMovements}
         loadingVessels={loadingCashboxes || loadingBanks}
-        refreshing={isFetching}
+        refreshing={isFetching || ledgerQuery.isFetching}
         onSelectVessel={setSelectedVesselFilter}
         onReceipt={() => setReceiptOpen(true)}
         onSupplierPayment={() => setSupplierPaymentOpen(true)}
@@ -684,6 +822,7 @@ export function TreasuryRegistersPage() {
         onTransfer={() => setTransferOpen(true)}
         onRefresh={() => {
           void refetch();
+          void ledgerQuery.refetch();
         }}
         onStatement={() => {
           const entityParam =
