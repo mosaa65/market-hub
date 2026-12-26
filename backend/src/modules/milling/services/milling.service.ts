@@ -577,20 +577,20 @@ export class MillingService {
          FROM public.journal_entries e
         WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
           AND e.source_id = $1::uuid
-          AND e.status = 'POSTED'
-          AND NOT EXISTS (
-            SELECT 1 FROM public.journal_entries r
-             WHERE r.reverses_id = e.id::uuid
-               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
-          )`,
-      [op.operation_id],
-    );
-    const reversedEntryIds: string[] = [];
-    for (const e of entries as Array<{ id: string }>) {
-      await this.accountingService.reverseJournalEntryInner(tx, session, {
-        entryId: e.id,
-        reason: `عملية الطحن ${op.operation_number}: ${reason}`,
-      });
+                 AND e.status = 'POSTED'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM public.journal_entries r
+                    WHERE r.reverses_id = e.id::uuid
+                      OR (r.source_type = 'journal_entry' AND r.source_id = e.id::uuid)
+                 )`,
+            [op.operation_id],
+          );
+          const reversedEntryIds: string[] = [];
+          for (const e of entries as Array<{ id: string }>) {
+            await this.accountingService.reverseJournalEntryInner(tx, session, {
+              entryId: e.id,
+              reason: `عملية الطحن ${op.operation_number}: ${reason}`,
+            });
       reversedEntryIds.push(e.id);
     }
     // مواد التعبئة: تعود بالتكلفة الحرفية المحفوظة، وتخرج أكياس العميل، ويُعكس قيد 5354.
@@ -1698,7 +1698,7 @@ export class MillingService {
             AND NOT EXISTS (
               SELECT 1 FROM public.journal_entries r
                WHERE r.reverses_id = e.id::uuid
-                 OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
+                 OR (r.source_type = 'journal_entry' AND r.source_id = e.id::uuid)
             )`,
         [row.sales_invoice_id],
       );
