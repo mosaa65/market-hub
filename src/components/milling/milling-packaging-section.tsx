@@ -82,7 +82,32 @@ export function usePackagingItems(warehouseId?: string) {
     },
     staleTime: 15_000,
   });
+  // تكلفة «ضمن الخدمة» المعروضة = متوسط طبقة التكلفة في المستودع (ما يصرف به المحرك فعلاً).
+  const costLayers = useQuery({
+    queryKey: ["milling", "packaging-cost-layers", warehouseId ?? ""],
+    enabled: Boolean(warehouseId),
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
+        .select("product_id, quantity, total_value")
+        .eq("warehouse_id", warehouseId)
+        .eq("owner_type", "COMPANY")
+        .is("owner_id", null);
+      if (error) return [];
+      return (data ?? []) as Array<{
+        product_id: string;
+        quantity: number | string | null;
+        total_value: number | string | null;
+      }>;
+    },
+    staleTime: 15_000,
+  });
   const items = useMemo<PackagingItem[]>(() => {
+    const layerCost = new Map<string, number>();
+    for (const layer of costLayers.data ?? []) {
+      const qty = Number(layer.quantity ?? 0);
+      const value = Number(layer.total_value ?? 0);
+      if (qty > 0 && value >= 0) layerCost.set(layer.product_id, value / qty);
+    }
     const bal = new Map<string, number>(
       (inventory.data ?? []).map(
         (r: any) => [r.product_id, Number(r.quantity ?? 0)] as [string, number],
@@ -98,9 +123,9 @@ export function usePackagingItems(warehouseId?: string) {
       balanceBags: bal.get(p.id) ?? 0,
       price: Number(p.sale_price ?? 0),
       salePrice: Number(p.sale_price ?? 0),
-      costPrice: Number(p.cost_price ?? 0),
+      costPrice: layerCost.get(p.id) ?? Number(p.cost_price ?? 0),
     }));
-  }, [products.data, inventory.data]);
+  }, [products.data, inventory.data, costLayers.data]);
   return { items, isLoading: products.isLoading, isSuccess: products.isSuccess };
 }
 
