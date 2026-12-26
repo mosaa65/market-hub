@@ -1552,6 +1552,58 @@ export const nestApi = {
       request<{ ok: true; accounts: any[] }>("treasury/postable-asset-accounts"),
   },
 
+  /**
+   * Y10/Y11 — إدارة الأوعية المالية وأرصدتها من الأستاذ (عقد يونس، بند E4/E2-ب/E9).
+   * كل كتابة على cashboxes / company_bank_accounts تمر من هنا بدل المتصفح (ADR-002).
+   */
+  treasuryVessels: {
+    listCashboxes: (dto: { includeInactive?: boolean } = {}) =>
+      request<{ ok: true; cashboxes: TreasuryVesselCashboxRow[] }>(
+        "treasury/vessels/cashboxes/list",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    listBankAccounts: (dto: { includeInactive?: boolean } = {}) =>
+      request<{ ok: true; accounts: TreasuryVesselBankRow[] }>(
+        "treasury/vessels/bank-accounts/list",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    createCashbox: (dto: CreateVesselCashboxInput) =>
+      request<{ ok: true; id: string; accountId: string }>("treasury/vessels/cashboxes", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    updateCashbox: (dto: UpdateVesselCashboxInput) =>
+      request<{ ok: true; id: string }>("treasury/vessels/cashboxes/update", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    createBankAccount: (dto: CreateVesselBankAccountInput) =>
+      request<{ ok: true; id: string; accountId: string; currencyCode: string }>(
+        "treasury/vessels/bank-accounts",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    updateBankAccount: (dto: UpdateVesselBankAccountInput) =>
+      request<{ ok: true; id: string }>("treasury/vessels/bank-accounts/update", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    setDefault: (dto: TreasuryVesselRef) =>
+      request<{ ok: true; id: string; isDefault: true }>("treasury/vessels/set-default", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    setActive: (dto: TreasuryVesselRef & { isActive: boolean }) =>
+      request<{ ok: true; id: string; isActive: boolean }>("treasury/vessels/set-active", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    balances: (dto: VesselBalancesQuery = {}) =>
+      request<{ ok: true } & VesselBalancesResponse>("treasury/vessels/balances", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+  },
+
   // Accounting Domain
   accounting: {
     createJournalEntry: (dto: {
@@ -3359,4 +3411,155 @@ export interface TreasuryTransferInput {
   transferDate?: string | null;
   reference?: string | null;
   notes?: string | null;
+  /** Y9: عمولة التحويل بالمبلغ الأصلي لعملتها (اختيارية). */
+  feeAmount?: number | null;
+  /** عملة العمولة؛ الافتراضي عملة طرف من يتحملها. */
+  feeCurrencyCode?: string | null;
+  /** المرسل (تُخصم من المصدر) / المستلم (من الوجهة) / طرف ثالث (بلا أثر محاسبي). */
+  feeBorneBy?: TransferFeeBorneBy | null;
+  /** حساب مصروف العمولة (الافتراضي 5411 في الخادم). */
+  feeAccountCode?: string | null;
+}
+
+export type TransferFeeBorneBy = "sender" | "receiver" | "third_party";
+
+/* ───── Y10/Y11: عقد الأوعية المالية ───── */
+
+export type TreasuryVesselType = "cashbox" | "bank_account";
+
+export interface TreasuryVesselRef {
+  type: TreasuryVesselType;
+  id: string;
+}
+
+export interface TreasuryVesselCashboxRow {
+  id: string;
+  name_ar: string;
+  name_en: string | null;
+  code: string;
+  account_id: string;
+  warehouse_id: string | null;
+  branch_id: string | null;
+  is_default: boolean;
+  is_active: boolean;
+  notes: string | null;
+  account: { id: string; code: string; name_ar: string } | null;
+}
+
+export interface TreasuryVesselBankRow {
+  id: string;
+  name_ar: string;
+  name_en: string | null;
+  kind: "BANK" | "WALLET" | "POS_TERMINAL";
+  bank_name: string;
+  account_number: string | null;
+  iban: string | null;
+  currency_code: string | null;
+  account_id: string;
+  branch_id: string | null;
+  is_default: boolean;
+  is_active: boolean;
+  notes: string | null;
+  account: { id: string; code: string; name_ar: string } | null;
+}
+
+export interface CreateVesselCashboxInput {
+  nameAr: string;
+  nameEn?: string | null;
+  code: string;
+  warehouseId?: string | null;
+  branchId?: string | null;
+  /** إن غاب يُنشئ الخادم حساباً فرعياً مستقلاً تحت 1101. */
+  accountId?: string | null;
+  isDefault?: boolean;
+  notes?: string | null;
+}
+
+export interface UpdateVesselCashboxInput {
+  id: string;
+  nameAr?: string;
+  nameEn?: string | null;
+  code?: string;
+  warehouseId?: string | null;
+  branchId?: string | null;
+  /** يُرفض لصندوق له حركات. */
+  accountId?: string;
+  notes?: string | null;
+}
+
+export interface CreateVesselBankAccountInput {
+  nameAr: string;
+  nameEn?: string | null;
+  kind?: "BANK" | "WALLET" | "POS_TERMINAL";
+  bankName: string;
+  accountNumber?: string | null;
+  iban?: string | null;
+  /** عملة ثابتة إلزامية (Y8). */
+  currencyCode: string;
+  branchId?: string | null;
+  accountId?: string | null;
+  isDefault?: boolean;
+  notes?: string | null;
+}
+
+export interface UpdateVesselBankAccountInput {
+  id: string;
+  nameAr?: string;
+  nameEn?: string | null;
+  bankName?: string;
+  accountNumber?: string | null;
+  iban?: string | null;
+  /** يُرفض لحساب له حركات. */
+  currencyCode?: string;
+  branchId?: string | null;
+  /** يُرفض لحساب له حركات. */
+  accountId?: string;
+  notes?: string | null;
+}
+
+export interface VesselBalancesQuery {
+  asOf?: string | null;
+  type?: TreasuryVesselType | null;
+  vesselId?: string | null;
+  branchId?: string | null;
+  includeInactive?: boolean;
+}
+
+/** رصيد (وعاء، عملة) من دفتر الأستاذ — Y11. */
+export interface VesselCurrencyBalance {
+  vesselType: TreasuryVesselType;
+  vesselId: string;
+  vesselName: string;
+  kind: string;
+  branchId: string | null;
+  isActive: boolean;
+  isDefault: boolean;
+  accountCode: string;
+  accountName: string | null;
+  /** الحساب مشترك بين أكثر من وعاء: الرصيد للحساب كله لا للوعاء وحده. */
+  sharedAccount: boolean;
+  currencyCode: string;
+  /** الرصيد بالعملة الأصلية. */
+  originalBalance: number;
+  /** القيمة الدفترية بالعملة الأساسية. */
+  bookValueBase: number;
+  currentRate: number | null;
+  currentValueBase: number | null;
+  unrealizedFx: number | null;
+}
+
+export interface VesselCurrencyTotal {
+  currencyCode: string;
+  originalBalance: number;
+  bookValueBase: number;
+  currentValueBase: number | null;
+}
+
+export interface VesselBalancesResponse {
+  asOf: string;
+  baseCurrency: string;
+  balances: VesselCurrencyBalance[];
+  totalsByCurrency: VesselCurrencyTotal[];
+  totalBookValueBase: number;
+  totalCurrentValueBase: number | null;
 }

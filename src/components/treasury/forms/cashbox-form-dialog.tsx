@@ -32,17 +32,14 @@ export interface CashboxFormDialogProps {
   onClose: () => void;
   initial?: Cashbox | null;
   onSaved?: () => void;
-  /** لا يُسمح بإلغاء الافتراضي عن الصندوق الافتراضي الحالي من نموذجه. */
+  /**
+   * محفوظ للتوافق: الافتراضي لا يُلغى من نموذجه أبداً — يتغير فقط باختيار صندوق
+   * آخر افتراضياً (تبديل ذري في الخادم، E4/Y10).
+   */
   isOnlyDefault?: boolean;
 }
 
-export function CashboxFormDialog({
-  open,
-  onClose,
-  initial,
-  onSaved,
-  isOnlyDefault,
-}: CashboxFormDialogProps) {
+export function CashboxFormDialog({ open, onClose, initial, onSaved }: CashboxFormDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const { currency: baseCurrency } = useCompanyCurrency();
@@ -248,7 +245,7 @@ export function CashboxFormDialog({
               : "Auto-selected in POS and cash vouchers"
           }
           checked={isDefault}
-          disabled={Boolean(initial?.is_default && isOnlyDefault)}
+          disabled={Boolean(initial?.is_default)}
           onChange={setIsDefault}
         />
         {initial ? (

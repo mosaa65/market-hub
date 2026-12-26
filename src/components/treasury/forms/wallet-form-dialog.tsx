@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { useUpdateCompanyBankAccount } from "@/hooks/use-company-bank-accounts";
 import { useCreateTreasuryVessel } from "@/hooks/use-treasury-vessels";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useVesselHasMovements } from "@/hooks/use-vessel-movements";
 import { WALLET_BRANDS, resolveWalletBrand } from "@/lib/treasury/vessel-kinds";
 import type { CompanyBankAccount } from "@/lib/payments/treasury-types";
 import { VesselAvatar } from "../vessel-avatar";
@@ -40,6 +41,9 @@ export function WalletFormDialog({ open, onClose, initial, onSaved }: WalletForm
   const { currency: baseCurrency } = useCompanyCurrency();
   const create = useCreateTreasuryVessel();
   const update = useUpdateCompanyBankAccount();
+  // E4: عملة البنك/المحفظة ثابتة بعد أول حركة (الخادم يرفض تغييرها أيضاً).
+  const movements = useVesselHasMovements("bank_account", initial?.id, open && Boolean(initial));
+  const currencyLocked = Boolean(initial) && movements.data === true;
 
   const [brandKey, setBrandKey] = useState("jaib");
   const [nameAr, setNameAr] = useState("");
@@ -226,10 +230,20 @@ export function WalletFormDialog({ open, onClose, initial, onSaved }: WalletForm
             />
           </Field>
         </div>
-        <Field label={isAr ? "عملة المحفظة" : "Wallet currency"}>
+        <Field
+          label={isAr ? "عملة المحفظة" : "Wallet currency"}
+          hint={
+            currencyLocked
+              ? isAr
+                ? "مقفلة: للمحفظة حركات مسجلة — أنشئ محفظة جديدة لعملة أخرى"
+                : "Locked: the wallet has movements — create a new wallet for another currency"
+              : undefined
+          }
+        >
           <CurrencySelect
             value={currency}
             onChange={setCurrency}
+            disabled={currencyLocked}
             showRate={false}
             className="w-full"
             triggerClassName="h-12"
@@ -245,6 +259,7 @@ export function WalletFormDialog({ open, onClose, initial, onSaved }: WalletForm
             isAr ? "تُختار تلقائيًا عند الدفع بالمحفظة" : "Auto-selected for wallet payments"
           }
           checked={isDefault}
+          disabled={Boolean(initial?.is_default)}
           onChange={setIsDefault}
         />
         {initial ? (
