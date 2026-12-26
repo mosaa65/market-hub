@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { cacheCompanyProfile, getCachedCompanyProfile } from "@/lib/printing/company-profile";
+import { FALLBACK_BASE_CURRENCY, normalizeCurrencyCode } from "@/lib/currency/base-currency";
 
 /**
  * المصدر الواحد لعملة العرض في الواجهة.
@@ -25,10 +26,14 @@ export function useCompanyCurrency() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const configuredCode = normalizeCurrencyCode(query.data?.currency);
+  const code = configuredCode ?? FALLBACK_BASE_CURRENCY;
   return {
-    currency: query.data?.currency?.trim() || "YER",
-    currencySymbol: query.data?.currency_symbol?.trim() || "ر.ي",
-    currencyCode: query.data?.currency?.trim() || "YER",
+    currency: code,
+    currencySymbol: query.data?.currency_symbol?.trim() || (configuredCode ? code : "ر.ي"),
+    currencyCode: code,
+    /** false إذا لم تُحدَّد العملة الأساسية في إعدادات الشركة بعد التحميل. */
+    isConfigured: !query.isLoading && configuredCode != null,
     companyProfile: getCachedCompanyProfile(),
     isLoading: query.isLoading,
   };

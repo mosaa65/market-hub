@@ -8,6 +8,7 @@ import {
 } from "./printing/company-profile";
 import { setDefaultCurrencyResolver } from "./number-format-settings";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 /**
  * حقول العملة فقط — تُقرأ من Company Profile المركزي.
  * لم يعد هذا الملف يقرأ `localStorage` بنفسه: القراءة المباشرة للكاش
@@ -34,7 +35,7 @@ export function setCompanySettingsCache(settings: CompanyCurrency | null | undef
 export function getCompanyCurrencySymbol(): string {
   const settings = readCompanyCurrency();
   const locale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  return getCurrencySymbol(settings.currency || "YER", locale);
+  return getCurrencySymbol(settings.currency || FALLBACK_BASE_CURRENCY, locale);
 }
 
 /**
@@ -45,7 +46,7 @@ export const AMOUNT_SYMBOL_GAP = "\u00A0";
 
 export function money(n: number, currency?: string, locale?: string) {
   const settings = readCompanyCurrency();
-  const currencyCode = currency || settings.currency || "YER";
+  const currencyCode = currency || settings.currency || FALLBACK_BASE_CURRENCY;
   // Numeric glyphs are a user preference, not a browser-language preference.
   // Format from Latin digits first, then let `toSystemDigits` apply the company's
   // selected digit style. Otherwise an Arabic browser locale leaks eastern
@@ -186,7 +187,7 @@ function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
   const numberLocale = locale || "en-US";
   const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  const currencyCode = settings.currency || "YER";
+  const currencyCode = settings.currency || FALLBACK_BASE_CURRENCY;
   const symbol = getCurrencySymbol(currencyCode, symbolLocale);
   const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
   return toSystemDigits(`${base}${AMOUNT_SYMBOL_GAP}${symbol}`);

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { CompanyBankAccount, BankAccountKind } from "@/lib/payments/treasury-types";
+import { resolveCurrencyForWrite } from "@/lib/currency/base-currency-settings";
 
 const COMPANY_BANK_ACCOUNTS_QUERY_KEY = ["treasury", "company_bank_accounts"] as const;
 
@@ -77,6 +78,8 @@ export function useCreateCompanyBankAccount() {
 
   return useMutation({
     mutationFn: async (input: CreateCompanyBankAccountInput) => {
+      // عملة البنك/المحفظة ثابتة: المُدخلة أو العملة الأساسية من الإعدادات.
+      const currencyCode = await resolveCurrencyForWrite(input.currency_code || input.currency);
       if (input.is_default) {
         await db.from("company_bank_accounts").update({ is_default: false }).eq("kind", input.kind);
       }
@@ -91,8 +94,8 @@ export function useCreateCompanyBankAccount() {
             bank_name: input.bank_name.trim(),
             account_number: input.account_number?.trim() || null,
             iban: input.iban?.trim() || null,
-            currency: input.currency?.trim() || "YER",
-            currency_code: (input.currency_code || input.currency || "YER").trim().toUpperCase(),
+            currency: currencyCode,
+            currency_code: currencyCode,
             account_id: input.account_id,
             is_default: input.is_default ?? false,
             notes: input.notes?.trim() || null,

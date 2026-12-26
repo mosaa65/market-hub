@@ -16,6 +16,7 @@ import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-col
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { TreasuryTransferDialog } from "@/components/treasury/treasury-transfer-dialog";
+import { TreasurySourceWarning } from "@/components/treasury/treasury-source-warning";
 import type { VoucherVesselPreset } from "@/components/vouchers/party-voucher-form";
 import { supabase } from "@/integrations/supabase/client";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -58,6 +59,7 @@ import { formatSystemNumber } from "@/lib/format-preferences";
 import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
+import { currencyBalanceEntries } from "@/lib/treasury/currency-balances";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({
@@ -140,6 +142,7 @@ export function TreasuryRegistersPage() {
     data: rawTreasuryData,
     isLoading: loadingMovements,
     isFetching,
+    error: treasuryLoadError,
     refetch,
   } = useQuery({
     queryKey: ["treasury-registers-full", lang],
@@ -222,8 +225,8 @@ export function TreasuryRegistersPage() {
           currencyCode &&
           originalAmount != null &&
           exchangeRate != null &&
-          (exchangeRate !== 1 || currencyCode !== "YER")
-            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), "YER")}`
+          (exchangeRate !== 1 || currencyCode !== baseCurrencyCode)
+            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), baseCurrencyCode)}`
             : "";
 
         return {
@@ -254,7 +257,7 @@ export function TreasuryRegistersPage() {
       });
 
     return { movements: rows };
-  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl]);
+  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl, baseCurrencyCode]);
 
   // تطبيق الفلاتر والبحث والترتيب
   const filteredMovements = useMemo(() => {
@@ -530,21 +533,10 @@ export function TreasuryRegistersPage() {
     return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
   }, [filteredMovements]);
 
-  const currencyBalances = useMemo(() => {
-    const balances = new Map<string, number>();
-    for (const movement of filteredMovements) {
-      const code = movement.currencyCode?.trim().toUpperCase() || baseCurrencyCode || "YER";
-      const baseSignedAmount = movement.debit - movement.credit;
-      const amount =
-        movement.originalAmount == null
-          ? baseSignedAmount
-          : Math.sign(baseSignedAmount) * Math.abs(movement.originalAmount);
-      balances.set(code, (balances.get(code) ?? 0) + amount);
-    }
-    return [...balances.entries()]
-      .filter(([, balance]) => Math.abs(balance) > 0.005)
-      .sort(([a], [b]) => a.localeCompare(b));
-  }, [filteredMovements, baseCurrencyCode]);
+  const currencyBalances = useMemo(
+    () => currencyBalanceEntries(filteredMovements, baseCurrencyCode),
+    [filteredMovements, baseCurrencyCode],
+  );
 
   /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
   const vessels = useMemo(
@@ -664,6 +656,16 @@ export function TreasuryRegistersPage() {
 
   return (
     <div className="min-w-0 space-y-4 pb-12">
+      <TreasurySourceWarning
+        isRtl={isRtl}
+        loadError={treasuryLoadError}
+        failedSources={rawTreasuryData?.failedSources}
+        balancesIncomplete={rawTreasuryData?.balancesIncomplete}
+        retrying={isFetching}
+        onRetry={() => {
+          void refetch();
+        }}
+      />
       <TreasuryOverview
         isRtl={isRtl}
         currencySymbol={currencySymbol}

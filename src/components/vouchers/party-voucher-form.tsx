@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export type PartyVoucherKind =
   "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
 
@@ -329,7 +330,7 @@ export function PartyVoucherForm({
   const { baseCurrency } = useCurrencies();
   const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
   const displayMoney = (value: number) =>
-    money(value, settlement.currencyCode || baseCurrency || "YER");
+    money(value, settlement.currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY);
 
   React.useEffect(() => {
     const nextRate = settlement.currencyCode
@@ -413,7 +414,7 @@ export function PartyVoucherForm({
           >
             <span>{balancePreview.label}</span>
             <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {money(Math.abs(balancePreview.value), baseCurrency || "YER")}
+              {money(Math.abs(balancePreview.value), baseCurrency || FALLBACK_BASE_CURRENCY)}
             </span>
           </div>
         )}

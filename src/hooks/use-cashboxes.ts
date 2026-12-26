@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Cashbox } from "@/lib/payments/treasury-types";
+import { resolveCurrencyForWrite } from "@/lib/currency/base-currency-settings";
 
 const CASHBOXES_QUERY_KEY = ["treasury", "cashboxes"] as const;
 
@@ -61,6 +62,8 @@ export function useCreateCashbox() {
 
   return useMutation({
     mutationFn: async (input: CreateCashboxInput) => {
+      // العملة الافتراضية للصندوق: المُدخلة أو العملة الأساسية من الإعدادات.
+      const currencyCode = await resolveCurrencyForWrite(input.currency_code);
       // If setting as default, unset other defaults first
       if (input.is_default) {
         await db
@@ -77,7 +80,7 @@ export function useCreateCashbox() {
             name_en: input.name_en?.trim() || null,
             code: input.code.trim().toUpperCase(),
             account_id: input.account_id,
-            currency_code: input.currency_code?.trim().toUpperCase() || "YER",
+            currency_code: currencyCode,
             warehouse_id: input.warehouse_id || null,
             is_default: input.is_default ?? false,
             notes: input.notes?.trim() || null,

@@ -5,6 +5,7 @@ import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export interface HrMoneyProps {
   amount: number;
   negative?: boolean;
@@ -34,7 +35,8 @@ export function HrMoney({
   const formatted = toSystemDigits(formatAmountNumber(absValue));
   const resolvedSymbol = currency
     ? getCurrencySymbol(currency, isRtl ? "ar-YE" : "en")
-    : currencySymbol || getCurrencySymbol(companyCode || "YER", isRtl ? "ar-YE" : "en");
+    : currencySymbol ||
+      getCurrencySymbol(companyCode || FALLBACK_BASE_CURRENCY, isRtl ? "ar-YE" : "en");
 
   return (
     <span

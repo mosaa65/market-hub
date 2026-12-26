@@ -12,11 +12,15 @@ import {
   DEFERRED_SPLIT_METHOD,
   SplitPaymentEditor,
   resolveSplitEditorPayment,
+  splitAccountsFor,
   type SplitPaymentAccountOptions,
   type SplitPaymentEditorLine,
   type SplitPaymentMethodOption,
 } from "@/components/payments/split-payment-editor";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { isSplitAllocationOnly } from "@/lib/payments/split-tenders";
+import { tenderBaseAmount, tenderCurrencyBlockReason } from "@/lib/payments/tender-currency";
 import { useI18n } from "@/lib/i18n";
 import type { PaymentContext } from "@/lib/payments/payment-methods";
 import type { PaymentCustomer, PaymentEditBaseline } from "@/lib/payments/payment-rules";
@@ -80,6 +84,7 @@ export function PaymentSplitCatalogDialog({
   const isAr = lang === "ar";
   const formScopeRef = useFormNavigationScope<HTMLFormElement>();
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit: true });
+  const { baseCurrency } = useCurrencies();
   const editorMethods = useMemo<SplitPaymentMethodOption[]>(() => {
     const options: SplitPaymentMethodOption[] = methods
       .filter((method) => method.legacyValue !== "split")
@@ -178,14 +183,42 @@ export function PaymentSplitCatalogDialog({
         customer,
         allowDeferredWithoutCustomer: context === "purchases",
         editBaseline,
+        baseCurrency,
       }),
-    [total, lines, editorMethods, customer, context, editBaseline],
+    [total, lines, editorMethods, customer, context, editBaseline, baseCurrency],
+  );
+  // E6: كل جزء يمر على وعاء يحتاج عملة صريحة وسعراً فعّالاً ويطابق عملة البنك الثابتة.
+  const currencyBlockReason = useMemo(
+    () =>
+      tenderCurrencyBlockReason(
+        lines.map((line) => {
+          const method = editorMethods.find((candidate) => candidate.id === line.methodId);
+          const account = line.bankAccountId
+            ? splitAccountsFor(method?.ledgerKind, accountOptions).find(
+                (option) => option.id === line.bankAccountId,
+              )
+            : undefined;
+          return {
+            amount: line.amount,
+            currencyCode: line.currencyCode,
+            exchangeRate: line.exchangeRate,
+            label: isAr ? method?.nameAr : (method?.nameEn ?? method?.nameAr),
+            isTender: Boolean(method) && !isSplitAllocationOnly(method?.legacyValue),
+            fixedCurrencyVessel: account
+              ? { id: account.id, name_ar: account.label, currency_code: account.currencyCode }
+              : null,
+          };
+        }),
+        baseCurrency,
+        isAr ? "ar" : "en",
+      ),
+    [lines, editorMethods, accountOptions, baseCurrency, isAr],
   );
   const referencesValid = lines.every((line) => {
     const method = editorMethods.find((candidate) => candidate.id === line.methodId);
     return !method?.requiresReference || Boolean(line.reference?.trim());
   });
-  const canConfirm = resolution.payable && referencesValid && !disabled;
+  const canConfirm = resolution.payable && referencesValid && !currencyBlockReason && !disabled;
 
   const confirm = () => {
     if (!canConfirm) return;
@@ -207,9 +240,9 @@ export function PaymentSplitCatalogDialog({
               : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
                 ? accountOptions?.banks?.[0]?.id
                 : null),
-          currencyCode: line.currencyCode,
-          exchangeRate: line.exchangeRate ?? 1,
-          baseAmount: line.baseAmount ?? Number(line.amount) * Number(line.exchangeRate ?? 1),
+          currencyCode: line.currencyCode ?? null,
+          exchangeRate: line.exchangeRate ?? null,
+          baseAmount: tenderBaseAmount(line, baseCurrency),
           autoAmount: false,
         };
       }),
@@ -272,6 +305,14 @@ export function PaymentSplitCatalogDialog({
             />
           </div>
           <div className="bg-background px-3 pb-3 sm:px-4 sm:pb-4">
+            {currencyBlockReason ? (
+              <p
+                role="alert"
+                className="mb-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] font-semibold text-destructive"
+              >
+                {currencyBlockReason}
+              </p>
+            ) : null}
             <VoucherFormActions
               onCancel={() => onOpenChange(false)}
               submitLabel={isAr ? "اعتماد التوزيع" : "Apply split"}

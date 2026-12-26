@@ -102,6 +102,7 @@ import { CurrencySelect } from "@/components/currency/currency-select";
 import { usePurchasableProducts } from "@/hooks/use-product-catalog";
 import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 interface SavedPurchaseInvoice {
   id: string;
   number: string;
@@ -205,7 +206,7 @@ export function PurchaseInvoiceComposer({
     null,
   );
   const [prevPaymentLeg, setPrevPaymentLeg] = useState<{ code: string; rate: number } | null>(null);
-  const baseCode = (baseCurrency || "YER").trim().toUpperCase();
+  const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const docCurrency = (editDocCurrency?.code ?? (documentCurrencyCode || baseCode))
     .trim()
     .toUpperCase();
