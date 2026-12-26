@@ -21,7 +21,11 @@ test("split customer receipt allocates each tender against its own payment row",
 
   const txRunner = {
     withTransaction: (run: (tx: unknown) => Promise<unknown>) =>
-      run({ query: async () => ({ rows: [] }) }),
+      run({
+        query: async (sql: string) =>
+          // Y5: العملة الأساسية مضبوطة صراحةً.
+          sql.includes("FROM public.company_settings") ? { rows: [{ currency: "YER" }] } : { rows: [] },
+      }),
   };
   const treasuryRepo = {
     customerBalanceLock: async () => undefined,
@@ -69,8 +73,8 @@ test("split customer receipt allocates each tender against its own payment row",
     invoiceId: INVOICE_ID,
     amount: 100,
     splits: [
-      { method: "cash", amount: 30 },
-      { method: "bank_transfer", amount: 70 },
+      { method: "cash", amount: 30, currencyCode: "YER" },
+      { method: "bank_transfer", amount: 70, currencyCode: "YER" },
     ],
   });
 

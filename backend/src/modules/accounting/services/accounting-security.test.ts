@@ -35,6 +35,7 @@ test("(C1) createJournalEntry rejects non-accounting users even when caller atte
     withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
   };
   const accountingRepo = {
+    getBaseCurrency: async () => "YER",
     assertPeriodOpen: async () => {
       throw new Error("Should never reach period check for unauthorized role");
     },
@@ -73,6 +74,7 @@ test("(C1) createJournalEntry always forces isSystem=false and checks period eve
     withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
   };
   const accountingRepo = {
+    getBaseCurrency: async () => "YER",
     assertPeriodOpen: async () => {
       periodChecked = true;
     },
@@ -112,6 +114,7 @@ test("(C1) createJournalEntry always forces isSystem=false and checks period eve
 
 test("(M1) createJournalEntryInner rejects when any account code is inactive or non-postable", async () => {
   const accountingRepo = {
+    getBaseCurrency: async () => "YER",
     assertPeriodOpen: async () => undefined,
     nextJournalNumber: async () => "JE-2026-0002",
     insertJournalEntry: async () => "entry-2",
@@ -151,6 +154,7 @@ test("(M2) reverseJournalEntry blocks reversing system-generated entries", async
     withTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({}),
   };
   const accountingRepo = {
+    getBaseCurrency: async () => "YER",
     lockEntry: async () => ({
       id: "entry-sys-1",
       entry_number: "JE-2026-0099",

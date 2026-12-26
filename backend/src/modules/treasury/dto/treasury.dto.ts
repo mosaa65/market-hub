@@ -210,6 +210,14 @@ export const recordTreasuryTransferSchema = z
       .optional(),
     reference: z.string().max(120).nullable().optional(),
     notes: z.string().max(1000).nullable().optional(),
+    /** Y9: عمولة التحويل بالمبلغ الأصلي لعملتها (اختيارية). */
+    feeAmount: z.number().min(0, { message: "عمولة التحويل لا يمكن أن تكون سالبة" }).nullable().optional(),
+    /** عملة العمولة؛ الافتراضي عملة طرف من يتحملها. */
+    feeCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+    /** من يتحمل العمولة: المرسل (من المصدر) / المستلم (من الوجهة) / طرف ثالث (بلا أثر محاسبي). */
+    feeBorneBy: z.enum(["sender", "receiver", "third_party"]).nullable().optional(),
+    /** حساب مصروف العمولة (افتراضي 5411)؛ يجب أن يكون حساب مصروف قابلاً للترحيل. */
+    feeAccountCode: z.string().trim().max(20).nullable().optional(),
   })
   .refine((v) => Boolean(v.fromCashboxId) !== Boolean(v.fromBankAccountId), {
     message: "حدد وعاءً مصدرًا واحدًا (صندوق أو حساب بنكي / محفظة)",
@@ -220,8 +228,13 @@ export const recordTreasuryTransferSchema = z
     path: ["toCashboxId"],
   })
   .refine(
-    (v) => (v.fromCashboxId ?? v.fromBankAccountId) !== (v.toCashboxId ?? v.toBankAccountId),
-    { message: "لا يمكن التحويل إلى نفس الوعاء المالي", path: ["toCashboxId"] },
+    // Y2: الوعاء نفسه مسموح فقط لتحويل صرافة (عملتان مختلفتان) — الصندوق متعدد العملات.
+    (v) =>
+      (v.fromCashboxId ?? v.fromBankAccountId) !== (v.toCashboxId ?? v.toBankAccountId) ||
+      (Boolean(v.fromCurrencyCode) &&
+        Boolean(v.toCurrencyCode) &&
+        v.fromCurrencyCode !== v.toCurrencyCode),
+    { message: "لا يمكن التحويل إلى نفس الوعاء المالي بنفس العملة", path: ["toCashboxId"] },
   );
 
 export class RecordTreasuryTransferDto extends createZodDto(recordTreasuryTransferSchema) {}

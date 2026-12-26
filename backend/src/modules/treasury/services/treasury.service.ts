@@ -28,16 +28,35 @@ import type { TreasuryVoucherInput } from "../dto/vouchers.dto";
 import { CreatePaymentMethodDto, UpdatePaymentMethodIdentityDto } from "../dto/payment-methods.dto";
 import { CurrencyService } from "../../currency/services/currency.service";
 import { resolveDocumentCurrency } from "../../currency/services/currency-wiring";
+import { assertSufficientVesselBalance as assertVesselBalance } from "./vessel-balance";
 import { FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "../../currency/services/fx.service";
 import { randomUUID } from "node:crypto";
 import {
   assertNotCreditTender,
   resolveWritablePaymentMethod,
 } from "../../../core/database/payment-method-resolver";
+import {
+  CurrencyPrecision,
+  MONEY_STORAGE_SCALE,
+  readBaseCurrency,
+  requireExplicitCurrency,
+  roundMoney,
+} from "../../../common/money";
 
+/**
+ * Y6: التقريب الافتراضي بمنزلتين = دقة التخزين الحالية numeric(18,2).
+ * المبالغ المرتبطة بعملة محددة تُقرَّب عبر CurrencyPrecision (منازل العملة).
+ */
 function round2(num: number): number {
-  return Math.round(num * 100) / 100;
+  return roundMoney(num, MONEY_STORAGE_SCALE);
 }
+
+/** Y7: سياسة الرصيد السالب وفحصه مشتركان مع المصروفات (vessel-balance.ts). */
+export { negativeBalancePolicy } from "./vessel-balance";
+export type { NegativeBalancePolicy } from "./vessel-balance";
+
+/** Y9: حساب مصروف عمولات التحويل الافتراضي (مصروفات عمومية) ما لم يُمرَّر غيره. */
+export const DEFAULT_TRANSFER_FEE_ACCOUNT_CODE = "5411";
 
 @Injectable()
 export class TreasuryService {
@@ -53,7 +72,8 @@ export class TreasuryService {
 
   /**
    * يحل عملة السند وسعر الصرف إلى العملة الأساسية.
-   * - إن لم تُرسل عملة: الأساسية بسعر 1 (لا تغيير في السلوك القديم).
+   * - Y8: العملة إلزامية صراحةً على كل حركة نقدية (الصندوق متعدد العملات —
+   *   لا تُفترض الأساسية بصمت). حركة بلا عملة تُرفض برسالة واضحة.
    * - إن كانت العملة = الأساسية: سعر 1.
    * - وإلا: السعر المُرسل أو يُحلّ من exchange_rates.
    */
@@ -65,11 +85,13 @@ export class TreasuryService {
       date: string;
       /** سياق الشركة (المرحلة 10) لاختيار سعر الصرف الصحيح. */
       companyId?: string | null;
+      /** وصف الحركة في رسالة الرفض عند غياب العملة (Y8). */
+      context?: string;
     },
   ): Promise<{ currencyCode: string; exchangeRate: number; baseCurrencyCode: string }> {
     const baseCurrency = await this.getBaseCurrency(tx);
-    const requested = input.currencyCode?.trim() || null;
-    if (!requested || requested.toUpperCase() === baseCurrency) {
+    const requested = requireExplicitCurrency(input.currencyCode, input.context ?? "حركة الخزينة");
+    if (requested === baseCurrency) {
       return { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
     }
     if (!this.currencyService) {
@@ -88,12 +110,66 @@ export class TreasuryService {
     });
   }
 
-  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  /** Y5: العملة الأساسية من company_settings.currency — بلا افتراض YER صامت. */
   private async getBaseCurrency(tx: any): Promise<string> {
-    const { rows } = await tx.query("SELECT currency FROM public.company_settings WHERE id = 1");
-    const raw = (rows?.[0]?.currency ?? "").trim().toUpperCase();
-    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+    return readBaseCurrency(tx);
   }
+
+  /**
+   * Y4: عملة الشيك وسعره المجمّد ومبلغه الأصلي كما سُجّل عند استلامه.
+   * السجلات القديمة بلا عملة تُقرأ بالأساسية وسعر 1 (هكذا رُحّلت أصلاً).
+   */
+  private async chequeCurrency(
+    tx: any,
+    cheque: { amount: string; currency_code?: string | null; exchange_rate?: string | null; original_amount?: string | null },
+  ): Promise<{ currencyCode: string; exchangeRate: number; originalAmount: number; baseAmount: number }> {
+    const base = await this.getBaseCurrency(tx);
+    const baseAmount = round2(Number(cheque.amount));
+    const code = (cheque.currency_code ?? "").trim().toUpperCase() || base;
+    const rate = code === base ? 1 : Number(cheque.exchange_rate ?? 0);
+    if (!(rate > 0)) {
+      throw new BusinessRuleError(`سعر صرف الشيك غير صالح للعملة ${code}`);
+    }
+    const original =
+      cheque.original_amount != null && Number.isFinite(Number(cheque.original_amount))
+        ? round2(Number(cheque.original_amount))
+        : round2(baseAmount / rate);
+    return { currencyCode: code, exchangeRate: rate, originalAmount: original, baseAmount };
+  }
+
+  private async assertSufficientVesselBalance(
+    tx: any,
+    session: ServerSession,
+    o: {
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      accountCode: string;
+      currencyCode: string;
+      /** المبلغ الخارج بعملة الحركة (الأصلي، لا الأساسي). */
+      amount: number;
+      context: string;
+    },
+  ): Promise<void> {
+    await assertVesselBalance(tx, o, async (w) => {
+      await this.insertAudit(
+        tx,
+        session.userId,
+        "treasury.vessel.negative_balance_warning",
+        "treasury_vessel",
+        w.cashboxId ?? w.bankAccountId,
+        {
+          cashbox_id: w.cashboxId,
+          bank_account_id: w.bankAccountId,
+          account_code: w.accountCode,
+          currency_code: w.currencyCode,
+          available: w.available,
+          required: w.required,
+          context: w.context,
+        },
+      );
+    });
+  }
+
 
   /** عملة الحساب البنكي/المحفظة الثابتة؛ الصندوق النقدي متعدد العملات. */
   private async getVesselCurrency(
@@ -235,7 +311,8 @@ export class TreasuryService {
     ) => {
       const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
       if (invRem <= 0 || remainingCash <= 0) return;
-      const invCurrency = (inv.currency_code ?? "").trim().toUpperCase() || "YER";
+      const invCurrency =
+        (inv.currency_code ?? "").trim().toUpperCase() || (await this.getBaseCurrency(tx));
       const invRate = Number(inv.exchange_rate ?? 1) || 1;
       // سعر عملة الفاتورة مقابل الأساسية يوم السداد (سعر الدفع إن تطابقتا).
       // بلا سياق FX (استدعاء توافقي محض): نُبقي السلوك القديم (تخصيص بالأساسية 1:1، بلا فارق).
@@ -363,7 +440,8 @@ export class TreasuryService {
     ) => {
       const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
       if (invRem <= 0 || remainingCash <= 0) return;
-      const invCurrency = (inv.currency_code ?? "").trim().toUpperCase() || "YER";
+      const invCurrency =
+        (inv.currency_code ?? "").trim().toUpperCase() || (await this.getBaseCurrency(tx));
       const invRate = Number(inv.exchange_rate ?? 1) || 1;
       let settlementRate = invRate;
       if (args.fxContext) {
@@ -460,6 +538,8 @@ export class TreasuryService {
         date: paymentDate,
         companyId: resolveCompanyContext(session).companyId,
       });
+      // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
+      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
       await this.assertVesselCurrency(tx, {
@@ -501,6 +581,10 @@ export class TreasuryService {
           drawer: input.chequeDrawer ?? null,
           amount: baseAmount,
           createdBy: session.userId,
+          // Y4: الشيك يحفظ عملته وسعره ومبلغه الأصلي — لا يتحوّل إلى أساسي بصمت.
+          currencyCode: fx.currencyCode,
+          exchangeRate: fx.exchangeRate,
+          originalAmount: input.amount,
         });
       }
 
@@ -548,6 +632,8 @@ export class TreasuryService {
         .join(" — ");
 
       // إضافة حركة إلى دفتر العميل وتحديث الرصيد
+      // Y4: دفتر العميل يحمل عملة السند وسعره ومبلغه الأصلي (قبض 100$ يظهر 100$)،
+      // بينما debit/credit تبقى بالأساسي لقياس الذمة.
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
         amount: customerCreditBase,
@@ -555,6 +641,9 @@ export class TreasuryService {
         notes: ledgerNotes,
         paymentMethodId: input.paymentMethodId ?? null,
         createdAt: paymentDate,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       const newBalance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
@@ -727,9 +816,10 @@ export class TreasuryService {
       await tx.query(
         `INSERT INTO public.customer_ledger
            (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
-            debit, credit, created_by, source_key)
+            debit, credit, created_by, source_key, currency_code, exchange_rate, original_amount)
          VALUES ($1::uuid, 'payment', 'customer_payment', $2::uuid, $3,
-                 coalesce($4::timestamptz, now()), $5::numeric, 0, $6::uuid, $7)`,
+                 coalesce($4::timestamptz, now()), $5::numeric, 0, $6::uuid, $7,
+                 $8::char(3), $9::numeric, $10::numeric)`,
         [
           input.customerId,
           paymentId,
@@ -738,6 +828,10 @@ export class TreasuryService {
           String(baseAmount),
           session.userId,
           `customer_refund:${paymentId}`,
+          // Y4: عملة السند وسعره ومبلغه الأصلي في كشف العميل.
+          fx.currencyCode,
+          String(fx.exchangeRate),
+          String(amount),
         ],
       );
 
@@ -749,6 +843,15 @@ export class TreasuryService {
         bankAccountId: input.bankAccountId,
         paymentMethodId: input.paymentMethodId,
         method: input.paymentMethod,
+      });
+      // Y7: لا يُصرف من الوعاء أكثر من رصيده بعملة السند.
+      await this.assertSufficientVesselBalance(tx, session, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        accountCode: creditAccount,
+        currencyCode: fx.currencyCode,
+        amount,
+        context: `سند صرف العميل ${voucherNumber}`,
       });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند صرف عميل ${voucherNumber}`,
@@ -846,6 +949,26 @@ export class TreasuryService {
       }
 
       const refundDate = input.refundDate ?? businessTodayKey();
+      // Y8: العملة صريحة. جدول supplier_refunds لا يحمل أعمدة عملة بعد، والرصيد
+      // المقدم يُقاس بالأساسي؛ لذا يُقبل الاسترداد بالعملة الأساسية فقط حتى يُضاف
+      // عقد العملة لهذا الجدول (طلب عقد لموسى) — بدل تسجيل دولارات كريالات بصمت.
+      const refundFx = await this.resolveTreasuryCurrency(tx, {
+        currencyCode: input.currencyCode ?? null,
+        exchangeRate: input.exchangeRate ?? null,
+        date: refundDate,
+        companyId: resolveCompanyContext(session).companyId,
+        context: "سند استرداد المورد",
+      });
+      if (refundFx.currencyCode !== refundFx.baseCurrencyCode) {
+        throw new BusinessRuleError(
+          `استرداد رصيد المورد يُسجَّل حالياً بالعملة الأساسية ${refundFx.baseCurrencyCode} فقط`,
+        );
+      }
+      await this.assertVesselCurrency(tx, {
+        currencyCode: refundFx.currencyCode,
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+      });
       // يتأكد من الوعاء وحسابه المحاسبي قبل حجز رقم السند.
       const debitAccount = await this.resolveVesselAccount(tx, {
         cashboxId: input.cashboxId,
@@ -905,6 +1028,9 @@ export class TreasuryService {
             account_code: debitAccount,
             debit: amount,
             memo: `قبض استرداد من المورد — سند ${voucherNumber}`,
+            currency_code: refundFx.currencyCode,
+            exchange_rate: 1,
+            original_debit: amount,
           },
           {
             account_code: "2111",
@@ -912,6 +1038,9 @@ export class TreasuryService {
             partner_type: "supplier",
             partner_id: input.supplierId,
             memo: `استرداد دفعة مقدمة من المورد — سند ${voucherNumber}`,
+            currency_code: refundFx.currencyCode,
+            exchange_rate: 1,
+            original_credit: amount,
           },
         ],
       });
@@ -944,6 +1073,8 @@ export class TreasuryService {
         date: paymentDate,
         companyId: resolveCompanyContext(session).companyId,
       });
+      // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
+      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
       const baseAmount = round2(input.amount * fx.exchangeRate);
       await this.assertVesselCurrency(tx, {
         currencyCode: fx.currencyCode,
@@ -1361,6 +1492,8 @@ export class TreasuryService {
         date: paymentDate,
         companyId: resolveCompanyContext(session).companyId,
       });
+      // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
+      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
       await this.assertVesselCurrency(tx, {
@@ -1420,6 +1553,7 @@ export class TreasuryService {
         .filter(Boolean)
         .join(" — ");
 
+      // Y4: دفتر المورد يحمل عملة السند وسعره ومبلغه الأصلي.
       await this.treasuryRepo.insertSupplierLedgerPayment(tx, {
         supplierId: input.supplierId,
         amount: supplierCreditBase,
@@ -1427,6 +1561,9 @@ export class TreasuryService {
         notes: ledgerNotes,
         createdBy: session.userId,
         createdAt: paymentDate,
+        currencyCode: fx.currencyCode,
+        exchangeRate: fx.exchangeRate,
+        originalAmount: input.amount,
       });
 
       const newBalance = await this.treasuryRepo.debitSupplierBalance(
@@ -1447,6 +1584,15 @@ export class TreasuryService {
         cashboxId: input.cashboxId,
         bankAccountId: input.bankAccountId,
         method: input.paymentMethod,
+      });
+      // Y7: لا يُصرف من الوعاء أكثر من رصيده بعملة السند.
+      await this.assertSufficientVesselBalance(tx, session, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        accountCode: creditAccount,
+        currencyCode: fx.currencyCode,
+        amount: input.amount,
+        context: `سند صرف المورد ${voucherNumber}`,
       });
       const supplierJournalLines: Array<{
         account_code: string;
@@ -1561,7 +1707,13 @@ export class TreasuryService {
       }
 
       // قيد تحصيل الشيك: Dr البنك الفعلي / Cr شيكات تحت التحصيل 1221
-      const amount = Number(cheque.amount);
+      // Y4: بعملة الشيك وسعره المجمّد؛ شيك بالدولار لا يُودع في حساب بالريال.
+      const chq = await this.chequeCurrency(tx, cheque);
+      await this.assertVesselCurrency(tx, {
+        currencyCode: chq.currencyCode,
+        bankAccountId: input.clearingBankAccountId,
+      });
+      const amount = chq.baseAmount;
       const todayStr = businessTodayKey();
       const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `تحصيل شيك رقم ${cheque.cheque_number}`,
@@ -1569,16 +1721,24 @@ export class TreasuryService {
         sourceType: "cheque_clear",
         sourceId: input.chequeId,
         isSystem: true,
+        currencyCode: chq.currencyCode,
+        exchangeRate: chq.exchangeRate,
         lines: [
           {
             account_code: clearingAccountCode,
             debit: amount,
             memo: `إيداع شيك ${cheque.cheque_number} في البنك`,
+            currency_code: chq.currencyCode,
+            exchange_rate: chq.exchangeRate,
+            original_debit: chq.originalAmount,
           },
           {
             account_code: "1221",
             credit: amount,
             memo: `تسوية أوراق قبض شيك ${cheque.cheque_number}`,
+            currency_code: chq.currencyCode,
+            exchange_rate: chq.exchangeRate,
+            original_credit: chq.originalAmount,
           },
         ],
       });
@@ -1618,7 +1778,8 @@ export class TreasuryService {
       }
       const wasCleared = cheque.status === "CLEARED";
 
-      const amount = Number(cheque.amount);
+      const chq = await this.chequeCurrency(tx, cheque);
+      const amount = chq.baseAmount;
       const reason = input.reason?.trim() || "ارتداد";
       const todayStr = businessTodayKey();
 
@@ -1673,12 +1834,12 @@ export class TreasuryService {
             await tx.query(
               `INSERT INTO public.customer_ledger
                  (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
-                  debit, credit, source_key)
+                  debit, credit, source_key, currency_code, exchange_rate, original_amount)
                VALUES ($1::uuid, 'adjustment', 'customer_payment', $2::uuid, $3,
                        coalesce($4::timestamptz, now()),
                        CASE WHEN $5::numeric > 0 THEN $5::numeric ELSE 0 END,
                        CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
-                       $6)`,
+                       $6, $7::char(3), $8::numeric, $9::numeric)`,
               [
                 cheque.customer_id,
                 cheque.payment_id,
@@ -1686,6 +1847,10 @@ export class TreasuryService {
                 resolveBusinessTimestamp(todayStr),
                 String(netCredit),
                 `cheque_bounce:${cheque.id}`,
+                // Y4: الارتداد يحمل عملة الشيك ومبلغه الأصلي.
+                chq.currencyCode,
+                String(chq.exchangeRate),
+                String(chq.originalAmount),
               ],
             );
           }
@@ -1695,6 +1860,9 @@ export class TreasuryService {
             amount: -amount, // سالب لإلغاء أثر السداد
             referenceId: cheque.id,
             notes: `ارتداد شيك رقم: ${cheque.cheque_number} — ${reason}`,
+            currencyCode: chq.currencyCode,
+            exchangeRate: chq.exchangeRate,
+            originalAmount: chq.originalAmount,
           });
         }
         await this.treasuryRepo.recalculateCustomerBalance(tx, cheque.customer_id);
@@ -1714,6 +1882,8 @@ export class TreasuryService {
         sourceType: "cheque_bounce",
         sourceId: input.chequeId,
         isSystem: true,
+        currencyCode: chq.currencyCode,
+        exchangeRate: chq.exchangeRate,
         lines: [
           {
             account_code: "1211",
@@ -1721,10 +1891,16 @@ export class TreasuryService {
             partner_type: "customer",
             partner_id: cheque.customer_id ?? null,
             memo: `إعادة قيد شيك مرتد ${cheque.cheque_number} على ذمة العميل`,
+            currency_code: chq.currencyCode,
+            exchange_rate: chq.exchangeRate,
+            original_debit: chq.originalAmount,
           },
           {
             account_code: contraAccount,
             credit: amount,
+            currency_code: chq.currencyCode,
+            exchange_rate: chq.exchangeRate,
+            original_credit: chq.originalAmount,
             memo: wasCleared
               ? `إلغاء تحصيل شيك مرتد ${cheque.cheque_number} من البنك`
               : `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
@@ -1769,8 +1945,8 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
-      const amount = round2(Number(input.amount));
-      if (!(amount > 0)) throw new BusinessRuleError("مبلغ التحويل يجب أن يكون أكبر من صفر");
+      const prec = new CurrencyPrecision(tx);
+      const companyId = resolveCompanyContext(session).companyId;
 
       const vessel = async (cashboxId?: string | null, bankAccountId?: string | null) => {
         if (cashboxId) {
@@ -1796,81 +1972,75 @@ export class TreasuryService {
         throw new BusinessRuleError("يجب تحديد الوعاء المالي");
       };
 
+      // Y8: عملة كل طرف إلزامية صراحةً — الصندوق متعدد العملات فلا تُستنتج منه.
+      const fromCurrency = requireExplicitCurrency(input.fromCurrencyCode, "عملة المصدر في التحويل");
+      const toCurrency = requireExplicitCurrency(input.toCurrencyCode, "عملة الوجهة في التحويل");
+      const isExchange = fromCurrency !== toCurrency;
+
+      const sameVessel = Boolean(
+        (input.fromCashboxId && input.fromCashboxId === input.toCashboxId) ||
+          (input.fromBankAccountId && input.fromBankAccountId === input.toBankAccountId),
+      );
+      if (sameVessel && !isExchange) {
+        throw new BusinessRuleError("لا يمكن التحويل إلى نفس الوعاء المالي بنفس العملة");
+      }
+
       const fromCode = await vessel(input.fromCashboxId, input.fromBankAccountId);
       const toCode = await vessel(input.toCashboxId, input.toBankAccountId);
-      if (fromCode === toCode) {
+      // Y2: الصرافة داخل الوعاء نفسه (النموذج B) مسموحة: سطران على الحساب نفسه بعملتين
+      // مختلفتين + سطر فرق العملة. ويبقى الرفض لنفس العملة أو لوعاءين مختلفين على حساب واحد.
+      if (fromCode === toCode && !(isExchange && sameVessel)) {
         throw new BusinessRuleError("الوعاءان مربوطان بنفس الحساب المحاسبي؛ لا أثر محاسبي للتحويل");
       }
 
       const transferDate = input.transferDate ?? businessTodayKey();
       const baseCurrency = await this.getBaseCurrency(tx);
-      const fromVesselCurrency = await this.getVesselCurrency(tx, {
+      await this.assertVesselCurrency(tx, {
+        currencyCode: fromCurrency,
         cashboxId: input.fromCashboxId,
         bankAccountId: input.fromBankAccountId,
+      }).catch((e) => {
+        throw new BusinessRuleError(`عملة المصدر: ${(e as Error).message}`);
       });
-      const toVesselCurrency = await this.getVesselCurrency(tx, {
+      await this.assertVesselCurrency(tx, {
+        currencyCode: toCurrency,
         cashboxId: input.toCashboxId,
         bankAccountId: input.toBankAccountId,
+      }).catch((e) => {
+        throw new BusinessRuleError(`عملة الوجهة: ${(e as Error).message}`);
       });
-      const fromCurrency = (
-        input.fromCurrencyCode?.trim() || fromVesselCurrency || baseCurrency
-      )
-        .trim()
-        .toUpperCase();
-      const toCurrency = (
-        input.toCurrencyCode?.trim() || toVesselCurrency || baseCurrency
-      )
-        .trim()
-        .toUpperCase();
-      if (fromVesselCurrency && fromVesselCurrency.trim().toUpperCase() !== fromCurrency) {
-        throw new BusinessRuleError(
-          `عملة المصدر ${fromCurrency} لا تطابق عملة الحساب البنكي ${fromVesselCurrency}`,
-        );
-      }
-      if (toVesselCurrency && toVesselCurrency.trim().toUpperCase() !== toCurrency) {
-        throw new BusinessRuleError(
-          `عملة الوجهة ${toCurrency} لا تطابق عملة الحساب البنكي ${toVesselCurrency}`,
-        );
-      }
-      const isExchange = fromCurrency !== toCurrency;
 
       // سعر تحويل كل عملة إلى العملة الأساسية (1 إن كانت هي الأساسية).
+      const rateCache = new Map<string, number>();
       const rateToBase = async (currency: string): Promise<number> => {
         if (currency === baseCurrency) return 1;
+        const hit = rateCache.get(currency);
+        if (hit !== undefined) return hit;
         if (!this.currencyService) {
           throw new BusinessRuleError("خدمة العملات غير متوفرة لهذه العملية");
         }
-        return (
-          await this.currencyService.resolveRateInner(
-            tx,
-            currency,
-            baseCurrency,
-            transferDate,
-            resolveCompanyContext(session).companyId,
-          )
+        const r = (
+          await this.currencyService.resolveRateInner(tx, currency, baseCurrency, transferDate, companyId)
         ).rate;
+        if (!(r > 0)) {
+          throw new BusinessRuleError(`لا يوجد سعر صرف فعّال للعملة ${currency} في تاريخ التحويل`);
+        }
+        rateCache.set(currency, r);
+        return r;
       };
 
-      let fromAmount = amount;
-      let toAmount = amount;
+      // Y6: كل مبلغ يُقرَّب بمنازل عملته، والمقابل بالأساسي بمنازل الأساسية.
+      const fromAmount = await prec.round(Number(input.fromAmount ?? input.amount), fromCurrency);
+      if (!(fromAmount > 0)) {
+        throw new BusinessRuleError("مبلغ التحويل يجب أن يكون أكبر من صفر");
+      }
+      let toAmount = fromAmount;
       let exchangeRate = 1;
-      let fxGainLossAmount = 0;
-      let fromBaseValue = amount;
-      let toBaseValue = amount;
-      // سعر كل عملة مقابل العملة الأساسية (1 إن كانت هي الأساسية) — يُستخدم كـ exchange_rate لسطر القيد.
-      let fromRateToBase = 1;
-      let toRateToBase = 1;
-
       if (isExchange) {
-        // تحويل صرافة: fromAmount بعملة المصدر، toAmount بعملة الوجهة.
-        fromAmount = round2(Number(input.fromAmount ?? input.amount));
-        if (!(fromAmount > 0)) {
-          throw new BusinessRuleError("مبلغ المصدر في تحويل الصرافة يجب أن يكون أكبر من صفر");
-        }
         if (input.toAmount != null) {
-          toAmount = round2(Number(input.toAmount));
+          toAmount = await prec.round(Number(input.toAmount), toCurrency);
         } else if (input.exchangeRate != null) {
-          toAmount = round2(fromAmount * Number(input.exchangeRate));
+          toAmount = await prec.round(fromAmount * Number(input.exchangeRate), toCurrency);
         } else {
           throw new BusinessRuleError(
             "تحويل الصرافة يتطلب مبلغ الوجهة (toAmount) أو سعر التحويل (exchangeRate)",
@@ -1879,30 +2049,105 @@ export class TreasuryService {
         if (!(toAmount > 0)) {
           throw new BusinessRuleError("مبلغ الوجهة في تحويل الصرافة يجب أن يكون أكبر من صفر");
         }
-        const fromRate = await rateToBase(fromCurrency);
-        const toRate = await rateToBase(toCurrency);
-        fromRateToBase = fromRate;
-        toRateToBase = toRate;
-        fromBaseValue = round2(fromAmount * fromRate);
-        toBaseValue = round2(toAmount * toRate);
         // سعر الصرف المُدخل بين العملتين (للعرض): 1 من المصدر = exchangeRate من الوجهة.
         exchangeRate =
           input.exchangeRate != null
             ? Number(input.exchangeRate)
             : Math.round((toAmount / fromAmount) * 1e10) / 1e10;
-        // فرق العملة (الإشارة المحاسبية المعتمدة: موجب=ربح، سالب=خسارة):
-        //   قيمة الوجهة بالأساسي − قيمة المصدر بالأساسي.
-        fxGainLossAmount = round2(toBaseValue - fromBaseValue);
-      } else {
-        // التحويل العادي قد يكون بعملة أجنبية مشتركة بين الطرفين.
-        // amount هنا بالعملة المحددة، ويُرحّل المقابل بالأساسي إلى الدفتر.
-        fromAmount = round2(Number(input.fromAmount ?? input.amount));
-        toAmount = fromAmount;
-        const rate = await rateToBase(fromCurrency);
-        fromRateToBase = rate;
-        toRateToBase = rate;
-        fromBaseValue = round2(fromAmount * rate);
-        toBaseValue = fromBaseValue;
+      }
+      const fromRateToBase = await rateToBase(fromCurrency);
+      const toRateToBase = isExchange ? await rateToBase(toCurrency) : fromRateToBase;
+      const fromBaseValue = await prec.round(fromAmount * fromRateToBase, baseCurrency);
+      const toBaseValue = isExchange
+        ? await prec.round(toAmount * toRateToBase, baseCurrency)
+        : fromBaseValue;
+      // فرق العملة (موجب=ربح، سالب=خسارة) = قيمة الوجهة بالأساسي − قيمة المصدر بالأساسي.
+      const fxGainLossAmount = isExchange
+        ? await prec.round(toBaseValue - fromBaseValue, baseCurrency)
+        : 0;
+
+      // ─── Y9: عمولة التحويل ───
+      const feeBorneBy: "sender" | "receiver" | "third_party" = input.feeBorneBy ?? "sender";
+      const rawFee = Number(input.feeAmount ?? 0);
+      if (!Number.isFinite(rawFee) || rawFee < 0) {
+        throw new BusinessRuleError("عمولة التحويل يجب أن تكون صفراً أو أكبر");
+      }
+      let feeAmount = 0;
+      let feeCurrency: string | null = null;
+      let feeRateToBase = 1;
+      let feeBaseValue = 0;
+      let feeAccountCode: string | null = null;
+      if (rawFee > 0) {
+        feeCurrency = requireExplicitCurrency(
+          input.feeCurrencyCode ?? (feeBorneBy === "receiver" ? toCurrency : fromCurrency),
+          "عملة عمولة التحويل",
+        );
+        feeAmount = await prec.round(rawFee, feeCurrency);
+        if (feeBorneBy !== "third_party") {
+          // العمولة تخرج من وعاء من يتحملها؛ البنك/المحفظة بعملة ثابتة.
+          const side =
+            feeBorneBy === "sender"
+              ? { cashboxId: input.fromCashboxId, bankAccountId: input.fromBankAccountId }
+              : { cashboxId: input.toCashboxId, bankAccountId: input.toBankAccountId };
+          await this.assertVesselCurrency(tx, { currencyCode: feeCurrency, ...side }).catch((e) => {
+            throw new BusinessRuleError(`عملة العمولة: ${(e as Error).message}`);
+          });
+          if (feeBorneBy === "receiver" && feeCurrency === toCurrency && feeAmount >= toAmount) {
+            throw new BusinessRuleError("عمولة التحويل على المستلم لا يمكن أن تساوي المبلغ الوارد أو تتجاوزه");
+          }
+          feeRateToBase =
+            feeCurrency === fromCurrency
+              ? fromRateToBase
+              : feeCurrency === toCurrency
+                ? toRateToBase
+                : await rateToBase(feeCurrency);
+          feeBaseValue = await prec.round(feeAmount * feeRateToBase, baseCurrency);
+          feeAccountCode = (input.feeAccountCode ?? DEFAULT_TRANSFER_FEE_ACCOUNT_CODE).trim();
+          const { rows: feeAcc } = await tx.query(
+            `SELECT code, account_type::text AS account_type
+               FROM public.accounts
+              WHERE code = $1 AND is_active AND is_postable`,
+            [feeAccountCode],
+          );
+          if (!feeAcc?.[0]) {
+            throw new BusinessRuleError(`حساب مصروف العمولة ${feeAccountCode} غير موجود أو غير قابل للترحيل`);
+          }
+          if (feeAcc[0].account_type && String(feeAcc[0].account_type).toUpperCase() !== "EXPENSE") {
+            throw new BusinessRuleError(`حساب العمولة ${feeAccountCode} يجب أن يكون حساب مصروف`);
+          }
+        }
+      }
+
+      // ─── Y7: فحص كفاية الرصيد لكل (وعاء، عملة) مع قفل الصف ───
+      const senderFeeSameCcy =
+        feeBorneBy === "sender" && feeCurrency === fromCurrency ? feeAmount : 0;
+      await this.assertSufficientVesselBalance(tx, session, {
+        cashboxId: input.fromCashboxId,
+        bankAccountId: input.fromBankAccountId,
+        accountCode: fromCode,
+        currencyCode: fromCurrency,
+        amount: fromAmount + senderFeeSameCcy,
+        context: "التحويل",
+      });
+      if (feeAmount > 0 && feeCurrency && feeBorneBy === "sender" && feeCurrency !== fromCurrency) {
+        await this.assertSufficientVesselBalance(tx, session, {
+          cashboxId: input.fromCashboxId,
+          bankAccountId: input.fromBankAccountId,
+          accountCode: fromCode,
+          currencyCode: feeCurrency,
+          amount: feeAmount,
+          context: "عمولة التحويل",
+        });
+      }
+      if (feeAmount > 0 && feeCurrency && feeBorneBy === "receiver" && feeCurrency !== toCurrency) {
+        await this.assertSufficientVesselBalance(tx, session, {
+          cashboxId: input.toCashboxId,
+          bankAccountId: input.toBankAccountId,
+          accountCode: toCode,
+          currencyCode: feeCurrency,
+          amount: feeAmount,
+          context: "عمولة التحويل",
+        });
       }
 
       const { rows: numRows } = await tx.query(
@@ -1910,36 +2155,50 @@ export class TreasuryService {
       );
       const transferNumber: string = numRows[0].n;
 
-      // يُحفظ amount بالأساسي؛ وتُحفظ المبالغ الأصلية والعملات على طرفي التحويل.
+      // يُحفظ amount بالأساسي؛ وتُحفظ المبالغ الأصلية والعملات على طرفي التحويل والعمولة.
       const recordedAmount = toBaseValue;
-      const { rows } = await tx.query(
-        `INSERT INTO public.treasury_transfers
-           (transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id,
-            to_cashbox_id, to_bank_account_id, reference, notes, created_by,
-            from_currency_code, to_currency_code, from_amount, to_amount, exchange_rate,
-            fx_gain_loss_amount)
-         VALUES ($1, $2::date, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8, $9, $10::uuid,
-                 $11::char(3), $12::char(3), $13::numeric, $14::numeric, $15::numeric, $16::numeric)
-         RETURNING id`,
-        [
-          transferNumber,
-          transferDate,
-          recordedAmount,
-          input.fromCashboxId ?? null,
-          input.fromBankAccountId ?? null,
-          input.toCashboxId ?? null,
-          input.toBankAccountId ?? null,
-          this.clean(input.reference),
-          this.clean(input.notes),
-          session.userId,
-          fromCurrency,
-          toCurrency,
-          fromAmount,
-          toAmount,
-          exchangeRate,
-          fxGainLossAmount,
-        ],
-      );
+      let rows: any[];
+      try {
+        ({ rows } = await tx.query(
+          `INSERT INTO public.treasury_transfers
+             (transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id,
+              to_cashbox_id, to_bank_account_id, reference, notes, created_by,
+              from_currency_code, to_currency_code, from_amount, to_amount, exchange_rate,
+              fx_gain_loss_amount, fee_amount, fee_currency_code, fee_borne_by)
+           VALUES ($1, $2::date, $3, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8, $9, $10::uuid,
+                   $11::char(3), $12::char(3), $13::numeric, $14::numeric, $15::numeric, $16::numeric,
+                   $17::numeric, $18::char(3), $19)
+           RETURNING id`,
+          [
+            transferNumber,
+            transferDate,
+            recordedAmount,
+            input.fromCashboxId ?? null,
+            input.fromBankAccountId ?? null,
+            input.toCashboxId ?? null,
+            input.toBankAccountId ?? null,
+            this.clean(input.reference),
+            this.clean(input.notes),
+            session.userId,
+            fromCurrency,
+            toCurrency,
+            fromAmount,
+            toAmount,
+            exchangeRate,
+            fxGainLossAmount,
+            feeAmount > 0 ? feeAmount : null,
+            feeAmount > 0 ? feeCurrency : null,
+            feeBorneBy,
+          ],
+        ));
+      } catch (e: any) {
+        if (sameVessel && String(e?.constraint ?? e?.message ?? "").includes("distinct_vessels")) {
+          throw new BusinessRuleError(
+            "الصرافة داخل الوعاء نفسه تتطلب تحديث قيد treasury_transfers_distinct_vessels في قاعدة البيانات (طلب عقد Y2)",
+          );
+        }
+        throw e;
+      }
       const transferId: string = rows[0].id;
 
       const transferLines: Array<{
@@ -1952,66 +2211,67 @@ export class TreasuryService {
         original_debit?: number | null;
         original_credit?: number | null;
       }> = [];
-      if (!isExchange) {
+      const kindLabel = isExchange ? (sameVessel ? "صرافة داخل الوعاء" : "صرافة") : "";
+      // مدين الوجهة بقيمتها بالأساسي، دائن المصدر بقيمته بالأساسي، ولكل سطر عملته وسعره.
+      transferLines.push(
+        {
+          account_code: toCode,
+          debit: toBaseValue,
+          original_debit: toAmount,
+          currency_code: toCurrency,
+          exchange_rate: toRateToBase,
+          memo: `وارد تحويل ${kindLabel ? kindLabel + " " : ""}${transferNumber} (${toAmount} ${toCurrency})`,
+        },
+        {
+          account_code: fromCode,
+          credit: fromBaseValue,
+          original_credit: fromAmount,
+          currency_code: fromCurrency,
+          exchange_rate: fromRateToBase,
+          memo: `صادر تحويل ${kindLabel ? kindLabel + " " : ""}${transferNumber} (${fromAmount} ${fromCurrency})`,
+        },
+      );
+      if (fxGainLossAmount > 0) {
+        // ربح (موجب): قيمة الوجهة أعلى من قيمة المصدر ⇒ دائن 4913.
+        transferLines.push({
+          account_code: FX_GAIN_ACCOUNT_CODE,
+          credit: fxGainLossAmount,
+          memo: `ربح فرق عملة — تحويل صرافة ${transferNumber}`,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+        });
+      } else if (fxGainLossAmount < 0) {
+        // خسارة (سالب): قيمة المصدر أعلى من قيمة الوجهة ⇒ مدين 5711.
+        transferLines.push({
+          account_code: FX_LOSS_ACCOUNT_CODE,
+          debit: Math.abs(fxGainLossAmount),
+          memo: `خسارة فرق عملة — تحويل صرافة ${transferNumber}`,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+        });
+      }
+      // Y9: العمولة مصروف ضمن قيد التحويل نفسه، وتخرج من وعاء من يتحملها بعملتها.
+      // third_party: تُحفظ على المستند فقط بلا أثر محاسبي على المنشأة.
+      if (feeBaseValue > 0 && feeAccountCode && feeCurrency) {
+        const feeVesselCode = feeBorneBy === "sender" ? fromCode : toCode;
         transferLines.push(
           {
-            account_code: toCode,
-            debit: toBaseValue,
-            original_debit: toAmount,
-            currency_code: toCurrency,
-            exchange_rate: toRateToBase,
-            memo: `وارد تحويل ${transferNumber} (${toAmount} ${toCurrency})`,
+            account_code: feeAccountCode,
+            debit: feeBaseValue,
+            original_debit: feeAmount,
+            currency_code: feeCurrency,
+            exchange_rate: feeRateToBase,
+            memo: `عمولة تحويل ${transferNumber} (${feeAmount} ${feeCurrency}) على ${feeBorneBy === "sender" ? "المرسل" : "المستلم"}`,
           },
           {
-            account_code: fromCode,
-            credit: fromBaseValue,
-            original_credit: fromAmount,
-            currency_code: fromCurrency,
-            exchange_rate: fromRateToBase,
-            memo: `صادر تحويل ${transferNumber} (${fromAmount} ${fromCurrency})`,
+            account_code: feeVesselCode,
+            credit: feeBaseValue,
+            original_credit: feeAmount,
+            currency_code: feeCurrency,
+            exchange_rate: feeRateToBase,
+            memo: `خصم عمولة تحويل ${transferNumber}`,
           },
         );
-      } else {
-        // مدين الوجهة بقيمتها بالأساسي، دائن المصدر بقيمته بالأساسي، والفرق سطر ربح/خسارة.
-        // لكل سطر عملة وعاءه وسعره مقابل العملة الأساسية (لا سعر 1 مع عملة أجنبية):
-        //   debit/credit بالأساسي، وoriginal_debit/original_credit يُمرَّران صريحين بعملة الوعاء.
-        transferLines.push(
-          {
-            account_code: toCode,
-            debit: toBaseValue,
-            original_debit: toAmount,
-            currency_code: toCurrency,
-            exchange_rate: toRateToBase,
-            memo: `وارد تحويل صرافة ${transferNumber} (${toAmount} ${toCurrency})`,
-          },
-          {
-            account_code: fromCode,
-            credit: fromBaseValue,
-            original_credit: fromAmount,
-            currency_code: fromCurrency,
-            exchange_rate: fromRateToBase,
-            memo: `صادر تحويل صرافة ${transferNumber} (${fromAmount} ${fromCurrency})`,
-          },
-        );
-        if (fxGainLossAmount > 0) {
-          // ربح (موجب): قيمة الوجهة أعلى من قيمة المصدر ⇒ دائن 4913.
-          transferLines.push({
-            account_code: FX_GAIN_ACCOUNT_CODE,
-            credit: fxGainLossAmount,
-            memo: `ربح فرق عملة — تحويل صرافة ${transferNumber}`,
-            currency_code: baseCurrency,
-            exchange_rate: 1,
-          });
-        } else if (fxGainLossAmount < 0) {
-          // خسارة (سالب): قيمة المصدر أعلى من قيمة الوجهة ⇒ مدين 5711.
-          transferLines.push({
-            account_code: FX_LOSS_ACCOUNT_CODE,
-            debit: Math.abs(fxGainLossAmount),
-            memo: `خسارة فرق عملة — تحويل صرافة ${transferNumber}`,
-            currency_code: baseCurrency,
-            exchange_rate: 1,
-          });
-        }
       }
 
       const memo = isExchange
@@ -2024,7 +2284,7 @@ export class TreasuryService {
         sourceId: transferId,
         isSystem: true,
         currencyCode: isExchange ? baseCurrency : fromCurrency,
-        exchangeRate: 1,
+        exchangeRate: isExchange ? 1 : fromRateToBase,
         lines: transferLines,
       });
       await tx.query(
@@ -2048,6 +2308,11 @@ export class TreasuryService {
           toAmount,
           exchangeRate,
           fxGainLossAmount,
+          sameVessel,
+          feeAmount,
+          feeCurrency,
+          feeBorneBy,
+          feeBaseValue,
         },
       );
 
@@ -2541,6 +2806,21 @@ export class TreasuryService {
         ...voucher,
         amount: amt,
       });
+
+      // Y7: سند الصرف لا يُخرج من الوعاء أكثر من رصيده بعملة السند.
+      if (voucher.voucher_type !== "RECEIPT") {
+        const settlement = journalLines[journalLines.length - 1];
+        const vCurrency =
+          (voucher.currency_code ?? "").trim().toUpperCase() || (await this.getBaseCurrency(tx));
+        await this.assertSufficientVesselBalance(tx, session, {
+          cashboxId: voucher.cashbox_id ?? null,
+          bankAccountId: voucher.bank_account_id ?? null,
+          accountCode: settlement.account_code,
+          currencyCode: vCurrency,
+          amount: Number(voucher.original_amount ?? amt),
+          context: `سند الصرف ${voucher.voucher_number}`,
+        });
+      }
 
       const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
         tx,

@@ -12,6 +12,8 @@ import { businessTodayKey } from "../../../core/database/business-time";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { TreasuryService } from "./treasury.service";
+import { assertSufficientVesselBalance } from "./vessel-balance";
+import { readBaseCurrency } from "../../../common/money";
 import type { CreateOwnerDrawingInput, ReverseOwnerDrawingInput } from "../dto/owner-drawings.dto";
 
 const PURPOSE_LABEL_AR: Record<string, string> = {
@@ -161,6 +163,30 @@ export class OwnerDrawingsService {
           "لا تُسجّل مسحوبات المالك بشيك تحت التحصيل — اختر صندوقًا أو بنكًا",
         );
       }
+      // Y5/Y8: جدول owner_drawings لا يحمل عملة بعد؛ السحب يُسجَّل بالعملة الأساسية صراحةً،
+      // ويُرفض الصرف من حساب بنكي/محفظة بعملة أخرى بدل خلط العملات بصمت.
+      const baseCurrency = await readBaseCurrency(tx as any);
+      if (input.bankAccountId) {
+        const { rows: bk } = await tx.query<{ c: string | null }>(
+          "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
+          [input.bankAccountId],
+        );
+        const vc = (bk[0]?.c ?? "").trim().toUpperCase();
+        if (vc && vc !== baseCurrency) {
+          throw new BusinessRuleError(
+            `مسحوبات المالك تُسجَّل حالياً بالعملة الأساسية ${baseCurrency} فقط — الحساب المختار بعملة ${vc}`,
+          );
+        }
+      }
+      // Y7: لا يُسحب من الوعاء أكثر من رصيده بالعملة الأساسية.
+      await assertSufficientVesselBalance(tx as any, {
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        accountCode: creditCode,
+        currencyCode: baseCurrency,
+        amount,
+        context: "مسحوبات المالك",
+      });
       const vesselName = await this.vesselName(tx, input);
       const drawingNumber = await this.nextNumber(tx, drawingDate);
       const drawingId = randomUUID();
@@ -173,12 +199,25 @@ export class OwnerDrawingsService {
         sourceType: "owner_drawing",
         sourceId: drawingId,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: [
-          { account_code: account.code, debit: amount, credit: 0, memo },
+          {
+            account_code: account.code,
+            debit: amount,
+            credit: 0,
+            memo,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+            original_debit: amount,
+          },
           {
             account_code: creditCode,
             debit: 0,
             credit: amount,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+            original_credit: amount,
             memo: `صرف مسحوبات ${drawingNumber}${vesselName ? ` من ${vesselName}` : ""}`,
           },
         ],

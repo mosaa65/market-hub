@@ -76,12 +76,9 @@ export class AccountingService {
       await this.accountingRepo.assertPeriodOpen(tx, input.entryDate || null);
     }
 
-    // العملة الأساسية + عملة القيد وسعره المجمّد (مع افتراضات آمنة للتوافق الخلفي).
-    // احتياط: بعض اختبارات الوحدة تستخدم مستودعاً جزئياً بلا getBaseCurrency.
-    const baseCurrency =
-      typeof this.accountingRepo.getBaseCurrency === "function"
-        ? await this.accountingRepo.getBaseCurrency(tx)
-        : "YER";
+    // العملة الأساسية + عملة القيد وسعره المجمّد.
+    // Y5: لا افتراض YER صامت — المستودع يرفض إعداداً مفقوداً أو تالفاً.
+    const baseCurrency = await this.accountingRepo.getBaseCurrency(tx);
     const entryCurrency = (input.currencyCode ?? baseCurrency).trim().toUpperCase();
     const entryRate = input.exchangeRate != null ? Number(input.exchangeRate) : 1;
     if (!(entryRate > 0) || !Number.isFinite(entryRate)) {
@@ -92,6 +89,9 @@ export class AccountingService {
     let totalDebit = 0;
     let totalCredit = 0;
     const cleanLines: JournalLineInput[] = [];
+    // Y3: مخالفات اتساق عملة/سعر/أصلي كل سطر (تحذير أولاً ثم رفض — انظر lineConsistencyMode).
+    const consistencyMode = lineConsistencyMode();
+    const violations: LineCurrencyViolation[] = [];
 
     for (const l of input.lines) {
       const accountCode = l.account_code?.trim();
@@ -136,6 +136,22 @@ export class AccountingService {
         );
       }
 
+      if (consistencyMode !== "off") {
+        violations.push(
+          ...checkLineCurrencyConsistency({
+            index: cleanLines.length,
+            accountCode,
+            baseCurrency,
+            lineCurrency,
+            lineRate,
+            debit: d,
+            credit: c,
+            originalDebit: l.original_debit != null ? originalDebit : null,
+            originalCredit: l.original_credit != null ? originalCredit : null,
+          }),
+        );
+      }
+
       totalDebit = roundN(totalDebit + d, 2);
       totalCredit = roundN(totalCredit + c, 2);
       cleanLines.push({
@@ -160,6 +176,12 @@ export class AccountingService {
     if (totalDebit !== totalCredit) {
       throw new BusinessRuleError(
         `Journal entry is out of balance: debit ${totalDebit.toFixed(2)}, credit ${totalCredit.toFixed(2)}`,
+      );
+    }
+
+    if (violations.length > 0 && consistencyMode === "reject") {
+      throw new BusinessRuleError(
+        `قيد غير متسق العملات: ${violations.map((v) => v.message).join(" | ")}`,
       );
     }
 
@@ -188,6 +210,27 @@ export class AccountingService {
     }
 
     await this.accountingRepo.finalizeEntry(tx, entryId, totalDebit, totalCredit);
+
+    if (violations.length > 0) {
+      // وضع التحذير: يُرحّل القيد ويُسجَّل أثر قابل للمراجعة قبل التحويل إلى الرفض.
+      console.warn(
+        `[accounting] journal ${entryNumber} has ${violations.length} currency-consistency warning(s)`,
+      );
+      await this.accountingRepo.insertAudit(
+        tx,
+        "accounting.journal.line_currency_inconsistent",
+        "journal_entry",
+        entryId,
+        session.userId,
+        {
+          entry_number: entryNumber,
+          source_type: input.sourceType ?? null,
+          source_id: input.sourceId ?? null,
+          mode: consistencyMode,
+          violations,
+        },
+      );
+    }
 
     await this.accountingRepo.insertAudit(
       tx,
@@ -469,4 +512,104 @@ export class AccountingService {
       );
     });
   }
+}
+
+/* ───── Y3: اتساق العملات على مستوى السطر ───── */
+
+export type LineConsistencyMode = "warn" | "reject" | "off";
+
+/**
+ * وضع فحص اتساق السطور من ACCOUNTING_LINE_CONSISTENCY_MODE:
+ * - warn (الافتراضي): يُرحّل القيد ويُسجّل audit_logs بالمخالفات.
+ * - reject: يرفض القيد كاملاً (يُفعَّل بعد فترة التحذير — مخاطرة Y3 في الخطة).
+ * - off: تعطيل (للطوارئ فقط).
+ */
+export function lineConsistencyMode(): LineConsistencyMode {
+  const raw = (process.env.ACCOUNTING_LINE_CONSISTENCY_MODE ?? "").trim().toLowerCase();
+  if (raw === "reject" || raw === "off") return raw;
+  return "warn";
+}
+
+export interface LineCurrencyViolation {
+  line: number;
+  accountCode: string;
+  code:
+    | "base_currency_rate_not_one"
+    | "foreign_currency_rate_one"
+    | "foreign_original_missing"
+    | "original_side_mismatch"
+    | "original_amount_mismatch";
+  message: string;
+  currencyCode: string;
+  exchangeRate: number;
+  baseAmount: number;
+  originalAmount: number | null;
+}
+
+/**
+ * يفحص سطراً واحداً: base ≈ original × rate، والأساسية بسعر 1، والأجنبية بسعر ≠ 1
+ * وبمبلغ أصلي صريح (لا يُستنتج بالقسمة فيخفي عدم الاتساق).
+ * السماحية: نصف وحدة أصغر من الأصلي مضروبة في السعر + نصف وحدة من الأساسي + هامش.
+ */
+export function checkLineCurrencyConsistency(l: {
+  index: number;
+  accountCode: string;
+  baseCurrency: string;
+  lineCurrency: string;
+  lineRate: number;
+  debit: number;
+  credit: number;
+  originalDebit: number | null;
+  originalCredit: number | null;
+}): LineCurrencyViolation[] {
+  const out: LineCurrencyViolation[] = [];
+  const base = l.debit > 0 ? l.debit : l.credit;
+  const isBase = l.lineCurrency === l.baseCurrency;
+  const providedOriginal =
+    l.originalDebit != null || l.originalCredit != null
+      ? l.debit > 0
+        ? (l.originalDebit ?? 0)
+        : (l.originalCredit ?? 0)
+      : null;
+  const push = (code: LineCurrencyViolation["code"], message: string) =>
+    out.push({
+      line: l.index + 1,
+      accountCode: l.accountCode,
+      code,
+      message: `سطر ${l.index + 1} (${l.accountCode}): ${message}`,
+      currencyCode: l.lineCurrency,
+      exchangeRate: l.lineRate,
+      baseAmount: base,
+      originalAmount: providedOriginal,
+    });
+
+  if (isBase && Math.abs(l.lineRate - 1) > 1e-9) {
+    push("base_currency_rate_not_one", `العملة الأساسية ${l.lineCurrency} بسعر ${l.lineRate} ≠ 1`);
+  }
+  if (!isBase && Math.abs(l.lineRate - 1) <= 1e-9) {
+    push("foreign_currency_rate_one", `عملة أجنبية ${l.lineCurrency} بسعر 1 — السعر لم يُمرَّر`);
+  }
+  if (!isBase && providedOriginal == null) {
+    push(
+      "foreign_original_missing",
+      `سطر بعملة ${l.lineCurrency} بلا مبلغ أصلي صريح — يُستنتج بالقسمة`,
+    );
+  }
+  if (l.originalDebit != null || l.originalCredit != null) {
+    const wrongSide =
+      (l.debit > 0 && (l.originalCredit ?? 0) > 0) || (l.credit > 0 && (l.originalDebit ?? 0) > 0);
+    if (wrongSide) {
+      push("original_side_mismatch", "المبلغ الأصلي على جانب مختلف عن المبلغ الأساسي");
+    } else if (providedOriginal != null) {
+      const expected = providedOriginal * l.lineRate;
+      const tolerance = 0.005 * l.lineRate + 0.01;
+      if (Math.abs(expected - base) > tolerance) {
+        push(
+          "original_amount_mismatch",
+          `الأصلي ${providedOriginal} × السعر ${l.lineRate} = ${roundN(expected, 2)} ≠ الأساسي ${base}`,
+        );
+      }
+    }
+  }
+  return out;
 }

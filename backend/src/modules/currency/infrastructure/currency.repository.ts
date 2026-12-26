@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { readBaseCurrency } from "../../../common/money";
 import type { PoolClient } from "pg";
 
 export interface CurrencyRow {
@@ -30,15 +31,11 @@ export interface ExchangeRateRow {
 @Injectable()
 export class CurrencyRepository {
   /**
-   * العملة الأساسية للمنشأة من company_settings.currency (نص قديم قد لا يكون ISO).
-   * إن لم تكن 3 أحرف لاتينية ناعيد 'YER' كما يفعل التطبيق (useCompanyCurrency).
+   * العملة الأساسية للمنشأة من company_settings.currency.
+   * Y5: إعداد مفقود/تالف يُرفض صراحةً بدل افتراض YER صامت.
    */
   async getBaseCurrency(tx: PoolClient): Promise<string> {
-    const { rows } = await tx.query<{ currency: string | null }>(
-      "SELECT currency FROM public.company_settings WHERE id = 1",
-    );
-    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
-    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+    return readBaseCurrency(tx as any);
   }
 
   async listCurrencies(
