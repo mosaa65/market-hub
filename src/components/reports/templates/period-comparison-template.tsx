@@ -23,18 +23,29 @@ import { ReportDataTable } from "../shared/report-data-table";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportKpiCards } from "../shared/report-kpi-cards";
 
+// مؤشرات القسم 4.1 من الخطة؛ صافي المبيعات ومجمل الربح بعد طرح المرتجعات.
 const METRIC_KEYS = [
-  "netSales",
-  "grossSales",
-  "itemDiscounts",
+  "netSalesAfterReturns",
   "invoiceCount",
+  "averageInvoice",
+  "grossMarginAfterReturns",
+  "marginPercentageAfterReturns",
+  "salesReturns",
+  "itemDiscounts",
   "totalQuantity",
-  "totalCost",
-  "grossMargin",
-  "marginPercentage",
 ];
-const KPI_KEYS = ["netSales", "invoiceCount", "grossMargin", "marginPercentage"];
-const CHART_KEYS = new Set(["netSales", "grossSales", "itemDiscounts", "totalCost", "grossMargin"]);
+const KPI_KEYS = [
+  "netSalesAfterReturns",
+  "invoiceCount",
+  "grossMarginAfterReturns",
+  "marginPercentageAfterReturns",
+];
+const CHART_KEYS = new Set([
+  "netSalesAfterReturns",
+  "salesReturns",
+  "itemDiscounts",
+  "grossMarginAfterReturns",
+]);
 
 interface ComparisonRow {
   metricKey: string;
@@ -90,7 +101,7 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
     () => ({
       reportId: definition.id,
       filters,
-      metricKey: "netSales" as const,
+      metricKey: "netSalesAfterReturns" as const,
       metricKeys: METRIC_KEYS,
       comparisonMode,
     }),
@@ -148,7 +159,9 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
               ? "down"
               : "neutral",
       isPositive:
-        row.metricKey === "itemDiscounts" || row.metricKey === "totalCost"
+        row.metricKey === "itemDiscounts" ||
+        row.metricKey === "totalCost" ||
+        row.metricKey === "salesReturns"
           ? (row.percentChange ?? 0) <= 0
           : (row.percentChange ?? 0) >= 0,
     }));

@@ -5,6 +5,11 @@
  * هذا الملف لا يُستورد في الواجهة؛ الواجهة تعرف المعرّف فقط.
  */
 import type { CostBasisNotice } from "./contract";
+import {
+  computeDiscountsReport,
+  computeOperationsLog,
+  computePostingStatus,
+} from "./control-reports";
 import { computeInventoryValuationReport, computeStockMovementSummary } from "./inventory-reports";
 import {
   computeDueInvoices,
@@ -69,4 +74,12 @@ export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
     computeInventoryValuationReport(ctx.supabase, filters, sort),
   "rep-inventory-movement-summary": (ctx, filters, sort) =>
     computeStockMovementSummary(ctx.supabase, filters, sort),
+
+  // ── الرقابة (R7) ──
+  "rep-operations-daily-audit": (ctx, filters, sort) =>
+    computeOperationsLog(ctx.supabase, filters, sort),
+  "rep-operations-posting-status": (ctx, filters, sort) =>
+    computePostingStatus(ctx.supabase, filters, sort),
+  "rep-operations-discounts": (ctx, filters, sort) =>
+    computeDiscountsReport(ctx.supabase, filters, sort),
 };

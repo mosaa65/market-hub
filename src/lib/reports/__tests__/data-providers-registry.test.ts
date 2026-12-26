@@ -129,7 +129,11 @@ console.log("\n▶ [14.6] اختبارات أعمدة «العملة الأصل�
   };
   checkOriginalColumn("rep-purchases-register", "سجل المشتريات");
   checkOriginalColumn("rep-suppliers-payables", "مستحقات الموردين");
-  checkOriginalColumn("rep-operations-daily-audit", "التدقيق اليومي للعمليات");
+  // السجل اليومي الموحد صار تقرير خادم يجمع مستندات من عدة أنواع بعملة الأساس.
+  assert(
+    ReportRegistry.get("rep-operations-daily-audit")?.dataProviderId === "dp-server-report",
+    "السجل اليومي: تقرير خادم",
+  );
 
   // الملخص اليومي صار صفًا لكل يوم بعملة الأساس؛ جمع مبالغ بعملات مختلفة في يوم واحد لا معنى له.
   const daily = ReportRegistry.get("rep-sales-daily-summary");

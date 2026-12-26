@@ -19,7 +19,13 @@ import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportKpiCards } from "../shared/report-kpi-cards";
 
 const KPI_SPECS = [
-  { key: "netSales", label: "صافي المبيعات", kind: "money", tone: "primary", icon: <Wallet /> },
+  {
+    key: "netSalesAfterReturns",
+    label: "صافي المبيعات",
+    kind: "money",
+    tone: "primary",
+    icon: <Wallet />,
+  },
   { key: "invoiceCount", label: "عدد الفواتير", kind: "count", tone: "sky", icon: <Receipt /> },
   {
     key: "averageDailySales",
@@ -28,7 +34,20 @@ const KPI_SPECS = [
     tone: "violet",
     icon: <CalendarDays />,
   },
-  { key: "grossMargin", label: "هامش الربح", kind: "money", tone: "emerald", icon: <TrendingUp /> },
+  {
+    key: "grossMarginAfterReturns",
+    label: "مجمل الربح",
+    kind: "money",
+    tone: "emerald",
+    icon: <TrendingUp />,
+  },
+  {
+    key: "bestDayNetSales",
+    label: "أفضل يوم",
+    kind: "money",
+    tone: "violet",
+    icon: <CalendarDays />,
+  },
 ] as const;
 
 /** الملخص اليومي: صف لكل يوم عمل بإجماليات محسوبة على الخادم، ورسم لصافي مبيعات الأيام المعروضة. */
@@ -74,7 +93,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
   });
 
   const kpis: ReportKpi[] = KPI_SPECS.filter(
-    (spec) => spec.key !== "grossMargin" || canViewCost,
+    (spec) => spec.key !== "grossMarginAfterReturns" || canViewCost,
   ).map((spec) => ({
     key: spec.key,
     label: spec.label,
@@ -91,7 +110,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
     () =>
       [...rows]
         .sort((a, b) => String(a.business_date).localeCompare(String(b.business_date)))
-        .map((row) => ({ day: String(row.business_date).slice(5), value: row.net_sales })),
+        .map((row) => ({ day: String(row.business_date).slice(5), value: row.net_after_returns })),
     [rows],
   );
 

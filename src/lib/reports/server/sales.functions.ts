@@ -24,7 +24,19 @@ import {
 import { aggregateRows } from "./aggregate";
 import { cachedReport, reportCacheKey } from "./cache";
 import { fetchRowsByIds, fetchRowsKeyset } from "./fetch";
-import { applyReturnLineFilters, applySalesLineFilters, statusIncluded } from "./filters";
+import {
+  applyDateFilter,
+  applyOneOrMany,
+  applyReturnLineFilters,
+  applySalesLineFilters,
+  applyStatusFilter,
+  statusIncluded,
+} from "./filters";
+import {
+  comparePeriodMetric,
+  periodMetrics,
+  summarizeDailySettlement,
+} from "./calculations/sales-summary";
 import {
   canViewReportCost,
   fetchAllReportRows,
@@ -196,11 +208,19 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
     }),
   );
 
-type SalesDimension = "product" | "customer" | "branch" | "warehouse" | "payment_method";
+type SalesDimension =
+  | "product"
+  | "customer"
+  | "branch"
+  | "warehouse"
+  | "payment_method"
+  /** داخلي: يوم المنشأة، للملخص اليومي. البيع بيوم فاتورته والمرتجع بيوم إرجاعه. */
+  | "day";
 
 const SALES_LINE_COLUMNS = [
   "invoice_item_id",
   "invoice_id",
+  "created_at",
   "customer_id",
   "customer_name",
   "warehouse_id",
@@ -221,6 +241,7 @@ const SALES_LINE_COLUMNS = [
 const SALES_RETURN_COLUMNS = [
   "return_item_id",
   "invoice_id",
+  "created_at",
   "invoice_item_id",
   "customer_id",
   "customer_name",
@@ -350,6 +371,7 @@ async function computeSalesGrouped(
         if (dim === "branch") return "main";
         if (dim === "warehouse") return row.warehouse_id || "no-warehouse";
         if (dim === "payment_method") return row.payment_method || "cash";
+        if (dim === "day") return businessDateKey(row.created_at);
         return row.product_id || row.item_name_ar || row.item_name || "other";
       })
       .join("::");
@@ -374,6 +396,7 @@ async function computeSalesGrouped(
         ? paymentMethodLabel(row.payment_method, "ar")
         : "—";
     }
+    if (dimensions.includes("day")) dims.business_date = businessDateKey(row.created_at);
     if (dimensions.includes("branch")) {
       dims.branch_id = "main";
       dims.branch_name = "الفرع الرئيسي";
@@ -489,115 +512,51 @@ export const executeComparisonReport = createServerFn({ method: "POST" })
     withReportResponse(async ({ data, context }: any) => {
       const { filters } = data;
       const supabase: any = (context as any).supabase;
-      const current = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
       const previous = resolvePreviousPeriodBoundaries(
         filters.startDate,
         filters.endDate,
         data.comparisonMode,
       );
-
-      const buildQuery = (startIso: string, endIso: string) => {
-        let query = supabase
-          .from("sales_register")
-          .select("invoice_item_id,invoice_id,quantity,unit_price,tax,total,net_amount,line_cost");
-        query = query.gte("created_at", startIso).lte("created_at", endIso);
-        query = applySalesRegisterFilters(query, filters);
-        return query.order("invoice_item_id", { ascending: true });
+      const previousFilters = {
+        ...filters,
+        startDate: filters.startDate ? previous.startDate : undefined,
+        endDate: filters.endDate ? previous.endDate : undefined,
       };
 
-      // كل الصفوف لا أول 1000 فقط (حد PostgREST الافتراضي).
-      const [currentRows, previousRows] = await Promise.all([
-        fetchAllReportRows<any>(
-          () => buildQuery(current.startIso, current.endIso),
-          "Comparison current",
-        ),
-        fetchAllReportRows<any>(
-          () => buildQuery(previous.startIso, previous.endIso),
-          "Comparison previous",
-        ),
+      // نفس محرك التقارير المجمعة: المرتجعات مطروحة، وكل فترة تُخزّن مؤقتاً.
+      const totalsFor = (periodFilters: Record<string, any>) =>
+        cachedReport(
+          reportCacheKey({
+            userId: context.userId,
+            reportId: data.reportId,
+            kind: "sales-period-totals",
+            filters: periodFilters,
+          }),
+          () => computeSalesGrouped(supabase, periodFilters, [], "net_sales", "desc"),
+        ).then((result) => periodMetrics(result.metrics));
+      const [currentAggregate, previousAggregate] = await Promise.all([
+        totalsFor(filters),
+        totalsFor(previousFilters),
       ]);
-      const currentResult = { data: currentRows };
-      const previousResult = { data: previousRows };
-
-      const aggregate = (rows: Array<Record<string, any>>) => {
-        const acc = new SalesAccumulator();
-        const invoices = new Set<string>();
-        for (const row of rows) {
-          acc.addRow(row);
-          if (row.invoice_id) invoices.add(row.invoice_id);
-        }
-        return { ...acc.result(), invoiceCount: invoices.size };
-      };
-
-      const currentAggregate = aggregate((currentResult.data ?? []) as Array<Record<string, any>>);
-      const previousAggregate = aggregate(
-        (previousResult.data ?? []) as Array<Record<string, any>>,
-      );
 
       const canViewCost = await canViewReportCost(supabase, (context as any).userId);
       if (!canViewCost && isCostColumn(data.metricKey)) {
         throw new Error("لا تملك صلاحية عرض التكلفة والهامش");
       }
-      const metricKey = data.metricKey;
-      const metricLabels: Record<
-        string,
-        { labelAr: string; format: "money" | "quantity" | "percentage" | "integer" }
-      > = {
-        grossSales: { labelAr: "إجمالي المبيعات", format: "money" },
-        netSales: { labelAr: "صافي المبيعات", format: "money" },
-        itemDiscounts: { labelAr: "الخصومات", format: "money" },
-        totalCost: { labelAr: "إجمالي التكلفة", format: "money" },
-        grossMargin: { labelAr: "هامش الربح الإجمالي", format: "money" },
-        marginPercentage: { labelAr: "نسبة هامش الربح", format: "percentage" },
-        invoiceCount: { labelAr: "عدد الفواتير", format: "integer" },
-        totalQuantity: { labelAr: "الكمية المباعة", format: "quantity" },
-        totalTax: { labelAr: "الضريبة", format: "money" },
-      };
-      const compare = (key: string) => {
-        const info = metricLabels[key] ?? { labelAr: key, format: "money" as const };
-        const rawCurrent = (currentAggregate as any)[key];
-        const rawPrevious = (previousAggregate as any)[key];
-        const currentValue = rawCurrent == null ? null : toNumber(rawCurrent);
-        const previousValue = rawPrevious == null ? null : toNumber(rawPrevious);
-        const absoluteDelta =
-          currentValue === null || previousValue === null
-            ? null
-            : round2(currentValue - previousValue);
-        const percentChange =
-          absoluteDelta === null || !previousValue
-            ? null
-            : round2((absoluteDelta / Math.abs(previousValue)) * 100);
-        return {
-          metricKey: key,
-          metricLabelAr: info.labelAr,
-          format: info.format,
-          currentValue,
-          previousValue,
-          absoluteDelta,
-          percentChange,
-        };
-      };
-      const meta = metricLabels[metricKey] ?? { labelAr: metricKey, format: "money" as const };
-
-      const currentValue = toNumber((currentAggregate as any)[metricKey]);
-      const previousValue = toNumber((previousAggregate as any)[metricKey]);
-      const absoluteDelta = round2(currentValue - previousValue);
-      const percentChange =
-        previousValue === 0 ? null : round2((absoluteDelta / Math.abs(previousValue)) * 100);
+      const compare = (key: string) =>
+        comparePeriodMetric(key, currentAggregate[key], previousAggregate[key]);
+      const main = compare(data.metricKey);
 
       return {
         reportId: data.reportId,
         executedAt: new Date().toISOString(),
         comparison: {
-          metricKey,
-          metricLabelAr: meta.labelAr,
-          currentValue,
-          previousValue,
-          absoluteDelta,
-          percentChange,
+          ...main,
+          currentValue: main.currentValue ?? 0,
+          previousValue: main.previousValue ?? 0,
+          absoluteDelta: main.absoluteDelta ?? 0,
           previousStartDate: filters.startDate ? previous.startDate : null,
           previousEndDate: filters.endDate ? previous.endDate : null,
-          format: meta.format,
         },
         // مؤشرات التكلفة والهامش لا تُرسل لمن لا يملك صلاحية رؤيتها.
         comparisons: (canViewCost
@@ -623,8 +582,9 @@ const dailySummaryRequestSchema = z.object({
 });
 
 /**
- * الملخص اليومي للمبيعات: صف لكل يوم من أيام المنشأة (Asia/Aden) بإجمالياته.
- * التجميع كله هنا في الخادم؛ الواجهة تعرض الصفوف والإجماليات كما هي.
+ * الملخص اليومي للمبيعات: صف لكل يوم من أيام المنشأة (Asia/Aden).
+ * البيع والمرتجع والربح من محرك التجميع نفسه (المرتجع بيوم إرجاعه)، والنقدي والآجل من
+ * رؤوس الفواتير حسب طريقة الدفع، والمحصّل من الديون من سندات القبض في اليوم.
  */
 export const executeSalesDailySummaryReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -632,86 +592,131 @@ export const executeSalesDailySummaryReport = createServerFn({ method: "POST" })
   .handler(
     withReportResponse(async ({ data, context }: any) => {
       const { filters } = data;
-      const page = data.pagination?.page ?? 1;
-      const pageSize = data.pagination?.pageSize ?? 50;
       const supabase: any = (context as any).supabase;
-      const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
-
-      const rawRows = await fetchAllReportRows<Record<string, any>>(() => {
-        let query = supabase
-          .from("sales_register")
-          .select(
-            "invoice_item_id,invoice_id,created_at,quantity,unit_price,tax,total,net_amount,line_cost",
-          );
-        if (filters.startDate) query = query.gte("created_at", boundaries.startIso);
-        if (filters.endDate) query = query.lte("created_at", boundaries.endIso);
-        query = applySalesRegisterFilters(query, filters);
-        return query.order("invoice_item_id", { ascending: true });
-      }, "SalesDailySummary");
-
-      const days = new Map<string, { acc: SalesAccumulator; invoices: Set<string> }>();
-      const overall = new SalesAccumulator();
-      const allInvoices = new Set<string>();
-      for (const row of rawRows) {
-        const key = businessDateKey(row.created_at);
-        const day = days.get(key) ?? { acc: new SalesAccumulator(), invoices: new Set<string>() };
-        day.acc.addRow(row);
-        overall.addRow(row);
-        if (row.invoice_id) {
-          day.invoices.add(row.invoice_id);
-          allInvoices.add(row.invoice_id);
-        }
-        days.set(key, day);
-      }
-
-      const rows = [...days.entries()].map(([businessDate, day]) => {
-        const totals = day.acc.result();
-        return {
-          id: businessDate,
-          business_date: businessDate,
-          invoice_count: day.invoices.size,
-          quantity: totals.totalQuantity,
-          gross_sales: totals.grossSales,
-          discounts: totals.itemDiscounts,
-          net_sales: totals.netSales,
-          tax: totals.totalTax,
-          total_cost: totals.totalCost,
-          gross_margin: totals.grossMargin,
-          margin_percentage: totals.marginPercentage,
-          average_invoice: day.invoices.size ? round2(totals.netSales / day.invoices.size) : null,
-        };
-      });
-      const sortField = data.sort?.field ?? "business_date";
-      const ascending = (data.sort?.order ?? "desc") === "asc";
-      rows.sort((a: any, b: any) => {
-        const left = a[sortField] ?? 0;
-        const right = b[sortField] ?? 0;
-        return (left < right ? -1 : left > right ? 1 : 0) * (ascending ? 1 : -1);
-      });
-
-      const totals = overall.result();
-      const dayCount = rows.length;
-      const totalRowCount = dayCount;
-      return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
+      const key = reportCacheKey({
+        userId: context.userId,
         reportId: data.reportId,
-        executedAt: new Date().toISOString(),
-        totalRowCount,
-        rows: rows.slice((page - 1) * pageSize, page * pageSize),
-        metrics: {
-          totalRowCount,
-          dayCount,
-          invoiceCount: allInvoices.size,
-          averageDailySales: dayCount ? round2(totals.netSales / dayCount) : null,
-          ...totals,
-        },
-        costBasisNotice: salesCostBasis(totals),
-        meta: {
-          appliedFilters: filters,
-          currencySymbol: "ر.ي",
-          page,
-          pageSize,
-          totalPages: Math.ceil(totalRowCount / pageSize) || 1,
-        },
+        kind: "sales-daily-summary",
+        filters,
+        sort: data.sort,
       });
+      const result = await cachedReport(key, () =>
+        computeSalesDailySummary(
+          supabase,
+          filters,
+          data.sort?.field ?? "business_date",
+          data.sort?.order ?? "desc",
+        ),
+      );
+      return applyCostVisibility(
+        await canViewReportCost(supabase, (context as any).userId),
+        buildReportResponse({
+          reportId: data.reportId,
+          allRows: result.rows,
+          metrics: result.metrics,
+          filters,
+          page: data.pagination?.page,
+          pageSize: data.pagination?.pageSize,
+          costBasisNotice: result.costBasisNotice,
+          uncostedLines: result.metrics.uncostedLines ?? undefined,
+        }),
+      );
     }),
   );
+
+async function computeSalesDailySummary(
+  supabase: any,
+  filters: Record<string, any>,
+  sortField: string,
+  sortOrder: "asc" | "desc",
+) {
+  const [grouped, headers, receipts] = await Promise.all([
+    computeSalesGrouped(supabase, filters, ["day"], "business_date", "desc"),
+    fetchRowsKeyset<Record<string, any>>(supabase, {
+      source: "sales_invoice_register",
+      columns: ["invoice_id", "created_at", "payment_method", "total", "status"],
+      key: "invoice_id",
+      apply: (query) => applySalesHeaderFilters(query, filters),
+      context: "SalesDailyHeaders",
+    }),
+    fetchRowsKeyset<Record<string, any>>(supabase, {
+      source: "customer_receipt_register",
+      columns: ["payment_id", "payment_date", "transaction_type", "amount", "invoice_id"],
+      key: "payment_id",
+      apply: (query) => {
+        if (filters.startDate) query = query.gte("payment_date", filters.startDate);
+        if (filters.endDate) query = query.lte("payment_date", filters.endDate);
+        return applyOneOrMany(query, "customer_id", filters.customerIds, filters.customerId);
+      },
+      context: "SalesDailyReceipts",
+    }),
+  ]);
+  const settlement = summarizeDailySettlement(headers as any[], receipts as any[]);
+  const dayKeys = new Set<string>([
+    // مفتاح المجموعة في بعد اليوم هو يوم المنشأة نفسه.
+    ...grouped.rows.map((row) => row.id),
+    ...settlement.keys(),
+  ]);
+  const byDay = new Map(grouped.rows.map((row) => [row.id, row]));
+  const rows = [...dayKeys].map((day) => {
+    const sales = byDay.get(day);
+    const money = settlement.get(day) ?? { cash: 0, credit: 0, collected: 0 };
+    return {
+      id: day,
+      business_date: day,
+      invoice_count: sales?.invoice_count ?? 0,
+      quantity: sales?.quantity ?? 0,
+      gross_sales: sales?.gross_sales ?? 0,
+      discounts: sales?.discounts ?? 0,
+      net_sales: sales?.net_sales ?? 0,
+      sales_returns: sales?.sales_returns ?? 0,
+      net_after_returns: sales?.net_after_returns ?? 0,
+      tax: sales?.tax ?? 0,
+      cash_sales: money.cash,
+      credit_sales: money.credit,
+      debt_collections: money.collected,
+      total_cost: sales?.total_cost ?? null,
+      gross_margin: sales?.gross_margin ?? null,
+      margin_percentage: sales?.margin_percentage ?? null,
+      average_invoice: sales?.invoice_count ? round2(sales.net_sales / sales.invoice_count) : null,
+    };
+  });
+  let best: { day: string; value: number } | null = null;
+  let cash = 0;
+  let credit = 0;
+  let collected = 0;
+  for (const row of rows) {
+    cash += row.cash_sales;
+    credit += row.credit_sales;
+    collected += row.debt_collections;
+    if (!best || row.net_after_returns > best.value)
+      best = { day: row.business_date, value: row.net_after_returns };
+  }
+  const dayCount = rows.length;
+  return {
+    rows: sortReportRows(rows, sortField, sortOrder),
+    costBasisNotice: grouped.costBasisNotice,
+    metrics: {
+      ...grouped.metrics,
+      dayCount,
+      averageDailySales: dayCount
+        ? round2(Number(grouped.metrics.netSalesAfterReturns ?? 0) / dayCount)
+        : null,
+      bestDayNetSales: best ? best.value : null,
+      cashSales: round2(cash),
+      creditSales: round2(credit),
+      debtCollections: round2(collected),
+    } as Record<string, number | null>,
+    meta: { bestDay: best?.day ?? null },
+  };
+}
+
+/** فلاتر رؤوس فواتير البيع (`sales_invoice_register`) بنفس معنى فلاتر البنود. */
+function applySalesHeaderFilters(query: any, filters: Record<string, any>) {
+  query = applyDateFilter(query, filters);
+  query = applyOneOrMany(query, "customer_id", filters.customerIds, filters.customerId);
+  query = applyOneOrMany(query, "payment_method", filters.paymentMethods, filters.paymentMethod);
+  query = applyOneOrMany(query, "warehouse_id", filters.warehouseIds, filters.warehouseId);
+  query = applyOneOrMany(query, "created_by", filters.userIds, filters.userId);
+  return applyStatusFilter(query, filters);
+}
