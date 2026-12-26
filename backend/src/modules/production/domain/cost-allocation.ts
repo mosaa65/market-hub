@@ -141,14 +141,20 @@ export function allocateProductionCosts(
 }
 
 /**
- * يخصم مبلغاً (فاقد غير طبيعي أو قيمة أكياس مستردة) من مجمّعات محددة بنسبة مبالغها،
- * ويعيد المجمّعات بعد الخصم. يرفض الخصم إن تجاوز رصيد المجمّعات.
+ * يخصم مبلغاً (فاقد غير طبيعي أو قيمة أكياس مستردة) من مجمّعات محددة ويعيد المجمّعات بعد الخصم.
+ *
+ * - بلا أوزان: الخصم بنسبة مبالغ المجمّعات.
+ * - مع أوزان (مثلاً كجم كل حبوب): الشوالات المستردة تتبع عدد الأكياس المطحونة لا سعرها،
+ *   فحبوب 2500 كجم تُخصم منها ضعف حبوب 1250 كجم ولو كانت أرخص. إن تجاوز نصيب مجمّع
+ *   رصيده نعود للتوزيع بالمبالغ حتى لا تصبح تكلفة أي مادة سالبة.
+ * يرفض الخصم إن تجاوز رصيد المجمّعات.
  */
 export function deductFromPools(
   pools: CostPool[],
   eligibleIds: Set<string>,
   deduction: number,
   label: string,
+  weightById?: Map<string, number> | null,
 ): CostPool[] {
   const amount = round(deduction, 2);
   if (!(amount > 0)) return pools;
@@ -162,10 +168,19 @@ export function deductFromPools(
       `${label} (${amount}) أكبر من تكلفة المواد التي تُخصم منها (${available})`,
     );
   }
-  const cuts = splitByWeights(
-    amount,
-    eligible.map((p) => p.amount),
-  );
+  const byAmount = () =>
+    splitByWeights(
+      amount,
+      eligible.map((p) => p.amount),
+    );
+  let cuts = byAmount();
+  if (weightById && eligible.length > 1) {
+    const weights = eligible.map((p) => weightById.get(p.id) ?? 0);
+    if (weights.every((w) => w > 0)) {
+      const weighted = splitByWeights(amount, weights);
+      if (weighted.every((cut, i) => cut <= eligible[i].amount + 0.005)) cuts = weighted;
+    }
+  }
   const cutById = new Map(eligible.map((p, i) => [p.id, cuts[i]]));
   return pools.map((p) =>
     cutById.has(p.id) ? { ...p, amount: round(p.amount - (cutById.get(p.id) ?? 0), 2) } : p,

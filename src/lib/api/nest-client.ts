@@ -1916,6 +1916,7 @@ export const nestApi = {
           expiry_date: string | null;
           stock_movement_id: string | null;
           output_role?: "PRODUCT" | "RECOVERY";
+          recovery_source_product_id?: string | null;
         }>;
         allocations: Array<{
           id: string;
