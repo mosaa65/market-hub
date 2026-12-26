@@ -30,6 +30,7 @@ import {
   X,
   Sparkles,
   Recycle,
+  Wallet,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
@@ -42,6 +43,7 @@ import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
 import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
@@ -256,6 +258,14 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
   const [outputs, setOutputs] = useState<OutputDraft[]>([]);
   const [directCosts, setDirectCosts] = useState<DirectCostDraft[]>([]);
+  /**
+   * طريقة سداد التكاليف المباشرة — واحدة للتشغيلة في السلة كما في سلة الفاتورة،
+   * وتُطبَّق على كل بنود التكلفة المباشرة عند الترحيل.
+   */
+  const [costSettlement, setCostSettlement] = useState<PaymentSettlementSelection>({
+    method: "cash",
+    paymentMethodId: "cash",
+  });
   const [expenses, setExpenses] = useState<ExpenseDraft[]>([]);
   const [losses, setLosses] = useState<LossDraft[]>([]);
   const [recoveries, setRecoveries] = useState<RecoveryDraft[]>([]);
@@ -639,6 +649,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       }
     }
     setDirectCosts(loadedDirectCosts);
+    if (loadedDirectCosts[0]) setCostSettlement(loadedDirectCosts[0].settlement);
     setExpenses(loadedExpenses);
 
     setLosses(
@@ -987,6 +998,34 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, rawUnitsCount]);
 
+  /** حصص المواد الخام من أساس الديزل — تُعرض في «عرض المزيد» داخل بطاقة الديزل. */
+  const dieselBreakdown = useMemo(() => {
+    const rows: { key: string; label: string; detail?: string; units: number }[] = [];
+    materials.forEach((line, index) => {
+      const product = productsById.get(line.productId);
+      const qty = Number(line.quantity) || 0;
+      if (!product || qty <= 0 || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id))
+        return;
+      const uom = selectedUom(product, line.uomId);
+      const baseQty = qty * Number(uom?.factor ?? 1);
+      const kg = lineMassKg(product, baseQty);
+      const perUnitKg = kg != null && qty > 0 ? kg / qty : null;
+      const units =
+        dieselBasis.byMass && kg != null && fuelReferenceKg > 0 ? kg / fuelReferenceKg : baseQty;
+      rows.push({
+        key: `m-${index}`,
+        label: product.name_ar || product.name || "مادة خام",
+        detail:
+          perUnitKg != null
+            ? `${fmtNum(qty)} ${uom?.label ?? ""} · ${fmtNum(Math.round(perUnitKg * 1000) / 1000)} كجم`
+            : `${fmtNum(qty)} ${uom?.label ?? ""}`,
+        units,
+      });
+    });
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, dieselBasis.byMass]);
+
   const recoveryLinesTotal = recoveries.reduce(
     (sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitValue) || 0),
     0,
@@ -1152,15 +1191,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           category_id: line.categoryId,
           amount: Number(line.amount),
           basis: "تحميل مباشر على التشغيلة",
-          payment_method: line.settlement.method || line.paymentMethod || "cash",
-          payment_method_id:
-            line.settlement.paymentMethodId ||
-            line.settlement.method ||
-            line.paymentMethod ||
-            "cash",
-          cashbox_id: line.settlement.cashboxId || null,
-          bank_account_id: line.settlement.bankAccountId || null,
-          account_id: line.settlement.chartAccountId || null,
+          // طريقة السداد موحّدة من السلة لكل بنود التكلفة المباشرة.
+          payment_method: costSettlement.method || "cash",
+          payment_method_id: costSettlement.paymentMethodId || costSettlement.method || "cash",
+          cashbox_id: costSettlement.cashboxId || null,
+          bank_account_id: costSettlement.bankAccountId || null,
+          account_id: costSettlement.chartAccountId || null,
           note: line.note.trim() || null,
         }));
       const cleanExpenses: ProductionExpenseInput[] = expenses
@@ -1327,6 +1363,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     setMaterials([]);
     setOutputs([]);
     setDirectCosts([]);
+    setCostSettlement({ method: "cash", paymentMethodId: "cash" });
     setExpenses([]);
     setLosses([]);
     setNotes("");
@@ -1596,8 +1633,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         name: costCategoryName(line.categoryId),
         code: category?.account_code ?? null,
         amount: line.amount,
-        paymentMethod: line.paymentMethod,
-        settlement: line.settlement,
         note: line.note,
         autoLabor: Boolean(line.autoLabor),
         autoHint:
@@ -2248,15 +2283,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                                 ),
                               )
                       }
-                      onPaymentChange={(line, paymentMethod) =>
-                        updateDirectCost(line.index, { paymentMethod })
-                      }
-                      onSettlementChange={(line, settlement) =>
-                        updateDirectCost(line.index, {
-                          settlement,
-                          paymentMethod: settlement.method,
-                        })
-                      }
                       onNoteChange={(line, note) =>
                         line.kind === "direct"
                           ? updateDirectCost(line.index, { note })
@@ -2553,15 +2579,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       variant="pill"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setQuickWarehouseOpen(true)}
-                    className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95"
-                    title="إضافة مستودع جديد"
-                    aria-label="إضافة مستودع جديد"
-                  >
-                    <Plus className="size-4" />
-                  </button>
                 </div>
 
                 <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
@@ -2578,16 +2595,43 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                           showLabor={false}
                           followBags={!isEditMode}
                           title="ديزل التشغيلة"
-                          hint={
-                            dieselBasis.byMass
-                              ? `بالوزن · ${fmtNum(dieselBasis.units)} × ${dieselBasis.word}`
-                              : "حسب عدد المواد الأولية"
-                          }
+                          breakdown={dieselBreakdown}
                           value={dieselCardValue}
                           onChange={handleDieselChange}
                         />
                       </div>
                     </>
+                  )}
+
+                  {/* طريقة سداد التكاليف المباشرة — حقل واحد في السلة كسلة الفاتورة */}
+                  {directCosts.some((line) => Number(line.amount) > 0) && (
+                    <div className="space-y-1.5 border-t border-border/60 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                          <span className="grid size-4 place-items-center rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                            <Wallet className="size-2.5" />
+                          </span>
+                          سداد التكاليف المباشرة
+                        </span>
+                        <span className="font-mono text-[11px] font-bold tabular-nums text-sky-700 dark:text-sky-300">
+                          {fmtNum(directCostsTotal)} {currencySymbol}
+                        </span>
+                      </div>
+                      <DynamicPaymentSelector
+                        context="expenses"
+                        value={costSettlement.method || "cash"}
+                        onChange={(method) =>
+                          setCostSettlement((current) =>
+                            current.method === method
+                              ? current
+                              : { method, paymentMethodId: method },
+                          )
+                        }
+                        settlement={costSettlement}
+                        onSettlementChange={setCostSettlement}
+                        includeCredit
+                      />
+                    </div>
                   )}
 
                   {/* معلومات إضافية (الملاحظة) — نفس حاوية الإخفاء في سلة المبيعات */}
