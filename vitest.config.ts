@@ -39,6 +39,7 @@ export default defineConfig({
       "src/lib/pricing/*.test.ts",
       "src/lib/parties/__tests__/*.test.ts",
       "src/lib/currency/__tests__/purchase-currency.test.ts",
+      "src/lib/currency/__tests__/base-currency.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },

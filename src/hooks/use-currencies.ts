@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { registerCurrencyDecimals } from "@/lib/number-format-settings";
 import { nestApi } from "@/lib/api/nest-client";
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 
 export interface CurrencyRow {
   code: string;
@@ -51,7 +52,7 @@ export function useCurrencies(enabled = true) {
   return {
     currencies,
     activeCurrencies: currencies.filter((c) => c.is_active),
-    baseCurrency: query.data?.baseCurrency ?? "YER",
+    baseCurrency: query.data?.baseCurrency ?? FALLBACK_BASE_CURRENCY,
     isLoading: query.isLoading,
     error: query.error as Error | null,
     refetch: query.refetch,

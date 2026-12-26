@@ -223,8 +223,8 @@ export function TreasuryRegistersPage() {
           currencyCode &&
           originalAmount != null &&
           exchangeRate != null &&
-          (exchangeRate !== 1 || currencyCode !== "YER")
-            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), "YER")}`
+          (exchangeRate !== 1 || currencyCode !== baseCurrencyCode)
+            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), baseCurrencyCode)}`
             : "";
 
         return {
@@ -255,7 +255,7 @@ export function TreasuryRegistersPage() {
       });
 
     return { movements: rows };
-  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl]);
+  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl, baseCurrencyCode]);
 
   // تطبيق الفلاتر والبحث والترتيب
   const filteredMovements = useMemo(() => {

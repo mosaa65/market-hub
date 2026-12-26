@@ -133,6 +133,7 @@ import { DueReminderControl } from "@/components/payment-reminders/due-reminder-
 import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
 import type { DueReminderDraft } from "@/lib/payment-reminders/schedule";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export const Route = createFileRoute("/_app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — فورتيكس ERP" }] }),
   validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
@@ -489,11 +490,14 @@ function POSPage() {
   const [companySettings, setCompanySettings] = useState<any>(null);
   const { data: allowNegativeSales = false } = useNegativeSalesSetting();
   const { activeCurrencies, baseCurrency } = useCurrencies();
-  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
-  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const effectiveCurrency = (currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY)
+    .trim()
+    .toUpperCase();
+  const isForeignCurrency =
+    effectiveCurrency !== (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const fx = useEffectiveRate(
     effectiveCurrency,
-    baseCurrency || "YER",
+    baseCurrency || FALLBACK_BASE_CURRENCY,
     saleDate,
     isForeignCurrency,
   );
@@ -1968,7 +1972,8 @@ function POSPage() {
 
   function handlePaymentCurrencyChange(code: string) {
     setCurrencyCode(code);
-    const next = normalizeCurrencyCode(code) ?? normalizeCurrencyCode(baseCurrency) ?? "YER";
+    const next =
+      normalizeCurrencyCode(code) ?? normalizeCurrencyCode(baseCurrency) ?? FALLBACK_BASE_CURRENCY;
     if (isSplitPayment || !singleVesselCurrency || next === singleVesselCurrency) return;
     // الوعاء الحالي لا يستقبل هذه العملة: ننتقل لوعاء من نفس النوع بنفس العملة إن وُجد.
     const match = findVesselForCurrency(singleVesselPool, next);

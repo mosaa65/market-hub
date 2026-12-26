@@ -22,6 +22,7 @@ import { executeTreasuryTransfer } from "@/lib/api/treasury-bridge";
 import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 /** مفتاح الوعاء: `cashbox:<id>` أو `account:<id>`. */
 export type TransferVesselKey = string;
 
@@ -179,20 +180,30 @@ export function TreasuryTransferDialog({
   const fromOpt = options.find((o) => o.key === from);
   const toOpt = options.find((o) => o.key === to);
   React.useEffect(() => {
-    const preferred = (fromOpt?.currency || baseCurrency || "YER").trim().toUpperCase();
+    const preferred = (fromOpt?.currency || baseCurrency || FALLBACK_BASE_CURRENCY)
+      .trim()
+      .toUpperCase();
     setFromCurrencyCode(preferred);
   }, [fromOpt?.key, fromOpt?.kind, fromOpt?.currency, baseCurrency]);
   React.useEffect(() => {
-    const preferred = (toOpt?.currency || baseCurrency || "YER").trim().toUpperCase();
+    const preferred = (toOpt?.currency || baseCurrency || FALLBACK_BASE_CURRENCY)
+      .trim()
+      .toUpperCase();
     setToCurrencyCode(preferred);
   }, [toOpt?.key, toOpt?.kind, toOpt?.currency, baseCurrency]);
   const fromCurrency = fromOpt
-    ? (fromOpt.kind === "cashbox" ? fromCurrencyCode : fromOpt.currency || baseCurrency || "YER")
+    ? (fromOpt.kind === "cashbox"
+        ? fromCurrencyCode
+        : fromOpt.currency || baseCurrency || FALLBACK_BASE_CURRENCY
+      )
         .trim()
         .toUpperCase()
     : "";
   const toCurrency = toOpt
-    ? (toOpt.kind === "cashbox" ? toCurrencyCode : toOpt.currency || baseCurrency || "YER")
+    ? (toOpt.kind === "cashbox"
+        ? toCurrencyCode
+        : toOpt.currency || baseCurrency || FALLBACK_BASE_CURRENCY
+      )
         .trim()
         .toUpperCase()
     : "";

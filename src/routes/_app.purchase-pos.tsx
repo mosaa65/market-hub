@@ -97,6 +97,7 @@ import { PurchaseCurrencyBreakdown } from "@/components/purchases/purchase-curre
 import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
 import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
   validateSearch: (search: Record<string, unknown>): { supplierId?: string } => ({
@@ -432,11 +433,14 @@ function PurchasePOSPage() {
   const [purchaseDate, setPurchaseDate] = useState(todayKey);
   const [currencyCode, setCurrencyCode] = useState("");
   const [transferRef, setTransferRef] = useState("");
-  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
-  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const effectiveCurrency = (currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY)
+    .trim()
+    .toUpperCase();
+  const isForeignCurrency =
+    effectiveCurrency !== (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const fx = useEffectiveRate(
     effectiveCurrency,
-    baseCurrency || "YER",
+    baseCurrency || FALLBACK_BASE_CURRENCY,
     purchaseDate,
     isForeignCurrency,
   );
@@ -3002,8 +3006,8 @@ function PurchasePOSPage() {
                   <PurchaseCurrencyBreakdown
                     className="order-last col-span-2"
                     isRtl={lang === "ar"}
-                    baseCurrency={baseCurrency || "YER"}
-                    documentCurrency={baseCurrency || "YER"}
+                    baseCurrency={baseCurrency || FALLBACK_BASE_CURRENCY}
+                    documentCurrency={baseCurrency || FALLBACK_BASE_CURRENCY}
                     documentRate={1}
                     paymentCurrency={effectiveCurrency}
                     paymentRate={payRate}

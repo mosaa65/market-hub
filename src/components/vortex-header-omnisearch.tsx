@@ -18,6 +18,7 @@ import { PartyAvatar } from "@/components/commerce/party-picker";
 import { nestApi } from "@/lib/api/nest-client";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useAuth } from "@/lib/auth";
 import { useModules } from "@/lib/modules";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
@@ -106,6 +107,10 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
 }) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
+  const { currencySymbol: baseSymbol, currencyCode: baseCode } = useCompanyCurrency();
+  // ref حتى لا تتغير اعتمادية دالة البحث عند تحميل الإعدادات.
+  const baseCurrencyLabelRef = useRef({ ar: baseSymbol, en: baseCode });
+  baseCurrencyLabelRef.current = { ar: baseSymbol, en: baseCode };
   const navigate = useNavigate();
   const { isModuleEnabled } = useModules();
   const { roles, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
@@ -369,7 +374,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
           results.push({
             id: `inv-${inv.id}`,
             title: `${isAr ? "فاتورة رقم" : "Invoice #"} ${inv.invoice_number}`,
-            subtitle: `${customerName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+            subtitle: `${customerName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? baseCurrencyLabelRef.current.ar : baseCurrencyLabelRef.current.en}`,
             category: "invoice",
             to: `/sales?invoiceId=${inv.id}`,
             badge: isAr ? "مبيعات" : "Sale",
@@ -383,7 +388,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
           results.push({
             id: `pinv-${inv.id}`,
             title: `${isAr ? "فاتورة شراء" : "Purchase"} ${inv.invoice_number}`,
-            subtitle: `${supplierName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+            subtitle: `${supplierName} • ${formatAmountNumber(Number(inv.total ?? 0))} ${isAr ? baseCurrencyLabelRef.current.ar : baseCurrencyLabelRef.current.en}`,
             category: "purchase",
             to: `/purchases?invoiceId=${inv.id}`,
             badge: isAr ? "مشتريات" : "Purchase",
@@ -399,7 +404,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `prod-${p.id}`,
               title: p.name_ar || p.name,
-              subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${formatAmountNumber(Number(p.sale_price ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${p.barcode ? `[${p.barcode}] • ` : ""}${isAr ? "السعر:" : "Price:"} ${formatAmountNumber(Number(p.sale_price ?? 0))} ${isAr ? baseCurrencyLabelRef.current.ar : baseCurrencyLabelRef.current.en}`,
               category: "product",
               to: `/products?productId=${p.id}`,
               actions: showInventory
@@ -419,7 +424,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `cust-${c.id}`,
               title: c.name,
-              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${formatAmountNumber(Number(c.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${c.phone ? `${c.phone} • ` : ""}${isAr ? "الرصيد:" : "Balance:"} ${formatAmountNumber(Number(c.balance ?? 0))} ${isAr ? baseCurrencyLabelRef.current.ar : baseCurrencyLabelRef.current.en}`,
               category: "customer",
               to: `/customers/${c.id}`,
               actions: showSales
@@ -439,7 +444,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             results.push({
               id: `supp-${s.id}`,
               title: s.name,
-              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${formatAmountNumber(Number(s.balance ?? 0))} ${isAr ? "ر.ي" : "YER"}`,
+              subtitle: `${s.phone ? `${s.phone} • ` : ""}${isAr ? "الرصيد للمورد:" : "Supplier balance:"} ${formatAmountNumber(Number(s.balance ?? 0))} ${isAr ? baseCurrencyLabelRef.current.ar : baseCurrencyLabelRef.current.en}`,
               category: "supplier",
               to: `/suppliers/${s.id}`,
               badge: isAr ? "مورد" : "Supplier",
