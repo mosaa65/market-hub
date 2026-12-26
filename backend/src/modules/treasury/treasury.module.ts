@@ -8,11 +8,19 @@ import { VoucherEditingService } from "./services/voucher-editing.service";
 import { TreasuryController } from "./controllers/treasury.controller";
 import { OwnerDrawingsController } from "./controllers/owner-drawings.controller";
 import { OwnerDrawingsService } from "./services/owner-drawings.service";
+import { TreasuryVesselsController } from "./controllers/treasury-vessels.controller";
+import { TreasuryVesselsService } from "./services/treasury-vessels.service";
 
 @Module({
   imports: [IdentityModule, AccountingModule, CurrencyModule],
-  controllers: [TreasuryController, OwnerDrawingsController],
-  providers: [TreasuryRepository, TreasuryService, VoucherEditingService, OwnerDrawingsService],
-  exports: [TreasuryService, TreasuryRepository, VoucherEditingService],
+  controllers: [TreasuryController, OwnerDrawingsController, TreasuryVesselsController],
+  providers: [
+    TreasuryRepository,
+    TreasuryService,
+    VoucherEditingService,
+    OwnerDrawingsService,
+    TreasuryVesselsService,
+  ],
+  exports: [TreasuryService, TreasuryRepository, VoucherEditingService, TreasuryVesselsService],
 })
 export class TreasuryModule {}

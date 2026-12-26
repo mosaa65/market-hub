@@ -27,6 +27,12 @@ function makeService(
   const tx = {
     query: async (sql: string, params?: unknown[]) => {
       queries.push({ sql, params });
+      // Y5: العملة الأساسية مضبوطة صراحةً في إعدادات الشركة.
+      if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+      // Y7: رصيد الوعاء من الأستاذ (كافٍ في هذه الاختبارات).
+      if (sql.includes("sum(jl.original_debit - jl.original_credit)")) {
+        return { rows: [{ balance: "1000000" }] };
+      }
       return { rows: [] };
     },
   };
@@ -416,6 +422,7 @@ test("H-06 supplier-linked expense credits 2111 and syncs supplier ledger on pos
     entryId: ENTRY_ID,
     amount: 50,
     paymentMethod: "cash",
+    currencyCode: "YER",
   } as never);
   const payEntry = paySvc.journalCalls[0] as {
     lines: Array<{ account_code: string; debit?: number; credit?: number }>;
@@ -473,6 +480,7 @@ test("H-06 non-supplier expense payment debits 2221 to match accrual credit", as
     entryId: ENTRY_ID,
     amount: 100,
     paymentMethod: "cash",
+    currencyCode: "YER",
   } as never);
   const payEntry = journalCalls[0] as {
     lines: Array<{ account_code: string; debit?: number; credit?: number }>;
@@ -537,7 +545,7 @@ function directFixture(opts: { failPost?: boolean; existing?: { status: string }
 const directInput = {
   lines: [{ quantity: 1, unit_price: 100 }],
   idempotencyKey: "direct-1",
-  payment: { payNow: true, paymentMethod: "cash", paymentMethodId: "cash" },
+  payment: { payNow: true, paymentMethod: "cash", paymentMethodId: "cash", currencyCode: "YER" },
 };
 
 test("direct expense: create, approve, post and pay inside one transaction", async () => {

@@ -30,6 +30,8 @@ function makeService(overrides: {
   const tx = {
     query: async (sql: string, params?: unknown[]) => {
       queries.push({ sql, params });
+      // Y5: العملة الأساسية مضبوطة صراحةً.
+      if (sql.includes("FROM public.company_settings")) return { rows: [{ currency: "YER" }] };
       if (overrides.txQuery) return overrides.txQuery(sql, params);
       return { rows: [] };
     },
@@ -380,4 +382,46 @@ test("bounceCheque after clear credits the clearing bank account instead of 1221
   assert.equal(entry.lines.find((l) => l.credit)?.credit, 300);
   assert.equal(journalBalance(entry.lines).balanced, true);
   assert.ok(queries.some((q) => q.sql.includes("company_bank_accounts")));
+});
+
+test("Y4: clearing a USD cheque keeps its currency, frozen rate and original amount on both lines", async () => {
+  const { service, journalCalls } = makeService({
+    cheque: {
+      id: CHEQUE_ID,
+      cheque_number: "CHQ-USD",
+      amount: "265000.00",
+      currency_code: "USD",
+      exchange_rate: "2650",
+      original_amount: "100",
+      status: "UNDER_COLLECTION",
+      drawer: null,
+      bank_name: "Bank",
+      due_date: "2026-12-20",
+      customer_id: CUSTOMER_ID,
+      invoice_id: null,
+      payment_id: PAYMENT_ID,
+      journal_entry_id: null,
+    },
+    txQuery: async (sql: string) => {
+      if (sql.includes("company_bank_accounts")) return { rows: [{ code: "1112" }] };
+      return { rows: [] };
+    },
+  });
+
+  await service.clearCheque(session, {
+    chequeId: CHEQUE_ID,
+    clearingBankAccountId: BANK_ID,
+    clearedDate: "2026-12-21",
+  } as never);
+
+  const entry = journalCalls[0] as { lines: Array<Record<string, any>> };
+  for (const l of entry.lines) {
+    assert.equal(l.currency_code, "USD");
+    assert.equal(l.exchange_rate, 2650);
+  }
+  const debitLine = entry.lines.find((l) => l.debit)!;
+  const creditLine = entry.lines.find((l) => l.credit)!;
+  assert.equal(debitLine.debit, 265000);
+  assert.equal(debitLine.original_debit, 100);
+  assert.equal(creditLine.original_credit, 100);
 });
