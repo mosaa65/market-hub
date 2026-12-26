@@ -83,6 +83,7 @@ export const JOURNAL_SOURCE_LABELS: Record<string, Label> = {
   milling_service_document: ["سند خدمة طحن", "Milling service"],
   milling_fuel: ["وقود المطحنة", "Milling fuel"],
   milling_fuel_cost: ["تكلفة وقود المطحنة", "Milling fuel cost"],
+  milling_fee_overpayment: ["رصيد دائن من فرق أجور الطحن", "Milling fee overpayment credit"],
   milling_fuel_reversal: ["عكس وقود المطحنة", "Milling fuel reversal"],
   milling_direct_labor: ["عمالة مباشرة — المطحنة", "Milling direct labor"],
   milling_packaging: ["تعبئة المطحنة", "Milling packaging"],

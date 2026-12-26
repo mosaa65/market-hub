@@ -44,6 +44,8 @@ const fmt = (value: number, digits?: number) => formatAmountNumber(value, { maxD
 export function MillingOperationCosts({
   warehouseId,
   milledBags = 0,
+  fuelUnits,
+  fuelUnitWord,
   value = EMPTY_COSTS,
   onChange,
   mode = "milling",
@@ -61,6 +63,13 @@ export function MillingOperationCosts({
   warehouseId: string;
   /** عدد أكياس الحبوب المطحونة في العملية الحالية — أساس الاحتساب التلقائي. */
   milledBags?: number;
+  /**
+   * أساس الديزل بالأكياس المرجعية (مثلاً 50 كجم): كيس 25 كجم = 0.5 وكيس 10 كجم = 0.2.
+   * إن لم يُمرَّر يُستخدم عدد الأكياس الفعلي (milledBags). الأجور تبقى على milledBags.
+   */
+  fuelUnits?: number;
+  /** كلمة وحدة أساس الديزل في المعادلة (مثلاً «كيس 50 كجم»). */
+  fuelUnitWord?: string;
   value?: MillingOperationCostInput;
   onChange: (value: MillingOperationCostInput) => void;
   /**
@@ -130,7 +139,9 @@ export function MillingOperationCosts({
     milledBags > 0 && laborPerBag > 0 ? Math.round(milledBags * laborPerBag * 100) / 100 : 0;
   const defaultFuel = pickDefaultFuel(fuel.items, settings.data?.defaultDieselProductId);
   const selectedFuel = fuel.items.find((item) => item.id === value.dieselProductId);
-  const autoQuantity = milledBags > 0 && ratePerBag > 0 ? roundQty(milledBags * ratePerBag) : 0;
+  const fuelBasis = Math.max(0, fuelUnits ?? milledBags);
+  const fuelWord = fuelUnitWord ?? unitWord;
+  const autoQuantity = fuelBasis > 0 && ratePerBag > 0 ? roundQty(fuelBasis * ratePerBag) : 0;
 
   // 1) تعبئة القيم الافتراضية عند فتح العملية أو بعد إعادة ضبطها من الشاشة الأم.
   useEffect(() => {
@@ -182,24 +193,33 @@ export function MillingOperationCosts({
 
   const summary = useMemo(() => `${fmt(total)} ${currency}`.trim(), [total, currency]);
 
+  // توزيع الكمية الفعلية (تلقائية أو يدوية) على المواد بنسبة حصة كل منها من الأساس.
+  // آخر سطر يأخذ الباقي حتى يساوي مجموع اللترات والتكلفة الإجمالي المعروض حرفياً.
+  const breakdownRows = useMemo(
+    () => splitDieselBreakdown(breakdown, quantity, dieselCost),
+    [breakdown, quantity, dieselCost],
+  );
+  const breakdownPanel =
+    breakdownRows.length > 0 ? (
+      <DieselBreakdownPanel
+        rows={breakdownRows}
+        open={detailsOpen}
+        onToggle={() => setDetailsOpen((open) => !open)}
+        quantity={quantity}
+        total={dieselCost}
+        unit={unit}
+        currency={currency}
+      />
+    ) : null;
+
   if (!enabled) return null;
 
   if (variant === "inline") {
     const canPickFuel = fuel.items.length > 1;
-    const canRecalc = ratePerBag > 0 && milledBags > 0;
-    const recalcTitle = `${fmt(milledBags, 3)} ${unitWord} × ${fmt(ratePerBag, 3)} = ${fmt(autoQuantity, 3)} ${unit}`;
+    const canRecalc = ratePerBag > 0 && fuelBasis > 0;
+    const recalcTitle = `${fmt(fuelBasis, 3)} ${fuelWord} × ${fmt(ratePerBag, 3)} = ${fmt(autoQuantity, 3)} ${unit}`;
     const noFuel = fuel.isSuccess && fuel.items.length === 0;
     const price = selectedFuel?.price ?? 0;
-    // توزيع الكمية الفعلية (تلقائية أو يدوية) على المواد بنسبة حصة كل منها من الأساس.
-    const basisUnits = (breakdown ?? []).reduce((sum, row) => sum + Math.max(0, row.units), 0);
-    const breakdownRows =
-      breakdown && breakdown.length > 0 && basisUnits > 0
-        ? breakdown.map((row) => {
-            const liters = roundQty((quantity * Math.max(0, row.units)) / basisUnits);
-            return { ...row, liters, cost: Math.round(liters * price * 100) / 100 };
-          })
-        : [];
-    const canExpand = breakdownRows.length > 0 && quantity > 0;
     return (
       <div
         className={cn(
@@ -338,67 +358,14 @@ export function MillingOperationCosts({
         )}
 
         {/* عرض المزيد: توزيع اللترات وتكلفتها على المواد/أحجام الأكياس */}
-        {canExpand && (
-          <div className="relative border-t border-amber-500/15">
-            <button
-              type="button"
-              onClick={() => setDetailsOpen((open) => !open)}
-              aria-expanded={detailsOpen}
-              className="flex w-full cursor-pointer items-center justify-center gap-1 py-1 text-[10.5px] font-semibold text-muted-foreground transition hover:bg-amber-500/[0.06] hover:text-foreground"
-            >
-              {detailsOpen ? "إخفاء التفاصيل" : "عرض المزيد"}
-              <ChevronDown
-                className={cn("size-3 transition-transform", detailsOpen && "rotate-180")}
-              />
-            </button>
-            {detailsOpen && (
-              <div className="px-2.5 pb-2.5 animate-in fade-in duration-200">
-                <section className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] px-3 py-1.5">
-                  {breakdownRows.map((row) => (
-                    <div
-                      key={row.key}
-                      className="flex items-center justify-between gap-3 border-b border-amber-500/15 py-1.5 text-xs last:border-0"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold text-foreground">
-                          {row.label}
-                        </span>
-                        {row.detail ? (
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {row.detail}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
-                        <span className="block text-[11px] font-semibold tabular-nums text-muted-foreground">
-                          {fmt(row.liters, 3)} {unit}
-                        </span>
-                        <span className="block font-bold tabular-nums text-foreground">
-                          {fmt(row.cost)} {currency}
-                        </span>
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between gap-3 border-t border-amber-500/25 pt-1.5 text-xs font-bold">
-                    <span>
-                      الإجمالي · {fmt(quantity, 3)} {unit}
-                    </span>
-                    <span className="font-mono text-amber-700 [unicode-bidi:isolate] dark:text-amber-300">
-                      {fmt(dieselCost)} {currency}
-                    </span>
-                  </div>
-                </section>
-              </div>
-            )}
-          </div>
-        )}
+        {breakdownPanel}
       </div>
     );
   }
 
   if (variant === "compact") {
     const canPickFuel = fuel.items.length > 1;
-    const recalcTitle = `${fmt(milledBags, 3)} ${unitWord} × ${fmt(ratePerBag, 3)} = ${fmt(autoQuantity, 3)} ${unit}`;
+    const recalcTitle = `${fmt(fuelBasis, 3)} ${fuelWord} × ${fmt(ratePerBag, 3)} = ${fmt(autoQuantity, 3)} ${unit}`;
     return (
       <BasketGroup
         label={hideCompactHeader ? undefined : (title ?? "تكاليف التشغيل")}
@@ -443,7 +410,7 @@ export function MillingOperationCosts({
                 <span className="truncate font-semibold text-destructive">لا يوجد صنف ديزل</span>
               ) : null}
               {ratePerBag > 0 &&
-                milledBags > 0 &&
+                fuelBasis > 0 &&
                 (isAutoQty ? (
                   <span
                     className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-1.5 text-[9px] font-bold text-primary"
@@ -518,6 +485,8 @@ export function MillingOperationCosts({
             />
           </div>
         )}
+
+        {breakdownPanel}
 
         {showLabor && (
           <MillingBasketLine
@@ -690,7 +659,7 @@ export function MillingOperationCosts({
         ) : (
           <span />
         )}
-        {ratePerBag > 0 && milledBags > 0 && (
+        {ratePerBag > 0 && fuelBasis > 0 && (
           <button
             type="button"
             onClick={() => {
@@ -700,7 +669,7 @@ export function MillingOperationCosts({
             className="tabular-nums hover:text-primary cursor-pointer"
             title="إعادة الاحتساب التلقائي"
           >
-            {fmt(milledBags, 3)} {unitWord} × {fmt(ratePerBag, 3)} = {fmt(autoQuantity, 3)} {unit}
+            {fmt(fuelBasis, 3)} {fuelWord} × {fmt(ratePerBag, 3)} = {fmt(autoQuantity, 3)} {unit}
           </button>
         )}
       </div>
@@ -732,6 +701,108 @@ export function MillingOperationCosts({
           الكمية أعلى من رصيد الديزل في هذا المستودع ({fmt(selectedFuel?.balanceKg ?? 0, 3)} {unit}
           ).
         </p>
+      )}
+    </div>
+  );
+}
+
+interface DieselBreakdownRow {
+  key: string;
+  label: string;
+  detail?: string;
+  units: number;
+  liters: number;
+  cost: number;
+}
+
+/**
+ * يوزّع كمية الديزل الفعلية وتكلفتها على حصص الأساس (أصناف/أحجام أكياس) بالتناسب.
+ * السطر الأخير يأخذ فرق التقريب، فيطابق المجموع الكمية والتكلفة المعروضة بالضبط.
+ */
+export function splitDieselBreakdown(
+  breakdown: { key: string; label: string; detail?: string; units: number }[] | undefined,
+  quantity: number,
+  totalCost: number,
+): DieselBreakdownRow[] {
+  const rows = (breakdown ?? []).filter((row) => row.units > 0);
+  const basis = rows.reduce((sum, row) => sum + row.units, 0);
+  if (rows.length === 0 || !(basis > 0) || !(quantity > 0)) return [];
+  let litersLeft = roundQty(quantity);
+  let costLeft = Math.round(totalCost * 100) / 100;
+  return rows.map((row, index) => {
+    const last = index === rows.length - 1;
+    const liters = last ? litersLeft : roundQty((quantity * row.units) / basis);
+    const cost = last ? costLeft : Math.round(((totalCost * row.units) / basis) * 100) / 100;
+    litersLeft = roundQty(litersLeft - liters);
+    costLeft = Math.round((costLeft - cost) * 100) / 100;
+    return { ...row, liters, cost };
+  });
+}
+
+function DieselBreakdownPanel({
+  rows,
+  open,
+  onToggle,
+  quantity,
+  total,
+  unit,
+  currency,
+}: {
+  rows: DieselBreakdownRow[];
+  open: boolean;
+  onToggle: () => void;
+  quantity: number;
+  total: number;
+  unit: string;
+  currency: string;
+}) {
+  return (
+    <div className="relative border-t border-amber-500/15">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-center gap-1 py-1 text-[10.5px] font-semibold text-muted-foreground transition hover:bg-amber-500/[0.06] hover:text-foreground"
+      >
+        {open ? "إخفاء التفاصيل" : "عرض المزيد"}
+        <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="px-2.5 pb-2.5 animate-in fade-in duration-200">
+          <section className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] px-3 py-1.5">
+            {rows.map((row) => (
+              <div
+                key={row.key}
+                className="flex items-center justify-between gap-3 border-b border-amber-500/15 py-1.5 text-xs last:border-0"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-foreground">{row.label}</span>
+                  {row.detail ? (
+                    <span className="block truncate text-[10px] text-muted-foreground">
+                      {row.detail}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
+                  <span className="block text-[11px] font-semibold tabular-nums text-muted-foreground">
+                    {fmt(row.liters, 3)} {unit}
+                  </span>
+                  <span className="block font-bold tabular-nums text-foreground">
+                    {fmt(row.cost)} {currency}
+                  </span>
+                </span>
+              </div>
+            ))}
+            <div className="flex items-center justify-between gap-3 border-t border-amber-500/25 pt-1.5 text-xs font-bold">
+              <span>
+                الإجمالي · {fmt(quantity, 3)} {unit}
+              </span>
+              <span className="font-mono text-amber-700 [unicode-bidi:isolate] dark:text-amber-300">
+                {fmt(total)} {currency}
+              </span>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );
