@@ -11,8 +11,20 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
   it("وارد 1,000$ وصادر 400$ يعطي 600$ لا 1,400$", () => {
     const rows = computeCurrencyBalances(
       [
-        { debit: 1000 * RATE, credit: 0, currencyCode: "USD", exchangeRate: RATE, originalAmount: 1000 },
-        { debit: 0, credit: 400 * RATE, currencyCode: "USD", exchangeRate: RATE, originalAmount: 400 },
+        {
+          debit: 1000 * RATE,
+          credit: 0,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 1000,
+        },
+        {
+          debit: 0,
+          credit: 400 * RATE,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 400,
+        },
       ],
       "YER",
     );
@@ -27,7 +39,13 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
   it("المبلغ الأصلي السالب المخزَّن لا يقلب الإشارة", () => {
     const [row] = computeCurrencyBalances(
       [
-        { debit: 0, credit: 100 * RATE, currencyCode: "USD", exchangeRate: RATE, originalAmount: -100 },
+        {
+          debit: 0,
+          credit: 100 * RATE,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: -100,
+        },
       ],
       "YER",
     );
@@ -37,8 +55,20 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
   it("لا يجمع مبالغ أصلية لعملتين مختلفتين", () => {
     const rows = computeCurrencyBalances(
       [
-        { debit: 200 * RATE, credit: 0, currencyCode: "usd", exchangeRate: RATE, originalAmount: 200 },
-        { debit: 300 * 140, credit: 0, currencyCode: "SAR", exchangeRate: 140, originalAmount: 300 },
+        {
+          debit: 200 * RATE,
+          credit: 0,
+          currencyCode: "usd",
+          exchangeRate: RATE,
+          originalAmount: 200,
+        },
+        {
+          debit: 300 * 140,
+          credit: 0,
+          currencyCode: "SAR",
+          exchangeRate: 140,
+          originalAmount: 300,
+        },
         { debit: 5000, credit: 0, currencyCode: "YER", exchangeRate: 1, originalAmount: 5000 },
       ],
       "YER",
@@ -76,8 +106,20 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
   it("يُسقط العملات ذات الرصيد الصفري والحركات الصفرية", () => {
     const rows = computeCurrencyBalances(
       [
-        { debit: 100 * RATE, credit: 0, currencyCode: "USD", exchangeRate: RATE, originalAmount: 100 },
-        { debit: 0, credit: 100 * RATE, currencyCode: "USD", exchangeRate: RATE, originalAmount: 100 },
+        {
+          debit: 100 * RATE,
+          credit: 0,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 100,
+        },
+        {
+          debit: 0,
+          credit: 100 * RATE,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 100,
+        },
         { debit: 0, credit: 0, currencyCode: "SAR", originalAmount: 10 },
       ],
       "YER",
@@ -88,8 +130,20 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
   it("currencyBalanceEntries يعيد الشكل الذي تعرضه البطاقات", () => {
     const entries = currencyBalanceEntries(
       [
-        { debit: 1000 * RATE, credit: 0, currencyCode: "USD", exchangeRate: RATE, originalAmount: 1000 },
-        { debit: 0, credit: 400 * RATE, currencyCode: "USD", exchangeRate: RATE, originalAmount: 400 },
+        {
+          debit: 1000 * RATE,
+          credit: 0,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 1000,
+        },
+        {
+          debit: 0,
+          credit: 400 * RATE,
+          currencyCode: "USD",
+          exchangeRate: RATE,
+          originalAmount: 400,
+        },
       ],
       "YER",
     );
@@ -100,7 +154,10 @@ describe("computeCurrencyBalances — إشارة رصيد العملة (C3)", ()
 describe("resolveMovementOriginal", () => {
   it("يستخدم المبلغ الأصلي بقيمته المطلقة", () => {
     expect(
-      resolveMovementOriginal({ debit: 0, credit: 500, currencyCode: "USD", originalAmount: -1 }, "YER"),
+      resolveMovementOriginal(
+        { debit: 0, credit: 500, currencyCode: "USD", originalAmount: -1 },
+        "YER",
+      ),
     ).toEqual({ currencyCode: "USD", originalAbs: 1 });
   });
 });
