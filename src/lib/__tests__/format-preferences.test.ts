@@ -37,7 +37,7 @@ setDigitPreference("latin");
 check("Latin quantity honours the preference", formatQuantity(1234.5), "1,234.5");
 check(
   "Latin money does not inherit Arabic browser digits",
-  /^[0-9,]+(?:\.[0-9]+)?\s/.test(money(1234.5)),
+  /[0-9,]+(?:\.[0-9]+)?\u2069?$/.test(money(1234.5)) && !/[٠-٩]/.test(money(1234.5)),
   true,
 );
 check(

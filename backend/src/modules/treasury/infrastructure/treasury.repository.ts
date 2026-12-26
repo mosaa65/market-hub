@@ -20,6 +20,10 @@ export interface ChequeLockRow {
   payment_id: string | null;
   clearing_bank_account_id: string | null;
   journal_entry_id: string | null;
+  /** Y4: عملة الشيك وسعره المجمّد ومبلغه الأصلي. */
+  currency_code?: string | null;
+  exchange_rate?: string | null;
+  original_amount?: string | null;
 }
 
 @Injectable()
@@ -75,7 +79,7 @@ export class TreasuryRepository {
               coalesce($13::text, CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END),
               -- كل سند قبض جديد تُحفظ تخصيصاته ذرياً؛ الاسترداد لا يُخصَّص
               coalesce($13::text, '') <> 'refund', $11::uuid, $12,
-               coalesce($14::char(3), 'YER'), coalesce($15::numeric, 1), $16::numeric, $17::uuid)
+               coalesce($14::char(3), (SELECT cs.currency FROM public.company_settings cs WHERE cs.id = 1)::char(3)), coalesce($15::numeric, 1), $16::numeric, $17::uuid)
       RETURNING id::text AS id`,
       [
         p.customerId,
@@ -127,7 +131,7 @@ export class TreasuryRepository {
                coalesce($4::timestamptz, now()),
                CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
                 CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END,
-                coalesce($6::char(3), 'YER'), coalesce($7::numeric, 1), $8::numeric)
+                coalesce($6::char(3), (SELECT cs.currency FROM public.company_settings cs WHERE cs.id = 1)::char(3)), coalesce($7::numeric, 1), $8::numeric)
        RETURNING id::text AS id`,
       [
         args.customerId,
@@ -152,14 +156,22 @@ export class TreasuryRepository {
       bankName: string | null;
       dueDate: string;
       drawer: string | null;
+      /** المبلغ بالعملة الأساسية (قياس الذمة والقيد). */
       amount: number;
       createdBy: string;
+      /** Y4: عملة الشيك وسعره المجمّد ومبلغه الأصلي — الشيك بالدولار يبقى دولاراً. */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.cheques_register
-         (customer_id, payment_id, cheque_number, bank_name, due_date, drawer_name, amount, status, created_by)
-       VALUES ($1::uuid, $2::uuid, $3, $4, $5::date, $6, $7::numeric, 'UNDER_COLLECTION', $8::uuid)
+         (customer_id, payment_id, cheque_number, bank_name, due_date, drawer_name, amount, status, created_by,
+          currency_code, exchange_rate, original_amount)
+       VALUES ($1::uuid, $2::uuid, $3, $4, $5::date, $6, $7::numeric, 'UNDER_COLLECTION', $8::uuid,
+               coalesce($9::char(3), (SELECT cs.currency FROM public.company_settings cs WHERE cs.id = 1)::char(3)), coalesce($10::numeric, 1),
+               coalesce($11::numeric, $7::numeric))
        RETURNING id::text AS id`,
       [
         c.customerId,
@@ -170,6 +182,9 @@ export class TreasuryRepository {
         c.drawer,
         String(c.amount),
         c.createdBy,
+        c.currencyCode ?? null,
+        c.exchangeRate ?? 1,
+        c.originalAmount != null ? String(c.originalAmount) : null,
       ],
     );
     return rows[0].id;
@@ -328,7 +343,7 @@ export class TreasuryRepository {
           currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, $2::numeric, $3::date, $4, $5,
                $6, $7::uuid, $8::uuid, $9::uuid, true,
-               coalesce($10::char(3), 'YER'), coalesce($11::numeric, 1), $12::numeric)
+               coalesce($10::char(3), (SELECT cs.currency FROM public.company_settings cs WHERE cs.id = 1)::char(3)), coalesce($11::numeric, 1), $12::numeric)
        RETURNING id::text AS id`,
       [
         p.supplierId,
@@ -357,13 +372,20 @@ export class TreasuryRepository {
       notes: string | null;
       createdBy: string | null;
       createdAt: string | null;
+      /** Y4: عملة السند وسعره ومبلغه الأصلي (debit يبقى بالأساسي). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      originalAmount?: number | null;
     },
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.supplier_ledger
-         (supplier_id, entry_type, reference_type, reference_id, note, created_by, created_at, occurred_at, debit)
+         (supplier_id, entry_type, reference_type, reference_id, note, created_by, created_at, occurred_at, debit,
+          currency_code, exchange_rate, original_amount)
        VALUES ($1::uuid, 'payment', 'supplier_payment', $2::uuid, $3, $4::uuid,
-               coalesce($5::timestamptz, now()), coalesce($5::timestamptz, now()), $6::numeric)`,
+               coalesce($5::timestamptz, now()), coalesce($5::timestamptz, now()), $6::numeric,
+               coalesce($7::char(3), (SELECT cs.currency FROM public.company_settings cs WHERE cs.id = 1)::char(3)), coalesce($8::numeric, 1),
+               coalesce($9::numeric, $6::numeric))`,
       [
         p.supplierId,
         p.referenceId,
@@ -371,6 +393,9 @@ export class TreasuryRepository {
         p.createdBy,
         resolveBusinessTimestamp(p.createdAt),
         String(p.amount),
+        p.currencyCode ?? null,
+        p.exchangeRate ?? 1,
+        p.originalAmount != null ? String(p.originalAmount) : null,
       ],
     );
   }
@@ -660,7 +685,9 @@ export class TreasuryRepository {
       `SELECT id::text, cheque_number, amount::text, status::text, drawer_name AS drawer,
               bank_name, due_date::text, customer_id::text, invoice_id::text, payment_id::text,
               clearing_bank_account_id::text,
-              clearing_journal_entry_id::text AS journal_entry_id
+              clearing_journal_entry_id::text AS journal_entry_id,
+              currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
+              original_amount::text AS original_amount
          FROM public.cheques_register WHERE id = $1::uuid FOR UPDATE`,
       [chequeId],
     );

@@ -1498,8 +1498,9 @@ export class MillingService {
       );
       const pb = Number(rows[0]?.bags ?? 0);
       const pk = Number(rows[0]?.kg ?? 0);
-      const useBags = round3(Math.min(pb, q.bags));
-      const useKg = round3(Math.min(pk, q.kg));
+      // رصيد مسبق سالب (تعديل سند استلام بعد استهلاكه) لا يُستهلك ولا يرفع الكمية المفوترة.
+      const useBags = round3(Math.max(0, Math.min(pb, q.bags)));
+      const useKg = round3(Math.max(0, Math.min(pk, q.kg)));
       milledQty += args.basis === "PER_BAG" ? q.bags : q.kg;
       prepaidApplied += args.basis === "PER_BAG" ? useBags : useKg;
       if (useBags > 0 || useKg > 0) {
@@ -1905,6 +1906,21 @@ export class MillingService {
       }
       const cancelled = await this.cancelOperationInvoice(tx, session, op, args.reason);
       reversedEntryIds.push(...cancelled.reversedEntryIds);
+      // النقد المحصَّل فعلاً لا يختفي من الصندوق: يبقى رصيداً دائناً للعميل.
+      const creditedCash = await this.creditOverpaidMillingCash(tx, session, {
+        op,
+        invoiceId,
+        invoiceNumber: invoice.invoice_number,
+        paymentMethod: invoice.payment_method,
+        paymentMethodId: invoice.payment_method_id ?? null,
+        cashboxId: invoice.cashbox_id ?? null,
+        bankAccountId: invoice.bank_account_id ?? null,
+        oldSplits,
+        keptSplits: [],
+        excess: oldCashPaid,
+        revision: args.revision,
+        documentDate: saleDate,
+      });
       return {
         reversedEntryIds,
         snapshot: {
@@ -1912,6 +1928,7 @@ export class MillingService {
           cancelled: true,
           milledQty,
           prepaidApplied,
+          creditedCash,
         },
       };
     }
@@ -2016,6 +2033,24 @@ export class MillingService {
       journalSourceId: invoiceId,
       packagingPosted,
     });
+    // انخفاض الأجور بعد التحصيل: الفرق النقدي يُقيَّد رصيداً دائناً للعميل بدل أن يُشطب صامتاً.
+    const creditedCash =
+      invoice.payment_method === "credit"
+        ? 0
+        : await this.creditOverpaidMillingCash(tx, session, {
+            op,
+            invoiceId,
+            invoiceNumber: invoice.invoice_number,
+            paymentMethod: invoice.payment_method,
+            paymentMethodId: invoice.payment_method_id ?? null,
+            cashboxId: invoice.cashbox_id ?? null,
+            bankAccountId: invoice.bank_account_id ?? null,
+            oldSplits,
+            keptSplits: splitsInput ?? [],
+            excess: round2(oldCashPaid - cashPaid),
+            revision: args.revision,
+            documentDate: saleDate,
+          });
 
     await tx.query(
       `UPDATE public.milling_operation_invoices
@@ -2047,8 +2082,117 @@ export class MillingService {
         feePerUnit,
         paid: settlement.totalSettled,
         remaining: settlement.finalRemaining,
+        creditedCash,
       },
     };
+  }
+
+  /**
+   * عند تعديل طحنة نقص بعده المستحق عن النقد المحصَّل سابقاً: يبقى النقد في قناته
+   * (صندوق/بنك/محفظة) ويُقيَّد الفرق رصيداً دائناً للعميل (مدين القناة / دائن 1211 + دفتر العميل).
+   * مصدره مستقل (milling_fee_overpayment) فلا يعكسه تعديل لاحق للفاتورة، ويُطبَّق تلقائياً
+   * على أي مستحق قادم كرصيد دائن مسبق.
+   */
+  private async creditOverpaidMillingCash(
+    tx: any,
+    session: ServerSession,
+    args: {
+      op: { operation_id: string; operation_number: string; customer_id: string | null };
+      invoiceId: string;
+      invoiceNumber: string;
+      paymentMethod: string | null;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      oldSplits: any[];
+      keptSplits: Array<{ amount: number }>;
+      excess: number;
+      revision: number;
+      documentDate: string | null;
+    },
+  ): Promise<number> {
+    const excess = round2(args.excess);
+    const customerId = args.op.customer_id;
+    if (!(excess > 0.004) || !customerId || args.paymentMethod === "credit") return 0;
+
+    // القنوات التي خرج منها الفرق: في المجزأ تُقلَّص الأقساط من آخرها، فالفرق = الأصل − المُبقى.
+    const channels: Array<{
+      amount: number;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+    }> = [];
+    if (args.paymentMethod === "split") {
+      args.oldSplits.forEach((sp: any, index: number) => {
+        const kept = Number(args.keptSplits[index]?.amount ?? 0);
+        const trimmed = round2((Number(sp.amount) || 0) - kept);
+        if (trimmed > 0.004) {
+          channels.push({
+            amount: trimmed,
+            paymentMethodId: sp.payment_method_id ?? sp.method ?? null,
+            cashboxId: sp.cashbox_id ?? null,
+            bankAccountId: sp.bank_account_id ?? null,
+          });
+        }
+      });
+    } else {
+      channels.push({
+        amount: excess,
+        paymentMethodId: args.paymentMethodId ?? args.paymentMethod,
+        cashboxId: args.cashboxId,
+        bankAccountId: args.bankAccountId,
+      });
+    }
+    const channelTotal = round2(channels.reduce((sum, c) => sum + c.amount, 0));
+    if (!(channelTotal > 0.004)) return 0;
+
+    const reference = `${args.op.operation_number} v${args.revision}`;
+    const lines: Array<{
+      account_code: string;
+      debit?: number;
+      credit?: number;
+      memo?: string | null;
+      partner_type?: string | null;
+      partner_id?: string | null;
+    }> = [];
+    for (const c of channels) {
+      const account = await this.salesRepo.resolveVesselAccountCode(tx, {
+        paymentMethodId: c.paymentMethodId,
+        cashboxId: c.cashboxId,
+        bankAccountId: c.bankAccountId,
+      });
+      lines.push({
+        account_code: account,
+        debit: c.amount,
+        memo: `نقد محصَّل يتجاوز أجور الطحنة بعد التعديل — ${reference}`,
+      });
+    }
+    lines.push({
+      account_code: "1211",
+      credit: channelTotal,
+      partner_type: "customer",
+      partner_id: customerId,
+      memo: `رصيد دائن للعميل من فرق أجور الطحنة ${reference} (${args.invoiceNumber})`,
+    });
+    await this.accountingService.createJournalEntryInner(tx, session, {
+      memo: `رصيد دائن للعميل — فرق أجور الطحنة ${reference}`,
+      entryDate: args.documentDate ?? undefined,
+      sourceType: "milling_fee_overpayment",
+      sourceId: args.op.operation_id,
+      isSystem: true,
+      lines,
+    });
+    await this.salesRepo.insertCustomerLedgerEntry(tx, {
+      customerId,
+      entryType: "CUSTOMER_PAYMENT",
+      amount: channelTotal,
+      referenceId: args.op.operation_id,
+      referenceType: "milling_fee_overpayment",
+      notes: `رصيد دائن من فرق أجور الطحنة ${reference} — فاتورة ${args.invoiceNumber}`,
+      createdAt: args.documentDate ?? null,
+    });
+    await this.salesRepo.recalculateCustomerBalance(tx, customerId);
+    return channelTotal;
   }
 
   /** فاتورة أجور عملية طحن قائمة (غير معكوسة) إن وُجدت. */

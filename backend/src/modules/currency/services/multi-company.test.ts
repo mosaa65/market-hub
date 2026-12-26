@@ -162,6 +162,7 @@ test("AccountingService stamps journal entries with the session company_id (NULL
     withTransaction: async (fn: (tx: PoolClient) => Promise<unknown>) => fn({} as PoolClient),
   };
   const accountingRepo = {
+    getBaseCurrency: async () => "YER",
     assertPeriodOpen: async () => undefined,
     nextJournalNumber: async () => "JE-2026-0001",
     insertJournalEntry: async (_tx: unknown, row: Record<string, unknown>) => {

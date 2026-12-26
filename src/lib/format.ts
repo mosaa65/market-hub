@@ -1,4 +1,12 @@
-import { amountFractionDigits, formatAmountNumber, toSystemDigits } from "./format-preferences";
+import {
+  amountFractionDigits,
+  formatAmountNumber,
+  stripBidiMarks,
+  toSystemDigits,
+  withCurrencySymbol,
+} from "./format-preferences";
+
+export { withCurrencySymbol, stripBidiMarks };
 import { getCurrencySymbol } from "./currencies";
 import {
   getCachedCompanyProfile,
@@ -16,12 +24,40 @@ import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
  */
 type CompanyCurrency = Pick<CompanyProfile, "currency">;
 
-function readCompanyCurrency(): CompanyCurrency {
-  return { currency: getCachedCompanyProfile().currency };
+function readCompanyCurrency(): CompanyCurrency & { currencyCode?: string } {
+  const profile = getCachedCompanyProfile();
+  return { currency: profile.currency, currencyCode: profile.currencyCode };
+}
+
+/** رمز عرض لعملة: يقبل رمز ISO (USD) أو رمزًا جاهزًا (ر.ي، $). */
+export function resolveCurrencySymbol(codeOrSymbol?: string | null): string {
+  const raw = String(codeOrSymbol ?? "").trim();
+  if (!raw) {
+    const company = readCompanyCurrency();
+    if (company.currency && !/^[A-Za-z]{3}$/.test(company.currency)) return company.currency;
+    return getCurrencySymbol(company.currencyCode || company.currency || FALLBACK_BASE_CURRENCY);
+  }
+  if (/^[A-Za-z]{3}$/.test(raw)) {
+    const code = raw.toUpperCase();
+    const company = readCompanyCurrency();
+    // عملة المنشأة: نحترم الرمز الذي اختاره المالك في الإعدادات.
+    if (
+      company.currencyCode &&
+      company.currencyCode.toUpperCase() === code &&
+      company.currency &&
+      !/^[A-Za-z]{3}$/.test(company.currency)
+    ) {
+      return company.currency;
+    }
+    return getCurrencySymbol(code);
+  }
+  return raw;
 }
 
 // «منازل حسب العملة» تحتاج عملة المنشأة الافتراضية عند غياب عملة صريحة.
-setDefaultCurrencyResolver(() => readCompanyCurrency().currency);
+setDefaultCurrencyResolver(
+  () => readCompanyCurrency().currencyCode || readCompanyCurrency().currency,
+);
 
 /** يُبقي الكاش متزامنًا مع Company Profile — من نفس الـ accessor المركزي. */
 export function setCompanySettingsCache(settings: CompanyCurrency | null | undefined) {
@@ -33,9 +69,7 @@ export function setCompanySettingsCache(settings: CompanyCurrency | null | undef
 }
 
 export function getCompanyCurrencySymbol(): string {
-  const settings = readCompanyCurrency();
-  const locale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  return getCurrencySymbol(settings.currency || FALLBACK_BASE_CURRENCY, locale);
+  return resolveCurrencySymbol();
 }
 
 /**
@@ -46,17 +80,17 @@ export const AMOUNT_SYMBOL_GAP = "\u00A0";
 
 export function money(n: number, currency?: string, locale?: string) {
   const settings = readCompanyCurrency();
-  const currencyCode = currency || settings.currency || FALLBACK_BASE_CURRENCY;
+  const currencyCode =
+    currency || settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
   // Numeric glyphs are a user preference, not a browser-language preference.
   // Format from Latin digits first, then let `toSystemDigits` apply the company's
   // selected digit style. Otherwise an Arabic browser locale leaks eastern
   // digits even when the user selected Latin digits in Settings.
   const numberLocale = locale || "en-US";
-  const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  const symbol = getCurrencySymbol(currencyCode, symbolLocale);
-
+  const symbol = resolveCurrencySymbol(currency);
   const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
-  return toSystemDigits(`${base}${AMOUNT_SYMBOL_GAP}${symbol}`);
+  // الرمز يسار المبلغ في كل السياقات (RTL، ‎<Ltr>‎، dir="ltr").
+  return withCurrencySymbol(toSystemDigits(base), symbol);
 }
 
 export function num(n: number, locale = "en-US") {
@@ -131,7 +165,9 @@ export function splitAmountAndCurrency(
       currency: fallbackCurrency || null,
     };
   }
-  const str = String(input).trim();
+  const str = stripBidiMarks(String(input))
+    .replace(/\u00A0/g, " ")
+    .trim();
   // Match common currency words/symbols: ر.ي, YER, USD, $, ريال, etc.
   const currencyMatch = str.match(/(?:ر\.?ي|YER|USD|\$|ريال|SAR|EUR)/i);
   if (currencyMatch) {
@@ -186,9 +222,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
   const numberLocale = locale || "en-US";
-  const symbolLocale = typeof navigator !== "undefined" ? navigator.language : "ar-YE";
-  const currencyCode = settings.currency || FALLBACK_BASE_CURRENCY;
-  const symbol = getCurrencySymbol(currencyCode, symbolLocale);
+  const currencyCode = settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
   const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
-  return toSystemDigits(`${base}${AMOUNT_SYMBOL_GAP}${symbol}`);
+  return withCurrencySymbol(toSystemDigits(base), resolveCurrencySymbol());
 }

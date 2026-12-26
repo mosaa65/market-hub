@@ -15,6 +15,8 @@ function buildService(overrides: {
   txQuery?: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
   treasuryRepo?: Record<string, any>;
   currencyService?: any;
+  /** رصيد وعاء محدد للاختبار (Y7)؛ إن لم يُمرَّر يُعاد رصيد كبير. */
+  vesselBalance?: string;
 }) {
   const captured: {
     journal?: any;
@@ -26,6 +28,10 @@ function buildService(overrides: {
     withTransaction: (fn: (tx: any) => Promise<any>) =>
       fn({
         query: async (sql: string, params?: any[]) => {
+          // Y7: رصيد الوعاء من الأستاذ كافٍ في هذه الاختبارات ما لم يُحدَّد غيره.
+          if (sql.includes("sum(jl.original_debit - jl.original_credit)")) {
+            return { rows: [{ balance: overrides.vesselBalance ?? "100000000" }] };
+          }
           const res = await (overrides.txQuery ?? (async () => ({ rows: [] })))(sql, params);
           if (sql.includes("INSERT INTO public.treasury_transfers")) {
             // نحتجز fx_gain_loss_amount (الوسيط 16 = $16) لفحص إشارته.
@@ -178,6 +184,8 @@ test("exchange transfer between USD and YER posts FX gain and balanced entry", a
   });
 
   await (service as any).recordTreasuryTransfer(session, {
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "YER",
     amount: 100,
     fromAmount: 100,
     toAmount: 265000,
@@ -233,6 +241,8 @@ test("exchange transfer records FX loss when source base value exceeds destinati
 
   // Source USD 100 base = 265000, destination YER 260000 => loss 5000.
   await (service as any).recordTreasuryTransfer(session, {
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "YER",
     amount: 100,
     fromAmount: 100,
     toAmount: 260000,
@@ -433,6 +443,8 @@ test("exchange transfer records FX gain with positive sign when destination base
 
   // Source USD 100 base = 265000, destination YER 270000 => gain 5000.
   await (service as any).recordTreasuryTransfer(session, {
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "YER",
     amount: 100,
     fromAmount: 100,
     toAmount: 270000,
@@ -483,6 +495,8 @@ test("exchange transfer between two foreign currencies records both line rates a
 
   // 100 USD (base 265,000) → 375.887 SAR ≈ 375.89 SAR (base 265,000) → no FX (rounding).
   await (service as any).recordTreasuryTransfer(session, {
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "SAR",
     amount: 100,
     fromAmount: 100,
     toAmount: 375.89,

@@ -353,11 +353,14 @@ const millingThermalVisible = renderMillingThermalTemplate(millingThermalDoc, LA
 });
 check(
   "milling thermal honors showLogo when a real logo is provided",
-  millingThermalVisible.includes('class="company-logo"') &&
+  millingThermalVisible.includes('class="mt-logo"') &&
     millingThermalVisible.includes("/company-logo.png"),
 );
-check("milling thermal honors showBarcode", millingThermalVisible.includes("barcode-wrap"));
-check("milling thermal honors showQrCode", millingThermalVisible.includes("qr-wrap"));
+check("milling thermal honors showBarcode", millingThermalVisible.includes('aria-label="'));
+check(
+  "milling thermal honors showQrCode",
+  millingThermalVisible.includes('shape-rendering="crispEdges"'),
+);
 check(
   "milling thermal shows notes when enabled",
   millingThermalVisible.includes("MILLING_NOTE_SHOULD_BE_TOGGLED"),
@@ -375,13 +378,16 @@ check(
 );
 check(
   "milling thermal hides logo when disabled",
-  !millingThermalHidden.includes('class="company-logo"'),
+  !millingThermalHidden.includes('class="mt-logo"'),
 );
 check(
   "milling thermal hides barcode when disabled",
-  !millingThermalHidden.includes("barcode-wrap"),
+  !millingThermalHidden.includes('<div class="code-wrap">'),
 );
-check("milling thermal hides QR when disabled", !millingThermalHidden.includes("qr-wrap"));
+check(
+  "milling thermal hides QR when disabled",
+  !millingThermalHidden.includes('shape-rendering="crispEdges"'),
+);
 
 const millingThermalNoCompany = renderMillingThermalTemplate(
   docFor("mill_document"),
@@ -422,8 +428,8 @@ const referenceMillingReceipt = renderMillingThermalTemplate(
 );
 check(
   "reference receipt has the dedicated grain section",
-  referenceMillingReceipt.includes('class="grain-heading"') &&
-    referenceMillingReceipt.includes("تفاصيل الحبوب المستلمة:"),
+  referenceMillingReceipt.includes('class="mt mt-intake"') &&
+    referenceMillingReceipt.includes("الحبوب المستلمة"),
 );
 check("reference receipt shows the custody badge", referenceMillingReceipt.includes("حبوب العميل"));
 check(
@@ -438,20 +444,20 @@ check(
 );
 check(
   "reference receipt displays a unitless count and net weight",
-  referenceMillingReceipt.includes("العدد:") &&
-    referenceMillingReceipt.includes(">200</strong>") &&
+  referenceMillingReceipt.includes("العدد") &&
+    referenceMillingReceipt.includes(">200") &&
     !referenceMillingReceipt.includes("200 كيس") &&
     referenceMillingReceipt.includes("5,000 كجم"),
 );
 const referenceOrder = [
-  "رقم السند:",
-  "فاتورة الأجور:",
-  "التاريخ:",
-  "العميل:",
-  "تفاصيل الحبوب المستلمة:",
-  "نوع الحبوب:",
-  "العدد:",
-  "الوزن الصافي:",
+  "<span>رقم المستند</span>",
+  "<span>فاتورة الأجور</span>",
+  "<span>التاريخ</span>",
+  "<span>العميل</span>",
+  "الحبوب المستلمة</h2>",
+  "حبوب بر سمراء",
+  "<span>العدد</span>",
+  "<span>الوزن الصافي</span>",
 ];
 check(
   "reference receipt fields follow the reference visual order",
@@ -502,7 +508,7 @@ const engineMillingReceipt = renderUnifiedDocument({
 });
 check(
   "unified engine routes milling intake to the reference receipt layout",
-  engineMillingReceipt.includes('class="grain-heading"'),
+  engineMillingReceipt.includes('class="mt mt-intake"'),
 );
 check(
   "unified engine applies 58mm width to the milling receipt",
@@ -529,7 +535,9 @@ const milledStageHtml = renderMillingThermalTemplate(
 );
 check(
   "milled-stage output lines retain their detailed template",
-  !milledStageHtml.includes('class="grain-heading"') && milledStageHtml.includes("ناتج طحن: دقيق"),
+  !milledStageHtml.includes('class="mt mt-intake"') &&
+    milledStageHtml.includes("نواتج الطحن") &&
+    milledStageHtml.includes("دقيق"),
 );
 
 const deliveryReceiptDoc = {
@@ -571,7 +579,7 @@ const settingsMillingSampleHtml = renderUnifiedDocument({
 });
 check(
   "settings preview sample renders the milling receipt instead of throwing",
-  settingsMillingSampleHtml.includes('class="grain-heading"') &&
+  settingsMillingSampleHtml.includes('class="mt mt-') &&
     settingsMillingSampleHtml.includes("مزارع الخير والبركة"),
 );
 
@@ -585,9 +593,9 @@ const salesUsingMillingTemplate = renderUnifiedDocument({
 });
 check(
   "sales preview honors the selected milling template layout",
-  salesUsingMillingTemplate.includes("invoice-item-card") &&
+  salesUsingMillingTemplate.includes('class="mt-item"') &&
     salesUsingMillingTemplate.includes("فاتورة مبيعات نقدية") &&
-    salesUsingMillingTemplate.includes("طريقة الدفع:") &&
+    salesUsingMillingTemplate.includes("طريقة الدفع") &&
     !salesUsingMillingTemplate.includes(".receipt-container") &&
     !salesUsingMillingTemplate.includes(".hairline-row"),
 );

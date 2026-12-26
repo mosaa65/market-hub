@@ -3,6 +3,7 @@
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
   productNameWithoutUnit,
   TemplateRendererOptions,
 } from "./types";
@@ -11,6 +12,12 @@ import {
   generateBarcodeSvg,
   generateQrCodeSvg,
 } from "@/lib/printing/barcode-qr";
+import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
 import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
@@ -27,9 +34,11 @@ export function renderThermalQrTemplate(
   rtl: boolean,
   options?: TemplateRendererOptions,
 ): string {
-  const c = doc.currency ?? "ر.ي";
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
-  const money = (n?: number) => formatMoney(n, c);
+  const money = (n?: number, sign?: "-" | "+") => formatMoney(n, c, sign);
+  const finRow: FinancialRowRenderer = (label, value, tone) =>
+    `<div class="flex-between" style="color:${tone === "accent" ? "#0f766e" : tone === "positive" ? "#047857" : tone === "negative" ? "#b91c1c" : "#475569"};${tone && tone !== "muted" ? "font-weight:700;" : ""}"><span>${esc(label)}:</span><span class="font-mono">${value}</span></div>`;
   // المتبقي: نعتمد الرصيد المُمرَّر وإلا نحسبه من الإجمالي - المدفوع حتى يظهر دائماً.
   const remainingAmount = Math.max(
     0,
@@ -92,10 +101,10 @@ export function renderThermalQrTemplate(
     <div style="padding: 3.5px 0; border-bottom: ${idx < doc.lines.length - 1 ? "1px dotted #cbd5e1" : "none"};">
       <div style="display: flex; justify-content: space-between; font-weight: 700; font-size: 11.5px; color: #0f172a;">
         <span>${esc(productNameWithoutUnit(l.product, l.unit))}</span>
-        <span class="font-mono">${money(l.total)}</span>
+        <span class="font-mono">${money(l.total ?? (Number(l.qty) || 0) * (l.price ?? 0))}</span>
       </div>
       <div style="display: flex; justify-content: space-between; font-size: 10.5px; color: #64748b; margin-top: 1px;">
-        <span>${new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(l.qty)} ${l.unit ? esc(l.unit) : ""} × ${money(l.price)}</span>
+        <span><span dir="ltr" style="unicode-bidi:isolate">${formatPrintQuantity(Number(l.qty) || 0)}</span> ${l.unit ? esc(l.unit) : ""} × ${money(l.price)}</span>
       </div>
     </div>`,
     )
@@ -245,6 +254,7 @@ export function renderThermalQrTemplate(
         : ""
     }
       ${doc.operatorName ? `<div class="flex-between"><span style="color: #64748b;">البائع / المستخدم:</span><span class="font-bold">${esc(doc.operatorName)}</span></div>` : ""}
+      ${opts.showFinancialDetails ? renderCurrencyRows(doc, rtl, (label, value) => `<div class="flex-between"><span style="color: #64748b;">${esc(label)}:</span><span class="font-bold">${value}</span></div>`, { compact: true, includeEquivalent: false }) : ""}
 
     <div class="divider"></div>
 
@@ -274,7 +284,7 @@ export function renderThermalQrTemplate(
           ? `
         <div class="flex-between" style="color: #475569;">
           <span>${esc(L.tax)}:</span>
-          <span class="font-mono">${money(doc.tax)}</span>
+          <span class="font-mono">${money(doc.tax, "+")}</span>
         </div>
       `
           : ""
@@ -284,7 +294,7 @@ export function renderThermalQrTemplate(
           ? `
         <div class="flex-between" style="color: #15803d; font-weight: 700;">
           <span>الخصم:</span>
-          <span class="font-mono">-${money(doc.discount)}</span>
+          <span class="font-mono">${money(doc.discount, "-")}</span>
         </div>
       `
           : ""
@@ -297,6 +307,7 @@ export function renderThermalQrTemplate(
         </div>
       </div>
 
+      ${opts.showPaymentInfo !== false ? renderPaymentRows(doc, rtl, finRow) : ""}
       ${
         doc.paid !== undefined
           ? `
@@ -309,7 +320,7 @@ export function renderThermalQrTemplate(
       }
       ${
         remainingAmount > 0 || doc.paid !== undefined
-          ? `
+          ? `${renderSettlementRows(doc, rtl, finRow)}
         <div class="flex-between" style="color: #b91c1c; font-weight: 800;">
           <span>${esc(L.balance)}:</span>
           <span class="font-mono">${money(remainingAmount)}</span>
@@ -317,6 +328,7 @@ export function renderThermalQrTemplate(
       `
           : ""
       }
+      ${renderCurrencyRows(doc, rtl, finRow, { equivalentOnly: true })}
     `
         : ""
     }

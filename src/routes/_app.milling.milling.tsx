@@ -739,6 +739,37 @@ function MillingMillPage() {
   const laborCost = Number(operationCosts.directLaborCost) || 0;
   const totalOperationCost = Math.round((dieselCost + laborCost) * 100) / 100;
   const grainLineCount = grains.filter((g) => g.itemId).length;
+
+  // ── أساس الديزل بالوزن (مثل الإنتاج): المعدل لكل كيس مرجعي (50 كجم افتراضياً)،
+  // فكيس 25 كجم يأخذ نصف ديزل كيس 50 وكيس 10 كجم خُمسه. السطر بلا وزن يُحسب بأكياسه.
+  const fuelReferenceKg = costsSettings.data?.productionFuelReferenceKg ?? 50;
+  const dieselBasis = useMemo(() => {
+    const rows: { key: string; label: string; detail?: string; units: number }[] = [];
+    let units = 0;
+    grains.forEach((g, index) => {
+      if (!g.itemId) return;
+      const bags = Number(g.bags) || 0;
+      const kg = Number(g.kg) || 0;
+      const lineUnits = kg > 0 && fuelReferenceKg > 0 ? kg / fuelReferenceKg : bags;
+      if (!(lineUnits > 0)) return;
+      units += lineUnits;
+      const name = grainBalances.find((b) => b.item_id === g.itemId)?.name_ar || "حبوب";
+      const perBag = bags > 0 && kg > 0 ? Math.round((kg / bags) * 100) / 100 : null;
+      rows.push({
+        key: `${g.itemId}:${index}`,
+        label: name,
+        detail: [
+          bags > 0 ? `${fmtNum(bags)} كيس` : null,
+          perBag ? `${fmtNum(perBag)} كجم/كيس` : kg > 0 ? `${fmtNum(kg)} كجم` : null,
+          `≡ ${fmtNum(Math.round(lineUnits * 1000) / 1000)} كيس ${fmtNum(fuelReferenceKg)} كجم`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        units: lineUnits,
+      });
+    });
+    return { units: Math.round(units * 1000) / 1000, rows };
+  }, [grains, grainBalances, fuelReferenceKg]);
   const outputLineCount = outputs.filter((o) => o.itemId).length;
 
   // التحقق من عدم تجاوز رصيد العميل المتاح
@@ -1697,6 +1728,9 @@ function MillingMillPage() {
                     variant="compact"
                     warehouseId={warehouseId}
                     milledBags={currentMilledBags}
+                    fuelUnits={dieselBasis.units}
+                    fuelUnitWord={`كيس ${fmtNum(fuelReferenceKg)} كجم`}
+                    breakdown={dieselBasis.rows}
                     value={operationCosts}
                     onChange={setOperationCosts}
                     followBags={!isEditMode}

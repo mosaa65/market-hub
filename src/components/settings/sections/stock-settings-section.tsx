@@ -601,8 +601,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                 <div className="grid gap-1.5 px-2 pt-1">
                   <Label htmlFor="milling-fuel-rate" className="text-xs font-semibold">
                     {t(
-                      "معدل استهلاك الديزل التلقائي (لتر لكل كيس)",
-                      "Auto diesel consumption (liters per bag)",
+                      "معدل ديزل الطحن (لتر لكل كيس مرجعي)",
+                      "Milling diesel (liters per reference bag)",
                     )}
                   </Label>
                   <QuantityInput
@@ -616,8 +616,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                   />
                   <p className="text-[10px] leading-4 text-muted-foreground">
                     {t(
-                      "يُستخدم لتعبئة كمية الوقود تلقائياً في شاشات الطحن (عدد الأكياس × المعدل)، وتبقى الكمية قابلة للتعديل يدوياً قبل الاعتماد. ضع 0 لإيقاف الاحتساب التلقائي.",
-                      "Pre-fills the fuel quantity on milling screens (bags × rate); always editable before posting. Set 0 to turn auto-fill off.",
+                      "يعبئ كمية الوقود تلقائياً في طحن العملاء بالوزن: (الكيلوغرامات ÷ وزن الكيس المرجعي) × المعدل — فكيس 25 كجم يأخذ نصف ديزل كيس 50 كجم وكيس 10 كجم خُمسه. تبقى الكمية قابلة للتعديل قبل الاعتماد، وضع 0 لإيقاف الاحتساب.",
+                      "Pre-fills customer-milling fuel by weight: (kg ÷ reference bag weight) × rate — a 25 kg bag uses half of a 50 kg bag, a 10 kg bag a fifth. Editable before posting; set 0 to turn auto-fill off.",
                     )}
                   </p>
                   <div className="grid gap-3 pt-2 sm:grid-cols-2">
@@ -692,8 +692,8 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                       <span className="text-[10px] leading-4 text-muted-foreground">
                         {hasFuelReferenceColumn
                           ? t(
-                              "الديزل يُحسب بالوزن: كيس 25 كجم يأخذ نصف ديزل كيس 50 كجم.",
-                              "Diesel scales by weight: a 25 kg bag uses half of a 50 kg bag.",
+                              "مشترك بين الطحن والإنتاج: كيس 25 كجم يأخذ نصف ديزل كيس 50 كجم.",
+                              "Shared by milling and production: a 25 kg bag uses half of a 50 kg bag.",
                             )
                           : t(
                               "يتطلب تطبيق ترحيل قاعدة البيانات الأخير؛ القيمة الحالية 50 كجم.",

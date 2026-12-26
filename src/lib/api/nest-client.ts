@@ -135,9 +135,17 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(endpoint: string, options: RequestInit = {}, retry = true): Promise<T> {
   const sessionRes = await supabase.auth.getSession();
-  const token = sessionRes.data?.session?.access_token;
+  let token = sessionRes.data?.session?.access_token;
+
+  // التوكن قريب من الانتهاء (< 30 ثانية) أو انتهى — نحدّثه قبل الطلب
+  // لتجنب 401 على كل نداء بعد فترة سكون.
+  const expiresAt = sessionRes.data?.session?.expires_at;
+  if (token && expiresAt && expiresAt * 1000 - Date.now() < 30_000) {
+    const refreshed = await supabase.auth.refreshSession();
+    token = refreshed.data?.session?.access_token ?? token;
+  }
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -178,6 +186,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         response.status,
         errorInfo.details,
       );
+    }
+    // 401 مع توكن: انتهت صلاحيته رغم الفحص أعلاه — حدّثه وأعد المحاولة مرة واحدة
+    if (response.status === 401 && token && retry) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data?.session?.access_token) {
+        return request<T>(endpoint, options, false);
+      }
     }
     throw new ApiError(
       errorInfo.code || `HTTP_${response.status}`,

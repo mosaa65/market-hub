@@ -69,7 +69,7 @@ import {
   type PaymentSplitTender,
 } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
-import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { isSplitAllocationOnly, splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
@@ -892,6 +892,57 @@ export function PurchaseInvoiceComposer({
   const remainingInPay = effIsForeignPay ? fromBase(remainingBase, payRate) : remainingBase;
   /** المدفوع معبّرًا عنه بعملة المستند (لملخص الإجمالي). */
   const paidInDoc = isForeignDoc ? fromBase(paidBaseNum, docRate) : paidBaseNum;
+
+  /**
+   * حقول العملة والسداد لطباعة فاتورة الشراء: عملة الفاتورة وسعر الصرف وأرجل
+   * الدفع (مجزأ/صندوق/بنك) — المبالغ المطبوعة بعملة الفاتورة، والأصل بعملة القسط.
+   */
+  const buildPurchasePrintFields = (): Pick<
+    InvoiceDoc,
+    "currencyCode" | "exchangeRate" | "baseCurrencyCode" | "payments"
+  > => {
+    const lang = isRtl ? "ar" : "en";
+    const toDoc = (base: number) => (isForeignDoc ? fromBase(base, docRate) : base);
+    const payments: NonNullable<InvoiceDoc["payments"]> = isSplit
+      ? paymentSplits
+          .filter((split) => Number(split.amount) > 0 && !isSplitAllocationOnly(split.method))
+          .map((split) => {
+            const code = (split.currencyCode || baseCode).trim().toUpperCase();
+            const differs = code !== docCurrency;
+            const base =
+              split.baseAmount != null
+                ? Number(split.baseAmount)
+                : code === baseCode
+                  ? Number(split.amount) || 0
+                  : (Number(split.amount) || 0) * (Number(split.exchangeRate) || 1);
+            return {
+              method: paymentMethodLabel(split.method, lang),
+              amount: round2(toDoc(base)),
+              currencyCode: differs ? code : null,
+              originalAmount: differs ? Number(split.amount) || 0 : null,
+              exchangeRate: differs ? (split.exchangeRate ?? null) : null,
+              reference: split.reference ?? null,
+            };
+          })
+      : paidBaseNum > 0
+        ? [
+            {
+              method: paymentMethodLabel(paymentMethod, lang),
+              amount: round2(toDoc(paidBaseNum)),
+              currencyCode: payCurrency !== docCurrency ? payCurrency : null,
+              originalAmount: payCurrency !== docCurrency ? round2(paidNum) : null,
+              exchangeRate: payCurrency !== docCurrency && effIsForeignPay ? payRate : null,
+              reference: settlement.reference || settlement.paymentReference || null,
+            },
+          ]
+        : [];
+    return {
+      currencyCode: docCurrency,
+      exchangeRate: isForeignDoc ? docRate : undefined,
+      baseCurrencyCode: baseCode,
+      payments,
+    };
+  };
   // الدفع يخرج من الصندوق المحدد/الافتراضي؛ الصندوق النقدي يقبل عملات متعددة.
   const paymentVessel = usePurchasePaymentVessel({
     paymentMethod,
@@ -1688,6 +1739,7 @@ export function PurchaseInvoiceComposer({
         paid: paidInDoc,
         balance: remaining,
         notes: note || undefined,
+        ...buildPurchasePrintFields(),
       };
 
       setLastInvoice({
@@ -1859,6 +1911,7 @@ export function PurchaseInvoiceComposer({
         paid: updated.paid,
         balance: updated.remaining,
         notes: note || undefined,
+        ...buildPurchasePrintFields(),
       };
 
       setLastInvoice({

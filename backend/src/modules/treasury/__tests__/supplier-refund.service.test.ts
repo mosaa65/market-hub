@@ -19,6 +19,8 @@ function build(opts: { balance: number; isSystem?: boolean; roles?: string[] }) 
   const tx = {
     query: async (sql: string, params: any[]) => {
       if (sql.includes("resolve_writable_payment_method")) return { rows: [{ m: params[0] }] };
+      // Y5: العملة الأساسية مضبوطة صراحةً.
+      if (sql.includes("FROM public.company_settings")) return { rows: [{ currency: "YER" }] };
       throw new Error(`unexpected SQL: ${sql}`);
     },
   };
@@ -74,6 +76,7 @@ test("استرداد جزئي: قيد مدين الصندوق دائن 2111 وح
     supplierId: SUPP_ID,
     amount: 200,
     paymentMethod: "cash",
+    currencyCode: "YER",
     cashboxId: CASHBOX_ID,
     refundDate: "2026-12-20",
   } as any);
@@ -113,6 +116,7 @@ test("استرداد كامل الرصيد يعيد الرصيد إلى صفر",
     supplierId: SUPP_ID,
     amount: 150.25,
     paymentMethod: "cash",
+    currencyCode: "YER",
   } as any);
   assert.equal(res.newBalance, 0);
 });
@@ -124,6 +128,7 @@ test("يرفض مبلغًا يتجاوز الدفعة المقدمة دون أي
       supplierId: SUPP_ID,
       amount: 100.01,
       paymentMethod: "cash",
+    currencyCode: "YER",
     } as any),
     (err: unknown) => err instanceof BusinessRuleError && /يتجاوز/.test((err as Error).message),
   );
@@ -138,6 +143,7 @@ test("يرفض الاسترداد عندما لا توجد دفعة مقدمة (
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
+    currencyCode: "YER",
     } as any),
     (err: unknown) =>
       err instanceof BusinessRuleError && /لا يوجد رصيد/.test((err as Error).message),
@@ -152,6 +158,7 @@ test("يرفض المورد النقدي", async () => {
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
+    currencyCode: "YER",
     } as any),
     (err: unknown) =>
       err instanceof BusinessRuleError && /المورد النقدي/.test((err as Error).message),
@@ -180,6 +187,7 @@ test("يرفض من لا يملك صلاحية الخزينة", async () => {
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
+    currencyCode: "YER",
     } as any),
   );
   assert.equal(f.calls.length, 0);
