@@ -75,7 +75,9 @@ import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-p
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
-import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { isSplitAllocationOnly, splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { tenderBaseAmount, tenderCurrencyBlockReason } from "@/lib/payments/tender-currency";
+import { normalizeCurrencyCode, vesselCurrencyOf } from "@/lib/payments/vessel-currency";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -1302,8 +1304,8 @@ function PurchasePOSPage() {
       method:
         splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
         line.methodId,
-      // كل سطر بعملته: المبلغ بالأساسي = المبلغ × سعر سطره.
-      amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
+      // كل سطر بعملته: المبلغ بالأساسي = المبلغ × سعر سطره (E6: لا سعر 1 مفترض).
+      amount: tenderBaseAmount(line, baseCurrency),
     })),
   );
   /** المدفوع بعملة الدفع كما أدخله المستخدم. */
@@ -1599,9 +1601,13 @@ function PurchasePOSPage() {
               cashboxId: line.cashboxId ?? null,
               bankAccountId: line.bankAccountId ?? null,
               // المبلغ بالأساسي، مع عملة السطر ومبلغه الأصلي وسعره المجمّد.
-              amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
-              currencyCode: line.currencyCode || baseCurrency || null,
-              exchangeRate: Number(line.exchangeRate) > 0 ? Number(line.exchangeRate) : 1,
+              // E6/M3: لا تُفترض الأساسية ولا سعر 1 — السطر الناقص يُمنع قبل الإرسال.
+              amount: tenderBaseAmount(line, baseCurrency),
+              currencyCode: normalizeCurrencyCode(line.currencyCode),
+              exchangeRate:
+                normalizeCurrencyCode(line.currencyCode) === normalizeCurrencyCode(baseCurrency)
+                  ? 1
+                  : Number(line.exchangeRate) || 0,
               originalAmount: round2(Number(line.amount) || 0) || null,
               reference: line.reference?.trim() || null,
             }
@@ -1630,6 +1636,28 @@ function PurchasePOSPage() {
     }
 
     if (paymentMethod === "split") {
+      const currencyBlock = tenderCurrencyBlockReason(
+        splitPaymentLines.map((line) => {
+          const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+          const fixedVessel =
+            method?.ledgerKind === "WALLET"
+              ? companyWallets.find((account) => account.id === line.bankAccountId)
+              : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
+                ? companyBanks.find((account) => account.id === line.bankAccountId)
+                : undefined;
+          return {
+            amount: line.amount,
+            currencyCode: line.currencyCode,
+            exchangeRate: line.exchangeRate,
+            label: method?.nameAr ?? null,
+            isTender: Boolean(method) && !isSplitAllocationOnly(method?.legacyValue),
+            fixedCurrencyVessel: fixedVessel ?? null,
+          };
+        }),
+        baseCurrency,
+        lang === "ar" ? "ar" : "en",
+      );
+      if (currencyBlock) return toast.error(currencyBlock);
       if (
         purchaseSplits.length < 2 ||
         splitPaymentLines.some((line) => {
@@ -3226,10 +3254,15 @@ function PurchasePOSPage() {
             initialLines={splitPaymentLines}
             accountOptions={{
               cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
-              banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+              banks: companyBanks.map((account) => ({
+                id: account.id,
+                label: account.name_ar,
+                currencyCode: vesselCurrencyOf(account),
+              })),
               wallets: companyWallets.map((account) => ({
                 id: account.id,
                 label: account.name_ar,
+                currencyCode: vesselCurrencyOf(account),
               })),
             }}
             defaultCashboxId={defaultCashbox?.id}
@@ -3249,7 +3282,7 @@ function PurchasePOSPage() {
                   autoAmount: tender.autoAmount,
                   // نحتفظ بعملة كل سطر وسعره — كان حذفهما يجعل 100$ تُسجَّل 100 ريال.
                   currencyCode: tender.currencyCode ?? null,
-                  exchangeRate: tender.exchangeRate ?? 1,
+                  exchangeRate: tender.exchangeRate ?? null,
                   baseAmount: tender.baseAmount ?? null,
                 })),
               );
