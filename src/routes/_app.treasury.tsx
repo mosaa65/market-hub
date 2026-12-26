@@ -58,6 +58,7 @@ import { formatSystemNumber } from "@/lib/format-preferences";
 import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
+import { currencyBalanceEntries } from "@/lib/treasury/currency-balances";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({
@@ -530,21 +531,10 @@ export function TreasuryRegistersPage() {
     return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
   }, [filteredMovements]);
 
-  const currencyBalances = useMemo(() => {
-    const balances = new Map<string, number>();
-    for (const movement of filteredMovements) {
-      const code = movement.currencyCode?.trim().toUpperCase() || baseCurrencyCode || "YER";
-      const baseSignedAmount = movement.debit - movement.credit;
-      const amount =
-        movement.originalAmount == null
-          ? baseSignedAmount
-          : Math.sign(baseSignedAmount) * Math.abs(movement.originalAmount);
-      balances.set(code, (balances.get(code) ?? 0) + amount);
-    }
-    return [...balances.entries()]
-      .filter(([, balance]) => Math.abs(balance) > 0.005)
-      .sort(([a], [b]) => a.localeCompare(b));
-  }, [filteredMovements, baseCurrencyCode]);
+  const currencyBalances = useMemo(
+    () => currencyBalanceEntries(filteredMovements, baseCurrencyCode),
+    [filteredMovements, baseCurrencyCode],
+  );
 
   /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
   const vessels = useMemo(
