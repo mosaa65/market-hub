@@ -52,6 +52,7 @@ import {
   ledgerKindLabel,
   paymentMethodIcon,
   paymentMethodIconAsset,
+  paymentMethodLabel,
   paymentReferenceLabel,
   paymentUiText,
   type LedgerKind,
@@ -103,6 +104,22 @@ export function PaymentMethodAvatar({
 
   const Icon = isSplit ? Layers : paymentMethodIcon(iconKey ?? "generic", ledgerKind);
 
+  if (asset) {
+    // شعار المحفظة: دائري يملأ الأفاتار، أو على قرص أبيض بهامش للشعارات المستطيلة.
+    return (
+      <span
+        className={cn(
+          "grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-white shadow-xs ring-1 ring-black/10",
+          !asset.round && "p-[3px]",
+          className,
+        )}
+        aria-hidden="true"
+      >
+        <img src={asset.src} alt="" className="size-full rounded-full object-contain" />
+      </span>
+    );
+  }
+
   return (
     <span
       className={cn(
@@ -112,11 +129,7 @@ export function PaymentMethodAvatar({
       )}
       aria-hidden="true"
     >
-      {asset ? (
-        <img src={asset.src} alt={asset.alt} className="size-4 object-contain" />
-      ) : (
-        <Icon className="size-3.5 text-white" />
-      )}
+      <Icon className="size-3.5 text-white" />
     </span>
   );
 }
@@ -137,6 +150,44 @@ function AccountCodeBadge({ code, className }: { code: string; className?: strin
     </span>
   );
 }
+
+type PickerKind = "CASH" | "CREDIT" | "BANK" | "WALLET" | "CARD" | "OTHER";
+
+interface VesselEntry {
+  id: string;
+  kind: "CASH" | "BANK" | "WALLET";
+  name: string;
+  nameAr: string;
+  code: string | null;
+  accountId: string | null;
+  /** هوية المحفظة/البنك (jaib, floosak …) لعرض الشعار. */
+  brandKey: string | null;
+}
+
+interface PickerEntry {
+  key: string;
+  method: ResolvedPaymentMethod;
+  vessel: VesselEntry | null;
+}
+
+/** كلمات بحث إضافية لكل عائلة (يكتب المستخدم «بنك» فيجد كل البنوك). */
+const KIND_SEARCH_WORDS: Partial<Record<LedgerKind, string>> = {
+  CASH: "نقد نقدا كاش صندوق cash",
+  CREDIT: "آجل ذمم دين على الحساب credit",
+  BANK: "بنك تحويل حوالة bank transfer",
+  WALLET: "محفظة محافظ wallet",
+  CARD: "بطاقة شبكة card",
+};
+
+/** أسماء مختصرة لفلاتر القائمة (النقد يأخذ اسمه الموحد من الكتالوج). */
+const KIND_FILTER_LABELS: Record<PickerKind, { ar: string; en: string }> = {
+  CASH: { ar: paymentMethodLabel("cash", "ar"), en: paymentMethodLabel("cash", "en") },
+  CREDIT: { ar: "آجل", en: "Credit" },
+  BANK: { ar: "بنوك", en: "Banks" },
+  WALLET: { ar: "محافظ", en: "Wallets" },
+  CARD: { ar: "بطاقات", en: "Cards" },
+  OTHER: { ar: "أخرى", en: "Other" },
+};
 
 export interface PaymentMethodSelectProps {
   context: PaymentContext;
@@ -392,35 +443,9 @@ export function PaymentMethodSelect({
       selected?.ledgerKind === "WALLET") &&
     !selectedAccount;
 
-  const vesselOptions = React.useMemo(() => {
-    if (!selected || isCredit) return [];
-    if (selected.ledgerKind === "CASH") {
-      return activeCashboxes.map((c) => ({
-        id: c.id,
-        name: isAr ? c.name_ar : c.name_en || c.name_ar,
-        accountId: c.account_id ?? null,
-      }));
-    }
-    if (selected.ledgerKind === "BANK" || selected.ledgerKind === "CARD") {
-      return banks.map((b) => ({
-        id: b.id,
-        name: isAr ? b.name_ar : b.name_en || b.name_ar,
-        accountId: b.account_id ?? null,
-      }));
-    }
-    if (selected.ledgerKind === "WALLET") {
-      return wallets.map((w) => ({
-        id: w.id,
-        name: isAr ? w.name_ar : w.name_en || w.name_ar,
-        accountId: w.account_id ?? null,
-      }));
-    }
-    return [];
-  }, [selected, isCredit, activeCashboxes, banks, wallets, isAr]);
-
-  const hasMultipleVessels = vesselOptions.length > 1;
-  const needsDetail =
-    !isCredit && ((needsReference && !hideReference) || accountMissing || hasMultipleVessels);
+  // اختيار الصندوق/البنك/المحفظة يتم من القائمة نفسها (بند لكل وعاء)، فلا يظهر
+  // تحت الزر إلا ما يخص الطريقة: رقم المرجع، أو تنبيه الحساب غير المربوط.
+  const needsDetail = !isCredit && ((needsReference && !hideReference) || accountMissing);
 
   /**
    * اختيار طريقة دفع مع ضبط الحساب المالي والصندوق أو البنك فوراً دون أي أخطاء حسابية
@@ -586,6 +611,167 @@ export function PaymentMethodSelect({
       otherList: order(otherList),
     };
   }, [options, sort, paymentUsage, isAr]);
+
+  /**
+   * الأوعية المتاحة لكل عائلة. عند وجود أكثر من صندوق (أو بنك/محفظة غير مربوطة
+   * بطريقة خاصة) يظهر بند مستقل لكل وعاء داخل القائمة، فيُختار الصندوق مع
+   * الطريقة بنقرة واحدة بدل أزرار إضافية تحت الحقل.
+   */
+  const vesselsByKind = React.useMemo(
+    () => ({
+      CASH: activeCashboxes.map<VesselEntry>((c) => ({
+        id: c.id,
+        kind: "CASH",
+        name: isAr ? c.name_ar : c.name_en || c.name_ar,
+        nameAr: c.name_ar,
+        code: c.account?.code ?? c.code ?? null,
+        accountId: c.account_id ?? null,
+        brandKey: null,
+      })),
+      BANK: banks.map<VesselEntry>((b) => ({
+        id: b.id,
+        kind: "BANK",
+        name: isAr ? b.name_ar : b.name_en || b.name_ar,
+        nameAr: b.name_ar,
+        code: b.account?.code ?? null,
+        accountId: b.account_id ?? null,
+        brandKey: b.brand_key ?? null,
+      })),
+      WALLET: wallets.map<VesselEntry>((w) => ({
+        id: w.id,
+        kind: "WALLET",
+        name: isAr ? w.name_ar : w.name_en || w.name_ar,
+        nameAr: w.name_ar,
+        code: w.account?.code ?? null,
+        accountId: w.account_id ?? null,
+        brandKey: w.brand_key ?? null,
+      })),
+    }),
+    [activeCashboxes, banks, wallets, isAr],
+  );
+
+  const groups = React.useMemo(() => {
+    const expand = (method: ResolvedPaymentMethod, groupSize: number): VesselEntry[] | null => {
+      const kind = method.ledgerKind;
+      if (kind !== "CASH" && kind !== "BANK" && kind !== "WALLET") return null;
+      const vessels = vesselsByKind[kind];
+      if (vessels.length <= 1) return null;
+      if (kind === "CASH") return vessels;
+      // طريقة مربوطة بوعاء بعينه ضمن عدة طرق (مثل «فلوسك» و«جيب») تبقى بندًا واحدًا.
+      const tied = vessels.filter((v) => v.accountId && v.accountId === method.defaultAccount?.id);
+      if (groupSize > 1 && tied.length === 1) return null;
+      return vessels;
+    };
+    const build = (kind: PickerKind, list: ResolvedPaymentMethod[], icon: React.ElementType) => {
+      const entries: PickerEntry[] = [];
+      for (const method of list) {
+        const vessels = expand(method, list.length);
+        if (vessels) {
+          for (const vessel of vessels)
+            entries.push({ key: `${method.id}:${vessel.id}`, method, vessel });
+        } else {
+          entries.push({ key: method.id, method, vessel: null });
+        }
+      }
+      return { kind, icon, entries };
+    };
+    return [
+      build("CASH", groupedMethods.cashList, Banknote),
+      build("CREDIT", groupedMethods.creditList, Coins),
+      build("BANK", groupedMethods.bankList, Landmark),
+      build("WALLET", groupedMethods.walletList, Smartphone),
+      build("CARD", groupedMethods.cardList, CreditCard),
+      build("OTHER", groupedMethods.otherList, Wallet),
+    ].filter((g) => g.entries.length > 0);
+  }, [groupedMethods, vesselsByKind]);
+
+  const [kindFilter, setKindFilter] = React.useState<PickerKind | "all">("all");
+  React.useEffect(() => {
+    if (open) setKindFilter("all");
+  }, [open]);
+  const totalEntries = groups.reduce((n, g) => n + g.entries.length, 0);
+  const showKindFilter = groups.length >= 2 && totalEntries >= 4;
+  const visibleGroups =
+    kindFilter === "all" || !showKindFilter ? groups : groups.filter((g) => g.kind === kindFilter);
+
+  const renderEntry = ({ key, method, vessel }: PickerEntry) => {
+    const methodName = isAr ? method.nameAr : (method.nameEn ?? method.nameAr);
+    const methodActive = !isSplitMode && selected?.id === method.id;
+    const credit = method.isCreditTerm || method.ledgerKind === "CREDIT";
+    const account = vessel ? null : credit ? null : accountFor(method);
+    const active = vessel
+      ? methodActive &&
+        (vessel.kind === "CASH"
+          ? (settlement?.cashboxId ?? selectedAccount?.id) === vessel.id
+          : (settlement?.bankAccountId ?? selectedAccount?.id) === vessel.id)
+      : methodActive;
+    const title = vessel
+      ? vessel.kind === "CASH"
+        ? `${methodName} — ${vessel.name}`
+        : vessel.name
+      : methodName;
+    const subtitle = vessel
+      ? vessel.kind === "CASH"
+        ? t("receivingCashbox")
+        : methodName
+      : credit
+        ? t("customerReceivable")
+        : account
+          ? account.name
+          : t("notLinked");
+    const code = vessel ? vessel.code : (account?.code ?? null);
+    return (
+      <CommandItem
+        key={key}
+        value={`${method.nameAr} ${method.nameEn ?? ""} ${vessel?.nameAr ?? account?.name ?? ""} ${code ?? ""} ${KIND_SEARCH_WORDS[method.ledgerKind] ?? ""}`}
+        onSelect={() =>
+          vessel
+            ? choose(
+                method,
+                vessel.kind === "CASH"
+                  ? {
+                      cashboxId: vessel.id,
+                      cashboxName: vessel.nameAr,
+                      chartAccountId: vessel.accountId,
+                    }
+                  : {
+                      bankAccountId: vessel.id,
+                      bankAccountName: vessel.nameAr,
+                      chartAccountId: vessel.accountId,
+                    },
+              )
+            : choose(method)
+        }
+        className={cn(
+          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
+          active
+            ? "border-primary/40 bg-primary/10"
+            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
+        )}
+      >
+        <PaymentMethodAvatar
+          methodId={vessel?.brandKey ?? method.id}
+          iconKey={method.iconKey}
+          ledgerKind={credit ? "CREDIT" : method.ledgerKind}
+          className="size-8"
+        />
+        <div className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-bold text-foreground">{title}</span>
+          <span className="block truncate text-[10px] text-muted-foreground">{subtitle}</span>
+        </div>
+        {credit ? (
+          <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 shadow-2xs dark:text-amber-300">
+            {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
+          </span>
+        ) : code ? (
+          <AccountCodeBadge code={code} />
+        ) : null}
+        <Check
+          className={cn("size-4 shrink-0 text-primary", active ? "opacity-100" : "opacity-0")}
+        />
+      </CommandItem>
+    );
+  };
 
   const selectedName = selected
     ? isAr
@@ -785,6 +971,58 @@ export function PaymentMethodSelect({
             />
           )}
 
+          {showKindFilter && (
+            <div
+              role="radiogroup"
+              aria-label={isAr ? "تصفية حسب النوع" : "Filter by type"}
+              className="flex shrink-0 gap-1.5 overflow-x-auto overscroll-x-contain border-b border-border/60 px-2.5 py-2 [scrollbar-width:none]"
+            >
+              {[
+                { kind: "all" as const, icon: Layers, count: totalEntries },
+                ...groups.map((g) => ({ kind: g.kind, icon: g.icon, count: g.entries.length })),
+              ].map((chip) => {
+                const activeChip = kindFilter === chip.kind;
+                const Icon = chip.icon;
+                return (
+                  <button
+                    key={chip.kind}
+                    type="button"
+                    role="radio"
+                    aria-checked={activeChip}
+                    tabIndex={-1}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setKindFilter(chip.kind);
+                      listRef.current?.scrollTo({ top: 0 });
+                      searchInputRef.current?.focus();
+                    }}
+                    className={cn(
+                      "inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition",
+                      activeChip
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border/70 bg-background/70 text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-3" />
+                    {chip.kind === "all"
+                      ? isAr
+                        ? "الكل"
+                        : "All"
+                      : (KIND_FILTER_LABELS[chip.kind]?.[isAr ? "ar" : "en"] ?? chip.kind)}
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 text-[9.5px] tabular-nums",
+                        activeChip ? "bg-primary/15" : "bg-muted",
+                      )}
+                    >
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <Command
             dir={isAr ? "rtl" : "ltr"}
             filter={paymentCommandFilter}
@@ -807,321 +1045,20 @@ export function PaymentMethodSelect({
                 {t("noResults")}
               </CommandEmpty>
 
-              {/* 1. الخزينة والنقدية */}
-              {groupedMethods.cashList.length > 0 && (
+              {visibleGroups.map((group) => (
                 <CommandGroup
+                  key={group.kind}
                   heading={
                     <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <Banknote className="size-3.5" />
-                      {ledgerKindLabel("CASH", isAr ? "ar" : "en")}
+                      <group.icon className="size-3.5" />
+                      {ledgerKindLabel(group.kind, isAr ? "ar" : "en")}
                     </span>
                   }
                   className="mb-1"
                 >
-                  {groupedMethods.cashList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    const account = accountFor(method);
-
-                    // إذا كان هناك أكثر من صندوق نشط، نعرض الصناديق مباشرة لتسهيل الاختيار الفوري
-                    if (hasMultipleVessels && method.ledgerKind === "CASH") {
-                      return activeCashboxes.map((box) => {
-                        const boxActive = active && settlement?.cashboxId === box.id;
-                        return (
-                          <CommandItem
-                            key={`${method.id}-${box.id}`}
-                            value={`${method.nameAr} ${method.nameEn ?? ""} ${box.name_ar} ${box.account?.code ?? ""} صندوق`}
-                            onSelect={() =>
-                              choose(method, {
-                                cashboxId: box.id,
-                                cashboxName: box.name_ar,
-                                chartAccountId: box.account_id ?? null,
-                              })
-                            }
-                            className={cn(
-                              "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                              boxActive
-                                ? "border-primary/40 bg-primary/10"
-                                : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                            )}
-                          >
-                            <PaymentMethodAvatar
-                              methodId={method.id}
-                              iconKey={method.iconKey}
-                              ledgerKind={method.ledgerKind}
-                              className="size-8"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-bold text-foreground">
-                                {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)} —{" "}
-                                {box.name_ar}
-                              </span>
-                              <span className="block truncate text-[10px] text-muted-foreground">
-                                {isAr ? "الصندوق المستلم" : "Receiving cashbox"}
-                              </span>
-                            </div>
-                            {box.account?.code && <AccountCodeBadge code={box.account.code} />}
-                            <Check
-                              className={cn(
-                                "size-4 shrink-0 text-primary",
-                                boxActive ? "opacity-100" : "opacity-0",
-                              )}
-                            />
-                          </CommandItem>
-                        );
-                      });
-                    }
-
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} ${account?.name ?? ""} ${account?.code ?? ""}`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind={method.ledgerKind}
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {account ? account.name : t("notLinked")}
-                          </span>
-                        </div>
-                        {account?.code && <AccountCodeBadge code={account.code} />}
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
+                  {group.entries.map((entry) => renderEntry(entry))}
                 </CommandGroup>
-              )}
-
-              {/* 2. الآجل والذمم — ثانيًا بعد النقد مباشرة لأنه الأكثر استخدامًا */}
-              {groupedMethods.creditList.length > 0 && (
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <Coins className="size-3.5" />
-                      {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
-                    </span>
-                  }
-                  className="mb-1"
-                >
-                  {groupedMethods.creditList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} آجل ذمم دين`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind="CREDIT"
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {t("customerReceivable")}
-                          </span>
-                        </div>
-                        <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs">
-                          {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
-                        </span>
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-
-              {/* 3. البنوك والتحويلات */}
-              {groupedMethods.bankList.length > 0 && (
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <Landmark className="size-3.5" />
-                      {ledgerKindLabel("BANK", isAr ? "ar" : "en")}
-                    </span>
-                  }
-                  className="mb-1"
-                >
-                  {groupedMethods.bankList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    const account = accountFor(method);
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} ${account?.name ?? ""} ${account?.code ?? ""} بنك`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind={method.ledgerKind}
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {account ? account.name : t("notLinked")}
-                          </span>
-                        </div>
-                        {account?.code && <AccountCodeBadge code={account.code} />}
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-
-              {/* 4. المحافظ الرقمية */}
-              {groupedMethods.walletList.length > 0 && (
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <Smartphone className="size-3.5" />
-                      {ledgerKindLabel("WALLET", isAr ? "ar" : "en")}
-                    </span>
-                  }
-                  className="mb-1"
-                >
-                  {groupedMethods.walletList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    const account = accountFor(method);
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} ${account?.name ?? ""} ${account?.code ?? ""} محفظة`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind={method.ledgerKind}
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {account ? account.name : t("notLinked")}
-                          </span>
-                        </div>
-                        {account?.code && <AccountCodeBadge code={account.code} />}
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-
-              {/* 5. البطاقات والشبكة */}
-              {groupedMethods.cardList.length > 0 && (
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <CreditCard className="size-3.5" />
-                      {ledgerKindLabel("CARD", isAr ? "ar" : "en")}
-                    </span>
-                  }
-                  className="mb-1"
-                >
-                  {groupedMethods.cardList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    const account = accountFor(method);
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} ${account?.name ?? ""} ${account?.code ?? ""} بطاقة`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind={method.ledgerKind}
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {account ? account.name : t("notLinked")}
-                          </span>
-                        </div>
-                        {account?.code && <AccountCodeBadge code={account.code} />}
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
+              ))}
 
               {/* 6. خيار التوزيع والدفع المجزأ */}
               {onChooseSplit && (
@@ -1181,67 +1118,6 @@ export function PaymentMethodSelect({
         onSettlementChange &&
         settlement && (
           <div className={cn("mt-2 space-y-1.5", settlementClassName)}>
-            {/* محدد الصندوق أو البنك عند الرغبة بالتبديل السريع */}
-            {hasMultipleVessels && (
-              <div className="space-y-1">
-                <span className="text-[10px] font-semibold text-muted-foreground">
-                  {t(
-                    selected.ledgerKind === "CASH"
-                      ? "receivingCashbox"
-                      : selected.ledgerKind === "WALLET"
-                        ? "receivingWallet"
-                        : "depositBank",
-                  )}
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {vesselOptions.map((v) => {
-                    const isCurrent =
-                      (selected.ledgerKind === "CASH" && settlement.cashboxId === v.id) ||
-                      (selected.ledgerKind !== "CASH" && settlement.bankAccountId === v.id) ||
-                      selectedAccount?.id === v.id;
-
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => {
-                          if (selected.ledgerKind === "CASH") {
-                            onSettlementChange({
-                              ...settlement,
-                              cashboxId: v.id,
-                              cashboxName: v.name,
-                              bankAccountId: null,
-                              bankAccountName: null,
-                              chartAccountId: v.accountId ?? settlement.chartAccountId ?? null,
-                            });
-                          } else {
-                            onSettlementChange({
-                              ...settlement,
-                              cashboxId: null,
-                              cashboxName: null,
-                              bankAccountId: v.id,
-                              bankAccountName: v.name,
-                              chartAccountId: v.accountId ?? settlement.chartAccountId ?? null,
-                            });
-                          }
-                        }}
-                        className={cn(
-                          "flex h-8 items-center justify-between gap-1.5 rounded-xl border px-2 text-xs font-semibold transition",
-                          isCurrent
-                            ? "border-primary/50 bg-primary/10 text-primary shadow-2xs"
-                            : "border-border/70 bg-background/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                        )}
-                      >
-                        <span className="truncate">{v.name}</span>
-                        {isCurrent && <Check className="size-3 shrink-0 text-primary" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {/* حقل رقم المرجع / الحوالة / الإشعار */}
             {needsReference && !hideReference && (
               <div className="space-y-1">

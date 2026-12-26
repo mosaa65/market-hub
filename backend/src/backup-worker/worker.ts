@@ -48,7 +48,10 @@ export interface BackupWorkerConfig {
   timezone: string;
   weeklyDay: number;
   retentionCount: number | "all";
-  localBackupPaths: Array<{ hostPath: string; mountPath: string }>;
+  /** Host paths that Compose actually bind-mounts into the worker. */
+  mountedBackupPaths: Array<{ hostPath: string; mountPath: string; slot: number }>;
+  /** Mounted paths selected in backup_settings for additional copies. */
+  localBackupPaths: Array<{ hostPath: string; mountPath: string; slot: number }>;
 }
 
 export interface ScheduledSlot {
@@ -65,6 +68,7 @@ interface StorageObject {
 
 interface DestinationResult {
   ok: boolean;
+  skipped?: boolean;
   location?: string;
   error?: string;
 }
@@ -89,6 +93,24 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name]?.trim();
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
+}
+
+function normalizeHostPath(value: string): string {
+  return value.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function configuredAdditionalPaths(env: NodeJS.ProcessEnv) {
+  return [
+    env.BACKUP_ADDITIONAL_PATH_1?.trim(),
+    env.BACKUP_ADDITIONAL_PATH_2?.trim(),
+    env.BACKUP_ADDITIONAL_PATH_3?.trim(),
+  ]
+    .map((hostPath, index) =>
+      hostPath
+        ? { hostPath, mountPath: `/var/lib/vortex-backups-${index + 1}`, slot: index + 1 }
+        : null,
+    )
+    .filter((item): item is { hostPath: string; mountPath: string } => item !== null);
 }
 
 export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWorkerConfig {
@@ -145,6 +167,7 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWo
     throw new Error(`Invalid IANA timezone: ${timezone}`);
   }
 
+  const mountedBackupPaths = configuredAdditionalPaths(env);
   return {
     databaseUrl,
     supabaseUrl: required(env, "SUPABASE_URL").replace(/\/$/, ""),
@@ -160,17 +183,8 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWo
     timezone,
     weeklyDay,
     retentionCount,
-    localBackupPaths: [
-      env.BACKUP_ADDITIONAL_PATH_1?.trim()
-        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_1.trim(), mountPath: "/var/lib/vortex-backups-1" }
-        : null,
-      env.BACKUP_ADDITIONAL_PATH_2?.trim()
-        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_2.trim(), mountPath: "/var/lib/vortex-backups-2" }
-        : null,
-      env.BACKUP_ADDITIONAL_PATH_3?.trim()
-        ? { hostPath: env.BACKUP_ADDITIONAL_PATH_3.trim(), mountPath: "/var/lib/vortex-backups-3" }
-        : null,
-    ].filter((item): item is { hostPath: string; mountPath: string } => item !== null),
+    mountedBackupPaths,
+    localBackupPaths: mountedBackupPaths,
   };
 }
 
@@ -487,13 +501,17 @@ export function mergeDatabaseSettings(
     config.destination = row.destination;
   }
   if (Array.isArray(row.local_backup_paths)) {
-    config.localBackupPaths = row.local_backup_paths
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-      .slice(0, 3)
-      .map((hostPath, index) => ({
-        hostPath: hostPath.trim(),
-        mountPath: `/var/lib/vortex-backups-${index + 1}`,
-      }));
+    const selectedPaths = new Set(
+      row.local_backup_paths
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .map(normalizeHostPath),
+    );
+    // A browser cannot create a Docker bind mount. Only permit destinations
+    // already mounted by Compose; this prevents reporting a path while writing
+    // into an unrelated default folder inside the Docker VM.
+    config.localBackupPaths = base.mountedBackupPaths.filter((item) =>
+      selectedPaths.has(normalizeHostPath(item.hostPath)),
+    );
   }
   return {
     config,
@@ -539,11 +557,12 @@ export type BackupPhase =
   | "uploading_storage"
   | "retention"
   | "verifying"
-  | "deleting";
+  | "deleting"
+  | "restoring_staging";
 
 interface BackupJobRow {
   id: string;
-  kind: "backup" | "verify" | "delete";
+  kind: "backup" | "verify" | "delete" | "restore_staging";
   target_file: string | null;
   requested_by: string | null;
   requested_by_name: string | null;
@@ -742,7 +761,9 @@ export class BackupWorker {
       storage_prefix: this.config.storagePrefix,
       work_dir: this.config.workDir,
       host_path: process.env.BACKUP_HOST_PATH?.trim() || null,
+      mounted_local_backup_paths: this.baseConfig.mountedBackupPaths.map((item) => item.hostPath),
       local_backup_paths: this.config.localBackupPaths.map((item) => item.hostPath),
+      restore_staging_ready: Boolean(process.env.RESTORE_ADMIN_DATABASE_URL?.trim()),
     };
     await this.controlQuery(
       `INSERT INTO public.backup_worker_status AS s (
@@ -993,6 +1014,75 @@ export class BackupWorker {
           result.ok ? null : String(result.error || "فشل فحص السلامة"),
         );
         return;
+      }
+
+      if (job.kind === "restore_staging") {
+        this.setPhase("restoring_staging");
+        const adminUrl = process.env.RESTORE_ADMIN_DATABASE_URL?.trim();
+        if (!adminUrl) {
+          throw new Error(
+            "استعادة النسخ التجريبية غير مهيأة: اضبط RESTORE_ADMIN_DATABASE_URL على اتصال إداري مخصص لقاعدة staging",
+          );
+        }
+
+        const stageDir = path.join(this.config.workDir, ".restore-staging", job.id);
+        await mkdir(stageDir, { recursive: true, mode: 0o700 });
+        try {
+          let packagePath = path.join(this.config.workDir, job.target_file);
+          let manifestPath = packagePath + ".manifest.json";
+          const packageExists = await stat(packagePath).then(
+            (info) => info.isFile(),
+            () => false,
+          );
+          if (!packageExists) {
+            packagePath = path.join(stageDir, job.target_file);
+            manifestPath = packagePath + ".manifest.json";
+            const remoteKey = this.config.storagePrefix + job.target_file;
+            if (!(await this.downloadStorageObject(remoteKey, packagePath))) {
+              throw new Error("تعذر العثور على ملف النسخة في مسار الجهاز أو Supabase Storage");
+            }
+            if (!(await this.downloadStorageObject(remoteKey + ".manifest.json", manifestPath))) {
+              throw new Error("ملف بيانات التحقق المرافق للنسخة غير موجود");
+            }
+          } else {
+            const manifestExists = await stat(manifestPath).then(
+              (info) => info.isFile(),
+              () => false,
+            );
+            if (!manifestExists) throw new Error("ملف بيانات التحقق المرافق للنسخة غير موجود");
+          }
+
+          const stagingDatabase = "vortex_restore_" + job.id.replace(/-/g, "").slice(0, 12);
+          const restoreScript = path.join(__dirname, "restore.js");
+          const output = await runCommand(
+            process.execPath,
+            [
+              restoreScript,
+              "--file",
+              packagePath,
+              "--manifest",
+              manifestPath,
+              "--staging-db",
+              stagingDatabase,
+              "--work-dir",
+              path.join(this.config.workDir, ".restore-work", job.id),
+            ],
+            {
+              ...process.env,
+              RESTORE_ADMIN_DATABASE_URL: adminUrl,
+              RESTORE_ALLOW_PRODUCTION: "false",
+            },
+          );
+          await this.finishJob(
+            job.id,
+            "succeeded",
+            { staging_database: stagingDatabase, output: output.trim() },
+            null,
+          );
+          return;
+        } finally {
+          await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+        }
       }
 
       this.setPhase("deleting");
@@ -1291,20 +1381,32 @@ export class BackupWorker {
         committedLocal = true;
         destinations.filesystem = { ok: true, location: finalPath };
 
-        for (const [index, local] of this.config.localBackupPaths.entries()) {
+        for (const local of this.config.localBackupPaths) {
+          const packageCopy = path.join(local.mountPath, fileName);
+          const manifestCopy = path.join(local.mountPath, manifestName);
           try {
             await mkdir(local.mountPath, { recursive: true, mode: 0o700 });
             await new Promise<void>((resolve, reject) => {
-              copyFile(finalPath, path.join(local.mountPath, fileName), (error) =>
+              copyFile(finalPath, packageCopy, (error) =>
                 error ? reject(error) : resolve(),
               );
             });
             await new Promise<void>((resolve, reject) => {
-              copyFile(finalManifestPath, path.join(local.mountPath, manifestName), (error) =>
+              copyFile(finalManifestPath, manifestCopy, (error) =>
                 error ? reject(error) : resolve(),
               );
             });
-            destinations[`filesystem_${index + 1}`] = {
+            const [copiedPackageHash, copiedManifestHash] = await Promise.all([
+              sha256File(packageCopy),
+              sha256File(manifestCopy),
+            ]);
+            if (
+              copiedPackageHash !== record.sha256 ||
+              copiedManifestHash !== (await sha256File(finalManifestPath))
+            ) {
+              throw new Error("نسخة المسار الإضافي لم تطابق بصمة المصدر");
+            }
+            destinations[`filesystem_${local.slot}`] = {
               ok: true,
               location: path.join(local.hostPath, fileName),
             };
@@ -1312,15 +1414,23 @@ export class BackupWorker {
             // مسار إضافي غير مربوط أو غير قابل للكتابة لا يُفشل النسخة الأساسية:
             // نُسجّل السبب بوضوح بدلاً من إيقاف العملية كلها.
             const code = (error as NodeJS.ErrnoException)?.code;
+            const unavailable = ["ENOENT", "ENODEV", "ENXIO", "EIO"].includes(code || "");
             const reason =
               code === "EACCES" || code === "EPERM"
                 ? `تعذرت الكتابة في المسار ${local.mountPath} (${code}) — تأكد من ربط المسار ${local.hostPath} في ملف compose لحاوية backup-worker`
                 : sanitizeError(error);
-            destinations[`filesystem_${index + 1}`] = {
+            await Promise.all([
+              rm(packageCopy, { force: true }).catch(() => undefined),
+              rm(manifestCopy, { force: true }).catch(() => undefined),
+            ]);
+            destinations[`filesystem_${local.slot}`] = {
               ok: false,
+              skipped: unavailable,
               error: reason,
             };
-            this.log(`additional path ${index + 1} failed: ${reason}`);
+            this.log(
+              `additional path ${local.slot} ${unavailable ? "unavailable; skipped" : "failed"}: ${reason}`,
+            );
           }
         }
       }

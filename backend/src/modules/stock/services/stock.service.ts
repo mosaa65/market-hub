@@ -688,10 +688,10 @@ export class StockService {
         debit?: number;
         credit?: number;
         memo?: string | null;
-        currency_code?: string;
-        exchange_rate?: number;
-        original_debit?: number;
-        original_credit?: number;
+        currency_code?: string | null;
+        exchange_rate?: number | null;
+        original_debit?: number | null;
+        original_credit?: number | null;
       }> = [];
 
       for (const l of lines) {

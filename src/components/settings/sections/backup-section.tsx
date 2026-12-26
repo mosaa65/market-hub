@@ -42,6 +42,8 @@ import { confirmAction } from "@/components/ui/confirm-host";
 import { ActionButton } from "@/components/ui/action-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Modal } from "@/components/ui/modal";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import {
   DropdownMenu,
@@ -94,6 +96,7 @@ import { ChoiceChip, FieldLabel, Pill } from "./backup-primitives";
 import { GoogleDrivePanel } from "./backup-google-drive-panel";
 import {
   downloadBackupPackage,
+  saveBackupPackageToDirectory,
   useBackupCenter,
   useBackupCenterActions,
 } from "@/lib/backup/use-backup-center";
@@ -417,13 +420,27 @@ function DestinationBadges({ log, isAr }: { log: BackupLogRow; isAr: boolean }) 
           title={value.error || value.location || key}
           className={cn(
             "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[10px] [&_svg]:size-3",
-            value.ok
+            value.skipped || value.ok
               ? "border-border/60 bg-muted/40 text-muted-foreground"
               : "border-rose-500/30 bg-rose-500/10 text-rose-600",
           )}
         >
           {key === "storage" ? <Cloud /> : <HardDrive />}
-          {key === "storage" ? (isAr ? "سحابي" : "Cloud") : isAr ? "الجهاز" : "Disk"}
+          {key === "storage"
+            ? isAr
+              ? "سحابي"
+              : "Cloud"
+            : key.startsWith("filesystem_")
+              ? isAr
+                ? "قرص " + key.slice("filesystem_".length) + (value.skipped ? " · غير متاح" : "")
+                : "Disk " + key.slice("filesystem_".length) + (value.skipped ? " · unavailable" : "")
+              : isAr
+                ? value.skipped
+                  ? "القرص غير متاح"
+                  : "الجهاز"
+                : value.skipped
+                  ? "Disk unavailable"
+                  : "Disk"}
         </span>
       ))}
     </span>
@@ -438,6 +455,9 @@ function BackupRow({
   canDelete,
   onVerify,
   onDelete,
+  onRestore,
+  canRestore,
+  restoreReady,
   isAr,
   t,
   now,
@@ -449,11 +469,19 @@ function BackupRow({
   canDelete: boolean;
   onVerify: (log: BackupLogRow) => void;
   onDelete: (log: BackupLogRow) => void;
+  onRestore: (log: BackupLogRow, note: string) => Promise<boolean>;
+  canRestore: boolean;
+  restoreReady: boolean;
   isAr: boolean;
   t: T;
   now: number;
 }) {
   const [downloading, setDownloading] = useState(false);
+  const [savingToFolder, setSavingToFolder] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreNote, setRestoreNote] = useState("");
+  const [restoreConfirmation, setRestoreConfirmation] = useState("");
+  const [restoring, setRestoring] = useState(false);
   const deleted = isDeleted(log);
   const failed = log.status === "failed";
   const date = packageDateFromName(log.file_name) ?? new Date(log.created_at);
@@ -471,6 +499,40 @@ function BackupRow({
       toast.error(error instanceof Error ? error.message : t("تعذر التنزيل", "Download failed"));
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const saveToFolder = async () => {
+    setSavingToFolder(true);
+    try {
+      await saveBackupPackageToDirectory(log.file_name);
+      toast.success(
+        t(
+          "حُفظ ملف النسخة وبيانات التحقق في المجلد المختار",
+          "Backup package and integrity manifest saved to the selected folder",
+        ),
+      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      toast.error(
+        error instanceof Error ? error.message : t("تعذر الحفظ في المجلد", "Folder save failed"),
+      );
+    } finally {
+      setSavingToFolder(false);
+    }
+  };
+
+  const submitRestore = async () => {
+    setRestoring(true);
+    try {
+      const queued = await onRestore(log, restoreNote.trim());
+      if (queued) {
+        setRestoreOpen(false);
+        setRestoreNote("");
+        setRestoreConfirmation("");
+      }
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -539,7 +601,9 @@ function BackupRow({
               <LoaderCircle className="animate-spin" />
               {pendingJob.kind === "verify"
                 ? t("قيد الفحص", "Verifying")
-                : t("قيد الحذف", "Deleting")}
+                : pendingJob.kind === "restore_staging"
+                  ? t("قيد الاستعادة المرحلية", "Staging restore queued")
+                  : t("قيد الحذف", "Deleting")}
             </Pill>
           ) : null}
         </div>
@@ -608,6 +672,17 @@ function BackupRow({
                 <ListChecks className="me-2 size-4" />
                 {t("فحص السلامة", "Verify integrity")}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canOperate || savingToFolder || Boolean(pendingJob)}
+                onSelect={() => void saveToFolder()}
+              >
+                {savingToFolder ? (
+                  <LoaderCircle className="me-2 size-4 animate-spin" />
+                ) : (
+                  <FolderArchive className="me-2 size-4" />
+                )}
+                {t("حفظ إلى مجلد أو فلاشة", "Save to folder or USB drive")}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void copyText(log.file_name, t)}>
                 <Copy className="me-2 size-4" />
                 {t("نسخ اسم الملف", "Copy file name")}
@@ -624,6 +699,23 @@ function BackupRow({
                 <Terminal className="me-2 size-4" />
                 {t("نسخ أمر الاستعادة التجريبية", "Copy staging-restore command")}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canRestore || !restoreReady || Boolean(pendingJob)}
+                onSelect={() => setRestoreOpen(true)}
+                title={
+                  !canRestore
+                    ? t("هذه العملية متاحة للمالك فقط", "Only the owner can request this")
+                    : !restoreReady
+                      ? t(
+                          "إعداد RESTORE_ADMIN_DATABASE_URL غير موجود في عامل النسخ",
+                          "RESTORE_ADMIN_DATABASE_URL is not configured for the worker",
+                        )
+                      : undefined
+                }
+              >
+                <RotateCcw className="me-2 size-4" />
+                {t("استعادة إلى قاعدة معزولة", "Restore to isolated database")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 disabled={!canDelete || isNewest || Boolean(pendingJob)}
@@ -639,6 +731,91 @@ function BackupRow({
           </DropdownMenu>
         </div>
       ) : null}
+      <Modal
+        open={restoreOpen}
+        onClose={() => {
+          if (!restoring) setRestoreOpen(false);
+        }}
+        title={t("استعادة نسخة إلى قاعدة معزولة", "Restore backup to an isolated database")}
+        description={t(
+          "ينشئ النظام قاعدة جديدة للفحص ولا يستبدل قاعدة الإنتاج.",
+          "This creates a new database for review and does not replace the production database.",
+        )}
+        size="sm"
+        dismissible={!restoring}
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRestoreOpen(false)}
+              disabled={restoring}
+              className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground disabled:opacity-50"
+            >
+              {t("إلغاء", "Cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitRestore()}
+              disabled={
+                restoring || !restoreReady || restoreConfirmation.trim().toUpperCase() !== "RESTORE"
+              }
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {restoring ? <LoaderCircle className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+              {t("ابدأ الاستعادة المعزولة", "Start isolated restore")}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-[11.5px] leading-5 text-foreground">
+            <p className="font-semibold">{t("قاعدة جديدة فقط", "New database only")}</p>
+            <p className="mt-1 text-muted-foreground">
+              {t(
+                "سيُنشأ اسم قاعدة يبدأ بـ vortex_restore_. الاستعادة لا تكتب فوق الإنتاج. تأكد من توفر مساحة كافية؛ وقد تُنسخ ملفات التخزين إلى حاوية staging إذا كانت مهيأة.",
+                "A database named with the vortex_restore_ prefix will be created. Production is not overwritten. Ensure enough disk space; Storage files are copied to a staging bucket only when configured.",
+              )}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+            <span className="block text-[10px] font-semibold text-muted-foreground">
+              {t("ملف النسخة", "Backup package")}
+            </span>
+            <span className="mt-0.5 block break-all font-mono text-[10.5px] text-foreground">
+              {log.file_name}
+            </span>
+          </div>
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-semibold text-foreground">
+              {t("ملاحظة للعملية (اختيارية)", "Operation note (optional)")}
+            </span>
+            <Textarea
+              value={restoreNote}
+              onChange={(event) => setRestoreNote(event.target.value.slice(0, 300))}
+              maxLength={300}
+              rows={3}
+              placeholder={t("سبب الاستعادة أو ما تريد مراجعته…", "Why you are restoring or what to review…")}
+            />
+          </label>
+          <div className="rounded-lg border border-border/60 px-3 py-2 text-[10.5px] leading-5 text-muted-foreground">
+            {t(
+              "لا توجد كلمة مرور افتراضية للاستعادة. فك التشفير يستخدم مفتاح النسخ المحفوظ في إعدادات الخادم، ولا يظهر في الواجهة. اكتب RESTORE لتأكيد إنشاء قاعدة الاختبار.",
+              "There is no default restore password. Decryption uses the backup key stored in server configuration and never shown in the UI. Type RESTORE to confirm creation of the staging database.",
+            )}
+          </div>
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-semibold text-foreground">{t("تأكيد العملية", "Confirm operation")}</span>
+            <Input
+              value={restoreConfirmation}
+              onChange={(event) => setRestoreConfirmation(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              dir="ltr"
+              placeholder="RESTORE"
+            />
+          </label>
+        </div>
+      </Modal>
     </li>
   );
 }
@@ -648,8 +825,11 @@ function BackupHistory({
   jobs,
   canOperate,
   canDelete,
+  canRestore,
+  restoreReady,
   onVerify,
   onDelete,
+  onRestore,
   isAr,
   t,
   now,
@@ -658,8 +838,11 @@ function BackupHistory({
   jobs: BackupJobRow[];
   canOperate: boolean;
   canDelete: boolean;
+  canRestore: boolean;
+  restoreReady: boolean;
   onVerify: (log: BackupLogRow) => void;
   onDelete: (log: BackupLogRow) => void;
+  onRestore: (log: BackupLogRow, note: string) => Promise<boolean>;
   isAr: boolean;
   t: T;
   now: number;
@@ -760,8 +943,11 @@ function BackupHistory({
                 pendingJob={pendingFor(log.file_name)}
                 canOperate={canOperate}
                 canDelete={canDelete}
+                canRestore={canRestore}
+                restoreReady={restoreReady}
                 onVerify={onVerify}
                 onDelete={onDelete}
+                onRestore={onRestore}
                 isAr={isAr}
                 t={t}
                 now={now}
@@ -810,6 +996,7 @@ const JOB_KIND_LABEL: Record<BackupJobRow["kind"], { ar: string; en: string }> =
   backup: { ar: "نسخة يدوية", en: "Manual backup" },
   verify: { ar: "فحص سلامة", en: "Integrity check" },
   delete: { ar: "حذف نسخة", en: "Delete package" },
+  restore_staging: { ar: "استعادة إلى قاعدة معزولة", en: "Restore to isolated database" },
 };
 
 const JOB_STATUS: Record<BackupJobRow["status"], { ar: string; en: string; tone: SettingsTone }> = {
@@ -1127,6 +1314,9 @@ function StoragePolicyPanel({
   t: T;
 }) {
   const effective = status?.effective_config ?? {};
+  const mountedPaths = Array.isArray(effective.mounted_local_backup_paths)
+    ? effective.mounted_local_backup_paths.filter((value): value is string => Boolean(value?.trim()))
+    : [];
   const disk = status?.disk_total_bytes
     ? 1 - Number(status.disk_free_bytes || 0) / Number(status.disk_total_bytes)
     : null;
@@ -1229,111 +1419,74 @@ function StoragePolicyPanel({
           ) : null}
         </div>
 
-        <div className="grid gap-1.5 rounded-xl border border-border/60 p-2.5">
+        <div className="grid gap-2 rounded-xl border border-border/60 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold">
-              {t("مسارات نسخ إضافية", "Additional local copies")}
+              {t("أقراص النسخ الإضافية", "Additional backup drives")}
             </span>
-            <button
-              type="button"
-              disabled={disabled || (draft.local_backup_paths?.length ?? 0) >= 3}
-              onClick={() =>
-                update({ local_backup_paths: [...(draft.local_backup_paths ?? []), ""] })
-              }
-              className="rounded-md border border-border/60 px-2 py-1 text-[10.5px] disabled:opacity-50"
-            >
-              {t("إضافة مسار", "Add path")}
-            </button>
           </div>
-          {(draft.local_backup_paths ?? []).map((value, index) => (
-            <div key={index} className="flex items-center gap-1.5">
-              <Input
-                dir="ltr"
-                value={value}
-                disabled={disabled}
-                placeholder="C:/Backups/VortexERP-2"
-                onChange={(event) => {
-                  const next = [...(draft.local_backup_paths ?? [])];
-                  next[index] = event.target.value;
-                  update({ local_backup_paths: next.slice(0, 3) });
-                }}
-              />
-              <button
-                type="button"
-                disabled={
-                  disabled || typeof window === "undefined" || !("showDirectoryPicker" in window)
-                }
-                title={t("اختيار مجلد من الجهاز", "Pick a folder from this device")}
-                onClick={async () => {
-                  const picker = (
-                    window as unknown as {
-                      showDirectoryPicker?: (options?: {
-                        mode?: string;
-                      }) => Promise<{ name: string }>;
-                    }
-                  ).showDirectoryPicker;
-                  if (!picker) {
-                    toast.error(
-                      t(
-                        "متصفحك لا يدعم اختيار المجلد — اكتب المسار يدوياً",
-                        "Your browser does not support folder picking — type the path manually",
-                      ),
-                    );
-                    return;
-                  }
-                  try {
-                    const handle = await picker.call(window, { mode: "readwrite" });
-                    // المتصفح لا يُظهر المسار الكامل لأسباب أمنية؛ نعرض اسم المجلد
-                    // ونطلب من المستخدم إضافته إلى المسار الأساسي إن لزم.
-                    const base = (value || "").replace(/[\\/]+$/, "");
-                    const parent =
-                      base.includes("/") || base.includes("\\")
-                        ? base.replace(/[\\/][^\\/]*$/, "")
-                        : base;
-                    const nextPath = parent ? `${parent}/${handle.name}` : handle.name;
-                    const next = [...(draft.local_backup_paths ?? [])];
-                    next[index] = nextPath;
-                    update({ local_backup_paths: next.slice(0, 3) });
-                    toast.info(
-                      t(
-                        "أُضيف اسم المجلد إلى المسار — راجع المسار الكامل قبل الحفظ",
-                        "Folder name added — review the full path before saving",
-                      ),
-                    );
-                  } catch {
-                    /* ألغى المستخدم */
-                  }
-                }}
-                className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60 text-muted-foreground hover:bg-muted disabled:opacity-40"
-                aria-label={t("اختيار مجلد", "Pick a folder")}
-              >
-                <FolderArchive className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  update({
-                    local_backup_paths: (draft.local_backup_paths ?? []).filter(
-                      (_, i) => i !== index,
-                    ),
-                  })
-                }
-                className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60 text-muted-foreground"
-                aria-label={t("حذف المسار", "Remove path")}
-              >
-                <Trash2 className="size-3.5" />
-              </button>
+          {mountedPaths.length ? (
+            <ul className="space-y-1.5">
+              {mountedPaths.map((hostPath) => {
+                const normalize = (value: string) =>
+                  value.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+                const selected = (draft.local_backup_paths ?? []).some(
+                  (value) => normalize(value) === normalize(hostPath),
+                );
+                return (
+                  <li key={hostPath}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={selected}
+                      disabled={disabled}
+                      onClick={() =>
+                        update({
+                          local_backup_paths: selected
+                            ? (draft.local_backup_paths ?? []).filter(
+                                (value) => normalize(value) !== normalize(hostPath),
+                              )
+                            : [...(draft.local_backup_paths ?? []), hostPath].slice(0, 3),
+                        })
+                      }
+                      className="flex w-full items-start gap-2 rounded-lg border border-border/60 bg-card px-2.5 py-2 text-start transition-colors hover:border-primary/40 disabled:opacity-60"
+                    >
+                      <span
+                        className={cn(
+                          "mt-0.5 grid size-4 shrink-0 place-items-center rounded border",
+                          selected ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                        )}
+                      >
+                        {selected ? <Check className="size-3" /> : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[11px] font-medium">
+                          {t("نسخ إضافي إلى هذا المسار", "Copy to this mounted path")}
+                        </span>
+                        <span dir="ltr" className="mt-0.5 block break-all text-start font-mono text-[10px] text-muted-foreground">
+                          {hostPath}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2.5 text-[10.5px] leading-5 text-muted-foreground">
+              {t(
+                "لا يوجد قرص إضافي مربوط حاليًا. أضف المسار الكامل إلى BACKUP_ADDITIONAL_PATH_1 أو 2 أو 3 في إعداد Docker ثم أعد إنشاء حاوية backup-worker؛ سيظهر هنا المسار الفعلي بعدها.",
+                "No additional drive is mounted. Set its full path in BACKUP_ADDITIONAL_PATH_1, 2 or 3 in Docker settings and recreate backup-worker. The actual mounted path will appear here.",
+              )}
             </div>
-          ))}
+          )}
           <p className="text-[10px] text-muted-foreground">
             {t(
-              "حتى ثلاثة مسارات إضافية؛ يجب ربط كل مسار بحاوية Docker (BACKUP_ADDITIONAL_PATH_1..3).",
-              "Up to three additional paths; mount each in Docker (BACKUP_ADDITIONAL_PATH_1..3).",
+              "المسار الذي يختاره متصفحك لا يكشف موقعه الكامل ولا يصل إليه العامل داخل Docker؛ لذلك تعرض الشاشة المسارات الفعلية المربوطة فقط. تعذّر قرص إضافي يترك النسخة الأساسية مستمرة.",
+              "A browser does not reveal a selected folder's absolute path to the Docker worker. This list shows only real Docker mounts. An unavailable optional drive will be skipped while the primary backup continues.",
             )}
           </p>
         </div>
-
         <div>
           <FieldLabel
             hint={
@@ -1528,24 +1681,32 @@ function ReadinessPanel({
   );
 }
 
-function RestorePanel({ latestFile, t }: { latestFile: string | null; t: T }) {
+function RestorePanel({
+  latestFile,
+  restoreReady,
+  t,
+}: {
+  latestFile: string | null;
+  restoreReady: boolean;
+  t: T;
+}) {
   const [open, setOpen] = useState(false);
   const steps = [
     t(
-      "نزّل الحزمة أو اختر اسمها من القائمة.",
-      "Download the package or pick its name from the list.",
+      "من سجل النسخ افتح خيارات النسخة المطلوبة واختر استعادة إلى قاعدة معزولة.",
+      "In backup history, open the package menu and choose Restore to isolated database.",
     ),
     t(
-      "تأكد من وجود RESTORE_ADMIN_DATABASE_URL ومفتاح التشفير نفسه في ملف البيئة.",
-      "Make sure RESTORE_ADMIN_DATABASE_URL and the same encryption key are in the env file.",
+      "يجب إعداد RESTORE_ADMIN_DATABASE_URL ومفتاح فك التشفير في حاوية عامل النسخ.",
+      "RESTORE_ADMIN_DATABASE_URL and the decryption key must be configured for the worker.",
     ),
     t(
-      "شغّل أمر الاستعادة: يفك التشفير ويتحقق من البصمة ثم يستعيد في قاعدة تجريبية جديدة.",
-      "Run the restore command: it decrypts, checks the checksum and restores into a new staging database.",
+      "يتحقق العامل من البصمة والتشفير، ثم ينشئ قاعدة جديدة باسم vortex_restore_.",
+      "The worker verifies the checksum and encryption, then creates a new vortex_restore_ database.",
     ),
     t(
-      "راجع البيانات في القاعدة التجريبية قبل أي قرار على الإنتاج.",
-      "Review the staging data before any production decision.",
+      "راجع طلب الاستعادة واسم قاعدة staging في سجل العمليات الأخيرة.",
+      "Review the restore request and staging database name in recent activity.",
     ),
   ];
   return (
@@ -1553,8 +1714,8 @@ function RestorePanel({ latestFile, t }: { latestFile: string | null; t: T }) {
       icon={<RotateCcw />}
       title={t("الاستعادة الآمنة", "Safe restore")}
       description={t(
-        "لا استعادة فوق الإنتاج من المتصفح — هذا حماية متعمدة.",
-        "No browser restore over production — this is deliberate.",
+        "الاستعادة من السجل تنشئ قاعدة مستقلة ولا تستبدل بيانات الإنتاج.",
+        "Restores from history create an isolated database and never replace production data.",
       )}
     >
       <ol className="space-y-1.5">
@@ -1567,6 +1728,24 @@ function RestorePanel({ latestFile, t }: { latestFile: string | null; t: T }) {
           </li>
         ))}
       </ol>
+      <p
+        className={cn(
+          "mt-2 rounded-lg border px-2.5 py-2 text-[10.5px] leading-5",
+          restoreReady
+            ? "border-emerald-500/20 bg-emerald-500/5 text-muted-foreground"
+            : "border-amber-500/25 bg-amber-500/5 text-amber-800",
+        )}
+      >
+        {restoreReady
+          ? t(
+              "الاستعادة المرحلية مهيأة. لا توجد كلمة مرور افتراضية؛ مفتاح التشفير يبقى في إعدادات الخادم.",
+              "Staging restore is configured. There is no default password; the encryption key stays in server configuration.",
+            )
+          : t(
+              "الاستعادة غير مهيأة بعد. اضبط RESTORE_ADMIN_DATABASE_URL في ملف البيئة ثم أعد إنشاء عامل النسخ.",
+              "Staging restore is not configured. Set RESTORE_ADMIN_DATABASE_URL in the env file and recreate the backup worker.",
+            )}
+      </p>
       {latestFile ? (
         <div className="mt-2.5">
           <button
@@ -1699,7 +1878,8 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
   const now = useNow(5_000);
 
   const query = useBackupCenter();
-  const { requestJob, cancelJob, saveSettings, refresh } = useBackupCenterActions();
+  const { requestJob, requestRestore, cancelJob, saveSettings, refresh } =
+    useBackupCenterActions();
   const data = query.data;
   const status = data?.status ?? null;
   const logs = useMemo(() => data?.logs ?? [], [data?.logs]);
@@ -1763,6 +1943,36 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("تعذر إرسال الطلب", "Request failed"));
+    }
+  };
+
+  const runRestore = async (log: BackupLogRow, note: string): Promise<boolean> => {
+    if (!isOwner) {
+      toast.error(t("الاستعادة متاحة للمالك فقط", "Only the owner can request a restore"));
+      return false;
+    }
+    try {
+      await requestRestore.mutateAsync({ targetFile: log.file_name, note: note || null });
+      toast.success(
+        t(
+          "أُرسل الطلب. ستنشأ قاعدة staging جديدة ولن تتغير قاعدة الإنتاج.",
+          "Request queued. A new staging database will be created; production is untouched.",
+        ),
+      );
+      if (!online) {
+        toast.warning(
+          t(
+            "العامل غير متصل؛ سينفّذ الطلب عند عودته.",
+            "The worker is offline; it will run the request when it returns.",
+          ),
+        );
+      }
+      return true;
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t("تعذر طلب الاستعادة", "Restore request failed"),
+      );
+      return false;
     }
   };
 
@@ -1889,8 +2099,11 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
             jobs={[]}
             canOperate={canOperate}
             canDelete={false}
+            canRestore={isOwner}
+            restoreReady={status?.effective_config.restore_staging_ready === true}
             onVerify={() => undefined}
             onDelete={() => undefined}
+            onRestore={runRestore}
             isAr={isAr}
             t={t}
             now={now}
@@ -1996,8 +2209,11 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
             jobs={jobs}
             canOperate={canOperate}
             canDelete={isOwner}
+            canRestore={isOwner}
+            restoreReady={status.effective_config.restore_staging_ready === true}
             onVerify={(log) => void runJob("verify", log.file_name)}
             onDelete={(log) => void onDelete(log)}
+            onRestore={runRestore}
             isAr={isAr}
             t={t}
             now={now}
@@ -2041,7 +2257,11 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
             t={t}
             now={now}
           />
-          <RestorePanel latestFile={newest?.file_name ?? null} t={t} />
+          <RestorePanel
+            latestFile={newest?.file_name ?? null}
+            restoreReady={status.effective_config.restore_staging_ready === true}
+            t={t}
+          />
           <SecurityPanel t={t} />
         </aside>
       </div>

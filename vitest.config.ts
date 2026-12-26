@@ -34,6 +34,7 @@ export default defineConfig({
       "src/lib/statements/format.test.ts",
       "src/lib/units/*.test.ts",
       "src/lib/catalog/__tests__/*.test.ts",
+      "src/lib/expenses/__tests__/*.test.ts",
       "src/lib/pricing/*.test.ts",
       "src/lib/parties/__tests__/*.test.ts",
       "src/lib/currency/__tests__/purchase-currency.test.ts",

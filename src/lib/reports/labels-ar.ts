@@ -1,0 +1,164 @@
+/**
+ * قاموس عربي موحد للقيم الخام التي تصل من الخادم في خلايا التقارير.
+ *
+ * الجدول يعرض `column.valueMap[قيمة]` أولًا، ثم قاموس المفتاح هنا، ثم القاموس
+ * العام. قيمة لا ترجمة لها تُعرض كما هي حتى لا يختفي شيء، ويكشفها اختبار
+ * «لا نص لاتيني» حين تُضاف قيمة جديدة إلى قاعدة البيانات.
+ */
+import { PAYMENT_METHOD_CATALOG } from "@/lib/payments/payment-methods";
+
+export const INVOICE_STATUS_LABELS: Record<string, string> = {
+  draft: "مسودة",
+  confirmed: "مؤكدة",
+  completed: "مكتملة",
+  cancelled: "ملغاة",
+  returned: "مرتجعة",
+  partially_returned: "مرتجعة جزئيًا",
+  posted: "مرحّلة",
+  paid: "مدفوعة",
+  partially_paid: "مدفوعة جزئيًا",
+  unpaid: "غير مدفوعة",
+  overdue: "متأخرة",
+};
+
+export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
+  opening: "رصيد افتتاحي",
+  purchase: "شراء",
+  purchase_return: "مرتجع شراء",
+  sale: "بيع",
+  sale_return: "مرتجع بيع",
+  adjustment: "تسوية جردية",
+  adjustment_in: "تسوية بالزيادة",
+  adjustment_out: "تسوية بالنقص",
+  transfer_in: "تحويل وارد",
+  transfer_out: "تحويل صادر",
+  production_in: "إنتاج وارد",
+  production_out: "صرف للإنتاج",
+  receipt: "استلام",
+  issue: "صرف",
+  return_in: "مرتجع وارد",
+  return_out: "مرتجع صادر",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "نقدًا",
+  card: "بطاقة",
+  credit: "آجل",
+  bank_transfer: "تحويل بنكي",
+  cheque: "شيك",
+  mobile_money: "محفظة إلكترونية",
+  split: "دفع مجزأ",
+  ...Object.fromEntries(
+    PAYMENT_METHOD_CATALOG.flatMap((m) => [
+      [m.id, m.nameAr],
+      ...(m.legacyValue ? [[m.legacyValue, m.nameAr]] : []),
+    ]),
+  ),
+};
+
+export const COSTING_METHOD_LABELS: Record<string, string> = {
+  MOVING_AVERAGE: "المتوسط المرجح",
+  FIFO: "الوارد أولًا يصرف أولًا",
+  STANDARD: "التكلفة المعيارية",
+  NONE: "بدون تكلفة",
+};
+
+export const ITEM_NATURE_LABELS: Record<string, string> = { GOOD: "سلعة", SERVICE: "خدمة" };
+
+export const ITEM_CLASS_LABELS: Record<string, string> = {
+  RAW_MATERIAL: "مادة خام",
+  FINISHED_GOOD: "منتج تام",
+  BY_PRODUCT: "منتج ثانوي",
+  SERVICE: "خدمة",
+  NON_STOCK_ITEM: "صنف غير مخزني",
+  PACKAGING: "مواد تغليف",
+};
+
+export const INVENTORY_POLICY_LABELS: Record<string, string> = {
+  TRACKED: "متتبَّع",
+  UNTRACKED: "غير متتبَّع",
+  CUSTOMER_OWNED: "أمانة عميل",
+};
+
+/** أسباب فجوات التصنيف كما يكتبها العرض `item_classification_gaps`. */
+export const CLASSIFICATION_GAP_REASON_LABELS: Record<string, string> = {
+  "nature: service, class must be SERVICE": "صنف خدمي: يجب أن يكون تصنيفه «خدمة»",
+  "policy: customer owned, class must be NON_STOCK_ITEM":
+    "أمانة عميل: يجب أن يكون تصنيفه «صنف غير مخزني»",
+  "policy: untracked, class must be SERVICE or NON_STOCK_ITEM":
+    "غير متتبَّع: يجب أن يكون «خدمة» أو «صنف غير مخزني»",
+  "sku: raw material prefix, class should be RAW_MATERIAL":
+    "رمزه يبدأ ببادئة المواد الخام: يجب أن يكون «مادة خام»",
+  "catalogue: bran is a by-product": "النخالة منتج ثانوي",
+  "unclassified GOOD+TRACKED item": "سلعة متتبَّعة بلا تصنيف",
+};
+
+export const STOCK_STATUS_LABELS: Record<string, string> = {
+  out_of_stock: "نافد",
+  low_stock: "منخفض",
+  slow_moving: "راكد",
+};
+
+export const BOOLEAN_LABELS: Record<string, string> = {
+  true: "نعم",
+  false: "لا",
+};
+
+/** قاموس كل عمود معروف بمفتاحه في السجل. */
+export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> = {
+  status: INVOICE_STATUS_LABELS,
+  stock_status: STOCK_STATUS_LABELS,
+  invoice_status: INVOICE_STATUS_LABELS,
+  payment_status: INVOICE_STATUS_LABELS,
+  movement_type: MOVEMENT_TYPE_LABELS,
+  kind: MOVEMENT_TYPE_LABELS,
+  payment_method: PAYMENT_METHOD_LABELS,
+  payment_method_name: PAYMENT_METHOD_LABELS,
+  costing_method: COSTING_METHOD_LABELS,
+  item_nature: ITEM_NATURE_LABELS,
+  item_class: ITEM_CLASS_LABELS,
+  inventory_policy: INVENTORY_POLICY_LABELS,
+  reason: CLASSIFICATION_GAP_REASON_LABELS,
+  valuation_is_reference_based: BOOLEAN_LABELS,
+};
+
+export type ReportBadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
+
+/** لون شارة الحالة لكل قيمة خام معروفة. */
+export const REPORT_BADGE_TONES: Record<string, ReportBadgeTone> = {
+  draft: "neutral",
+  confirmed: "info",
+  completed: "success",
+  posted: "success",
+  paid: "success",
+  cancelled: "danger",
+  returned: "warning",
+  partially_returned: "warning",
+  overdue: "danger",
+  out_of_stock: "danger",
+  low_stock: "warning",
+  slow_moving: "neutral",
+  opening: "neutral",
+  purchase: "success",
+  sale: "info",
+  sale_return: "warning",
+  purchase_return: "warning",
+  adjustment: "neutral",
+  transfer_in: "success",
+  transfer_out: "info",
+  production_in: "success",
+  production_out: "info",
+};
+
+/** يترجم قيمة خلية إلى العربية إن عُرفت؛ غير ذلك يعيدها كما هي. */
+export function reportValueLabel(
+  key: string,
+  value: unknown,
+  valueMap?: Record<string, string>,
+): string {
+  const raw = String(value);
+  return valueMap?.[raw] ?? REPORT_VALUE_LABELS_BY_KEY[key]?.[raw] ?? raw;
+}
+
+/** يكشف أي حرف لاتيني في نص يراه المستخدم. */
+export const LATIN_TEXT_RE = /[A-Za-z]/;

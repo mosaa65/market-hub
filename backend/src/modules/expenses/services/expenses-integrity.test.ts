@@ -480,3 +480,94 @@ test("H-06 non-supplier expense payment debits 2221 to match accrual credit", as
   assert.equal(payEntry.lines.find((l) => l.account_code === "2221")?.debit, 100);
   assert.equal(payEntry.lines.find((l) => l.account_code === "2111"), undefined);
 });
+
+/* ── الصرف المباشر الذري: إنشاء + اعتماد + ترحيل + سداد في معاملة واحدة ── */
+function directFixture(opts: { failPost?: boolean; existing?: { status: string } | null } = {}) {
+  let status = "DRAFT";
+  const steps: string[] = [];
+  let transactions = 0;
+  const { service } = makeService({
+    repo: {
+      findExpenseByIdempotencyKey: async () =>
+        opts.existing ? { id: ENTRY_ID, reference: "EXP-1", status: opts.existing.status, version: 3 } : null,
+      insertExpenseEntry: async (_tx: unknown, e: { status: string }) => {
+        status = e.status;
+        steps.push(`create:${e.status}`);
+        return ENTRY_ID;
+      },
+      insertExpenseApproval: async () => {
+        steps.push("approval");
+      },
+      updateExpenseStatus: async (_tx: unknown, _id: string, next: string) => {
+        status = next;
+        steps.push(`status:${next}`);
+      },
+      lockExpenseById: async () => ({
+        id: ENTRY_ID,
+        entry_number: "EXP-1",
+        status,
+        expense_date: "2026-12-01",
+        total_amount: "100.00",
+        tax_amount: "0.00",
+        paid_amount: "0.00",
+        tax_recoverable: false,
+        supplier_id: null,
+        payee_type: "NONE",
+        created_by: USER_ID,
+        version: 1,
+      }),
+      resolveVesselAccountCode: async () => {
+        if (opts.failPost) throw new BusinessRuleError("وسيلة الدفع غير مربوطة بحساب");
+        return "1111";
+      },
+      insertExpensePayment: async () => {
+        steps.push("payment");
+        return "payment-1";
+      },
+    },
+  });
+  const runner = (service as unknown as { txRunner: { withTransaction: (fn: unknown) => unknown } }).txRunner;
+  const original = runner.withTransaction;
+  runner.withTransaction = (fn: unknown) => {
+    transactions += 1;
+    return original(fn);
+  };
+  return { service, steps, transactions: () => transactions };
+}
+const directInput = {
+  lines: [{ quantity: 1, unit_price: 100 }],
+  idempotencyKey: "direct-1",
+  payment: { payNow: true, paymentMethod: "cash", paymentMethodId: "cash" },
+};
+
+test("direct expense: create, approve, post and pay inside one transaction", async () => {
+  const f = directFixture();
+  const res = await f.service.createAndPostExpense(session, directInput as never);
+  assert.equal(res.status, "POSTED");
+  assert.equal(f.transactions(), 1);
+  assert.deepEqual(f.steps, ["create:SUBMITTED", "approval", "status:APPROVED", "status:POSTED", "payment"]);
+});
+
+test("direct expense: a posting failure rejects the whole request (nothing left approved)", async () => {
+  const f = directFixture({ failPost: true });
+  await assert.rejects(
+    () => f.service.createAndPostExpense(session, directInput as never),
+    /غير مربوطة/,
+  );
+  // كل الخطوات كانت داخل المعاملة الوحيدة نفسها، فيتراجع عنها الخادم معًا.
+  assert.equal(f.transactions(), 1);
+});
+
+test("direct expense: replaying a request that already posted does not post twice", async () => {
+  const f = directFixture({ existing: { status: "POSTED" } });
+  const res = await f.service.createAndPostExpense(session, directInput as never);
+  assert.equal(res.status, "POSTED");
+  assert.deepEqual(f.steps, []);
+});
+
+test("createExpense replay returns the saved status, not the requested one", async () => {
+  const f = directFixture({ existing: { status: "APPROVED" } });
+  const res = await f.service.createExpense(session, { ...directInput, submit: true } as never);
+  assert.equal(res.status, "APPROVED");
+  assert.equal(res.version, 3);
+});

@@ -11,6 +11,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import type { ReportColumnDefinition } from "@/lib/reports/types";
+import { toSystemDigits } from "@/lib/format-preferences";
 
 export interface ReportColumnVisibilityButtonProps {
   columns?: ReportColumnDefinition[];
@@ -22,6 +23,11 @@ export interface ReportColumnVisibilityButtonProps {
   className?: string;
   size?: "sm" | "default";
   onClick?: () => void;
+  /** فتح نافذة الأعمدة من خارج الزر (قائمة «المزيد» على الجوال). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** إخفاء الزر نفسه والإبقاء على النافذة. */
+  hideTrigger?: boolean;
 }
 
 export function ReportColumnVisibilityButton({
@@ -33,8 +39,16 @@ export function ReportColumnVisibilityButton({
   visibleCount,
   totalCount,
   className,
+  open,
+  onOpenChange,
+  hideTrigger = false,
 }: ReportColumnVisibilityButtonProps) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = open ?? internalOpen;
+  const setIsOpen = (next: boolean) => {
+    if (open === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
 
   const effectiveTotalCount = totalCount !== undefined ? totalCount : columns?.length;
   const effectiveVisibleCount =
@@ -86,27 +100,31 @@ export function ReportColumnVisibilityButton({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={handleClick}
-        className={`h-8 gap-1.5 border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted shadow-xs transition-colors ${className || ""}`}
-        title="تخصيص الأعمدة المعروضة وإخفائها"
-      >
-        <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-        <span>الأعمدة</span>
-        {effectiveVisibleCount !== undefined && (
-          <Badge
-            variant="secondary"
-            className="h-4 min-w-4 px-1 text-[10px] font-mono bg-muted text-muted-foreground"
-          >
-            {effectiveTotalCount !== undefined
-              ? `${effectiveVisibleCount}/${effectiveTotalCount}`
-              : effectiveVisibleCount}
-          </Badge>
-        )}
-      </Button>
+      {hideTrigger ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleClick}
+          className={`h-8 gap-1.5 border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted shadow-xs transition-colors ${className || ""}`}
+          title="تخصيص الأعمدة المعروضة وإخفائها"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+          <span className="hidden sm:inline">الأعمدة</span>
+          {effectiveVisibleCount !== undefined && (
+            <Badge
+              variant="secondary"
+              className="h-4 min-w-4 px-1 text-[10px] tabular-nums bg-muted text-muted-foreground"
+            >
+              {toSystemDigits(
+                effectiveTotalCount !== undefined
+                  ? `${effectiveVisibleCount}/${effectiveTotalCount}`
+                  : String(effectiveVisibleCount),
+              )}
+            </Badge>
+          )}
+        </Button>
+      )}
 
       {columns && columns.length > 0 && (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>

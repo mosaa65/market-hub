@@ -161,7 +161,7 @@ export function QuickProductionExpenseDialog({
 
       const effectiveDate = defaultDate || today();
       // 1. إنشاء تكلفة قابلة للإسناد المباشر إلى التشغيلة
-      const created = await mutations.create.mutateAsync({
+      const expenseInput = {
         expense_date: effectiveDate,
         entry_type: "DIRECT",
         payee_type: "NONE",
@@ -184,11 +184,11 @@ export function QuickProductionExpenseDialog({
             cost_center_id: null,
           },
         ],
-      });
-
-      if (!created?.id) throw new Error(ar ? "تعذر إنشاء المصروف" : "Failed to create expense");
+      };
 
       if (!canDirectApproveAndPost) {
+        const created = await mutations.create.mutateAsync(expenseInput as never);
+        if (!created?.id) throw new Error(ar ? "تعذر إنشاء المصروف" : "Failed to create expense");
         await queryClient.invalidateQueries({ queryKey: expenseKeys.all });
         toast.info(
           ar
@@ -200,29 +200,22 @@ export function QuickProductionExpenseDialog({
         return;
       }
 
-      // 2. اعتماد وترحيل وسداد فوري للمصروف التشغيلي
-      const approved = await mutations.decide.mutateAsync({
-        id: created.id,
-        approve: true,
-        version: created.version,
-        reason: ar
+      // 2. إنشاء واعتماد وترحيل وسداد فوري في طلب واحد ذري: لا يبقى مصروف
+      //    «معتمد» بلا ترحيل إذا فشلت خطوة.
+      const created = await mutations.createDirect.mutateAsync({
+        ...(expenseInput as never as Parameters<typeof mutations.create.mutateAsync>[0]),
+        approval_reason: ar
           ? "مصروف تشغيلي مباشر مرتبط بأمر إنتاج"
           : "Direct production operational expense",
-        silent: true,
+        payment: {
+          paymentMethod: settlement.paymentMethodId || paymentMethod || "cash",
+          paymentMethodId: settlement.paymentMethodId || paymentMethod || "cash",
+          cashboxId: settlement.cashboxId || null,
+          bankAccountId: settlement.bankAccountId || null,
+          paymentDate: effectiveDate,
+        },
       });
-
-      await mutations.post.mutateAsync({
-        id: created.id,
-        version: approved?.version ?? created.version,
-        payNow: true,
-        paymentMethod: settlement.paymentMethodId || paymentMethod || "cash",
-        paymentMethodId: settlement.paymentMethodId || paymentMethod || "cash",
-        cashboxId: settlement.cashboxId || null,
-        bankAccountId: settlement.bankAccountId || null,
-        accountId: settlement.chartAccountId || null,
-        paymentDate: effectiveDate,
-        silent: true,
-      });
+      if (!created?.id) throw new Error(ar ? "تعذر إنشاء المصروف" : "Failed to create expense");
 
       // 3. تحديث الكاش وإتاحة المصدر في شاشة الإنتاج (القائمة الخفيفة فقط).
       await queryClient.invalidateQueries({ queryKey: ["company-production-expense-sources"] });
@@ -239,7 +232,9 @@ export function QuickProductionExpenseDialog({
       resetForm();
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(err?.message || (ar ? "تعذر تسجيل المصروف" : "Failed to record expense"));
+      toast.error(
+        mutations.describeError(err) || (ar ? "تعذر تسجيل المصروف" : "Failed to record expense"),
+      );
     } finally {
       setSubmitting(false);
     }

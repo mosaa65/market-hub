@@ -354,3 +354,46 @@ assert.equal(nextStatusTabOnFiltersChange("all", { status: "partial_return" }), 
 assert.equal(nextStatusTabOnFiltersChange("all", { status: "returned" }), "returned");
 
 console.log("sales-filters.test.ts: all assertions passed");
+
+// Walk-in names on cash-party invoices are searchable, both in the list and alongside the cash party.
+{
+  const base = {
+    status: "confirmed",
+    payment_status: "paid",
+    total: 100,
+    paid: 100,
+    payment_method: "cash",
+    note: null,
+    created_at: "2026-03-15T10:00:00.000Z",
+    warehouse_id: null,
+  };
+  const walkInRows: SalesFilterableInvoice[] = [
+    {
+      ...base,
+      id: "w1",
+      invoice_number: "INV-901",
+      customer_id: "cash",
+      walk_in_name: "أبو سالم",
+      customers: { id: "cash", name: "عميل نقدي", is_system: true },
+    },
+    {
+      ...base,
+      id: "r1",
+      invoice_number: "INV-902",
+      customer_id: "c1",
+      // A registered customer never shows a stale walk-in name.
+      walk_in_name: "أبو سالم",
+      customers: { id: "c1", name: "محمد", is_system: false },
+    },
+  ];
+  const opts = { statusTab: "all" as const, filters: {}, sortKey: "created_at", sort: null };
+  assert.deepEqual(
+    filterAndSortSalesInvoices(walkInRows, { ...opts, search: "سالم" }).map((r) => r.id),
+    ["w1"],
+  );
+  assert.deepEqual(
+    filterAndSortSalesInvoices(walkInRows, { ...opts, search: "عميل نقدي" }).map((r) => r.id),
+    ["w1"],
+  );
+}
+console.log("walk-in search assertions passed");

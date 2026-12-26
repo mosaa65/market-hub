@@ -638,7 +638,7 @@ export function PartyPicker({
             </span>
           </span>
         }
-        className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+        className="mt-1 border-t border-border/50 p-0 pt-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
       >
         {walkInSuggestions.map((item) => {
           const active = Boolean(activeWalkIn) && walkInKey(activeWalkIn) === item.key;
@@ -892,7 +892,6 @@ export function PartyPicker({
               <CommandSeparator className="my-1 bg-border/50" />
             </>
           )}
-          {!search.trim() && walkInGroup}
           <CommandEmpty className="py-8 text-xs text-muted-foreground">
             {showWalkInCompose
               ? isArabic
@@ -961,7 +960,9 @@ export function PartyPicker({
               })}
             </CommandGroup>
           )}
-          {search.trim() !== "" && walkInGroup}
+          {/* الأسماء العابرة السابقة دائمًا في آخر القائمة: لا تزاحم العملاء المسجلين،
+              وتبقى قابلة للبحث وتظهر نتائجها عند كتابة جزء من الاسم. */}
+          {walkInGroup}
         </CommandList>
       </Command>
       {walkInCompose}

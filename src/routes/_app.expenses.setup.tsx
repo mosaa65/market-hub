@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/expenses/setup")({
   validateSearch: (search: Record<string, unknown>) => ({
     section: search.section === "approvals" ? "approvals" : "categories",
   }),
-  head: () => ({ meta: [{ title: "إعدادات وبنود المصروفات — فورتكس ERP" }] }),
+  head: () => ({ meta: [{ title: "دليل بنود المصروفات — فورتكس ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="expenses">
       <ExpenseSetupPage />
@@ -29,7 +29,7 @@ function ExpenseSetupPage() {
   const sections = [
     {
       id: "categories" as const,
-      label: isAr ? "دليل بنود المصروفات" : "Expense Items & Categories",
+      label: isAr ? "بنود المصروفات" : "Expense items",
       icon: Tags,
     },
     {
@@ -40,13 +40,13 @@ function ExpenseSetupPage() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-12">
       <PageHeader
-        title={isAr ? "إعدادات المصروفات" : "Expense setup"}
+        title={isAr ? "دليل بنود المصروفات" : "Expense items catalogue"}
         subtitle={
           isAr
-            ? "بنود المصروفات وحساباتها وقواعد الاعتماد."
-            : "Expense items, their ledger accounts and approval thresholds."
+            ? "البنود الرائجة للمصروفات اليومية وحساباتها، وقواعد الاعتماد. بنود الإنتاج والمطحنة والرواتب تُدار من شاشاتها."
+            : "Common day-to-day expense items, their accounts and approval rules. Production, milling and payroll items live in their own screens."
         }
         actions={
           <Link
@@ -62,7 +62,7 @@ function ExpenseSetupPage() {
 
       {/* تابات موحّدة بنفس نمط تابات الفواتير — بدل الأزرار الملوّنة الكبيرة */}
       <nav
-        aria-label={isAr ? "إعدادات المصروفات" : "Expense settings"}
+        aria-label={isAr ? "دليل بنود المصروفات" : "Expense items catalogue"}
         className="flex w-full gap-1 rounded-2xl border border-border/70 bg-surface-2/35 p-1 sm:w-fit"
       >
         {sections.map(({ id, label, icon: Icon }) => (

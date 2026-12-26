@@ -126,7 +126,7 @@ export const WALLET_BRANDS: readonly WalletBrand[] = [
     key: "jaib",
     nameAr: "جيب",
     nameEn: "Jaib",
-    logo: "/yemeni_wallet_icons_svg/%D8%B4%D8%B9%D8%A7%D8%B1-%D9%85%D8%AD%D9%81%D8%B7%D8%A9-%D8%AC%D9%8A%D8%A8.svg",
+    logo: "/yemeni_wallet_icons_svg/jaib-round.svg",
     accent: "#7c3aed",
   },
   {

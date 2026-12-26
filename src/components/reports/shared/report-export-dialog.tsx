@@ -64,7 +64,9 @@ export function ReportExportDialog({
       onOpenChange(false);
     } catch (error) {
       if (!(error instanceof Error && error.name === "ExportAbortedError")) {
-        setCsvError(error instanceof Error ? error.message : "تعذر إنشاء ملف CSV");
+        setCsvError(
+          error instanceof Error ? error.message : "تعذر إنشاء ملف القيم المفصولة بفواصل",
+        );
       }
     } finally {
       csvAbortController.current = null;
@@ -109,7 +111,7 @@ export function ReportExportDialog({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                 <Receipt className="h-4 w-4 text-emerald-600" />
-                <span>إيصال حراري (80mm)</span>
+                <span>إيصال حراري (٨٠ مم)</span>
               </div>
               <span className="text-[10px] text-muted-foreground">
                 ملخص سريع لطابعات الفواتير ونقاط البيع
@@ -125,10 +127,10 @@ export function ReportExportDialog({
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
               <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              <span>مصنف Excel منسق</span>
+              <span>جدول بيانات منسق (إكسل)</span>
             </div>
             <span className="text-[10px] text-muted-foreground">
-              ورقة ملخص المؤشرات + ورقة البيانات بصيغة XML
+              ورقة ملخص المؤشرات وورقة البيانات
             </span>
           </Button>
 
@@ -141,12 +143,10 @@ export function ReportExportDialog({
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
               <FileText className="h-4 w-4 text-blue-600" />
-              <span>
-                {csvProgress === null ? "ملف CSV آمن (UTF-8 BOM)" : "جارٍ تجهيز ملف CSV..."}
-              </span>
+              <span>{csvProgress === null ? "ملف قيم مفصولة بفواصل" : "جارٍ تجهيز الملف..."}</span>
             </div>
             <span className="text-[10px] text-muted-foreground">
-              تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية صيغ Excel
+              تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية الخلايا من الصيغ الضارة
             </span>
           </Button>
         </div>

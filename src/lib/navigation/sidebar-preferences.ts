@@ -9,6 +9,13 @@ const VALID_ICON_SHAPES = new Set(["rounded", "circle"]);
 const VALID_ICON_COLOR_MODES = new Set(["system", "activity", "custom"]);
 const VALID_SURFACES = new Set(["default", "tinted", "brand", "midnight"]);
 const VALID_DENSITIES = new Set(["comfortable", "compact"]);
+/**
+ * إصدار الإعدادات الافتراضية. عند رفعه تُطبَّق الافتراضيات الجديدة لطريقة
+ * التجميع وشكل الأيقونات و«قسم واحد مفتوح» مرة واحدة على التفضيلات المحفوظة
+ * سابقًا، لأن التفضيلات تُحفظ كاملة عند أول تنقل فلا يمكن تمييز القيمة
+ * الافتراضية القديمة عن اختيار المستخدم. بعد ذلك يبقى أي تغيير يجريه المستخدم.
+ */
+export const SIDEBAR_DEFAULTS_VERSION = 2;
 
 /**
  * خلفية القائمة الجانبية:
@@ -55,29 +62,32 @@ export interface SidebarPreferences {
   /** Desktop width in px, changed by dragging the sidebar edge or from settings. */
   width: number;
   labelOverflow: SidebarLabelOverflow;
+  /** Version of the defaults this record was saved against. */
+  defaultsVersion?: number;
 }
 
 export const DEFAULT_SIDEBAR_PREFERENCES: SidebarPreferences = {
-  grouping: "daily",
+  grouping: "activity",
   layout: "accordion",
   focusGroup: "sales_customers",
   explorerGroup: null,
   favorites: [],
   recentIds: [],
   collapsedSections: {},
-  iconShape: "rounded",
+  iconShape: "circle",
   iconColorMode: "activity",
   customIconColors: {},
   showFavorites: true,
   showRecent: true,
   defaultExpanded: "active",
-  singleExpand: false,
+  singleExpand: true,
   showCounts: true,
   showModuleSwitcher: true,
   surface: "default",
   density: "comfortable",
   width: SIDEBAR_WIDTH.default,
   labelOverflow: "wrap",
+  defaultsVersion: SIDEBAR_DEFAULTS_VERSION,
 };
 
 /** Settings the user can restore without losing favourites and history. */
@@ -136,10 +146,14 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
     const legacy = VALID_LEGACY_MODES.has(value.mode as SidebarViewMode)
       ? legacyModeToView(value.mode as SidebarViewMode)
       : null;
+    // سجل محفوظ قبل الافتراضيات الحالية: طبّق الافتراضيات الجديدة مرة واحدة.
+    const outdated = value.defaultsVersion !== SIDEBAR_DEFAULTS_VERSION;
     return {
-      grouping: VALID_GROUPINGS.has(value.grouping as SidebarGrouping)
-        ? (value.grouping as SidebarGrouping)
-        : (legacy?.grouping ?? D.grouping),
+      grouping: outdated
+        ? D.grouping
+        : VALID_GROUPINGS.has(value.grouping as SidebarGrouping)
+          ? (value.grouping as SidebarGrouping)
+          : (legacy?.grouping ?? D.grouping),
       layout: VALID_LAYOUTS.has(value.layout as SidebarLayout)
         ? (value.layout as SidebarLayout)
         : (legacy?.layout ?? D.layout),
@@ -148,9 +162,11 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
       favorites: uniqueStrings(value.favorites).slice(0, 12),
       recentIds: uniqueStrings(value.recentIds).slice(0, 5),
       collapsedSections,
-      iconShape: VALID_ICON_SHAPES.has(value.iconShape as string)
-        ? (value.iconShape as "rounded" | "circle")
-        : D.iconShape,
+      iconShape: outdated
+        ? D.iconShape
+        : VALID_ICON_SHAPES.has(value.iconShape as string)
+          ? (value.iconShape as "rounded" | "circle")
+          : D.iconShape,
       iconColorMode: VALID_ICON_COLOR_MODES.has(value.iconColorMode as string)
         ? (value.iconColorMode as "system" | "activity" | "custom")
         : D.iconColorMode,
@@ -160,7 +176,7 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
       defaultExpanded: ["active", "all", "none"].includes(value.defaultExpanded as string)
         ? (value.defaultExpanded as "active" | "all" | "none")
         : D.defaultExpanded,
-      singleExpand: bool(value.singleExpand, D.singleExpand),
+      singleExpand: outdated ? D.singleExpand : bool(value.singleExpand, D.singleExpand),
       showCounts: bool(value.showCounts, D.showCounts),
       showModuleSwitcher: bool(value.showModuleSwitcher, D.showModuleSwitcher),
       surface: VALID_SURFACES.has(value.surface as string)
@@ -174,6 +190,7 @@ export function parseSidebarPreferences(raw: string | null): SidebarPreferences 
         value.labelOverflow === "truncate" || value.labelOverflow === "wrap"
           ? value.labelOverflow
           : D.labelOverflow,
+      defaultsVersion: SIDEBAR_DEFAULTS_VERSION,
     };
   } catch {
     return { ...DEFAULT_SIDEBAR_PREFERENCES };

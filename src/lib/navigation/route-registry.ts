@@ -345,6 +345,32 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     sidebarParentId: "reports-sales",
   },
   {
+    id: "report-sales-customer",
+    path: "/reports/sales?report=rep-sales-customer",
+    titleAr: "المبيعات حسب العميل",
+    titleEn: "Sales by Customer",
+    descriptionAr: "ترتيب العملاء حسب صافي المبيعات والهامش.",
+    descriptionEn: "Customers ranked by net sales and margin.",
+    keywords: ["مبيعات", "عميل", "عملاء", "sales", "customer"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: SALES,
+    sidebarParentId: "reports-sales",
+  },
+  {
+    id: "report-sales-warehouse",
+    path: "/reports/sales?report=rep-sales-warehouse",
+    titleAr: "المبيعات حسب المستودع",
+    titleEn: "Sales by Warehouse",
+    descriptionAr: "صافي المبيعات والهامش لكل مستودع.",
+    descriptionEn: "Net sales and margin per warehouse.",
+    keywords: ["مبيعات", "مستودع", "sales", "warehouse"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: SALES,
+    sidebarParentId: "reports-sales",
+  },
+  {
     id: "report-sales-daily-summary",
     path: "/reports/sales?report=rep-sales-daily-summary",
     titleAr: "الملخص اليومي للمبيعات",
@@ -390,6 +416,32 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     descriptionAr: "حركات الصنف مع الرصيد المتسلسل.",
     descriptionEn: "Item movements with running balance.",
     keywords: ["مخزون", "حركة صنف", "بطاقة صنف", "inventory", "item card"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: STOCK,
+    sidebarParentId: "reports-inventory",
+  },
+  {
+    id: "report-inventory-low-stock",
+    path: "/reports/inventory?report=rep-inventory-low-stock",
+    titleAr: "الأصناف المنتهية والمنخفضة",
+    titleEn: "Low & Out-of-Stock Items",
+    descriptionAr: "الأصناف النافدة أو التي بلغت حدها الأدنى.",
+    descriptionEn: "Items out of stock or at their minimum level.",
+    keywords: ["نافد", "منخفض", "حد أدنى", "low stock", "out of stock"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: STOCK,
+    sidebarParentId: "reports-inventory",
+  },
+  {
+    id: "report-inventory-slow-moving",
+    path: "/reports/inventory?report=rep-inventory-slow-moving",
+    titleAr: "الأصناف الراكدة",
+    titleEn: "Slow-Moving Items",
+    descriptionAr: "أصناف لها رصيد ولم يخرج منها شيء خلال الفترة.",
+    descriptionEn: "Items in stock with no outbound movement in the period.",
+    keywords: ["راكد", "بطيء الحركة", "slow moving"],
     category: "reports",
     moduleId: "analytics",
     requiredRoles: STOCK,
@@ -503,6 +555,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     descriptionAr: "السندات الملغاة والمرتجعة والمسودات التي تحتاج مراجعة.",
     descriptionEn: "Cancelled, returned, and draft documents needing review.",
     keywords: ["استثناءات", "ملغاة", "مرتجعات", "exceptions", "cancelled"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: FINANCE,
+    sidebarParentId: "reports-operations-audit",
+  },
+  {
+    id: "report-item-classification-gaps",
+    path: "/reports/operations-audit?report=rep-item-classification-gaps",
+    titleAr: "فجوات تصنيف المنتجات",
+    titleEn: "Item Classification Gaps",
+    descriptionAr: "أصناف نشطة بلا تصنيف أو بتصنيف يخالف طبيعتها.",
+    descriptionEn: "Active items missing or contradicting their classification.",
+    keywords: ["تصنيف", "فجوات", "classification", "gaps"],
     category: "reports",
     moduleId: "analytics",
     requiredRoles: FINANCE,
@@ -955,12 +1020,20 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "expense-management",
     path: "/expenses/setup",
-    titleAr: "إعدادات المصروفات",
-    titleEn: "Expense Settings",
-    descriptionAr: "إدارة بنود المصروفات ومراكز التكلفة وقواعد الاعتماد",
-    descriptionEn: "Manage expense categories and their linked ledger accounts",
+    titleAr: "دليل بنود المصروفات",
+    titleEn: "Expense Items",
+    descriptionAr: "البنود الرائجة للمصروفات وحساباتها وقواعد الاعتماد",
+    descriptionEn: "Common expense items, their ledger accounts and approval rules",
     keywords: withSynonyms(
-      ["تصنيفات المصروفات", "مراكز التكلفة", "إعدادات المصروفات", "expense setup"],
+      [
+        "دليل بنود المصروفات",
+        "بنود المصروفات",
+        "تصنيفات المصروفات",
+        "مراكز التكلفة",
+        "إعدادات المصروفات",
+        "expense setup",
+        "expense items",
+      ],
       SEARCH_SYNONYMS.settings,
     ),
     category: "expenses",
@@ -2175,6 +2248,21 @@ export function getSidebarSections(filters: RouteRegistryFilters = {}): SidebarS
     titleKey,
     entries: visible.filter((entry) => entry.category === category),
   })).filter((section) => section.entries.length > 0);
+}
+
+/**
+ * تقارير كل مجال (الأبناء ذوو `sidebarParentId`) مرئية بنفس فلاتر القائمة.
+ * تظهر في القائمة الجانبية تحت مجالها حين يكون المجال مفتوحًا فقط.
+ */
+export function getSidebarChildren(
+  filters: RouteRegistryFilters = {},
+): Record<string, RouteSearchEntry[]> {
+  const children: Record<string, RouteSearchEntry[]> = {};
+  for (const entry of getVisibleRoutes(filters)) {
+    if (!entry.sidebarParentId || SIDEBAR_HIDDEN_IDS.has(entry.id)) continue;
+    (children[entry.sidebarParentId] ??= []).push(entry);
+  }
+  return children;
 }
 
 /** خريطة سريعة بالمسار (بدون query). */

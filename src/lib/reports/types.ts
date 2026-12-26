@@ -46,6 +46,8 @@ export interface ReportColumnDefinition {
   key: string;
   labelAr: string;
   labelEn: string;
+  /** ترجمة القيم الخام لهذا العمود (تتقدم على القاموس العام في labels-ar). */
+  valueMap?: Record<string, string>;
   dataType: ColumnDataType;
   essential?: boolean;
   defaultVisible: boolean;
@@ -158,4 +160,17 @@ export interface ReportDefinition {
 
   // الصلاحيات (اختياري)
   requiredPermission?: string;
+
+  /**
+   * عقد القسم 7.2 في خطة التقارير. حقول اختيارية تملؤها تعريفات التقارير
+   * تدريجيًا، والواجهة تعمل بدونها بقيم احتياطية.
+   */
+  /** البعد الثابت للتقرير التجميعي (يحل محل شريط الأبعاد). */
+  fixedDimension?: string;
+  /** المستند أو الكشف الذي يفتحه النقر على الصف. */
+  drillDown?: { route: string; idKey: string; search?: Record<string, string> };
+  /** فلاتر لا يعمل التقرير بدونها (مثل الصنف لبطاقة الصنف). */
+  requiredFilters?: string[];
+  /** الحالات الافتراضية للمستندات المحتسبة. */
+  defaultStatuses?: string[];
 }
