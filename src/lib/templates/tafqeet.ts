@@ -1,3 +1,4 @@
+import { KNOWN_CURRENCIES, knownCurrency } from "@/lib/currency/currency-catalog";
 /**
  * Tafqeet Utility: Convert monetary numbers to Arabic words
  * (مثال: 700.00 -> فقط سبعمائة دولار أمريكي لا غير)
@@ -65,14 +66,63 @@ function convertGroup(n: number): string {
   return result;
 }
 
+/** أسماء الكسور العربية لكل عملة (الافتراضي: «فلس» لغير المعروفة). */
+const SUB_UNIT_AR: Record<string, string> = {
+  YER: "فلس",
+  SAR: "هللة",
+  USD: "سنت",
+  EUR: "سنت",
+  GBP: "بنس",
+  AED: "فلس",
+  KWD: "فلس",
+  BHD: "فلس",
+  QAR: "درهم",
+  OMR: "بيسة",
+  EGP: "قرش",
+  JOD: "قرش",
+  IQD: "فلس",
+  TRY: "قرش",
+};
+
+/** يحدد عملة التفقيط من رمز ISO أو رمز عرض أو اسم عربي. */
+function resolveTafqeetCurrency(currency: string): { name: string; sub: string; decimals: number } {
+  const raw = (currency || "").trim();
+  const upper = raw.toUpperCase();
+  const byCode = /^[A-Z]{3}$/.test(upper) ? knownCurrency(upper) : undefined;
+  const bySymbol = byCode ? undefined : KNOWN_CURRENCIES.find((c) => c.symbol === raw);
+  const byName =
+    byCode || bySymbol ? undefined : KNOWN_CURRENCIES.find((c) => raw.includes(c.name_ar));
+  const known = byCode || bySymbol || byName;
+  if (known) {
+    return {
+      name: known.name_ar,
+      sub: SUB_UNIT_AR[known.code] ?? "فلس",
+      decimals: Math.max(0, Math.min(3, known.decimal_places)),
+    };
+  }
+  if (upper.includes("دولار") || raw === "$")
+    return { name: "دولار أمريكي", sub: "سنت", decimals: 2 };
+  if (raw.includes("سعودي")) return { name: "ريال سعودي", sub: "هللة", decimals: 2 };
+  if (raw.includes("يمني") || raw.includes("﷼"))
+    return { name: "ريال يمني", sub: "فلس", decimals: 2 };
+  if (raw) return { name: raw, sub: "", decimals: 2 };
+  return { name: "ريال", sub: "فلس", decimals: 2 };
+}
+
 export function numberToArabicWords(amount: number, currency = "", includeCurrency = true): string {
   if (isNaN(amount) || amount === 0) return "فقط صفر لا غير";
 
   const isNegative = amount < 0;
   const absAmount = Math.abs(amount);
+  const resolved = resolveTafqeetCurrency(currency);
+  const scale = 10 ** resolved.decimals;
 
-  const integerPart = Math.floor(absAmount);
-  const decimalPart = Math.round((absAmount - integerPart) * 100);
+  let integerPart = Math.floor(absAmount);
+  let decimalPart = resolved.decimals > 0 ? Math.round((absAmount - integerPart) * scale) : 0;
+  if (decimalPart >= scale) {
+    integerPart += 1;
+    decimalPart = 0;
+  }
 
   const billions = Math.floor(integerPart / 1_000_000_000);
   const millions = Math.floor((integerPart % 1_000_000_000) / 1_000_000);
@@ -108,31 +158,8 @@ export function numberToArabicWords(amount: number, currency = "", includeCurren
 
   let text = parts.join(" و");
 
-  // Determine Currency Labels
-  let mainCurrencyName = "ريال";
-  let subCurrencyName = "فلس";
-
-  const curUpper = (currency || "").toUpperCase().trim();
-  if (curUpper.includes("USD") || curUpper.includes("دولار") || curUpper === "$") {
-    mainCurrencyName = "دولار أمريكي";
-    subCurrencyName = "سنت";
-  } else if (curUpper.includes("SAR") || curUpper.includes("سعودي")) {
-    mainCurrencyName = "ريال سعودي";
-    subCurrencyName = "هللة";
-  } else if (
-    curUpper.includes("YER") ||
-    curUpper.includes("يمني") ||
-    curUpper.includes("﷼") ||
-    currency.includes("ر.ي")
-  ) {
-    mainCurrencyName = "ريال يمني";
-    subCurrencyName = "فلس";
-  } else if (curUpper.includes("EUR") || curUpper.includes("يورو")) {
-    mainCurrencyName = "يورو";
-    subCurrencyName = "سنت";
-  } else if (currency && currency.trim().length > 0) {
-    mainCurrencyName = currency;
-  }
+  const mainCurrencyName = resolved.name;
+  const subCurrencyName = resolved.sub || resolved.name;
 
   if (text && includeCurrency) {
     text = `${text} ${mainCurrencyName}`;

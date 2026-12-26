@@ -3,9 +3,16 @@ import {
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
   productNameWithoutUnit,
   CustomFieldOptions,
 } from "./types";
+import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import {
   COMPANY_RIGHTS_TEXT,
@@ -28,10 +35,22 @@ export function renderMillingCleanTemplate(
   rtl: boolean,
   options?: CustomFieldOptions,
 ): string {
-  const c = doc.currency ?? "ر.ي";
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
   const company = getCachedCompanyProfile();
+  const finRow: FinancialRowRenderer = (label, valueHtml, tone = "default") =>
+    `<div class="total-row" style="${
+      tone === "muted"
+        ? "color:#64748b;font-size:12px;"
+        : tone === "accent"
+          ? "color:#1d4ed8;font-weight:700;"
+          : tone === "positive"
+            ? "color:#047857;font-weight:700;"
+            : tone === "negative"
+              ? "color:#b91c1c;font-weight:700;"
+              : ""
+    }"><span>${escapeHtml(label)}:</span><span style="font-family: monospace;">${valueHtml}</span></div>`;
 
   const opts = {
     showLogo: true,
@@ -65,7 +84,7 @@ export function renderMillingCleanTemplate(
         ? "فاتورة مشتريات وتوريد"
         : "فاتورة مبيعات معتمدة");
 
-  const tafqeetText = doc.total ? numberToArabicWords(doc.total, c) : "";
+  const tafqeetText = doc.total ? numberToArabicWords(doc.total, doc.currencyCode || c) : "";
 
   const rowsHtml = doc.lines
     .map(
@@ -76,7 +95,7 @@ export function renderMillingCleanTemplate(
         <div style="font-weight: 700; color: #0f172a;">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
       </td>
       <td style="text-align: center; font-family: monospace; font-weight: 600;">
-        ${l.qty} ${l.unit ? `<span style="font-size: 10.5px; color: #64748b;">${esc(l.unit)}</span>` : ""}
+        ${formatPrintQuantity(Number(l.qty) || 0)} ${l.unit ? `<span style="font-size: 10.5px; color: #64748b;">${esc(l.unit)}</span>` : ""}
       </td>
       <td style="text-align: ${rtl ? "left" : "right"}; font-family: monospace;">${money(l.price)}</td>
       <td style="text-align: ${rtl ? "left" : "right"}; font-family: monospace; font-weight: 700; color: #0f172a;">${money(l.total)}</td>
@@ -378,7 +397,7 @@ export function renderMillingCleanTemplate(
                 ? `
               <div class="total-row" style="color: #15803d; font-weight: 700;">
                 <span>الخصم الممنوح:</span>
-                <span style="font-family: monospace;">-${money(doc.discount)}</span>
+                <span style="font-family: monospace;">${formatMoney(doc.discount, c, "-")}</span>
               </div>
             `
                 : ""
@@ -394,10 +413,14 @@ export function renderMillingCleanTemplate(
                 ? `
               <div class="total-row" style="margin-top: 6px; color: #047857; font-weight: 700;">
                 <span>المدفوع:</span>
+                <span style="font-family: monospace;">${money(doc.paid)}</span>
               </div>
             `
                 : ""
             }
+            ${renderPaymentRows(doc, rtl, finRow)}
+            ${renderSettlementRows(doc, rtl, finRow)}
+            ${renderCurrencyRows(doc, rtl, finRow, { compact: true })}
             ${
               (doc.balance || 0) > 0
                 ? `

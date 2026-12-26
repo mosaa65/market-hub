@@ -1,4 +1,10 @@
-import { UnifiedDocumentData, InvoiceLabels, escapeHtml, CustomFieldOptions } from "./types";
+import {
+  UnifiedDocumentData,
+  InvoiceLabels,
+  escapeHtml,
+  CustomFieldOptions,
+  formatPrintQuantity,
+} from "./types";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 
@@ -29,7 +35,7 @@ export function renderInventoryThermalTemplate(
     <div class="li">
       <div class="ln">${i + 1}. ${esc(l.product)}</div>
       <div class="lr">
-        <span>${L.qty}: <b>${l.qty} ${l.unit ? esc(l.unit) : ""}</b></span>
+        <span>${L.qty}: <b><span dir="ltr" style="unicode-bidi:isolate">${formatPrintQuantity(Number(l.qty) || 0)}</span> ${l.unit ? esc(l.unit) : ""}</b></span>
       </div>
     </div>`,
     )

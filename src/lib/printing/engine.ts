@@ -1,3 +1,4 @@
+import { normalizePrintDocument } from "./document-money";
 import {
   renderDocumentHTML,
   type InvoiceLabels,
@@ -184,7 +185,9 @@ function labelsFor(rtl: boolean, labels?: Partial<InvoiceLabels>): InvoiceLabels
   };
 }
 
-export function renderUnifiedDocument(request: PrintRequest): string {
+export function renderUnifiedDocument(rawRequest: PrintRequest): string {
+  // كل القوالب تستلم مستندًا مكتمل العملة: الرمز، ISO، سعر الصرف، الأساسية، المتبقي.
+  const request: PrintRequest = { ...rawRequest, doc: normalizePrintDocument(rawRequest.doc) };
   const settings = request.settings ?? getUnifiedPrintSettings();
   const type = request.documentType ?? request.doc.docType ?? "customer_invoice";
   const override = settings.overrides[type];

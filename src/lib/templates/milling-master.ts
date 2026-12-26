@@ -3,9 +3,18 @@ import {
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
+  formatMoneyText,
   productNameWithoutUnit,
   CustomFieldOptions,
+  type DocumentLine,
 } from "./types";
+import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import {
   COMPANY_RIGHTS_TEXT,
@@ -31,9 +40,29 @@ export function renderMillingMasterTemplate(
   rtl: boolean,
   options?: CustomFieldOptions,
 ): string {
-  const c = doc.currency ?? "ر.ي";
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
+  const qty = (n?: number) =>
+    n === undefined || n === null ? "—" : formatPrintQuantity(Number(n));
+  const isCustodyLine = (l: DocumentLine) =>
+    l.kind === "grain_intake" ||
+    l.kind === "grain_milled" ||
+    l.kind === "milling_output" ||
+    l.kind === "delivery" ||
+    ((l.price === 0 || l.price === undefined) && (l.total === 0 || l.total === undefined));
+  /** «20 كيس × 50 كجم · 1,000 كجم» لبنود الحبوب، وإلا الملاحظة. */
+  const custodyDetail = (l: DocumentLine) => {
+    const bags = l.bags ?? (l.unit === "كجم" ? undefined : l.qty);
+    const kg = l.kg ?? l.currentKg ?? l.remainingKg;
+    const size =
+      l.bagSizeKg && l.bagSizeKg > 0 ? l.bagSizeKg : bags && kg ? Number(kg) / Number(bags) : 0;
+    const parts = [
+      bags ? `${qty(bags)} كيس${size > 0 ? ` × ${formatPrintQuantity(size)} كجم` : ""}` : "",
+      kg ? `${qty(kg)} كجم` : "",
+    ].filter(Boolean);
+    return parts.join(" · ") || l.note || "—";
+  };
   const companyProfile = getCachedCompanyProfile();
 
   const opts = {
@@ -79,7 +108,7 @@ export function renderMillingMasterTemplate(
   const qrSvg =
     opts.showQrCode && doc.number
       ? generateQrCodeSvg(
-          `${compName}\nرقم: ${doc.number}\nالتاريخ: ${formatPrintedDateTime(doc.date)}\nالإجمالي: ${doc.total || 0} ${c}`,
+          `${compName}\nرقم: ${doc.number}\nالتاريخ: ${formatPrintedDateTime(doc.date)}\nالإجمالي: ${formatMoneyText(doc.total || 0, c)}`,
           75,
         )
       : "";
@@ -94,19 +123,31 @@ export function renderMillingMasterTemplate(
           <td style="padding: 10px 8px; font-weight: bold; color: #0f172a;">${esc(productNameWithoutUnit(l.product, l.unit))}</td>
           ${
             isDelivery
-              ? `<td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${l.qty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` (${l.currentKg} كجم)` : ""}</td>
+              ? `<td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${qty(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` <small style="color:#64748b">(${qty(l.currentKg)} كجم)</small>` : ""}</td>
                  <td style="padding: 10px 8px; text-align: left; font-size: 11px; color: #64748b;">${esc(l.note || "تسليم دفعة")}</td>`
-              : `<td style="padding: 10px 8px; color: #475569;">${esc(l.note || l.unit || "—")}</td>
-                 <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #0f172a;">${l.qty} ${esc(l.unit || "")}</td>
-                 <td style="padding: 10px 8px; text-align: left; font-weight: 600; color: #0f172a;">${money(l.price)}</td>
-                 <td style="padding: 10px 8px; text-align: left; font-weight: bold; color: #0f172a;">${money(l.total)}</td>`
+              : `<td style="padding: 10px 8px; color: #475569;">${esc(isCustodyLine(l) ? custodyDetail(l) : l.note || l.unit || "—")}</td>
+                 <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #0f172a;">${qty(l.qty)} ${esc(l.unit || "")}</td>
+                 <td style="padding: 10px 8px; text-align: left; font-weight: 600; color: #0f172a;">${isCustodyLine(l) ? `<span style="color:#94a3b8">—</span>` : money(l.price)}</td>
+                 <td style="padding: 10px 8px; text-align: left; font-weight: bold; color: #0f172a;">${isCustodyLine(l) ? `<span style="color:#059669;font-size:11px">أمانة العميل</span>` : money(l.total)}</td>`
           }
         </tr>`,
         )
         .join("")
     : "";
 
-  const tafqeetText = doc.total ? numberToArabicWords(doc.total, c) : "";
+  const tafqeetText = doc.total ? numberToArabicWords(doc.total, doc.currencyCode || c) : "";
+  const finRow: FinancialRowRenderer = (label, valueHtml, tone = "default") =>
+    `<div class="totals-row" style="${
+      tone === "muted"
+        ? "color:#64748b;font-size:12px;"
+        : tone === "accent"
+          ? "color:#4338ca;font-weight:700;"
+          : tone === "positive"
+            ? "color:#047857;font-weight:700;"
+            : tone === "negative"
+              ? "color:#dc2626;font-weight:700;"
+              : ""
+    }"><span>${esc(label)}:</span><span>${valueHtml}</span></div>`;
 
   return `<!DOCTYPE html>
 <html dir="${rtl ? "rtl" : "ltr"}" lang="${rtl ? "ar" : "en"}">
@@ -414,7 +455,7 @@ export function renderMillingMasterTemplate(
             ? `
         <div class="totals-row" style="color: #16a34a; font-weight: 600;">
           <span>${esc(L.discount)}:</span>
-          <span>-${money(doc.discount)}</span>
+          <span>${formatMoney(doc.discount, c, "-")}</span>
         </div>`
             : ""
         }
@@ -435,11 +476,14 @@ export function renderMillingMasterTemplate(
           doc.paid !== undefined
             ? `
         <div class="totals-row" style="color: #0284c7; font-weight: 700;">
-          <span>المدفوع نقداً/تحويل:</span>
+          <span>المدفوع:</span>
           <span>${money(doc.paid)}</span>
         </div>`
             : ""
         }
+        ${renderPaymentRows(doc, rtl, finRow)}
+        ${renderSettlementRows(doc, rtl, finRow)}
+        ${renderCurrencyRows(doc, rtl, finRow, { compact: true })}
         ${
           (doc.balance || 0) > 0
             ? `
@@ -497,18 +541,57 @@ export function renderMillingMasterTemplate(
 }
 
 /**
- * Milling Thermal Template (POS 80mm / 58mm Format)
- * الإيصال الحراري الفاخر بنمط المطحنة وفواصل hairline الدقيقة.
+ * Milling Thermal Template (POS 80mm / 58mm)
+ * إيصال المطحنة الحراري الموحد: استلام الحبوب، تشغيل الطحن، وتسليم النواتج.
+ *
+ * التصميم:
+ *  - هوية لونية هادئة لكل نوع (قمحي للاستلام، نيلي للطحن، زمردي للتسليم) تُطبع
+ *    بتدرّج رمادي واضح على الطابعات الحرارية أحادية اللون.
+ *  - كل بند حبوب يعرض: العدد × سعة الكيس، الوزن الصافي، والمتبقي — من حقول
+ *    `kind/bags/kg/bagSizeKg` الصريحة، مع رجوع للبادئات النصية للمستندات القديمة.
+ *  - البيانات المالية من الكتل المشتركة: العملة، سعر الصرف، أرجل السداد، الرصيد.
+ *  - المبالغ برمز العملة يسار الرقم دائمًا.
  */
+type MillingKind = "grain_intake" | "milling_output" | "delivery" | "service" | "item";
+
+function resolveMillingKind(line: DocumentLine, docType: string): MillingKind {
+  if (line.kind === "grain_intake" || line.kind === "grain_milled") return "grain_intake";
+  if (line.kind === "milling_output") return "milling_output";
+  if (line.kind === "delivery") return "delivery";
+  if (line.kind === "service") return "service";
+  if (line.kind === "item") return "item";
+  const name = String(line.product ?? "").trim();
+  if (name.startsWith("حبوب مستلمة:")) return "grain_intake";
+  if (name.startsWith("ناتج طحن:"))
+    return docType === "delivery_note" ? "delivery" : "milling_output";
+  const custody =
+    (line.price === 0 || line.price === undefined) &&
+    (line.total === 0 || line.total === undefined);
+  if (docType === "delivery_note" && custody) return "delivery";
+  return custody && docType === "mill_document" ? "milling_output" : "item";
+}
+
+const stripMillingPrefix = (name: string) =>
+  String(name ?? "")
+    .replace(/^\s*(حبوب مستلمة|ناتج طحن)\s*:\s*/i, "")
+    .trim();
+
 export function renderMillingThermalTemplate(
   doc: UnifiedDocumentData,
   L: InvoiceLabels,
   rtl: boolean,
   options?: CustomFieldOptions,
 ): string {
-  const c = doc.currency ?? "ر.ي";
+  void L;
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
-  const money = (n?: number) => formatMoney(n, c);
+  const money = (n?: number, sign?: "-" | "+") => formatMoney(n, c, sign);
+  const qtyText = (n?: number) =>
+    n === undefined || n === null ? "—" : formatPrintQuantity(Number(n));
+  const kgText = (n?: number) =>
+    n === undefined || n === null || !Number.isFinite(Number(n))
+      ? "—"
+      : `${formatPrintQuantity(Number(n))} كجم`;
   const companyProfile = getCachedCompanyProfile();
 
   const opts = {
@@ -517,6 +600,10 @@ export function renderMillingThermalTemplate(
     showCustomerInfo: true,
     showDocNumberDate: true,
     showFinancialDetails: true,
+    showPaymentInfo: true,
+    showMovementInfo: true,
+    showNotes: true,
+    showSignatures: false,
     showFooter: false,
     showBarcode: true,
     showQrCode: false,
@@ -524,8 +611,36 @@ export function renderMillingThermalTemplate(
     ...options,
   };
 
-  const isDelivery = doc.docType === "delivery_note";
-  const title = esc(doc.title || (isDelivery ? "فاتورة تسليم" : "فاتورة استلام"));
+  const docType = String(doc.docType ?? "");
+  const lines = doc.lines ?? [];
+  const classified = lines.map((line) => ({ line, kind: resolveMillingKind(line, docType) }));
+  const grains = classified.filter((x) => x.kind === "grain_intake").map((x) => x.line);
+  const outputs = classified.filter((x) => x.kind === "milling_output").map((x) => x.line);
+  const deliveries = classified.filter((x) => x.kind === "delivery").map((x) => x.line);
+  const services = classified.filter((x) => x.kind === "service").map((x) => x.line);
+  const items = classified.filter((x) => x.kind === "item").map((x) => x.line);
+
+  const variant: "intake" | "milling" | "delivery" | "invoice" =
+    docType === "delivery_note" || deliveries.length > 0
+      ? "delivery"
+      : outputs.length > 0
+        ? "milling"
+        : grains.length > 0
+          ? "intake"
+          : "invoice";
+  const theme = {
+    intake: { accent: "#a15c07", soft: "#fdf6e7", line: "#f0d9a8", label: "حبوب العميل (أمانة)" },
+    milling: { accent: "#3f3cbb", soft: "#f0f1fe", line: "#cfd2fb", label: "تشغيل الطحن" },
+    delivery: { accent: "#047857", soft: "#ecfdf5", line: "#b7ebd3", label: "تسليم للعميل" },
+    invoice: { accent: "#1f2937", soft: "#f6f7f9", line: "#e3e6ea", label: "" },
+  }[variant];
+  const defaultTitle = {
+    intake: "سند استلام حبوب",
+    milling: "سند تشغيل الطحن",
+    delivery: "سند تسليم نواتج الطحن",
+    invoice: "فاتورة",
+  }[variant];
+  const title = esc(doc.title || defaultTitle);
 
   const rawCompanyName =
     doc.company?.arabicName ||
@@ -539,11 +654,7 @@ export function renderMillingThermalTemplate(
     doc.company?.phone || companyProfile.phone || companyProfile.contacts[0] || "",
   );
   const logoUrl = doc.company?.logo || companyProfile.logoUrl;
-  const logoHtml =
-    opts.showLogo && logoUrl
-      ? `<img class="company-logo" src="${esc(logoUrl)}" alt="${compName}" />`
-      : "";
-  const barcodeHtml = opts.showBarcode && doc.number ? generateBarcodeSvg(doc.number, 38) : "";
+  const barcodeHtml = opts.showBarcode && doc.number ? generateBarcodeSvg(doc.number, 34) : "";
   const qrPayload = buildDocumentQrPayload({
     id: doc.id,
     number: doc.number,
@@ -552,127 +663,165 @@ export function renderMillingThermalTemplate(
   });
   const qrHtml = opts.showQrCode && doc.number ? generateQrCodeSvg(qrPayload, 72) : "";
 
-  const linesHtml = doc.lines
-    ? doc.lines
-        .map((l, idx) => {
-          const isCustody =
-            (l.price === 0 || l.price === undefined) && (l.total === 0 || l.total === undefined);
-          const displayedUnit = isCustody || isDelivery ? "" : l.unit || "";
-          return `
-      <div class="hairline-row" style="${idx < doc.lines.length - 1 ? "border-bottom: 1px solid rgba(0, 0, 0, 0.08);" : ""}">
-        <div style="font-weight: 800; font-size: 12px; color: #000;">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
-        <div style="display:flex; justify-content:space-between; font-size: 11px; margin-top: 2px;">
-          <span>${l.qty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${!isCustody && !isDelivery ? ` × ${money(l.price)}` : ""}</span>
-          <span style="font-weight:800; color: ${isCustody ? "#059669" : "#000"};">
-            ${isCustody ? (isDelivery ? "تسليم للعميل" : "حبوب مستلمة") : !isDelivery ? money(l.total) : "تسليم"}
-          </span>
-        </div>
-        ${
-          !isDelivery && l.previousQty !== undefined
-            ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 2px;">
-                <span>السابق: ${l.previousQty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${l.previousKg !== undefined ? ` / ${l.previousKg} كجم` : ""}</span>
-                <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${l.remainingKg !== undefined ? ` / ${l.remainingKg} كجم` : ""}</span>
-              </div>`
-            : ""
-        }
-        ${l.note ? `<div style="font-size: 10px; color: #555; margin-top: 1px;">${esc(l.note)}</div>` : ""}
-      </div>`;
-        })
-        .join("")
+  const meta = (label: string, value: string | undefined, dir = "auto") =>
+    value && String(value).trim()
+      ? `<div class="mt-meta-row"><span>${esc(label)}</span><strong dir="${dir}">${esc(String(value))}</strong></div>`
+      : "";
+  const relatedInvoice = doc.relatedRef?.replace(/^\s*فاتورة\s+(?:رسمية|الأجور)\s*/i, "").trim();
+
+  const bagsOf = (line: DocumentLine) =>
+    line.bags !== undefined
+      ? Number(line.bags) || 0
+      : line.unit === "كجم"
+        ? 0
+        : Number(line.qty) || 0;
+  const kgOf = (line: DocumentLine, fallback?: number) =>
+    line.kg !== undefined ? Number(line.kg) : fallback !== undefined ? fallback : undefined;
+  const bagSizeOf = (line: DocumentLine) => {
+    if (line.bagSizeKg && line.bagSizeKg > 0) return Number(line.bagSizeKg);
+    const bags = bagsOf(line);
+    const kg = kgOf(line, line.currentKg ?? line.remainingKg);
+    return bags > 0 && kg && kg > 0 ? kg / bags : 0;
+  };
+  // أصناف الأمانات تُطبع بعدد مجرد بلا نص وحدة (قرار سابق)، مع سعة الكيس توضيحًا.
+  const bagsCell = (line: DocumentLine) => {
+    const bags = bagsOf(line);
+    if (bags <= 0) return "—";
+    const size = bagSizeOf(line);
+    const unit =
+      line.unit && line.unit !== "كجم" && line.unit !== "كيس" ? ` ${esc(line.unit)}` : "";
+    return `${qtyText(bags)}${unit}${size > 0 ? ` <small>(سعة ${formatPrintQuantity(size)} كجم)</small>` : ""}`;
+  };
+
+  const metric = (label: string, value: string, strong = false) =>
+    `<div class="mt-metric${strong ? " strong" : ""}"><span>${esc(label)}</span><b dir="auto">${value}</b></div>`;
+
+  const grainCard = (line: DocumentLine) => {
+    const kg = kgOf(line, line.remainingKg ?? line.currentKg);
+    const remainingBags = line.remainingQty;
+    return `<article class="mt-card">
+      <header><strong>${esc(stripMillingPrefix(line.product))}</strong>${
+        line.code ? `<em dir="ltr">${esc(line.code)}</em>` : ""
+      }</header>
+      <div class="mt-metrics">
+        ${metric("العدد", bagsCell(line))}
+        ${metric("الوزن الصافي", kgText(kg), true)}
+        ${remainingBags !== undefined && remainingBags !== null ? metric("غير المطحون", qtyText(remainingBags)) : ""}
+      </div>
+    </article>`;
+  };
+
+  const outputCard = (line: DocumentLine) => {
+    const produced = line.previousQty;
+    const delivered =
+      produced !== undefined && line.remainingQty !== undefined
+        ? Math.max(0, produced - line.remainingQty)
+        : undefined;
+    return `<article class="mt-card">
+      <header><strong>${esc(stripMillingPrefix(line.product))}</strong></header>
+      <div class="mt-metrics">
+        ${metric("المنتَج", bagsCell(line))}
+        ${metric("الوزن", kgText(kgOf(line, line.previousKg)), true)}
+        ${delivered !== undefined ? metric("المسلَّم", qtyText(delivered)) : ""}
+        ${line.remainingQty !== undefined ? metric("المتبقي", `${qtyText(line.remainingQty)}${line.remainingKg !== undefined ? `<small> / ${kgText(line.remainingKg)}</small>` : ""}`) : ""}
+      </div>
+    </article>`;
+  };
+
+  const deliveryCard = (line: DocumentLine) => {
+    const deliveredKg = kgOf(line, line.currentKg);
+    return `<article class="mt-card">
+      <header><strong>${esc(stripMillingPrefix(line.product))}</strong><span class="mt-chip">مسلَّم</span></header>
+      <div class="mt-metrics">
+        ${metric("المسلَّم الآن", bagsCell(line), true)}
+        ${metric("الوزن المسلَّم", kgText(deliveredKg), true)}
+      </div>
+      ${opts.showNotes && line.note && !/^\d[\d.,]*\s*كجم$/.test(line.note.trim()) ? `<p class="mt-note">${esc(line.note)}</p>` : ""}
+    </article>`;
+  };
+
+  const itemRow = (line: DocumentLine) => {
+    const lineTotal = line.total ?? (Number(line.qty) || 0) * (Number(line.price) || 0);
+    return `<div class="mt-item">
+      <div class="mt-item-head"><strong>${esc(productNameWithoutUnit(line.product, line.unit))}</strong><b>${money(lineTotal)}</b></div>
+      <div class="mt-item-sub"><span dir="auto">${qtyText(line.qty)}${line.unit ? ` ${esc(line.unit)}` : ""}${
+        line.price !== undefined ? ` × ${money(line.price)}` : ""
+      }</span>${(line.discount || 0) > 0 ? `<span>خصم ${money(line.discount)}</span>` : ""}</div>
+      ${opts.showNotes && line.note ? `<p class="mt-note">${esc(line.note)}</p>` : ""}
+    </div>`;
+  };
+
+  const sumBy = (arr: DocumentLine[], pick: (l: DocumentLine) => number | undefined) =>
+    arr.reduce((acc, l) => acc + (Number(pick(l)) || 0), 0);
+  const summaryStrip = (
+    arr: DocumentLine[],
+    kgPick: (l: DocumentLine) => number | undefined,
+    label: string,
+  ) => {
+    if (arr.length < 2) return "";
+    const bags = sumBy(arr, bagsOf);
+    const kg = sumBy(arr, kgPick);
+    return `<div class="mt-strip"><span>${esc(label)}</span><b>${bags > 0 ? `${qtyText(bags)} كيس` : ""}${bags > 0 && kg > 0 ? " · " : ""}${kg > 0 ? kgText(kg) : ""}</b></div>`;
+  };
+
+  const section = (heading: string, body: string, extra = "") =>
+    body
+      ? `<section class="mt-section"><h2><i></i>${esc(heading)}</h2>${body}${extra}</section>`
+      : "";
+
+  const bodyHtml = [
+    section(
+      "الحبوب المستلمة",
+      grains.map(grainCard).join(""),
+      summaryStrip(grains, (l) => kgOf(l, l.remainingKg ?? l.currentKg), "إجمالي المستلم"),
+    ),
+    section(
+      "نواتج الطحن",
+      outputs.map(outputCard).join(""),
+      summaryStrip(outputs, (l) => kgOf(l, l.previousKg), "إجمالي النواتج"),
+    ),
+    section(
+      "الكميات المسلَّمة",
+      deliveries.map(deliveryCard).join(""),
+      summaryStrip(deliveries, (l) => kgOf(l, l.currentKg), "إجمالي المسلَّم"),
+    ),
+    section("البنود", items.map(itemRow).join("")),
+    section("أجور الخدمة", services.map(itemRow).join("")),
+  ].join("");
+
+  const finRow: FinancialRowRenderer = (label, valueHtml, tone = "default") =>
+    `<div class="mt-fin-row tone-${tone}"><span>${esc(label)}</span><b>${valueHtml}</b></div>`;
+  const hasMoney =
+    opts.showFinancialDetails &&
+    (services.length > 0 || items.length > 0 || (Number(doc.total) || 0) > 0);
+  const balance =
+    doc.balance !== undefined && doc.balance !== null
+      ? Number(doc.balance)
+      : doc.paid !== undefined
+        ? Math.max(0, (Number(doc.total) || 0) - (Number(doc.paid) || 0))
+        : 0;
+  const financialHtml = hasMoney
+    ? `<section class="mt-fin">
+        ${doc.subtotal !== undefined && Math.abs((doc.subtotal ?? 0) - (doc.total ?? 0)) > 0.0001 ? finRow("المجموع", money(doc.subtotal)) : ""}
+        ${(doc.discount || 0) > 0 ? finRow("الخصم", money(doc.discount, "-"), "negative") : ""}
+        ${(doc.tax || 0) > 0 ? finRow("الضريبة", money(doc.tax, "+")) : ""}
+        <div class="mt-total"><span>الإجمالي</span><b>${money(doc.total)}</b></div>
+        ${renderCurrencyRows(doc, true, finRow, { compact: true })}
+        ${renderSettlementRows({ ...doc, partyBalanceAfter: undefined, change: undefined }, true, finRow)}
+        ${doc.paid !== undefined ? finRow("المدفوع", money(doc.paid), "positive") : ""}
+        ${renderPaymentRows(doc, true, finRow)}
+        ${(doc.change || 0) > 0 ? finRow("الباقي للعميل", money(doc.change), "muted") : ""}
+        ${balance > 0.0001 ? `<div class="mt-due"><span>المتبقي على العميل</span><b>${money(balance)}</b></div>` : ""}
+        ${doc.partyBalanceAfter !== undefined && doc.partyBalanceAfter !== null ? renderSettlementRows({ ...doc, advanceApplied: undefined, change: undefined }, true, finRow) : ""}
+      </section>`
     : "";
 
-  const intakeGrains = doc.lines.filter((line) => line.product.trim().startsWith("حبوب مستلمة:"));
-  const hasMillingOutputs = doc.lines.some((line) => line.product.trim().startsWith("ناتج طحن:"));
-  const isMillingIntake =
-    doc.docType === "mill_document" && intakeGrains.length > 0 && !hasMillingOutputs;
-  const isMillingOperation = ["mill_document", "delivery_note", "daily_ticket"].includes(
-    String(doc.docType),
-  );
-  const useCompactReceiptLayout = isMillingIntake || !isMillingOperation;
-  const formatReceiptNumber = (value: number) =>
-    new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value);
-
-  if (useCompactReceiptLayout) {
-    const metadataRow = (label: string, value: string, dir = "auto") =>
-      `<div class="receipt-meta-row"><span class="receipt-meta-label">${esc(label)}</span><strong class="receipt-meta-value" dir="${dir}">${esc(value)}</strong></div>`;
-
-    const grainCards = intakeGrains
-      .map((line) => {
-        const grainName = line.product.replace(/^حبوب مستلمة:\s*/i, "");
-        const quantity = Number(line.qty) || 0;
-        const weight = Number(line.remainingKg ?? line.currentKg ?? 0);
-        const isBagQuantity = line.unit === "كيس" || !line.unit;
-        const quantityText = isBagQuantity
-          ? formatReceiptNumber(quantity)
-          : `${formatReceiptNumber(quantity)} ${esc(line.unit)}`;
-        const weightText = weight > 0 ? `${formatReceiptNumber(weight)} كجم` : "—";
-
-        return `<div class="grain-card">
-          <div class="grain-detail-row"><span>نوع الحبوب:</span><strong>${esc(grainName)}</strong></div>
-          <div class="grain-detail-row"><span>العدد:</span><strong dir="auto">${quantityText}</strong></div>
-          <div class="grain-detail-row"><span>الوزن الصافي:</span><strong dir="auto">${weightText}</strong></div>
-        </div>`;
-      })
-      .join("");
-
-    const otherLines = isMillingIntake
-      ? doc.lines.filter((line) => !intakeGrains.includes(line))
-      : [];
-    const serviceRows = otherLines
-      .map(
-        (line) => `<div class="receipt-meta-row service-row">
-          <span>${esc(line.product)}</span>
-          <strong dir="auto">${money(line.total ?? line.qty * (line.price ?? 0))}</strong>
-        </div>${opts.showNotes && line.note ? `<div class="receipt-note">${esc(line.note)}</div>` : ""}`,
-      )
-      .join("");
-    const invoiceItemCards = isMillingIntake
-      ? ""
-      : doc.lines
-          .map((line) => {
-            const quantity =
-              `${formatReceiptNumber(Number(line.qty) || 0)} ${line.unit ? esc(line.unit) : ""}`.trim();
-            const details =
-              line.price !== undefined ? `${quantity} × ${money(line.price)}` : quantity;
-            const lineTotal = line.total ?? line.qty * (line.price ?? 0);
-            return `<div class="grain-card invoice-item-card">
-              <div class="invoice-item-heading"><strong>${esc(productNameWithoutUnit(line.product, line.unit))}</strong><strong dir="auto">${money(lineTotal)}</strong></div>
-              <div class="grain-detail-row"><span>الكمية والسعر:</span><strong dir="auto">${details}</strong></div>
-              ${opts.showNotes && line.note ? `<div class="receipt-note">${esc(line.note)}</div>` : ""}
-            </div>`;
-          })
-          .join("");
-    const relatedInvoice = doc.relatedRef?.replace(/^\s*فاتورة\s+(?:رسمية|الأجور)\s*/i, "").trim();
-    const logoUrl = doc.company?.logo || companyProfile.logoUrl;
-    const receiptLogo =
-      opts.showLogo && logoUrl
-        ? `<img class="receipt-logo" src="${esc(logoUrl)}" alt="${esc(doc.company?.arabicName || doc.company?.name || companyProfile.arabicName || companyProfile.name)}" />`
-        : "";
-    const note =
-      opts.showNotes && doc.notes
-        ? `<div class="receipt-note"><strong>ملاحظة:</strong> ${esc(doc.notes)}</div>`
-        : "";
-    const companyHeader = !isMillingIntake
-      ? `<header class="receipt-company">
-          ${opts.showLogo && logoUrl ? `<img class="receipt-logo" src="${esc(logoUrl)}" alt="${esc(compName)}" />` : ""}
-          ${opts.showCompanyInfo && compName ? `<strong class="receipt-company-name">${compName}</strong>` : ""}
-          ${opts.showCompanyInfo && compAddress ? `<div>${compAddress}</div>` : ""}
-          ${opts.showCompanyInfo && compPhone ? `<div dir="ltr">${compPhone}</div>` : ""}
-          <div class="receipt-document-title">${title}</div>
-        </header>`
-      : "";
-    const financialRows = opts.showFinancialDetails
-      ? `<section class="receipt-financials">
-          ${!isMillingIntake && doc.subtotal !== undefined ? `<div class="receipt-meta-row"><span>المجموع:</span><strong dir="auto">${money(doc.subtotal)}</strong></div>` : ""}
-          ${!isMillingIntake && (doc.discount || 0) > 0 ? `<div class="receipt-meta-row"><span>الخصم:</span><strong dir="auto">-${money(doc.discount)}</strong></div>` : ""}
-          ${!isMillingIntake && (doc.tax || 0) > 0 ? `<div class="receipt-meta-row"><span>الضريبة:</span><strong dir="auto">${money(doc.tax)}</strong></div>` : ""}
-          <div class="receipt-meta-row"><span>الإجمالي:</span><strong dir="auto">${money(doc.total)}</strong></div>
-          ${doc.paid !== undefined ? `<div class="receipt-meta-row"><span>المدفوع:</span><strong dir="auto">${money(doc.paid)}</strong></div>` : ""}
-          ${(doc.balance || 0) > 0 ? `<div class="receipt-meta-row balance-row"><span>المتبقي:</span><strong dir="auto">${money(doc.balance)}</strong></div>` : ""}
-        </section>`
+  const signatures =
+    opts.showSignatures && variant !== "invoice"
+      ? `<div class="mt-signs"><div><span></span>${variant === "delivery" ? "المستلم" : "العميل"}</div><div><span></span>أمين المستودع</div></div>`
       : "";
 
-    return `<!doctype html>
+  return `<!doctype html>
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="utf-8" />
@@ -680,197 +829,88 @@ export function renderMillingThermalTemplate(
   <style>
     @page { size: var(--print-paper-width, 80mm) auto; margin: 0; }
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .milling-intake-receipt { width: var(--print-paper-width, 80mm); margin: 0 auto; padding: 5mm 4mm; font-size: 11px; line-height: 1.4; }
-    .receipt-logo { display:block; max-width:30mm; max-height:14mm; object-fit:contain; margin:0 auto 5px; }
-    .receipt-company { margin-bottom:7px; padding-bottom:6px; border-bottom:1px dashed #cbd5e1; text-align:center; color:#475467; font-size:10px; }
-    .receipt-company-name { display:block; color:#111827; font-size:14px; font-weight:900; }
-    .receipt-document-title { display:inline-block; margin-top:4px; padding:2px 9px; border:1px solid #111827; border-radius:999px; color:#111827; font-weight:800; }
-    .receipt-meta { padding: 0 1px 5px; }
-    .receipt-meta-row, .grain-detail-row { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:2px 0; }
-    .receipt-meta-label, .grain-detail-row > span { flex:0 0 29%; color:#667085; text-align:right; }
-    .receipt-meta-value, .grain-detail-row > strong { flex:1; min-width:0; color:#111827; font-weight:800; text-align:left; overflow-wrap:anywhere; }
-    .receipt-divider { border:0; border-top:1px dashed #cbd5e1; margin:7px 0; }
-    .grain-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:5px 0; }
-    .grain-heading h1 { margin:0; font-size:12px; font-weight:900; color:#111827; }
-    .custody-badge { flex:0 0 auto; border-radius:999px; padding:2px 8px; background:#fff1c2; color:#7a4b00; font-size:9.5px; font-weight:900; }
-    .grain-card { margin:5px 0; padding:7px 9px; border:1px solid #e4e7ec; border-radius:14px; background:#f8fafc; }
-    .invoice-item-heading { display:flex; justify-content:space-between; gap:8px; padding-bottom:3px; color:#111827; font-weight:800; }
-    .receipt-section-heading { margin:5px 0; font-weight:900; }
-    .grain-detail-row { padding:1.5px 0; }
-    .service-section, .receipt-financials { margin-top:7px; padding-top:5px; border-top:1px dashed #cbd5e1; }
-    .service-row { font-size:10.5px; }
-    .balance-row { color:#b42318; }
-    .receipt-note { margin-top:4px; color:#475467; font-size:9.5px; overflow-wrap:anywhere; }
-    .code-wrap { margin:6px auto; text-align:center; max-width:100%; overflow:hidden; }
+    html, body { margin:0; padding:0; background:#fff; color:#111827; font-family:'IBM Plex Sans Arabic','Cairo','Segoe UI',Tahoma,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .mt { --a:${theme.accent}; --soft:${theme.soft}; --ln:${theme.line}; width:var(--print-paper-width, 80mm); margin:0 auto; padding:4.5mm 3.6mm 3mm; font-size:10.5px; line-height:1.45; }
+    .mt-head { text-align:center; padding-bottom:6px; }
+    .mt-logo { display:block; max-width:28mm; max-height:13mm; object-fit:contain; margin:0 auto 4px; }
+    .mt-company { display:block; font-size:14px; font-weight:900; letter-spacing:-.01em; }
+    .mt-contact { color:#4b5563; font-size:9.5px; }
+    .mt-title { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:6px; }
+    .mt-title strong { padding:3px 11px; border-radius:999px; background:var(--a); color:#fff; font-size:11.5px; font-weight:900; }
+    .mt-badge { font-size:9px; font-weight:800; color:var(--a); border:1px solid var(--ln); background:var(--soft); border-radius:999px; padding:2px 7px; }
+    .mt-status { margin-top:4px; font-size:9.5px; color:#374151; font-weight:700; }
+    .mt-meta { border-top:1.5px solid var(--a); border-bottom:1px dashed #cbd5e1; padding:5px 1px; }
+    .mt-meta-row { display:flex; justify-content:space-between; gap:8px; padding:1.5px 0; }
+    .mt-meta-row span { color:#6b7280; flex:0 0 auto; }
+    .mt-meta-row strong { font-weight:800; text-align:left; overflow-wrap:anywhere; min-width:0; }
+    .mt-section { margin-top:7px; }
+    .mt-section h2 { display:flex; align-items:center; gap:5px; margin:0 0 4px; font-size:11px; font-weight:900; color:#111827; }
+    .mt-section h2 i { width:6px; height:6px; border-radius:2px; background:var(--a); display:inline-block; }
+    .mt-card { border:1px solid var(--ln); background:var(--soft); border-radius:9px; padding:5px 7px; margin:4px 0; break-inside:avoid; }
+    .mt-card header { display:flex; justify-content:space-between; align-items:center; gap:6px; padding-bottom:3px; margin-bottom:3px; border-bottom:1px dashed var(--ln); }
+    .mt-card header strong { font-size:11.5px; font-weight:900; }
+    .mt-card header em { font-style:normal; font-size:9px; color:#6b7280; }
+    .mt-chip { font-size:8.5px; font-weight:900; color:#fff; background:var(--a); border-radius:999px; padding:1px 6px; }
+    .mt-metrics { display:grid; grid-template-columns:1fr 1fr; gap:2px 8px; }
+    .mt-metric { display:flex; flex-direction:column; min-width:0; }
+    .mt-metric span { color:#6b7280; font-size:8.8px; }
+    .mt-metric b { font-size:10.8px; font-weight:800; overflow-wrap:anywhere; }
+    .mt-metric.strong b { color:var(--a); font-size:11.5px; font-weight:900; }
+    .mt-metric small, .mt-item small { font-size:8.8px; color:#6b7280; font-weight:700; }
+    .mt-strip { display:flex; justify-content:space-between; gap:6px; margin-top:4px; padding:4px 7px; border-radius:7px; background:var(--a); color:#fff; font-weight:800; font-size:10px; }
+    .mt-item { padding:4px 0; border-bottom:1px dashed #e5e7eb; }
+    .mt-item:last-child { border-bottom:0; }
+    .mt-item-head { display:flex; justify-content:space-between; gap:8px; font-weight:800; }
+    .mt-item-sub { display:flex; justify-content:space-between; gap:8px; color:#4b5563; font-size:9.5px; margin-top:1px; }
+    .mt-note { margin:3px 0 0; color:#4b5563; font-size:9px; overflow-wrap:anywhere; }
+    .mt-fin { margin-top:8px; padding-top:5px; border-top:1px dashed #cbd5e1; }
+    .mt-fin-row { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:1.5px 0; }
+    .mt-fin-row span { color:#4b5563; }
+    .mt-fin-row b { font-weight:800; text-align:left; }
+    .mt-fin-row.tone-muted span, .mt-fin-row.tone-muted b { color:#6b7280; font-weight:700; font-size:9.8px; }
+    .mt-fin-row.tone-accent b { color:var(--a); }
+    .mt-fin-row.tone-positive b { color:#047857; }
+    .mt-fin-row.tone-negative b { color:#b42318; }
+    .mt-total { display:flex; justify-content:space-between; align-items:center; margin:4px 0; padding:5px 8px; border-radius:8px; background:#111827; color:#fff; font-size:12.5px; font-weight:900; }
+    .mt-due { display:flex; justify-content:space-between; margin-top:4px; padding:4px 8px; border-radius:8px; border:1.2px solid #b42318; color:#b42318; font-weight:900; }
+    .mt-notes { margin-top:7px; padding:5px 7px; border-radius:8px; background:#f9fafb; border:1px solid #eef0f3; color:#374151; font-size:9.2px; }
+    .mt-signs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; text-align:center; font-size:9px; color:#4b5563; }
+    .mt-signs span { display:block; height:16px; border-bottom:1px solid #9ca3af; margin-bottom:2px; }
+    .code-wrap { margin:7px auto 2px; text-align:center; max-width:100%; overflow:hidden; }
+    .mt-rights { text-align:center; font-size:7.5px; color:#9ca3af; padding:3px 0 0; }
     ${UNIVERSAL_FOOTER_CSS}
-    @media screen { body { background:#f2f4f7; padding:14px 0; } .milling-intake-receipt { background:#fff; box-shadow:0 2px 16px rgba(16,24,40,.12); } }
+    @media screen { body { background:#eef1f5; padding:14px 0; } .mt { background:#fff; box-shadow:0 2px 18px rgba(16,24,40,.12); border-radius:4px; } }
   </style>
 </head>
 <body>
-  <main class="milling-intake-receipt">
-    ${isMillingIntake ? receiptLogo : companyHeader}
-    <section class="receipt-meta">
-      ${opts.showDocNumberDate ? metadataRow(isMillingIntake ? "رقم الفاتورة:" : "رقم المستند:", doc.number, "ltr") : ""}
-      ${opts.showDocNumberDate && relatedInvoice ? metadataRow(isMillingIntake ? "فاتورة الأجور:" : "المرجع:", relatedInvoice, "ltr") : ""}
-      ${opts.showDocNumberDate && doc.date ? metadataRow("التاريخ:", formatPrintedDateTime(doc.date), "ltr") : ""}
-      ${opts.showCustomerInfo && doc.partyName ? metadataRow(doc.partyLabel || "العميل:", doc.partyName) : ""}
-      ${opts.showCustomerInfo && doc.partyPhone ? metadataRow("الهاتف:", doc.partyPhone, "ltr") : ""}
-      ${!isMillingIntake && opts.showMovementInfo && doc.warehouse ? metadataRow("المستودع:", doc.warehouse) : ""}
-      ${!isMillingIntake && opts.showPaymentInfo && doc.payment ? metadataRow("طريقة الدفع:", doc.payment) : ""}
-      ${!isMillingIntake && doc.operatorName ? metadataRow("البائع / المستخدم:", doc.operatorName) : ""}
+  <main class="mt mt-${variant}">
+    <header class="mt-head">
+      ${opts.showLogo && logoUrl ? `<img class="mt-logo" src="${esc(logoUrl)}" alt="${compName}" />` : ""}
+      ${opts.showCompanyInfo && compName ? `<strong class="mt-company">${compName}</strong>` : ""}
+      ${opts.showCompanyInfo && (compAddress || compPhone) ? `<div class="mt-contact">${[compAddress, compPhone ? `<span dir="ltr">${compPhone}</span>` : ""].filter(Boolean).join(" · ")}</div>` : ""}
+      <div class="mt-title"><strong>${title}</strong>${theme.label ? `<span class="mt-badge">${esc(theme.label)}</span>` : ""}</div>
+      ${doc.status ? `<div class="mt-status">${esc(doc.status)}</div>` : ""}
+    </header>
+    <section class="mt-meta">
+      ${opts.showDocNumberDate ? meta("رقم المستند", doc.number, "ltr") : ""}
+      ${opts.showDocNumberDate && relatedInvoice ? meta("فاتورة الأجور", relatedInvoice, "ltr") : ""}
+      ${opts.showDocNumberDate && doc.date ? meta("التاريخ", formatPrintedDateTime(doc.date), "ltr") : ""}
+      ${opts.showCustomerInfo ? meta(String(doc.partyLabel || "العميل").replace(/[:：]\s*$/, ""), doc.partyName) : ""}
+      ${opts.showCustomerInfo ? meta("الهاتف", doc.partyPhone, "ltr") : ""}
+      ${opts.showMovementInfo ? meta("المستودع", doc.warehouse) : ""}
+      ${opts.showPaymentInfo && hasMoney && doc.payment && doc.payment !== "—" ? meta("طريقة الدفع", doc.payment) : ""}
+      ${meta("المستخدم", doc.operatorName)}
     </section>
-    <hr class="receipt-divider" />
-    ${
-      isMillingIntake
-        ? `<section class="grain-section">
-          <div class="grain-heading"><h1>تفاصيل الحبوب المستلمة:</h1><span class="custody-badge">حبوب العميل</span></div>
-          ${grainCards}
-        </section>`
-        : `<section class="invoice-items-section"><div class="receipt-section-heading">تفاصيل البنود:</div>${invoiceItemCards || `<div class="grain-card">لا توجد بنود</div>`}</section>`
-    }
-    ${serviceRows ? `<section class="service-section">${serviceRows}</section>` : ""}
-    ${financialRows}
-    ${note}
-    ${barcodeHtml ? `<div class="code-wrap barcode-wrap">${barcodeHtml}</div>` : ""}
-    ${qrHtml ? `<div class="code-wrap qr-wrap">${qrHtml}</div>` : ""}
+    ${bodyHtml || `<section class="mt-section"><div class="mt-card">${esc(doc.title)} — ${money(doc.total)}</div></section>`}
+    ${financialHtml}
+    ${opts.showFinancialDetails && hasMoney && (doc.total || 0) > 0 ? `<div class="mt-notes mt-words">${esc(numberToArabicWords(doc.total ?? 0, doc.currencyCode || c))}</div>` : ""}
+    ${opts.showNotes && doc.notes ? `<div class="mt-notes">${esc(doc.notes)}</div>` : ""}
+    ${signatures}
+    ${barcodeHtml ? `<div class="code-wrap">${barcodeHtml}</div>` : ""}
+    ${qrHtml ? `<div class="code-wrap">${qrHtml}</div>` : ""}
     ${opts.showFooter ? renderUniversalFooter(companyProfile, rtl, true) : ""}
-    <div style="text-align:center;font-size:7.5px;color:#9ca3af;padding:2px 0">${COMPANY_RIGHTS_TEXT}</div>
+    <div class="mt-rights">${COMPANY_RIGHTS_TEXT}</div>
   </main>
-</body>
-</html>`;
-  }
-
-  return `<!DOCTYPE html>
-<html dir="${rtl ? "rtl" : "ltr"}" lang="${rtl ? "ar" : "en"}">
-<head>
-  <meta charset="utf-8" />
-  <title>${esc(doc.number)}</title>
-  <style>
-    @page { size: var(--print-paper-width, 80mm) auto; margin: 0; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      width: var(--print-paper-width, 80mm);
-      margin: 0 auto;
-      padding: 8px 6px;
-      font-size: 12px;
-      color: #000;
-      background: #fff;
-    }
-    .center { text-align: center; }
-    .bold { font-weight: bold; }
-    .hairline-divider {
-      border-bottom: 1px solid rgba(0, 0, 0, 0.12);
-      margin: 6px 0;
-    }
-    .hairline-row {
-      padding: 4px 0;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-    }
-    .flex-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin: 3px 0;
-    }
-    .badge {
-      display: inline-block;
-      border: 1px solid #000;
-      padding: 2px 8px;
-      border-radius: 99px;
-      font-weight: 800;
-      font-size: 11.5px;
-      margin: 4px 0;
-    }
-    .company-logo { display:block; max-width:28mm; max-height:14mm; object-fit:contain; margin:0 auto 4px; }
-    .code-wrap { text-align:center; margin:6px auto; max-width:100%; overflow:hidden; }
-    .box {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 6px 8px;
-      margin: 6px 0;
-    }
-    .inama-footer {
-      text-align: center;
-      font-size: 9.5px;
-      font-weight: 800;
-      color: #333;
-      margin-top: 10px;
-      padding-top: 6px;
-      border-top: 1px solid rgba(0, 0, 0, 0.12);
-    }
-  </style>
-</head>
-<body onload="window.print()">
-  <div class="center">
-    ${logoHtml}
-    ${opts.showCompanyInfo ? `<div style="font-size: 16px; font-weight: 900;">${compName}</div>` : ""}
-    ${opts.showCompanyInfo && compAddress ? `<div>${compAddress}</div>` : ""}
-    ${opts.showCompanyInfo && compPhone ? `<div>هاتف: ${compPhone}</div>` : ""}
-    <div class="badge">${title}</div>
-  </div>
-
-  <div class="hairline-divider"></div>
-
-  ${
-    opts.showDocNumberDate
-      ? `
-  <div class="flex-row"><span>رقم المستند:</span><span class="bold">${esc(doc.number)}</span></div>
-  <div class="flex-row"><span>التاريخ:</span><span>${esc(formatPrintedDateTime(doc.date))}</span></div>`
-      : ""
-  }
-
-  ${
-    opts.showCustomerInfo && doc.partyName
-      ? `
-  <div class="flex-row"><span>العميل:</span><span class="bold">${esc(doc.partyName)}</span></div>
-  ${doc.partyPhone ? `<div class="flex-row"><span>الهاتف:</span><span>${esc(doc.partyPhone)}</span></div>` : ""}`
-      : ""
-  }
-  ${doc.operatorName ? `<div class="flex-row"><span>البائع / المستخدم:</span><span class="bold">${esc(doc.operatorName)}</span></div>` : ""}
-
-  <div class="hairline-divider"></div>
-
-  ${
-    doc.lines && doc.lines.length > 0
-      ? `<div class="box">${linesHtml}</div>`
-      : `
-  <div class="box">
-    <div class="flex-row"><span>بيان العملية:</span><span class="bold">${esc(doc.title)}</span></div>
-    <div class="flex-row"><span>المبلغ:</span><span class="bold">${money(doc.total)}</span></div>
-  </div>`
-  }
-
-  <div class="hairline-divider"></div>
-
-  ${
-    opts.showFinancialDetails && !isDelivery
-      ? `
-  <div class="flex-row"><span>المجموع:</span><span>${money(doc.subtotal || doc.total)}</span></div>
-  ${(doc.discount || 0) > 0 ? `<div class="flex-row"><span>الخصم:</span><span>-${money(doc.discount)}</span></div>` : ""}
-  <div class="hairline-divider"></div>
-  <div class="flex-row" style="font-size: 13.5px; font-weight: 900;"><span>الإجمالي النهائي:</span><span>${money(doc.total)}</span></div>
-  ${doc.paid !== undefined ? `<div class="flex-row"><span>المدفوع:</span><span class="bold">${money(doc.paid)}</span></div>` : ""}
-  ${(doc.balance || 0) > 0 ? `<div class="flex-row" style="color: #dc2626; font-weight: bold;"><span>المتبقي ذمة:</span><span>${money(doc.balance)}</span></div>` : ""}`
-      : ""
-  }
-
-  ${
-    opts.showNotes && doc.notes
-      ? `
-  <div style="font-size: 10.5px; margin: 4px 0; color: #444; border-top: 1px dashed #ccc; padding-top: 3px;">
-    <strong>ملاحظة:</strong> ${esc(doc.notes)}
-  </div>`
-      : ""
-  }
-
-  ${barcodeHtml ? `<div class="code-wrap barcode-wrap">${barcodeHtml}</div>` : ""}
-  ${qrHtml ? `<div class="code-wrap qr-wrap">${qrHtml}</div>` : ""}
-
-  ${opts.showFooter ? renderUniversalFooter(companyProfile, rtl, true) : ""}
-  <div style="text-align:center;font-size:7.5px;color:#9ca3af;padding:2px 0">${COMPANY_RIGHTS_TEXT}</div>
 </body>
 </html>`;
 }

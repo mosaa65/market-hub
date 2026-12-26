@@ -20,10 +20,17 @@
  */
 
 import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
+import {
   UnifiedDocumentData,
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
   productNameWithoutUnit,
   CustomFieldOptions,
 } from "./types";
@@ -759,9 +766,16 @@ export function renderUnifiedLayout(
       ? (options?.luxuryAccentColor ?? unifiedSettings.luxuryAccentColor)
       : (options?.standardAccentColor ?? unifiedSettings.standardAccentColor)) ??
     null;
-  const c = doc.currency ?? "ر.ي";
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
-  const money = (n?: number) => formatMoney(n ?? 0, c);
+  const money = (n?: number, sign?: "-" | "+") => formatMoney(n ?? 0, c, sign);
+  const partyRow: FinancialRowRenderer = (label, value) =>
+    `<div class="party-card-row"><span>${esc(label)}:</span><b>${value}</b></div>`;
+  const compactItem: FinancialRowRenderer = (label, value) =>
+    `<div class="party-compact-item"><span>${esc(label)}:</span> <b>${value}</b></div>`;
+  const totalsRow: FinancialRowRenderer = (label, value, tone) =>
+    `<div class="totals-row"${tone === "accent" ? ' style="color: var(--accent, #0f766e); font-weight: 700;"' : tone === "negative" ? ' style="color:#b91c1c;font-weight:700"' : tone === "positive" ? ' style="color:#047857;font-weight:700"' : ""}><span>${esc(label)}:</span><span class="num-isolated">${value}</span></div>`;
+  const remaining = Number(doc.balance ?? Math.max(0, (doc.total ?? 0) - (doc.paid ?? 0))) || 0;
   const cachedCompany = getCachedCompanyProfile();
   const company = {
     ...cachedCompany,
@@ -861,8 +875,19 @@ export function renderUnifiedLayout(
       <td class="col-idx">${i + 1}</td>
       <td class="col-desc">
         <div class="prod-name">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
+        ${
+          (l.discount || 0) > 0 || (l.tax || 0) > 0 || l.note
+            ? `<div class="prod-meta" style="font-size:.82em;color:#64748b;margin-top:1px;display:flex;gap:8px;flex-wrap:wrap">${
+                (l.discount || 0) > 0
+                  ? `<span>${rtl ? "خصم" : "Disc."} ${money(l.discount, "-")}</span>`
+                  : ""
+              }${(l.tax || 0) > 0 ? `<span>${rtl ? "ضريبة" : "Tax"} ${money(l.tax, "+")}</span>` : ""}${
+                l.note ? `<span>${esc(l.note)}</span>` : ""
+              }</div>`
+            : ""
+        }
       </td>
-      <td class="col-qty num-isolated">${l.qty} ${l.unit ? esc(l.unit) : ""}</td>
+      <td class="col-qty num-isolated"><span dir="ltr" style="unicode-bidi:isolate">${formatPrintQuantity(Number(l.qty) || 0)}</span>${l.unit ? ` <span class="unit-chip">${esc(l.unit)}</span>` : ""}</td>
       <td class="col-price num-isolated">${money(itemPrice)}</td>
       <td class="col-total num-isolated">${money(itemTotal)}</td>
     </tr>`;
@@ -875,7 +900,7 @@ export function renderUnifiedLayout(
     quantitiesByUnit.set(unit, (quantitiesByUnit.get(unit) ?? 0) + Number(line.qty || 0));
   }
   const quantitySummary = Array.from(quantitiesByUnit.entries())
-    .map(([unit, quantity]) => `${quantity}${unit ? ` ${esc(unit)}` : ""}`)
+    .map(([unit, quantity]) => `${formatPrintQuantity(quantity)}${unit ? ` ${esc(unit)}` : ""}`)
     .join(" · ");
   const itemsTotal = lines.reduce(
     (sum, line) => sum + (line.total ?? Number(line.qty || 0) * Number(line.price ?? 0)),
@@ -983,6 +1008,7 @@ export function renderUnifiedLayout(
         </div>`
             : ""
         }
+        ${opts.showPaymentInfo || opts.showFinancialDetails ? renderCurrencyRows(doc, rtl, partyRow, { includeEquivalent: false }) : ""}
         ${
           opts.showMovementInfo && doc.warehouse
             ? `
@@ -1054,6 +1080,7 @@ export function renderUnifiedLayout(
       </div>`
           : ""
       }
+      ${opts.showPaymentInfo || opts.showFinancialDetails ? renderCurrencyRows(doc, rtl, compactItem, { includeEquivalent: false, compact: true }) : ""}
       ${opts.showMovementInfo && doc.operatorName ? `<div class="party-compact-item"><span>${rtl ? "البائع:" : "Sold by:"}</span> <b>${esc(doc.operatorName)}</b></div>` : ""}
       ${opts.showMovementInfo && doc.warehouse ? `<div class="party-compact-item"><span>المستودع:</span> <b>${esc(doc.warehouse)}</b></div>` : ""}
     </div>`
@@ -1085,7 +1112,7 @@ export function renderUnifiedLayout(
           opts.showFinancialDetails
             ? `
         <div class="tafqeet-box">
-          <span><b>المبلغ كتابةً:</b> ${esc(numberToArabicWords(doc.total ?? 0, doc.currency))}</span>
+          <span><b>المبلغ كتابةً:</b> ${esc(numberToArabicWords(doc.total ?? 0, doc.currencyCode || doc.currency))}</span>
         </div>`
             : ""
         }
@@ -1116,7 +1143,7 @@ export function renderUnifiedLayout(
             ? `
         <div class="totals-row discount-row">
           <span>${L.discount}:</span>
-          <span class="num-isolated">- ${money(doc.discount)}</span>
+          <span class="num-isolated">${money(doc.discount, "-")}</span>
         </div>`
             : ""
         }
@@ -1125,7 +1152,7 @@ export function renderUnifiedLayout(
             ? `
         <div class="totals-row">
           <span>${L.tax}:</span>
-          <span class="num-isolated">+ ${money(doc.tax)}</span>
+          <span class="num-isolated">${money(doc.tax, "+")}</span>
         </div>`
             : ""
         }
@@ -1143,12 +1170,15 @@ export function renderUnifiedLayout(
           <span>${L.paid}:</span>
           <span class="num-isolated" style="font-weight: 700;">${money(doc.paid)}</span>
         </div>
+        ${opts.showPaymentInfo !== false ? renderPaymentRows(doc, rtl, totalsRow) : ""}
+        ${renderSettlementRows(doc, rtl, totalsRow)}
         <div class="totals-row">
           <span>${L.balance}:</span>
-          <span class="num-isolated" style="font-weight: 700; color: ${(doc.total ?? 0) - doc.paid > 0 ? "#b91c1c" : "#047857"};">${money((doc.total ?? 0) - doc.paid)}</span>
+          <span class="num-isolated" style="font-weight: 700; color: ${remaining > 0 ? "#b91c1c" : "#047857"};">${money(remaining)}</span>
         </div>`
             : ""
         }
+        ${renderCurrencyRows(doc, rtl, totalsRow, { equivalentOnly: true })}
       </div>`
           : ""
       }

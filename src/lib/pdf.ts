@@ -9,6 +9,8 @@
  *
  * This module provides the unified PDF generation with Arabic font embedding.
  */
+import type { PrintPaymentLine } from "@/lib/templates/types";
+
 // Phase 5 Optimization: Dynamic lazy-loading of heavy PDF libraries
 async function getPdfLibraries() {
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
@@ -29,6 +31,11 @@ export interface InvoiceLine {
   total: number;
   /** Optional unit name (كيس، كرتون…) shown next to the quantity. */
   unit?: string;
+  /** خصم البند بعملة المستند. */
+  discount?: number;
+  /** ضريبة البند بعملة المستند. */
+  tax?: number;
+  note?: string;
 }
 
 export interface InvoiceDoc {
@@ -59,6 +66,20 @@ export interface InvoiceDoc {
     footerContact?: string;
   };
   currency?: string;
+  /** رمز ISO لعملة المستند — القوالب تشتق منه الرمز والتفقيط. */
+  currencyCode?: string;
+  /** 1 وحدة من عملة المستند = exchangeRate من الأساسية. */
+  exchangeRate?: number;
+  baseCurrencyCode?: string;
+  /** أرجل السداد التفصيلية (مجزأ، بنك، محفظة). */
+  payments?: PrintPaymentLine[];
+  /** المسوّى من رصيد الطرف بعملة المستند. */
+  advanceApplied?: number;
+  /** الباقي المعاد للعميل. */
+  change?: number;
+  /** رصيد حساب الطرف بعد المستند. */
+  partyBalanceAfter?: number;
+  relatedRef?: string;
 }
 
 export interface ReportColumn {
@@ -217,7 +238,7 @@ async function generateInvoicePdfDoc(doc: InvoiceDoc) {
     body: doc.lines.map((l, i) => [
       String(i + 1),
       l.product,
-      String(l.qty),
+      l.unit ? `${formatAmountNumber(Number(l.qty))} ${l.unit}` : String(l.qty),
       m(l.price),
       m(l.total),
     ]),
@@ -246,6 +267,11 @@ async function generateInvoicePdfDoc(doc: InvoiceDoc) {
       [rtl ? "المدفوع" : "Paid", m(doc.paid)],
       [rtl ? "المتبقي" : "Balance", m(doc.total - doc.paid)],
     );
+  if (doc.exchangeRate && doc.exchangeRate !== 1 && doc.currencyCode)
+    totRows.push([
+      rtl ? "سعر الصرف" : "Exchange rate",
+      `1 ${doc.currencyCode} = ${formatAmountNumber(doc.exchangeRate)} ${doc.baseCurrencyCode ?? ""}`.trim(),
+    ]);
 
   pdf.setFontSize(10);
   totRows.forEach((r, i) => {

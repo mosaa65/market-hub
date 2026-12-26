@@ -62,6 +62,10 @@ import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { generateInvoicePDF, type InvoiceDoc } from "@/lib/pdf";
+import {
+  applyInvoiceSettlement,
+  fetchStoredInvoiceSettlement,
+} from "@/lib/printing/document-settlement";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import {
   VortexMetricCard,
@@ -1251,12 +1255,24 @@ export function SalesPage() {
     invoiceLines: Line[] = lines,
   ): Promise<InvoiceDoc | null> {
     if (!invoice) return null;
-    const { data: cs } = await supabase.from("company_settings").select("*").limit(1).maybeSingle();
+    const [{ data: cs }, settlement] = await Promise.all([
+      supabase.from("company_settings").select("*").limit(1).maybeSingle(),
+      fetchStoredInvoiceSettlement("sales", invoice.id, isRtl ? "ar" : "en"),
+    ]);
     const breakdown = resolveSalesStatusBreakdown(invoice);
     const langCode = isRtl ? "ar" : "en";
     const docStatusLabel = getDocumentStatusMeta(breakdown.documentStatus, langCode).label;
     const payStatusLabel = getPaymentStatusMeta(breakdown.paymentStatus, langCode).label;
-    return {
+    // البنود: السعر المُدخل (entered_unit_price) بعملة المستند أصلًا؛ أما المخزن
+    // بالأساسية (unit_price/total) فيُقسم على سعر الصرف حين تكون الفاتورة أجنبية.
+    const rate =
+      settlement?.exchangeRate && settlement.exchangeRate > 0 ? settlement.exchangeRate : 1;
+    const foreignDoc = Boolean(
+      settlement?.currencyCode &&
+      settlement.baseCurrencyCode &&
+      settlement.currencyCode !== settlement.baseCurrencyCode,
+    );
+    const baseDoc: InvoiceDoc = {
       title: isRtl ? "فاتورة مبيعات ضريبية" : "Tax Sales Invoice",
       number: invoice.invoice_number,
       date: invoice.created_at,
@@ -1270,8 +1286,20 @@ export function SalesPage() {
         product: l.products?.name_ar || l.products?.name || "—",
         qty: Number(l.entered_quantity ?? l.quantity),
         unit: (l as any).uom?.name_ar || (l as any).uom?.name || undefined,
-        price: Number(l.entered_unit_price ?? l.unit_price),
-        total: Number(l.total),
+        price:
+          l.entered_unit_price != null
+            ? Number(l.entered_unit_price)
+            : (l as any).original_unit_price != null
+              ? Number((l as any).original_unit_price)
+              : foreignDoc
+                ? Number(l.unit_price) / rate
+                : Number(l.unit_price),
+        total:
+          (l as any).original_total != null
+            ? Number((l as any).original_total)
+            : foreignDoc
+              ? Number(l.total) / rate
+              : Number(l.total),
       })),
       subtotal: Number(invoice.subtotal),
       tax: Number(invoice.tax),
@@ -1292,6 +1320,8 @@ export function SalesPage() {
       currency:
         (cs as any)?.currency_symbol?.trim() || (cs as any)?.currency || (isRtl ? "ريال" : ""),
     };
+    // الرأس مخزن بالأساسية → يُحوّل لعملة المستند، مع سعر الصرف وأرجل السداد.
+    return applyInvoiceSettlement(baseDoc, settlement, { linesInDocumentCurrency: true });
   }
 
   async function doPDF() {

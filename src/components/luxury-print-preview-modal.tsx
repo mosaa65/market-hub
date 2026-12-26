@@ -97,6 +97,8 @@ function toUnifiedData(
   const raw = input as any;
   const rawLines = Array.isArray(raw.lines) ? raw.lines : [];
   const safeLines = rawLines.map((l: any) => ({
+    // نحافظ على كل حقول البند (الخصم، الضريبة، الدور، الأكياس، الوزن…) ثم نوحّد الأساسية.
+    ...(l && typeof l === "object" ? l : {}),
     product: String(l?.product || l?.name || l?.item_name || "صنف"),
     qty: Number(l?.qty ?? l?.quantity ?? 1),
     unit: l?.unit ? String(l.unit) : "",
@@ -114,6 +116,32 @@ function toUnifiedData(
   }));
 
   return {
+    // الحقول المالية الموسعة (العملة، سعر الصرف، أرجل السداد، الرصيد…) تمر كما هي.
+    currencyCode: raw.currencyCode || raw.currency_code || undefined,
+    exchangeRate:
+      raw.exchangeRate !== undefined && raw.exchangeRate !== null
+        ? Number(raw.exchangeRate)
+        : raw.exchange_rate !== undefined && raw.exchange_rate !== null
+          ? Number(raw.exchange_rate)
+          : undefined,
+    baseCurrencyCode: raw.baseCurrencyCode || raw.base_currency_code || undefined,
+    baseCurrency: raw.baseCurrency || undefined,
+    payments: Array.isArray(raw.payments) ? raw.payments : undefined,
+    advanceApplied: raw.advanceApplied !== undefined ? Number(raw.advanceApplied) || 0 : undefined,
+    change: raw.change !== undefined ? Number(raw.change) || 0 : undefined,
+    partyBalanceAfter:
+      raw.partyBalanceAfter !== undefined && raw.partyBalanceAfter !== null
+        ? Number(raw.partyBalanceAfter)
+        : undefined,
+    partyBalanceBefore:
+      raw.partyBalanceBefore !== undefined && raw.partyBalanceBefore !== null
+        ? Number(raw.partyBalanceBefore)
+        : undefined,
+    relatedRef: raw.relatedRef || undefined,
+    movementType: raw.movementType || undefined,
+    destinationWarehouse: raw.destinationWarehouse || undefined,
+    dueDate: raw.dueDate || undefined,
+    revision: raw.revision,
     docType: raw.docType || docType,
     id:
       raw.id !== undefined && raw.id !== null && String(raw.id).length > 0
@@ -145,7 +173,8 @@ function toUnifiedData(
     notes: raw.notes || raw.note || raw.terms,
     lines: safeLines,
     company: raw.company,
-    currency: raw.currency || "ر.ي",
+    // بلا رمز افتراضي ثابت: المحرك يشتقه من رمز ISO أو من عملة المنشأة.
+    currency: raw.currency || undefined,
     options: raw.options,
   };
 }

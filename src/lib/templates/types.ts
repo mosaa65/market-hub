@@ -37,6 +37,35 @@ export interface DocumentLine {
   previousKg?: number;
   remainingKg?: number;
   currentKg?: number;
+  /**
+   * دور البند في مستندات المطحنة (اختياري). القوالب تعتمد عليه بدل تخمين
+   * البادئات النصية «حبوب مستلمة:» و«ناتج طحن:».
+   */
+  kind?: "grain_intake" | "grain_milled" | "milling_output" | "delivery" | "service" | "item";
+  /** عدد الأكياس/العبوات في البند (مستندات الحبوب). */
+  bags?: number;
+  /** الوزن الصافي بالكيلوجرام. */
+  kg?: number;
+  /** سعة الكيس بالكيلوجرام. */
+  bagSizeKg?: number | null;
+}
+
+/** بند سداد واحد يُطبع في الفاتورة (نقد، بنك، محفظة، رصيد عميل…). */
+export interface PrintPaymentLine {
+  /** اسم طريقة الدفع كما يقرؤها العميل. */
+  method: string;
+  /** الصندوق أو الحساب البنكي أو المحفظة. */
+  account?: string;
+  /** المبلغ بعملة المستند. */
+  amount: number;
+  /** عملة الدفع إن اختلفت عن عملة المستند (رمز ISO). */
+  currencyCode?: string | null;
+  /** المبلغ الأصلي بعملة الدفع. */
+  originalAmount?: number | null;
+  /** سعر صرف عملة الدفع: 1 وحدة دفع = rate من العملة الأساسية. */
+  exchangeRate?: number | null;
+  /** رقم الحوالة / الشيك / المرجع. */
+  reference?: string | null;
 }
 
 export interface CompanyDetails {
@@ -110,7 +139,26 @@ export interface UnifiedDocumentData {
   total?: number;
   paid?: number;
   balance?: number;
+  /** رمز عرض عملة المستند (ر.ي، $). يُستنتج من `currencyCode` عند غيابه. */
   currency?: string;
+  /** رمز ISO لعملة المستند (YER، USD). */
+  currencyCode?: string;
+  /** سعر صرف المستند: 1 وحدة من عملة المستند = exchangeRate من العملة الأساسية. */
+  exchangeRate?: number;
+  /** رمز ISO للعملة الأساسية للمنشأة. */
+  baseCurrencyCode?: string;
+  /** رمز عرض العملة الأساسية. */
+  baseCurrency?: string;
+  /** بنود السداد التفصيلية (دفع مجزأ، بنك، محفظة، رصيد عميل). */
+  payments?: PrintPaymentLine[];
+  /** المسوّى من رصيد/دفعة مقدمة للطرف. */
+  advanceApplied?: number;
+  /** الباقي المُعاد للعميل. */
+  change?: number;
+  /** رصيد حساب الطرف بعد المستند (موجب = مدين عليه). */
+  partyBalanceAfter?: number;
+  /** رصيد حساب الطرف قبل المستند. */
+  partyBalanceBefore?: number;
 
   // Notes & Footer
   notes?: string;
@@ -238,7 +286,7 @@ export function escapeHtml(s: unknown): string {
 }
 
 /** Format money and quantities consistently with the POS digit preference. */
-function formatPrintQuantity(value: number): string {
+export function formatPrintQuantity(value: number): string {
   const quantity = Number(value);
   const formatted = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 6,
@@ -260,7 +308,32 @@ export function productNameWithoutUnit(product: unknown, unit?: unknown): string
     .trim();
 }
 
-export function formatMoney(n?: number, cur = ""): string {
-  const formatted = formatAmountNumber(Number(n ?? 0));
-  return `${cur ? `${cur} ` : ""}${toSystemDigits(formatted)}`;
+/**
+ * مبلغ مطبوع: **رمز العملة يسار الرقم دائمًا** في كل القوالب (حراري، A4، A5، PDF).
+ *
+ * يعيد HTML: صندوق `inline-flex` باتجاه LTR يرتب [الإشارة][الرمز][الرقم] من
+ * اليسار إلى اليمين بغض النظر عن اتجاه الصفحة؛ هذا أثبت من الاعتماد على
+ * خوارزمية Bidi وحدها، ويحافظ على الترتيب نفسه في html2canvas وتصدير PDF.
+ *
+ * `sign` يُلصق بالرقم ("-" للخصم، "+" للضريبة). القيمة السالبة تُكتب بإشارة.
+ */
+export function formatMoney(n?: number, cur = "", sign?: "-" | "+"): string {
+  const value = Number(n ?? 0);
+  const safe = Number.isFinite(value) ? value : 0;
+  const negative = safe < 0 && !sign;
+  const formatted = toSystemDigits(formatAmountNumber(Math.abs(safe)));
+  const prefix = sign === "-" || negative ? "−" : sign === "+" ? "+" : "";
+  const symbol = String(cur ?? "").trim();
+  return `<span class="vx-money" dir="ltr" style="display:inline-flex;flex-direction:row;align-items:baseline;gap:.28em;direction:ltr;unicode-bidi:isolate;white-space:nowrap">${
+    symbol
+      ? `<span class="vx-cur" style="font-size:.86em;font-weight:inherit;opacity:.82">${escapeHtml(symbol)}</span>`
+      : ""
+  }<span class="vx-num" dir="ltr" style="direction:ltr;unicode-bidi:isolate">\u2066${prefix}${formatted}\u2069</span></span>`;
+}
+
+/** نسخة نصية (بدون HTML) — للـ QR وESC/POS والنصوص الخام: الرمز أولًا. */
+export function formatMoneyText(n?: number, cur = ""): string {
+  const formatted = toSystemDigits(formatAmountNumber(Number(n ?? 0)));
+  const symbol = String(cur ?? "").trim();
+  return symbol ? `${symbol} ${formatted}` : formatted;
 }
