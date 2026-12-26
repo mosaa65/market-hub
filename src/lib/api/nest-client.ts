@@ -1218,6 +1218,42 @@ export const nestApi = {
       ),
   },
 
+  // Cashier Sessions (E8 فوق M7)
+  /** جلسات الكاشير: فتح بعهدة لكل عملة، إغلاق بعدّ لكل عملة، اعتماد المدير. */
+  cashier: {
+    openSession: (dto: {
+      cashboxId: string;
+      floats: Array<{ currencyCode: string; amount: number }>;
+      note?: string | null;
+    }) =>
+      request<{ ok: true; sessionId: string; sessionNumber: string }>("cashier/sessions/open", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    closeSession: (dto: {
+      sessionId: string;
+      counts: Array<{ currencyCode: string; countedQty: number }>;
+      note?: string | null;
+    }) =>
+      request<{
+        ok: true;
+        sessionId: string;
+        sessionNumber: string;
+        status: "CLOSED";
+        variances: Array<{
+          currencyCode: string;
+          expected: number;
+          counted: number;
+          variance: number;
+        }>;
+      }>("cashier/sessions/close", { method: "POST", body: JSON.stringify(dto) }),
+    approveSession: (dto: { sessionId: string }) =>
+      request<{ ok: true; sessionId: string; status: "APPROVED" }>("cashier/sessions/approve", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+  },
+
   // Treasury Domain
   /** مسحوبات المالك: تخفيض حقوق الملكية (مدين 32xx / دائن صندوق أو بنك). */
   ownerDrawings: {

@@ -18,6 +18,7 @@ import { Route as AppAuditRouteImport } from './routes/_app.audit'
 import { Route as AppBalanceSheetRouteImport } from './routes/_app.balance-sheet'
 import { Route as AppBarcodesRouteImport } from './routes/_app.barcodes'
 import { Route as AppBatchesRouteImport } from './routes/_app.batches'
+import { Route as AppCashierSessionsRouteImport } from './routes/_app.cashier-sessions'
 import { Route as AppCatalogRouteImport } from './routes/_app.catalog'
 import { Route as AppChartOfAccountsRouteImport } from './routes/_app.chart-of-accounts'
 import { Route as AppCustomersRouteImport } from './routes/_app.customers'
@@ -72,6 +73,7 @@ import { Route as AppUnitsRouteImport } from './routes/_app.units'
 import { Route as AppUsersRouteImport } from './routes/_app.users'
 import { Route as AppVortexUiRouteImport } from './routes/_app.vortex-ui'
 import { Route as AppWarehousesRouteImport } from './routes/_app.warehouses'
+import { Route as AppCashierSessionsSessionIdRouteImport } from './routes/_app.cashier-sessions.$sessionId'
 import { Route as AppCustomersCustomerIdRouteImport } from './routes/_app.customers.$customerId'
 import { Route as AppExpensesApprovalsRouteImport } from './routes/_app.expenses.approvals'
 import { Route as AppExpensesArchiveRouteImport } from './routes/_app.expenses.archive'
@@ -178,6 +180,11 @@ const AppBarcodesRoute = AppBarcodesRouteImport.update({
 const AppBatchesRoute = AppBatchesRouteImport.update({
   id: '/batches',
   path: '/batches',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCashierSessionsRoute = AppCashierSessionsRouteImport.update({
+  id: '/cashier-sessions',
+  path: '/cashier-sessions',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCatalogRoute = AppCatalogRouteImport.update({
@@ -450,6 +457,12 @@ const AppWarehousesRoute = AppWarehousesRouteImport.update({
   path: '/warehouses',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCashierSessionsSessionIdRoute =
+  AppCashierSessionsSessionIdRouteImport.update({
+    id: '/$sessionId',
+    path: '/$sessionId',
+    getParentRoute: () => AppCashierSessionsRoute,
+  } as any)
 const AppCustomersCustomerIdRoute = AppCustomersCustomerIdRouteImport.update({
   id: '/$customerId',
   path: '/$customerId',
@@ -787,6 +800,7 @@ export interface FileRoutesByFullPath {
   '/balance-sheet': typeof AppBalanceSheetRoute
   '/barcodes': typeof AppBarcodesRoute
   '/batches': typeof AppBatchesRoute
+  '/cashier-sessions': typeof AppCashierSessionsRouteWithChildren
   '/catalog': typeof AppCatalogRoute
   '/chart-of-accounts': typeof AppChartOfAccountsRoute
   '/customers': typeof AppCustomersRouteWithChildren
@@ -841,6 +855,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
+  '/cashier-sessions/$sessionId': typeof AppCashierSessionsSessionIdRoute
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/expenses/archive': typeof AppExpensesArchiveRoute
@@ -914,6 +929,7 @@ export interface FileRoutesByTo {
   '/balance-sheet': typeof AppBalanceSheetRoute
   '/barcodes': typeof AppBarcodesRoute
   '/batches': typeof AppBatchesRoute
+  '/cashier-sessions': typeof AppCashierSessionsRouteWithChildren
   '/catalog': typeof AppCatalogRoute
   '/chart-of-accounts': typeof AppChartOfAccountsRoute
   '/customers': typeof AppCustomersRouteWithChildren
@@ -968,6 +984,7 @@ export interface FileRoutesByTo {
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
+  '/cashier-sessions/$sessionId': typeof AppCashierSessionsSessionIdRoute
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/expenses/archive': typeof AppExpensesArchiveRoute
@@ -1043,6 +1060,7 @@ export interface FileRoutesById {
   '/_app/balance-sheet': typeof AppBalanceSheetRoute
   '/_app/barcodes': typeof AppBarcodesRoute
   '/_app/batches': typeof AppBatchesRoute
+  '/_app/cashier-sessions': typeof AppCashierSessionsRouteWithChildren
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/chart-of-accounts': typeof AppChartOfAccountsRoute
   '/_app/customers': typeof AppCustomersRouteWithChildren
@@ -1097,6 +1115,7 @@ export interface FileRoutesById {
   '/_app/users': typeof AppUsersRoute
   '/_app/vortex-ui': typeof AppVortexUiRoute
   '/_app/warehouses': typeof AppWarehousesRoute
+  '/_app/cashier-sessions/$sessionId': typeof AppCashierSessionsSessionIdRoute
   '/_app/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/_app/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/_app/expenses/archive': typeof AppExpensesArchiveRoute
@@ -1172,6 +1191,7 @@ export interface FileRouteTypes {
     | '/balance-sheet'
     | '/barcodes'
     | '/batches'
+    | '/cashier-sessions'
     | '/catalog'
     | '/chart-of-accounts'
     | '/customers'
@@ -1226,6 +1246,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
+    | '/cashier-sessions/$sessionId'
     | '/customers/$customerId'
     | '/expenses/approvals'
     | '/expenses/archive'
@@ -1299,6 +1320,7 @@ export interface FileRouteTypes {
     | '/balance-sheet'
     | '/barcodes'
     | '/batches'
+    | '/cashier-sessions'
     | '/catalog'
     | '/chart-of-accounts'
     | '/customers'
@@ -1353,6 +1375,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
+    | '/cashier-sessions/$sessionId'
     | '/customers/$customerId'
     | '/expenses/approvals'
     | '/expenses/archive'
@@ -1427,6 +1450,7 @@ export interface FileRouteTypes {
     | '/_app/balance-sheet'
     | '/_app/barcodes'
     | '/_app/batches'
+    | '/_app/cashier-sessions'
     | '/_app/catalog'
     | '/_app/chart-of-accounts'
     | '/_app/customers'
@@ -1481,6 +1505,7 @@ export interface FileRouteTypes {
     | '/_app/users'
     | '/_app/vortex-ui'
     | '/_app/warehouses'
+    | '/_app/cashier-sessions/$sessionId'
     | '/_app/customers/$customerId'
     | '/_app/expenses/approvals'
     | '/_app/expenses/archive'
@@ -1616,6 +1641,13 @@ declare module '@tanstack/react-router' {
       path: '/batches'
       fullPath: '/batches'
       preLoaderRoute: typeof AppBatchesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cashier-sessions': {
+      id: '/_app/cashier-sessions'
+      path: '/cashier-sessions'
+      fullPath: '/cashier-sessions'
+      preLoaderRoute: typeof AppCashierSessionsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/catalog': {
@@ -1995,6 +2027,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/warehouses'
       preLoaderRoute: typeof AppWarehousesRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/cashier-sessions/$sessionId': {
+      id: '/_app/cashier-sessions/$sessionId'
+      path: '/$sessionId'
+      fullPath: '/cashier-sessions/$sessionId'
+      preLoaderRoute: typeof AppCashierSessionsSessionIdRouteImport
+      parentRoute: typeof AppCashierSessionsRoute
     }
     '/_app/customers/$customerId': {
       id: '/_app/customers/$customerId'
@@ -2440,6 +2479,17 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppCashierSessionsRouteChildren {
+  AppCashierSessionsSessionIdRoute: typeof AppCashierSessionsSessionIdRoute
+}
+
+const AppCashierSessionsRouteChildren: AppCashierSessionsRouteChildren = {
+  AppCashierSessionsSessionIdRoute: AppCashierSessionsSessionIdRoute,
+}
+
+const AppCashierSessionsRouteWithChildren =
+  AppCashierSessionsRoute._addFileChildren(AppCashierSessionsRouteChildren)
+
 interface AppCustomersRouteChildren {
   AppCustomersCustomerIdRoute: typeof AppCustomersCustomerIdRoute
 }
@@ -2734,6 +2784,7 @@ interface AppRouteChildren {
   AppBalanceSheetRoute: typeof AppBalanceSheetRoute
   AppBarcodesRoute: typeof AppBarcodesRoute
   AppBatchesRoute: typeof AppBatchesRoute
+  AppCashierSessionsRoute: typeof AppCashierSessionsRouteWithChildren
   AppCatalogRoute: typeof AppCatalogRoute
   AppChartOfAccountsRoute: typeof AppChartOfAccountsRoute
   AppCustomersRoute: typeof AppCustomersRouteWithChildren
@@ -2797,6 +2848,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBalanceSheetRoute: AppBalanceSheetRoute,
   AppBarcodesRoute: AppBarcodesRoute,
   AppBatchesRoute: AppBatchesRoute,
+  AppCashierSessionsRoute: AppCashierSessionsRouteWithChildren,
   AppCatalogRoute: AppCatalogRoute,
   AppChartOfAccountsRoute: AppChartOfAccountsRoute,
   AppCustomersRoute: AppCustomersRouteWithChildren,

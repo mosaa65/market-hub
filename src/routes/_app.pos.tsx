@@ -81,6 +81,7 @@ import { OperationSuccessModal } from "@/components/communication";
 import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
 import { useCashboxes } from "@/hooks/use-cashboxes";
+import { PosSessionChip } from "@/components/cashier/pos-session-chip";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import type { CustomerContext, InvoiceContext, PaymentContext } from "@/lib/communication";
@@ -2699,6 +2700,11 @@ function POSPage() {
                 controlClassName="!min-w-0"
               />
               <FiscalLockHint date={saleDate} isArabic={lang === "ar"} className="ms-0" />
+              <PosSessionChip
+                isAr={lang === "ar"}
+                defaultCashboxId={defaultCashbox?.id ?? null}
+                compact
+              />
 
               {catalogConfig.enableBarcode &&
                 (isDesktop && !isTouchDevice ? (
@@ -2780,6 +2786,13 @@ function POSPage() {
                         <UserPlus className="h-4 w-4" />
                       </button>
                     </div>
+                  </div>
+
+                  <div className="self-end">
+                    <PosSessionChip
+                      isAr={lang === "ar"}
+                      defaultCashboxId={defaultCashbox?.id ?? null}
+                    />
                   </div>
 
                   {showWarehousePicker && (
