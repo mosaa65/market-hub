@@ -48,9 +48,11 @@ const systemSeeds = [
   "14_currencies.sql",
 ];
 const platformAdminSeeds = [];
+// ملاحظة: 03_milling_product_uoms.sql محذوف عن قصد — يضيف وحدة ثانية (كيس ↔ قطمة)
+// لكل صنف. المطلوب أن يكون لكل صنف وحدة واحدة فقط؛ الموجودة أصلاً من دفتر الوحدات
+// الأساسي في products.base_uom_id (ويُنشئها المشغّل sync_product_base_uom تلقائياً).
 const localProductionSeeds = [
   "05_local_production/01_milling_catalog.sql",
-  "05_local_production/03_milling_product_uoms.sql",
   "05_local_production/02_company_defaults.sql",
 ];
 

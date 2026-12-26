@@ -976,10 +976,7 @@ function SchedulePanel({
         <SettingsSwitchRow
           id="backup-schedule-enabled"
           label={t("تشغيل النسخ التلقائي", "Run automatic backups")}
-          hint={t(
-            "عند الإيقاف يبقى النسخ اليدوي متاحاً فقط.",
-            "When off, only manual backups run.",
-          )}
+          hint={t("عند الإيقاف يبقى النسخ اليدوي متاحاً فقط.", "When off, only manual backups run.")}
           icon={<RefreshCw />}
           tone={draft.schedule_enabled ? "success" : "neutral"}
           checked={draft.schedule_enabled}
@@ -1263,6 +1260,57 @@ function StoragePolicyPanel({
               />
               <button
                 type="button"
+                disabled={
+                  disabled || typeof window === "undefined" || !("showDirectoryPicker" in window)
+                }
+                title={t("اختيار مجلد من الجهاز", "Pick a folder from this device")}
+                onClick={async () => {
+                  const picker = (
+                    window as unknown as {
+                      showDirectoryPicker?: (options?: {
+                        mode?: string;
+                      }) => Promise<{ name: string }>;
+                    }
+                  ).showDirectoryPicker;
+                  if (!picker) {
+                    toast.error(
+                      t(
+                        "متصفحك لا يدعم اختيار المجلد — اكتب المسار يدوياً",
+                        "Your browser does not support folder picking — type the path manually",
+                      ),
+                    );
+                    return;
+                  }
+                  try {
+                    const handle = await picker.call(window, { mode: "readwrite" });
+                    // المتصفح لا يُظهر المسار الكامل لأسباب أمنية؛ نعرض اسم المجلد
+                    // ونطلب من المستخدم إضافته إلى المسار الأساسي إن لزم.
+                    const base = (value || "").replace(/[\\/]+$/, "");
+                    const parent =
+                      base.includes("/") || base.includes("\\")
+                        ? base.replace(/[\\/][^\\/]*$/, "")
+                        : base;
+                    const nextPath = parent ? `${parent}/${handle.name}` : handle.name;
+                    const next = [...(draft.local_backup_paths ?? [])];
+                    next[index] = nextPath;
+                    update({ local_backup_paths: next.slice(0, 3) });
+                    toast.info(
+                      t(
+                        "أُضيف اسم المجلد إلى المسار — راجع المسار الكامل قبل الحفظ",
+                        "Folder name added — review the full path before saving",
+                      ),
+                    );
+                  } catch {
+                    /* ألغى المستخدم */
+                  }
+                }}
+                className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60 text-muted-foreground hover:bg-muted disabled:opacity-40"
+                aria-label={t("اختيار مجلد", "Pick a folder")}
+              >
+                <FolderArchive className="size-3.5" />
+              </button>
+              <button
+                type="button"
                 disabled={disabled}
                 onClick={() =>
                   update({
@@ -1280,8 +1328,8 @@ function StoragePolicyPanel({
           ))}
           <p className="text-[10px] text-muted-foreground">
             {t(
-              "حتى ثلاثة مسارات إضافية؛ يتم ربطها بحاوية Docker.",
-              "Up to three additional paths; mount each in Docker.",
+              "حتى ثلاثة مسارات إضافية؛ يجب ربط كل مسار بحاوية Docker (BACKUP_ADDITIONAL_PATH_1..3).",
+              "Up to three additional paths; mount each in Docker (BACKUP_ADDITIONAL_PATH_1..3).",
             )}
           </p>
         </div>

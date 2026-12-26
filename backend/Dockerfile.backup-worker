@@ -37,7 +37,16 @@ ARG VORTEX_RELEASE=local
 LABEL org.opencontainers.image.title="Vortex ERP Backup Worker" \
   org.opencontainers.image.version=${VORTEX_RELEASE}
 
-RUN mkdir -p /var/lib/vortex-backups && chown -R node:node /var/lib/vortex-backups /app
-USER node
+RUN mkdir -p /var/lib/vortex-backups /var/lib/vortex-backups-1 /var/lib/vortex-backups-2 /var/lib/vortex-backups-3 \
+    && chown -R node:node /var/lib/vortex-backups /app \
+    && chmod 700 /var/lib/vortex-backups-1 /var/lib/vortex-backups-2 /var/lib/vortex-backups-3
+
+# مسارات النسخ الإضافية قد تكون bind mount من قرص/فلاشة على المضيف (مثل E:)
+# وتُربط داخل الحاوية بملكية root:root 755، فلا يستطيع مستخدم node الكتابة فيها.
+# نقطة الدخول تضبط صلاحية الكتابة لتلك المجلدات (كمستخدم root) ثم تنزل إلى node.
+COPY docker-entrypoint-backup-worker.sh /usr/local/bin/docker-entrypoint-backup-worker.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint-backup-worker.sh
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint-backup-worker.sh"]
 
 CMD ["node", "dist/backup-worker/main.js"]

@@ -1292,21 +1292,36 @@ export class BackupWorker {
         destinations.filesystem = { ok: true, location: finalPath };
 
         for (const [index, local] of this.config.localBackupPaths.entries()) {
-          await mkdir(local.mountPath, { recursive: true, mode: 0o700 });
-          await new Promise<void>((resolve, reject) => {
-            copyFile(finalPath, path.join(local.mountPath, fileName), (error) =>
-              error ? reject(error) : resolve(),
-            );
-          });
-          await new Promise<void>((resolve, reject) => {
-            copyFile(finalManifestPath, path.join(local.mountPath, manifestName), (error) =>
-              error ? reject(error) : resolve(),
-            );
-          });
-          destinations[`filesystem_${index + 1}`] = {
-            ok: true,
-            location: path.join(local.hostPath, fileName),
-          };
+          try {
+            await mkdir(local.mountPath, { recursive: true, mode: 0o700 });
+            await new Promise<void>((resolve, reject) => {
+              copyFile(finalPath, path.join(local.mountPath, fileName), (error) =>
+                error ? reject(error) : resolve(),
+              );
+            });
+            await new Promise<void>((resolve, reject) => {
+              copyFile(finalManifestPath, path.join(local.mountPath, manifestName), (error) =>
+                error ? reject(error) : resolve(),
+              );
+            });
+            destinations[`filesystem_${index + 1}`] = {
+              ok: true,
+              location: path.join(local.hostPath, fileName),
+            };
+          } catch (error) {
+            // مسار إضافي غير مربوط أو غير قابل للكتابة لا يُفشل النسخة الأساسية:
+            // نُسجّل السبب بوضوح بدلاً من إيقاف العملية كلها.
+            const code = (error as NodeJS.ErrnoException)?.code;
+            const reason =
+              code === "EACCES" || code === "EPERM"
+                ? `تعذرت الكتابة في المسار ${local.mountPath} (${code}) — تأكد من ربط المسار ${local.hostPath} في ملف compose لحاوية backup-worker`
+                : sanitizeError(error);
+            destinations[`filesystem_${index + 1}`] = {
+              ok: false,
+              error: reason,
+            };
+            this.log(`additional path ${index + 1} failed: ${reason}`);
+          }
         }
       }
 

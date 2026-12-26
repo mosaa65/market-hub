@@ -262,7 +262,8 @@ export interface ProductionOutputInput {
   product_id: string;
   quantity: number;
   uom_id: string | null;
-  allocation_value_per_base?: number;
+  /** قيمة تقديرية لكل وحدة أساس للتوزيع بالقيمة؛ تُترك null ليعتمد الخادم الوزن (الكتلة). */
+  allocation_value_per_base?: number | null;
   batch_number?: string | null;
   expiry_date?: string | null;
 }

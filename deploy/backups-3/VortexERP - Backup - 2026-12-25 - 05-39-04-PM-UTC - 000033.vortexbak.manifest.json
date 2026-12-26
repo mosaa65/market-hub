@@ -1,0 +1,36 @@
+{
+  "backup_id": "dfb46d61-a727-434d-b2f5-3f7b0365df41",
+  "sequence": 33,
+  "created_at": "2026-12-25T17:39:04.560Z",
+  "schedule_slot": "manual:3b7275bd-d5ee-446f-aaa5-fa7827cd3114",
+  "trigger": "manual",
+  "timezone": "Asia/Aden",
+  "scope": "complete_database_and_storage_objects",
+  "database": {
+    "format": "postgresql-custom",
+    "pg_dump_version": "pg_dump (PostgreSQL) 17.12 (Debian 17.12-1.pgdg12+1)",
+    "archive_entries": 3717,
+    "table_data_entries": 220,
+    "includes_globals_sql": true,
+    "no_role_passwords": true,
+    "sha256": "8979aef806d47e6526c608e8f17076eb1cc82b81d95c17c474d59b12de25e5ec"
+  },
+  "storage": {
+    "source": "supabase-storage-api",
+    "excluded_bucket": "tenant-backups",
+    "object_count": 0,
+    "total_bytes": 0,
+    "sha256": "d55c3ca5b81665022b5821dbdf01d552e1e365c2dd754af89ad581fa9eaa0898",
+    "captured_at": "2026-12-25T17:39:06.538Z"
+  },
+  "file_name": "VortexERP - Backup - 2026-12-25 - 05-39-04-PM-UTC - 000033.vortexbak",
+  "file_size_bytes": 347549,
+  "package_sha256": "b5100dea77928a1537b80958dda89510cd9a8bcd3c491450e2d9731a19934abf",
+  "encryption": {
+    "algorithm": "AES-256-GCM",
+    "key_env": "BACKUP_ENCRYPTION_KEY_BASE64",
+    "key_source": "explicit",
+    "version": 1
+  },
+  "destinations": "both"
+}
