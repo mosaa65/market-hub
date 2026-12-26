@@ -55,6 +55,16 @@ export class ReportsController {
       .send(bytes);
   }
 
+  @Get("backup-manifest/:fileName")
+  @ApiOperation({ summary: "تنزيل بيانات التحقق المرافقة لحزمة النسخ" })
+  async downloadBackupManifest(
+    @CurrentUser() session: ServerSession,
+    @Param("fileName") fileName: string,
+  ) {
+    const manifest = await this.reportsService.getBackupManifest(session, fileName);
+    return { ok: true, manifest };
+  }
+
   @Get("fx-gain-loss")
   @ApiOperation({ summary: "تقرير فروقات العملة (أرباح 4913 / خسائر 5711) ضمن فترة اختيارية" })
   @ApiResponse({ status: 200, description: "تم جلب تقرير فروقات العملة بنجاح" })
