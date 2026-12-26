@@ -110,7 +110,7 @@ function configuredAdditionalPaths(env: NodeJS.ProcessEnv) {
         ? { hostPath, mountPath: `/var/lib/vortex-backups-${index + 1}`, slot: index + 1 }
         : null,
     )
-    .filter((item): item is { hostPath: string; mountPath: string } => item !== null);
+    .filter((item): item is { hostPath: string; mountPath: string; slot: number } => item !== null);
 }
 
 export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWorkerConfig {
