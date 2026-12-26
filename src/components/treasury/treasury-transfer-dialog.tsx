@@ -4,10 +4,21 @@
  * نفس عائلة نماذج السندات المعتمدة (PartyVoucherForm): مبلغ بالتفقيط، تاريخ السند،
  * ملاحظات، وأزرار VoucherFormActions. الخادم يرقّم المستند مركزيًا (TRF-YYYY-MM-0001)
  * ويُنشئ القيد: مدين حساب الوعاء الوجهة / دائن حساب الوعاء المصدر.
+ *
+ * E5: عمولة التحويل (Y9)، الصرافة داخل الصندوق نفسه (Y2)، والرصيد المتاح لكل
+ * عملة من دفتر الأستاذ قبل التأكيد (Y7/Y11).
  */
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeftRight, Building2, CreditCard, Wallet } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  Building2,
+  CreditCard,
+  Receipt,
+  TriangleAlert,
+  Wallet,
+} from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -21,6 +32,12 @@ import { CurrencySelect } from "@/components/currency/currency-select";
 import { executeTreasuryTransfer } from "@/lib/api/treasury-bridge";
 import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
+import { money } from "@/lib/format";
+import {
+  useVesselLedgerBalances,
+  VESSEL_LEDGER_BALANCES_KEY,
+} from "@/hooks/use-vessel-ledger-balances";
+import { planTransfer, TRANSFER_ISSUE_AR, type FeeBorneBy } from "@/lib/treasury/transfer-plan";
 
 import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 /** مفتاح الوعاء: `cashbox:<id>` أو `account:<id>`. */
@@ -107,6 +124,73 @@ function VesselSelect({
   );
 }
 
+/** الرصيد المتاح للوعاء المصدر بكل عملة من دفتر الأستاذ؛ للصندوق يختار العملة بنقرة. */
+function SourceBalances({
+  loading,
+  failed,
+  balances,
+  activeCurrency,
+  onPick,
+  disabled,
+}: {
+  loading: boolean;
+  failed: boolean;
+  balances: Map<string, number> | undefined;
+  activeCurrency: string;
+  onPick?: (code: string) => void;
+  disabled?: boolean;
+}) {
+  if (loading) {
+    return <p className="text-[11px] text-muted-foreground">جارٍ قراءة الرصيد المتاح…</p>;
+  }
+  if (failed || !balances) {
+    return (
+      <p className="text-[11px] text-amber-700 dark:text-amber-400">
+        تعذّر قراءة الرصيد المتاح من دفتر الأستاذ؛ الخادم سيتحقق عند الاعتماد.
+      </p>
+    );
+  }
+  const entries = [...balances.entries()].filter(([, v]) => Math.abs(v) > 0.005);
+  if (entries.length === 0) {
+    return <p className="text-[11px] text-muted-foreground">لا يوجد رصيد في هذا الوعاء.</p>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="الرصيد المتاح حسب العملة">
+      <span className="text-[10px] font-semibold text-muted-foreground">المتاح:</span>
+      {entries.map(([code, value]) => {
+        const active = code === activeCurrency;
+        const chip = (
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] tabular-nums",
+              active
+                ? "border-primary/40 bg-primary/10 text-foreground"
+                : "border-border bg-muted/50 text-muted-foreground",
+              value < 0 && "text-rose-600 dark:text-rose-400",
+            )}
+          >
+            {money(value, code)}
+          </span>
+        );
+        return onPick ? (
+          <button
+            key={code}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(code)}
+            title={`التحويل من رصيد ${code}`}
+            className="rounded-full transition hover:opacity-80"
+          >
+            {chip}
+          </button>
+        ) : (
+          <React.Fragment key={code}>{chip}</React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 export function TreasuryTransferDialog({
   open,
   onOpenChange,
@@ -129,6 +213,10 @@ export function TreasuryTransferDialog({
   const [reference, setReference] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [feeOpen, setFeeOpen] = React.useState(false);
+  const [feeAmount, setFeeAmount] = React.useState<number | null>(null);
+  const [feeBorneBy, setFeeBorneBy] = React.useState<FeeBorneBy>("sender");
+  const ledger = useVesselLedgerBalances("all");
 
   const options = React.useMemo<VesselOption[]>(
     () => [
@@ -175,6 +263,9 @@ export function TreasuryTransferDialog({
     setDate(todayKey());
     setReference("");
     setNotes("");
+    setFeeOpen(false);
+    setFeeAmount(null);
+    setFeeBorneBy("sender");
   }, [open, initialFrom]);
 
   const fromOpt = options.find((o) => o.key === from);
@@ -207,16 +298,42 @@ export function TreasuryTransferDialog({
         .trim()
         .toUpperCase()
     : "";
-  // تحويل صرافة: عملة الرصيد المصدر تختلف عن عملة الوجهة.
-  const isExchange = Boolean(fromCurrency && toCurrency && fromCurrency !== toCurrency);
-  const valid = Boolean(
-    fromOpt &&
-    toOpt &&
-    from !== to &&
-    (amount ?? 0) > 0 &&
-    date &&
-    (!isExchange || (toAmount ?? 0) > 0),
+  /** أرصدة الوعاء لكل عملة من دفتر الأستاذ (Y11). */
+  const balancesOf = React.useCallback(
+    (opt: VesselOption | undefined): Map<string, number> | undefined => {
+      if (!opt || !ledger.data) return undefined;
+      const type = opt.kind === "cashbox" ? "cashbox" : "bank_account";
+      const map = new Map<string, number>();
+      for (const b of ledger.data.balances) {
+        if (b.vesselType === type && b.vesselId === opt.id) {
+          map.set(b.currencyCode, (map.get(b.currencyCode) ?? 0) + Number(b.originalBalance));
+        }
+      }
+      return map;
+    },
+    [ledger.data],
   );
+  const sourceBalances = balancesOf(fromOpt);
+  const plan = planTransfer({
+    fromKey: from,
+    toKey: to,
+    fromCurrency,
+    toCurrency,
+    amount,
+    toAmount,
+    feeAmount: feeOpen ? feeAmount : null,
+    feeBorneBy,
+    sourceAvailable: sourceBalances,
+  });
+  // تحويل صرافة: عملة الرصيد المصدر تختلف عن عملة الوجهة.
+  const isExchange = plan.isExchange;
+  const valid = Boolean(fromOpt && toOpt && date && plan.valid);
+  const blockingIssue =
+    fromOpt && toOpt
+      ? plan.issues.find((i) => i !== "amount-required" && i !== "to-amount-required")
+      : undefined;
+  const effectiveFee =
+    feeOpen && (feeAmount ?? 0) > 0 ? Math.round((feeAmount ?? 0) * 100) / 100 : 0;
 
   const swap = () => {
     setFrom(to);
@@ -249,10 +366,18 @@ export function TreasuryTransferDialog({
         transferDate: date,
         reference: reference.trim() || null,
         notes: notes.trim() || null,
+        ...(effectiveFee > 0
+          ? {
+              feeAmount: effectiveFee,
+              feeBorneBy,
+              feeCurrencyCode: plan.feeCurrency ?? fromCurrency,
+            }
+          : {}),
       });
       toast.success(`تم ترحيل سند التحويل ${res.transferNumber}`);
       void qc.invalidateQueries({ queryKey: ["treasury-registers-full"] });
       void qc.invalidateQueries({ queryKey: ["statement"] });
+      void qc.invalidateQueries({ queryKey: [VESSEL_LEDGER_BALANCES_KEY] });
       onSuccess?.({ transferNumber: res.transferNumber });
       onOpenChange(false);
     } catch (err: any) {
@@ -285,9 +410,19 @@ export function TreasuryTransferDialog({
             value={from}
             onChange={setFrom}
             options={options}
-            exclude={to}
+            exclude={toOpt?.kind === "cashbox" ? undefined : to}
             disabled={saving}
           />
+          {fromOpt && (
+            <SourceBalances
+              loading={ledger.isLoading}
+              failed={ledger.isError}
+              balances={sourceBalances}
+              activeCurrency={fromCurrency}
+              onPick={fromOpt.kind === "cashbox" ? setFromCurrencyCode : undefined}
+              disabled={saving}
+            />
+          )}
           {fromOpt?.kind === "cashbox" && (
             <div className="space-y-1">
               <label className="block text-[10px] font-semibold text-muted-foreground">
@@ -319,9 +454,14 @@ export function TreasuryTransferDialog({
             value={to}
             onChange={setTo}
             options={options}
-            exclude={from}
+            exclude={fromOpt?.kind === "cashbox" ? undefined : from}
             disabled={saving}
           />
+          {plan.sameVessel && plan.isExchange && (
+            <p className="rounded-lg bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-800 dark:text-sky-300">
+              صرافة داخل الصندوق نفسه: يخرج {fromCurrency} ويدخل {toCurrency} في الوعاء ذاته.
+            </p>
+          )}
           {toOpt?.kind === "cashbox" && (
             <div className="space-y-1">
               <label className="block text-[10px] font-semibold text-muted-foreground">
@@ -381,6 +521,76 @@ export function TreasuryTransferDialog({
           )}
         </section>
 
+        {/* ── عمولة التحويل (Y9) ───────────────────────────────────── */}
+        <section className="space-y-2 rounded-2xl border border-border/70 bg-card p-2.5">
+          <label className="flex cursor-pointer items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+              <Receipt className="size-4 text-muted-foreground" />
+              عمولة تحويل
+            </span>
+            <input
+              type="checkbox"
+              checked={feeOpen}
+              onChange={(e) => setFeeOpen(e.target.checked)}
+              disabled={saving}
+              className="size-4 accent-primary"
+              aria-label="إضافة عمولة تحويل"
+            />
+          </label>
+          {feeOpen && (
+            <div className="space-y-2">
+              <div
+                role="radiogroup"
+                aria-label="من يتحمل العمولة"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1"
+              >
+                {(
+                  [
+                    ["sender", "المرسل"],
+                    ["receiver", "المستلم"],
+                    ["third_party", "طرف ثالث"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={feeBorneBy === value}
+                    onClick={() => setFeeBorneBy(value)}
+                    disabled={saving}
+                    className={cn(
+                      "h-8 rounded-lg text-[11px] font-semibold transition",
+                      feeBorneBy === value
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <AmountInput
+                data-form-nav
+                min={0}
+                value={feeAmount}
+                onValueChange={(v) => setFeeAmount(v == null ? null : Number(v))}
+                placeholder="0"
+                disabled={saving}
+                aria-label="مبلغ العمولة"
+                wordsClassName="text-[10px]"
+                containerClassName="min-w-0 [&_input]:h-10 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-sm [&_input]:font-bold"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {feeBorneBy === "third_party"
+                  ? "يدفعها طرف خارجي: تُسجَّل على السند للمرجعية بلا قيد على الأوعية."
+                  : `تُخصم ${plan.feeCurrency ? `بعملة ${plan.feeCurrency} ` : ""}من ${
+                      feeBorneBy === "sender" ? "الوعاء المصدر" : "الوعاء الوجهة"
+                    } وتُرحَّل إلى حساب مصروف عمولات التحويل.`}
+              </p>
+            </div>
+          )}
+        </section>
+
         {/* ── التاريخ والمرجع والملاحظات ────────────────────────────── */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-1.5">
@@ -427,6 +637,25 @@ export function TreasuryTransferDialog({
           />
         </div>
 
+        {blockingIssue && (
+          <p
+            role="alert"
+            className="flex items-start gap-1.5 rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+          >
+            <TriangleAlert className="mt-px size-3.5 shrink-0" />
+            {TRANSFER_ISSUE_AR[blockingIssue]}
+          </p>
+        )}
+        {plan.shortfalls.map((sf) => (
+          <p
+            key={sf.currencyCode}
+            role="status"
+            className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+          >
+            <TriangleAlert className="mt-px size-3.5 shrink-0" />
+            {`المطلوب ${money(sf.required, sf.currencyCode)} يتجاوز الرصيد المتاح ${money(sf.available, sf.currencyCode)} في الوعاء المصدر؛ قد يرفض الخادم التحويل.`}
+          </p>
+        ))}
         {fromOpt && toOpt && (amount ?? 0) > 0 && (
           <p
             className={cn(
@@ -436,6 +665,9 @@ export function TreasuryTransferDialog({
             {isExchange
               ? `تحويل صرافة: ${(amount ?? 0).toLocaleString("en-US")} ${fromCurrency} → ${(toAmount ?? 0).toLocaleString("en-US")} ${toCurrency} — القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`
               : `القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`}
+            {effectiveFee > 0 && feeBorneBy !== "third_party"
+              ? ` — عمولة ${money(effectiveFee, plan.feeCurrency ?? fromCurrency)} على ${feeBorneBy === "sender" ? "المرسل" : "المستلم"}`
+              : ""}
           </p>
         )}
 
