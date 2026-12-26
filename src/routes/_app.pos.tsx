@@ -540,6 +540,10 @@ function POSPage() {
     if (warehouseId) void loadStock(warehouseId);
   }, [warehouseId]);
 
+  // يظهر منتقي المستودع فقط عند وجود أكثر من مستودع (سطح المكتب والجوال)،
+  // فمع مستودع واحد لا يوجد ما يُختار ويُحجز المكان لبقية الأدوات.
+  const showWarehousePicker = isModuleEnabled("multi_warehouse") && warehouses.length > 1;
+
   // Centralized Realtime sync via RealtimeManager (deduplicated channels, reconnect sync)
   usePosRealtime({
     warehouseId,
@@ -2630,7 +2634,7 @@ function POSPage() {
             </div>
 
             {/* منتقي المستودع الموحد — أيقونة على الجوال، واسم المستودع من sm */}
-            {isModuleEnabled("multi_warehouse") && (
+            {showWarehousePicker && (
               <WarehousePicker
                 options={warehouses}
                 value={warehouseId}
@@ -2737,7 +2741,7 @@ function POSPage() {
                     </div>
                   </div>
 
-                  {isModuleEnabled("multi_warehouse") && (
+                  {showWarehousePicker && (
                     <div className="pos-warehouse-control self-end">
                       <WarehousePicker
                         options={warehouses}
