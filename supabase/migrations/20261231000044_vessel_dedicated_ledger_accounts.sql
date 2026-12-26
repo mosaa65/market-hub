@@ -56,7 +56,31 @@ $$;
 REVOKE ALL ON FUNCTION public.fn_ensure_vessel_ledger_account(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ensure_vessel_ledger_account(text, text) TO service_role;
 
--- 2) إعادة تصنيف الصناديق: صندوق له حركات وحسابه مشترك أو غائب ⇒ حساب فرعي
+-- 2) سجل التصنيف للمطابقة اليدوية لاحقاً (ما بقي على المشترك = «غير مخصص»)
+CREATE TABLE IF NOT EXISTS public.vessel_account_reclassification_log (
+  id            bigserial PRIMARY KEY,
+  vessel_type   text NOT NULL CHECK (vessel_type IN ('cashbox','bank_account')),
+  vessel_id     uuid NOT NULL,
+  vessel_name   text,
+  old_account   text,
+  new_account   text NOT NULL,
+  movement_count bigint NOT NULL,
+  migrated      boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.vessel_account_reclassification_log ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS vessel_reclass_read_staff ON public.vessel_account_reclassification_log;
+CREATE POLICY vessel_reclass_read_staff
+  ON public.vessel_account_reclassification_log FOR SELECT TO authenticated
+  USING (public.is_staff(auth.uid()));
+
+REVOKE ALL ON TABLE public.vessel_account_reclassification_log FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.vessel_account_reclassification_log TO authenticated;
+GRANT ALL ON TABLE public.vessel_account_reclassification_log TO service_role;
+
+-- 3) إعادة تصنيف الصناديق: صندوق له حركات وحسابه مشترك أو غائب ⇒ حساب فرعي
 DO $$
 DECLARE
   r record;
@@ -66,7 +90,7 @@ DECLARE
   v_reassigned int := 0;
 BEGIN
   FOR r IN
-    SELECT cb.id, cb.name, cb.account_id,
+    SELECT cb.id, cb.name_ar AS name, cb.account_id,
            (SELECT code FROM public.accounts WHERE id = cb.account_id) AS account_code
       FROM public.cashboxes cb
   LOOP
@@ -89,8 +113,7 @@ BEGIN
     -- الوعاء بلا حساب أصلاً أو حسابه مستخدم من وعاء آخر ⇒ يحتاج حساباً خاصاً
     SELECT count(*) INTO v_sharing
       FROM public.cashboxes cb2
-     WHERE (cb2.account_id = r.account_id OR (r.account_id IS NULL AND cb2.account_id IS NULL))
-       AND (r.account_id IS NOT NULL OR cb2.id <> r.id);
+     WHERE cb2.account_id = r.account_id AND cb2.id <> r.id;
     IF r.account_id IS NOT NULL AND v_sharing = 0 THEN CONTINUE; END IF;
 
     v_code := public.fn_ensure_vessel_ledger_account('صندوق: ' || coalesce(r.name, r.id::text), '1101');
@@ -105,7 +128,7 @@ BEGIN
   RAISE NOTICE 'reassigned % cashboxes to dedicated accounts', v_reassigned;
 END $$;
 
--- 3) البنوك/المحافظ: نفس المنطق تحت 1111
+-- 4) البنوك/المحافظ: نفس المنطق تحت 1111
 DO $$
 DECLARE
   r record;
@@ -142,30 +165,6 @@ BEGIN
     RAISE NOTICE 'bank "%" (% حركة) ⇒ حساب %', r.name, v_moves, v_code;
   END LOOP;
 END $$;
-
--- 4) سجل التصنيف للمطابقة اليدوية لاحقاً (ما بقي على المشترك = «غير مخصص»)
-CREATE TABLE IF NOT EXISTS public.vessel_account_reclassification_log (
-  id            bigserial PRIMARY KEY,
-  vessel_type   text NOT NULL CHECK (vessel_type IN ('cashbox','bank_account')),
-  vessel_id     uuid NOT NULL,
-  vessel_name   text,
-  old_account   text,
-  new_account   text NOT NULL,
-  movement_count bigint NOT NULL,
-  migrated      boolean NOT NULL DEFAULT false,
-  created_at    timestamptz NOT NULL DEFAULT now()
-);
-
-ALTER TABLE public.vessel_account_reclassification_log ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS vessel_reclass_read_staff ON public.vessel_account_reclassification_log;
-CREATE POLICY vessel_reclass_read_staff
-  ON public.vessel_account_reclassification_log FOR SELECT TO authenticated
-  USING (public.is_staff(auth.uid()));
-
-REVOKE ALL ON TABLE public.vessel_account_reclassification_log FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.vessel_account_reclassification_log TO authenticated;
-GRANT ALL ON TABLE public.vessel_account_reclassification_log TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

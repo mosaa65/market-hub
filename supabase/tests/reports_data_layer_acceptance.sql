@@ -2,9 +2,9 @@
 -- supabase/tests/reports_data_layer_acceptance.sql
 --
 -- اختبار قبول لطبقة بيانات التقارير (خطة التقارير، المهندس 2: S7):
---   supabase/migrations/20261231000042_reports_flat_data_sources.sql
---   supabase/migrations/20261231000043_reports_saved_reports.sql
---   supabase/migrations/20261231000044_reports_fetch_indexes.sql
+--   supabase/migrations/20261231000048_reports_flat_data_sources.sql
+--   supabase/migrations/20261231000049_reports_saved_reports.sql
+--   supabase/migrations/20261231000050_reports_fetch_indexes.sql
 --
 -- يتحقق من:
 --   1. كل عرض جديد security_invoker، ولا يقرؤه anon، ويقرؤه authenticated.

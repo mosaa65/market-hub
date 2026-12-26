@@ -69,11 +69,12 @@ CREATE TABLE IF NOT EXISTS public.cashier_session_variances (
 
 -- ترقيم المستند
 INSERT INTO public.document_numbering
-  (document_type, section, label_ar, label_en, prefix, separator, format_tokens, padding, date_part)
+  (document_type, section, label_ar, label_en, prefix, separator, format_tokens, padding, date_part, reset_policy)
 VALUES
   ('cashier_session', 'treasury', 'جلسة كاشير', 'Cashier session', 'CSH', '-',
-   'YYYY;MM;SEQ', 4, true)
-ON CONFLICT (document_type) DO NOTHING;
+   '{PREFIX}-{YYYY}-{MM}-{SEQ}', 4, 'year_month', 'never')
+ON CONFLICT (document_type, scope, (coalesce(scope_id, '00000000-0000-0000-0000-000000000000'::uuid)))
+DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.fn_next_cashier_session_number()
 RETURNS text
