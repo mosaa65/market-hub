@@ -10,6 +10,13 @@ import {
   computeOperationsLog,
   computePostingStatus,
 } from "./control-reports";
+import {
+  computeActiveCustomers,
+  computeInactiveCustomers,
+  computeLateCustomers,
+  computeMostProfitableCustomers,
+  computeTopCustomersBySales,
+} from "./customer-analytics";
 import { computeInventoryValuationReport, computeStockMovementSummary } from "./inventory-reports";
 import {
   computeDueInvoices,
@@ -52,6 +59,20 @@ export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
     computeVoucherRegister(ctx.supabase, "customer", filters, sort),
   "rep-customers-due-invoices": async (ctx, filters, sort) => {
     const result = await computeDueInvoices(ctx.supabase, "customer", filters, sort);
+    return { ...result, meta: { asOfDate: result.asOfDate } };
+  },
+
+  // ── تحليلات العملاء ──
+  "rep-customers-top-sales": (ctx, filters, sort) =>
+    computeTopCustomersBySales(ctx.supabase, filters, sort),
+  "rep-customers-most-profitable": (ctx, filters, sort) =>
+    computeMostProfitableCustomers(ctx.supabase, filters, sort, ctx.canViewCost),
+  "rep-customers-active": (ctx, filters, sort) =>
+    computeActiveCustomers(ctx.supabase, filters, sort),
+  "rep-customers-inactive": (ctx, filters, sort) =>
+    computeInactiveCustomers(ctx.supabase, filters, sort),
+  "rep-customers-late-payers": async (ctx, filters, sort) => {
+    const result = await computeLateCustomers(ctx.supabase, filters, sort);
     return { ...result, meta: { asOfDate: result.asOfDate } };
   },
 
