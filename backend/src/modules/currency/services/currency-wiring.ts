@@ -31,7 +31,13 @@ export async function resolveDocumentCurrency(input: {
   date: string;
   rateResolver: (from: string, to: string, date: string) => Promise<number>;
 }): Promise<EffectiveCurrency> {
-  const base = (input.baseCurrency || "YER").trim().toUpperCase();
+  // Y5: لا افتراض YER صامت — العملة الأساسية يجب أن تُمرَّر من إعدادات المنشأة.
+  const base = (input.baseCurrency ?? "").trim().toUpperCase();
+  if (!ISO_RE.test(base)) {
+    throw new BusinessRuleError(
+      "العملة الأساسية للمنشأة غير مضبوطة في إعدادات الشركة — اضبطها قبل تسجيل أي حركة مالية",
+    );
+  }
   const requestedRaw = input.requestedCurrency ?? input.partyDefaultCurrency ?? base;
   const currency = String(requestedRaw).trim().toUpperCase();
   if (!ISO_RE.test(currency)) {

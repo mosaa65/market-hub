@@ -739,6 +739,37 @@ function MillingMillPage() {
   const laborCost = Number(operationCosts.directLaborCost) || 0;
   const totalOperationCost = Math.round((dieselCost + laborCost) * 100) / 100;
   const grainLineCount = grains.filter((g) => g.itemId).length;
+
+  // ── أساس الديزل بالوزن (مثل الإنتاج): المعدل لكل كيس مرجعي (50 كجم افتراضياً)،
+  // فكيس 25 كجم يأخذ نصف ديزل كيس 50 وكيس 10 كجم خُمسه. السطر بلا وزن يُحسب بأكياسه.
+  const fuelReferenceKg = costsSettings.data?.productionFuelReferenceKg ?? 50;
+  const dieselBasis = useMemo(() => {
+    const rows: { key: string; label: string; detail?: string; units: number }[] = [];
+    let units = 0;
+    grains.forEach((g, index) => {
+      if (!g.itemId) return;
+      const bags = Number(g.bags) || 0;
+      const kg = Number(g.kg) || 0;
+      const lineUnits = kg > 0 && fuelReferenceKg > 0 ? kg / fuelReferenceKg : bags;
+      if (!(lineUnits > 0)) return;
+      units += lineUnits;
+      const name = grainBalances.find((b) => b.item_id === g.itemId)?.name_ar || "حبوب";
+      const perBag = bags > 0 && kg > 0 ? Math.round((kg / bags) * 100) / 100 : null;
+      rows.push({
+        key: `${g.itemId}:${index}`,
+        label: name,
+        detail: [
+          bags > 0 ? `${fmtNum(bags)} كيس` : null,
+          perBag ? `${fmtNum(perBag)} كجم/كيس` : kg > 0 ? `${fmtNum(kg)} كجم` : null,
+          `≡ ${fmtNum(Math.round(lineUnits * 1000) / 1000)} كيس ${fmtNum(fuelReferenceKg)} كجم`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        units: lineUnits,
+      });
+    });
+    return { units: Math.round(units * 1000) / 1000, rows };
+  }, [grains, grainBalances, fuelReferenceKg]);
   const outputLineCount = outputs.filter((o) => o.itemId).length;
 
   // التحقق من عدم تجاوز رصيد العميل المتاح
@@ -871,6 +902,7 @@ function MillingMillPage() {
           dieselProductId: operationCosts.dieselProductId || "",
           dieselQuantity: Number(operationCosts.dieselQuantity) || 0,
           directLaborCost: Number(operationCosts.directLaborCost) || 0,
+          requireOperatingCosts: operatingCostsEnabled,
           packaging: packagingPayload(packaging).packaging.filter((l) => l.billing === "INCLUDED"),
           notes: notes.trim() || null,
           editReason,
@@ -1260,7 +1292,7 @@ function MillingMillPage() {
                         <li key={b}>{b}</li>
                       ))}
                     </ul>
-                    {editContext.data!.blockers.some((b) => b.includes("فاتورة أجور")) && (
+                    {editContext.data!.blockers.some((b) => b.includes("فاتورة الأجور")) && (
                       <button
                         type="button"
                         onClick={() => setReverseOpen(true)}
@@ -1272,12 +1304,29 @@ function MillingMillPage() {
                     )}
                   </div>
                 ) : (
-                  <input
-                    value={editReason}
-                    onChange={(e) => setEditReason(e.target.value)}
-                    placeholder="سبب التعديل (إلزامي) — مثال: تصحيح وزن الدقيق"
-                    className="h-9 w-full rounded-xl border border-amber-500/30 bg-background px-3 text-xs outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
-                  />
+                  <div className="space-y-2">
+                    {editContext.data?.feeInvoice?.invoiceNumber && (
+                      <p className="flex items-start gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+                        <ReceiptText className="mt-0.5 size-3.5 shrink-0" />
+                        <span>
+                          فاتورة الأجور{" "}
+                          <b className="font-mono tabular-nums">
+                            {editContext.data.feeInvoice.invoiceNumber}
+                          </b>{" "}
+                          تُعدَّل تلقائياً بالكمية الجديدة بنفس أجر الوحدة (
+                          {fmtNum(editContext.data.feeInvoice.feePerUnit)}{" "}
+                          {editContext.data.feeInvoice.billingBasis === "PER_BAG" ? "/كيس" : "/كجم"}
+                          ) والخصم وطريقة الدفع، مع تصحيح القيد وكشف العميل.
+                        </span>
+                      </p>
+                    )}
+                    <input
+                      value={editReason}
+                      onChange={(e) => setEditReason(e.target.value)}
+                      placeholder="سبب التعديل (إلزامي) — مثال: تصحيح وزن الدقيق"
+                      className="h-9 w-full rounded-xl border border-amber-500/30 bg-background px-3 text-xs outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+                    />
+                  </div>
                 )}
               </div>
             )}
@@ -1679,6 +1728,9 @@ function MillingMillPage() {
                     variant="compact"
                     warehouseId={warehouseId}
                     milledBags={currentMilledBags}
+                    fuelUnits={dieselBasis.units}
+                    fuelUnitWord={`كيس ${fmtNum(fuelReferenceKg)} كجم`}
+                    breakdown={dieselBasis.rows}
                     value={operationCosts}
                     onChange={setOperationCosts}
                     followBags={!isEditMode}
@@ -2098,9 +2150,9 @@ function MillingMillPage() {
                 عكس الطحنة {editId}
               </DialogTitle>
               <DialogDescription>
-                ستُعكس كل آثار العملية (إعادة الحبوب للأمانة وسحب النواتج وإعادة الوقود ومواد التعبئة
-                وعكس القيود) وتُلغى فاتورة الأجور المرتبطة بها، ثم يمكنك إعادة تسجيلها بالكميات
-                الصحيحة. لا يمكن التراجع عن العكس.
+                ستُعكس كل آثار العملية (إعادة الحبوب للأمانة وسحب النواتج وإعادة الوقود ومواد
+                التعبئة وعكس القيود) وتُلغى فاتورة الأجور المرتبطة بها، ثم يمكنك إعادة تسجيلها
+                بالكميات الصحيحة. لا يمكن التراجع عن العكس.
               </DialogDescription>
             </DialogHeader>
             <Textarea

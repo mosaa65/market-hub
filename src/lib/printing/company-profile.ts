@@ -12,7 +12,10 @@ export interface CompanyProfile {
   email?: string;
   taxNumber?: string;
   logoUrl?: string;
+  /** رمز عرض العملة الأساسية (ر.ي، $) — من `currency_symbol`. */
   currency?: string;
+  /** رمز ISO للعملة الأساسية (YER، USD) — من `currency`. */
+  currencyCode?: string;
 }
 
 const CACHE_KEY = "company_settings_cache";
@@ -46,6 +49,10 @@ function fromRow(row: Record<string, unknown> | null | undefined): CompanyProfil
     taxNumber: String(row?.tax_number ?? "").trim() || undefined,
     logoUrl: String(row?.logo_url ?? "").trim() || undefined,
     currency: String(row?.currency_symbol ?? row?.currency ?? "").trim() || undefined,
+    currencyCode:
+      String(row?.currency ?? "")
+        .trim()
+        .toUpperCase() || undefined,
   };
 }
 
@@ -102,17 +109,19 @@ export function patchCompanyProfileCache(patch: Partial<CompanyProfile>): Compan
     const column =
       key === "currency"
         ? "currency_symbol"
-        : key === "logoUrl"
-          ? "logo_url"
-          : key === "taxNumber"
-            ? "tax_number"
-            : key === "arabicName"
-              ? "name_ar"
-              : key === "englishName"
-                ? "name_en"
-                : key === "legalName"
-                  ? "legal_name"
-                  : key;
+        : key === "currencyCode"
+          ? "currency"
+          : key === "logoUrl"
+            ? "logo_url"
+            : key === "taxNumber"
+              ? "tax_number"
+              : key === "arabicName"
+                ? "name_ar"
+                : key === "englishName"
+                  ? "name_en"
+                  : key === "legalName"
+                    ? "legal_name"
+                    : key;
     rowPatch[column] = value;
   }
   return cacheCompanyProfile(rowPatch);

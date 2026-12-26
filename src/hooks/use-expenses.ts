@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { executeCreateExpense } from "@/lib/api/expenses-bridge";
+import { nestApi } from "@/lib/api/nest-client";
 import {
   expenseDetailFn,
   expenseLookupsFn,
@@ -401,6 +402,69 @@ export function useExpenseMutations() {
     },
   });
 
+  /**
+   * الصرف المباشر في طلب واحد ذري: الخادم ينشئ المصروف ويعتمده ويرحّله
+   * ويسدده معًا، فلا يبقى مصروف «معتمد» إذا فشل الترحيل.
+   */
+  const createDirect = useMutation({
+    mutationFn: async (
+      input: CreateExpenseInput & {
+        silent?: boolean;
+        approval_reason?: string | null;
+        payment: {
+          paymentMethod?: string;
+          paymentMethodId?: string | null;
+          cashboxId?: string | null;
+          bankAccountId?: string | null;
+          paymentDate?: string | null;
+          referenceNo?: string | null;
+        };
+      },
+    ): Promise<ExpenseEntry> => {
+      const res = await nestApi.expenses.createAndPostExpense({
+        lines: input.lines,
+        expenseDate: input.expense_date,
+        dueDate: input.due_date || null,
+        entryType: input.entry_type ?? "DIRECT",
+        payeeType: input.payee_type ?? "NONE",
+        payeeName: input.payee_name || null,
+        supplierId: input.supplier_id || null,
+        employeeId: input.employee_id || null,
+        warehouseId: input.warehouse_id || null,
+        costCenterId: input.cost_center_id || null,
+        projectId: input.project_id || null,
+        description: input.description || null,
+        note: input.note || null,
+        idempotencyKey: input.idempotency_key ?? null,
+        approvalReason: input.approval_reason ?? null,
+        payment: {
+          payNow: true,
+          paymentMethod: toLegacyPaymentValue(input.payment.paymentMethod ?? "cash"),
+          paymentMethodId: input.payment.paymentMethodId || null,
+          cashboxId: input.payment.cashboxId || null,
+          bankAccountId: input.payment.bankAccountId || null,
+          paymentDate: input.payment.paymentDate || null,
+          referenceNo: input.payment.referenceNo || null,
+        },
+      });
+      return {
+        id: res.entryId,
+        reference: res.entryNumber,
+        status: res.status,
+        total_amount: res.totalAmount,
+      } as unknown as ExpenseEntry;
+    },
+    onSuccess: (entry, variables) => {
+      invalidateExpenses(client, entry?.id);
+      if (variables.silent) return;
+      toast.success(ar ? "تم صرف وسداد المصروف بنجاح" : "Expense disbursed and settled directly");
+    },
+    onError: (error, variables) => {
+      if (variables.silent) return;
+      toast.error(describeExpenseError(error, lang));
+    },
+  });
+
   const update = useMutation({
     mutationFn: async (input: {
       id: string;
@@ -709,6 +773,9 @@ export function useExpenseMutations() {
 
   return {
     create,
+    createDirect,
+    /** نص خطأ مفهوم من استجابة الخادم (للشاشات التي تدير رسائلها بنفسها). */
+    describeError: (error: unknown) => describeExpenseError(error, lang),
     update,
     submit,
     decide,
@@ -722,6 +789,7 @@ export function useExpenseMutations() {
     /** True while any write is in flight — used to lock the action bar. */
     isBusy:
       create.isPending ||
+      createDirect.isPending ||
       update.isPending ||
       submit.isPending ||
       decide.isPending ||

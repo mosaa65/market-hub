@@ -160,6 +160,53 @@ export class CustodyRepository {
   async getAllowNegativeCustodyDelivery(tx: PoolClient): Promise<boolean> {
     return this.companyAllowsNegativeCustodyDelivery(tx);
   }
+
+  /**
+   * خصائص أصناف سند التسليم من الكتالوج داخل المعاملة نفسها — مصدر قواعد التسليم
+   * (التصنيف والنشاط وأهلية الأمانة) بدل الاعتماد على اسم الصنف أو على ما ترسله الواجهة.
+   */
+  async getCustodyDeliveryItems(
+    tx: PoolClient,
+    itemIds: string[],
+  ): Promise<
+    Map<
+      string,
+      { id: string; name: string; itemClass: string | null; isActive: boolean; isCustodyItem: boolean }
+    >
+  > {
+    const result = new Map<
+      string,
+      { id: string; name: string; itemClass: string | null; isActive: boolean; isCustodyItem: boolean }
+    >();
+    const ids = [...new Set(itemIds.filter((id) => UUID_REGEX.test(id)))];
+    if (ids.length === 0) return result;
+    const { rows } = await tx.query<{
+      id: string;
+      name: string | null;
+      item_class: string | null;
+      is_active: boolean | null;
+      is_custody_item: boolean | null;
+    }>(
+      `SELECT p.id::text AS id,
+              coalesce(p.name_ar, p.name) AS name,
+              p.item_class::text AS item_class,
+              p.is_active,
+              p.is_custody_item
+         FROM public.products p
+        WHERE p.id = ANY($1::uuid[])`,
+      [ids],
+    );
+    for (const row of rows) {
+      result.set(row.id.toLowerCase(), {
+        id: row.id,
+        name: row.name || "صنف أمانة",
+        itemClass: row.item_class,
+        isActive: row.is_active === true,
+        isCustodyItem: row.is_custody_item === true,
+      });
+    }
+    return result;
+  }
 }
 
 @Injectable()

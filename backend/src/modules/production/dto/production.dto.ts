@@ -6,6 +6,24 @@ export const materialLineSchema = z.object({
   quantity: z.number().positive({ message: "الكمية يجب أن تكون موجبة" }),
   uom_id: z.string().uuid().nullable().optional(),
   batch_id: z.string().uuid().nullable().optional(),
+  /**
+   * نواتج (بمعرف الصنف) تتحمل تكلفة هذه المادة وحدها: حبوب صنف ← مطحونه،
+   * أكياس قطمة 25 ← ناتج القطمة. فارغ/غير مرسل = مادة مشتركة تتوزع بالوزن على كل النواتج.
+   */
+  allocation_target_product_ids: z.array(z.string().uuid()).max(50).nullable().optional(),
+});
+
+/** أكياس/عبوات المنشأة المستردة من الحبوب المطحونة: تدخل المخزون بقيمة ثابتة تُخصم من تكلفة الحبوب. */
+export const recoveryLineSchema = z.object({
+  product_id: z.string().uuid({ message: "صنف العبوة المستردة مطلوب" }),
+  quantity: z.number().positive({ message: "كمية العبوات المستردة يجب أن تكون موجبة" }),
+  uom_id: z.string().uuid().nullable().optional(),
+  unit_value: z.number().positive({ message: "قيمة الكيس المسترد يجب أن تكون موجبة" }),
+  /**
+   * المادة الخام (الحبوب) التي خرجت منها هذه الشوالات. تُخصم قيمتها من تكلفة تلك الحبوب وحدها.
+   * غير مرسل = تُخصم من كل الحبوب المطحونة بنسبة أوزانها (عدد الأكياس يتبع الكيلوجرامات لا السعر).
+   */
+  source_product_id: z.string().uuid().nullable().optional(),
 });
 
 export const outputLineSchema = z.object({
@@ -64,6 +82,7 @@ export const createProductionOrderSchema = z.object({
   expenses: z.array(expenseLineSchema).optional().default([]),
   directCosts: z.array(directCostSchema).optional().default([]),
   losses: z.array(lossLineSchema).optional().default([]),
+  recoveries: z.array(recoveryLineSchema).optional().default([]),
 });
 
 export class CreateProductionOrderDto extends createZodDto(createProductionOrderSchema) {}

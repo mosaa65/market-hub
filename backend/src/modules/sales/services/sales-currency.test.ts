@@ -281,3 +281,45 @@ test("M2: explicit tender-split currency survives journal tagging untouched", as
   assert.equal(cashLine.exchange_rate, 2650);
   assert.equal(cashLine.original_debit, 50);
 });
+
+// ─── M3: العملة إلزامية على كل tender نقدي (النموذج B) ───
+
+test("M3: cash tender without explicit currency is rejected", async () => {
+  const { service, captured } = buildService();
+  let message = "";
+  try {
+    await service.createSale(makeSession(), {
+      warehouseId: "11111111-1111-4111-8111-111111111111",
+      customerId: "11111111-1111-4111-8111-111111111111",
+      paymentMethod: "cash",
+      cashboxId: "44444444-4444-4444-8444-444444444444",
+      paid: 265000,
+      // لا paymentCurrencyCode ولا currencyCode — بعد النموذج B هذا مرفوض
+      items: [{ quantity: 1, unitPrice: 265000, taxRate: 0, name: "خدمة" }],
+    } as never);
+  } catch (e: any) {
+    message = String(e?.message ?? "");
+  }
+  assert.match(message, /تحدد عملتها/);
+  assert.equal(captured.invoice, undefined);
+});
+
+test("M3: cash tender with explicit paymentCurrencyCode is accepted", async () => {
+  const { service, captured } = buildService();
+
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    customerId: "11111111-1111-4111-8111-111111111111",
+    paymentMethod: "cash",
+    cashboxId: "44444444-4444-4444-8444-444444444444",
+    paid: 265000,
+    paymentCurrencyCode: "USD",
+    paymentExchangeRate: 2650,
+    paymentOriginalAmount: 100,
+    items: [{ quantity: 1, unitPrice: 265000, taxRate: 0, name: "خدمة" }],
+  } as never);
+
+  assert.equal(captured.invoice.paid, 265000);
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  assert.equal(cashLine.currency_code, "USD");
+});

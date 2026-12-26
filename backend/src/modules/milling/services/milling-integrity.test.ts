@@ -18,6 +18,8 @@ function fixture(overrides: Record<string, any> = {}) {
     return { rows: [] };
   }};
   const custody = { lockCustodyBalance: async () => ({ kg: 100, bags: 10 }), companyAllowsNegativeCustodyDelivery: async () => false,
+    getCustodyDeliveryItems: async (_t: any, ids: string[]) => new Map(ids.map((id) => [id.toLowerCase(),
+      { id, name: "دقيق", itemClass: "FINISHED_GOOD", isActive: true, isCustodyItem: true }])),
     nextCustodyReceiptNumber: async () => "CST-1", insertCustodyMovement: async (_t: any, x: any) => { movements.push(x); return P; }, ...overrides.custody };
   const doc = { getDocumentForUpdate: async () => ({ id: P, status: "RECEIVED", customer_id: U, warehouse_id: W }),
     updateDocumentStatus: async () => {}, insertAdjustment: async (_t: any, x: any) => { movements.push(x); return P; }, ...overrides.doc };
@@ -140,4 +142,85 @@ test("operation edit keeps only included packaging lines (billed lines belong to
   assert.equal(narrowed[0].quantity, 10);
   // and the raw payload still flags billed lines so the store can refuse them
   assert.ok(f.service);
+});
+
+/* ── تسليم الأمانات بالسالب: نواتج الطحن فقط، والحبوب الخام مقيدة برصيدها ── */
+const FLOUR = "44444444-4444-4444-8444-444444444444";
+const WHEAT = "55555555-5555-4555-8555-555555555555";
+function deliveryFixture(opts: {
+  allowNegative: boolean;
+  balances: Record<string, { kg: number; bags: number }>;
+  items?: Record<string, { itemClass: string; isActive?: boolean; isCustodyItem?: boolean }>;
+}) {
+  const items = opts.items ?? {
+    [FLOUR]: { itemClass: "FINISHED_GOOD" },
+    [WHEAT]: { itemClass: "RAW_MATERIAL" },
+  };
+  return fixture({ custody: {
+    companyAllowsNegativeCustodyDelivery: async () => opts.allowNegative,
+    lockCustodyBalance: async (_t: any, _c: string, _w: string, itemId: string) => opts.balances[itemId] ?? { kg: 0, bags: 0 },
+    getCustodyDeliveryItems: async (_t: any, ids: string[]) => new Map(ids.filter((id) => items[id]).map((id) => [id.toLowerCase(), {
+      id, name: id === WHEAT ? "قمح" : "دقيق", itemClass: items[id].itemClass,
+      isActive: items[id].isActive ?? true, isCustodyItem: items[id].isCustodyItem ?? true,
+    }])),
+  } });
+}
+const batch = (f: ReturnType<typeof fixture>, lines: Array<{ itemId: string; kg: number; bags: number }>) =>
+  f.service.custodyDeliveryBatch(session as never, { customerId: U, warehouseId: W, lines } as never);
+
+test("الحالة 1: دقيق بلا حركة سابقة والإعداد مفعّل يُسلَّم ويصبح سالباً", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: {} });
+  await batch(f, [{ itemId: FLOUR, kg: 20, bags: 0 }]);
+  assert.equal(f.movements.length, 1);
+  assert.equal(f.movements[0].movementType, "DELIVERY");
+  assert.equal(f.movements[0].kg, 20);
+});
+test("الحالة 2: ناتج بلا رصيد والإعداد غير مفعّل يُرفض", async () => {
+  const f = deliveryFixture({ allowNegative: false, balances: {}, items: { [FLOUR]: { itemClass: "BY_PRODUCT" } } });
+  await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 5, bags: 0 }]), /غير كاف/);
+  assert.equal(f.movements.length, 0);
+});
+test("الحالة 3: قمح خام رصيده صفر لا يُسلَّم حتى مع تفعيل الإعداد", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: {} });
+  await assert.rejects(() => batch(f, [{ itemId: WHEAT, kg: 10, bags: 0 }]), /غير كاف/);
+  await assert.rejects(() => f.service.custodyDelivery(session as never,
+    { customerId: U, warehouseId: W, itemId: WHEAT, kg: 10, bags: 0 } as never), /غير كاف/);
+  assert.equal(f.movements.length, 0);
+});
+test("الحالة 4: قمح خام 100 كجم لا يُسلَّم منه 120 كجم مع تفعيل الإعداد", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: { [WHEAT]: { kg: 100, bags: 2 } } });
+  await assert.rejects(() => batch(f, [{ itemId: WHEAT, kg: 120, bags: 0 }]), /غير كاف/);
+  await batch(f, [{ itemId: WHEAT, kg: 100, bags: 2 }]);
+  assert.equal(f.movements.length, 1);
+});
+test("الحالة 6: سند متعدد بدقيق وقمح يطبق قاعدة كل صنف ولا يكتب شيئاً عند فشل أحدهما", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: { [WHEAT]: { kg: 50, bags: 1 } } });
+  await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 20, bags: 0 }, { itemId: WHEAT, kg: 60, bags: 0 }]), /غير كاف/);
+  assert.equal(f.movements.length, 0);
+  await batch(f, [{ itemId: FLOUR, kg: 20, bags: 0 }, { itemId: WHEAT, kg: 50, bags: 1 }]);
+  assert.equal(f.movements.length, 2);
+});
+test("الحالة 6 (مستند): التسليم من مستند يطبق القاعدة نفسها", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: {} });
+  await assert.rejects(() => f.service.custodyDeliveryMulti(session as never, { documentId: P,
+    lines: [{ itemId: FLOUR, kg: 20, bags: 0 }, { itemId: WHEAT, kg: 1, bags: 0 }] } as never), /غير كاف/);
+  assert.equal(f.movements.length, 0);
+});
+for (const [label, item] of [
+  ["غير نشط", { itemClass: "FINISHED_GOOD", isActive: false }],
+  ["غير مؤهل للأمانات", { itemClass: "FINISHED_GOOD", isCustodyItem: false }],
+  ["بتصنيف خارج الأمانات", { itemClass: "SERVICE" }],
+] as const) {
+  test(`الحالة 7: يُرفض تسليم صنف ${label} عبر API`, async () => {
+    const f = deliveryFixture({ allowNegative: true, balances: { [FLOUR]: { kg: 100, bags: 5 } }, items: { [FLOUR]: item } });
+    await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 1, bags: 0 }]), /غير نشط|غير مؤهل/);
+    await assert.rejects(() => f.service.custodyDelivery(session as never,
+      { customerId: U, warehouseId: W, itemId: FLOUR, kg: 1, bags: 0 } as never), /غير نشط|غير مؤهل/);
+    assert.equal(f.movements.length, 0);
+  });
+}
+test("يُرفض تسليم صنف غير موجود في الكتالوج", async () => {
+  const f = deliveryFixture({ allowNegative: true, balances: {}, items: {} });
+  await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 1, bags: 0 }]), /غير موجود/);
+  assert.equal(f.movements.length, 0);
 });

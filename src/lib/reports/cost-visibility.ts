@@ -15,10 +15,22 @@ export const COST_ROW_FIELDS = new Set([
   "margin_percentage",
   "reference_valuation",
   "reference_unit_cost",
+  "returned_cost",
+  "cost_after_returns",
 ]);
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
-const COST_METRIC_FIELDS = new Set(["totalCost", "grossMargin", "marginPercentage"]);
+const COST_METRIC_FIELDS = new Set([
+  "totalCost",
+  "grossMargin",
+  "marginPercentage",
+  "inventoryValue",
+  "returnedCost",
+  "costAfterReturns",
+  "grossMarginAfterReturns",
+  "marginPercentageAfterReturns",
+  "uncostedNetSales",
+]);
 
 /** الأدوار التي ترى التكلفة (المالك ومشرف المنصة الأعلى يرثان كل الأدوار في has_role). */
 export const COST_VIEWER_ROLES = ["manager", "accountant"] as const;

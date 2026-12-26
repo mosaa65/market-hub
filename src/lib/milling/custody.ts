@@ -959,6 +959,11 @@ export function buildMillingDocumentUnifiedDoc(
       price: 0,
       total: 0,
       remainingKg: g.kgReceived,
+      kind: "grain_intake",
+      bags: g.bagsReceived > 0 ? g.bagsReceived : undefined,
+      kg: g.kgReceived,
+      bagSizeKg: bagSize || null,
+      remainingQty: g.bagsReceived > 0 ? g.bagsRemaining : undefined,
       note:
         g.bagsReceived > 0
           ? `${g.bagsReceived}${bagSize ? ` سعة ${bagSize} كجم` : ""} (إجمالي ${g.kgReceived.toLocaleString()} كجم) — المتبقي غير المطحون: ${g.bagsRemaining}`
@@ -985,6 +990,18 @@ export function buildMillingDocumentUnifiedDoc(
         previousKg: out.kgProduced,
         remainingKg: out.kgRemaining,
         currentKg: deliveredKg,
+        kind: stage === "delivery" ? "delivery" : "milling_output",
+        bags:
+          stage === "delivery"
+            ? deliveredBags || undefined
+            : out.bagsProduced > 0
+              ? out.bagsProduced
+              : undefined,
+        kg: stage === "delivery" ? deliveredKg : out.kgProduced,
+        bagSizeKg:
+          out.bagsProduced > 0 && out.kgProduced > 0
+            ? Math.round((out.kgProduced / out.bagsProduced) * 1000) / 1000
+            : null,
         price: 0,
         total: 0,
         note: `المسجل: ${out.bagsProduced} | المسلّم: ${out.bagsDelivered} | المتبقي: ${out.bagsRemaining}`,
@@ -1018,6 +1035,7 @@ export function buildMillingDocumentUnifiedDoc(
       unit: basis === "PER_KG" ? "كجم" : undefined,
       price: feePerUnit,
       total: subtotal,
+      kind: "service",
       note: inv?.invoice_number ? `فاتورة أجور رسمية ${inv.invoice_number}` : undefined,
     });
 
@@ -1049,6 +1067,12 @@ export function buildMillingDocumentUnifiedDoc(
     total,
     paid,
     balance: remaining,
+    // مبالغ فاتورة الأجور مخزنة بالأساسية دائمًا؛ نطبع رمزها (أو عملة المنشأة).
+    currencyCode:
+      String(inv?.base_currency_code || "")
+        .trim()
+        .toUpperCase() || undefined,
+    advanceApplied: Number(inv?.advance_applied) > 0 ? Number(inv.advance_applied) : undefined,
     //
     // لا نُسمّي طريقة لم تُدفع «نقداً» افتراضيًا: إن لم توجد طريقة مسجّلة،
     // فالمستند يقول ذلك بوضوح بدل أن يدّعي استلام نقد. البيان المالي على
@@ -2000,6 +2024,13 @@ export function buildCustodyDeliveryDoc({
       previousKg: l.previousKg,
       remainingKg: l.remainingKg,
       currentKg: l.deliveredKg,
+      kind: "delivery" as const,
+      bags: l.deliveredBags > 0 ? l.deliveredBags : undefined,
+      kg: l.deliveredKg,
+      bagSizeKg:
+        l.deliveredBags > 0 && l.deliveredKg > 0
+          ? Math.round((l.deliveredKg / l.deliveredBags) * 1000) / 1000
+          : null,
       note:
         l.note || (l.deliveredBags > 0 && l.deliveredKg > 0 ? `${l.deliveredKg} كجم` : undefined),
     })),
@@ -2282,6 +2313,8 @@ export async function executeUpdateMillingOperation(
     dieselProductId: string;
     dieselQuantity: number;
     directLaborCost?: number;
+    /** false عند تعطيل تكاليف الطحن في الإعدادات: لا يُطلب الديزل في التعديل. */
+    requireOperatingCosts?: boolean;
     /** مواد التعبئة ضمن الخدمة؛ undefined يُبقي المواد السابقة كما هي. */
     packaging?: MillingPackagingLinePayload[];
     notes?: string | null;
@@ -2297,7 +2330,8 @@ export async function executeUpdateMillingOperation(
   );
   if (grains.length === 0) return { ok: false, message: "سجّل صنف حبوب واحداً على الأقل." };
   if (outputs.length === 0) return { ok: false, message: "أضف ناتجاً واحداً على الأقل." };
-  if (!input.dieselProductId || !(input.dieselQuantity > 0)) {
+  const requireCosts = input.requireOperatingCosts !== false;
+  if (requireCosts && (!input.dieselProductId || !(input.dieselQuantity > 0))) {
     return { ok: false, message: "اختر صنف الديزل وحدد الكمية المستهلكة لهذه العملية." };
   }
   if (!input.editReason || input.editReason.trim().length < 3) {
@@ -2307,9 +2341,9 @@ export async function executeUpdateMillingOperation(
     const res = await updateMillingOperationFn(operationNumber, {
       grains: grains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
       outputs: outputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
-      dieselProductId: input.dieselProductId,
-      dieselQuantity: input.dieselQuantity,
-      directLaborCost: input.directLaborCost ?? 0,
+      dieselProductId: requireCosts ? input.dieselProductId : input.dieselProductId || null,
+      dieselQuantity: requireCosts ? input.dieselQuantity : 0,
+      directLaborCost: requireCosts ? (input.directLaborCost ?? 0) : 0,
       packaging: input.packaging ? cleanPackagingLines(input.packaging) : undefined,
       notes: input.notes ?? null,
       editReason: input.editReason.trim(),

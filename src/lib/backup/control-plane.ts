@@ -14,7 +14,7 @@
 
 export type BackupFrequency = "twice_daily" | "daily" | "weekly";
 export type BackupDestination = "filesystem" | "storage" | "both";
-export type BackupJobKind = "backup" | "verify" | "delete";
+export type BackupJobKind = "backup" | "verify" | "delete" | "restore_staging";
 export type BackupJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type BackupPhase =
@@ -29,7 +29,8 @@ export type BackupPhase =
   | "uploading_storage"
   | "retention"
   | "verifying"
-  | "deleting";
+  | "deleting"
+  | "restoring_staging";
 
 export interface BackupSettingsRow {
   schedule_enabled: boolean;
@@ -60,6 +61,10 @@ export interface WorkerEffectiveConfig {
   storage_prefix?: string;
   work_dir?: string;
   host_path?: string | null;
+  /** Exact host paths that Compose has bind-mounted into the worker. */
+  mounted_local_backup_paths?: string[];
+  /** Whether the worker has an administrative URL for isolated restores. */
+  restore_staging_ready?: boolean;
 }
 
 export interface BackupWorkerStatus {
@@ -88,7 +93,7 @@ export interface BackupWorkerStatus {
 export interface BackupLogMetadata {
   backup_id?: string;
   destination?: BackupDestination;
-  destinations?: Record<string, { ok: boolean; location?: string; error?: string }>;
+  destinations?: Record<string, { ok: boolean; skipped?: boolean; location?: string; error?: string }>;
   sha256?: string;
   storage_object_count?: number;
   storage_bytes?: number;
@@ -204,6 +209,10 @@ export const PHASE_LABELS: Record<BackupPhase, { ar: string; en: string }> = {
   retention: { ar: "تطبيق سياسة الاحتفاظ…", en: "Applying retention…" },
   verifying: { ar: "فحص سلامة نسخة…", en: "Verifying a package…" },
   deleting: { ar: "حذف نسخة…", en: "Deleting a package…" },
+  restoring_staging: {
+    ar: "استعادة نسخة إلى قاعدة تجريبية…",
+    en: "Restoring a backup into a staging database…",
+  },
 };
 
 export function stepIndexForPhase(phase: BackupPhase | null | undefined): number {

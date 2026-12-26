@@ -345,6 +345,32 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     sidebarParentId: "reports-sales",
   },
   {
+    id: "report-sales-customer",
+    path: "/reports/sales?report=rep-sales-customer",
+    titleAr: "المبيعات حسب العميل",
+    titleEn: "Sales by Customer",
+    descriptionAr: "ترتيب العملاء حسب صافي المبيعات والهامش.",
+    descriptionEn: "Customers ranked by net sales and margin.",
+    keywords: ["مبيعات", "عميل", "عملاء", "sales", "customer"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: SALES,
+    sidebarParentId: "reports-sales",
+  },
+  {
+    id: "report-sales-warehouse",
+    path: "/reports/sales?report=rep-sales-warehouse",
+    titleAr: "المبيعات حسب المستودع",
+    titleEn: "Sales by Warehouse",
+    descriptionAr: "صافي المبيعات والهامش لكل مستودع.",
+    descriptionEn: "Net sales and margin per warehouse.",
+    keywords: ["مبيعات", "مستودع", "sales", "warehouse"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: SALES,
+    sidebarParentId: "reports-sales",
+  },
+  {
     id: "report-sales-daily-summary",
     path: "/reports/sales?report=rep-sales-daily-summary",
     titleAr: "الملخص اليومي للمبيعات",
@@ -390,6 +416,32 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     descriptionAr: "حركات الصنف مع الرصيد المتسلسل.",
     descriptionEn: "Item movements with running balance.",
     keywords: ["مخزون", "حركة صنف", "بطاقة صنف", "inventory", "item card"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: STOCK,
+    sidebarParentId: "reports-inventory",
+  },
+  {
+    id: "report-inventory-low-stock",
+    path: "/reports/inventory?report=rep-inventory-low-stock",
+    titleAr: "الأصناف المنتهية والمنخفضة",
+    titleEn: "Low & Out-of-Stock Items",
+    descriptionAr: "الأصناف النافدة أو التي بلغت حدها الأدنى.",
+    descriptionEn: "Items out of stock or at their minimum level.",
+    keywords: ["نافد", "منخفض", "حد أدنى", "low stock", "out of stock"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: STOCK,
+    sidebarParentId: "reports-inventory",
+  },
+  {
+    id: "report-inventory-slow-moving",
+    path: "/reports/inventory?report=rep-inventory-slow-moving",
+    titleAr: "الأصناف الراكدة",
+    titleEn: "Slow-Moving Items",
+    descriptionAr: "أصناف لها رصيد ولم يخرج منها شيء خلال الفترة.",
+    descriptionEn: "Items in stock with no outbound movement in the period.",
+    keywords: ["راكد", "بطيء الحركة", "slow moving"],
     category: "reports",
     moduleId: "analytics",
     requiredRoles: STOCK,
@@ -503,6 +555,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     descriptionAr: "السندات الملغاة والمرتجعة والمسودات التي تحتاج مراجعة.",
     descriptionEn: "Cancelled, returned, and draft documents needing review.",
     keywords: ["استثناءات", "ملغاة", "مرتجعات", "exceptions", "cancelled"],
+    category: "reports",
+    moduleId: "analytics",
+    requiredRoles: FINANCE,
+    sidebarParentId: "reports-operations-audit",
+  },
+  {
+    id: "report-item-classification-gaps",
+    path: "/reports/operations-audit?report=rep-item-classification-gaps",
+    titleAr: "فجوات تصنيف المنتجات",
+    titleEn: "Item Classification Gaps",
+    descriptionAr: "أصناف نشطة بلا تصنيف أو بتصنيف يخالف طبيعتها.",
+    descriptionEn: "Active items missing or contradicting their classification.",
+    keywords: ["تصنيف", "فجوات", "classification", "gaps"],
     category: "reports",
     moduleId: "analytics",
     requiredRoles: FINANCE,
@@ -955,12 +1020,20 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "expense-management",
     path: "/expenses/setup",
-    titleAr: "إعدادات المصروفات",
-    titleEn: "Expense Settings",
-    descriptionAr: "إدارة بنود المصروفات ومراكز التكلفة وقواعد الاعتماد",
-    descriptionEn: "Manage expense categories and their linked ledger accounts",
+    titleAr: "دليل بنود المصروفات",
+    titleEn: "Expense Items",
+    descriptionAr: "البنود الرائجة للمصروفات وحساباتها",
+    descriptionEn: "Common expense items and their ledger accounts",
     keywords: withSynonyms(
-      ["تصنيفات المصروفات", "مراكز التكلفة", "إعدادات المصروفات", "expense setup"],
+      [
+        "دليل بنود المصروفات",
+        "بنود المصروفات",
+        "تصنيفات المصروفات",
+        "مراكز التكلفة",
+        "إعدادات المصروفات",
+        "expense setup",
+        "expense items",
+      ],
       SEARCH_SYNONYMS.settings,
     ),
     category: "expenses",
@@ -1243,28 +1316,26 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.milling_delivery",
   },
   {
-    id: "milling-records",
-    path: "/milling/records",
-    titleAr: "سجلات الاستلام والتسليم",
-    titleEn: "Intake & Delivery Records",
-    descriptionAr:
-      "سجل مستندات الاستلام والتسليم وفواتير الأجور مع إعادة الطباعة والتحصيل ومشاركة واتساب",
-    descriptionEn:
-      "Grain intake & delivery documents, fee invoices, reprinting, collection and WhatsApp share",
+    id: "milling-intake-records",
+    path: "/milling/intake-records",
+    titleAr: "سجلات الاستلام",
+    titleEn: "Intake Records",
+    descriptionAr: "سندات استلام حبوب العملاء (أمانات) مع إعادة الطباعة والمشاركة والتعديل",
+    descriptionEn: "Customer grain intake vouchers (custody) with reprint, share and edit",
     keywords: withSynonyms(
-      ["سجلات", "مستندات", "استلام", "تسليم", "فواتير", "أجور", "طباعة", "records", "documents"],
+      ["سجلات", "سجل الاستلام", "استلام", "سندات استلام", "أمانات", "intake records"],
       SEARCH_SYNONYMS.milling,
     ),
     category: "milling",
     moduleId: "milling_operations",
     requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
-    i18nKey: "nav.milling_records",
+    i18nKey: "nav.milling_intake_records",
   },
   {
     id: "milling-operations",
     path: "/milling/operations",
-    titleAr: "سجل عمليات الطحن",
-    titleEn: "Milling Runs Register",
+    titleAr: "سجلات الطحن",
+    titleEn: "Milling Records",
     descriptionAr:
       "سندات الطحن والتشغيل: الحبوب المصروفة والنواتج والاستخلاص والفاقد والتكاليف مع التعديل والعكس والطباعة",
     descriptionEn:
@@ -1289,6 +1360,40 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "milling_operations",
     requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
     i18nKey: "nav.milling_operations",
+  },
+  {
+    id: "milling-delivery-records",
+    path: "/milling/delivery-records",
+    titleAr: "سجلات التسليم",
+    titleEn: "Delivery Records",
+    descriptionAr: "سندات تسليم الحبوب والنواتج للعملاء مع إعادة الطباعة والمشاركة والتعديل",
+    descriptionEn: "Grain & output delivery vouchers with reprint, share and edit",
+    keywords: withSynonyms(
+      ["سجلات", "سجل التسليم", "تسليم", "سندات تسليم", "نواتج", "delivery records"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "milling",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+    i18nKey: "nav.milling_delivery_records",
+  },
+  {
+    id: "milling-custody-movements",
+    path: "/milling/custody-movements",
+    titleAr: "حركة الأمانات",
+    titleEn: "Custody Movements",
+    descriptionAr:
+      "حركة أصناف المطحنة لكل عميل: الوارد والمنصرف والرصيد الجاري لكل حركة مع كشف السالب",
+    descriptionEn:
+      "Milling item movements per customer: in, out and running balance with negative detection",
+    keywords: withSynonyms(
+      ["حركة", "حركة الأمانات", "حركة الحبوب", "وارد", "منصرف", "رصيد جاري", "movements", "ledger"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "milling",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+    i18nKey: "nav.milling_custody_movements",
   },
   {
     id: "milling-balances",
@@ -2143,6 +2248,21 @@ export function getSidebarSections(filters: RouteRegistryFilters = {}): SidebarS
     titleKey,
     entries: visible.filter((entry) => entry.category === category),
   })).filter((section) => section.entries.length > 0);
+}
+
+/**
+ * تقارير كل مجال (الأبناء ذوو `sidebarParentId`) مرئية بنفس فلاتر القائمة.
+ * تظهر في القائمة الجانبية تحت مجالها حين يكون المجال مفتوحًا فقط.
+ */
+export function getSidebarChildren(
+  filters: RouteRegistryFilters = {},
+): Record<string, RouteSearchEntry[]> {
+  const children: Record<string, RouteSearchEntry[]> = {};
+  for (const entry of getVisibleRoutes(filters)) {
+    if (!entry.sidebarParentId || SIDEBAR_HIDDEN_IDS.has(entry.id)) continue;
+    (children[entry.sidebarParentId] ??= []).push(entry);
+  }
+  return children;
 }
 
 /** خريطة سريعة بالمسار (بدون query). */

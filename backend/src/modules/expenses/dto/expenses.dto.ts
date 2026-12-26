@@ -70,9 +70,24 @@ export const postExpenseSchema = z.object({
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
   referenceNo: z.string().nullable().optional(),
+  /** Y8: عملة السداد الفوري (إلزامية عند payNow) — الصندوق متعدد العملات. */
+  currencyCode: z
+    .string()
+    .regex(/^[A-Za-z]{3}$/, { message: "عملة السداد يجب أن تكون 3 أحرف" })
+    .nullable()
+    .optional(),
+  exchangeRate: z.number().positive({ message: "سعر الصرف يجب أن يكون موجباً" }).nullable().optional(),
 });
 
 export class PostExpenseDto extends createZodDto(postExpenseSchema) {}
+
+/** الصرف المباشر الذري: بيانات الإنشاء + بيانات السداد في طلب واحد. */
+export const createAndPostExpenseSchema = createExpenseSchema.omit({ submit: true }).extend({
+  approvalReason: z.string().nullable().optional(),
+  payment: postExpenseSchema.omit({ entryId: true }),
+});
+
+export class CreateAndPostExpenseDto extends createZodDto(createAndPostExpenseSchema) {}
 
 export const recordExpensePaymentSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),

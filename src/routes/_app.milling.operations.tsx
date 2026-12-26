@@ -334,15 +334,16 @@ function MillingOperationsPage() {
   const handleOpenServiceDoc = (r: MillingOperationRecord) => {
     if (!r.milling_document_id) return;
     void navigate({
-      to: "/milling/records",
+      to: "/milling/intake-records",
       search: { customerId: r.customer_id ?? undefined } as any,
     });
   };
 
   const handlePrint = async (r: MillingOperationRecord) => {
-    const packaging = await fetchMillingOperationPackaging(r.operation_number, !!r.reversed_at).catch(
-      () => [],
-    );
+    const packaging = await fetchMillingOperationPackaging(
+      r.operation_number,
+      !!r.reversed_at,
+    ).catch(() => []);
     setPrintDoc({
       docType: "mill_document",
       id: r.id,
@@ -619,11 +620,11 @@ function MillingOperationsPage() {
               <span>عملية طحن جديدة</span>
             </Link>
             <Link
-              to="/milling/records"
+              to="/milling/intake-records"
               className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted"
             >
               <Wheat className="size-4 text-amber-500" />
-              <span>سجلات الاستلام والتسليم</span>
+              <span>سجلات الاستلام</span>
             </Link>
           </div>
         }

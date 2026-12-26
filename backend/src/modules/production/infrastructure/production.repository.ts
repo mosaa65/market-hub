@@ -178,13 +178,16 @@ export class ProductionRepository {
       unitCost: number;
       totalCost: number;
       inventoryAccountCode: string;
+      /** نواتج مخصّصة؛ فراغ = مشتركة. يُكتب العمود فقط عند وجود تخصيص (توافق قواعد لم تُرحَّل بعد). */
+      allocationTargetProductIds?: string[] | null;
     },
   ): Promise<string> {
+    const targets = (m.allocationTargetProductIds ?? []).filter(Boolean);
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.production_order_materials
          (production_order_id, product_id, entered_quantity, uom_id, base_uom_id,
-          uom_conversion_factor, base_quantity, mass_kg, unit_cost, total_cost, inventory_account_code)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11)
+          uom_conversion_factor, base_quantity, mass_kg, unit_cost, total_cost, inventory_account_code${targets.length ? ", allocation_target_product_ids" : ""})
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11${targets.length ? ", $12::uuid[]" : ""})
        RETURNING id::text AS id`,
       [
         m.orderId,
@@ -198,6 +201,7 @@ export class ProductionRepository {
         String(m.unitCost),
         String(m.totalCost),
         m.inventoryAccountCode,
+        ...(targets.length ? [targets] : []),
       ],
     );
     return rows[0].id;
@@ -237,14 +241,20 @@ export class ProductionRepository {
       inventoryAccountCode: string;
       batchNumber: string | null;
       expiryDate: string | null;
+      /** RECOVERY = أكياس منشأة مستردة بقيمة ثابتة. يُكتب العمود فقط لغير PRODUCT. */
+      outputRole?: "PRODUCT" | "RECOVERY";
+      /** المادة الخام التي خرجت منها الأكياس المستردة (ترحيل 20261231000053). يُكتب فقط عند تحديدها. */
+      recoverySourceProductId?: string | null;
     },
   ): Promise<string> {
+    const isRecovery = out.outputRole === "RECOVERY";
+    const sourceId = isRecovery ? (out.recoverySourceProductId ?? null) : null;
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.production_order_outputs
          (production_order_id, product_id, entered_quantity, uom_id, base_uom_id,
           uom_conversion_factor, base_quantity, mass_kg, allocation_value_per_base,
-          allocated_cost, actual_stock_cost, unit_cost, inventory_account_code, batch_number, expiry_date)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $10::numeric, $11::numeric, $12, $13, $14::date)
+          allocated_cost, actual_stock_cost, unit_cost, inventory_account_code, batch_number, expiry_date${isRecovery ? ", output_role" : ""}${sourceId ? ", recovery_source_product_id" : ""})
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $10::numeric, $11::numeric, $12, $13, $14::date${isRecovery ? ", 'RECOVERY'" : ""}${sourceId ? ", $15::uuid" : ""})
        RETURNING id::text AS id`,
       [
         out.orderId,
@@ -261,6 +271,7 @@ export class ProductionRepository {
         out.inventoryAccountCode,
         out.batchNumber,
         out.expiryDate,
+        ...(sourceId ? [sourceId] : []),
       ],
     );
     return rows[0].id;
@@ -408,6 +419,17 @@ export class ProductionRepository {
       netAmount: Number(r.net_amount),
       availableAmount: Number(r.available_amount),
     };
+  }
+
+  /** صنف الديزل الافتراضي من الإعدادات (إن وُجد) لتمييز الوقود عن الحبوب في التكلفة. */
+  async loadDefaultDieselProductId(tx: PoolClient): Promise<string | null> {
+    const { rows } = await tx.query<{ id: string | null }>(
+      `SELECT to_jsonb(cs)->>'milling_default_diesel_product_id' AS id
+         FROM public.company_settings cs
+        ORDER BY cs.id
+        LIMIT 1`,
+    );
+    return rows[0]?.id ?? null;
   }
 
   async loadBatchSettings(tx: PoolClient): Promise<{
@@ -706,7 +728,75 @@ export class ProductionRepository {
         `SELECT public.production_order_cost_detail($1::uuid) AS detail`,
         [orderId],
       );
-      if (rows[0]?.detail) return rows[0].detail as Record<string, unknown>;
+      if (rows[0]?.detail) {
+        const detail = rows[0].detail as Record<string, unknown>;
+        // دالة القراءة تبني المخرجات بأعمدة صريحة؛ نُلحق دور السطر (منتج/استرداد أكياس).
+        // to_jsonb يقرأ الأعمدة الأحدث إن وُجدت دون كسر قاعدة لم تُطبّق ترحيلاتها بعد.
+        const { rows: roles } = await tx.query<{
+          id: string;
+          output_role: string;
+          recovery_source_product_id: string | null;
+          recovery_source_name: string | null;
+        }>(
+          `SELECT o.id::text,
+                  coalesce(to_jsonb(o)->>'output_role', 'PRODUCT') AS output_role,
+                  to_jsonb(o)->>'recovery_source_product_id' AS recovery_source_product_id,
+                  coalesce(sp.name_ar, sp.name) AS recovery_source_name
+             FROM public.production_order_outputs o
+             LEFT JOIN public.products sp
+               ON sp.id::text = to_jsonb(o)->>'recovery_source_product_id'
+            WHERE o.production_order_id = $1::uuid`,
+          [orderId],
+        );
+        const roleById = new Map(roles.map((r) => [r.id, r]));
+        if (Array.isArray(detail.outputs)) {
+          detail.outputs = (detail.outputs as Array<Record<string, unknown>>).map((o) => {
+            const r = roleById.get(String(o.id ?? ""));
+            return {
+              ...o,
+              output_role: r?.output_role ?? "PRODUCT",
+              recovery_source_product_id: r?.recovery_source_product_id ?? null,
+              recovery_source_name: r?.recovery_source_name ?? null,
+            };
+          });
+        }
+        const { rows: targets } = await tx.query<{
+          id: string;
+          allocation_target_product_ids: string[] | null;
+          allocation_target_names: string[] | null;
+          item_class: string | null;
+        }>(
+          `SELECT m.id::text,
+                  t.ids AS allocation_target_product_ids,
+                  (SELECT array_agg(coalesce(p.name_ar, p.name) ORDER BY coalesce(p.name_ar, p.name))
+                     FROM public.products p
+                    WHERE p.id::text = ANY (t.ids)) AS allocation_target_names,
+                  mp.item_class
+             FROM public.production_order_materials m
+             JOIN public.products mp ON mp.id = m.product_id
+             LEFT JOIN LATERAL (
+               SELECT array_agg(x) AS ids
+                 FROM jsonb_array_elements_text(
+                        coalesce(to_jsonb(m)->'allocation_target_product_ids', '[]'::jsonb)
+                      ) AS x
+             ) t ON true
+            WHERE m.production_order_id = $1::uuid`,
+          [orderId],
+        );
+        const targetById = new Map(targets.map((t) => [t.id, t]));
+        if (Array.isArray(detail.materials)) {
+          detail.materials = (detail.materials as Array<Record<string, unknown>>).map((m) => {
+            const t = targetById.get(String(m.id ?? ""));
+            return {
+              ...m,
+              item_class: t?.item_class ?? (m.item_class as string | null) ?? null,
+              allocation_target_product_ids: t?.allocation_target_product_ids ?? [],
+              allocation_target_names: t?.allocation_target_names ?? [],
+            };
+          });
+        }
+        return detail;
+      }
     } catch {
       // fallthrough to the manual contract below
     }
@@ -724,8 +814,14 @@ export class ProductionRepository {
     if (!order) return {};
 
     const { rows: materials } = await tx.query(
-      `SELECT m.*, p.name_ar AS product_name, p.name AS product_name_en,
-              bu.short_name AS base_uom, eu.short_name AS entered_uom
+      `SELECT m.*, p.name_ar AS product_name, p.name AS product_name_en, p.item_class,
+              bu.short_name AS base_uom, eu.short_name AS entered_uom,
+              (SELECT array_agg(coalesce(tp.name_ar, tp.name) ORDER BY coalesce(tp.name_ar, tp.name))
+                 FROM public.products tp
+                WHERE tp.id::text IN (
+                  SELECT jsonb_array_elements_text(
+                           coalesce(to_jsonb(m)->'allocation_target_product_ids', '[]'::jsonb)))
+              ) AS allocation_target_names
          FROM public.production_order_materials m
          JOIN public.products p ON p.id = m.product_id
          LEFT JOIN public.units bu ON bu.id = m.base_uom_id
@@ -737,9 +833,12 @@ export class ProductionRepository {
 
     const { rows: outputs } = await tx.query(
       `SELECT o.*, p.name_ar AS product_name, p.name AS product_name_en, p.item_class,
-              bu.short_name AS base_uom, eu.short_name AS entered_uom
+              bu.short_name AS base_uom, eu.short_name AS entered_uom,
+              coalesce(to_jsonb(o)->>'output_role', 'PRODUCT') AS output_role,
+              coalesce(sp.name_ar, sp.name) AS recovery_source_name
          FROM public.production_order_outputs o
          JOIN public.products p ON p.id = o.product_id
+         LEFT JOIN public.products sp ON sp.id::text = to_jsonb(o)->>'recovery_source_product_id'
          LEFT JOIN public.units bu ON bu.id = o.base_uom_id
          LEFT JOIN public.units eu ON eu.id = o.uom_id
         WHERE o.production_order_id = $1::uuid
@@ -872,6 +971,7 @@ export class ProductionRepository {
       total_cost: string;
       inventory_account_code: string;
       stock_movement_id: string | null;
+      allocation_target_product_ids: string[];
       batches: Array<{
         batch_id: string;
         batch_number: string;
@@ -893,6 +993,8 @@ export class ProductionRepository {
               m.total_cost::text,
               m.inventory_account_code,
               m.stock_movement_id::text,
+              -- to_jsonb يقرأ العمود إن وُجد دون كسر قواعد لم تُطبّق ترحيل 20261231000042 بعد
+              coalesce(to_jsonb(m)->'allocation_target_product_ids', '[]'::jsonb) AS allocation_target_product_ids,
               coalesce((
                 SELECT jsonb_agg(
                   jsonb_build_object(
@@ -938,6 +1040,8 @@ export class ProductionRepository {
       batch_number: string | null;
       expiry_date: string | null;
       stock_movement_id: string | null;
+      output_role: "PRODUCT" | "RECOVERY";
+      recovery_source_product_id: string | null;
     }>(
       `SELECT o.id::text,
               o.product_id::text,
@@ -957,7 +1061,9 @@ export class ProductionRepository {
               o.batch_id::text,
               o.batch_number,
               o.expiry_date::text,
-              o.stock_movement_id::text
+              o.stock_movement_id::text,
+              coalesce(to_jsonb(o)->>'output_role', 'PRODUCT') AS output_role,
+              to_jsonb(o)->>'recovery_source_product_id' AS recovery_source_product_id
          FROM public.production_order_outputs o
          JOIN public.products p ON p.id = o.product_id
         WHERE o.production_order_id = $1::uuid

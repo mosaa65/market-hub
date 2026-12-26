@@ -83,6 +83,23 @@ export class StockController {
     return this.stockService.postOpeningBalance(session, body.documentId);
   }
 
+  @Post("opening-balances/adjust")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل مستند أرصدة أول المدة المرحّل بقيد تسوية بالفرق" })
+  async adjustPostedOpeningBalance(
+    @CurrentUser() session: ServerSession,
+    @Body()
+    body: {
+      documentId: string;
+      effectiveDate?: string | null;
+      lines: unknown;
+      notes?: string | null;
+      reason: string;
+    },
+  ) {
+    return this.stockService.adjustPostedOpeningBalance(session, body);
+  }
+
   @Post("opening-balances/reverse")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "عكس مستند أرصدة أول المدة" })

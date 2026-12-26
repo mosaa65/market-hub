@@ -1,4 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { findMillingOperationForInvoice } from "@/lib/milling/linked-invoice";
 import { ModuleGuard } from "@/lib/modules";
 import { SalesInvoiceComposer } from "@/components/sales/sales-invoice-composer";
 
@@ -14,6 +16,32 @@ export const Route = createFileRoute("/_app/sales-invoice/new")({
 
 function SalesInvoiceNewRoutePage() {
   const { editId, customerId } = Route.useSearch();
+  const navigate = useNavigate();
+  // فتح تعديل فاتورة أجور طحن مباشرة (رابط/درج) يُحوَّل إلى تعديل عملية الطحن نفسها.
+  const [checkedEditId, setCheckedEditId] = useState<string | undefined>(editId ? undefined : "");
+  useEffect(() => {
+    if (!editId) {
+      setCheckedEditId("");
+      return;
+    }
+    let alive = true;
+    void findMillingOperationForInvoice(editId).then((operationNumber) => {
+      if (!alive) return;
+      if (operationNumber) {
+        void navigate({
+          to: "/milling/milling",
+          search: { editId: operationNumber } as any,
+          replace: true,
+        });
+        return;
+      }
+      setCheckedEditId(editId);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [editId, navigate]);
+  if (editId && checkedEditId !== editId) return null;
   return (
     <ModuleGuard moduleId="core">
       <SalesInvoiceComposer editInvoiceId={editId} initialCustomerId={customerId} />

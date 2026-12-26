@@ -106,6 +106,33 @@ export class ReportsService {
     }
   }
 
+  async getBackupManifest(session: ServerSession, fileName: string) {
+    if (!session.userId || !(await this.reportsRepo.canManageBackup(session.userId))) {
+      throw new AuthorizationError("حقوق المالك أو المدير مطلوبة لتنزيل بيانات النسخة");
+    }
+    if (
+      !/^VortexERP - Backup - [0-9]{4}-[0-9]{2}-[0-9]{2} - [0-9]{2}-[0-9]{2}-[0-9]{2}-(AM|PM)-UTC - [0-9]{6}\.vortexbak$/.test(
+        fileName,
+      )
+    ) {
+      throw new AuthorizationError("اسم ملف النسخة غير صالح");
+    }
+    const workDir = process.env.BACKUP_WORK_DIR || "/var/lib/vortex-backups";
+    const manifestName = fileName + ".manifest.json";
+    const manifestPath = path.join(workDir, manifestName);
+    let manifestText: string;
+    try {
+      manifestText = await readFile(manifestPath, "utf8");
+    } catch {
+      manifestText = (await this.downloadBackupFromStorage(manifestName)).toString("utf8");
+    }
+    const manifest = JSON.parse(manifestText) as Record<string, unknown>;
+    if (manifest.file_name !== fileName || typeof manifest.package_sha256 !== "string") {
+      throw new AuthorizationError("بيانات النسخة غير مكتملة أو لا تطابق الملف");
+    }
+    return manifest;
+  }
+
   private async downloadBackupFromStorage(fileName: string): Promise<Buffer> {
     const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
     const secretKey = process.env.SUPABASE_SECRET_KEY?.trim();

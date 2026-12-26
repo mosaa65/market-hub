@@ -135,9 +135,17 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(endpoint: string, options: RequestInit = {}, retry = true): Promise<T> {
   const sessionRes = await supabase.auth.getSession();
-  const token = sessionRes.data?.session?.access_token;
+  let token = sessionRes.data?.session?.access_token;
+
+  // التوكن قريب من الانتهاء (< 30 ثانية) أو انتهى — نحدّثه قبل الطلب
+  // لتجنب 401 على كل نداء بعد فترة سكون.
+  const expiresAt = sessionRes.data?.session?.expires_at;
+  if (token && expiresAt && expiresAt * 1000 - Date.now() < 30_000) {
+    const refreshed = await supabase.auth.refreshSession();
+    token = refreshed.data?.session?.access_token ?? token;
+  }
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -178,6 +186,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         response.status,
         errorInfo.details,
       );
+    }
+    // 401 مع توكن: انتهت صلاحيته رغم الفحص أعلاه — حدّثه وأعد المحاولة مرة واحدة
+    if (response.status === 401 && token && retry) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data?.session?.access_token) {
+        return request<T>(endpoint, options, false);
+      }
     }
     throw new ApiError(
       errorInfo.code || `HTTP_${response.status}`,
@@ -776,6 +791,18 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    adjustPostedOpeningBalance: (dto: {
+      documentId: string;
+      effectiveDate?: string | null;
+      lines: Array<Record<string, unknown>>;
+      notes?: string | null;
+      reason: string;
+    }) =>
+      request<{ documentId: string; revision: number; adjustmentJournalEntryId: string | null }>(
+        "stock/opening-balances/adjust",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
 
     reverseOpeningBalance: (dto: { documentId: string; reason: string }) =>
       request<{ reversalDocumentId: string }>("stock/opening-balances/reverse", {
@@ -1611,6 +1638,54 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    /** صرف مباشر ذري: إنشاء + اعتماد + ترحيل + سداد في معاملة واحدة على الخادم. */
+    createAndPostExpense: (dto: {
+      lines: Array<{
+        description?: string | null;
+        category_id?: string | null;
+        quantity?: number;
+        unit_price?: number;
+        tax_rate?: number;
+        cost_center_id?: string | null;
+        project_id?: string | null;
+        note?: string | null;
+      }>;
+      expenseDate?: string | null;
+      dueDate?: string | null;
+      entryType?: string | null;
+      payeeType?: string | null;
+      payeeName?: string | null;
+      supplierId?: string | null;
+      employeeId?: string | null;
+      warehouseId?: string | null;
+      costCenterId?: string | null;
+      projectId?: string | null;
+      description?: string | null;
+      note?: string | null;
+      idempotencyKey?: string | null;
+      approvalReason?: string | null;
+      payment: {
+        payNow?: boolean;
+        paymentMethod?: string | null;
+        paymentDate?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+        referenceNo?: string | null;
+      };
+    }) =>
+      request<{
+        ok: true;
+        entryId: string;
+        entryNumber: string;
+        totalAmount: number;
+        status: "POSTED";
+        journalEntryId: string | null;
+      }>("expenses/direct", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     submitExpense: (entryId: string) =>
       request<{ ok: boolean }>("expenses/submit", {
         method: "POST",
@@ -1704,6 +1779,7 @@ export const nestApi = {
         quantity: number;
         uom_id?: string | null;
         batch_id?: string | null;
+        allocation_target_product_ids?: string[] | null;
       }>;
       outputs: Array<{
         product_id: string;
@@ -1738,6 +1814,12 @@ export const nestApi = {
         reason: string;
         product_id?: string | null;
         mass_kg?: number | null;
+      }>;
+      recoveries?: Array<{
+        product_id: string;
+        quantity: number;
+        uom_id?: string | null;
+        unit_value: number;
       }>;
     }) =>
       request<{ ok: true; orderId: string; orderNumber: string; totalCost: number }>(
@@ -1804,6 +1886,7 @@ export const nestApi = {
           total_cost: string;
           inventory_account_code: string;
           stock_movement_id: string | null;
+          allocation_target_product_ids?: string[] | null;
           batches: Array<{
             batch_id: string;
             batch_number: string;
@@ -1832,6 +1915,8 @@ export const nestApi = {
           batch_number: string | null;
           expiry_date: string | null;
           stock_movement_id: string | null;
+          output_role?: "PRODUCT" | "RECOVERY";
+          recovery_source_product_id?: string | null;
         }>;
         allocations: Array<{
           id: string;
@@ -1888,6 +1973,7 @@ export const nestApi = {
           quantity: number;
           uom_id?: string | null;
           batch_id?: string | null;
+          allocation_target_product_ids?: string[] | null;
         }>;
         outputs: Array<{
           product_id: string;
@@ -1922,6 +2008,12 @@ export const nestApi = {
           reason: string;
           product_id?: string | null;
           mass_kg?: number | null;
+        }>;
+        recoveries?: Array<{
+          product_id: string;
+          quantity: number;
+          uom_id?: string | null;
+          unit_value: number;
         }>;
       },
     ) =>
@@ -2079,13 +2171,10 @@ export const nestApi = {
         paid?: number;
         advanceApplied?: number;
         remaining?: number;
-      }>(
-        "milling/custody/milling-multi",
-        {
-          method: "POST",
-          body: JSON.stringify(dto),
-        },
-      ),
+      }>("milling/custody/milling-multi", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     documentDelivery: (dto: {
       documentId: string;
@@ -2365,6 +2454,16 @@ export const nestApi = {
         grains: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         outputs: Array<{ id: string; itemId: string; itemName: string; bags: number; kg: number }>;
         blockers: string[];
+        /** فاتورة أجور العملية — تُعدَّل في مكانها بالكمية الجديدة عند حفظ التعديل. */
+        feeInvoice?: {
+          invoiceId: string | null;
+          invoiceNumber: string | null;
+          billingBasis: string;
+          feePerUnit: number;
+          feeQuantity: number;
+          discount: number;
+          total: number;
+        } | null;
       }>(`milling/operations/${encodeURIComponent(operationNumber)}/edit-context`),
 
     getOperationRevisions: (operationNumber: string) =>

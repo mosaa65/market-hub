@@ -23,11 +23,11 @@ import { cn } from "@/lib/utils";
 import { fmtNum } from "@/components/milling/milling-ui";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
+  handleLineVerticalNavigation,
   lineCellProps,
   LINE_GRID_ATTRIBUTE,
 } from "@/lib/keyboard/line-grid-navigation";
@@ -68,8 +68,6 @@ export interface ProductionCostLinesGridProps {
   focusLineKey?: string | null;
   focusLineRequest?: number;
   onAmountChange: (line: ProductionCostLine, amount: string) => void;
-  onPaymentChange: (line: ProductionCostLine, method: string) => void;
-  onSettlementChange: (line: ProductionCostLine, settlement: PaymentSettlementSelection) => void;
   onNoteChange: (line: ProductionCostLine, note: string) => void;
   onRecalc?: (line: ProductionCostLine) => void;
   onRemove: (line: ProductionCostLine) => void;
@@ -135,8 +133,6 @@ export function ProductionCostLinesGrid({
   focusLineKey,
   focusLineRequest = 0,
   onAmountChange,
-  onPaymentChange,
-  onSettlementChange,
   onNoteChange,
   onRecalc,
   onRemove,
@@ -159,7 +155,7 @@ export function ProductionCostLinesGrid({
   }, [focusLineKey, focusLineRequest, lines]);
 
   const handleKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
-    if (handleLineCellNavigation(event)) {
+    if (handleLineVerticalNavigation(event) || handleLineCellNavigation(event)) {
       const r = Number(event.currentTarget.getAttribute("data-line-row"));
       if (Number.isFinite(r)) setActiveRow(r);
       return;
@@ -199,25 +195,6 @@ export function ProductionCostLinesGrid({
       />
     );
 
-  const paymentField = (line: ProductionCostLine) =>
-    line.kind === "expense" ? (
-      <span className="block truncate text-center text-[10.5px] text-muted-foreground">
-        مسدّد عند تسجيله
-      </span>
-    ) : (
-      <DynamicPaymentSelector
-        context="expenses"
-        value={line.paymentMethod ?? "cash"}
-        onChange={(method) => onPaymentChange(line, method)}
-        settlement={line.settlement ?? { method: "cash", paymentMethodId: "cash" }}
-        onSettlementChange={(s) => onSettlementChange(line, s)}
-        includeCredit
-        hideTriggerAccountCode
-        className="min-w-0"
-        triggerClassName="h-9 gap-1.5 rounded-lg border-border/70 bg-surface px-1.5 text-[11px] [&_[aria-hidden=true].size-7]:size-6"
-      />
-    );
-
   const noteField = (line: ProductionCostLine, row: number) => (
     <input
       value={line.note}
@@ -254,8 +231,7 @@ export function ProductionCostLinesGrid({
               <th className="w-10 px-2 py-2.5 text-center">م</th>
               <th className="px-3 py-2.5 text-start">بند التكلفة</th>
               <th className="w-32 px-2 py-2.5 text-center">المبلغ</th>
-              <th className="w-52 px-2 py-2.5 text-center">طريقة السداد</th>
-              <th className="w-[22%] px-2 py-2.5 text-center">البيان</th>
+              <th className="w-[34%] px-2 py-2.5 text-center">البيان</th>
               <th className="w-10 px-2 py-2.5" aria-label="حذف" />
             </tr>
           </thead>
@@ -276,7 +252,6 @@ export function ProductionCostLinesGrid({
                   <NameCell line={line} onRecalc={onRecalc} />
                 </td>
                 <td className="px-2 py-2">{amountField(line, row)}</td>
-                <td className="px-2 py-2">{paymentField(line)}</td>
                 <td className="px-2 py-2">{noteField(line, row)}</td>
                 <td className="px-2 py-2 text-center">{removeButton(line, row)}</td>
               </tr>
@@ -291,10 +266,9 @@ export function ProductionCostLinesGrid({
               <td className="px-2 py-2 text-center font-mono text-sm font-black text-foreground">
                 {fmtNum(total)}
               </td>
-              <td className="px-2 py-2 text-center text-[10px] text-muted-foreground">
+              <td colSpan={2} className="px-2 py-2 text-start text-[10px] text-muted-foreground">
                 {currency}
               </td>
-              <td colSpan={2} />
             </tr>
           </tfoot>
         </table>
@@ -317,9 +291,8 @@ export function ProductionCostLinesGrid({
             </div>
             <div className="mt-2 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-1.5">
               {amountField(line, row)}
-              {paymentField(line)}
+              {noteField(line, row)}
             </div>
-            <div className="mt-1.5">{noteField(line, row)}</div>
           </div>
         ))}
         <div className="flex items-center justify-between rounded-xl border border-sky-500/20 bg-sky-500/[0.05] px-3 py-2 text-xs">

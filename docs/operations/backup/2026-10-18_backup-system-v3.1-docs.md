@@ -4,6 +4,8 @@
 > **الحالة:** ✅ منفَّذ بالكامل — Migration 31 مطبّقة والواجهات موصولة
 > **المراجع:** `supabase/migrations/31_backup_engine.sql` · `src/lib/backup/engine.ts` · `src/lib/backup/crypto.ts` · `src/components/backup-settings-card.tsx` · `src/components/backup-restore-dialog.tsx` · `scripts/backup/local_backup.ps1`
 
+> **تنبيه:** هذه وثيقة تاريخية لمحرّك قديم، ومراجعها ومساراتها لا تطابق تنفيذ النسخ الحالي. لا تستخدم أوامرها أو وصف الاستعادة فيها. السلوك الحالي موضح في `deploy/README.md` وتنفذه `backend/src/backup-worker` وشاشة `src/components/settings/sections/backup-section.tsx`.
+
 ---
 
 ## 0. نظرة عامة في سطر واحد

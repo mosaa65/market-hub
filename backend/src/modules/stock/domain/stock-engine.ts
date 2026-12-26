@@ -83,6 +83,9 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
     case "production_order":
       return null; // يتحدد بمحرك الإنتاج (in/out) صراحة
     case "opening_balance":
+    case "opening_balance_reversal":
+    case "opening_balance_adjustment":
+    case "opening_balance_adjustment_reversal":
       return "opening";
     default:
       return null; // لا حسم من المصدر — يسقط إلى legacyMovementType(kind)
@@ -177,7 +180,11 @@ export class StockEngine {
         a.sourceType === "production_order_edit_reversal" ||
         a.sourceType === "milling_fuel_reversal" ||
         a.sourceType === "milling_packaging_reversal" ||
-        a.sourceType === "production_reversal_output";
+        a.sourceType === "production_reversal_output" ||
+        // عكس/تسوية الرصيد الافتتاحي: تخرج الكمية بتكلفتها الافتتاحية الأصلية لا
+        // بالمتوسط الحالي، فيطابق أثر المخزون عكس قيد اليومية بالمبلغ الأصلي.
+        a.sourceType === "opening_balance_reversal" ||
+        a.sourceType === "opening_balance_adjustment_reversal";
       const tolerance = fx("0.02");
       const requestedReversalCost =
         isExactReversalSource &&
@@ -328,10 +335,16 @@ export class StockEngine {
     }
 
     const allowNegativeSales = await this.stockRepo.companyAllowsNegativeSales(tx);
-    const allowNegativeMillingFuel =
+    // وقود الطحن (الديزل) مدخل تشغيل مثل مواد الإنتاج: يُسمح بصرفه بالسالب متى فعّلت
+    // المنشأة «صرف ديزل الطحن بالسالب» أو «صرف مواد الإنتاج بالسالب» — كان الإعداد الأول
+    // بلا مفتاح في الشاشة فيبقى الديزل مرفوضاً حتى مع تفعيل السالب.
+    const isMillingFuel =
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
-      a.ownerType === "COMPANY" &&
-      (await this.stockRepo.companyAllowsNegativeMillingFuel(tx));
+      a.ownerType === "COMPANY";
+    const allowNegativeMillingFuel =
+      isMillingFuel &&
+      ((await this.stockRepo.companyAllowsNegativeMillingFuel(tx)) ||
+        (await this.stockRepo.companyAllowsNegativeProduction(tx)));
     const allowNegativeProduction =
       a.signedQty < 0 &&
       a.ownerType === "COMPANY" &&
@@ -340,7 +353,9 @@ export class StockEngine {
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
     // Included packaging is a milling input; the owner approved the existing production policy.
     const allowNegativeIncludedPackaging =
-      a.signedQty < 0 && a.ownerType === "COMPANY" && a.movementKind === "ISSUE" &&
+      a.signedQty < 0 &&
+      a.ownerType === "COMPANY" &&
+      a.movementKind === "ISSUE" &&
       a.sourceType === "milling_packaging" &&
       (await this.stockRepo.companyAllowsNegativeProduction(tx));
     const permittedNegativeIssue =
@@ -349,7 +364,8 @@ export class StockEngine {
         a.movementKind === "ISSUE" &&
         a.sourceType === "sales_invoice") ||
       (allowNegativeMillingFuel && a.ownerType === "COMPANY" && a.movementKind === "ISSUE") ||
-      allowNegativeProduction || allowNegativeIncludedPackaging;
+      allowNegativeProduction ||
+      allowNegativeIncludedPackaging;
     if (
       (a.sourceType === "milling_fuel" || a.sourceType === "milling_fuel_reversal") &&
       a.movementKind !== "ISSUE"

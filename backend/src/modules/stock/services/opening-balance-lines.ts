@@ -25,6 +25,12 @@ export interface OpeningBalanceLineInput {
   quantity: number | null;
   unit_cost: number | null;
   ledger_account_code: string | null;
+  /** M4 (النموذج B): عملة السطر النقدي — إلزامية لسطور CASH/BANK. */
+  currency_code: string | null;
+  /** سعر الصرف المجمّد إلى العملة الأساسية (1 للأساسية). */
+  exchange_rate: number | null;
+  /** المبلغ الأصلي بعملة السطر قبل التحويل. */
+  original_amount: number | null;
 }
 
 type RawOpeningBalanceLine = Record<string, unknown> & {
@@ -121,6 +127,23 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
   if (section === "STOCK" && (optionalNumber(line.quantity) ?? 0) <= 0) {
     throw new Error("Stock opening lines require a positive quantity");
   }
+  if (section === "STOCK") {
+    // قيمة بند المخزون في القيد يجب أن تساوي الكمية × تكلفة الوحدة، وإلا اختلف
+    // رصيد حساب المخزون في الأستاذ العام عن قيمة طبقة التكلفة في المخزون.
+    const qty = optionalNumber(line.quantity) ?? 0;
+    const unitCost = optionalNumber(field(line, "unit_cost", "unitCost"));
+    if (unitCost === null || unitCost <= 0) {
+      throw new Error(
+        `Opening balance line ${index + 1}: stock lines require a positive unit cost`,
+      );
+    }
+    const expected = Math.round(qty * unitCost * 100) / 100;
+    if (Math.abs(expected - amountCents / 100) > 0.01) {
+      throw new Error(
+        `Opening balance line ${index + 1}: stock amount ${amountCents / 100} must equal quantity × unit cost (${expected})`,
+      );
+    }
+  }
   if (section === "RECEIVABLE" && !customerId) {
     throw new Error("Customer receivable lines require a customer");
   }
@@ -133,6 +156,36 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
     throw new Error("Current asset lines require a ledger account");
   }
 
+  // M4 (النموذج B): سطر نقدي (صندوق/بنك) يحمل عملته وسعره ومبلغه الأصلي.
+  const cashboxId = optionalString(field(line, "cashbox_id", "cashboxId"));
+  const bankAccountId = optionalString(field(line, "bank_account_id", "bankAccountId"));
+  const isCashLine = (section === "CASH" || section === "BANK") && (cashboxId || bankAccountId);
+  const currencyCode =
+    optionalString(field(line, "currency_code", "currencyCode"))
+      ?.trim()
+      .toUpperCase() ?? null;
+  if (isCashLine && !currencyCode) {
+    throw new Error(
+      `Opening balance line ${index + 1}: cash/bank lines require a currency (multi-currency cashbox)`,
+    );
+  }
+  const exchangeRateRaw = optionalNumber(field(line, "exchange_rate", "exchangeRate"));
+  const originalAmountRaw = optionalNumber(field(line, "original_amount", "originalAmount"));
+  if (!isCashLine && (currencyCode || exchangeRateRaw != null || originalAmountRaw != null)) {
+    throw new Error(
+      `Opening balance line ${index + 1}: currency fields are only valid on cash/bank lines`,
+    );
+  }
+  if (currencyCode && !/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new Error(`Opening balance line ${index + 1}: invalid currency code ${currencyCode}`);
+  }
+  const exchangeRate =
+    currencyCode != null ? (exchangeRateRaw != null ? exchangeRateRaw : 1) : null;
+  if (exchangeRate != null && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) {
+    throw new Error(`Opening balance line ${index + 1}: exchange rate must be positive`);
+  }
+  const originalAmount = currencyCode != null ? (originalAmountRaw ?? amountCents / 100) : null;
+
   return {
     section,
     side,
@@ -142,13 +195,16 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
     warehouse_id: warehouseId,
     customer_id: customerId,
     supplier_id: supplierId,
-    cashbox_id: optionalString(field(line, "cashbox_id", "cashboxId")),
-    bank_account_id: optionalString(field(line, "bank_account_id", "bankAccountId")),
+    cashbox_id: cashboxId,
+    bank_account_id: bankAccountId,
     ref_type: optionalString(field(line, "ref_type", "refType")),
     ref_id: optionalString(field(line, "ref_id", "refId")),
     quantity: optionalNumber(line.quantity),
     unit_cost: optionalNumber(field(line, "unit_cost", "unitCost")),
     ledger_account_code: accountCode ?? (section === "CAPITAL" ? "3111" : null),
+    currency_code: currencyCode,
+    exchange_rate: exchangeRate,
+    original_amount: originalAmount,
   };
 }
 
@@ -190,6 +246,9 @@ export function normalizeAndBalanceOpeningLines(input: unknown): OpeningBalanceL
       quantity: null,
       unit_cost: null,
       ledger_account_code: "3111",
+      currency_code: null,
+      exchange_rate: null,
+      original_amount: null,
     });
   }
 

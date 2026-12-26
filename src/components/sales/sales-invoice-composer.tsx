@@ -402,6 +402,10 @@ export function SalesInvoiceComposer({
   /** وحدة الدفع الواحدة بعملة المستند. */
   const payToDocFactor = docRate > 0 ? fxRate / docRate : 1;
   const displayMoney = (amount: number) => money(amount, docCurrency);
+  /** الخادم يعيد مبالغ الرأس بالأساسية؛ المستند المطبوع بعملة الفاتورة. */
+  const baseToDoc = (baseAmount: number) =>
+    isForeignDoc && docRate > 0 ? Math.round((baseAmount / docRate) * 100) / 100 : baseAmount;
+
   /** آخر نسخة من `submit`، حتى يصل إليها اختصار Ctrl+Enter دون إعادة تسجيل. */
   const submitRef = useRef<(() => Promise<void> | Promise<unknown>) | null>(null);
 
@@ -1244,6 +1248,60 @@ export function SalesInvoiceComposer({
   const cashPaid = Math.max(0, activePayment.paid - activePayment.advanceApplied);
   const remaining = activePayment.remaining;
 
+  /**
+   * حقول العملة والسداد لمستند الطباعة بعد الحفظ: عملة الفاتورة، سعر الصرف،
+   * المسوّى من رصيد العميل، وأرجل الدفع (مجزأ/بنك/صندوق) بعملاتها.
+   */
+  const buildPrintSettlementFields = (): Pick<
+    InvoiceDoc,
+    "currencyCode" | "exchangeRate" | "baseCurrencyCode" | "payments" | "advanceApplied"
+  > => {
+    const lang = isRtl ? "ar" : "en";
+    const payments: NonNullable<InvoiceDoc["payments"]> =
+      paymentMethod === "split"
+        ? paymentSplits
+            .filter((split) => Number(split.amount) > 0)
+            .map((split) => {
+              const splitCode = (split.currencyCode || "").trim().toUpperCase();
+              const differs = Boolean(splitCode) && splitCode !== docCurrency;
+              return {
+                method: paymentMethodLabel(split.method, lang),
+                // `amount` بعملة القسط؛ `baseAmount` بالأساسية إن حُسب — المطبوع بعملة الفاتورة.
+                amount:
+                  split.baseAmount != null
+                    ? baseToDoc(Number(split.baseAmount))
+                    : Number(split.amount) || 0,
+                currencyCode: differs ? splitCode : null,
+                originalAmount: differs ? (split.originalAmount ?? Number(split.amount)) : null,
+                exchangeRate: differs ? (split.exchangeRate ?? null) : null,
+                reference: split.reference ?? null,
+              };
+            })
+        : cashPaid > 0
+          ? [
+              {
+                method: pmLabel(paymentMethod, isRtl),
+                account: settlement.bankAccountName || settlement.cashboxName || undefined,
+                amount: cashPaid,
+                currencyCode: effectiveCurrency !== docCurrency ? effectiveCurrency : null,
+                originalAmount:
+                  effectiveCurrency !== docCurrency
+                    ? round2Money((cashPaid * docRate) / (fxRate > 0 ? fxRate : 1))
+                    : null,
+                exchangeRate: effectiveCurrency !== docCurrency ? fxRate : null,
+                reference: settlement.reference || paymentReference.trim() || null,
+              },
+            ]
+          : [];
+    return {
+      currencyCode: docCurrency,
+      exchangeRate: isForeignDoc ? docRate : undefined,
+      baseCurrencyCode: baseCode,
+      payments,
+      advanceApplied: activePayment.advanceApplied > 0 ? activePayment.advanceApplied : undefined,
+    };
+  };
+
   const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
     if (!editContext) return null;
     const inv = editContext.invoice;
@@ -1525,8 +1583,8 @@ export function SalesInvoiceComposer({
       );
       const warehouse = warehouses.find((w) => w.id === warehouseId);
       // الخادم يعيد الإجمالي بالأساسي؛ نعيده لعملة الفاتورة لعرض مستند النجاح.
-      const actualTotal = result.total ?? total;
-      const actualPaid = result.paid ?? effectivePaid;
+      const actualTotal = result.total !== undefined ? baseToDoc(result.total) : total;
+      const actualPaid = result.paid !== undefined ? baseToDoc(result.paid) : effectivePaid;
       const actualRemaining = Math.max(0, actualTotal - actualPaid);
 
       const resolvedPaymentLabel =
@@ -1569,6 +1627,7 @@ export function SalesInvoiceComposer({
         discount: discountN,
         total: actualTotal,
         paid: actualPaid,
+        ...buildPrintSettlementFields(),
         lines: lines.map((l) => ({
           product: l.name,
           unit: l.kind === "catalog" ? l.unit_label || undefined : undefined,
@@ -1749,7 +1808,7 @@ export function SalesInvoiceComposer({
           : undefined,
         payment: afterSnapshotSummary.paymentLabel,
         status:
-          updated.remaining > 0
+          updated.remaining > 0.005
             ? updated.paid > 0
               ? isRtl
                 ? "جزئي"
@@ -1763,8 +1822,9 @@ export function SalesInvoiceComposer({
         subtotal,
         tax: 0,
         discount: discountN,
-        total: updated.total,
-        paid: updated.paid,
+        total: baseToDoc(updated.total),
+        paid: baseToDoc(updated.paid),
+        ...buildPrintSettlementFields(),
         lines: lines.map((l) => ({
           product: l.name,
           unit: l.kind === "catalog" ? l.unit_label || undefined : undefined,
@@ -2198,7 +2258,7 @@ export function SalesInvoiceComposer({
                       (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
                   }
                   warehouseSlot={
-                    hasMultiWarehouse && warehouses.length > 1 ? (
+                    warehouses.length > 0 ? (
                       <WarehousePicker
                         options={warehouses}
                         value={warehouseId}

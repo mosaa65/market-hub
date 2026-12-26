@@ -10,7 +10,7 @@
  *   from/to  الفترة YYYY-MM-DD، و period=all لكل الفترات
  *   cmp      previous | last_year
  *   q        البحث
- *   customers, suppliers, products, pm, status   قوائم مفصولة بفواصل
+ *   customers, suppliers, products, warehouses, pm, status   قوائم مفصولة بفواصل
  *   group    أبعاد التجميع بالترتيب (product,customer)
  *   view     table | grouped | chart
  */
@@ -27,6 +27,7 @@ export interface ReportUrlState {
   customerIds: string[];
   supplierIds: string[];
   productIds: string[];
+  warehouseIds: string[];
   paymentMethods: string[];
   statuses: string[];
   group: string[] | null;
@@ -45,6 +46,7 @@ export const REPORT_STATE_KEYS = [
   "customers",
   "suppliers",
   "products",
+  "warehouses",
   "pm",
   "status",
   "group",
@@ -98,6 +100,7 @@ export function parseReportSearch(search: ReportSearchParams, today: string): Re
     customerIds: list(search.customers, UUID_RE),
     supplierIds: list(search.suppliers, UUID_RE),
     productIds: list(search.products, UUID_RE),
+    warehouseIds: list(search.warehouses, UUID_RE),
     paymentMethods: list(search.pm, TOKEN_RE),
     statuses: list(search.status, TOKEN_RE),
     group: "group" in search ? group : null,
@@ -127,6 +130,7 @@ export function serializeReportState(
     customers: join(state.customerIds),
     suppliers: join(state.supplierIds),
     products: join(state.productIds),
+    warehouses: join(state.warehouseIds),
     pm: join(state.paymentMethods),
     status: join(state.statuses),
     group: state.group ? state.group.join(",") : undefined,
@@ -143,6 +147,7 @@ export function toServerFilters(state: ReportUrlState): Record<string, unknown> 
   if (state.customerIds.length) filters.customerIds = state.customerIds;
   if (state.supplierIds.length) filters.supplierIds = state.supplierIds;
   if (state.productIds.length) filters.productIds = state.productIds;
+  if (state.warehouseIds.length) filters.warehouseIds = state.warehouseIds;
   if (state.paymentMethods.length) filters.paymentMethods = state.paymentMethods;
   if (state.statuses.length) filters.statuses = state.statuses;
   return filters;
@@ -154,6 +159,7 @@ export function countEntityFilters(state: ReportUrlState): number {
     state.customerIds,
     state.supplierIds,
     state.productIds,
+    state.warehouseIds,
     state.paymentMethods,
     state.statuses,
   ].filter((values) => values.length > 0).length;

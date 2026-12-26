@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   History,
   Pencil,
+  Recycle,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -64,6 +65,9 @@ function orderDateTime(productionDate?: string | null, createdAt?: string | null
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
   return `${day || createdAt.slice(0, 10)}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:00`;
 }
+
+/** الشوالات المستردة تُخزَّن صفوفاً في production_order_outputs بدور RECOVERY. */
+const isRecoveryOutput = (o: any) => (o?.output_role ?? o?.outputRole) === "RECOVERY";
 
 export function ProductionCostDetailDrawer({
   order,
@@ -160,14 +164,27 @@ export function ProductionCostDetailDrawer({
       (sum, o: any) => sum + Number(o.allocated_cost ?? o.allocatedCost ?? 0),
       0,
     );
+    // output_cost في الرأس يجمع المنتجات والشوالات المستردة معاً؛ نفصلهما للعرض.
+    const recovery = (detailView?.outputs ?? []).reduce(
+      (sum, o: any) =>
+        isRecoveryOutput(o) ? sum + Number(o.allocated_cost ?? o.allocatedCost ?? 0) : sum,
+      0,
+    );
+    const allOutputs = outputs || outputLines;
+    const products = Math.max(0, Math.round((allOutputs - recovery) * 100) / 100);
+    const wipTotal = wip || materials + conversion;
+    const rounding = Math.round((wipTotal - allOutputs - abnormal) * 100) / 100;
 
     return {
       materials: materials || materialLines,
       materialLines: materialLines || materials,
       conversion,
-      wip: wip || materials + conversion,
-      outputs: outputs || outputLines,
+      wip: wipTotal,
+      outputs: allOutputs,
       outputLines: outputLines || outputs,
+      products,
+      recovery: Math.round(recovery * 100) / 100,
+      rounding,
       abnormal,
     };
   }, [detailView, order]);
@@ -184,6 +201,9 @@ export function ProductionCostDetailDrawer({
   }, [detailView?.header.order_number, order?.order_number, isRtl]);
 
   if (!order) return null;
+
+  const productOutputs = (detailView?.outputs ?? []).filter((o: any) => !isRecoveryOutput(o));
+  const recoveryOutputs = (detailView?.outputs ?? []).filter((o: any) => isRecoveryOutput(o));
 
   const currentStatus = detailView?.header.status || order.status;
   const currentNotes = detailView?.header.notes || order.notes;
@@ -214,24 +234,32 @@ export function ProductionCostDetailDrawer({
     }));
     const outputLines = (detailView?.outputs ?? []).map((raw: any) => ({
       product: `${raw.product_name ?? raw.product_id ?? "—"}${
-        (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+        isRecoveryOutput(raw)
           ? isRtl
-            ? " (ناتج جانبي)"
-            : " (by-product)"
-          : ""
+            ? " (شوالات مستردة)"
+            : " (recovered sacks)"
+          : (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+            ? isRtl
+              ? " (ناتج جانبي)"
+              : " (by-product)"
+            : ""
       }`,
       qty: Number(raw.base_quantity ?? raw.entered_quantity ?? 0),
       unit: raw.base_uom ?? raw.entered_uom ?? "",
       price: Number(raw.unit_cost ?? 0),
       total: Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0),
       note: [
-        isRtl
-          ? (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
-            ? "ناتج جانبي"
-            : "منتج تام"
-          : (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
-            ? "By-product"
-            : "Finished good",
+        isRecoveryOutput(raw)
+          ? isRtl
+            ? `مسترد للمخزون — خُصم من تكلفة ${raw.recovery_source_name ?? "الحبوب"}`
+            : `Recovered — credited to ${raw.recovery_source_name ?? "grain"} cost`
+          : isRtl
+            ? (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+              ? "ناتج جانبي"
+              : "منتج تام"
+            : (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+              ? "By-product"
+              : "Finished good",
         raw.batch_number ? `${isRtl ? "دفعة" : "Batch"} ${raw.batch_number}` : null,
       ]
         .filter(Boolean)
@@ -435,7 +463,12 @@ export function ProductionCostDetailDrawer({
 
           {/* 1. Financial Overview Cards — شبكة متجاوبة (٢ على الهاتف، ٤ على الشاشات الكبيرة)
               كما في بطاقات الإجماليات بالمبيعات؛ كانت ٤ أعمدة ثابتة فتتكدس على الهاتف */}
-          <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4">
+          <div
+            className={cn(
+              "grid grid-cols-2 gap-2 sm:gap-2.5",
+              totals.recovery > 0 ? "sm:grid-cols-3 lg:grid-cols-5" : "lg:grid-cols-4",
+            )}
+          >
             <div className="rounded-2xl border border-primary/30 bg-primary/5 p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-primary block truncate">
                 {isRtl ? "إجمالي التكلفة (WIP)" : "Total WIP Cost"}
@@ -480,17 +513,34 @@ export function ProductionCostDetailDrawer({
 
             <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
-                {isRtl ? "قيمة النواتج المضافة" : "Finished Outputs"}
+                {isRtl ? "قيمة المنتجات التامة" : "Finished Outputs"}
               </span>
               <div className="flex min-w-0 items-baseline gap-1">
                 <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {toSystemDigits(formatSystemNumber(totals.outputs))}
+                  {toSystemDigits(formatSystemNumber(totals.products))}
                 </AutoFitText>
                 <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
                   {currencySymbol}
                 </span>
               </div>
             </div>
+
+            {totals.recovery > 0 && (
+              <div className="col-span-2 sm:col-span-1 rounded-2xl border border-violet-500/30 bg-violet-500/5 p-2 sm:p-3 space-y-0.5 min-w-0">
+                <span className="flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 truncate">
+                  <Recycle className="size-3 shrink-0" />
+                  {isRtl ? "المسترد من تسوية الشوالات" : "Recovered sacks"}
+                </span>
+                <div className="flex min-w-0 items-baseline gap-1">
+                  <AutoFitText className="font-mono text-[13px] sm:text-base font-black text-violet-700 dark:text-violet-300 tabular-nums">
+                    {toSystemDigits(formatSystemNumber(totals.recovery))}
+                  </AutoFitText>
+                  <span className="shrink-0 text-[10px] sm:text-xs font-normal text-muted-foreground">
+                    {currencySymbol}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Notes Card if present */}
@@ -602,6 +652,31 @@ export function ProductionCostDetailDrawer({
                             </td>
                             <td className="px-3.5 py-2.5">
                               <span className="font-bold text-foreground block">{prodName}</span>
+                              {(() => {
+                                const names: string[] = Array.isArray(raw.allocation_target_names)
+                                  ? raw.allocation_target_names.filter(Boolean)
+                                  : [];
+                                if (names.length > 0) {
+                                  return (
+                                    <span className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                      <span className="shrink-0">
+                                        {isRtl ? "يتحملها:" : "Charged to:"}
+                                      </span>
+                                      <span className="truncate">
+                                        {names.join(isRtl ? "، " : ", ")}
+                                      </span>
+                                    </span>
+                                  );
+                                }
+                                if (productOutputs.length > 1) {
+                                  return (
+                                    <span className="mt-0.5 inline-flex rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                      {isRtl ? "مشتركة على كل النواتج بالوزن" : "Shared by weight"}
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
                               {raw.inventory_account_code && (
                                 <span className="text-[10px] text-muted-foreground font-mono">
                                   {isRtl ? "حساب المخزون: " : "Acc: "}
@@ -657,7 +732,7 @@ export function ProductionCostDetailDrawer({
                 {isRtl ? "المنتجات والمخرجات التامة" : "Finished Outputs & Products"}
               </span>
               <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
-                {toSystemDigits((detailView?.outputs ?? []).length)} {isRtl ? "منتجات" : "outputs"}
+                {toSystemDigits(productOutputs.length)} {isRtl ? "منتجات" : "outputs"}
               </span>
             </div>
 
@@ -682,7 +757,7 @@ export function ProductionCostDetailDrawer({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/40">
-                    {(detailView?.outputs ?? []).length === 0 ? (
+                    {productOutputs.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-6 text-center text-muted-foreground text-xs">
                           {query.isLoading
@@ -695,7 +770,7 @@ export function ProductionCostDetailDrawer({
                         </td>
                       </tr>
                     ) : (
-                      detailView!.outputs.map((raw: any, idx: number) => {
+                      productOutputs.map((raw: any, idx: number) => {
                         const baseQty = raw.base_quantity ?? raw.baseQuantity ?? 0;
                         const baseUom = raw.base_uom ?? raw.baseUom ?? "";
                         const unitCost = Number(raw.unit_cost ?? raw.unitCost ?? 0);
@@ -756,7 +831,7 @@ export function ProductionCostDetailDrawer({
                       })
                     )}
                   </tbody>
-                  {(detailView?.outputs ?? []).length > 0 && (
+                  {productOutputs.length > 0 && (
                     <tfoot className="border-t border-border/80 bg-muted/30">
                       <tr>
                         <td
@@ -764,11 +839,11 @@ export function ProductionCostDetailDrawer({
                           className="px-3.5 py-2 text-start font-bold text-xs text-foreground"
                         >
                           {isRtl
-                            ? "مجموع قيمة النواتج المضافة للمخزون"
+                            ? "مجموع قيمة المنتجات المضافة للمخزون"
                             : "Total Output Inventory Value"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-emerald-600 dark:text-emerald-400">
-                          {toSystemDigits(formatSystemNumber(totals.outputs))} {currencySymbol}
+                          {toSystemDigits(formatSystemNumber(totals.products))} {currencySymbol}
                         </td>
                       </tr>
                     </tfoot>
@@ -777,6 +852,146 @@ export function ProductionCostDetailDrawer({
               </div>
             </div>
           </div>
+
+          {/* 3ب. الشوالات المستردة — مقايضة الشوالات كما في المطحنة */}
+          {recoveryOutputs.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Recycle className="size-4 text-violet-500" />
+                  {isRtl ? "الشوالات المستردة (تسوية الشوالات)" : "Recovered sacks"}
+                </span>
+                <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+                  {toSystemDigits(recoveryOutputs.length)} {isRtl ? "أصناف" : "items"}
+                </span>
+              </div>
+
+              <div className="rounded-2xl border border-violet-500/25 bg-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-violet-500/[0.06] border-b border-border/60 text-muted-foreground">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
+                        <th className="px-3.5 py-2.5 text-start font-semibold">
+                          {isRtl ? "الصنف المسترد" : "Item"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-center font-semibold w-24">
+                          {isRtl ? "الكمية" : "Qty"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-24">
+                          {isRtl ? "قيمة الوحدة" : "Unit value"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                          {isRtl ? "المبلغ المسترد" : "Recovered"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {recoveryOutputs.map((raw: any, idx: number) => {
+                        const qty = raw.entered_quantity ?? raw.base_quantity ?? 0;
+                        const uom = raw.entered_uom ?? raw.base_uom ?? "";
+                        const value = Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0);
+                        const unitValue = Number(qty) > 0 ? value / Number(qty) : 0;
+                        return (
+                          <tr key={raw.id || idx} className="hover:bg-muted/20 transition-colors">
+                            <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                              {toSystemDigits(idx + 1)}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <span className="font-bold text-foreground block">
+                                {raw.product_name ?? raw.product_id ?? "—"}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">
+                                {isRtl
+                                  ? `خُصمت من تكلفة: ${raw.recovery_source_name ?? "كل الحبوب المطحونة (بنسبة الوزن)"}`
+                                  : `Credited to: ${raw.recovery_source_name ?? "all milled grain (by weight)"}`}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-center font-mono font-bold text-foreground">
+                              {toSystemDigits(formatSystemNumber(qty))}
+                              {uom && (
+                                <span className="ms-1 text-[11px] font-normal text-muted-foreground">
+                                  {uom}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono text-muted-foreground">
+                              {toSystemDigits(
+                                formatSystemNumber(Math.round(unitValue * 100) / 100),
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-violet-700 dark:text-violet-300">
+                              {toSystemDigits(formatSystemNumber(value))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="border-t border-border/80 bg-muted/30">
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-3.5 py-2 text-start font-bold text-xs text-foreground"
+                        >
+                          {isRtl
+                            ? "إجمالي المسترد لمخزون التعبئة"
+                            : "Total recovered to packaging stock"}
+                        </td>
+                        <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-violet-700 dark:text-violet-300">
+                          {toSystemDigits(formatSystemNumber(totals.recovery))} {currencySymbol}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              {/* مطابقة التكلفة: من أين جاء كل ريال في WIP وأين ذهب */}
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 text-[11px] leading-relaxed text-muted-foreground space-y-1.5">
+                <p>
+                  {isRtl
+                    ? "دخلت الشوالات مخزون مواد التعبئة بقيمتها، وخُصمت القيمة نفسها من تكلفة الحبوب، فانخفضت تكلفة المنتجات التي تتحمل تلك الحبوب بالمبلغ نفسه. لا تُخصم من صنف ناتج بعينه."
+                    : "Recovered sacks enter packaging stock at their value; the same amount is credited to the grain cost, lowering the cost of the outputs that carry that grain."}
+                </p>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono tabular-nums sm:grid-cols-4">
+                  <span>
+                    {isRtl ? "تكلفة التشغيلة" : "Run cost"}:{" "}
+                    <b className="text-foreground">
+                      {toSystemDigits(formatSystemNumber(totals.wip))}
+                    </b>
+                  </span>
+                  <span>
+                    {isRtl ? "− المسترد" : "− Recovered"}:{" "}
+                    <b className="text-violet-700 dark:text-violet-300">
+                      {toSystemDigits(formatSystemNumber(totals.recovery))}
+                    </b>
+                  </span>
+                  {totals.abnormal > 0 && (
+                    <span>
+                      {isRtl ? "− فاقد غير طبيعي" : "− Abnormal loss"}:{" "}
+                      <b className="text-rose-600">
+                        {toSystemDigits(formatSystemNumber(totals.abnormal))}
+                      </b>
+                    </span>
+                  )}
+                  {Math.abs(totals.rounding) >= 0.01 && (
+                    <span>
+                      {isRtl ? "− فرق تقريب" : "− Rounding"}:{" "}
+                      <b className="text-foreground">
+                        {toSystemDigits(formatSystemNumber(totals.rounding))}
+                      </b>
+                    </span>
+                  )}
+                  <span>
+                    {isRtl ? "= المنتجات" : "= Outputs"}:{" "}
+                    <b className="text-emerald-600 dark:text-emerald-400">
+                      {toSystemDigits(formatSystemNumber(totals.products))}
+                    </b>
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 4. Conversion & Direct Operating Expenses (Only if present) */}
           {(detailView?.cost_sources ?? []).length > 0 && (

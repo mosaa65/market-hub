@@ -10,6 +10,11 @@
  * والتذاكر اليومية — لأنها كلها تصل هنا على شكل `UnifiedDocumentData`.
  */
 
+import {
+  currencyDisplayName,
+  isForeignPrintDocument,
+  normalizePrintDocument,
+} from "./document-money";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import type { PrintRequest } from "./engine";
 import { getCachedCompanyProfile, type CompanyProfile } from "./company-profile";
@@ -51,7 +56,8 @@ const DEFAULTS: Required<Omit<ThermalEscPosOptions, "company">> = {
 function money(value: number | undefined, currency: string | undefined, show: boolean): string {
   if (!show) return "";
   const amount = formatAmountNumber(Number(value ?? 0), { grouping: false });
-  return currency ? `${amount} ${currency}` : amount;
+  // الرمز قبل المبلغ منطقيًا — يطابق موضعه يسار المبلغ في القوالب الورقية.
+  return currency ? `${currency} ${amount}` : amount;
 }
 
 /** سطر "عنوان: قيمة" مع محاذاة يمينية للقيمة في عمودين. */
@@ -74,7 +80,7 @@ export function renderThermalEscPos(
   const settings = request.settings;
   const opts = { ...DEFAULTS, ...options };
   const company = options.company ?? getCachedCompanyProfile();
-  const doc = request.doc;
+  const doc = normalizePrintDocument(request.doc);
   const rtl = request.rtl ?? true;
 
   const paperId = request.paperId ?? settings?.paperId ?? "thermal-80";
@@ -191,13 +197,40 @@ export function renderThermalEscPos(
       bold: true,
       size: FONT_SIZE.wide,
     });
+    if (isForeignPrintDocument(doc) && doc.exchangeRate) {
+      blocks.push({
+        text: `${rtl ? "العملة" : "Currency"}: ${currencyDisplayName(doc.currencyCode, rtl)} (${doc.currencyCode})`,
+        align: "right",
+      });
+      blocks.push({
+        text: `${rtl ? "سعر الصرف" : "Rate"}: 1 ${doc.currencyCode} = ${money(doc.exchangeRate, doc.baseCurrency, true)}`,
+        align: "right",
+      });
+      blocks.push({
+        text: `${rtl ? "المعادل" : "Equivalent"}: ${money((doc.total ?? 0) * doc.exchangeRate, doc.baseCurrency, true)}`,
+        align: "right",
+      });
+    }
+    const payments = (doc.payments ?? []).filter((p) => Math.abs(Number(p.amount) || 0) > 0);
+    if (payments.length > 1 || payments.some((p) => p.account)) {
+      for (const p of payments) {
+        const label = [p.method, p.account].filter(Boolean).join(" - ");
+        blocks.push({ text: `${label}: ${money(p.amount, currency, true)}`, align: "right" });
+      }
+    }
     if (doc.paid !== undefined) {
       blocks.push({
         text: `${rtl ? "المدفوع" : "Paid"}: ${money(doc.paid, currency, true)}`,
         align: "right",
       });
+      if ((doc.advanceApplied || 0) > 0) {
+        blocks.push({
+          text: `${rtl ? "من رصيد العميل" : "From credit"}: ${money(doc.advanceApplied, currency, true)}`,
+          align: "right",
+        });
+      }
       blocks.push({
-        text: `${rtl ? "المتبقي" : "Balance"}: ${money((doc.total ?? 0) - doc.paid, currency, true)}`,
+        text: `${rtl ? "المتبقي" : "Balance"}: ${money(doc.balance ?? Math.max(0, (doc.total ?? 0) - doc.paid), currency, true)}`,
         align: "right",
       });
     }

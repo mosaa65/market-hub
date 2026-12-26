@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { readBaseCurrency } from "../../../common/money";
 import type { PoolClient } from "pg";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { BusinessRuleError } from "../../../core/errors/domain-error";
@@ -107,13 +108,12 @@ export class AccountingRepository {
     return rows[0].id;
   }
 
-  /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */
+  /**
+   * العملة الأساسية للمنشأة من company_settings.currency.
+   * Y5: إعداد مفقود/تالف يُرفض صراحةً بدل افتراض YER صامت.
+   */
   async getBaseCurrency(tx: PoolClient): Promise<string> {
-    const { rows } = await tx.query<{ currency: string | null }>(
-      "SELECT currency FROM public.company_settings WHERE id = 1",
-    );
-    const raw = (rows[0]?.currency ?? "").trim().toUpperCase();
-    return /^[A-Z]{3}$/.test(raw) ? raw : "YER";
+    return readBaseCurrency(tx as any);
   }
 
   async insertJournalLines(
@@ -133,7 +133,7 @@ export class AccountingRepository {
               l.partner_id::uuid,
               l.cost_center_id::uuid,
               l.project_id::uuid,
-              coalesce(l.currency_code, 'YER')::char(3),
+              coalesce(l.currency_code, (SELECT je.base_currency_code FROM public.journal_entries je WHERE je.id = $1::uuid))::char(3),
               coalesce(l.exchange_rate, 1)::numeric,
               coalesce(l.original_debit, l.debit, 0)::numeric,
               coalesce(l.original_credit, l.credit, 0)::numeric

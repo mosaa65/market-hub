@@ -95,9 +95,12 @@ import { Route as AppHrShiftsRouteImport } from './routes/_app.hr.shifts'
 import { Route as AppHrTerminationsRouteImport } from './routes/_app.hr.terminations'
 import { Route as AppMillingBalancesRouteImport } from './routes/_app.milling.balances'
 import { Route as AppMillingCustodyDeliveryRouteImport } from './routes/_app.milling.custody-delivery'
+import { Route as AppMillingCustodyMovementsRouteImport } from './routes/_app.milling.custody-movements'
 import { Route as AppMillingCustomerStatementRouteImport } from './routes/_app.milling.customer-statement'
 import { Route as AppMillingDeliveryRouteImport } from './routes/_app.milling.delivery'
+import { Route as AppMillingDeliveryRecordsRouteImport } from './routes/_app.milling.delivery-records'
 import { Route as AppMillingIntakeRouteImport } from './routes/_app.milling.intake'
+import { Route as AppMillingIntakeRecordsRouteImport } from './routes/_app.milling.intake-records'
 import { Route as AppMillingManufactureRouteImport } from './routes/_app.milling.manufacture'
 import { Route as AppMillingMillingRouteImport } from './routes/_app.milling.milling'
 import { Route as AppMillingOperationsRouteImport } from './routes/_app.milling.operations'
@@ -563,6 +566,12 @@ const AppMillingCustodyDeliveryRoute =
     path: '/custody-delivery',
     getParentRoute: () => AppMillingRoute,
   } as any)
+const AppMillingCustodyMovementsRoute =
+  AppMillingCustodyMovementsRouteImport.update({
+    id: '/custody-movements',
+    path: '/custody-movements',
+    getParentRoute: () => AppMillingRoute,
+  } as any)
 const AppMillingCustomerStatementRoute =
   AppMillingCustomerStatementRouteImport.update({
     id: '/customer-statement',
@@ -574,9 +583,20 @@ const AppMillingDeliveryRoute = AppMillingDeliveryRouteImport.update({
   path: '/delivery',
   getParentRoute: () => AppMillingRoute,
 } as any)
+const AppMillingDeliveryRecordsRoute =
+  AppMillingDeliveryRecordsRouteImport.update({
+    id: '/delivery-records',
+    path: '/delivery-records',
+    getParentRoute: () => AppMillingRoute,
+  } as any)
 const AppMillingIntakeRoute = AppMillingIntakeRouteImport.update({
   id: '/intake',
   path: '/intake',
+  getParentRoute: () => AppMillingRoute,
+} as any)
+const AppMillingIntakeRecordsRoute = AppMillingIntakeRecordsRouteImport.update({
+  id: '/intake-records',
+  path: '/intake-records',
   getParentRoute: () => AppMillingRoute,
 } as any)
 const AppMillingManufactureRoute = AppMillingManufactureRouteImport.update({
@@ -844,9 +864,12 @@ export interface FileRoutesByFullPath {
   '/hr/terminations': typeof AppHrTerminationsRoute
   '/milling/balances': typeof AppMillingBalancesRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
+  '/milling/custody-movements': typeof AppMillingCustodyMovementsRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
+  '/milling/delivery-records': typeof AppMillingDeliveryRecordsRoute
   '/milling/intake': typeof AppMillingIntakeRoute
+  '/milling/intake-records': typeof AppMillingIntakeRecordsRoute
   '/milling/manufacture': typeof AppMillingManufactureRoute
   '/milling/milling': typeof AppMillingMillingRoute
   '/milling/operations': typeof AppMillingOperationsRoute
@@ -968,9 +991,12 @@ export interface FileRoutesByTo {
   '/hr/terminations': typeof AppHrTerminationsRoute
   '/milling/balances': typeof AppMillingBalancesRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
+  '/milling/custody-movements': typeof AppMillingCustodyMovementsRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
+  '/milling/delivery-records': typeof AppMillingDeliveryRecordsRoute
   '/milling/intake': typeof AppMillingIntakeRoute
+  '/milling/intake-records': typeof AppMillingIntakeRecordsRoute
   '/milling/manufacture': typeof AppMillingManufactureRoute
   '/milling/milling': typeof AppMillingMillingRoute
   '/milling/operations': typeof AppMillingOperationsRoute
@@ -1094,9 +1120,12 @@ export interface FileRoutesById {
   '/_app/hr/terminations': typeof AppHrTerminationsRoute
   '/_app/milling/balances': typeof AppMillingBalancesRoute
   '/_app/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
+  '/_app/milling/custody-movements': typeof AppMillingCustodyMovementsRoute
   '/_app/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/_app/milling/delivery': typeof AppMillingDeliveryRoute
+  '/_app/milling/delivery-records': typeof AppMillingDeliveryRecordsRoute
   '/_app/milling/intake': typeof AppMillingIntakeRoute
+  '/_app/milling/intake-records': typeof AppMillingIntakeRecordsRoute
   '/_app/milling/manufacture': typeof AppMillingManufactureRoute
   '/_app/milling/milling': typeof AppMillingMillingRoute
   '/_app/milling/operations': typeof AppMillingOperationsRoute
@@ -1220,9 +1249,12 @@ export interface FileRouteTypes {
     | '/hr/terminations'
     | '/milling/balances'
     | '/milling/custody-delivery'
+    | '/milling/custody-movements'
     | '/milling/customer-statement'
     | '/milling/delivery'
+    | '/milling/delivery-records'
     | '/milling/intake'
+    | '/milling/intake-records'
     | '/milling/manufacture'
     | '/milling/milling'
     | '/milling/operations'
@@ -1344,9 +1376,12 @@ export interface FileRouteTypes {
     | '/hr/terminations'
     | '/milling/balances'
     | '/milling/custody-delivery'
+    | '/milling/custody-movements'
     | '/milling/customer-statement'
     | '/milling/delivery'
+    | '/milling/delivery-records'
     | '/milling/intake'
+    | '/milling/intake-records'
     | '/milling/manufacture'
     | '/milling/milling'
     | '/milling/operations'
@@ -1469,9 +1504,12 @@ export interface FileRouteTypes {
     | '/_app/hr/terminations'
     | '/_app/milling/balances'
     | '/_app/milling/custody-delivery'
+    | '/_app/milling/custody-movements'
     | '/_app/milling/customer-statement'
     | '/_app/milling/delivery'
+    | '/_app/milling/delivery-records'
     | '/_app/milling/intake'
+    | '/_app/milling/intake-records'
     | '/_app/milling/manufacture'
     | '/_app/milling/milling'
     | '/_app/milling/operations'
@@ -2119,6 +2157,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMillingCustodyDeliveryRouteImport
       parentRoute: typeof AppMillingRoute
     }
+    '/_app/milling/custody-movements': {
+      id: '/_app/milling/custody-movements'
+      path: '/custody-movements'
+      fullPath: '/milling/custody-movements'
+      preLoaderRoute: typeof AppMillingCustodyMovementsRouteImport
+      parentRoute: typeof AppMillingRoute
+    }
     '/_app/milling/customer-statement': {
       id: '/_app/milling/customer-statement'
       path: '/customer-statement'
@@ -2133,11 +2178,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMillingDeliveryRouteImport
       parentRoute: typeof AppMillingRoute
     }
+    '/_app/milling/delivery-records': {
+      id: '/_app/milling/delivery-records'
+      path: '/delivery-records'
+      fullPath: '/milling/delivery-records'
+      preLoaderRoute: typeof AppMillingDeliveryRecordsRouteImport
+      parentRoute: typeof AppMillingRoute
+    }
     '/_app/milling/intake': {
       id: '/_app/milling/intake'
       path: '/intake'
       fullPath: '/milling/intake'
       preLoaderRoute: typeof AppMillingIntakeRouteImport
+      parentRoute: typeof AppMillingRoute
+    }
+    '/_app/milling/intake-records': {
+      id: '/_app/milling/intake-records'
+      path: '/intake-records'
+      fullPath: '/milling/intake-records'
+      preLoaderRoute: typeof AppMillingIntakeRecordsRouteImport
       parentRoute: typeof AppMillingRoute
     }
     '/_app/milling/manufacture': {
@@ -2505,9 +2564,12 @@ const AppHrRouteWithChildren = AppHrRoute._addFileChildren(AppHrRouteChildren)
 interface AppMillingRouteChildren {
   AppMillingBalancesRoute: typeof AppMillingBalancesRoute
   AppMillingCustodyDeliveryRoute: typeof AppMillingCustodyDeliveryRoute
+  AppMillingCustodyMovementsRoute: typeof AppMillingCustodyMovementsRoute
   AppMillingCustomerStatementRoute: typeof AppMillingCustomerStatementRoute
   AppMillingDeliveryRoute: typeof AppMillingDeliveryRoute
+  AppMillingDeliveryRecordsRoute: typeof AppMillingDeliveryRecordsRoute
   AppMillingIntakeRoute: typeof AppMillingIntakeRoute
+  AppMillingIntakeRecordsRoute: typeof AppMillingIntakeRecordsRoute
   AppMillingManufactureRoute: typeof AppMillingManufactureRoute
   AppMillingMillingRoute: typeof AppMillingMillingRoute
   AppMillingOperationsRoute: typeof AppMillingOperationsRoute
@@ -2520,9 +2582,12 @@ interface AppMillingRouteChildren {
 const AppMillingRouteChildren: AppMillingRouteChildren = {
   AppMillingBalancesRoute: AppMillingBalancesRoute,
   AppMillingCustodyDeliveryRoute: AppMillingCustodyDeliveryRoute,
+  AppMillingCustodyMovementsRoute: AppMillingCustodyMovementsRoute,
   AppMillingCustomerStatementRoute: AppMillingCustomerStatementRoute,
   AppMillingDeliveryRoute: AppMillingDeliveryRoute,
+  AppMillingDeliveryRecordsRoute: AppMillingDeliveryRecordsRoute,
   AppMillingIntakeRoute: AppMillingIntakeRoute,
+  AppMillingIntakeRecordsRoute: AppMillingIntakeRecordsRoute,
   AppMillingManufactureRoute: AppMillingManufactureRoute,
   AppMillingMillingRoute: AppMillingMillingRoute,
   AppMillingOperationsRoute: AppMillingOperationsRoute,

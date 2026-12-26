@@ -82,6 +82,28 @@ export class PurchasingService {
   }
 
   /**
+   * M3 (النموذج B): كل tender نقدي (صندوق/بنك) يجب أن يحمل عملة صراحةً —
+   * حركة بلا عملة لا تُفترض أساسية بصمت بعد أن صار الصندوق متعدد العملات.
+   */
+  private assertTenderCurrencyPresent(
+    tenders: ReadonlyArray<{
+      currencyCode?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+    }>,
+  ): void {
+    for (const t of tenders) {
+      if (!(t.cashboxId || t.bankAccountId)) continue;
+      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
+      if (!ccy) {
+        throw new BusinessRuleError(
+          "كل دفعة نقدية يجب أن تحدد عملتها صراحةً (عملة الصندوق/البنك أو غيرها) — أعد اختيار العملة في شاشة الدفع",
+        );
+      }
+    }
+  }
+
+  /**
    * عملة الدفع تطابق الحساب البنكي/المحفظة؛ الصندوق النقدي يقبل عملات متعددة.
    * يُطبّق على كل قسط له عملة محددة ووعاء محدد؛ إن لم تكن الدالة متاحة
    * في المستودع (اختبارات وهمية) يتم تجاوزها بهدوء للتوافق.
@@ -392,6 +414,8 @@ export class PurchasingService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      // M3: عملة الدفع إلزامية على كل قسط نقدي (النموذج B).
+      this.assertTenderCurrencyPresent(recordedTenderSplits);
       // بند 1.5 و 2.9: كل سطر دفع (مجزأ أو مباشر حتى بلا paymentCurrencyCode صريح) يجب أن يطابق عملة وعائه.
       await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
@@ -1482,6 +1506,7 @@ export class PurchasingService {
 
       // المورد النقدي: لا يُسمح بتعديل الفاتورة لتصبح آجلة عليه.
       // بند 1.5: عملة الدفع لكل قسط يجب أن تطابق عملة وعائه.
+      this.assertTenderCurrencyPresent(tenderSplits);
       await this.assertTenderVesselCurrency(tx, tenderSplits);
       await this.assertCashSupplierPurchaseRules(tx, {
         supplierId: input.supplierId,
@@ -1544,6 +1569,8 @@ export class PurchasingService {
             ]
           : [];
       const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      // M3: عملة الدفع إلزامية على كل قسط نقدي (النموذج B).
+      this.assertTenderCurrencyPresent(recordedTenderSplits);
       // بند 1.5 و 2.9: التحقق من تطابق عملة الوعاء لكل قنوات الدفع (المجزأة والمباشرة).
       await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 

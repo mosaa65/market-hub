@@ -139,7 +139,8 @@ export function packagingBilledTotal(lines: MillingPackagingLineInput[]): number
 }
 
 export function bagExchangeValue(x: MillingBagExchangeInput | null | undefined): number {
-  return x ? round2(x.quantity * x.unitValue) : 0;
+  // نفس تقريب استلام الأكياس (سعر الوحدة بتسع منازل) حتى يطابق مدين المخزون التسوية العينية.
+  return x ? round2(x.quantity * round9(x.unitValue)) : 0;
 }
 
 interface Deps {

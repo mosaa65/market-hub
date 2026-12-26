@@ -27,6 +27,8 @@ export interface MillingCostsSettings {
   laborDefault: number;
   defaultDieselProductId: string | null;
   productionFuelRatePerBag: number;
+  /** وزن الكيس المرجعي (كجم) لمعدل ديزل الإنتاج: الديزل = (الكتلة ÷ المرجع) × المعدل. */
+  productionFuelReferenceKg: number;
   productionLaborDefault: number;
   /** مرحلة فاتورة أجور الطحن: «milling» (افتراضي) أو «intake» (السلوك القديم). */
   feeStage: "intake" | "milling";
@@ -48,6 +50,10 @@ export function parseMillingCostsSettings(row: any): MillingCostsSettings {
     laborDefault: num(row?.milling_direct_labor_default, 100),
     defaultDieselProductId: row?.milling_default_diesel_product_id ?? null,
     productionFuelRatePerBag: num(row?.production_fuel_rate_per_bag, fuelRatePerBag),
+    productionFuelReferenceKg: (() => {
+      const kg = num(row?.production_fuel_reference_kg, 50);
+      return kg > 0 ? kg : 50;
+    })(),
     productionLaborDefault: num(row?.production_direct_labor_default, 100),
     feeStage: row?.milling_fee_stage === "intake" ? "intake" : "milling",
   };
@@ -148,7 +154,33 @@ export function useFuelProducts(warehouseId?: string) {
     },
     staleTime: 15_000,
   });
+  // تكلفة الوحدة المعروضة = متوسط طبقة التكلفة في المستودع نفسه (هي ما يحتسبه محرك
+  // المخزون عند الصرف)، وتُستخدم تكلفة الصنف العامة فقط إن لم يكن للطبقة رصيد موجب.
+  const costLayers = useQuery({
+    queryKey: ["milling", "fuel-cost-layers", warehouseId ?? ""],
+    enabled: Boolean(warehouseId),
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
+        .select("product_id, quantity, total_value")
+        .eq("warehouse_id", warehouseId)
+        .eq("owner_type", "COMPANY")
+        .is("owner_id", null);
+      if (error) return [];
+      return (data ?? []) as Array<{
+        product_id: string;
+        quantity: number | string | null;
+        total_value: number | string | null;
+      }>;
+    },
+    staleTime: 15_000,
+  });
   const items = useMemo<FuelItem[]>(() => {
+    const layerCost = new Map<string, number>();
+    for (const layer of costLayers.data ?? []) {
+      const qty = Number(layer.quantity ?? 0);
+      const value = Number(layer.total_value ?? 0);
+      if (qty > 0 && value >= 0) layerCost.set(layer.product_id, value / qty);
+    }
     const unitById = new Map((units.data ?? []).map((unit: any) => [unit.id, unit]));
     const balanceById = new Map(
       (inventory.data ?? []).map((row: any) => [row.product_id, Number(row.quantity ?? 0)]),
@@ -162,10 +194,10 @@ export function useFuelProducts(warehouseId?: string) {
         item_class: product.item_class,
         baseUnit: unit?.short_name || unit?.name_ar || unit?.name || "لتر",
         balanceKg: balanceById.get(product.id) ?? 0,
-        price: Number(product.cost_price ?? 0),
+        price: layerCost.get(product.id) ?? Number(product.cost_price ?? 0),
       };
     });
-  }, [products.data, units.data, inventory.data]);
+  }, [products.data, units.data, inventory.data, costLayers.data]);
   return { items, isLoading: products.isLoading, isSuccess: products.isSuccess };
 }
 

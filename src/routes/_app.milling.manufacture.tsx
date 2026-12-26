@@ -29,6 +29,8 @@ import {
   Wheat,
   X,
   Sparkles,
+  Recycle,
+  Wallet,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
@@ -41,6 +43,7 @@ import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
 import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
@@ -61,6 +64,16 @@ import { useProductCatalogRealtime } from "@/hooks/use-product-catalog";
 import { useRealtimeSubscription } from "@/domains/realtime/realtime-subscriptions";
 import type { SellableProduct } from "@/lib/sales-invoice";
 import { ProductionLinesGrid } from "@/components/production/production-lines-grid";
+import {
+  MaterialTargetPicker,
+  type TargetOption,
+} from "@/components/production/material-target-picker";
+import { RecoveryLines } from "@/components/production/production-recovery-lines";
+import {
+  allocateProductionCosts,
+  deductFromPools,
+  type CostPool,
+} from "@/lib/production/cost-allocation";
 import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
 import {
   ProductionIconButton,
@@ -91,6 +104,7 @@ import {
   type ProductionExpenseSource,
   type ProductionLossInput,
   type ProductionMaterialInput,
+  type ProductionRecoveryInput,
   type ProductionOutputInput,
   type ProductionProduct,
 } from "@/lib/production/production-orders";
@@ -108,14 +122,35 @@ export const Route = createFileRoute("/_app/milling/manufacture")({
   },
 });
 
-type MaterialDraft = { productId: string; quantity: string; uomId: string; batchId: string };
+type MaterialDraft = {
+  productId: string;
+  quantity: string;
+  uomId: string;
+  batchId: string;
+  /** نواتج (أصناف) تتحمل تكلفة هذه المادة وحدها؛ فارغ = مشتركة على كل النواتج بالوزن. */
+  targets: string[];
+  /**
+   * الهدف اقتراح آلي لم يغيّره المستخدم: يُعاد اقتراحه كلما تغيّرت النواتج
+   * (كيس قطمة أُضيف قبل ناتج القطمة كان يبقى مشتركاً ويُحمَّل على كل النواتج).
+   */
+  targetsAuto?: boolean;
+};
+/** أكياس/عبوات المنشأة المستردة من الحبوب المطحونة: تدخل المخزون بقيمة ثابتة. */
+type RecoveryDraft = {
+  productId: string;
+  quantity: string;
+  uomId: string;
+  unitValue: string;
+  /** الحبوب التي خرجت منها الشوالات؛ "" = كل الحبوب بنسبة الوزن. */
+  sourceProductId: string;
+};
 type OutputDraft = {
   productId: string;
   quantity: string;
   uomId: string;
   batchNumber: string;
   expiryDate: string;
-  /** سعر/قيمة التوزيع للوحدة (اختياري): فراغ = توزيع تلقائي بالوزن. */
+  /** محفوظ للتوافق مع أوامر قديمة؛ التوزيع الآن تلقائي بالوزن ولا يُرسل. */
   allocationValue: string;
 };
 type ExpenseDraft = { expenseLineId: string; amount: string; basis: string; note: string };
@@ -143,6 +178,7 @@ const blankMaterial = (): MaterialDraft => ({
   quantity: "",
   uomId: "",
   batchId: "",
+  targets: [],
 });
 const blankOutput = (): OutputDraft => ({
   productId: "",
@@ -168,12 +204,6 @@ const rowControlInputClass =
   "h-11 rounded-xl border border-border/80 bg-surface text-sm shadow-none hover:border-border focus:border-primary/60 focus:bg-surface focus:ring-2 focus:ring-primary/20";
 const rowSelectClass =
   "h-11 rounded-xl border border-border/80 bg-surface text-xs font-medium hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/20";
-
-/** تسميات خطوات السلة — نفس أسلوب سلة فاتورة المبيعات. */
-const basketStepLabel =
-  "flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
-const basketStepNumber =
-  "grid size-4 place-items-center rounded-full bg-primary/10 font-mono text-[9px] text-primary";
 
 export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } = {}) {
   const navigate = useNavigate();
@@ -240,8 +270,17 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
   const [outputs, setOutputs] = useState<OutputDraft[]>([]);
   const [directCosts, setDirectCosts] = useState<DirectCostDraft[]>([]);
+  /**
+   * طريقة سداد التكاليف المباشرة — واحدة للتشغيلة في السلة كما في سلة الفاتورة،
+   * وتُطبَّق على كل بنود التكلفة المباشرة عند الترحيل.
+   */
+  const [costSettlement, setCostSettlement] = useState<PaymentSettlementSelection>({
+    method: "cash",
+    paymentMethodId: "cash",
+  });
   const [expenses, setExpenses] = useState<ExpenseDraft[]>([]);
   const [losses, setLosses] = useState<LossDraft[]>([]);
+  const [recoveries, setRecoveries] = useState<RecoveryDraft[]>([]);
   const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [editConfirmOpen, setEditConfirmOpen] = useState(false);
@@ -362,6 +401,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
               quantity: next.dieselQuantity,
               uomId: "",
               batchId: "",
+              targets: [],
             },
           ];
         }
@@ -561,21 +601,38 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         quantity: String(Number(m.entered_quantity)),
         uomId: m.uom_id ?? m.base_uom_id ?? "",
         batchId: m.batches?.length === 1 ? m.batches[0].batch_id : "",
+        targets: Array.isArray(m.allocation_target_product_ids)
+          ? m.allocation_target_product_ids.filter(Boolean)
+          : [],
       })),
     );
 
+    const recoveredRows = (editContext.outputs ?? []).filter((o) => o.output_role === "RECOVERY");
+    setRecoveries(
+      recoveredRows.map((o) => {
+        const qty = Number(o.entered_quantity) || 0;
+        return {
+          productId: o.product_id,
+          quantity: String(qty),
+          uomId: o.uom_id ?? o.base_uom_id ?? "",
+          unitValue:
+            qty > 0 ? String(Math.round((Number(o.allocated_cost) / qty) * 100) / 100) : "",
+          sourceProductId: o.recovery_source_product_id ?? "",
+        };
+      }),
+    );
+
     setOutputs(
-      (editContext.outputs ?? []).map((o) => ({
-        productId: o.product_id,
-        quantity: String(Number(o.entered_quantity)),
-        uomId: o.uom_id ?? o.base_uom_id ?? "",
-        batchNumber: o.batch_number ?? "",
-        expiryDate: o.expiry_date ? String(o.expiry_date).slice(0, 10) : "",
-        allocationValue:
-          o.allocation_value_per_base != null && Number(o.allocation_value_per_base) > 0
-            ? String(Number(o.allocation_value_per_base))
-            : "",
-      })),
+      (editContext.outputs ?? [])
+        .filter((o) => o.output_role !== "RECOVERY")
+        .map((o) => ({
+          productId: o.product_id,
+          quantity: String(Number(o.entered_quantity)),
+          uomId: o.uom_id ?? o.base_uom_id ?? "",
+          batchNumber: o.batch_number ?? "",
+          expiryDate: o.expiry_date ? String(o.expiry_date).slice(0, 10) : "",
+          allocationValue: "",
+        })),
     );
 
     const loadedDirectCosts: DirectCostDraft[] = [];
@@ -605,6 +662,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       }
     }
     setDirectCosts(loadedDirectCosts);
+    if (loadedDirectCosts[0]) setCostSettlement(loadedDirectCosts[0].settlement);
     setExpenses(loadedExpenses);
 
     setLosses(
@@ -750,6 +808,35 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const materialLineKey = (productId: string, index: number) => `m:${productId}:${index}`;
   const outputLineKey = (productId: string, index: number) => `o:${productId}:${index}`;
 
+  /**
+   * اقتراح ذكي لمواد التعبئة: كيس/قطمة بسعة تطابق وزن عبوة ناتج واحد فقط
+   * يُخصَّص لذلك الناتج تلقائياً (يبقى قابلاً للتغيير من منتقي «يتحملها»).
+   */
+  const suggestTargetsFor = (
+    product: ProductionProduct,
+    outputLines: Array<{ productId: string }> = outputs,
+  ): string[] => {
+    if (product.item_class !== "PACKAGING") return [];
+    const cap = Number(product.package_weight_kg) || 0;
+    const outputProducts = outputLines
+      .filter((o, i, arr) => o.productId && arr.findIndex((x) => x.productId === o.productId) === i)
+      .map((o) => productsById.get(o.productId))
+      .filter((p): p is ProductionProduct => Boolean(p));
+    if (outputProducts.length < 2) return [];
+    let matches =
+      cap > 0
+        ? outputProducts.filter((p) => Math.abs((Number(p.package_weight_kg) || 0) - cap) < 0.0005)
+        : [];
+    if (matches.length !== 1) {
+      const digits = (product.name_ar ?? "").match(/\d+(?:[.,]\d+)?/g) ?? [];
+      const sizes = digits.map((d) => Number(d.replace(",", ".")));
+      matches = outputProducts.filter((p) =>
+        sizes.some((size) => Math.abs((Number(p.package_weight_kg) || 0) - size) < 0.0005),
+      );
+    }
+    return matches.length === 1 ? [matches[0].id] : [];
+  };
+
   const handlePickMaterial = (product: ProductionProduct) => {
     const existingIdx = materials.findIndex((m) => m.productId === product.id);
     if (existingIdx >= 0) {
@@ -760,7 +847,14 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     const newIdx = materials.length;
     setMaterials((current) => [
       ...current,
-      { productId: product.id, quantity: "", uomId: "", batchId: "" },
+      {
+        productId: product.id,
+        quantity: "",
+        uomId: "",
+        batchId: "",
+        targets: suggestTargetsFor(product),
+        targetsAuto: product.item_class === "PACKAGING",
+      },
     ]);
     setFocusMaterialKey(materialLineKey(product.id, newIdx));
     setFocusMaterialRequest((n) => n + 1);
@@ -768,8 +862,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
   const handlePickOutput = (product: ProductionProduct) => {
     const newIdx = outputs.length;
-    const defaultValue =
-      product.sale_price && product.sale_price > 0 ? String(product.sale_price) : "";
+    const defaultValue = "";
     setOutputs((current) => [
       ...current,
       {
@@ -875,8 +968,108 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
   const estimatedConversionCost = directCostsTotal + allocatedExpensesTotal;
   const estimatedTotalRunCost = estimatedMaterialCost + estimatedConversionCost;
 
-  // معاينة توزيع تكلفة التشغيلة على النواتج — بنفس قاعدة الخادم:
-  // قيمة صريحة لكل ناتج (إن أدخلها المستخدم) ← وإلا بالوزن (كجم) ← وإلا بالكمية.
+  /** كتلة السطر بالكيلوجرام (وحدة كتلة أو وزن العبوة في بطاقة الصنف)، أو null. */
+  const lineMassKg = useCallback(
+    (product: ProductionProduct | undefined, baseQty: number): number | null => {
+      if (!product) return null;
+      const baseUnit = unitById.get(product.base_uom_id ?? product.unit_id ?? "");
+      if (baseUnit?.dimension_code === "MASS" && baseUnit.factor_to_reference) {
+        return (
+          (baseQty * Number(baseUnit.factor_to_reference)) /
+          Number(kiloUnit?.factor_to_reference ?? 1000)
+        );
+      }
+      return product.package_weight_kg ? baseQty * Number(product.package_weight_kg) : null;
+    },
+    [unitById, kiloUnit?.factor_to_reference],
+  );
+
+  /**
+   * أساس الديزل بالوزن: كل كيس مرجعي (50 كجم افتراضياً) يستهلك معدل الإعدادات،
+   * فكيس 25 كجم يأخذ النصف وكيس 10 كجم الخُمس. إن لم تُعرف كتلة كل المواد الخام
+   * نعود إلى عدد الوحدات كما كان.
+   */
+  const fuelReferenceKg = costsSettings.data?.productionFuelReferenceKg ?? 50;
+  const dieselBasis = useMemo(() => {
+    let mass = 0;
+    let allMass = true;
+    let any = false;
+    materials.forEach((line) => {
+      const product = productsById.get(line.productId);
+      const qty = Number(line.quantity) || 0;
+      if (!product || qty <= 0 || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id))
+        return;
+      any = true;
+      const uom = selectedUom(product, line.uomId);
+      const kg = lineMassKg(product, qty * Number(uom?.factor ?? 1));
+      if (kg == null || kg <= 0) allMass = false;
+      else mass += kg;
+    });
+    if (any && allMass && fuelReferenceKg > 0) {
+      return {
+        units: Math.round((mass / fuelReferenceKg) * 1000) / 1000,
+        word: `كيس ${fmtNum(fuelReferenceKg)} كجم`,
+        byMass: true,
+      };
+    }
+    return { units: rawUnitsCount, word: "وحدة", byMass: false };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, rawUnitsCount]);
+
+  /** حصص المواد الخام من أساس الديزل — تُعرض في «عرض المزيد» داخل بطاقة الديزل. */
+  const dieselBreakdown = useMemo(() => {
+    const rows: { key: string; label: string; detail?: string; units: number }[] = [];
+    materials.forEach((line, index) => {
+      const product = productsById.get(line.productId);
+      const qty = Number(line.quantity) || 0;
+      if (!product || qty <= 0 || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id))
+        return;
+      const uom = selectedUom(product, line.uomId);
+      const baseQty = qty * Number(uom?.factor ?? 1);
+      const kg = lineMassKg(product, baseQty);
+      const perUnitKg = kg != null && qty > 0 ? kg / qty : null;
+      const units =
+        dieselBasis.byMass && kg != null && fuelReferenceKg > 0 ? kg / fuelReferenceKg : baseQty;
+      rows.push({
+        key: `m-${index}`,
+        label: product.name_ar || product.name || "مادة خام",
+        detail:
+          perUnitKg != null
+            ? `${fmtNum(qty)} ${uom?.label ?? ""} · ${fmtNum(Math.round(perUnitKg * 1000) / 1000)} كجم`
+            : `${fmtNum(qty)} ${uom?.label ?? ""}`,
+        units,
+      });
+    });
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, dieselBasis.byMass]);
+
+  /** الحبوب المطحونة (مواد خام غير الوقود) — مصادر الشوالات المستردة. */
+  const recoverySourceOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string }> = [];
+    for (const line of materials) {
+      const product = productsById.get(line.productId);
+      if (!product || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id)) continue;
+      if (seen.has(product.id)) continue;
+      seen.add(product.id);
+      list.push({ id: product.id, name: product.name_ar ?? product.name ?? "—" });
+    }
+    return list;
+  }, [materials, productsById, fuelIds]);
+  const recoverySourceIds = useMemo(
+    () => new Set(recoverySourceOptions.map((o) => o.id)),
+    [recoverySourceOptions],
+  );
+
+  const recoveryLinesTotal = recoveries.reduce(
+    (sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitValue) || 0),
+    0,
+  );
+
+  // معاينة توزيع تكلفة التشغيلة على النواتج — المحرّك نفسه الذي يرحّل به الخادم
+  // (src/lib/production/cost-allocation.ts): كل مادة مجمّع تكلفة مستقل، المخصّصة
+  // لنواتجها فقط والمشتركة على الجميع، وداخل كل مجمّع التوزيع بالوزن (كجم).
   const outputAllocationPreview = useMemo(() => {
     const rows = outputs
       .map((line, index) => {
@@ -885,56 +1078,153 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         if (!product || qty <= 0) return null;
         const uom = selectedUom(product, line.uomId);
         const baseQty = qty * Number(uom?.factor ?? 1);
-        const baseUnit = unitById.get(product.base_uom_id ?? product.unit_id ?? "");
-        const massKg =
-          baseUnit?.dimension_code === "MASS" && baseUnit.factor_to_reference
-            ? (baseQty * Number(baseUnit.factor_to_reference)) /
-              Number(kiloUnit?.factor_to_reference ?? 1000)
-            : product.package_weight_kg
-              ? baseQty * Number(product.package_weight_kg)
-              : null;
-        const typedValue = Number(line.allocationValue);
-        const explicitValue =
-          Number.isFinite(typedValue) && typedValue > 0
-            ? typedValue
-            : product.sale_price && Number(product.sale_price) > 0
-              ? Number(product.sale_price)
-              : null;
-        return { index: index, baseQty, massKg, explicitValue };
+        return {
+          index,
+          productId: product.id,
+          baseQty,
+          massKg: lineMassKg(product, baseQty),
+          explicitValuePerBase: null,
+        };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
 
-    const allExplicit = rows.every((r) => r.explicitValue !== null && r.explicitValue > 0);
-    const distinctValues = new Set(rows.map((r) => Number((r.explicitValue ?? 0).toFixed(9))));
-    const useExplicit = allExplicit && (rows.length === 1 || distinctValues.size > 1);
-    const allMass = rows.every((r) => r.massKg != null && r.massKg > 0);
-    const weights = rows.map((r) =>
-      useExplicit
-        ? r.baseQty * (r.explicitValue as number)
-        : allMass
-          ? (r.massKg as number)
-          : r.baseQty,
-    );
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    const byIndex = new Map<number, number>();
-    rows.forEach((r, i) => {
-      byIndex.set(
-        r.index,
-        totalWeight > 0 ? (estimatedTotalRunCost * weights[i]) / totalWeight : 0,
-      );
+    const outputIds = new Set(rows.map((r) => r.productId));
+    let pools: CostPool[] = [];
+    const massRawIds = new Set<string>();
+    const rawIds = new Set<string>();
+    const massByPool = new Map<string, number>();
+    const poolProduct = new Map<string, string>();
+    let totalRawMass = 0;
+    materials.forEach((line, i) => {
+      const product = selectedProducts[i];
+      const qty = Number(line.quantity) || 0;
+      if (!product || qty <= 0) return;
+      const uom = selectedUom(product, line.uomId);
+      const baseQty = qty * Number(uom?.factor ?? 1);
+      const amount = Math.round(baseQty * materialUnitCost(product) * 100) / 100;
+      const id = `m${i}`;
+      const targets = line.targets.filter((t) => outputIds.has(t));
+      pools.push({ id, amount, targetProductIds: targets.length ? targets : null });
+      poolProduct.set(id, product.id);
+      if (product.item_class === "RAW_MATERIAL" && !fuelIds.has(product.id)) {
+        rawIds.add(id);
+        const mass = lineMassKg(product, baseQty);
+        if (mass && mass > 0) {
+          massRawIds.add(id);
+          massByPool.set(id, mass);
+          totalRawMass += mass;
+        }
+      }
     });
-    return {
-      byIndex,
-      mode: useExplicit ? ("VALUE" as const) : allMass ? ("MASS" as const) : ("QTY" as const),
-    };
+
+    const abnormalMass = losses
+      .filter((l) => l.type === "ABNORMAL")
+      .reduce((sum, l) => {
+        const qty = Number(l.quantity) || 0;
+        if (qty <= 0) return sum;
+        if (l.productId) return sum + (lineMassKg(productsById.get(l.productId), qty) ?? 0);
+        const unit = unitById.get(l.uomId);
+        return unit?.dimension_code === "MASS" && unit.factor_to_reference
+          ? sum +
+              (qty * Number(unit.factor_to_reference)) /
+                Number(kiloUnit?.factor_to_reference ?? 1000)
+          : sum;
+      }, 0);
+    let abnormalCost = 0;
+    if (abnormalMass > 0 && totalRawMass > 0) {
+      const ratio = Math.min(1, abnormalMass / totalRawMass);
+      pools = pools.map((p) => {
+        if (!massRawIds.has(p.id)) return p;
+        const next = Math.round(p.amount * (1 - ratio) * 100) / 100;
+        abnormalCost += p.amount - next;
+        return { ...p, amount: next };
+      });
+    }
+
+    let recoveryError: string | null = null;
+    if (recoveryLinesTotal > 0) {
+      // نفس قاعدة الخادم: المحدد مصدره يُخصم من حبوبه وحدها، والباقي من كل الحبوب بنسبة الكيلوجرامات.
+      const grainIds = massRawIds.size ? massRawIds : rawIds;
+      const bySource = new Map<string, number>();
+      for (const line of recoveries) {
+        const value = (Number(line.quantity) || 0) * (Number(line.unitValue) || 0);
+        if (value <= 0) continue;
+        const key = recoverySourceIds.has(line.sourceProductId) ? line.sourceProductId : "";
+        bySource.set(key, (bySource.get(key) ?? 0) + value);
+      }
+      try {
+        for (const [sourceId, value] of bySource) {
+          if (!sourceId) continue;
+          const ids = new Set([...grainIds].filter((id) => poolProduct.get(id) === sourceId));
+          pools = deductFromPools(pools, ids, value, "قيمة الأكياس المستردة", massByPool);
+        }
+        const unsourced = bySource.get("") ?? 0;
+        if (unsourced > 0) {
+          pools = deductFromPools(pools, grainIds, unsourced, "قيمة الأكياس المستردة", massByPool);
+        }
+      } catch (e) {
+        recoveryError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (estimatedConversionCost > 0) {
+      pools.push({
+        id: "conversion",
+        amount: Math.round(estimatedConversionCost * 100) / 100,
+        targetProductIds: null,
+      });
+    }
+
+    const byIndex = new Map<number, number>();
+    let mode: "MASS" | "VALUE" | "QTY" = "MASS";
+    let error: string | null = recoveryError;
+    if (rows.length) {
+      try {
+        const result = allocateProductionCosts(rows, pools);
+        rows.forEach((r, i) => byIndex.set(r.index, result.perOutput[i]));
+        const modes = new Set(result.pools.map((p) => p.mode));
+        mode = modes.has("QUANTITY") ? "QTY" : modes.has("VALUE") ? "VALUE" : "MASS";
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+      }
+    }
+    return { byIndex, mode, error, abnormalCost: Math.round(abnormalCost * 100) / 100 };
   }, [
     outputs,
     selectedOutputs,
+    selectedProducts,
+    materials,
+    losses,
     unitById,
     kiloUnit?.factor_to_reference,
-    estimatedTotalRunCost,
+    estimatedConversionCost,
+    recoveryLinesTotal,
+    recoveries,
+    recoverySourceIds,
     selectedUom,
+    lineMassKg,
+    materialUnitCost,
+    fuelIds,
+    productsById,
   ]);
+
+  // إعادة اقتراح هدف مواد التعبئة الآلية عند تغيّر النواتج (إضافة/حذف/تبديل صنف).
+  const outputProductKey = outputs.map((o) => o.productId).join("|");
+  useEffect(() => {
+    setMaterials((current) => {
+      let changed = false;
+      const next = current.map((line) => {
+        if (!line.targetsAuto) return line;
+        const product = productsById.get(line.productId);
+        if (!product) return line;
+        const suggested = suggestTargetsFor(product, outputs);
+        if (suggested.join("|") === line.targets.join("|")) return line;
+        changed = true;
+        return { ...line, targets: suggested };
+      });
+      return changed ? next : current;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputProductKey, productsById]);
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -943,42 +1233,48 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         quantity: Number(line.quantity),
         uom_id: line.uomId || null,
         batch_id: line.batchId || null,
+        // تخصيص تكلفة المادة لنواتج بعينها (فقط النواتج الموجودة فعلاً في التشغيلة).
+        allocation_target_product_ids: (() => {
+          const present = new Set(outputs.map((o) => o.productId));
+          const t = line.targets.filter((id) => present.has(id));
+          return t.length && t.length < present.size ? t : null;
+        })(),
       }));
-      const cleanOutputs: ProductionOutputInput[] = outputs.map((line) => {
-        // قيمة التوزيع: من حقل «سعر التوزيع» الذي أدخله المستخدم، أو من سعر البيع الحقيقي للصنف.
-        // إن غابت تماماً نرسل null فيوزّع الخادم بالوزن (لا نرسل placeholder 1).
-        const typed = Number(line.allocationValue);
-        const product = products.find((p) => p.id === line.productId);
-        const explicitAllocValue =
-          Number.isFinite(typed) && typed > 0
-            ? typed
-            : product?.sale_price && product.sale_price > 0
-              ? product.sale_price
-              : null;
-        return {
+      const cleanRecoveries: ProductionRecoveryInput[] = recoveries
+        .filter((line) => line.productId && Number(line.quantity) > 0)
+        .map((line) => ({
           product_id: line.productId,
           quantity: Number(line.quantity),
           uom_id: line.uomId || null,
-          allocation_value_per_base: explicitAllocValue,
-          batch_number: line.batchNumber.trim() || null,
-          expiry_date: line.expiryDate || null,
-        };
-      });
+          unit_value: Number(line.unitValue) || 0,
+          // يُرسل المصدر فقط إن كان ما زال من حبوب التشغيلة وعندها أكثر من صنف حبوب.
+          source_product_id:
+            recoverySourceOptions.length > 1 && recoverySourceIds.has(line.sourceProductId)
+              ? line.sourceProductId
+              : null,
+        }));
+      // التوزيع بالوزن تلقائياً في الخادم: لا نرسل سعر البيع كقيمة توزيع
+      // (كان يحوّل التوزيع إلى القيمة البيعية بدل الوزن فتختل تكلفة الأكياس).
+      const cleanOutputs: ProductionOutputInput[] = outputs.map((line) => ({
+        product_id: line.productId,
+        quantity: Number(line.quantity),
+        uom_id: line.uomId || null,
+        allocation_value_per_base: null,
+        batch_number: line.batchNumber.trim() || null,
+        expiry_date: line.expiryDate || null,
+      }));
       const cleanDirectCosts: ProductionDirectCostInput[] = directCosts
         .filter((line) => line.categoryId && Number(line.amount) > 0)
         .map((line) => ({
           category_id: line.categoryId,
           amount: Number(line.amount),
           basis: "تحميل مباشر على التشغيلة",
-          payment_method: line.settlement.method || line.paymentMethod || "cash",
-          payment_method_id:
-            line.settlement.paymentMethodId ||
-            line.settlement.method ||
-            line.paymentMethod ||
-            "cash",
-          cashbox_id: line.settlement.cashboxId || null,
-          bank_account_id: line.settlement.bankAccountId || null,
-          account_id: line.settlement.chartAccountId || null,
+          // طريقة السداد موحّدة من السلة لكل بنود التكلفة المباشرة.
+          payment_method: costSettlement.method || "cash",
+          payment_method_id: costSettlement.paymentMethodId || costSettlement.method || "cash",
+          cashbox_id: costSettlement.cashboxId || null,
+          bank_account_id: costSettlement.bankAccountId || null,
+          account_id: costSettlement.chartAccountId || null,
           note: line.note.trim() || null,
         }));
       const cleanExpenses: ProductionExpenseInput[] = expenses
@@ -1016,6 +1312,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           expenses: cleanExpenses,
           direct_costs: cleanDirectCosts,
           losses: cleanLosses,
+          recoveries: cleanRecoveries,
         });
         return { mode: "edit" as const, res };
       }
@@ -1030,6 +1327,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         expenses: cleanExpenses,
         direct_costs: cleanDirectCosts,
         losses: cleanLosses,
+        recoveries: cleanRecoveries,
       });
       return { mode: "create" as const, orderId };
     },
@@ -1143,6 +1441,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     setMaterials([]);
     setOutputs([]);
     setDirectCosts([]);
+    setCostSettlement({ method: "cash", paymentMethodId: "cash" });
     setExpenses([]);
     setLosses([]);
     setNotes("");
@@ -1231,6 +1530,26 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     (m) => m.productId && isPackagingProduct(m.productId),
   ).length;
   const packagingOpen = packagingOpenState ?? packagingCount > 0;
+  const [recoveryOpenState, setRecoveryOpenState] = useState<boolean | null>(null);
+  const recoveryOpen = recoveryOpenState ?? recoveries.length > 0;
+  const recoverySearchInputRef = useRef<HTMLInputElement | null>(null);
+  const handlePickRecovery = (product: ProductionProduct) => {
+    setRecoveries((current) => {
+      const existing = current.findIndex((r) => r.productId === product.id);
+      if (existing >= 0) return current;
+      const cost = materialUnitCost(product);
+      return [
+        ...current,
+        {
+          productId: product.id,
+          quantity: "",
+          uomId: "",
+          unitValue: cost > 0 ? String(Math.round(cost * 100) / 100) : "",
+          sourceProductId: "",
+        },
+      ];
+    });
+  };
   const lossesOpen = lossesOpenState ?? losses.length > 0;
 
   const rawFinderProducts = useMemo(
@@ -1253,6 +1572,18 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     }, 0);
   const estimatedPackagingCost = materialCostWhere((p) => p.item_class === "PACKAGING");
   const estimatedRawCost = materialCostWhere((p) => p.item_class !== "PACKAGING");
+
+  /** النواتج المتاحة لتخصيص تكلفة مادة (تظهر المنتقي عند وجود ناتجين فأكثر). */
+  const targetOptions: TargetOption[] = outputs
+    .filter((o, i, arr) => o.productId && arr.findIndex((x) => x.productId === o.productId) === i)
+    .map((o) => {
+      const p = productsById.get(o.productId);
+      return {
+        productId: o.productId,
+        name: p?.name_ar ?? "—",
+        hint: p?.package_weight_kg ? `${fmtNum(Number(p.package_weight_kg))} كجم` : null,
+      };
+    });
 
   const materialGridLines = (filter: (productId: string) => boolean) =>
     materials
@@ -1277,6 +1608,14 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           available: availableQuantity(line.productId),
           baseUnitLabel: baseChoice?.label,
           unitCost: materialUnitCost(product) * Number(uom?.factor ?? 1),
+          adornment:
+            targetOptions.length > 1 ? (
+              <MaterialTargetPicker
+                value={line.targets}
+                options={targetOptions}
+                onChange={(targets) => updateMaterial(index, { targets, targetsAuto: false })}
+              />
+            ) : null,
           batchMode: product?.tracking === "BATCH" ? ("pick" as const) : null,
           batchId: line.batchId,
           batchOptions: availableBatches(line.productId).map((batch) => ({
@@ -1373,8 +1712,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         name: costCategoryName(line.categoryId),
         code: category?.account_code ?? null,
         amount: line.amount,
-        paymentMethod: line.paymentMethod,
-        settlement: line.settlement,
         note: line.note,
         autoLabor: Boolean(line.autoLabor),
         autoHint:
@@ -1882,8 +2219,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     kind="output"
                     isRtl
                     showCost
-                    priceEditable
-                    priceLabel="سعر التوزيع / تكلفة الوحدة"
+                    priceLabel="تكلفة الوحدة"
+                    costCaption={null}
                     focusLineKey={focusOutputKey}
                     focusLineRequest={focusOutputRequest}
                     lines={outputs
@@ -1905,7 +2242,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                           quantity: line.quantity,
                           uomId: line.uomId || uom?.id || "",
                           units: choices,
-                          priceValue: line.allocationValue,
                           unitCost:
                             preview != null && (Number(line.quantity) || 0) > 0
                               ? preview / (Number(line.quantity) || 1)
@@ -1921,9 +2257,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       })}
                     onQuantityChange={(index, quantity) => updateOutput(index, { quantity })}
                     onUnitChange={(index, uomId) => updateOutput(index, { uomId })}
-                    onPriceChange={(index, allocationValue) =>
-                      updateOutput(index, { allocationValue })
-                    }
                     onBatchNumberChange={(index, batchNumber) =>
                       updateOutput(index, { batchNumber })
                     }
@@ -1936,6 +2269,18 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                     emptyTitle="لا توجد نواتج بعد"
                     emptyHint="ابحث بالأعلى عن المنتجات التامة أو النواتج الجانبية وأدخل الكمية المستلمة."
                   />
+                  {outputAllocationPreview.error ? (
+                    <p className="mt-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] font-semibold text-destructive">
+                      {outputAllocationPreview.error}
+                    </p>
+                  ) : outputCount > 1 ? (
+                    <p className="mt-2 flex items-center gap-1.5 px-1 text-[10.5px] text-muted-foreground">
+                      <Scale className="size-3 shrink-0 text-emerald-600" />
+                      {outputAllocationPreview.mode === "MASS"
+                        ? "التكلفة موزعة بالوزن (كجم) حسب وزن عبوة كل صنف، والمواد المخصّصة على نواتجها فقط."
+                        : "بعض النواتج بلا وزن عبوة في بطاقة الصنف؛ وُزّعت تكلفتها بالكمية. أضف وزن العبوة لدقة أعلى."}
+                    </p>
+                  ) : null}
                 </ProductionSection>
 
                 {/* ─── 3. التكاليف المباشرة — نفس الباحث والبنود ─── */}
@@ -2016,15 +2361,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                                   i === line.index ? { ...item, amount } : item,
                                 ),
                               )
-                      }
-                      onPaymentChange={(line, paymentMethod) =>
-                        updateDirectCost(line.index, { paymentMethod })
-                      }
-                      onSettlementChange={(line, settlement) =>
-                        updateDirectCost(line.index, {
-                          settlement,
-                          paymentMethod: settlement.method,
-                        })
                       }
                       onNoteChange={(line, note) =>
                         line.kind === "direct"
@@ -2129,6 +2465,89 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   />
                 </ProductionSection>
 
+                {/* ─── 4ب. أكياس المنشأة المستردة — مقايضة شوالات الحبوب ─── */}
+                <ProductionSection
+                  tone="violet"
+                  icon={Recycle}
+                  title="أكياس المنشأة المستردة"
+                  subtitle="شوالات الحبوب المفرّغة تعود للمخزون وتُخصم قيمتها من تكلفة الحبوب"
+                  collapsedHint={
+                    recoveries.length > 0
+                      ? `${toSystemDigits(recoveries.length)} صنف · ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      : "اضغط لإرجاع شوالات الحبوب إلى المخزون (اختياري)"
+                  }
+                  chip={
+                    recoveries.length > 0
+                      ? `− ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      : undefined
+                  }
+                  collapsible
+                  open={recoveryOpen}
+                  onToggle={() => {
+                    const next = !recoveryOpen;
+                    setRecoveryOpenState(next);
+                    if (next) requestAnimationFrame(() => recoverySearchInputRef.current?.focus());
+                  }}
+                >
+                  <InvoiceProductFinder
+                    products={packagingFinderProducts}
+                    isRtl
+                    tone="packaging"
+                    loading={query.isPending}
+                    inputRef={recoverySearchInputRef}
+                    listId="production-recovery-results"
+                    placeholder="ابحث عن الشوال أو الكيس المسترد…"
+                    ariaLabel="ابحث عن عبوة مستردة لإضافتها"
+                    emptyTitle="لا توجد عبوة مطابقة"
+                    priceOf={(item) => materialUnitCost(productsById.get(item.id))}
+                    priceHint="تكلفة"
+                    onPick={(item) => {
+                      const product = productsById.get(item.id);
+                      if (product) handlePickRecovery(product);
+                    }}
+                  />
+                  <RecoveryLines
+                    currency={currencySymbol}
+                    lines={recoveries.map((line, index) => {
+                      const product = productsById.get(line.productId);
+                      const baseChoice = getUomChoices(product).find((c) => c.isBase);
+                      return {
+                        index,
+                        key: `recovery-${line.productId}-${index}`,
+                        name: product?.name_ar ?? "—",
+                        sku: product?.sku ?? null,
+                        quantity: line.quantity,
+                        unitValue: line.unitValue,
+                        unitLabel: baseChoice?.label ?? "وحدة",
+                        sourceProductId: recoverySourceIds.has(line.sourceProductId)
+                          ? line.sourceProductId
+                          : "",
+                      };
+                    })}
+                    sourceOptions={recoverySourceOptions}
+                    onSourceChange={(index, sourceProductId) =>
+                      setRecoveries((cur) =>
+                        cur.map((r, i) => (i === index ? { ...r, sourceProductId } : r)),
+                      )
+                    }
+                    onQuantityChange={(index, quantity) =>
+                      setRecoveries((cur) =>
+                        cur.map((r, i) => (i === index ? { ...r, quantity } : r)),
+                      )
+                    }
+                    onValueChange={(index, unitValue) =>
+                      setRecoveries((cur) =>
+                        cur.map((r, i) => (i === index ? { ...r, unitValue } : r)),
+                      )
+                    }
+                    onRemove={(index) => setRecoveries((cur) => cur.filter((_, i) => i !== index))}
+                    onExitForward={() => {
+                      if (lossesOpen) focusElement(lossSearchInputRef.current);
+                      else goToSubmit();
+                    }}
+                  />
+                </ProductionSection>
+
                 {/* ─── 5. الفاقد الإنتاجي — قسم مطوي افتراضياً ─── */}
                 <ProductionSection
                   tone="rose"
@@ -2226,90 +2645,81 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             {/* ─── سلة التشغيلة: نفس بنية سلة فاتورة المبيعات ─── */}
             <div className="flex min-w-0 flex-col lg:h-full lg:min-h-0">
               <div className="relative flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:min-h-0 lg:flex-1">
-                {/* ترويسة السلة: الاسم وعدد البنود */}
-                <div className="flex shrink-0 items-center gap-2.5 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/20">
-                    <Factory className="size-4" strokeWidth={2.1} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="truncate text-[13px] font-bold text-foreground">
-                      سلة التشغيل والإنتاج
-                    </h4>
-                    <p className="truncate text-[10.5px] text-muted-foreground">
-                      بيانات التشغيلة وحساب التكلفة الفوري
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-                    {toSystemDigits(visibleMaterialCount)} مادة · {toSystemDigits(outputCount)} ناتج
-                  </span>
-                </div>
-
-                <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
-                  {/* ① المستودع — مع زر الإضافة الدائري الموحّد */}
-                  <div className="space-y-1.5 px-3 py-2.5">
-                    <span className={basketStepLabel}>
-                      <span className={basketStepNumber}>١</span>
-                      المستودع / المخزن
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <WarehousePicker
-                        options={warehouseOptions}
-                        value={warehouseId}
-                        onChange={setWarehouseId}
-                        lang="ar"
-                        onAddNew={() => setQuickWarehouseOpen(true)}
-                        className="h-10 min-w-0 flex-1 rounded-xl text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setQuickWarehouseOpen(true)}
-                        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95"
-                        title="إضافة مستودع جديد"
-                        aria-label="إضافة مستودع جديد"
-                      >
-                        <Plus className="size-5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="h-px bg-border/60" aria-hidden />
-
-                  {/* ② تاريخ الإنتاج — حقل مستقل */}
-                  <div className="space-y-1.5 px-3 py-2.5">
-                    <span className={basketStepLabel}>
-                      <span className={basketStepNumber}>٢</span>
-                      تاريخ الإنتاج
-                    </span>
+                {/* ترويسة السلة: التاريخ • المستودع • إضافة — صف واحد كترويسة سلة فاتورة المشتريات */}
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
+                  <div className="shrink-0">
                     <PosDatePicker
                       value={productionDate}
                       onChange={setProductionDate}
                       lang="ar"
                       label="تاريخ الإنتاج"
                       fiscalGuard
-                      className="w-full"
-                      controlClassName="h-10 w-full rounded-xl text-xs"
                     />
                   </div>
+                  <div className="min-w-0 flex-1">
+                    <WarehousePicker
+                      options={warehouseOptions}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang="ar"
+                      label="المستودع / المخزن"
+                      onAddNew={() => setQuickWarehouseOpen(true)}
+                      variant="pill"
+                    />
+                  </div>
+                </div>
 
+                <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
                   {/* ③ الديزل — البطاقة الكاملة نفسها كما في شاشة الطحن */}
                   {dieselEnabled && (
                     <>
-                      <div className="h-px bg-border/60" aria-hidden />
                       <div className="px-3 py-2.5">
                         <MillingOperationCosts
                           mode="production"
+                          variant="inline"
                           warehouseId={warehouseId}
-                          milledBags={rawUnitsCount}
-                          unitWord="وحدة"
+                          milledBags={dieselBasis.units}
+                          unitWord={dieselBasis.word}
                           showLabor={false}
                           followBags={!isEditMode}
                           title="ديزل التشغيلة"
-                          subtitle="يُحسب تلقائياً من عدد المواد الأولية × معدل الإعدادات"
+                          breakdown={dieselBreakdown}
                           value={dieselCardValue}
                           onChange={handleDieselChange}
                         />
                       </div>
                     </>
+                  )}
+
+                  {/* طريقة سداد التكاليف المباشرة — حقل واحد في السلة كسلة الفاتورة */}
+                  {directCosts.some((line) => Number(line.amount) > 0) && (
+                    <div className="space-y-1.5 border-t border-border/60 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                          <span className="grid size-4 place-items-center rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                            <Wallet className="size-2.5" />
+                          </span>
+                          سداد التكاليف المباشرة
+                        </span>
+                        <span className="font-mono text-[11px] font-bold tabular-nums text-sky-700 dark:text-sky-300">
+                          {fmtNum(directCostsTotal)} {currencySymbol}
+                        </span>
+                      </div>
+                      <DynamicPaymentSelector
+                        context="expenses"
+                        value={costSettlement.method || "cash"}
+                        onChange={(method) =>
+                          setCostSettlement((current) =>
+                            current.method === method
+                              ? current
+                              : { method, paymentMethodId: method },
+                          )
+                        }
+                        settlement={costSettlement}
+                        onSettlementChange={setCostSettlement}
+                        includeCredit
+                      />
+                    </div>
                   )}
 
                   {/* معلومات إضافية (الملاحظة) — نفس حاوية الإخفاء في سلة المبيعات */}

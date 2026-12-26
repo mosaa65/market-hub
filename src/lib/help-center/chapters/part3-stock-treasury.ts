@@ -554,12 +554,12 @@ export const PART3_ARTICLES: HelpArticle[] = [
     kind: "reference",
     title: "تهيئة تصنيفات المصروفات ومراكز التكلفة (/expenses/setup)",
     shortSummary:
-      "تعريف بنود المصروفات التشغيلية والإنتاجية ومراكز التكلفة وربط كل بند بحسابه في دليل الحسابات وقواعد الاعتماد.",
+      "تعريف بنود المصروفات التشغيلية والإنتاجية ومراكز التكلفة وربط كل بند بحسابه في دليل الحسابات.",
     readMinutes: 4,
     planTier: "professional",
     roles: ["owner", "manager", "accountant"],
     appRoutes: [
-      { path: "/expenses/setup", label: "إعدادات المصروفات" },
+      { path: "/expenses/setup", label: "دليل بنود المصروفات" },
       { path: "/expenses/guide", label: "دليل المصروفات السريع" },
     ],
     keywords: ["تصنيفات المصروفات", "مراكز التكلفة", "إعدادات المصروفات", "5251", "5252", "5253"],
@@ -570,8 +570,8 @@ export const PART3_ARTICLES: HelpArticle[] = [
     prerequisites: [{ label: "تفعيل موديول المصروفات وصلاحية مالية" }],
     steps: [
       {
-        title: "فتح إعدادات المصروفات (/expenses/setup)",
-        detail: "افتح المصروفات ← إعدادات المصروفات.",
+        title: "فتح دليل بنود المصروفات (/expenses/setup)",
+        detail: "افتح المصروفات ← دليل بنود المصروفات.",
       },
       {
         title: "إنشاء وتصنيف البنود وربط الحساب",
