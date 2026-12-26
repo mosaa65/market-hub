@@ -2198,7 +2198,7 @@ export function SalesInvoiceComposer({
                       (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
                   }
                   warehouseSlot={
-                    hasMultiWarehouse && warehouses.length > 1 ? (
+                    warehouses.length > 0 ? (
                       <WarehousePicker
                         options={warehouses}
                         value={warehouseId}
