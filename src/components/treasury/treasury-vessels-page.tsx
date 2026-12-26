@@ -10,6 +10,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpenText, CircleCheck, CirclePause, Coins, Pencil, Plus, Star } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { CurrencyFlag } from "@/components/currency/currency-flag";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { IconButton } from "@/components/ui/icon-button";
 import { RecordsView } from "@/components/ui/records-view";
@@ -27,7 +28,6 @@ import { toast } from "@/components/ui/sonner";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { useCashboxes, useUpdateCashbox } from "@/hooks/use-cashboxes";
@@ -44,7 +44,6 @@ import {
   formatIban,
   type TreasuryVesselKind,
 } from "@/lib/treasury/vessel-kinds";
-import { TreasurySectionNav } from "./treasury-section-nav";
 import { KIND_BAR, VesselAvatar, VesselKindIcon } from "./vessel-avatar";
 import { CashboxFormDialog } from "./forms/cashbox-form-dialog";
 import { BankAccountFormDialog } from "./forms/bank-account-form-dialog";
@@ -72,7 +71,7 @@ export interface VesselRow {
 
 type QuickFilter = "all" | "active" | "inactive" | "default";
 
-const SORTS = ["default_first", "balance_desc", "balance_asc", "name", "account_code"] as const;
+const SORTS = ["default_first", "name", "account_code", "currency"] as const;
 
 export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
   const { lang } = useI18n();
@@ -160,13 +159,24 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
   }, [kind, cash.cashboxes, banks.accounts, balances, isAr]);
 
   const activeRows = rows.filter((r) => r.isActive);
-  const totalBalance = activeRows.reduce((sum, r) => sum + r.balance, 0);
   const inactiveCount = rows.length - activeRows.length;
   const defaultRow = rows.find((r) => r.isDefault && r.isActive);
   const currencies = useMemo(
     () => [...new Set(rows.map((r) => r.currency).filter(Boolean) as string[])].sort(),
     [rows],
   );
+  /**
+   * توزيع الأوعية حسب العملة (عدد فقط). شاشة الإعداد هذه للإضافة والتعديل؛
+   * الأرصدة والمبالغ تبقى في «الصناديق والخزينة» حيث تُعرض لكل عملة على حدة.
+   */
+  const currencyMix = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of activeRows) {
+      const c = r.currency ?? baseCurrency;
+      map.set(c, (map.get(c) ?? 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [activeRows, baseCurrency]);
 
   const filterDefinitions = useMemo<FilterDefinition[]>(
     () => [
@@ -176,16 +186,6 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
         type: "select",
         options: currencies.map((c) => ({ value: c, label: c })),
       },
-      {
-        key: "balance",
-        label: isAr ? "الرصيد" : "Balance",
-        type: "select",
-        options: [
-          { value: "positive", label: isAr ? "رصيد مدين (موجب)" : "Positive" },
-          { value: "zero", label: isAr ? "بلا رصيد" : "Zero" },
-          { value: "negative", label: isAr ? "رصيد سالب" : "Negative" },
-        ],
-      },
     ],
     [currencies, isAr],
   );
@@ -193,10 +193,9 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
   const sortOptions = useMemo<SortOption[]>(() => {
     const labels: Record<(typeof SORTS)[number], [string, string]> = {
       default_first: ["الافتراضي أولًا", "Default first"],
-      balance_desc: ["الأعلى رصيدًا", "Highest balance"],
-      balance_asc: ["الأقل رصيدًا", "Lowest balance"],
       name: ["الاسم", "Name"],
       account_code: ["رقم الحساب", "Account code"],
+      currency: ["العملة", "Currency"],
     };
     return SORTS.map((value) => ({ value, label: isAr ? labels[value][0] : labels[value][1] }));
   }, [isAr]);
@@ -209,10 +208,6 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
       if (quickFilter === "default" && !r.isDefault) return false;
       const cur = filters.currency;
       if (typeof cur === "string" && cur && r.currency !== cur) return false;
-      const bal = filters.balance;
-      if (bal === "positive" && !(r.balance > 0)) return false;
-      if (bal === "zero" && r.balance !== 0) return false;
-      if (bal === "negative" && !(r.balance < 0)) return false;
       if (!needle) return true;
       return [
         r.name,
@@ -235,10 +230,8 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
     const byName = (a: VesselRow, b: VesselRow) => a.name.localeCompare(b.name, isAr ? "ar" : "en");
     list.sort((a, b) => {
       switch (sortKey) {
-        case "balance_desc":
-          return b.balance - a.balance;
-        case "balance_asc":
-          return a.balance - b.balance;
+        case "currency":
+          return (a.currency ?? "").localeCompare(b.currency ?? "", "en") || byName(a, b);
         case "name":
           return byName(a, b);
         case "account_code":
@@ -286,7 +279,6 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
   const title = isAr ? meta.titleAr : meta.titleEn;
   const newLabel = isAr ? `إضافة ${meta.singularAr}` : `New ${meta.singularEn.toLowerCase()}`;
   const loading = (kind === "CASH" ? cash.isLoading : banks.isLoading) || false;
-  const fmt = (n: number) => money(n, baseCurrency);
 
   const actions = (r: VesselRow) => (
     <VesselActions
@@ -364,27 +356,7 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
         key: "currency",
         header: isAr ? "العملة" : "Currency",
         width: "w-[90px]",
-        cell: (r) => (
-          <span className="font-mono text-xs text-muted-foreground">{r.currency ?? "—"}</span>
-        ),
-      },
-      {
-        key: "balance",
-        header: isAr ? "الرصيد الدفتري" : "Book balance",
-        sortable: true,
-        align: "end",
-        width: "w-[170px]",
-        sortValue: (r) => r.balance,
-        cell: (r) => (
-          <span
-            className={cn(
-              "font-bold tabular-nums",
-              r.balance < 0 ? "text-destructive" : "text-foreground",
-            )}
-          >
-            {fmt(r.balance)}
-          </span>
-        ),
+        cell: (r) => <CurrencyPill code={r.currency ?? baseCurrency} />,
       },
       {
         key: "status",
@@ -411,20 +383,23 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
   return (
     <div className="space-y-4 pb-12">
       <PageHeader title={title} subtitle={isAr ? meta.subtitleAr : meta.subtitleEn} />
-      <TreasurySectionNav />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <VortexMetricCard
-          title={isAr ? "إجمالي الأرصدة" : "Total balance"}
-          value={totalBalance}
-          type="currency"
-          currency
-          loading={chart.isLoading}
+          title={isAr ? "العملات" : "Currencies"}
+          value={currencyMix.length}
+          type="count"
+          currency={false}
+          loading={loading}
           subtitle={
-            isAr ? `${meta.pluralAr} النشطة — بالعملة الأساسية` : "Active, in base currency"
+            currencyMix.length
+              ? currencyMix.map(([c, n]) => `${c} ${toSystemDigits(n)}`).join(" · ")
+              : isAr
+                ? "لا عملات بعد"
+                : "No currencies yet"
           }
           icon={<Coins className="size-5" />}
-          tone={totalBalance < 0 ? "danger" : "success"}
+          tone="success"
           tinted
         />
         <VortexMetricCard
@@ -449,7 +424,7 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
           loading={loading}
           subtitle={
             defaultRow
-              ? fmt(defaultRow.balance)
+              ? (defaultRow.currency ?? baseCurrency)
               : isAr
                 ? "حدد افتراضيًا للبيع والسندات"
                 : "Pick one for payments"
@@ -472,6 +447,51 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
           onClick={() => setQuickFilter("inactive")}
         />
       </div>
+
+      {currencyMix.length > 1 ? (
+        <div
+          role="radiogroup"
+          aria-label={isAr ? "حسب العملة" : "By currency"}
+          className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]"
+        >
+          {currencyMix.map(([code, count]) => {
+            const active = filters.currency === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() =>
+                  setFilters((prev) => {
+                    const next = { ...prev };
+                    if (active) delete next.currency;
+                    else next.currency = code;
+                    return next;
+                  })
+                }
+                className={cn(
+                  "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-xs font-bold transition",
+                  active
+                    ? "border-primary/50 bg-primary/10 text-primary shadow-xs"
+                    : "border-border/70 bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
+                )}
+              >
+                <CurrencyFlag code={code} size="sm" />
+                <span className="font-mono">{code}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-[10px] tabular-nums",
+                    active ? "bg-primary/15" : "bg-muted",
+                  )}
+                >
+                  {toSystemDigits(count)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <RecordsView<VesselRow>
         rows={sortedRows}
@@ -540,10 +560,10 @@ export function TreasuryVesselsPage({ kind }: { kind: TreasuryVesselKind }) {
         horizontalScroll={horizontalScroll}
         onRowClick={canManage ? openEdit : undefined}
         renderCard={(r) => (
-          <VesselCard row={r} isAr={isAr} balance={fmt(r.balance)} actions={actions(r)} />
+          <VesselCard row={r} isAr={isAr} baseCurrency={baseCurrency} actions={actions(r)} />
         )}
         renderListRow={(r) => (
-          <VesselListRow row={r} isAr={isAr} balance={fmt(r.balance)} actions={actions(r)} />
+          <VesselListRow row={r} isAr={isAr} baseCurrency={baseCurrency} actions={actions(r)} />
         )}
         empty={{
           icon: <VesselKindIcon kind={kind} />,
@@ -743,12 +763,12 @@ function detailLine(row: VesselRow): ReactNode {
 function VesselCard({
   row: r,
   isAr,
-  balance,
+  baseCurrency,
   actions,
 }: {
   row: VesselRow;
   isAr: boolean;
-  balance: string;
+  baseCurrency: string;
   actions: ReactNode;
 }) {
   return (
@@ -769,32 +789,26 @@ function VesselCard({
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <StatusBadge active={r.isActive} isAr={isAr} />
             {r.isDefault ? <DefaultBadge isAr={isAr} /> : null}
-            {r.currency ? (
-              <span className="rounded-full border border-border/70 px-2 py-0.5 font-mono text-[9px] font-bold text-muted-foreground">
-                {r.currency}
-              </span>
-            ) : null}
           </div>
         </div>
       </div>
 
-      <div className="mt-3 rounded-xl bg-surface/70 px-3 py-2.5">
-        <p className="text-[10px] font-semibold text-muted-foreground">
-          {isAr ? "الرصيد الدفتري" : "Book balance"}
-        </p>
-        <p
-          className={cn(
-            "mt-0.5 truncate text-lg font-extrabold tabular-nums tracking-tight",
-            r.balance < 0 ? "text-destructive" : "text-foreground",
-          )}
-        >
-          {balance}
-        </p>
-        {!r.hasMovement ? (
-          <p className="text-[10px] text-muted-foreground">
-            {isAr ? "لا حركات بعد" : "No movements yet"}
+      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-surface/70 px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold text-muted-foreground">
+            {isAr ? "عملة الوعاء" : "Currency"}
           </p>
-        ) : null}
+          <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+            {r.hasMovement
+              ? isAr
+                ? "عليه حركات — الأرصدة في الخزينة"
+                : "Has movements — see Treasury"
+              : isAr
+                ? "لا حركات بعد"
+                : "No movements yet"}
+          </p>
+        </div>
+        <CurrencyPill code={r.currency ?? baseCurrency} />
       </div>
 
       <div className="mt-2.5 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted-foreground">
@@ -817,12 +831,12 @@ function VesselCard({
 function VesselListRow({
   row: r,
   isAr,
-  balance,
+  baseCurrency,
   actions,
 }: {
   row: VesselRow;
   isAr: boolean;
-  balance: string;
+  baseCurrency: string;
   actions: ReactNode;
 }) {
   return (
@@ -844,22 +858,24 @@ function VesselListRow({
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
             {detailLine(r)}
-            {r.currency ? <span className="font-mono">{r.currency}</span> : null}
           </div>
         </div>
       </div>
       <div className="flex items-center justify-between gap-3 md:justify-end">
+        <CurrencyPill code={r.currency ?? baseCurrency} />
         <AccountChip row={r} />
-        <span
-          className={cn(
-            "min-w-28 text-end text-sm font-extrabold tabular-nums",
-            r.balance < 0 ? "text-destructive" : "text-foreground",
-          )}
-        >
-          {balance}
-        </span>
         {actions}
       </div>
     </div>
+  );
+}
+
+/** شارة العملة بعلم دائري — مطابقة لمنتقي العملات في النظام. */
+function CurrencyPill({ code }: { code: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-background/70 py-0.5 ps-0.5 pe-2">
+      <CurrencyFlag code={code} size="xs" />
+      <span className="font-mono text-[10.5px] font-bold text-foreground">{code}</span>
+    </span>
   );
 }

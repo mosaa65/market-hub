@@ -508,7 +508,12 @@ export function SalesPage() {
         }
       }
       if (serverSearch) {
-        const clauses = [`invoice_number.ilike.%${serverSearch}%`, `note.ilike.%${serverSearch}%`];
+        // الاسم العابر محفوظ على الفاتورة نفسها (walk_in_name) لا في جدول العملاء.
+        const clauses = [
+          `invoice_number.ilike.%${serverSearch}%`,
+          `note.ilike.%${serverSearch}%`,
+          `walk_in_name.ilike.%${serverSearch}%`,
+        ];
         if (matchedSearchCustomerIds.length > 0) {
           clauses.push(`customer_id.in.(${matchedSearchCustomerIds.join(",")})`);
         }
