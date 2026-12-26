@@ -557,18 +557,13 @@ export function MillingPackagingSection({
             checked={value.exchange.enabled}
             disabled={disabled || !billingAllowed}
             onCheckedChange={(checked) =>
-              setExchange({
-                enabled: checked,
-                productId:
-                  value.exchange.productId ||
-                  value.lines.find((l) => l.billing === "BILLED")?.productId ||
-                  value.lines[0]?.productId ||
-                  "",
-                unitValue:
-                  value.exchange.unitValue ||
-                  value.lines.find((l) => l.billing === "BILLED")?.unitPrice ||
-                  "",
-              })
+              // المقايضة تبدأ فارغة دائماً: المستخدم يختار صنف أكياس العميل بنفسه
+              // (لا يُستنتج من مواد التعبئة المصروفة — صنفان مختلفان في الغالب).
+              setExchange(
+                checked
+                  ? { enabled: true }
+                  : { enabled: false, productId: "", quantity: "", unitValue: "" },
+              )
             }
             aria-label="تفعيل مقايضة أكياس العميل"
           />

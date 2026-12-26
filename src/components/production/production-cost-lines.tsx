@@ -28,6 +28,7 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   focusLineRowStart,
   handleLineCellNavigation,
+  handleLineVerticalNavigation,
   lineCellProps,
   LINE_GRID_ATTRIBUTE,
 } from "@/lib/keyboard/line-grid-navigation";
@@ -159,7 +160,7 @@ export function ProductionCostLinesGrid({
   }, [focusLineKey, focusLineRequest, lines]);
 
   const handleKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
-    if (handleLineCellNavigation(event)) {
+    if (handleLineVerticalNavigation(event) || handleLineCellNavigation(event)) {
       const r = Number(event.currentTarget.getAttribute("data-line-row"));
       if (Number.isFinite(r)) setActiveRow(r);
       return;

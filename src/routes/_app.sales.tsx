@@ -32,6 +32,7 @@ import {
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { findMillingOperationForInvoice } from "@/lib/milling/linked-invoice";
 import {
   fetchInvoiceSplitLegs,
   resolveSplitVesselLegs,
@@ -349,7 +350,16 @@ export function SalesPage() {
   };
 
   const openEditInvoice = useCallback(
-    (inv: Invoice) => {
+    async (inv: Invoice) => {
+      // فاتورة أجور عملية طحن → شاشة تعديل الطحن (تُعدَّل الفاتورة والقيود معها)
+      const millingOperation = await findMillingOperationForInvoice(inv.id);
+      if (millingOperation) {
+        void navigate({
+          to: "/milling/milling",
+          search: { editId: millingOperation } as any,
+        });
+        return;
+      }
       const linkedMilling = Array.isArray(inv.milling_service_documents)
         ? inv.milling_service_documents[0]
         : inv.milling_service_documents;

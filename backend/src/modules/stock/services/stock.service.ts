@@ -59,35 +59,75 @@ export class StockService {
     lines: ReturnType<typeof normalizeAndBalanceOpeningLines>,
   ): Promise<void> {
     for (const line of lines) {
-      await tx.query(
-        `INSERT INTO public.opening_balance_lines (
-           document_id, section, side, ref_type, ref_id, product_id,
-           warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
-           quantity, unit_cost, amount, description, ledger_account_code
-         ) VALUES (
-           $1::uuid, $2, $3, $4, $5::uuid, $6::uuid,
-           $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
-           $12, $13, $14, $15, $16
-         )`,
-        [
-          documentId,
-          line.section,
-          line.side,
-          line.ref_type,
-          line.ref_id,
-          line.product_id,
-          line.warehouse_id,
-          line.customer_id,
-          line.supplier_id,
-          line.cashbox_id,
-          line.bank_account_id,
-          line.quantity,
-          line.unit_cost,
-          line.amount,
-          line.description,
-          line.ledger_account_code,
-        ],
-      );
+      // M4: الأعمدة الجديدة — قد لا يكون المخطط مُرحّلاً بعد (بيئة قديمة)؛
+      // نحاول معها ونتراجع للاستعلام البسيط إذا رفض العمود.
+      try {
+        await tx.query(
+          `INSERT INTO public.opening_balance_lines (
+             document_id, section, side, ref_type, ref_id, product_id,
+             warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
+             quantity, unit_cost, amount, description, ledger_account_code,
+             currency_code, exchange_rate, original_amount
+           ) VALUES (
+             $1::uuid, $2, $3, $4, $5::uuid, $6::uuid,
+             $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
+             $12, $13, $14, $15, $16,
+             $17, $18, $19
+           )`,
+          [
+            documentId,
+            line.section,
+            line.side,
+            line.ref_type,
+            line.ref_id,
+            line.product_id,
+            line.warehouse_id,
+            line.customer_id,
+            line.supplier_id,
+            line.cashbox_id,
+            line.bank_account_id,
+            line.quantity,
+            line.unit_cost,
+            line.amount,
+            line.description,
+            line.ledger_account_code,
+            line.currency_code,
+            line.exchange_rate,
+            line.original_amount,
+          ],
+        );
+      } catch (e: any) {
+        if (!/column .* does not exist|42703/.test(String(e?.message ?? ""))) throw e;
+        await tx.query(
+          `INSERT INTO public.opening_balance_lines (
+             document_id, section, side, ref_type, ref_id, product_id,
+             warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
+             quantity, unit_cost, amount, description, ledger_account_code
+           ) VALUES (
+             $1::uuid, $2, $3, $4, $5::uuid, $6::uuid,
+             $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
+             $12, $13, $14, $15, $16
+           )`,
+          [
+            documentId,
+            line.section,
+            line.side,
+            line.ref_type,
+            line.ref_id,
+            line.product_id,
+            line.warehouse_id,
+            line.customer_id,
+            line.supplier_id,
+            line.cashbox_id,
+            line.bank_account_id,
+            line.quantity,
+            line.unit_cost,
+            line.amount,
+            line.description,
+            line.ledger_account_code,
+          ],
+        );
+      }
     }
   }
 
@@ -796,10 +836,29 @@ export class StockService {
           if (!accountCode) {
             throw new BusinessRuleError(`No ledger account mapping for section ${l.section}`);
           }
+          // M4: سطر نقدي بعملة — يحمل عملته وسعره ومبلغه الأصلي في القيد
+          // ليدخل رصيد العملة الأجنبية في الأستاذ وإعادة التقييم.
+          const lineCurrency = (l as any).currency_code ?? null;
+          const lineRate = Number((l as any).exchange_rate ?? 1) || 1;
+          const lineOriginal = (l as any).original_amount ?? (lineCurrency ? amt / lineRate : null);
           journalLines.push(
             l.side === "DEBIT"
-              ? { account_code: accountCode, debit: amt, memo: `رصيد افتتاحي — ${l.description}` }
-              : { account_code: accountCode, credit: amt, memo: `رصيد افتتاحي — ${l.description}` },
+              ? {
+                  account_code: accountCode,
+                  debit: amt,
+                  currency_code: lineCurrency ?? undefined,
+                  exchange_rate: lineCurrency ? lineRate : undefined,
+                  original_debit: lineCurrency ? lineOriginal : undefined,
+                  memo: `رصيد افتتاحي — ${l.description}`,
+                }
+              : {
+                  account_code: accountCode,
+                  credit: amt,
+                  currency_code: lineCurrency ?? undefined,
+                  exchange_rate: lineCurrency ? lineRate : undefined,
+                  original_credit: lineCurrency ? lineOriginal : undefined,
+                  memo: `رصيد افتتاحي — ${l.description}`,
+                },
           );
         }
       }

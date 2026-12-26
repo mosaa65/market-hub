@@ -27,6 +27,8 @@ export interface MillingCostsSettings {
   laborDefault: number;
   defaultDieselProductId: string | null;
   productionFuelRatePerBag: number;
+  /** وزن الكيس المرجعي (كجم) لمعدل ديزل الإنتاج: الديزل = (الكتلة ÷ المرجع) × المعدل. */
+  productionFuelReferenceKg: number;
   productionLaborDefault: number;
   /** مرحلة فاتورة أجور الطحن: «milling» (افتراضي) أو «intake» (السلوك القديم). */
   feeStage: "intake" | "milling";
@@ -48,6 +50,10 @@ export function parseMillingCostsSettings(row: any): MillingCostsSettings {
     laborDefault: num(row?.milling_direct_labor_default, 100),
     defaultDieselProductId: row?.milling_default_diesel_product_id ?? null,
     productionFuelRatePerBag: num(row?.production_fuel_rate_per_bag, fuelRatePerBag),
+    productionFuelReferenceKg: (() => {
+      const kg = num(row?.production_fuel_reference_kg, 50);
+      return kg > 0 ? kg : 50;
+    })(),
     productionLaborDefault: num(row?.production_direct_labor_default, 100),
     feeStage: row?.milling_fee_stage === "intake" ? "intake" : "milling",
   };

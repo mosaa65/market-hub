@@ -191,7 +191,12 @@
 | M1 | موسى العواضي | مكتمل — `20261231000039_currency_safety_hardening.sql` + `.github/CODEOWNERS` | `f2dc8dbe` |
 | M2 | موسى العواضي | مكتمل — إصلاح C2 في createSale/updateSale + اختبارات العملة | `f360da6d` |
 | M9 | موسى العواضي | مكتمل — `types.ts` مُعاد توليده (`7c495855`) + سكربت تحقق `npm run db:types:check` (لا CI workflows بعد — التحقق يدوي قبل الدفع) | — |
-| M3–M8 | موسى العواضي | لم يبدأ | — |
+| M3 | موسى العواضي | مكتمل — العملة إلزامية على كل tender نقدي في createSale/updateSale/purchasing + اختبارات الرفض | — |
+| M4 | موسى العواضي | مكتمل — أعمدة العملة على الافتتاحي (migration 43) + حارس الخدمة + قيد الترحيل يحمل العملة + اختبارات | — |
+| M5 | موسى العواضي | مكتمل — بُعد الفرع (migration 46) + دالة الافتراضي حسب الفرع (الواجهة تتبع في E-benodes) | — |
+| M6 | موسى العواضي | مكتمل — migration 44 + سكربت معاينة `docs/operations/m6-reclassify-vessel-balances.sql` (الترحيل الفعلي endpoint لاحق) | — |
+| M7 | موسى العواضي | مكتمل — وحدة `cashier/**` + migration 45 + اختبارات (4/4)؛ endpoint controller لاحق مع E8 | — |
+| M8 | موسى العواضي | مكتمل — معاينة `docs/operations/m8-c2-c1-correction-preview.sql` + وحدة `finance-maintenance/**` (postC2Corrections) | — |
 | E1–E10 | عماد الجماعي | لم يبدأ | — |
 
 ---

@@ -34,6 +34,8 @@ function buildService() {
     addSupplierBalance: async () => undefined,
     assertCashSupplierPurchaseRules: async () => undefined,
     getSupplierBalanceForUpdate: async () => 0,
+    insertPaymentSplit: async () => "split-1",
+    resolveVesselCurrency: async () => null,
   };
   const identityRepo = { hasRole: async () => true };
   const stockEngine = {

@@ -26,13 +26,20 @@ test("placeholder value 1 is ignored in favour of mass", () => {
   assert.deepEqual(res.weights, [250, 500]);
 });
 
-test("distinct explicit values still allocate by relative value", () => {
-  const res = resolveOutputAllocationWeights([
+test("mass wins over explicit values; explicit values apply only without mass", () => {
+  const withMass = resolveOutputAllocationWeights([
     { baseQty: 2, massKg: 100, explicitValuePerBase: 20 },
     { baseQty: 5, massKg: 500, explicitValuePerBase: 40 },
   ]);
-  assert.equal(res.mode, "VALUE");
-  assert.deepEqual(res.weights, [40, 200]);
+  assert.equal(withMass.mode, "MASS");
+  assert.deepEqual(withMass.weights, [100, 500]);
+
+  const noMass = resolveOutputAllocationWeights([
+    { baseQty: 2, massKg: null, explicitValuePerBase: 20 },
+    { baseQty: 5, massKg: null, explicitValuePerBase: 40 },
+  ]);
+  assert.equal(noMass.mode, "VALUE");
+  assert.deepEqual(noMass.weights, [40, 200]);
 });
 
 test("falls back to base quantity when no mass and no distinct values exist", () => {

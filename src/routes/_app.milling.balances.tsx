@@ -17,8 +17,10 @@ import {
   AlertTriangle,
   Boxes,
   Cog,
-  FileText,
+  Eye,
   Layers,
+  MessageCircle,
+  Printer,
   PackageCheck,
   Scale,
   User,
@@ -32,6 +34,8 @@ import {
   type FilterValues,
 } from "@/components/ui/table-toolbar";
 import { PrimaryAction } from "@/components/ui/primary-action";
+import { IconButton } from "@/components/ui/icon-button";
+import { buildMillingBalancesReport } from "@/lib/milling/balances-report";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -55,6 +59,7 @@ import { formatFormalDate } from "@/lib/format-preferences";
 import { fetchCustodyStatement, type CustodyStatementRow } from "@/lib/milling";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { cn } from "@/lib/utils";
+import { buildWhatsAppLink } from "@/lib/communication/phone";
 
 export const Route = createFileRoute("/_app/milling/balances")({
   head: () => ({ meta: [{ title: "كشف أرصدة الحبوب والنواتج — فورتكس ERP" }] }),
@@ -65,6 +70,15 @@ type ScopeMode = "items" | "customers" | "detailed";
 type BalanceFilter = "ALL" | "ACTIVE" | "RAW" | "OUTPUT" | "NEGATIVE" | "ZERO";
 
 const PAGE_SIZE = 50;
+
+const BALANCE_FILTER_LABELS: Record<BalanceFilter, string> = {
+  ALL: "الكل",
+  ACTIVE: "الأرصدة القائمة",
+  RAW: "الحبوب الخام",
+  OUTPUT: "النواتج",
+  NEGATIVE: "الأرصدة السالبة",
+  ZERO: "الأرصدة المصفّرة",
+};
 const EPS = 0.0005;
 
 function isRowNegative(r: CustodyStatementRow) {
@@ -965,18 +979,19 @@ function MillingBalancesPage() {
       align: "end",
       width: "w-28",
       cell: (item) => (
-        <button
-          type="button"
+        <IconButton
+          size="sm"
+          variant="ghost"
+          tooltip
+          ariaLabel="عرض التفاصيل"
+          icon={<Eye />}
+          round
           onClick={(e) => {
             e.stopPropagation();
             setInspectorTarget({ kind: "item", data: item });
             setInspectorOpen(true);
           }}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted"
-        >
-          <FileText className="size-3.5 text-muted-foreground" />
-          تحليل
-        </button>
+        />
       ),
     },
   ];
@@ -1086,18 +1101,19 @@ function MillingBalancesPage() {
               <PackageCheck className="size-4" />
             </button>
           )}
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            variant="ghost"
+            tooltip
+            ariaLabel="كشف العميل التفصيلي"
+            icon={<Eye />}
+            round
             onClick={(e) => {
               e.stopPropagation();
               setInspectorTarget({ kind: "customer", data: c });
               setInspectorOpen(true);
             }}
-            title="كشف العميل التفصيلي"
-            className="grid size-8 place-items-center rounded-full border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          >
-            <FileText className="size-4" />
-          </button>
+          />
         </div>
       ),
     },
@@ -1224,18 +1240,19 @@ function MillingBalancesPage() {
                 <PackageCheck className="size-4" />
               </button>
             )}
-            <button
-              type="button"
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              ariaLabel="كشف الحركات"
+              icon={<Eye />}
+              round
               onClick={(e) => {
                 e.stopPropagation();
                 setInspectorTarget({ kind: "detailed", data: r });
                 setInspectorOpen(true);
               }}
-              title="كشف الحركات"
-              className="grid size-8 place-items-center rounded-full border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <FileText className="size-4" />
-            </button>
+            />
           </div>
         );
       },
@@ -1294,6 +1311,43 @@ function MillingBalancesPage() {
     </TableToolbar>
   );
 
+  /* ------------------------- تصدير الكشف: تقرير + واتساب ------------------------- */
+  const exportCount =
+    scope === "items"
+      ? filteredItems.length
+      : scope === "customers"
+        ? filteredCustomers.length
+        : filteredDetailed.length;
+
+  const buildReport = () =>
+    buildMillingBalancesReport({
+      scope,
+      filterLabel: BALANCE_FILTER_LABELS[balanceFilter],
+      searchTerm,
+      items: filteredItems,
+      customers: filteredCustomers,
+      rows: filteredDetailed,
+    });
+
+  const handleExportReport = () => {
+    const report = buildReport();
+    setPrintDoc(report.doc);
+    setPrintOpen(true);
+  };
+
+  const handleShareWhatsApp = () => {
+    const report = buildReport();
+    // عميل واحد في النطاق: نرسل له مباشرة؛ وإلا يختار المستخدم جهة الاتصال داخل واتساب.
+    const single =
+      scope === "customers" && filteredCustomers.length === 1 ? filteredCustomers[0] : null;
+    const direct = single?.customerPhone
+      ? buildWhatsAppLink(single.customerPhone, report.whatsappText)
+      : null;
+    const url =
+      direct ?? `https://api.whatsapp.com/send?text=${encodeURIComponent(report.whatsappText)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <ModuleGuard moduleId="milling_operations">
       <div className="min-w-0 flex-1 space-y-6 pb-12">
@@ -1302,6 +1356,26 @@ function MillingBalancesPage() {
           subtitle="متابعة ذكية لإجمالي كل صنف وتوزيعه على العملاء والمستودعات، ورصد الأرصدة السالبة لحظياً."
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-xs">
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel="تصدير الكشف كتقرير (طباعة / PDF)"
+                  icon={<Printer />}
+                  disabled={exportCount === 0}
+                  onClick={handleExportReport}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel="إرسال الكشف عبر واتساب"
+                  icon={<MessageCircle className="text-emerald-600" />}
+                  disabled={exportCount === 0}
+                  onClick={handleShareWhatsApp}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => goToMilling()}
