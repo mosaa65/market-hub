@@ -1,0 +1,3 @@
+# سكربتات Linux داخل الحاويات يجب أن تبقى LF — CRLF يكسر shebang (exit 127)
+*.sh text eol=lf
+*.mjs text eol=lf
