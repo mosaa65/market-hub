@@ -16,6 +16,7 @@ import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-col
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { TreasuryTransferDialog } from "@/components/treasury/treasury-transfer-dialog";
+import { TreasurySourceWarning } from "@/components/treasury/treasury-source-warning";
 import type { VoucherVesselPreset } from "@/components/vouchers/party-voucher-form";
 import { supabase } from "@/integrations/supabase/client";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -141,6 +142,7 @@ export function TreasuryRegistersPage() {
     data: rawTreasuryData,
     isLoading: loadingMovements,
     isFetching,
+    error: treasuryLoadError,
     refetch,
   } = useQuery({
     queryKey: ["treasury-registers-full", lang],
@@ -654,6 +656,16 @@ export function TreasuryRegistersPage() {
 
   return (
     <div className="min-w-0 space-y-4 pb-12">
+      <TreasurySourceWarning
+        isRtl={isRtl}
+        loadError={treasuryLoadError}
+        failedSources={rawTreasuryData?.failedSources}
+        balancesIncomplete={rawTreasuryData?.balancesIncomplete}
+        retrying={isFetching}
+        onRetry={() => {
+          void refetch();
+        }}
+      />
       <TreasuryOverview
         isRtl={isRtl}
         currencySymbol={currencySymbol}
