@@ -74,6 +74,14 @@ export const postExpenseSchema = z.object({
 
 export class PostExpenseDto extends createZodDto(postExpenseSchema) {}
 
+/** الصرف المباشر الذري: بيانات الإنشاء + بيانات السداد في طلب واحد. */
+export const createAndPostExpenseSchema = createExpenseSchema.omit({ submit: true }).extend({
+  approvalReason: z.string().nullable().optional(),
+  payment: postExpenseSchema.omit({ entryId: true }),
+});
+
+export class CreateAndPostExpenseDto extends createZodDto(createAndPostExpenseSchema) {}
+
 export const recordExpensePaymentSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
   amount: z.number().positive({ message: "مبلغ السداد يجب أن يكون موجباً" }),

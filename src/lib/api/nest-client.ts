@@ -1611,6 +1611,54 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    /** صرف مباشر ذري: إنشاء + اعتماد + ترحيل + سداد في معاملة واحدة على الخادم. */
+    createAndPostExpense: (dto: {
+      lines: Array<{
+        description?: string | null;
+        category_id?: string | null;
+        quantity?: number;
+        unit_price?: number;
+        tax_rate?: number;
+        cost_center_id?: string | null;
+        project_id?: string | null;
+        note?: string | null;
+      }>;
+      expenseDate?: string | null;
+      dueDate?: string | null;
+      entryType?: string | null;
+      payeeType?: string | null;
+      payeeName?: string | null;
+      supplierId?: string | null;
+      employeeId?: string | null;
+      warehouseId?: string | null;
+      costCenterId?: string | null;
+      projectId?: string | null;
+      description?: string | null;
+      note?: string | null;
+      idempotencyKey?: string | null;
+      approvalReason?: string | null;
+      payment: {
+        payNow?: boolean;
+        paymentMethod?: string | null;
+        paymentDate?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+        referenceNo?: string | null;
+      };
+    }) =>
+      request<{
+        ok: true;
+        entryId: string;
+        entryNumber: string;
+        totalAmount: number;
+        status: "POSTED";
+        journalEntryId: string | null;
+      }>("expenses/direct", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     submitExpense: (entryId: string) =>
       request<{ ok: boolean }>("expenses/submit", {
         method: "POST",

@@ -361,12 +361,7 @@ function activityGroups(): GroupDefinition[] {
       iconId: "suppliers",
       matches: ids("suppliers", "statement-suppliers", "reports-suppliers"),
       secondaryIds: ["payment-vouchers"],
-      order: [
-        "suppliers",
-        "payment-vouchers",
-        "statement-suppliers",
-        "reports-suppliers",
-      ],
+      order: ["suppliers", "payment-vouchers", "statement-suppliers", "reports-suppliers"],
     },
     VOUCHERS,
     {
@@ -395,7 +390,7 @@ function activityGroups(): GroupDefinition[] {
       key: "expenses",
       titleAr: "المصروفات",
       titleEn: "Expenses",
-      summaryAr: "إنشاء · اعتماد · سجل · إعدادات المصروفات",
+      summaryAr: "إنشاء · اعتماد · سجل · دليل البنود",
       summaryEn: "Create · Approve · Register · Setup",
       styleCategory: "expenses",
       iconId: "expenses",

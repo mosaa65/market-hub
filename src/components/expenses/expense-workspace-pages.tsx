@@ -535,8 +535,8 @@ export function ExpenseGuidePage() {
       >
         <p>
           {isAr
-            ? "من إعدادات المصروفات، أضف البنود العامة أو الخاصة بخدمة الطحن واربطها بحساباتها. حسابات الإنتاج تُدار من شاشة الإنتاج، وحسابات المبيعات والأصول والتسويات تُرحّل من مساراتها الخاصة."
-            : "Use Expense setup for general items and milling-service costs. Production, sales, fixed-asset, and inventory-settlement accounts use their own workflows."}
+            ? "من دليل بنود المصروفات، أضف البنود العامة واربطها بحساباتها. بنود الإنتاج تُدار من شاشة الإنتاج، وبنود الطحن من المطحنة، والرواتب من الموارد البشرية."
+            : "Use the expense items catalogue for general items. Production, milling and payroll items use their own screens."}
         </p>
         <Link
           to="/expenses/setup"
@@ -548,7 +548,7 @@ export function ExpenseGuidePage() {
           }}
           className="inline-flex items-center font-semibold text-primary hover:underline"
         >
-          {isAr ? "فتح إعدادات المصروفات" : "Open expense setup"}
+          {isAr ? "فتح دليل بنود المصروفات" : "Open expense items"}
           <ArrowUpRight className="ms-1 size-4" />
         </Link>
       </GuideSection>

@@ -1,6 +1,10 @@
 import { getSidebarSections } from "../route-registry";
 import { buildSidebarView, resolveSidebarGroupKey } from "../sidebar-views";
-import { parseSidebarPreferences, resetSidebarAppearance } from "../sidebar-preferences";
+import {
+  parseSidebarPreferences,
+  resetSidebarAppearance,
+  SIDEBAR_DEFAULTS_VERSION,
+} from "../sidebar-preferences";
 
 let passed = 0;
 const failures: string[] = [];
@@ -173,7 +177,9 @@ check(
   "v1 «explorer» mode migrates to activity + explorer",
   migrated.grouping === "activity" && migrated.layout === "explorer",
 );
-const migratedDaily = parseSidebarPreferences(JSON.stringify({ mode: "daily" }));
+const migratedDaily = parseSidebarPreferences(
+  JSON.stringify({ mode: "daily", defaultsVersion: SIDEBAR_DEFAULTS_VERSION }),
+);
 check(
   "v1 «daily» mode migrates to daily + accordion",
   migratedDaily.grouping === "daily" && migratedDaily.layout === "accordion",
@@ -201,7 +207,49 @@ check(
 );
 check("preferences keep a valid surface", preferences.surface === "brand");
 check("preferences reject an invalid density", preferences.density === "comfortable");
-check("corrupt preferences fall back safely", parseSidebarPreferences("{").grouping === "daily");
+check("corrupt preferences fall back safely", parseSidebarPreferences("{").grouping === "activity");
+
+/* ── new defaults: by activity, circle icons, one section open ── */
+const fresh = parseSidebarPreferences(null);
+check(
+  "defaults: by activity + circle icons + one section at a time",
+  fresh.grouping === "activity" && fresh.iconShape === "circle" && fresh.singleExpand === true,
+);
+const savedBefore = parseSidebarPreferences(
+  JSON.stringify({
+    grouping: "daily",
+    iconShape: "rounded",
+    singleExpand: false,
+    surface: "brand",
+    favorites: ["sales"],
+  }),
+);
+check(
+  "defaults: records saved before v2 receive the new defaults once",
+  savedBefore.grouping === "activity" &&
+    savedBefore.iconShape === "circle" &&
+    savedBefore.singleExpand,
+);
+check(
+  "defaults: the upgrade keeps other choices",
+  savedBefore.surface === "brand" && savedBefore.favorites.join(",") === "sales",
+);
+const chosenAfter = parseSidebarPreferences(
+  JSON.stringify({ ...savedBefore, grouping: "daily", iconShape: "rounded", singleExpand: false }),
+);
+check(
+  "defaults: a choice made after the upgrade is kept",
+  chosenAfter.grouping === "daily" &&
+    chosenAfter.iconShape === "rounded" &&
+    !chosenAfter.singleExpand,
+);
+check(
+  "defaults: reset restores the new defaults",
+  (() => {
+    const x = resetSidebarAppearance(chosenAfter);
+    return x.grouping === "activity" && x.iconShape === "circle" && x.singleExpand;
+  })(),
+);
 const reset = resetSidebarAppearance(preferences);
 check(
   "reset restores defaults but keeps favourites",
