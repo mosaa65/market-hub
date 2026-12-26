@@ -117,6 +117,7 @@ test("M7: close rejects counts missing a floated currency", async () => {
   const svc = new CashierService(
     { withTransaction: async (fn: any) => fn(tx) } as never,
     { hasRole: async () => true } as never,
+    { createJournalEntryInner: async () => ({ entryId: "je-x", entryNumber: "JE-X" }) } as never,
   );
 
   await assert.rejects(
