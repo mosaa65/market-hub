@@ -65,6 +65,11 @@ import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import {
+  lineTotalInDocument,
+  useStoredInvoiceSettlement,
+} from "@/hooks/use-stored-invoice-settlement";
+import { applyInvoiceSettlement } from "@/lib/printing/document-settlement";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   VortexMetricCard,
@@ -325,6 +330,12 @@ function PurchasesPage() {
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
   const [directPrintLines, setDirectPrintLines] = useState<Line[]>([]);
+  const directPrintSettlement = useStoredInvoiceSettlement(
+    "purchase",
+    directPrintInvoice?.id,
+    isRtl ? "ar" : "en",
+    Boolean(directPrintInvoice),
+  );
   const [revisionsTarget, setRevisionsTarget] = useState<{
     id: string;
     number: string;
@@ -2039,44 +2050,48 @@ function PurchasesPage() {
           <LuxuryPrintPreviewModal
             open={Boolean(directPrintInvoice)}
             onClose={() => setDirectPrintInvoice(null)}
-            doc={{
-              docType: "purchase_invoice",
-              title: t("purchases.title") || "فاتورة مشتريات وتوريد",
-              number: directPrintInvoice.invoice_number,
-              date: directPrintInvoice.created_at,
-              partyLabel: t("common.supplier") || "المورد",
-              partyName: documentPartyName(
-                directPrintInvoice.walk_in_name,
-                directPrintInvoice.suppliers?.name,
-              ),
-              partyPhone: directPrintInvoice.suppliers?.phone ?? "",
-              warehouse: hasMultiWarehouse ? whName(directPrintInvoice.warehouses) : undefined,
-              payment: pmLabel(directPrintInvoice.payment_method),
-              status: (() => {
-                const bd = resolvePurchaseStatusBreakdown(directPrintInvoice);
-                const langCode = isRtl ? "ar" : "en";
-                const docLabel = getDocumentStatusMeta(bd.documentStatus, langCode).label;
-                const payLabel = getPaymentStatusMeta(bd.paymentStatus, langCode).label;
-                return bd.hasReturns ? `${docLabel} — ${payLabel}` : payLabel;
-              })(),
-              lines: directPrintLines.map((l) => ({
-                product: l.products?.name_ar || l.products?.name || "—",
-                qty: Number(l.entered_quantity ?? l.quantity),
-                unit: l.uom?.name_ar || l.uom?.name || undefined,
-                price: Number(l.entered_unit_cost ?? l.unit_cost),
-                total: Number(l.total),
-                code: l.products?.sku || undefined,
-              })),
-              subtotal: Number(directPrintInvoice.subtotal),
-              tax: Number(directPrintInvoice.tax),
-              discount: Number(directPrintInvoice.discount),
-              total: Number(directPrintInvoice.total),
-              paid: Number(directPrintInvoice.paid),
-              balance: Math.max(
-                0,
-                Number(directPrintInvoice.total) - Number(directPrintInvoice.paid),
-              ),
-            }}
+            doc={applyInvoiceSettlement(
+              {
+                docType: "purchase_invoice",
+                title: t("purchases.title") || "فاتورة مشتريات وتوريد",
+                number: directPrintInvoice.invoice_number,
+                date: directPrintInvoice.created_at,
+                partyLabel: t("common.supplier") || "المورد",
+                partyName: documentPartyName(
+                  directPrintInvoice.walk_in_name,
+                  directPrintInvoice.suppliers?.name,
+                ),
+                partyPhone: directPrintInvoice.suppliers?.phone ?? "",
+                warehouse: hasMultiWarehouse ? whName(directPrintInvoice.warehouses) : undefined,
+                payment: pmLabel(directPrintInvoice.payment_method),
+                status: (() => {
+                  const bd = resolvePurchaseStatusBreakdown(directPrintInvoice);
+                  const langCode = isRtl ? "ar" : "en";
+                  const docLabel = getDocumentStatusMeta(bd.documentStatus, langCode).label;
+                  const payLabel = getPaymentStatusMeta(bd.paymentStatus, langCode).label;
+                  return bd.hasReturns ? `${docLabel} — ${payLabel}` : payLabel;
+                })(),
+                lines: directPrintLines.map((l) => ({
+                  product: l.products?.name_ar || l.products?.name || "—",
+                  qty: Number(l.entered_quantity ?? l.quantity),
+                  unit: l.uom?.name_ar || l.uom?.name || undefined,
+                  price: Number(l.entered_unit_cost ?? l.unit_cost),
+                  total: lineTotalInDocument(Number(l.total), directPrintSettlement),
+                  code: l.products?.sku || undefined,
+                })),
+                subtotal: Number(directPrintInvoice.subtotal),
+                tax: Number(directPrintInvoice.tax),
+                discount: Number(directPrintInvoice.discount),
+                total: Number(directPrintInvoice.total),
+                paid: Number(directPrintInvoice.paid),
+                balance: Math.max(
+                  0,
+                  Number(directPrintInvoice.total) - Number(directPrintInvoice.paid),
+                ),
+              },
+              directPrintSettlement,
+              { linesInDocumentCurrency: true },
+            )}
             documentType="purchase_invoice"
             title={
               lang === "ar" ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Print Preview"
@@ -2158,6 +2173,12 @@ function ViewDialog({
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
   const [previewOpen, setPreviewOpen] = useState(false);
+  const previewSettlement = useStoredInvoiceSettlement(
+    "purchase",
+    invoice?.id,
+    isRtl ? "ar" : "en",
+    previewOpen,
+  );
   const wh = invoice.warehouses;
   const whLabel = !wh ? "—" : lang === "ar" ? wh.name_ar || wh.name : wh.name || wh.name_ar || "—";
   const supplierName = documentPartyName(
@@ -2469,32 +2490,36 @@ function ViewDialog({
         <LuxuryPrintPreviewModal
           open={previewOpen}
           onClose={() => setPreviewOpen(false)}
-          doc={{
-            docType: "purchase_invoice",
-            title: t("purchases.title") || "فاتورة مشتريات وتوريد",
-            number: invoice.invoice_number,
-            date: invoice.created_at,
-            partyLabel: t("common.supplier") || "المورد",
-            partyName: documentPartyName(invoice.walk_in_name, invoice.suppliers?.name),
-            partyPhone: invoice.suppliers?.phone ?? "",
-            warehouse: hasMultiWarehouse ? whLabel : undefined,
-            payment: pmLabel(invoice.payment_method),
-            status: statusLabel(invoice.status),
-            lines: lines.map((l) => ({
-              product: l.products?.name_ar || l.products?.name || "—",
-              qty: Number(l.entered_quantity ?? l.quantity),
-              unit: l.uom?.name_ar || l.uom?.name || undefined,
-              price: Number(l.entered_unit_cost ?? l.unit_cost),
-              total: Number(l.total),
-              code: l.products?.sku || undefined,
-            })),
-            subtotal: Number(invoice.subtotal),
-            tax: Number(invoice.tax),
-            discount: Number(invoice.discount),
-            total: Number(invoice.total),
-            paid: Number(invoice.paid),
-            balance: Math.max(0, Number(invoice.total) - Number(invoice.paid)),
-          }}
+          doc={applyInvoiceSettlement(
+            {
+              docType: "purchase_invoice",
+              title: t("purchases.title") || "فاتورة مشتريات وتوريد",
+              number: invoice.invoice_number,
+              date: invoice.created_at,
+              partyLabel: t("common.supplier") || "المورد",
+              partyName: documentPartyName(invoice.walk_in_name, invoice.suppliers?.name),
+              partyPhone: invoice.suppliers?.phone ?? "",
+              warehouse: hasMultiWarehouse ? whLabel : undefined,
+              payment: pmLabel(invoice.payment_method),
+              status: statusLabel(invoice.status),
+              lines: lines.map((l) => ({
+                product: l.products?.name_ar || l.products?.name || "—",
+                qty: Number(l.entered_quantity ?? l.quantity),
+                unit: l.uom?.name_ar || l.uom?.name || undefined,
+                price: Number(l.entered_unit_cost ?? l.unit_cost),
+                total: lineTotalInDocument(Number(l.total), previewSettlement),
+                code: l.products?.sku || undefined,
+              })),
+              subtotal: Number(invoice.subtotal),
+              tax: Number(invoice.tax),
+              discount: Number(invoice.discount),
+              total: Number(invoice.total),
+              paid: Number(invoice.paid),
+              balance: Math.max(0, Number(invoice.total) - Number(invoice.paid)),
+            },
+            previewSettlement,
+            { linesInDocumentCurrency: true },
+          )}
           documentType="purchase_invoice"
           title={
             lang === "ar" ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Print Preview"

@@ -3,10 +3,16 @@
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
   productNameWithoutUnit,
   TemplateRendererOptions,
 } from "./types";
-import { toSystemDigits } from "@/lib/format-preferences";
+import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
@@ -20,7 +26,10 @@ export function renderThermalTemplate(
 ): string {
   const c = doc.currency ?? "";
   const esc = escapeHtml;
-  const money = (n?: number) => formatMoney(n, c);
+  const money = (n?: number, sign?: "-" | "+") => formatMoney(n, c, sign);
+  const tot: FinancialRowRenderer = (label, value) =>
+    `<div class="tot"><span>${esc(label)}</span><span>${value}</span></div>`;
+  const remaining = Number(doc.balance ?? Math.max(0, (doc.total ?? 0) - (doc.paid ?? 0))) || 0;
   const company = getCachedCompanyProfile();
   const unifiedSettings = getPrintSettings();
   const companyArabicName =
@@ -59,7 +68,9 @@ export function renderThermalTemplate(
       (l) => `
     <div class="li">
       <div class="ln">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
-      <div class="lr"><span>${toSystemDigits(l.qty)} ${l.unit ? esc(l.unit) : ""} × ${money(l.price)}</span><span>${money(l.total)}</span></div>
+      <div class="lr"><span><span dir="ltr" style="unicode-bidi:isolate">${formatPrintQuantity(Number(l.qty) || 0)}</span>${l.unit ? ` ${esc(l.unit)}` : ""} × ${money(l.price)}</span><span>${money(l.total ?? (Number(l.qty) || 0) * (l.price ?? 0))}</span></div>
+      ${(l.discount || 0) > 0 ? `<div class="lr muted"><span>${rtl ? "خصم البند" : "Line discount"}</span><span>${money(l.discount, "-")}</span></div>` : ""}
+      ${l.note ? `<div class="muted">${esc(l.note)}</div>` : ""}
     </div>`,
     )
     .join("");
@@ -102,6 +113,7 @@ export function renderThermalTemplate(
   }
   ${opts.showCustomerInfo && doc.partyName ? `<div class="row"><span>${L.billTo}</span><span>${esc(doc.partyName)}</span></div>` : ""}
   ${opts.showPaymentInfo && doc.payment ? `<div class="row"><span>${L.payment}</span><span>${esc(doc.payment)}</span></div>` : ""}
+  ${opts.showFinancialDetails ? renderCurrencyRows(doc, rtl, (label, value) => `<div class="row"><span>${esc(label)}</span><span>${value}</span></div>`, { compact: true, includeEquivalent: false }) : ""}
   ${doc.operatorName ? `<div class="row"><span>${rtl ? "البائع / المستخدم" : "Sold by"}</span><span>${esc(doc.operatorName)}</span></div>` : ""}
   <div class="hr"></div>
   ${rows}
@@ -112,12 +124,12 @@ export function renderThermalTemplate(
   <div class="tot"><span>${L.subtotal}</span><span>${money(doc.subtotal)}</span></div>
   ${
     (doc.tax || 0) > 0
-      ? `<div class="tot"><span>${L.tax}</span><span>${money(doc.tax)}</span></div>`
+      ? `<div class="tot"><span>${L.tax}</span><span>${money(doc.tax, "+")}</span></div>`
       : ""
   }
   ${
     (doc.discount || 0) > 0
-      ? `<div class="tot"><span>${L.discount}</span><span>${money(doc.discount)}</span></div>`
+      ? `<div class="tot"><span>${L.discount}</span><span>${money(doc.discount, "-")}</span></div>`
       : ""
   }
   <div class="hr"></div>
@@ -125,10 +137,13 @@ export function renderThermalTemplate(
   ${
     doc.paid !== undefined
       ? `
+  ${opts.showPaymentInfo !== false ? renderPaymentRows(doc, rtl, tot) : ""}
   <div class="tot"><span>${L.paid}</span><span>${money(doc.paid)}</span></div>
-  <div class="tot"><span>${L.balance}</span><span>${money((doc.total ?? 0) - doc.paid)}</span></div>`
+  ${renderSettlementRows(doc, rtl, tot)}
+  <div class="tot"><span>${L.balance}</span><span>${money(remaining)}</span></div>`
       : ""
   }
+  ${renderCurrencyRows(doc, rtl, tot, { equivalentOnly: true })}
   <div class="hr"></div>
   `
       : ""

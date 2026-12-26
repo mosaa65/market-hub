@@ -128,7 +128,7 @@ export function formatSystemNumber(
   const formatted = formatAmountNumber(num, { maxDecimals: options?.decimals });
   const converted = toSystemDigits(formatted);
   if (options?.currency) {
-    return `${converted} ${options.currency}`;
+    return withCurrencySymbol(converted, options.currency);
   }
   return converted;
 }
@@ -232,4 +232,39 @@ export function formatFormalDate(
   options?: { forceStyle?: DigitStyle; isRtl?: boolean },
 ): string {
   return formatFormalDateTime(dateInput, { ...options, showTime: false }).date;
+}
+
+/* ───────────────────── موضع رمز العملة (يسار المبلغ) ───────────────────── */
+
+/** عزل اتجاه من اليسار لليمين (LRI) وإغلاقه (PDI) — Unicode Bidi Isolates. */
+const LRI = "\u2066";
+const PDI = "\u2069";
+/** فاصل غير قابل للكسر: لا ينفصل الرمز عن الرقم في سطر آخر. */
+const NBSP = "\u00A0";
+
+/**
+ * القاعدة الموحدة لكل النظام: **رمز العملة يظهر يسار المبلغ دائمًا**
+ * (`ر.ي 12,500`)، سواء وُضع النص في سياق عربي RTL أو داخل `<Ltr>` أو
+ * `dir="ltr"`.
+ *
+ * لماذا العزل؟ النص "12,500 ر.ي" داخل عنصر LTR يضع الرمز يمين الرقم، وداخل
+ * فقرة عربية يضعه يساره — فيختلف الموضع بين الشاشات. نلف الرمز والرقم في عزل
+ * LTR (LRI…PDI) ونضع الرمز أولًا منطقيًا، فيبقى يسار الرقم في أي سياق.
+ *
+ * `sign` اختياري ("-" أو "+") ويوضع ملاصقًا للرقم داخل العزل.
+ */
+export function withCurrencySymbol(
+  amountText: string,
+  symbol?: string | null,
+  sign?: "-" | "+" | "−" | "",
+): string {
+  const cur = String(symbol ?? "").trim();
+  const signed = sign ? `${sign === "-" ? "−" : sign}${amountText}` : amountText;
+  if (!cur) return `${LRI}${signed}${PDI}`;
+  return `${LRI}${cur}${NBSP}${signed}${PDI}`;
+}
+
+/** يزيل علامات العزل والاتجاه من نص مبلغ منسّق (للتحليل أو المقارنة فقط). */
+export function stripBidiMarks(text: string): string {
+  return String(text ?? "").replace(/[\u2066-\u2069\u200e\u200f\u061c]/g, "");
 }

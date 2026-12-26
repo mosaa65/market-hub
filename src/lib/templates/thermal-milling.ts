@@ -3,10 +3,16 @@
   InvoiceLabels,
   escapeHtml,
   formatMoney,
+  formatPrintQuantity,
   productNameWithoutUnit,
   TemplateRendererOptions,
 } from "./types";
-import { toSystemDigits } from "@/lib/format-preferences";
+import {
+  renderCurrencyRows,
+  renderPaymentRows,
+  renderSettlementRows,
+  type FinancialRowRenderer,
+} from "./financial-blocks";
 import {
   buildDocumentQrPayload,
   generateBarcodeSvg,
@@ -29,9 +35,11 @@ export function renderThermalMillingTemplate(
   rtl: boolean,
   options?: TemplateRendererOptions,
 ): string {
-  const c = doc.currency ?? "ر.ي";
+  const c = doc.currency ?? "";
   const esc = escapeHtml;
-  const money = (n?: number) => formatMoney(n, c);
+  const money = (n?: number, sign?: "-" | "+") => formatMoney(n, c, sign);
+  const finRow: FinancialRowRenderer = (label, value, tone) =>
+    `<div class="flex-between" style="color:${tone === "accent" ? "#0f766e" : tone === "positive" ? "#047857" : tone === "negative" ? "#b91c1c" : "#475569"};${tone && tone !== "muted" ? "font-weight:700;" : ""}"><span>${esc(label)}:</span><span class="font-mono">${value}</span></div>`;
   // المتبقي: نعتمد الرصيد المُمرَّر وإلا نحسبه من الإجمالي - المدفوع حتى يظهر دائماً.
   const remainingAmount = Math.max(
     0,
@@ -101,16 +109,16 @@ export function renderThermalMillingTemplate(
     <div style="padding: 4px 0; border-bottom: ${idx < doc.lines.length - 1 ? "1px dashed #e2e8f0" : "none"};">
       <div style="font-weight: 700; font-size: 11.5px; color: #0f172a; line-height: 1.3;">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
       <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-top: 2px;">
-        <span style="color: #475569;">${toSystemDigits(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ""}${!isCustody ? ` × ${money(l.price)}` : ""}</span>
+        <span style="color: #475569;"><span dir="ltr" style="unicode-bidi:isolate">${formatPrintQuantity(Number(l.qty) || 0)}</span>${l.unit ? ` ${esc(l.unit)}` : ""}${!isCustody ? ` × ${money(l.price)}` : ""}</span>
         <span style="font-weight: 700; font-family: monospace; color: ${isCustody ? "#059669" : "#0f172a"}; font-size: ${isCustody ? "10.5px" : "11px"};">
-          ${isCustody ? (doc.docType === "delivery_note" ? "تسليم للعميل" : "حبوب مستلمة") : money(l.total)}
+          ${isCustody ? (doc.docType === "delivery_note" ? "تسليم للعميل" : "حبوب مستلمة") : money(l.total ?? (Number(l.qty) || 0) * (l.price ?? 0))}
         </span>
       </div>
       ${
         l.previousQty !== undefined
           ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 1.5px;">
-              <span>السابق: ${toSystemDigits(l.previousQty)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
-              <span style="color: #b45309; font-weight: 700;">المتبقي: ${toSystemDigits(l.remainingQty ?? 0)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
+              <span>السابق: ${formatPrintQuantity(Number(l.previousQty) || 0)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
+              <span style="color: #b45309; font-weight: 700;">المتبقي: ${formatPrintQuantity(Number(l.remainingQty) || 0)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
             </div>`
           : ""
       }
@@ -287,6 +295,7 @@ export function renderThermalMillingTemplate(
           : ""
       }
       ${doc.operatorName ? `<div class="flex-between"><span style="color: #64748b;">البائع / المستخدم:</span><span class="font-bold">${esc(doc.operatorName)}</span></div>` : ""}
+      ${opts.showFinancialDetails ? renderCurrencyRows(doc, rtl, (label, value) => `<div class="flex-between"><span style="color: #64748b;">${esc(label)}:</span><span class="font-bold">${value}</span></div>`, { compact: true, includeEquivalent: false }) : ""}
     </div>
 
     <!-- Items Details Box -->
@@ -317,7 +326,7 @@ export function renderThermalMillingTemplate(
             ? `
           <div class="flex-between" style="color: #475569;">
             <span>${esc(L.tax)}:</span>
-            <span class="font-mono">${money(doc.tax)}</span>
+            <span class="font-mono">${money(doc.tax, "+")}</span>
           </div>
         `
             : ""
@@ -327,7 +336,7 @@ export function renderThermalMillingTemplate(
             ? `
           <div class="flex-between" style="color: #15803d; font-weight: 700;">
             <span>الخصم الممنوح:</span>
-            <span class="font-mono">-${money(doc.discount)}</span>
+            <span class="font-mono">${money(doc.discount, "-")}</span>
           </div>
         `
             : ""
@@ -341,6 +350,7 @@ export function renderThermalMillingTemplate(
           </div>
         </div>
 
+        ${opts.showPaymentInfo !== false ? renderPaymentRows(doc, rtl, finRow) : ""}
         ${
           doc.paid !== undefined
             ? `
@@ -353,7 +363,7 @@ export function renderThermalMillingTemplate(
         }
         ${
           remainingAmount > 0 || doc.paid !== undefined
-            ? `
+            ? `${renderSettlementRows(doc, rtl, finRow)}
           <div class="flex-between" style="color: #b91c1c; font-weight: 800;">
             <span>${esc(L.balance)}:</span>
             <span class="font-mono">${money(remainingAmount)}</span>
@@ -361,6 +371,7 @@ export function renderThermalMillingTemplate(
         `
             : ""
         }
+        ${renderCurrencyRows(doc, rtl, finRow, { equivalentOnly: true })}
       </div>
     `
         : ""
