@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { openingBalanceFn } from "@/functions/stock/opening-balance";
 import {
+  adjustPostedOpeningBalanceFn,
   postOpeningBalanceFn,
   reverseOpeningBalanceFn,
 } from "@/functions/stock/opening-balance-post";
@@ -126,6 +127,9 @@ export interface OpeningLine {
   unit_cost: number | null;
   amount: number;
   ledger_account_code?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | null;
+  original_amount?: number | null;
 }
 
 export interface OpeningDocument {
@@ -151,6 +155,20 @@ export interface OpeningSummary extends OpeningDocument {
   asset_amount: number;
   liability_amount: number;
   capital_amount: number;
+  posted_at?: string | null;
+  /** مستند عكس (OBR-…) يشير إلى المستند الذي عكسه. */
+  reverses_document_id?: string | null;
+  /** 1 = لم يُعدَّل بعد الترحيل؛ كل تعديل مرحّل بقيد تسوية يزيده واحداً. */
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
+}
+
+/** مستند عكس لقيد افتتاحي آخر (لا يُعدَّل ولا يُعكس ولا يُحتسب في المؤشرات). */
+export function isOpeningReversalDoc(
+  doc: Pick<OpeningSummary, "document_number" | "reverses_document_id">,
+): boolean {
+  return Boolean(doc.reverses_document_id) || doc.document_number.startsWith("OBR-");
 }
 
 export interface OpeningLineDraft {
@@ -170,6 +188,9 @@ export interface OpeningLineDraft {
   unit_cost?: number | null;
   ledger_account_code?: string | null;
   update_cost_price?: boolean;
+  currency_code?: string | null;
+  exchange_rate?: number | null;
+  original_amount?: number | null;
 }
 
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -395,6 +416,27 @@ export async function updateOpeningDocument(input: {
     },
   });
   return res.documentId;
+}
+
+/**
+ * تعديل مستند مرحّل: يستبدل البنود ويُرحّل الفرق فقط بقيد تسوية
+ * (`opening_balance_adjustment`) مع سجل مراجعة قبل/بعد.
+ */
+export async function adjustPostedOpeningDocument(input: {
+  documentId: string;
+  lines: OpeningLineDraft[];
+  notes?: string | null;
+  reason: string;
+}): Promise<{ documentId: string; revision: number }> {
+  const res = await adjustPostedOpeningBalanceFn({
+    data: {
+      documentId: input.documentId,
+      lines: input.lines as unknown as Array<Record<string, unknown>>,
+      notes: input.notes ?? null,
+      reason: input.reason,
+    },
+  });
+  return { documentId: res.documentId, revision: res.revision };
 }
 
 export async function postOpeningDocument(documentId: string): Promise<void> {

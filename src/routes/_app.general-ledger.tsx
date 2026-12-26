@@ -1,4 +1,5 @@
 import { ModuleGuard } from "@/lib/modules";
+import { journalSourceLabel, journalSourceTone } from "@/lib/accounting/journal-source-labels";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -105,70 +106,11 @@ interface InvoiceStatusRow {
 type Tone = "success" | "info" | "warning" | "primary" | "danger" | "neutral";
 
 function sourceTone(source: string | null): Tone {
-  const key = (source ?? "").toLowerCase().trim();
-  if (
-    [
-      "sales_invoice",
-      "customer_payment",
-      "customer_advance_payment",
-      "sale",
-      "sales",
-      "milling_service_document",
-    ].includes(key)
-  )
-    return "success";
-  if (
-    [
-      "purchase_invoice",
-      "supplier_payment",
-      "purchase",
-      "purchases",
-      "purchase_landed_cost",
-    ].includes(key)
-  )
-    return "info";
-  if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (
-    key.startsWith("production_") ||
-    key.startsWith("milling_") ||
-    key === "smart_manufacture" ||
-    key === "stock_conversion"
-  )
-    return "primary";
-  if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
-    return "danger";
-  return "neutral";
+  return journalSourceTone(source);
 }
 
-function sourceLabelForFilter(source: string | null, lang: string) {
-  const norm = (source ?? "").toLowerCase().trim();
-  const labels: Record<string, [string, string]> = {
-    sales_invoice: ["فاتورة مبيعات", "Sales Invoice"],
-    purchase_invoice: ["فاتورة مشتريات", "Purchase Invoice"],
-    purchase: ["فاتورة مشتريات", "Purchase Invoice"],
-    purchases: ["فاتورة مشتريات", "Purchase Invoice"],
-    expense: ["مصروف", "Expense"],
-    expense_payment: ["سداد مصروف", "Expense Payment"],
-    sales_return: ["مرتجع مبيعات", "Sales Return"],
-    purchase_return: ["مرتجع مشتريات", "Purchase Return"],
-    stock_adjustment: ["تسوية مخزون", "Stock Adjustment"],
-    customer_payment: ["تحصيل عميل", "Customer Receipt"],
-    customer_advance_payment: ["دفعة مقدمة", "Customer Advance"],
-    supplier_payment: ["سداد مورد", "Supplier Payment"],
-    supplier_refund: ["استرداد من مورد", "Supplier Refund"],
-    purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase Landed Cost"],
-    opening_balance: ["رصيد افتتاحي", "Opening Balance"],
-    journal_reversal: ["عكس قيد", "Journal Reversal"],
-    smart_manufacture: ["أمر تصنيع ذكي", "Smart Manufacture"],
-    stock_conversion: ["تحويل مخزني", "Stock Conversion"],
-    milling_service_document: ["سند خدمة طحن", "Milling Service"],
-    milling_fuel: ["وقود المطحنة", "Milling Fuel"],
-    milling_fuel_cost: ["تكلفة وقود المطحنة", "Milling Fuel Cost"],
-    milling_direct_labor: ["عمالة مباشرة — المطحنة", "Milling Direct Labor"],
-    treasury_transfer: ["تحويل مالي", "Treasury Transfer"],
-    treasury_voucher: ["سند خزينة", "Treasury Voucher"],
-  };
-  return labels[norm]?.[lang === "ar" ? 0 : 1] ?? (lang === "ar" ? "قيد يدوي" : "Manual Entry");
+function sourceLabelForFilter(source: string | null, lang: string, memo?: string | null) {
+  return journalSourceLabel(source, lang, memo);
 }
 
 function quietChipClass(active: boolean) {
@@ -369,7 +311,10 @@ function GeneralLedgerPage() {
     [rows],
   );
 
-  const sourceLabel = useCallback((s: string | null) => sourceLabelForFilter(s, lang), [lang]);
+  const sourceLabel = useCallback(
+    (s: string | null, memo?: string | null) => sourceLabelForFilter(s, lang, memo),
+    [lang],
+  );
 
   const filterDefinitions = useMemo<FilterDefinition[]>(() => {
     return [
@@ -431,7 +376,7 @@ function GeneralLedgerPage() {
           row.account_code,
           row.account_name,
           row.memo,
-          sourceLabel(row.source_type),
+          sourceLabel(row.source_type, row.memo),
           String(row.debit),
           String(row.credit),
           String(row.running),
@@ -504,7 +449,7 @@ function GeneralLedgerPage() {
         hideBelow: "md",
         cell: (row) => (
           <StatusBadge tone={sourceTone(row.source_type)}>
-            {sourceLabel(row.source_type)}
+            {sourceLabel(row.source_type, row.memo)}
           </StatusBadge>
         ),
       },
@@ -612,7 +557,10 @@ function GeneralLedgerPage() {
           align: "right",
         },
       ],
-      rows: visibleRows as any,
+      rows: visibleRows.map((row) => ({
+        ...row,
+        source_type: sourceLabel(row.source_type, row.memo),
+      })) as any,
       rtl: ar,
     });
   }
@@ -955,7 +903,7 @@ function GeneralLedgerPage() {
                     isRtl={ar}
                   />
                   <StatusBadge tone={sourceTone(row.source_type)}>
-                    {sourceLabel(row.source_type)}
+                    {sourceLabel(row.source_type, row.memo)}
                   </StatusBadge>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-y border-border/50 py-2 text-xs">
@@ -1019,7 +967,7 @@ function GeneralLedgerPage() {
                       tone={sourceTone(row.source_type)}
                       className="text-[10px] py-0 px-1.5"
                     >
-                      {sourceLabel(row.source_type)}
+                      {sourceLabel(row.source_type, row.memo)}
                     </StatusBadge>
                   </div>
                   {row.memo ? (

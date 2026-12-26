@@ -149,7 +149,7 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
           className="sm:col-span-2 xl:col-span-1"
           title={isAr ? "إعداد الحسابات والتصنيفات" : "Accounts & categories"}
           meta={isAr ? "اربط بنود المصروفات بدليل الحسابات" : "Map expense items to the ledger"}
-          hint={isAr ? "التصنيفات · الحسابات · قواعد الاعتماد" : "Categories · accounts · rules"}
+          hint={isAr ? "التصنيفات · الحسابات" : "Categories · accounts"}
         />
       </section>
 

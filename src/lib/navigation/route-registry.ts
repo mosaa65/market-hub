@@ -1022,8 +1022,8 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     path: "/expenses/setup",
     titleAr: "دليل بنود المصروفات",
     titleEn: "Expense Items",
-    descriptionAr: "البنود الرائجة للمصروفات وحساباتها وقواعد الاعتماد",
-    descriptionEn: "Common expense items, their ledger accounts and approval rules",
+    descriptionAr: "البنود الرائجة للمصروفات وحساباتها",
+    descriptionEn: "Common expense items and their ledger accounts",
     keywords: withSynonyms(
       [
         "دليل بنود المصروفات",

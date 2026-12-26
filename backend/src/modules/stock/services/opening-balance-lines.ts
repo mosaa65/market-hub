@@ -127,6 +127,23 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
   if (section === "STOCK" && (optionalNumber(line.quantity) ?? 0) <= 0) {
     throw new Error("Stock opening lines require a positive quantity");
   }
+  if (section === "STOCK") {
+    // قيمة بند المخزون في القيد يجب أن تساوي الكمية × تكلفة الوحدة، وإلا اختلف
+    // رصيد حساب المخزون في الأستاذ العام عن قيمة طبقة التكلفة في المخزون.
+    const qty = optionalNumber(line.quantity) ?? 0;
+    const unitCost = optionalNumber(field(line, "unit_cost", "unitCost"));
+    if (unitCost === null || unitCost <= 0) {
+      throw new Error(
+        `Opening balance line ${index + 1}: stock lines require a positive unit cost`,
+      );
+    }
+    const expected = Math.round(qty * unitCost * 100) / 100;
+    if (Math.abs(expected - amountCents / 100) > 0.01) {
+      throw new Error(
+        `Opening balance line ${index + 1}: stock amount ${amountCents / 100} must equal quantity × unit cost (${expected})`,
+      );
+    }
+  }
   if (section === "RECEIVABLE" && !customerId) {
     throw new Error("Customer receivable lines require a customer");
   }
@@ -143,9 +160,10 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
   const cashboxId = optionalString(field(line, "cashbox_id", "cashboxId"));
   const bankAccountId = optionalString(field(line, "bank_account_id", "bankAccountId"));
   const isCashLine = (section === "CASH" || section === "BANK") && (cashboxId || bankAccountId);
-  const currencyCode = optionalString(field(line, "currency_code", "currencyCode"))
-    ?.trim()
-    .toUpperCase() ?? null;
+  const currencyCode =
+    optionalString(field(line, "currency_code", "currencyCode"))
+      ?.trim()
+      .toUpperCase() ?? null;
   if (isCashLine && !currencyCode) {
     throw new Error(
       `Opening balance line ${index + 1}: cash/bank lines require a currency (multi-currency cashbox)`,

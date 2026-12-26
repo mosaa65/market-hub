@@ -33,6 +33,8 @@ export interface OpeningSummaryPanelProps {
   notes: string;
   onNotesChange: (value: string) => void;
   isEditMode: boolean;
+  /** تعديل مستند مرحّل: يُعتمد بقيد تسوية بالفرق، بلا مسودة ولا تغيير تاريخ. */
+  isPostedEdit?: boolean;
   editHydrated: boolean;
   saving: boolean;
   canSubmit: boolean;
@@ -60,6 +62,7 @@ export function OpeningSummaryPanel({
   notes,
   onNotesChange,
   isEditMode,
+  isPostedEdit = false,
   editHydrated,
   saving,
   canSubmit,
@@ -141,6 +144,7 @@ export function OpeningSummaryPanel({
               lang={isRtl ? "ar" : "en"}
               label={isRtl ? "تاريخ القيد الافتتاحي" : "Effective date"}
               fiscalGuard
+              disabled={isPostedEdit}
             />
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
@@ -414,19 +418,21 @@ export function OpeningSummaryPanel({
         </div>
 
         <div className="mt-2 flex gap-2" dir="ltr">
-          <button
-            type="button"
-            data-form-nav
-            onClick={onSaveDraft}
-            disabled={!canSubmit || saving || (isEditMode && !editHydrated)}
-            className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-bold text-background shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
-            title={isRtl ? "حفظ كمسودة غير مرحلة" : "Save as draft"}
-          >
-            <Save className="size-4" />
-            <span>
-              {isEditMode ? (isRtl ? "حفظ المسودة" : "Save draft") : isRtl ? "مسودة" : "Draft"}
-            </span>
-          </button>
+          {!isPostedEdit && (
+            <button
+              type="button"
+              data-form-nav
+              onClick={onSaveDraft}
+              disabled={!canSubmit || saving || (isEditMode && !editHydrated)}
+              className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-bold text-background shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+              title={isRtl ? "حفظ كمسودة غير مرحلة" : "Save as draft"}
+            >
+              <Save className="size-4" />
+              <span>
+                {isEditMode ? (isRtl ? "حفظ المسودة" : "Save draft") : isRtl ? "مسودة" : "Draft"}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -443,13 +449,17 @@ export function OpeningSummaryPanel({
               <CheckCircle2 className="size-4" />
             )}
             <span className="truncate">
-              {isEditMode
+              {isPostedEdit
                 ? isRtl
-                  ? "تحديث وترحيل القيد"
-                  : "Update & Post"
-                : isRtl
-                  ? "اعتماد وترحيل القيد"
-                  : "Post Opening Entry"}
+                  ? "اعتماد التعديل (قيد تسوية)"
+                  : "Approve edit (adjustment)"
+                : isEditMode
+                  ? isRtl
+                    ? "تحديث وترحيل القيد"
+                    : "Update & Post"
+                  : isRtl
+                    ? "اعتماد وترحيل القيد"
+                    : "Post Opening Entry"}
             </span>
             <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
               Ctrl+↵

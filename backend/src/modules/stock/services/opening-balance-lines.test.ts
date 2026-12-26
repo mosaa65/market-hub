@@ -53,3 +53,34 @@ assert.throws(
 );
 
 console.log("opening-balance-lines: all assertions passed");
+
+// بند المخزون: المبلغ يجب أن يساوي الكمية × تكلفة الوحدة.
+assert.throws(
+  () =>
+    normalizeAndBalanceOpeningLines([
+      {
+        section: "STOCK",
+        side: "DEBIT",
+        amount: 999,
+        quantity: 10,
+        unit_cost: 50,
+        product_id: "p1",
+        warehouse_id: "w1",
+        description: "مخزون",
+      },
+    ]),
+  /must equal quantity × unit cost/,
+);
+const stockOk = normalizeAndBalanceOpeningLines([
+  {
+    section: "STOCK",
+    side: "DEBIT",
+    amount: 500,
+    quantity: 10,
+    unit_cost: 50,
+    product_id: "p1",
+    warehouse_id: "w1",
+    description: "مخزون",
+  },
+]);
+assert.equal(stockOk[0].amount, 500);

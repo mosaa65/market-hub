@@ -191,12 +191,6 @@ const rowControlInputClass =
 const rowSelectClass =
   "h-11 rounded-xl border border-border/80 bg-surface text-xs font-medium hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/20";
 
-/** تسميات خطوات السلة — نفس أسلوب سلة فاتورة المبيعات. */
-const basketStepLabel =
-  "flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
-const basketStepNumber =
-  "grid size-4 place-items-center rounded-full bg-primary/10 font-mono text-[9px] text-primary";
-
 export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } = {}) {
   const navigate = useNavigate();
   const formScopeRef = useFormNavigationScope<HTMLDivElement>();
@@ -2537,79 +2531,47 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             {/* ─── سلة التشغيلة: نفس بنية سلة فاتورة المبيعات ─── */}
             <div className="flex min-w-0 flex-col lg:h-full lg:min-h-0">
               <div className="relative flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:min-h-0 lg:flex-1">
-                {/* ترويسة السلة: الاسم وعدد البنود */}
-                <div className="flex shrink-0 items-center gap-2.5 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/20">
-                    <Factory className="size-4" strokeWidth={2.1} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="truncate text-[13px] font-bold text-foreground">
-                      سلة التشغيل والإنتاج
-                    </h4>
-                    <p className="truncate text-[10.5px] text-muted-foreground">
-                      بيانات التشغيلة وحساب التكلفة الفوري
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-                    {toSystemDigits(visibleMaterialCount)} مادة · {toSystemDigits(outputCount)} ناتج
-                  </span>
-                </div>
-
-                <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
-                  {/* ① المستودع — مع زر الإضافة الدائري الموحّد */}
-                  <div className="space-y-1.5 px-3 py-2.5">
-                    <span className={basketStepLabel}>
-                      <span className={basketStepNumber}>١</span>
-                      المستودع / المخزن
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <WarehousePicker
-                        options={warehouseOptions}
-                        value={warehouseId}
-                        onChange={setWarehouseId}
-                        lang="ar"
-                        onAddNew={() => setQuickWarehouseOpen(true)}
-                        className="h-10 min-w-0 flex-1 rounded-xl text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setQuickWarehouseOpen(true)}
-                        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95"
-                        title="إضافة مستودع جديد"
-                        aria-label="إضافة مستودع جديد"
-                      >
-                        <Plus className="size-5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="h-px bg-border/60" aria-hidden />
-
-                  {/* ② تاريخ الإنتاج — حقل مستقل */}
-                  <div className="space-y-1.5 px-3 py-2.5">
-                    <span className={basketStepLabel}>
-                      <span className={basketStepNumber}>٢</span>
-                      تاريخ الإنتاج
-                    </span>
+                {/* ترويسة السلة: التاريخ • المستودع • إضافة — صف واحد كترويسة سلة فاتورة المشتريات */}
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
+                  <div className="shrink-0">
                     <PosDatePicker
                       value={productionDate}
                       onChange={setProductionDate}
                       lang="ar"
                       label="تاريخ الإنتاج"
                       fiscalGuard
-                      className="w-full"
-                      controlClassName="h-10 w-full rounded-xl text-xs"
                     />
                   </div>
+                  <div className="min-w-0 flex-1">
+                    <WarehousePicker
+                      options={warehouseOptions}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang="ar"
+                      label="المستودع / المخزن"
+                      onAddNew={() => setQuickWarehouseOpen(true)}
+                      variant="pill"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickWarehouseOpen(true)}
+                    className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95"
+                    title="إضافة مستودع جديد"
+                    aria-label="إضافة مستودع جديد"
+                  >
+                    <Plus className="size-4" />
+                  </button>
+                </div>
 
+                <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain custom-scrollbar">
                   {/* ③ الديزل — البطاقة الكاملة نفسها كما في شاشة الطحن */}
                   {dieselEnabled && (
                     <>
-                      <div className="h-px bg-border/60" aria-hidden />
                       <div className="px-3 py-2.5">
                         <MillingOperationCosts
                           mode="production"
-                          variant="compact"
+                          variant="inline"
                           warehouseId={warehouseId}
                           milledBags={dieselBasis.units}
                           unitWord={dieselBasis.word}
