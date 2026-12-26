@@ -47,6 +47,7 @@ test("M7: open session stores per-currency floats and blocks a second open box s
   const svc = new CashierService(
     { withTransaction: async (fn: any) => fn(tx) } as never,
     { hasRole: async (_tx: unknown, _u: string, role: string) => role === "cashier" } as never,
+    { createJournalEntryInner: async () => ({ entryId: "je-x", entryNumber: "JE-X" }) } as never,
   );
 
   const res = await svc.openSession(session, {
@@ -83,6 +84,7 @@ test("M7: close computes variance per currency and stores it", async () => {
   const svc = new CashierService(
     { withTransaction: async (fn: any) => fn(tx) } as never,
     { hasRole: async (_tx: unknown, _u: string, role: string) => role === "cashier" } as never,
+    { createJournalEntryInner: async () => ({ entryId: "je-x", entryNumber: "JE-X" }) } as never,
   );
 
   const res = await svc.closeSession(session, {

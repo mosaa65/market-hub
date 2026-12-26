@@ -28,7 +28,7 @@ export class CashierService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
-    private readonly accountingService?: import("../../accounting/services/accounting.service").AccountingService,
+    private readonly accountingService: import("../../accounting/services/accounting.service").AccountingService,
   ) { }
 
   async openSession(session: ServerSession, input: OpenSessionDto): Promise<OpenSessionResult> {
