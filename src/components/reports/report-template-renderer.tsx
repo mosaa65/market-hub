@@ -1,119 +1,95 @@
-import React from "react";
 import { useReportUrlState } from "./shared/use-report-url-state";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import { DetailedTableTemplate } from "./templates/detailed-table-template";
 import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
+import { MovementStatementTemplate } from "./templates/movement-statement-template";
+import { ExceptionsTemplate } from "./templates/exceptions-template";
+import { DailySummaryTemplate } from "./templates/daily-summary-template";
+import { PeriodComparisonTemplate } from "./templates/period-comparison-template";
 import { ReportEmptyState } from "./shared/report-states";
 import { isReportAvailable } from "@/lib/reports/availability";
 
 interface ReportTemplateRendererProps {
   definition: ReportDefinition;
   onSelectReport?: (reportId: string) => void;
-  activeView?: ReportViewTemplateType;
-  onViewChange?: (view: ReportViewTemplateType) => void;
+}
+
+/** هل جدول التقرير تجميعي (حسب بعد ثابت) أم سجل تفصيلي؟ */
+function isGroupedReport(definition: ReportDefinition): boolean {
+  return (
+    definition.viewTemplate === "grouped" ||
+    definition.viewTemplate === "grouped_ranking" ||
+    Boolean((definition as { isCustomMultiMethod?: boolean }).isCustomMultiMethod) ||
+    definition.id.startsWith("custom-")
+  );
 }
 
 /**
- * نقطة العرض المركزية للتقارير:
- * تدعم 3 قوالب عرض رئيسية فقط:
- * 1. قالب الجدول التفصيلي (detailed_table)
- * 2. قالب التجميع (grouped / grouped_ranking)
- * 3. قالب الرسم البياني (chart)
- * مع إمكانية التبديل اللحظي بينها عبر الأيقونات المصغرة،
- * وتمييز القوالب التجميعية المخصصة متعددة الطرق.
+ * نقطة العرض المركزية للتقارير.
+ *
+ * لكل تقرير جدول واحد من تعريفه (تجميعي بعد ثابت أو سجل تفصيلي)، ويمكن
+ * التبديل إلى الرسم البياني. طريقة العرض في الرابط (view=chart) فتبقى بعد
+ * التحديث وعند المشاركة. القيمة القديمة view=grouped تُقرأ كجدول.
  */
-export function ReportTemplateRenderer({
-  definition,
-  onSelectReport,
-  activeView: controlledActiveView,
-  onViewChange: controlledOnViewChange,
-}: ReportTemplateRendererProps) {
-  // تحديد القالب المبدئي من تعريف التقرير
-  const getInitialView = (def: ReportDefinition): "detailed_table" | "grouped" | "chart" => {
-    if (def.viewTemplate === "chart") return "chart";
-    if (def.viewTemplate === "grouped" || def.viewTemplate === "grouped_ranking") {
-      return "grouped";
-    }
-    // القوالب المخصصة تعتبر قوالب تجميعية متعددة الطرق
-    if ((def as any).isCustomMultiMethod || def.id.startsWith("custom-")) {
-      return "grouped";
-    }
-    return "detailed_table";
-  };
-
-  // طريقة العرض في الرابط (view=table|grouped|chart) حتى تبقى بعد التحديث وعند المشاركة.
+export function ReportTemplateRenderer({ definition }: ReportTemplateRendererProps) {
   const { state: urlState, update: updateUrlState } = useReportUrlState();
-  const urlView =
-    urlState.view === "table"
-      ? "detailed_table"
-      : urlState.view === "grouped" || urlState.view === "chart"
-        ? urlState.view
-        : null;
-  const internalView = urlView ?? getInitialView(definition);
+  const showChart =
+    urlState.view === "chart" || (!urlState.view && definition.viewTemplate === "chart");
+  const grouped = isGroupedReport(definition);
 
-  const currentView = controlledActiveView || internalView;
-  const handleViewChange = (newView: ReportViewTemplateType) => {
-    const normalized: "detailed_table" | "grouped" | "chart" =
-      newView === "chart"
-        ? "chart"
-        : newView === "grouped" || newView === "grouped_ranking"
-          ? "grouped"
-          : "detailed_table";
-
-    updateUrlState({ view: normalized === "detailed_table" ? "table" : normalized });
-    controlledOnViewChange?.(normalized);
+  const handleViewChange = (next: ReportViewTemplateType) => {
+    updateUrlState({ view: next === "chart" ? "chart" : null });
   };
-
-  const isCustomMultiMethod = Boolean(
-    (definition as any).isCustomMultiMethod ||
-    definition.id.startsWith("custom-") ||
-    (definition as any).customGroupBy,
-  );
 
   if (!isReportAvailable(definition)) {
     return (
       <ReportEmptyState
-        title={`تقرير «${definition.titleAr}» قيد التطوير`}
-        description="أوقفنا عرض هذا التقرير مؤقتًا حتى يُبنى على مصدر بياناته الصحيح، بدل عرض بيانات لا تخصه."
+        title={`تقرير «${definition.titleAr}» غير متاح`}
+        description={
+          definition.id === "rep-sales-branch"
+            ? "لا توجد فروع معرّفة في النظام بعد، لذلك لا يمكن تجميع المبيعات حسب الفرع."
+            : "لا يوجد مصدر بيانات لهذا التقرير بعد."
+        }
       />
     );
   }
 
-  switch (currentView) {
-    case "grouped":
-    case "grouped_ranking":
-      return (
-        <GroupedRankingTemplate
-          definition={definition}
-          onSelectReport={onSelectReport}
-          currentView="grouped"
-          onViewChange={handleViewChange}
-          isCustomMultiMethod={isCustomMultiMethod}
-        />
-      );
-
-    case "chart":
-      return (
-        <ChartReportTemplate
-          definition={definition}
-          onSelectReport={onSelectReport}
-          currentView="chart"
-          onViewChange={handleViewChange}
-          isCustomMultiMethod={isCustomMultiMethod}
-        />
-      );
-
-    case "detailed_table":
-    default:
-      return (
-        <DetailedTableTemplate
-          definition={definition}
-          onSelectReport={onSelectReport}
-          currentView="detailed_table"
-          onViewChange={handleViewChange}
-          isCustomMultiMethod={isCustomMultiMethod}
-        />
-      );
+  // القوالب الخاصة لها عارض واحد بلا رسم بياني.
+  if (definition.viewTemplate === "movement_statement") {
+    return <MovementStatementTemplate definition={definition} />;
   }
+  if (definition.viewTemplate === "status_exceptions") {
+    return <ExceptionsTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "summary") {
+    return <DailySummaryTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "comparison") {
+    return <PeriodComparisonTemplate definition={definition} />;
+  }
+
+  if (showChart) {
+    return (
+      <ChartReportTemplate
+        definition={definition}
+        currentView="chart"
+        onViewChange={handleViewChange}
+      />
+    );
+  }
+
+  return grouped ? (
+    <GroupedRankingTemplate
+      definition={definition}
+      currentView="grouped"
+      onViewChange={handleViewChange}
+    />
+  ) : (
+    <DetailedTableTemplate
+      definition={definition}
+      currentView="detailed_table"
+      onViewChange={handleViewChange}
+    />
+  );
 }

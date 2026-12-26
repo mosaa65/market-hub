@@ -12,6 +12,39 @@ assert.equal(
   "purchases",
 );
 assert.equal(reportKpiDomain({ domain: "inventory" }), null);
+assert.equal(reportKpiDomain({ domain: "customers" }), "customers");
+assert.equal(
+  reportKpiDomain({ domain: "suppliers", dataProviderId: "dp-purchase-register" }),
+  "suppliers",
+);
+
+// العملاء: بطاقات الذمم تظهر فقط حين يعيدها الخادم، وإلا تبقى بطاقات المبيعات.
+{
+  const withoutLedger = buildReportKpis("customers", { netSales: 100, invoiceCount: 2 }, null, {
+    canViewCost: false,
+  });
+  assert.deepEqual(
+    withoutLedger.map((k) => k.key),
+    ["netSales", "invoiceCount"],
+  );
+  const withLedger = buildReportKpis(
+    "customers",
+    { receivables: 40, collected: 60, collectionRate: 60, overdueAmount: 10, netSales: 100 },
+    null,
+    { canViewCost: false },
+  );
+  assert.deepEqual(
+    withLedger.map((k) => k.key),
+    ["receivables", "collected", "collectionRate", "overdueAmount", "netSales"],
+  );
+  const suppliers = buildReportKpis("suppliers", { payables: 5, netPurchases: 9 }, null, {
+    canViewCost: true,
+  });
+  assert.deepEqual(
+    suppliers.map((k) => k.key),
+    ["payables", "netPurchases"],
+  );
+}
 
 // ارتفاع المبيعات جيد، وارتفاع الخصومات ليس جيدًا.
 assert.deepEqual(changeBetween(120, 100, true), {

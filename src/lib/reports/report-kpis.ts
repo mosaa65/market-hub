@@ -88,20 +88,69 @@ const PURCHASES: KpiSpec[] = [
   },
 ];
 
-export type ReportKpiDomain = "sales" | "purchases";
+/**
+ * العملاء: الذمم والمحصّل ونسبة التحصيل والمتأخر تأتي من حسابات العملاء في الخادم (R4).
+ * حتى يعيدها الخادم تُتخطى تلقائيًا ويبقى للتقرير بطاقات المبيعات.
+ */
+const CUSTOMERS: KpiSpec[] = [
+  {
+    key: "receivables",
+    label: "الذمم المستحقة",
+    kind: "money",
+    tone: "primary",
+    higherIsBetter: false,
+  },
+  { key: "collected", label: "المحصّل", kind: "money", tone: "emerald", higherIsBetter: true },
+  {
+    key: "collectionRate",
+    label: "نسبة التحصيل",
+    kind: "percent",
+    tone: "violet",
+    higherIsBetter: true,
+  },
+  { key: "overdueAmount", label: "المتأخر", kind: "money", tone: "rose", higherIsBetter: false },
+  ...SALES,
+];
+
+/** الموردون: المستحق والمسدّد والمتأخر من حسابات الموردين في الخادم (R5). */
+const SUPPLIERS: KpiSpec[] = [
+  {
+    key: "payables",
+    label: "المستحق للموردين",
+    kind: "money",
+    tone: "primary",
+    higherIsBetter: false,
+  },
+  { key: "paid", label: "المسدّد", kind: "money", tone: "emerald", higherIsBetter: true },
+  { key: "overdueAmount", label: "المتأخر", kind: "money", tone: "rose", higherIsBetter: false },
+  ...PURCHASES,
+];
+
+const SPECS = {
+  sales: SALES,
+  purchases: PURCHASES,
+  customers: CUSTOMERS,
+  suppliers: SUPPLIERS,
+} as const;
+
+export type ReportKpiDomain = keyof typeof SPECS;
+
+/** مصدر الإجماليات في الخادم لكل مجال بطاقات. */
+export function kpiSource(domain: ReportKpiDomain): "sales" | "purchases" {
+  return domain === "sales" || domain === "customers" ? "sales" : "purchases";
+}
 
 export function reportKpiDomain(definition: {
   domain?: string;
   dataProviderId?: string;
 }): ReportKpiDomain | null {
-  if (
-    definition.dataProviderId === "dp-purchase-register" ||
-    definition.domain === "purchases" ||
-    definition.domain === "suppliers"
-  ) {
+  if (definition.domain === "suppliers") return "suppliers";
+  if (definition.dataProviderId === "dp-purchase-register" || definition.domain === "purchases") {
     return "purchases";
   }
-  if (definition.domain === "sales" || definition.domain === "customers") return "sales";
+  if (definition.domain === "customers") return "customers";
+  if (definition.domain === "sales") return "sales";
+  // المخزون والرقابة: بطاقاتها من استجابة العارض نفسه (الاستثناءات وكشف الحركة).
   return null;
 }
 
@@ -132,7 +181,7 @@ export function buildReportKpis(
   previous: Metrics,
   options: { canViewCost: boolean },
 ): ReportKpi[] {
-  const specs = domain === "sales" ? SALES : PURCHASES;
+  const specs = SPECS[domain];
   const out: ReportKpi[] = [];
   for (const spec of specs) {
     if (spec.requiresCost && !options.canViewCost) continue;

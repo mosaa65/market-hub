@@ -6,6 +6,7 @@
  */
 
 import {
+  getSidebarChildren,
   ROUTE_REGISTRY,
   getVisibleRoutes,
   ROUTE_BY_ID,
@@ -200,6 +201,36 @@ check(
   ROUTE_REGISTRY.some((entry) => entry.sidebarParentId) &&
     Boolean(reportsSection) &&
     !reportsSection!.entries.some((entry) => Boolean(entry.sidebarParentId)),
+);
+
+/** كل تقرير مسجل ومتاح له مدخل بحث تحت مجاله؛ وتقرير الفرع (بلا مصدر) غائب. */
+const childReportIds = ROUTE_REGISTRY.filter((entry) => entry.sidebarParentId)
+  .map((entry) => new URLSearchParams(entry.path.split("?")[1] ?? "").get("report"))
+  .filter(Boolean);
+check(
+  "every available report has a searchable entry under its domain",
+  [
+    "rep-sales-product",
+    "rep-sales-customer",
+    "rep-sales-warehouse",
+    "rep-sales-daily-summary",
+    "rep-sales-period-comparison",
+    "rep-inventory-item-card",
+    "rep-inventory-low-stock",
+    "rep-inventory-slow-moving",
+    "rep-item-classification-gaps",
+    "rep-operations-exceptions",
+    "rep-operations-daily-audit",
+    "rep-purchases-register",
+    "rep-customers-sales-turnover",
+    "rep-suppliers-payables",
+  ].every((id) => childReportIds.includes(id)) && !childReportIds.includes("rep-sales-branch"),
+);
+const children = getSidebarChildren();
+check(
+  "domain report children are grouped under their domain",
+  (children["reports-inventory"] ?? []).length >= 3 &&
+    (children["reports-sales"] ?? []).length >= 5,
 );
 
 /**
