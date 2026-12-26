@@ -76,6 +76,8 @@ const MOVEMENT_DOCUMENT_TABLES: Record<string, MovementDocumentTable> = {
   stock_transfer: STOCK_TRANSFER,
   opening_balance: OPENING_BALANCE,
   opening_balance_reversal: OPENING_BALANCE,
+  opening_balance_adjustment: OPENING_BALANCE,
+  opening_balance_adjustment_reversal: OPENING_BALANCE,
   production: PRODUCTION_ORDER,
   production_order: PRODUCTION_ORDER,
   production_order_edit_reversal: PRODUCTION_ORDER,

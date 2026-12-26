@@ -12,3 +12,16 @@ export const reverseOpeningBalanceFn = async (args: {
   const { reversalDocumentId } = await nestApi.stock.reverseOpeningBalance(args.data);
   return { ok: true as const, reversalDocumentId };
 };
+
+export const adjustPostedOpeningBalanceFn = async (args: {
+  data: {
+    documentId: string;
+    effectiveDate?: string | null;
+    lines: Array<Record<string, unknown>>;
+    notes?: string | null;
+    reason: string;
+  };
+}) => {
+  const res = await nestApi.stock.adjustPostedOpeningBalance(args.data);
+  return { ok: true as const, ...res };
+};

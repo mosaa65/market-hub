@@ -777,6 +777,18 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    adjustPostedOpeningBalance: (dto: {
+      documentId: string;
+      effectiveDate?: string | null;
+      lines: Array<Record<string, unknown>>;
+      notes?: string | null;
+      reason: string;
+    }) =>
+      request<{ documentId: string; revision: number; adjustmentJournalEntryId: string | null }>(
+        "stock/opening-balances/adjust",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
     reverseOpeningBalance: (dto: { documentId: string; reason: string }) =>
       request<{ reversalDocumentId: string }>("stock/opening-balances/reverse", {
         method: "POST",

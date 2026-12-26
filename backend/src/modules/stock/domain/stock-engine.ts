@@ -83,6 +83,9 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
     case "production_order":
       return null; // يتحدد بمحرك الإنتاج (in/out) صراحة
     case "opening_balance":
+    case "opening_balance_reversal":
+    case "opening_balance_adjustment":
+    case "opening_balance_adjustment_reversal":
       return "opening";
     default:
       return null; // لا حسم من المصدر — يسقط إلى legacyMovementType(kind)
@@ -177,7 +180,11 @@ export class StockEngine {
         a.sourceType === "production_order_edit_reversal" ||
         a.sourceType === "milling_fuel_reversal" ||
         a.sourceType === "milling_packaging_reversal" ||
-        a.sourceType === "production_reversal_output";
+        a.sourceType === "production_reversal_output" ||
+        // عكس/تسوية الرصيد الافتتاحي: تخرج الكمية بتكلفتها الافتتاحية الأصلية لا
+        // بالمتوسط الحالي، فيطابق أثر المخزون عكس قيد اليومية بالمبلغ الأصلي.
+        a.sourceType === "opening_balance_reversal" ||
+        a.sourceType === "opening_balance_adjustment_reversal";
       const tolerance = fx("0.02");
       const requestedReversalCost =
         isExactReversalSource &&
