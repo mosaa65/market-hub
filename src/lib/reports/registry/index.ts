@@ -10,6 +10,10 @@
 
 import type { ReportDefinition, ReportDomain } from "../types";
 import { COMMON_REPORT_FILTERS } from "./filter-registry";
+import { CLASSIFICATION_GAP_LABELS_AR } from "../labels/classification-gap-labels";
+import { INVENTORY_SERVER_REPORTS } from "./inventory-reports";
+import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
+import { CONTROL_SERVER_REPORTS, REPORT_OPERATIONS_DAILY_AUDIT } from "./control-reports";
 
 export const REPORT_SALES_PRODUCT: ReportDefinition = {
   id: "rep-sales-product",
@@ -35,7 +39,7 @@ export const REPORT_SALES_PRODUCT: ReportDefinition = {
   columns: [
     {
       key: "sku",
-      labelAr: "رمز الصنف (SKU)",
+      labelAr: "رمز الصنف",
       labelEn: "SKU",
       dataType: "code",
       essential: true,
@@ -604,6 +608,15 @@ const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
       defaultVisible: true,
     },
     {
+      key: "stock_status",
+      labelAr: "الحالة",
+      labelEn: "Status",
+      dataType: "status_badge",
+      essential: true,
+      defaultVisible: true,
+      align: "center",
+    },
+    {
       key: "warehouse_name",
       labelAr: "المستودع",
       labelEn: "Warehouse",
@@ -631,6 +644,22 @@ const REPORT_INVENTORY_LOW_STOCK: ReportDefinition = {
       labelEn: "Minimum Alert Level",
       dataType: "quantity",
       defaultVisible: true,
+    },
+    {
+      key: "shortage",
+      labelAr: "النقص",
+      labelEn: "Shortage",
+      dataType: "quantity",
+      defaultVisible: true,
+      aggregate: "sum",
+    },
+    {
+      key: "suggested_order_quantity",
+      labelAr: "الكمية المقترح طلبها",
+      labelEn: "Suggested Order",
+      dataType: "quantity",
+      defaultVisible: true,
+      aggregate: "sum",
     },
     {
       key: "reference_valuation",
@@ -673,7 +702,8 @@ const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
   viewTemplate: "status_exceptions",
   titleAr: "الأصناف الراكدة",
   titleEn: "Slow-Moving Inventory",
-  descriptionAr: "يرصد الأصناف ذات الرصيد القائم التي لم تسجل حركة صرف خلال الفترة المختارة.",
+  descriptionAr:
+    "يرصد الأصناف ذات الرصيد القائم التي لم تسجل حركة صادر منذ 90 يوماً (أو «أيام بلا حركة») حتى نهاية الفترة، مع آخر صادر وأيام الركود.",
   dataProviderId: "dp-inventory-valuation",
   dataSourceName: "inventory_valuation",
   rowGrainAr: "رصيد صنف راكد",
@@ -726,6 +756,20 @@ const REPORT_INVENTORY_SLOW_MOVING: ReportDefinition = {
       essential: true,
       defaultVisible: true,
       aggregate: "sum",
+    },
+    {
+      key: "last_issue_at",
+      labelAr: "آخر حركة صادر",
+      labelEn: "Last Issue",
+      dataType: "date",
+      defaultVisible: true,
+    },
+    {
+      key: "idle_days",
+      labelAr: "أيام الركود",
+      labelEn: "Idle Days",
+      dataType: "quantity",
+      defaultVisible: true,
     },
   ],
   metrics: [
@@ -807,10 +851,11 @@ const REPORT_ITEM_CLASSIFICATION_GAPS: ReportDefinition = {
       defaultVisible: true,
     },
     {
-      key: "reason",
+      key: "reason_code",
       labelAr: "سبب المراجعة",
       labelEn: "Reason",
       dataType: "text",
+      valueMap: CLASSIFICATION_GAP_LABELS_AR,
       essential: true,
       defaultVisible: true,
     },
@@ -840,11 +885,12 @@ const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
   viewTemplate: "summary",
   titleAr: "الملخص اليومي للمبيعات",
   titleEn: "Daily Sales Summary",
-  descriptionAr: "ملخص مؤشرات المبيعات اليومية مع سجل مختصر للفواتير والبنود المنفذة.",
+  descriptionAr:
+    "إجماليات كل يوم عمل: الفواتير والخصم والمرتجع وصافي المبيعات، والنقدي والآجل، والمحصّل من الديون ومجمل الربح.",
   dataProviderId: "dp-sales-register",
   dataSourceName: "sales_register",
-  rowGrainAr: "بند مبيعات ضمن الفترة المحددة",
-  defaultSortField: "created_at",
+  rowGrainAr: "يوم عمل (بتوقيت المنشأة)",
+  defaultSortField: "business_date",
   defaultSortOrder: "desc",
   filters: [
     COMMON_REPORT_FILTERS.dateRange,
@@ -853,98 +899,177 @@ const REPORT_SALES_DAILY_SUMMARY: ReportDefinition = {
   ],
   columns: [
     {
-      key: "invoice_number",
-      labelAr: "رقم الفاتورة",
-      labelEn: "Invoice",
-      dataType: "code",
-      essential: true,
+      key: "business_date",
+      labelAr: "التاريخ",
+      labelEn: "Day",
+      dataType: "date",
       defaultVisible: true,
+      essential: true,
       align: "right",
     },
     {
-      key: "created_at",
-      labelAr: "وقت التنفيذ",
-      labelEn: "Created At",
-      dataType: "datetime",
-      essential: true,
-      defaultVisible: true,
-      align: "right",
-    },
-    {
-      key: "payment_method",
-      labelAr: "طريقة الدفع",
-      labelEn: "Payment Method",
-      dataType: "text",
-      defaultVisible: true,
-      align: "center",
-    },
-    {
-      key: "entered_quantity",
-      labelAr: "كمية الفاتورة",
-      labelEn: "Invoice Quantity",
+      key: "invoice_count",
+      labelAr: "عدد الفواتير",
+      labelEn: "Invoices",
       dataType: "quantity",
-      defaultVisible: true,
-      align: "left",
-    },
-    {
-      key: "uom_name_ar",
-      labelAr: "الوحدة",
-      labelEn: "Unit",
-      dataType: "text",
-      defaultVisible: true,
-      align: "right",
-    },
-    {
-      key: "entered_unit_price",
-      labelAr: "سعر وحدة الفاتورة",
-      labelEn: "Invoice Unit Price",
-      dataType: "money",
-      defaultVisible: true,
-      align: "left",
-    },
-    {
-      // بند 14.6: العملة الأصلية — «أصلي ≈ أساسي» (الأعمدة من عرض sales_register).
-      key: "original_total",
-      labelAr: "إجمالي البند (العملة الأصلية)",
-      labelEn: "Line Total (Original Currency)",
-      dataType: "money_pair",
-      currencyKey: "currency_code",
-      rateKey: "exchange_rate",
-      defaultVisible: true,
-      align: "left",
-    },
-    {
-      key: "total",
-      labelAr: "صافي البند",
-      labelEn: "Net Line Total",
-      dataType: "money",
-      essential: true,
       defaultVisible: true,
       align: "left",
       aggregate: "sum",
     },
+    {
+      key: "gross_sales",
+      labelAr: "الإجمالي قبل الخصم",
+      labelEn: "Gross Sales",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "discounts",
+      labelAr: "الخصم",
+      labelEn: "Discounts",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "sales_returns",
+      labelAr: "المرتجع",
+      labelEn: "Returns",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "net_after_returns",
+      labelAr: "صافي المبيعات",
+      labelEn: "Net Sales",
+      dataType: "money",
+      defaultVisible: true,
+      essential: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "cash_sales",
+      labelAr: "النقدي",
+      labelEn: "Cash",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "credit_sales",
+      labelAr: "الآجل",
+      labelEn: "Credit",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "debt_collections",
+      labelAr: "المحصّل من الديون",
+      labelEn: "Debt Collections",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "gross_margin",
+      labelAr: "مجمل الربح",
+      labelEn: "Gross Margin",
+      dataType: "money",
+      defaultVisible: true,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "net_sales",
+      labelAr: "الصافي قبل المرتجع",
+      labelEn: "Net Before Returns",
+      dataType: "money",
+      defaultVisible: false,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "tax",
+      labelAr: "الضريبة",
+      labelEn: "Tax",
+      dataType: "money",
+      defaultVisible: false,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "total_cost",
+      labelAr: "التكلفة",
+      labelEn: "Cost",
+      dataType: "money",
+      defaultVisible: false,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "quantity",
+      labelAr: "الكمية بوحدة الأساس",
+      labelEn: "Quantity",
+      dataType: "quantity",
+      defaultVisible: false,
+      align: "left",
+      aggregate: "sum",
+    },
+    {
+      key: "average_invoice",
+      labelAr: "متوسط الفاتورة",
+      labelEn: "Average Invoice",
+      dataType: "money",
+      defaultVisible: false,
+      align: "left",
+    },
+    {
+      key: "margin_percentage",
+      labelAr: "نسبة الهامش",
+      labelEn: "Margin %",
+      dataType: "percentage",
+      defaultVisible: false,
+      align: "left",
+    },
   ],
   metrics: [
     {
-      key: "totalRowCount",
-      labelAr: "عدد البنود",
-      labelEn: "Line Count",
-      format: "integer",
-      calculationRuleAr: "عدد بنود المبيعات المطابقة للفلاتر",
-    },
-    {
-      key: "netSales",
+      key: "netSalesAfterReturns",
       labelAr: "صافي المبيعات",
       labelEn: "Net Sales",
       format: "money",
-      calculationRuleAr: "مجموع صافي بنود المبيعات بعد الخصم وبدون ضريبة",
+      calculationRuleAr: "صافي البنود بعد الخصم وبلا ضريبة، ناقص المرتجعات بيوم إرجاعها",
     },
     {
-      key: "grossMargin",
-      labelAr: "هامش الربح",
+      key: "invoiceCount",
+      labelAr: "عدد الفواتير",
+      labelEn: "Invoices",
+      format: "integer",
+      calculationRuleAr: "عدد الفواتير المؤكدة والمكتملة في الفترة",
+    },
+    {
+      key: "grossMarginAfterReturns",
+      labelAr: "مجمل الربح",
       labelEn: "Gross Margin",
       format: "money",
-      calculationRuleAr: "صافي مبيعات البنود محسوبة التكلفة ناقص تكلفتها الفعلية",
+      calculationRuleAr: "صافي البنود محسوبة التكلفة ناقص تكلفتها، بعد طرح المرتجع وتكلفته",
+    },
+    {
+      key: "bestDayNetSales",
+      labelAr: "أفضل يوم",
+      labelEn: "Best Day",
+      format: "money",
+      calculationRuleAr: "أعلى صافي مبيعات يومي في الفترة",
     },
   ],
   exportCapabilities: {
@@ -1486,109 +1611,6 @@ export const REPORT_SUPPLIERS_PAYABLES: ReportDefinition = {
   },
 };
 
-export const REPORT_OPERATIONS_DAILY_AUDIT: ReportDefinition = {
-  id: "rep-operations-daily-audit",
-  domain: "operations_audit",
-  viewTemplate: "detailed_table",
-  titleAr: "سجل التدقيق والرقابة اليومية للعمليات",
-  titleEn: "Daily Operations & Audit Log",
-  descriptionAr: "تدقيق العمليات وسجلات الحركات والتحقق من سلامة المبيعات والإلغاءات.",
-  dataProviderId: "dp-sales-register",
-  dataSourceName: "sales_register",
-  rowGrainAr: "عملية أو حركة مسجلة بالنظام",
-  defaultSortField: "created_at",
-  defaultSortOrder: "desc",
-
-  filters: [
-    COMMON_REPORT_FILTERS.dateRange,
-    COMMON_REPORT_FILTERS.paymentMethod,
-    COMMON_REPORT_FILTERS.search,
-  ],
-
-  columns: [
-    {
-      key: "invoice_number",
-      labelAr: "رقم السند/الفاتورة",
-      labelEn: "Doc No",
-      dataType: "code",
-      essential: true,
-      defaultVisible: true,
-      align: "right",
-    },
-    {
-      key: "created_at",
-      labelAr: "وقت التنفيذ",
-      labelEn: "Timestamp",
-      dataType: "datetime",
-      essential: true,
-      defaultVisible: true,
-      align: "right",
-    },
-    {
-      key: "status",
-      labelAr: "حالة السند",
-      labelEn: "Status",
-      dataType: "status_badge",
-      essential: true,
-      defaultVisible: true,
-      align: "center",
-    },
-    {
-      key: "payment_method",
-      labelAr: "طريقة الدفع",
-      labelEn: "Method",
-      dataType: "text",
-      defaultVisible: true,
-      align: "center",
-    },
-    {
-      key: "total",
-      labelAr: "المبلغ الإجمالي",
-      labelEn: "Total",
-      dataType: "money",
-      essential: true,
-      defaultVisible: true,
-      align: "left",
-      aggregate: "sum",
-    },
-    {
-      // بند 14.6: المبلغ بعملة المستند الأصلية («أصلي ≈ أساسي»).
-      key: "original_total",
-      labelAr: "المبلغ بالعملة الأصلية",
-      labelEn: "Original Amount",
-      dataType: "money_pair",
-      currencyKey: "currency_code",
-      rateKey: "exchange_rate",
-      defaultVisible: true,
-      align: "left",
-    },
-  ],
-
-  metrics: [
-    {
-      key: "totalRowCount",
-      labelAr: "إجمالي العمليات",
-      labelEn: "Total Actions",
-      format: "integer",
-      calculationRuleAr: "عدد الحركات المسجلة",
-    },
-    {
-      key: "netSales",
-      labelAr: "إجمالي المبالغ المنفذة",
-      labelEn: "Total Executed",
-      format: "money",
-      calculationRuleAr: "مجموع مبالغ العمليات",
-    },
-  ],
-
-  exportCapabilities: {
-    pdfTemplate: "detailed",
-    excelMultiSheet: true,
-    csvSupported: true,
-    directPrintSlip: true,
-  },
-};
-
 // السجل المركزي لجميع التقارير
 const REPORT_DEFINITIONS: ReportDefinition[] = [
   REPORT_SALES_PRODUCT,
@@ -1600,17 +1622,56 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   REPORT_INVENTORY_ITEM_CARD,
   REPORT_INVENTORY_LOW_STOCK,
   REPORT_INVENTORY_SLOW_MOVING,
+  ...INVENTORY_SERVER_REPORTS,
   REPORT_PURCHASES_REGISTER,
+  ...CUSTOMER_ACCOUNT_REPORTS,
   REPORT_CUSTOMERS_TURNOVER,
+  ...SUPPLIER_ACCOUNT_REPORTS,
   REPORT_SUPPLIERS_PAYABLES,
   REPORT_OPERATIONS_DAILY_AUDIT,
+  ...CONTROL_SERVER_REPORTS,
   REPORT_OPERATIONS_EXCEPTIONS,
   REPORT_ITEM_CLASSIFICATION_GAPS,
 ];
 
+/** حالات الفواتير المحتسبة افتراضياً: كل الحالات عدا المسودة والملغاة والمرتجعة كلياً (D3، D4). */
+const DEFAULT_DOCUMENT_STATUSES = ["confirmed", "paid", "unpaid", "partial", "received"];
+
+/**
+ * عقد القسم 7.2 لكل تقرير (R1): البعد الثابت للتجميع، والفلاتر الإلزامية، والحالات
+ * الافتراضية لتقارير المستندات. يُدمج فوق التعريف حتى يبقى في مكان واحد قابل للمراجعة.
+ */
+const REPORT_CONTRACTS: Record<string, Partial<ReportDefinition>> = {
+  "rep-sales-product": { fixedDimension: "product" },
+  "rep-sales-customer": { fixedDimension: "customer" },
+  "rep-sales-branch": { fixedDimension: "branch" },
+  "rep-sales-warehouse": { fixedDimension: "warehouse" },
+  "rep-customers-sales-turnover": { fixedDimension: "customer" },
+  "rep-suppliers-payables": { fixedDimension: "supplier" },
+  "rep-inventory-item-card": { requiredFilters: ["productId"] },
+};
+
+const DOCUMENT_SOURCES = new Set([
+  "sales_register",
+  "purchase_register",
+  "sales_invoice_register",
+  "purchase_invoice_register",
+]);
+
+function withContract(definition: ReportDefinition): ReportDefinition {
+  const contract = REPORT_CONTRACTS[definition.id] ?? {};
+  const statuses =
+    DOCUMENT_SOURCES.has(definition.dataSourceName) &&
+    definition.domain !== "operations_audit" &&
+    !definition.defaultStatuses
+      ? { defaultStatuses: DEFAULT_DOCUMENT_STATUSES }
+      : {};
+  return { ...definition, ...statuses, ...contract };
+}
+
 export class ReportRegistry {
   private static reports: Map<string, ReportDefinition> = new Map(
-    REPORT_DEFINITIONS.map((r) => [r.id, r]),
+    REPORT_DEFINITIONS.map((r) => [r.id, withContract(r)]),
   );
 
   static register(definition: ReportDefinition): void {
@@ -1631,4 +1692,7 @@ export class ReportRegistry {
 }
 
 export * from "./filter-registry";
+export * from "./party-reports";
+export * from "./inventory-reports";
+export * from "./control-reports";
 export * from "./column-bridge";

@@ -360,7 +360,7 @@ function TerminationsPage() {
                 <SelectContent>
                   <SelectItem value="1101">1101 — النقدية بالصندوق</SelectItem>
                   <SelectItem value="1111">1111 — حسابات البنوك</SelectItem>
-                  <SelectItem value="1131">1131 — المحافظ الإلكترونية</SelectItem>
+                  <SelectItem value="1131">1131 — جيب</SelectItem>
                 </SelectContent>
               </Select>
             </FormField>

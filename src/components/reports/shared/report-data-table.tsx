@@ -1,9 +1,27 @@
-import { ArrowUpDown, ArrowUp, ArrowDown, Table2, Building2 } from "lucide-react";
-import type { ReportColumnDefinition } from "@/lib/reports/types";
+import type { KeyboardEvent, MouseEvent } from "react";
+import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
+import { useNavigate } from "@tanstack/react-router";
+import { useNumberFormatSettings } from "@/hooks/use-number-format";
+import { resolveRowLink, type ReportRowLink } from "@/lib/reports/row-link";
+import { formatQuantity } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
-import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import {
+  REPORT_BADGE_TONES,
+  reportValueLabel,
+  type ReportBadgeTone,
+} from "@/lib/reports/labels-ar";
+
+const BADGE_CLASS: Record<ReportBadgeTone, string> = {
+  neutral: "border-border bg-muted text-muted-foreground",
+  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  warning: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  danger: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  info: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+};
 import { getCompanyCurrencySymbol } from "@/lib/format";
 
 interface ReportDataTableProps {
@@ -18,6 +36,20 @@ interface ReportDataTableProps {
   totals?: Record<string, number | null>;
   /** عدد كل صفوف التقرير بعد الفلترة، لمعرفة هل الصفحة الحالية هي كل البيانات. */
   totalRowCount?: number;
+  /**
+   * صفوف ثابتة قبل البيانات وبعدها (رصيد أول المدة وآخرها في كشف الحركة).
+   * `label` يُكتب في أول عمود، وبقية القيم تُنسّق كأعمدة الجدول.
+   */
+  leadingRows?: ReportEdgeRow[];
+  trailingRows?: ReportEdgeRow[];
+  /** التقرير الذي يحدد وجهة النقر على الصف (فاتورة، كشف حساب، كشف صنف). */
+  drillFrom?: Pick<ReportDefinition, "id" | "domain" | "dataSourceName" | "drillDown">;
+}
+
+export interface ReportEdgeRow {
+  key: string;
+  label: string;
+  values: Record<string, unknown>;
 }
 
 /** مفتاح إجمالي الخادم لكل عمود قابل للجمع؛ أول مفتاح موجود يُستخدم. */
@@ -37,6 +69,8 @@ const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   gross_margin: ["grossMargin"],
   margin_percentage: ["marginPercentage"],
   quantity: ["totalQuantity"],
+  inbound_quantity: ["totalInbound"],
+  outbound_quantity: ["totalOutbound"],
   tax: ["totalTax"],
   invoice_count: ["invoiceCount"],
   gross_purchases: ["grossPurchases"],
@@ -54,8 +88,19 @@ export function ReportDataTable({
   currencySymbol = getCompanyCurrencySymbol(),
   totals,
   totalRowCount,
+  leadingRows = [],
+  trailingRows = [],
+  drillFrom,
 }: ReportDataTableProps) {
-  const { companyName } = useReportCompanyInfo();
+  const navigate = useNavigate();
+  // يعاد رسم الأرقام فور تغيير دقة العرض أو نمط الأرقام في الإعدادات.
+  useNumberFormatSettings();
+  const openRow = (link: ReportRowLink) =>
+    void navigate({
+      to: link.to as never,
+      params: link.params as never,
+      search: link.search as never,
+    });
   // العملة الأساسية تُقرأ من إعدادات المنشأة؛ مبدّل عرض تقارير الأموال يعتمدها
   // للتحقق من كون عملة المستند أجنبية (لعرض «أصلي ≈ أساسي»).
   const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
@@ -75,7 +120,7 @@ export function ReportDataTable({
         if (isNaN(num)) return String(val);
         return (
           <Ltr>
-            <span className="font-mono font-medium">{formatAmountNumber(num)}</span>{" "}
+            <span className="font-mono font-medium">{toSystemDigits(formatAmountNumber(num))}</span>{" "}
             <span className="text-[10px] text-muted-foreground">{unit}</span>
           </Ltr>
         );
@@ -93,12 +138,16 @@ export function ReportDataTable({
         const baseValue = Math.round(original * rate * 100) / 100;
         return (
           <Ltr>
-            <span className="font-mono font-medium">{formatAmountNumber(original)}</span>{" "}
+            <span className="font-mono font-medium">
+              {toSystemDigits(formatAmountNumber(original))}
+            </span>{" "}
             <span className="text-[10px] text-muted-foreground">{isForeign ? currency : unit}</span>
             {isForeign && (
               <>
                 <span className="mx-1 text-[10px] text-muted-foreground">≈</span>
-                <span className="font-mono">{formatAmountNumber(baseValue)}</span>{" "}
+                <span className="font-mono">
+                  {toSystemDigits(formatAmountNumber(baseValue))}
+                </span>{" "}
                 <span className="text-[10px] text-muted-foreground">{unit}</span>
               </>
             )}
@@ -108,14 +157,18 @@ export function ReportDataTable({
       case "percentage": {
         const num = Number(val);
         if (isNaN(num)) return String(val);
-        return <Ltr className="font-mono">{num.toFixed(2)}%</Ltr>;
+        return (
+          <Ltr className="font-mono">
+            {toSystemDigits(formatAmountNumber(num, { maxDecimals: 2 }))}%
+          </Ltr>
+        );
       }
       case "quantity": {
         const num = Number(val);
         if (isNaN(num)) return String(val);
         return (
           <Ltr>
-            <span className="font-mono">{num.toLocaleString("en-US")}</span>{" "}
+            <span className="font-mono">{formatQuantity(num)}</span>{" "}
             {col.unit && <span className="text-[10px] text-muted-foreground">{col.unit}</span>}
           </Ltr>
         );
@@ -125,10 +178,20 @@ export function ReportDataTable({
         if (str.includes("T")) return str.split("T")[0];
         return str;
       }
+      case "status_badge": {
+        const tone = REPORT_BADGE_TONES[String(val)] ?? "neutral";
+        return (
+          <span
+            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${BADGE_CLASS[tone]}`}
+          >
+            {reportValueLabel(col.key, val, col.valueMap)}
+          </span>
+        );
+      }
       case "code":
         return <span className="font-mono text-xs">{String(val)}</span>;
       default:
-        return String(val);
+        return reportValueLabel(col.key, val, col.valueMap);
     }
   }
 
@@ -174,33 +237,40 @@ export function ReportDataTable({
     return "";
   }
 
+  function renderEdgeRow(edge: ReportEdgeRow) {
+    return (
+      <tr key={edge.key} className="bg-primary/5 font-semibold text-foreground">
+        {visibleColumns.map((col, idx) => (
+          <td
+            key={col.key}
+            className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${
+              col.align === "left"
+                ? "text-left"
+                : col.align === "center"
+                  ? "text-center"
+                  : "text-right"
+            }`}
+          >
+            {idx === 0
+              ? edge.label
+              : edge.values[col.key] === undefined
+                ? null
+                : formatCellValue(edge.values[col.key], col)}
+          </td>
+        ))}
+      </tr>
+    );
+  }
+
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-      {/* ── Table Top Bar بتنسيق ألوان النظام ── */}
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <Table2 className="h-4 w-4 text-primary" />
-          <span className="text-xs sm:text-sm font-semibold tracking-tight text-foreground font-mono">
-            جدول البيانات التفصيلية
-          </span>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground font-mono">
-            {rows.length} سجل
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Building2 className="h-4 w-4 text-primary" />
-          {companyName && (
-            <span className="text-xs sm:text-sm font-semibold text-foreground">{companyName}</span>
-          )}
-        </div>
-      </div>
-
+    <div className="w-full rounded-xl border border-border bg-card shadow-xs">
       {/* ── Responsive Table ── */}
-      <div className="overflow-x-auto [scrollbar-width:thin]">
+      {/* التمرير داخل الجدول بارتفاع ما تبقى تحت شريط الأدوات، فيبقى رأسه ظاهرًا
+          (التمرير الأفقي يمنع التصاق الرأس بمنطقة الصفحة نفسها). */}
+      <div className="max-h-[calc(100dvh-4rem-var(--report-toolbar-h,3.5rem)-2rem)] overflow-auto rounded-xl [scrollbar-width:thin]">
         <table className="w-full text-xs text-right border-collapse">
           <thead>
-            <tr className="border-b border-border bg-muted/30 font-semibold text-foreground">
+            <tr className="sticky top-0 z-10 border-b border-border bg-muted font-semibold text-foreground shadow-[0_1px_0_var(--border)]">
               {visibleColumns.map((col) => {
                 const isSorted = sortField === col.key;
                 const alignClass =
@@ -260,35 +330,59 @@ export function ReportDataTable({
                 </tr>
               ))}
 
-            {rows.map((row, rIdx) => (
-              <tr
-                key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
-                className="hover:bg-muted/40 transition-colors"
-              >
-                {visibleColumns.map((col) => {
-                  const alignClass =
-                    col.align === "left"
-                      ? "text-left font-mono"
-                      : col.align === "center"
-                        ? "text-center"
-                        : "text-right";
+            {rows.length > 0 && leadingRows.map(renderEdgeRow)}
 
-                  return (
-                    <td
-                      key={col.key}
-                      className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
-                    >
-                      {formatCellValue(row[col.key], col, row)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+            {rows.map((row, rIdx) => {
+              const link = drillFrom ? resolveRowLink(drillFrom, row) : null;
+              return (
+                <tr
+                  key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
+                  className={`transition-colors hover:bg-muted/40 ${link ? "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none" : ""}`}
+                  {...(link
+                    ? {
+                        tabIndex: 0,
+                        role: "link",
+                        title: link.label,
+                        "aria-label": link.label,
+                        onClick: (event: MouseEvent<HTMLTableRowElement>) => {
+                          // تحديد نص الخلية للنسخ لا يفتح المستند.
+                          if (window.getSelection()?.toString()) return;
+                          if (event.defaultPrevented) return;
+                          openRow(link);
+                        },
+                        onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => {
+                          if (event.key === "Enter") openRow(link);
+                        },
+                      }
+                    : {})}
+                >
+                  {visibleColumns.map((col) => {
+                    const alignClass =
+                      col.align === "left"
+                        ? "text-left font-mono"
+                        : col.align === "center"
+                          ? "text-center"
+                          : "text-right";
+
+                    return (
+                      <td
+                        key={col.key}
+                        className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
+                      >
+                        {formatCellValue(row[col.key], col, row)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+
+            {rows.length > 0 && trailingRows.map(renderEdgeRow)}
           </tbody>
 
           {hasAggregates && rows.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-border bg-muted/40 font-bold text-foreground">
+              <tr className="sticky bottom-0 border-t-2 border-border bg-muted font-bold text-foreground">
                 {visibleColumns.map((col, idx) => {
                   const alignClass =
                     col.align === "left"

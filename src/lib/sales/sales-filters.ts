@@ -36,6 +36,8 @@ export interface SalesFilterableInvoice {
   created_at: string;
   customer_id: string | null;
   warehouse_id: string | null;
+  /** اسم العميل العابر المكتوب على فاتورة الجهة النقدية. */
+  walk_in_name?: string | null;
   sales_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   customers?: {
     id?: string;
@@ -416,6 +418,10 @@ export function prepareSalesInvoices<T extends SalesFilterableInvoice>(
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const isSplit = isSplitPaymentValue(r.payment_method, r.note);
+    const registeredName = r.customers?.name ?? walkInFallbackLabel;
+    // الاسم العابر يخص الجهة النقدية فقط (أو فاتورة بلا عميل) — كما تعرضه الشاشة.
+    const walkInRaw = (r.walk_in_name ?? "").trim();
+    const walkIn = walkInRaw && (!r.customers || r.customers.is_system) ? walkInRaw : "";
     prepared[i] = {
       row: r,
       breakdown: resolveInvoiceStatusBreakdown({
@@ -429,9 +435,10 @@ export function prepareSalesInvoices<T extends SalesFilterableInvoice>(
       total: Number(r.total) || 0,
       paid: Number(r.paid) || 0,
       isCash: isCashPartyInvoice(r, cashCustomerIds),
-      partyName: r.customers?.name ?? walkInFallbackLabel,
+      partyName: walkIn || registeredName,
       searchNumber: r.invoice_number.toLowerCase(),
-      searchParty: (r.customers?.name ?? walkInFallbackLabel).toLowerCase(),
+      // يبحث المستخدم بالاسم العابر وباسم الجهة النقدية معًا.
+      searchParty: (walkIn ? `${walkIn} ${registeredName}` : registeredName).toLowerCase(),
       searchPhone: normalizeDigitsForSearch(r.customers?.phone ?? "").toLowerCase(),
       searchNote: (r.note ?? "").toLowerCase(),
       paymentLabel: withPaymentLabel

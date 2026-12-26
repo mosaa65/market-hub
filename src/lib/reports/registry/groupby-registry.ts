@@ -64,7 +64,7 @@ const SALES_DIMENSIONS: DomainDimensionConfig[] = [
     columns: [
       {
         key: "sku",
-        labelAr: "رمز الصنف (SKU)",
+        labelAr: "رمز الصنف",
         labelEn: "SKU",
         dataType: "code",
         defaultVisible: true,
@@ -161,7 +161,7 @@ const PURCHASES_DIMENSIONS: DomainDimensionConfig[] = [
     columns: [
       {
         key: "sku",
-        labelAr: "رمز الصنف (SKU)",
+        labelAr: "رمز الصنف",
         labelEn: "SKU",
         dataType: "code",
         defaultVisible: true,
@@ -221,7 +221,7 @@ const INVENTORY_DIMENSIONS: DomainDimensionConfig[] = [
     columns: [
       {
         key: "sku",
-        labelAr: "رمز الصنف (SKU)",
+        labelAr: "رمز الصنف",
         labelEn: "SKU",
         dataType: "code",
         defaultVisible: true,

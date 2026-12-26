@@ -16,6 +16,7 @@ import { resolveDocumentCurrency } from "../../currency/services/currency-wiring
 import { round2 } from "../../sales/infrastructure/sales.repository";
 import {
   CreateExpenseDto,
+  CreateAndPostExpenseDto,
   SubmitExpenseDto,
   DecideExpenseDto,
   PostExpenseDto,
@@ -80,48 +81,92 @@ export class ExpensesService {
   async createExpense(
     session: ServerSession,
     input: CreateExpenseDto,
-  ): Promise<{ entryId: string; entryNumber: string; totalAmount: number }> {
-    return this.txRunner.withTransaction(async (tx) => {
-      await this.assertStaff(session, tx);
+  ): Promise<{
+    entryId: string;
+    entryNumber: string;
+    totalAmount: number;
+    status: string;
+    version: number;
+    reused?: boolean;
+  }> {
+    return this.txRunner.withTransaction((tx) => this.createExpenseInTx(tx, session, input));
+  }
 
-      const computed = computeExpenseLines(input.lines);
-      const totalAmount = computed.totalAmount;
-      const todayStr = businessTodayKey();
-      const expenseDate = input.expenseDate ?? todayStr;
-      const initialStatus = input.submit ? "SUBMITTED" : "DRAFT";
+  /** منطق createExpense داخل معاملة قائمة؛ يُستخدم أيضًا في الصرف المباشر الذري. */
+  private async createExpenseInTx(
+    tx: any,
+    session: ServerSession,
+    input: CreateExpenseDto,
+  ): Promise<{
+    entryId: string;
+    entryNumber: string;
+    totalAmount: number;
+    status: string;
+    version: number;
+    reused?: boolean;
+  }> {
+    await this.assertStaff(session, tx);
 
-      // Idempotency: إعادة إرسال نفس الطلب (نقر مزدوج/شبكة) تُرجع المصروف الأول
-      // بدل إنشاء مصروف مكرر. الفهرس الفريد في القاعدة هو خط الدفاع الأخير.
-      if (input.idempotencyKey && input.idempotencyKey.trim()) {
-        const existing = await this.expensesRepo.findExpenseByIdempotencyKey(
-          tx,
-          input.idempotencyKey.trim(),
-          session.userId,
-        );
-        if (existing) {
-          return {
-            entryId: existing.id,
-            entryNumber: existing.reference,
-            totalAmount,
-            status: initialStatus,
-            version: 1,
-          };
-        }
+    const computed = computeExpenseLines(input.lines);
+    const totalAmount = computed.totalAmount;
+    const todayStr = businessTodayKey();
+    const expenseDate = input.expenseDate ?? todayStr;
+    const initialStatus = input.submit ? "SUBMITTED" : "DRAFT";
+
+    // Idempotency: إعادة إرسال نفس الطلب (نقر مزدوج/شبكة) تُرجع المصروف الأول
+    // بدل إنشاء مصروف مكرر. الفهرس الفريد في القاعدة هو خط الدفاع الأخير.
+    if (input.idempotencyKey && input.idempotencyKey.trim()) {
+      const existing = await this.expensesRepo.findExpenseByIdempotencyKey(
+        tx,
+        input.idempotencyKey.trim(),
+        session.userId,
+      );
+      if (existing) {
+        // الحالة الفعلية للمصروف المحفوظ، لا الحالة المطلوبة في الطلب المكرر؛
+        // كانت تُرجع SUBMITTED دائمًا فيفشل الاعتماد عند إعادة المحاولة.
+        return {
+          entryId: existing.id,
+          entryNumber: existing.reference,
+          totalAmount,
+          status: existing.status ?? initialStatus,
+          version: existing.version ?? 1,
+          reused: true,
+        };
       }
+    }
 
-      const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
+    const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
 
-      const entryId = await this.expensesRepo.insertExpenseEntry(tx, {
-        entryNumber,
+    const entryId = await this.expensesRepo.insertExpenseEntry(tx, {
+      entryNumber,
+      expenseDate,
+      dueDate: input.dueDate ?? null,
+      status: initialStatus,
+      entryType: input.entryType ?? null,
+      payeeType: input.payeeType ?? null,
+      payeeName: input.payeeName ?? null,
+      taxMode: input.taxMode ?? null,
+      taxRecoverable: input.taxRecoverable ?? null,
+      idempotencyKey: input.idempotencyKey?.trim() || null,
+      supplierId: input.supplierId ?? null,
+      employeeId: input.employeeId ?? null,
+      warehouseId: input.warehouseId ?? null,
+      costCenterId: input.costCenterId ?? null,
+      projectId: input.projectId ?? null,
+      description: input.description ?? null,
+      note: input.note ?? null,
+      totalAmount,
+      taxAmount: computed.totalTax,
+      createdBy: session.userId,
+      // سياق الشركة (المرحلة 10): توسم رأس المصروف بشركة الجلسة إن وُجدت (NULL = مشترك).
+      companyId: resolveCompanyContext(session).companyId,
+    });
+
+    // supplier_invoice_number وحقول أخرى كانت تُقبل في DTO ثم تُهمل — تُحفظ الآن.
+    if (input.supplierInvoiceNumber) {
+      await this.expensesRepo.updateExpenseHeader(tx, entryId, {
         expenseDate,
         dueDate: input.dueDate ?? null,
-        status: initialStatus,
-        entryType: input.entryType ?? null,
-        payeeType: input.payeeType ?? null,
-        payeeName: input.payeeName ?? null,
-        taxMode: input.taxMode ?? null,
-        taxRecoverable: input.taxRecoverable ?? null,
-        idempotencyKey: input.idempotencyKey?.trim() || null,
         supplierId: input.supplierId ?? null,
         employeeId: input.employeeId ?? null,
         warehouseId: input.warehouseId ?? null,
@@ -129,48 +174,28 @@ export class ExpensesService {
         projectId: input.projectId ?? null,
         description: input.description ?? null,
         note: input.note ?? null,
-        totalAmount,
-        taxAmount: computed.totalTax,
-        createdBy: session.userId,
-        // سياق الشركة (المرحلة 10): توسم رأس المصروف بشركة الجلسة إن وُجدت (NULL = مشترك).
-        companyId: resolveCompanyContext(session).companyId,
+        supplierInvoiceNumber: input.supplierInvoiceNumber,
+        entryType: input.entryType ?? null,
+        payeeType: input.payeeType ?? null,
+        payeeName: input.payeeName ?? null,
+        taxMode: input.taxMode ?? null,
+        taxRecoverable: input.taxRecoverable ?? null,
       });
+    }
 
-      // supplier_invoice_number وحقول أخرى كانت تُقبل في DTO ثم تُهمل — تُحفظ الآن.
-      if (input.supplierInvoiceNumber) {
-        await this.expensesRepo.updateExpenseHeader(tx, entryId, {
-          expenseDate,
-          dueDate: input.dueDate ?? null,
-          supplierId: input.supplierId ?? null,
-          employeeId: input.employeeId ?? null,
-          warehouseId: input.warehouseId ?? null,
-          costCenterId: input.costCenterId ?? null,
-          projectId: input.projectId ?? null,
-          description: input.description ?? null,
-          note: input.note ?? null,
-          supplierInvoiceNumber: input.supplierInvoiceNumber,
-          entryType: input.entryType ?? null,
-          payeeType: input.payeeType ?? null,
-          payeeName: input.payeeName ?? null,
-          taxMode: input.taxMode ?? null,
-          taxRecoverable: input.taxRecoverable ?? null,
-        });
-      }
+    await this.insertComputedLines(tx, entryId, computed);
 
-      await this.insertComputedLines(tx, entryId, computed);
+    if (input.submit) {
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId,
+        action: "submitted",
+        actorId: session.userId,
+        fromStatus: "DRAFT",
+        toStatus: "SUBMITTED",
+      });
+    }
 
-      if (input.submit) {
-        await this.expensesRepo.logExpenseAction(tx, {
-          entryId,
-          action: "submitted",
-          actorId: session.userId,
-          fromStatus: "DRAFT",
-          toStatus: "SUBMITTED",
-        });
-      }
-
-      return { entryId, entryNumber, totalAmount, status: initialStatus, version: 1 };
-    });
+    return { entryId, entryNumber, totalAmount, status: initialStatus, version: 1 };
   }
 
   /** يحوّل سطور الطلب إلى صفوف سطور ويجمع الإجمالي والضريبة (مصدر واحد للحقيقة). */
@@ -216,191 +241,265 @@ export class ExpensesService {
     session: ServerSession,
     input: DecideExpenseDto,
   ): Promise<{ ok: boolean; entryId: string; status: string; version: number }> {
+    return this.txRunner.withTransaction((tx) => this.decideExpenseInTx(tx, session, input));
+  }
+
+  /**
+   * الصرف المباشر: إنشاء المصروف واعتماده وترحيله وسداده في معاملة واحدة.
+   * كانت الواجهة تنفذ ثلاث طلبات منفصلة (إنشاء ← اعتماد ← ترحيل)، فإذا فشل
+   * الترحيل بقي المصروف «معتمدًا» في السجلات بينما تعرض شاشة الإنشاء خطأ.
+   * الآن إما أن تنجح الخطوات كلها أو لا يُحفظ شيء.
+   */
+  async createAndPostExpense(
+    session: ServerSession,
+    input: CreateAndPostExpenseDto,
+  ): Promise<{
+    entryId: string;
+    entryNumber: string;
+    totalAmount: number;
+    status: "POSTED";
+    journalEntryId: string | null;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
-      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
-      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
-      if (!isOwner && !isManager) {
-        throw new AuthorizationError("اعتماد أو رفض المصروفات مقتصر على المدير أو المالك");
+      const { payment, approvalReason, ...expenseInput } = input;
+      const created = (await this.createExpenseInTx(tx, session, {
+        ...expenseInput,
+        submit: true,
+      }));
+
+      // إعادة إرسال الطلب نفسه بعد نجاحه (انقطاع شبكة بعد الحفظ): لا تكرار.
+      if (created.reused && created.status === "POSTED") {
+        return {
+          entryId: created.entryId,
+          entryNumber: created.entryNumber,
+          totalAmount: created.totalAmount,
+          status: "POSTED" as const,
+          journalEntryId: null,
+        };
       }
-
-      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
-      if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      // الاعتماد من DRAFT يسمح بتجاوز مسار الإرسال بالكامل. المسودة تُرسل أولاً.
-      if (expense.status !== "SUBMITTED") {
-        throw new BusinessRuleError(
-          `المصروف ليس في حالة قابلة للاعتماد (الحالة: ${expense.status}) — يجب إرساله للاعتماد أولاً`,
-        );
+      if (created.status !== "APPROVED") {
+        if (created.status !== "SUBMITTED") {
+          throw new BusinessRuleError(
+            `لا يمكن صرف المصروف مباشرة من حالة: ${created.status ?? "غير معروفة"}`,
+          );
+        }
+        await this.decideExpenseInTx(tx, session, {
+          entryId: created.entryId,
+          approve: true,
+          reason: approvalReason ?? "صرف واعتماد مباشر بصلاحية الإدارة",
+        });
       }
-
-      const action = input.approve ? "approved" : "rejected";
-      const newStatus = input.approve ? "APPROVED" : "REJECTED";
-
-      await this.expensesRepo.insertExpenseApproval(tx, {
-        entryId: input.entryId,
-        action,
-        decidedBy: session.userId,
-        notes: input.reason ?? null,
-        toStatus: newStatus,
+      const posted = await this.postExpenseInTx(tx, session, {
+        ...payment,
+        entryId: created.entryId,
+        payNow: payment.payNow ?? true,
       });
-
-      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, newStatus);
-      return { ok: true, entryId: input.entryId, status: newStatus, version: expense.version };
+      return {
+        entryId: created.entryId,
+        entryNumber: created.entryNumber,
+        totalAmount: created.totalAmount,
+        status: "POSTED" as const,
+        journalEntryId: posted.journalEntryId,
+      };
     });
+  }
+
+  /** منطق decideExpense داخل معاملة قائمة؛ يُستخدم أيضًا في الصرف المباشر الذري. */
+  private async decideExpenseInTx(
+    tx: any,
+    session: ServerSession,
+    input: DecideExpenseDto,
+  ): Promise<{ ok: boolean; entryId: string; status: string; version: number }> {
+    const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+    const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+    if (!isOwner && !isManager) {
+      throw new AuthorizationError("اعتماد أو رفض المصروفات مقتصر على المدير أو المالك");
+    }
+
+    const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+    if (!expense) throw new NotFoundError("expense entry", input.entryId);
+    // الاعتماد من DRAFT يسمح بتجاوز مسار الإرسال بالكامل. المسودة تُرسل أولاً.
+    if (expense.status !== "SUBMITTED") {
+      throw new BusinessRuleError(
+        `المصروف ليس في حالة قابلة للاعتماد (الحالة: ${expense.status}) — يجب إرساله للاعتماد أولاً`,
+      );
+    }
+
+    const action = input.approve ? "approved" : "rejected";
+    const newStatus = input.approve ? "APPROVED" : "REJECTED";
+
+    await this.expensesRepo.insertExpenseApproval(tx, {
+      entryId: input.entryId,
+      action,
+      decidedBy: session.userId,
+      notes: input.reason ?? null,
+      toStatus: newStatus,
+    });
+
+    await this.expensesRepo.updateExpenseStatus(tx, input.entryId, newStatus);
+    return { ok: true, entryId: input.entryId, status: newStatus, version: expense.version };
   }
 
   async postExpense(
     session: ServerSession,
     input: PostExpenseDto,
   ): Promise<{ ok: boolean; journalEntryId: string }> {
-    return this.txRunner.withTransaction(async (tx) => {
-      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
-      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
-      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError("ترحيل المصروفات مقتصر على المالك أو المدير أو المحاسب");
-      }
+    return this.txRunner.withTransaction((tx) => this.postExpenseInTx(tx, session, input));
+  }
 
-      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
-      if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      // لا يُقبل الترحيل من المسودة مباشرة؛ التدفق المباشر ينشئ المسودة ثم يسجل قرار اعتماد APPROVED قبل post.
-      if (expense.status !== "APPROVED") {
-        throw new BusinessRuleError(
-          `لا يمكن ترحيل المصروف من حالة: ${expense.status} — يجب أن يمر بالاعتماد أولًا`,
-        );
-      }
+  /** منطق postExpense داخل معاملة قائمة؛ يُستخدم أيضًا في الصرف المباشر الذري. */
+  private async postExpenseInTx(
+    tx: any,
+    session: ServerSession,
+    input: PostExpenseDto,
+  ): Promise<{ ok: boolean; journalEntryId: string }> {
+    const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+    const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+    const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+    if (!isOwner && !isManager && !isAccountant) {
+      throw new AuthorizationError("ترحيل المصروفات مقتصر على المالك أو المدير أو المحاسب");
+    }
 
-      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "POSTED");
-
-      // إجمالي المصروف يُقرأ من السطور (المصدر المركزي) لا من رأس القيد.
-      const total = round2(Number(expense.total_amount));
-      const tax = round2(Number(expense.tax_amount));
-      const net = round2(total - tax);
-
-      // حساب الدائن: أولوية لوسيلة الدفع من الكتالوج (عقد القاعدة)،
-      // ثم الحساب البنكي، ثم الصندوق، وإلا ذمم دائنة (استحقاق).
-      // إصلاح: كان السداد الفوري يخرج دائمًا على الصندوق/البنك الحقيقي،
-      // والسداد المؤجل على ذمم 2111 — وهذا صحيح. لكن كان `payment_method_id`
-      // يُهمل عند حفظ الدفعة فيظهر التقرير «نقدي» رغم اختيار البطاقة.
-      const isSupplierExpense = expense.payee_type === "SUPPLIER" && Boolean(expense.supplier_id);
-      const creditAccount = input.payNow
-        ? await this.expensesRepo.resolveVesselAccountCode(tx, {
-            paymentMethodId: input.paymentMethodId,
-            bankAccountId: input.bankAccountId,
-            cashboxId: input.cashboxId,
-          })
-        : isSupplierExpense
-          ? "2111" // ذمم موردين (متطابق مع supplier_ledger)
-          : "2221"; // مصروفات مستحقة الدفع (لغير الموردين)
-
-      const lines: Array<{
-        account_code: string;
-        debit?: number;
-        credit?: number;
-        memo?: string | null;
-      }> = [];
-      const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
-      if (debitBreakdown.length > 0) {
-        for (const row of debitBreakdown) {
-          lines.push({
-            account_code: row.accountCode,
-            debit: round2(row.netAmount),
-            memo: `مصروف ${expense.entry_number}`,
-          });
-        }
-      } else if (net > 0) {
-        lines.push({ account_code: "5411", debit: net, memo: `مصروف ${expense.entry_number}` });
-      }
-      if (tax > 0) {
-        if (expense.tax_recoverable) {
-          // ضريبة قابلة للاسترداد ⇒ أصل ضريبي 1316.
-          lines.push({
-            account_code: "1316",
-            debit: tax,
-            memo: `ضريبة مدخلات مصروف ${expense.entry_number}`,
-          });
-        } else {
-          // ضريبة غير قابلة للاسترداد ⇒ تُرسمل في تكلفة المصروف نفسه (IAS 2 / مبدأ التكلفة).
-          // كان يُقيّدها 1316 دائمًا فيتضخم أصل ضريبي غير مسترد ويُنقص المصروف الفعلي.
-          const firstDebit = lines.find((l) => (l.debit ?? 0) > 0);
-          if (firstDebit) {
-            firstDebit.debit = round2((firstDebit.debit ?? 0) + tax);
-            firstDebit.memo = `${firstDebit.memo ?? ""} + ضريبة غير مستردة`;
-          } else {
-            lines.push({
-              account_code: "5411",
-              debit: tax,
-              memo: `ضريبة غير مستردة مصروف ${expense.entry_number}`,
-            });
-          }
-        }
-      }
-      lines.push({
-        account_code: creditAccount,
-        credit: total,
-        memo: `استحقاق مصروف ${expense.entry_number}`,
-      });
-
-      const todayStr = businessTodayKey();
-      // تاريخ الترحيل يعتمد تاريخ المصروف (الاستحقاق) لا تاريخ الدفع؛
-      // فالمصروف المستحق يُسجَّل في شهره المحاسبي الصحيح.
-      const entryDate = expense.expense_date || input.paymentDate || todayStr;
-      const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
-        tx,
-        session,
-        {
-          memo: `ترحيل مصروف ${expense.entry_number}`,
-          entryDate,
-          sourceType: "expense_entry",
-          sourceId: input.entryId,
-          isSystem: true,
-          lines,
-        },
+    const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+    if (!expense) throw new NotFoundError("expense entry", input.entryId);
+    // لا يُقبل الترحيل من المسودة مباشرة؛ التدفق المباشر ينشئ المسودة ثم يسجل قرار اعتماد APPROVED قبل post.
+    if (expense.status !== "APPROVED") {
+      throw new BusinessRuleError(
+        `لا يمكن ترحيل المصروف من حالة: ${expense.status} — يجب أن يمر بالاعتماد أولًا`,
       );
+    }
 
-      // B5: السداد الفوري يترك أثرًا فعليًا — صف في expense_payments
-      // (المُشغّل tg_expense_payments_sync_entry يحدّث paid_amount/الحالة تلقائيًا).
-      if (input.payNow && total > 0) {
-        await this.expensesRepo.insertExpensePayment(tx, {
-          entryId: input.entryId,
-          amount: total,
-          paymentDate: input.paymentDate ?? todayStr,
-          paymentMethod: input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash"),
-          // الإصلاح: حفظ هوية طريقة الدفع والمرجع (كانا null دائمًا).
-          paymentMethodId: input.paymentMethodId ?? null,
-          cashboxId: input.cashboxId ?? null,
-          bankAccountId: input.bankAccountId ?? null,
-          referenceNo: input.referenceNo ?? null,
-          notes: "سداد فوري عند الترحيل",
-          createdBy: session.userId,
+    await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "POSTED");
+
+    // إجمالي المصروف يُقرأ من السطور (المصدر المركزي) لا من رأس القيد.
+    const total = round2(Number(expense.total_amount));
+    const tax = round2(Number(expense.tax_amount));
+    const net = round2(total - tax);
+
+    // حساب الدائن: أولوية لوسيلة الدفع من الكتالوج (عقد القاعدة)،
+    // ثم الحساب البنكي، ثم الصندوق، وإلا ذمم دائنة (استحقاق).
+    // إصلاح: كان السداد الفوري يخرج دائمًا على الصندوق/البنك الحقيقي،
+    // والسداد المؤجل على ذمم 2111 — وهذا صحيح. لكن كان `payment_method_id`
+    // يُهمل عند حفظ الدفعة فيظهر التقرير «نقدي» رغم اختيار البطاقة.
+    const isSupplierExpense = expense.payee_type === "SUPPLIER" && Boolean(expense.supplier_id);
+    const creditAccount = input.payNow
+      ? await this.expensesRepo.resolveVesselAccountCode(tx, {
+          paymentMethodId: input.paymentMethodId,
+          bankAccountId: input.bankAccountId,
+          cashboxId: input.cashboxId,
+        })
+      : isSupplierExpense
+        ? "2111" // ذمم موردين (متطابق مع supplier_ledger)
+        : "2221"; // مصروفات مستحقة الدفع (لغير الموردين)
+
+    const lines: Array<{
+      account_code: string;
+      debit?: number;
+      credit?: number;
+      memo?: string | null;
+    }> = [];
+    const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
+    if (debitBreakdown.length > 0) {
+      for (const row of debitBreakdown) {
+        lines.push({
+          account_code: row.accountCode,
+          debit: round2(row.netAmount),
+          memo: `مصروف ${expense.entry_number}`,
         });
-        await this.expensesRepo.logExpenseAction(tx, {
-          entryId: input.entryId,
-          action: "payment",
-          actorId: session.userId,
-          fromStatus: "POSTED",
-          notes: `سداد فوري بمبلغ ‎${total.toFixed(2)} عند الترحيل`,
+      }
+    } else if (net > 0) {
+      lines.push({ account_code: "5411", debit: net, memo: `مصروف ${expense.entry_number}` });
+    }
+    if (tax > 0) {
+      if (expense.tax_recoverable) {
+        // ضريبة قابلة للاسترداد ⇒ أصل ضريبي 1316.
+        lines.push({
+          account_code: "1316",
+          debit: tax,
+          memo: `ضريبة مدخلات مصروف ${expense.entry_number}`,
         });
-      } else if (!input.payNow && isSupplierExpense && expense.supplier_id && total > 0) {
-        // H-06: كتابة الالتزام في دفتر المورد ليطابق رصيد 2111 في الأستاذ العام
-        if (typeof this.expensesRepo.writeSupplierLedger === "function") {
-          await this.expensesRepo.writeSupplierLedger(tx, {
-            supplierId: expense.supplier_id,
-            entryType: "EXPENSE",
-            side: "CREDIT",
-            amount: total,
-            referenceType: "expense_entry",
-            referenceId: input.entryId,
-            sourceKey: `EXP-${input.entryId}`,
-            dueDate: expense.due_date ?? null,
-            occurredAt: entryDate,
-            note: `مصروف مستحق ${expense.entry_number}`,
-            actorId: session.userId,
+      } else {
+        // ضريبة غير قابلة للاسترداد ⇒ تُرسمل في تكلفة المصروف نفسه (IAS 2 / مبدأ التكلفة).
+        // كان يُقيّدها 1316 دائمًا فيتضخم أصل ضريبي غير مسترد ويُنقص المصروف الفعلي.
+        const firstDebit = lines.find((l) => (l.debit ?? 0) > 0);
+        if (firstDebit) {
+          firstDebit.debit = round2((firstDebit.debit ?? 0) + tax);
+          firstDebit.memo = `${firstDebit.memo ?? ""} + ضريبة غير مستردة`;
+        } else {
+          lines.push({
+            account_code: "5411",
+            debit: tax,
+            memo: `ضريبة غير مستردة مصروف ${expense.entry_number}`,
           });
         }
       }
-
-      return { ok: true, journalEntryId };
+    }
+    lines.push({
+      account_code: creditAccount,
+      credit: total,
+      memo: `استحقاق مصروف ${expense.entry_number}`,
     });
+
+    const todayStr = businessTodayKey();
+    // تاريخ الترحيل يعتمد تاريخ المصروف (الاستحقاق) لا تاريخ الدفع؛
+    // فالمصروف المستحق يُسجَّل في شهره المحاسبي الصحيح.
+    const entryDate = expense.expense_date || input.paymentDate || todayStr;
+    const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
+      tx,
+      session,
+      {
+        memo: `ترحيل مصروف ${expense.entry_number}`,
+        entryDate,
+        sourceType: "expense_entry",
+        sourceId: input.entryId,
+        isSystem: true,
+        lines,
+      },
+    );
+
+    // B5: السداد الفوري يترك أثرًا فعليًا — صف في expense_payments
+    // (المُشغّل tg_expense_payments_sync_entry يحدّث paid_amount/الحالة تلقائيًا).
+    if (input.payNow && total > 0) {
+      await this.expensesRepo.insertExpensePayment(tx, {
+        entryId: input.entryId,
+        amount: total,
+        paymentDate: input.paymentDate ?? todayStr,
+        paymentMethod: input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash"),
+        // الإصلاح: حفظ هوية طريقة الدفع والمرجع (كانا null دائمًا).
+        paymentMethodId: input.paymentMethodId ?? null,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        referenceNo: input.referenceNo ?? null,
+        notes: "سداد فوري عند الترحيل",
+        createdBy: session.userId,
+      });
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "payment",
+        actorId: session.userId,
+        fromStatus: "POSTED",
+        notes: `سداد فوري بمبلغ ‎${total.toFixed(2)} عند الترحيل`,
+      });
+    } else if (!input.payNow && isSupplierExpense && expense.supplier_id && total > 0) {
+      // H-06: كتابة الالتزام في دفتر المورد ليطابق رصيد 2111 في الأستاذ العام
+      if (typeof this.expensesRepo.writeSupplierLedger === "function") {
+        await this.expensesRepo.writeSupplierLedger(tx, {
+          supplierId: expense.supplier_id,
+          entryType: "EXPENSE",
+          side: "CREDIT",
+          amount: total,
+          referenceType: "expense_entry",
+          referenceId: input.entryId,
+          sourceKey: `EXP-${input.entryId}`,
+          dueDate: expense.due_date ?? null,
+          occurredAt: entryDate,
+          note: `مصروف مستحق ${expense.entry_number}`,
+          actorId: session.userId,
+        });
+      }
+    }
+
+    return { ok: true, journalEntryId };
   }
 
   /** العملة الأساسية للمنشأة من company_settings.currency (افتراضي YER). */

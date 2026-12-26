@@ -262,3 +262,146 @@ export class PurchaseAccumulator {
     };
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  مرتجعات المبيعات (D2)                                              */
+/* ------------------------------------------------------------------ */
+
+export interface SalesReturnLineRow {
+  quantity?: unknown;
+  tax?: unknown;
+  total?: unknown;
+}
+
+/** سطر الفاتورة الأصلي لبند المرتجع (لنصيبه من الخصم والتكلفة). */
+export interface SalesReturnOriginalLine {
+  quantity?: unknown;
+  net_amount?: unknown;
+  line_cost?: unknown;
+}
+
+export interface SalesReturnFigures {
+  quantity: number;
+  /** صافي المرتجع بلا ضريبة. */
+  net: number;
+  tax: number;
+  total: number;
+  /** تكلفة الكمية المرتجعة بنفس تكلفة سطر البيع؛ `null` إن لم تُعرف. */
+  cost: number | null;
+}
+
+/**
+ * أرقام بند مرتجع البيع.
+ *
+ * الصافي بنسبة الكمية من صافي سطر البيع الأصلي (فيشمل نصيبه من خصم الرأس كما في
+ * قيد الإيراد)، وإن غاب السطر الأصلي فالصافي = الإجمالي − الضريبة. التكلفة بنفس
+ * النسبة من تكلفة سطر البيع، فيعود هامش المرتجع على نفس أساس هامش البيع.
+ */
+export function salesReturnFigures(
+  row: SalesReturnLineRow,
+  original?: SalesReturnOriginalLine | null,
+): SalesReturnFigures {
+  const quantity = toNumber(row.quantity);
+  const tax = toNumber(row.tax);
+  const total = toNumber(row.total);
+  const originalQuantity = toNumber(original?.quantity);
+  const ratio = originalQuantity > 0 ? Math.min(1, quantity / originalQuantity) : null;
+  const net =
+    ratio !== null && original?.net_amount !== null && original?.net_amount !== undefined
+      ? round2(toNumber(original.net_amount) * ratio)
+      : round2(total - tax);
+  const cost =
+    ratio === null ||
+    original?.line_cost === null ||
+    original?.line_cost === undefined ||
+    original?.line_cost === ""
+      ? null
+      : round2(toNumber(original.line_cost) * ratio);
+  return { quantity, net, tax, total, cost };
+}
+
+export interface SalesReturnTotals {
+  returnedQuantity: number;
+  salesReturns: number;
+  returnsTax: number;
+  returnsTotal: number;
+  returnedCost: number;
+  returnLines: number;
+  uncostedReturnLines: number;
+}
+
+export class SalesReturnAccumulator {
+  private q = 0;
+  private net = 0;
+  private tax = 0;
+  private total = 0;
+  private cost = 0;
+  private costedNet = 0;
+  private lines = 0;
+  private uncosted = 0;
+
+  add(figures: SalesReturnFigures): this {
+    this.lines += 1;
+    this.q += figures.quantity;
+    this.net += figures.net;
+    this.tax += figures.tax;
+    this.total += figures.total;
+    if (figures.cost === null) this.uncosted += 1;
+    else {
+      this.cost += figures.cost;
+      this.costedNet += figures.net;
+    }
+    return this;
+  }
+
+  /** صافي مرتجعات الأسطر محسوبة التكلفة (يُطرح من وعاء الربح). */
+  costedNetReturns(): number {
+    return round2(this.costedNet);
+  }
+
+  result(): SalesReturnTotals {
+    return {
+      returnedQuantity: round2(this.q),
+      salesReturns: round2(this.net),
+      returnsTax: round2(this.tax),
+      returnsTotal: round2(this.total),
+      returnedCost: round2(this.cost),
+      returnLines: this.lines,
+      uncostedReturnLines: this.uncosted,
+    };
+  }
+}
+
+export interface SalesAfterReturns {
+  netSalesAfterReturns: number;
+  costAfterReturns: number | null;
+  grossMarginAfterReturns: number | null;
+  marginPercentageAfterReturns: number | null;
+}
+
+/** صافي المبيعات والهامش بعد طرح المرتجع، على وعاء الأسطر محسوبة التكلفة فقط. */
+export function salesAfterReturns(
+  sales: SalesTotals,
+  returns: SalesReturnAccumulator,
+): SalesAfterReturns {
+  const r = returns.result();
+  const netSalesAfterReturns = round2(sales.netSales - r.salesReturns);
+  if (sales.totalCost === null) {
+    return {
+      netSalesAfterReturns,
+      costAfterReturns: null,
+      grossMarginAfterReturns: null,
+      marginPercentageAfterReturns: null,
+    };
+  }
+  const costAfterReturns = round2(sales.totalCost - r.returnedCost);
+  const costedBase = round2(sales.costedNetSales - returns.costedNetReturns());
+  const grossMarginAfterReturns = round2(costedBase - costAfterReturns);
+  return {
+    netSalesAfterReturns,
+    costAfterReturns,
+    grossMarginAfterReturns,
+    marginPercentageAfterReturns:
+      costedBase > 0 ? round2((grossMarginAfterReturns / costedBase) * 100) : null,
+  };
+}

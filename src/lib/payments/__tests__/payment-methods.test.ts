@@ -72,13 +72,22 @@ assert.ok(
   !(getPaymentMethodDefinition("credit")?.allowedContexts ?? []).includes("customer_collection"),
 );
 
-assert.deepEqual(Object.keys(PAYMENT_METHOD_ICON_ASSETS).sort(), ["floosak", "jaib", "one_cash"]);
+assert.deepEqual(Object.keys(PAYMENT_METHOD_ICON_ASSETS).sort(), [
+  "floosak",
+  "jaib",
+  "mobile_money",
+  "one_cash",
+]);
 assert.equal(paymentMethodIconAsset("floosak")?.src, "/yemeni_wallet_icons_svg/floosak.svg");
 assert.equal(paymentMethodIconAsset("one_cash")?.src, "/yemeni_wallet_icons_svg/one-cash.svg");
+assert.equal(paymentMethodIconAsset("jaib")?.src, "/yemeni_wallet_icons_svg/jaib-round.svg");
+assert.equal(paymentMethodIconAsset("jaib")?.round, true);
+// «محفظة إلكترونية» العامة ترتدي شعار جيب لأنها المحفظة الافتراضية (1131).
 assert.equal(
-  paymentMethodIconAsset("jaib")?.src,
-  "/yemeni_wallet_icons_svg/%D8%B4%D8%B9%D8%A7%D8%B1-%D9%85%D8%AD%D9%81%D8%B7%D8%A9-%D8%AC%D9%8A%D8%A8.svg",
+  paymentMethodIconAsset("mobile_money")?.src,
+  "/yemeni_wallet_icons_svg/jaib-round.svg",
 );
+assert.equal(paymentMethodIconAsset("toString"), undefined);
 assert.equal(paymentMethodIconAsset("unknown"), undefined);
 assert.equal(paymentMethodIconAsset("purple-wallet"), undefined);
 
