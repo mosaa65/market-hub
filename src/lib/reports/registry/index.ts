@@ -1634,9 +1634,44 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   REPORT_ITEM_CLASSIFICATION_GAPS,
 ];
 
+/** حالات الفواتير المحتسبة افتراضياً: كل الحالات عدا المسودة والملغاة والمرتجعة كلياً (D3، D4). */
+const DEFAULT_DOCUMENT_STATUSES = ["confirmed", "paid", "unpaid", "partial", "received"];
+
+/**
+ * عقد القسم 7.2 لكل تقرير (R1): البعد الثابت للتجميع، والفلاتر الإلزامية، والحالات
+ * الافتراضية لتقارير المستندات. يُدمج فوق التعريف حتى يبقى في مكان واحد قابل للمراجعة.
+ */
+const REPORT_CONTRACTS: Record<string, Partial<ReportDefinition>> = {
+  "rep-sales-product": { fixedDimension: "product" },
+  "rep-sales-customer": { fixedDimension: "customer" },
+  "rep-sales-branch": { fixedDimension: "branch" },
+  "rep-sales-warehouse": { fixedDimension: "warehouse" },
+  "rep-customers-sales-turnover": { fixedDimension: "customer" },
+  "rep-suppliers-payables": { fixedDimension: "supplier" },
+  "rep-inventory-item-card": { requiredFilters: ["productId"] },
+};
+
+const DOCUMENT_SOURCES = new Set([
+  "sales_register",
+  "purchase_register",
+  "sales_invoice_register",
+  "purchase_invoice_register",
+]);
+
+function withContract(definition: ReportDefinition): ReportDefinition {
+  const contract = REPORT_CONTRACTS[definition.id] ?? {};
+  const statuses =
+    DOCUMENT_SOURCES.has(definition.dataSourceName) &&
+    definition.domain !== "operations_audit" &&
+    !definition.defaultStatuses
+      ? { defaultStatuses: DEFAULT_DOCUMENT_STATUSES }
+      : {};
+  return { ...definition, ...statuses, ...contract };
+}
+
 export class ReportRegistry {
   private static reports: Map<string, ReportDefinition> = new Map(
-    REPORT_DEFINITIONS.map((r) => [r.id, r]),
+    REPORT_DEFINITIONS.map((r) => [r.id, withContract(r)]),
   );
 
   static register(definition: ReportDefinition): void {

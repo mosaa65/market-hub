@@ -336,7 +336,9 @@ export async function computePostingStatus(supabase: any, filters: AnyFilters, s
     rows.push({
       id: `${kind}:${row.invoice_id}`,
       document_type: kind,
-      invoice_id: row.invoice_id,
+      // رابط الصف يفتح فاتورة البيع من `invoice_id`؛ فاتورة الشراء لها مفتاحها حتى لا تُفتح كبيع.
+      invoice_id: kind === "sale" ? row.invoice_id : null,
+      purchase_invoice_id: kind === "purchase" ? row.invoice_id : null,
       invoice_number: row.invoice_number,
       created_at: row.created_at,
       party_name: party,

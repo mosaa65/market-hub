@@ -6,7 +6,12 @@ import { resolveDateRangeBoundaries } from "../rules";
 import { orSearchFilter } from "./shared";
 
 /** الحالات المستبعدة افتراضياً من الإجماليات حين لا يختار المستخدم حالة. */
-export const DEFAULT_EXCLUDED_STATUSES = ["cancelled"] as const;
+/**
+ * الحالات المستبعدة افتراضياً (D3، D4): المسودة غير مؤكدة، والملغاة، والمرتجعة كلياً.
+ * تدخل فقط إذا اختارها المستخدم صراحة في فلتر الحالة. مرتجعات الفاتورة المستبعدة
+ * تُستبعد معها عبر `statusIncluded` فلا يظهر مرتجع بلا بيعه.
+ */
+export const DEFAULT_EXCLUDED_STATUSES = ["draft", "cancelled", "returned"] as const;
 
 type AnyFilters = Record<string, any>;
 
