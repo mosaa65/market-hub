@@ -8,12 +8,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  adjustPostedOpeningDocument,
   createOpeningDocument,
   fetchOpeningDocumentById,
   fetchOpeningLines,
   postOpeningDocument,
   updateOpeningDocument,
+  isOpeningReversalDoc,
   type OpeningLineDraft,
+  type OpeningStatus,
 } from "@/lib/opening-balances";
 import { todayKey } from "@/lib/time/business-date";
 import { useOpeningDraftTotals } from "./use-draft-totals";
@@ -35,6 +38,9 @@ export function useOpeningEntry(editDocumentId?: string) {
   const [notes, setNotes] = useState("");
   const [editingId, setEditingId] = useState<string | null>(editDocumentId ?? null);
   const [editDocumentNumber, setEditDocumentNumber] = useState<string | null>(null);
+  /** حالة المستند المحمَّل للتعديل: المسودة تُحدَّث مباشرة، والمرحّل بقيد تسوية بالفرق. */
+  const [editStatus, setEditStatus] = useState<OpeningStatus | null>(null);
+  const [adjustReason, setAdjustReason] = useState("");
   const [editLoading, setEditLoading] = useState(Boolean(editDocumentId));
   const [editHydrated, setEditHydrated] = useState(!editDocumentId);
   const [editLoadError, setEditLoadError] = useState<string | null>(null);
@@ -45,6 +51,7 @@ export function useOpeningEntry(editDocumentId?: string) {
     setEditingId(editDocumentId ?? null);
     if (!editDocumentId) {
       setEditDocumentNumber(null);
+      setEditStatus(null);
       setEditLoading(false);
       setEditHydrated(true);
       setEditLoadError(null);
@@ -66,7 +73,14 @@ export function useOpeningEntry(editDocumentId?: string) {
         if (!doc) {
           throw new Error("المستند الافتتاحي المطلوب غير موجود");
         }
+        if (doc.status === "REVERSED") {
+          throw new Error("هذا القيد معكوس ولا يمكن تعديله");
+        }
+        if (isOpeningReversalDoc(doc)) {
+          throw new Error("مستند العكس لا يُعدَّل — عدّل القيد الأصلي أو أنشئ قيداً جديداً");
+        }
         setEditDocumentNumber(doc.document_number);
+        setEditStatus(doc.status);
         setEffectiveDate(doc.effective_date || todayKey());
         setNotes(doc.notes ?? "");
         // السطر التلقائي لرأس المال (3111) المولد آلياً لا يُكرر داخل الشبكة إن كان غير مدخل يدوياً،
@@ -98,6 +112,9 @@ export function useOpeningEntry(editDocumentId?: string) {
             ref_type: line.ref_type,
             ref_id: line.ref_id,
             ledger_account_code: line.ledger_account_code,
+            currency_code: line.currency_code ?? null,
+            exchange_rate: line.exchange_rate != null ? Number(line.exchange_rate) : null,
+            original_amount: line.original_amount != null ? Number(line.original_amount) : null,
           })),
         );
         setEditHydrated(true);
@@ -128,6 +145,24 @@ export function useOpeningEntry(editDocumentId?: string) {
         lines: cleanLines,
         notes: notes.trim() ? notes.trim() : null,
       };
+      if (editingId && editStatus === "POSTED") {
+        const reason = adjustReason.trim();
+        if (!reason) throw new Error("اكتب سبب تعديل القيد المرحّل قبل الاعتماد");
+        await adjustPostedOpeningDocument({
+          documentId: editingId,
+          lines: cleanLines,
+          notes: payload.notes,
+          reason,
+        });
+        return {
+          documentId: editingId,
+          documentNumber: editDocumentNumber,
+          postImmediate: true,
+          adjusted: true,
+          totalBalanced: Math.max(totals.debit, totals.credit),
+          lineCount: draft.length,
+        };
+      }
       const documentId = editingId
         ? await updateOpeningDocument({ documentId: editingId, ...payload })
         : await createOpeningDocument(payload);
@@ -137,16 +172,21 @@ export function useOpeningEntry(editDocumentId?: string) {
         documentId,
         documentNumber: docSummary?.document_number ?? editDocumentNumber ?? null,
         postImmediate,
+        adjusted: false,
         totalBalanced: Math.max(totals.debit, totals.credit),
         lineCount: draft.length,
       };
     },
-    onSuccess: ({ postImmediate }) => {
+    onSuccess: ({ postImmediate, adjusted }) => {
       setError(null);
+      setAdjustReason("");
+      setEditStatus(null);
       setNotice(
-        postImmediate
-          ? "تم حفظ القيد وترحيله إلى دفتر الأستاذ — القيد متوازن برأس المال (حـ/ 3111)"
-          : "تم حفظ القيد كمسودة متوازنة — يمكن ترحيله من السجل",
+        adjusted
+          ? "تم اعتماد التعديل وترحيل الفرق بقيد تسوية — القيد الأصلي محفوظ في سجل المراجعات"
+          : postImmediate
+            ? "تم حفظ القيد وترحيله إلى دفتر الأستاذ — القيد متوازن برأس المال (حـ/ 3111)"
+            : "تم حفظ القيد كمسودة متوازنة — يمكن ترحيله من السجل",
       );
       setDraft([]);
       setNotes("");
@@ -217,6 +257,10 @@ export function useOpeningEntry(editDocumentId?: string) {
     setNotes,
     editingId,
     editDocumentNumber,
+    editStatus,
+    isPostedEdit: Boolean(editingId) && editStatus === "POSTED",
+    adjustReason,
+    setAdjustReason,
     editLoading,
     editHydrated,
     editLoadError,

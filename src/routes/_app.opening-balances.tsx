@@ -37,8 +37,8 @@ import {
   Building2,
   Scale,
   Coins,
-  Plus,
   Loader2,
+  Pencil,
   Package,
 } from "lucide-react";
 
@@ -67,15 +67,19 @@ import {
   fetchStockWarehouses,
   postOpeningDocument,
   reverseOpeningDocument,
+  isOpeningReversalDoc,
   yer,
   type OpeningSummary,
 } from "@/lib/opening-balances";
 import { RecordsView } from "@/components/ui/records-view";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
-import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { RecordsColumnPicker } from "@/components/ui/records-column-picker";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { IconButton } from "@/components/ui/icon-button";
+import { defaultDateFilterValues } from "@/lib/records/filter-settings";
 import {
+  TableToolbar,
   applyFilters,
   type FilterDefinition,
   type FilterValues,
@@ -129,6 +133,8 @@ interface OpeningLogRow {
   created_at?: string;
   status: "DRAFT" | "POSTED" | "REVERSED";
   is_reversal: boolean;
+  /** 1 = لم يُعدَّل؛ يزيد مع كل تعديل مرحّل بقيد تسوية. */
+  revision_count: number;
   notes: string | null;
   total_debits: number;
   total_credits: number;
@@ -169,6 +175,59 @@ function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
   }
 }
 
+/** شرائح الفلترة السريعة للحالة. */
+type OpeningQuickFilter = "all" | "DRAFT" | "POSTED" | "REVERSED" | "EDITED";
+
+function rowMatchesQuick(row: OpeningLogRow, filter: OpeningQuickFilter): boolean {
+  switch (filter) {
+    case "POSTED":
+      return row.status === "POSTED" && !row.is_reversal;
+    case "DRAFT":
+      return row.status === "DRAFT";
+    case "REVERSED":
+      // المعكوس ومستند عكسه معاً، كما يحسبهما عدّاد الشريحة.
+      return row.status === "REVERSED" || row.is_reversal;
+    case "EDITED":
+      return row.revision_count > 1;
+    default:
+      return true;
+  }
+}
+
+function rowMatchesStatusFilter(row: OpeningLogRow, status: string): boolean {
+  switch (status) {
+    case "REVERSAL":
+      return row.is_reversal;
+    case "EDITED":
+      return row.revision_count > 1;
+    case "POSTED":
+      return row.status === "POSTED" && !row.is_reversal;
+    default:
+      return row.status === status;
+  }
+}
+
+/**
+ * المسودة تُعدَّل مباشرة، والمرحّل يُعدَّل بقيد تسوية بالفرق. المعكوس ومستند العكس
+ * لا يُعدَّلان (أثرهما ملغى أو هو إلغاء لقيد آخر).
+ */
+function canEditRow(row: OpeningLogRow): boolean {
+  if (row.is_reversal) return false;
+  return row.status === "DRAFT" || row.status === "POSTED";
+}
+
+/** عمود القيمة الخاص بكل نوع قيد — يظهر تلقائياً عند الفلترة بذلك النوع. */
+const SECTION_COLUMN_BY_KIND: Partial<Record<OpeningKindFilter, string>> = {
+  STOCK: "stock_amount",
+  RECEIVABLE: "receivable_amount",
+  PAYABLE: "payable_amount",
+  CASH: "cash_amount",
+  BANK: "bank_amount",
+  ASSET: "asset_amount",
+  LIABILITY: "liability_amount",
+  CAPITAL: "capital_amount",
+};
+
 /** وصف مختصر لمحتوى القيد في السجل والبطاقات. */
 function rowCategoryLabel(row: OpeningLogRow): string {
   const parts: string[] = [];
@@ -201,19 +260,18 @@ export function OpeningBalancesPage() {
   /* ------------------------------ حالة السجل ------------------------------ */
   const [viewMode, setViewMode] = usePersistedViewMode("opening-balances", "table");
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "DRAFT" | "POSTED" | "REVERSED">("all");
-  const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
-  void setKindFilter;
+  const [statusFilter, setStatusFilter] = useState<OpeningQuickFilter>("all");
   const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [sortOpen, setSortOpen] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterValues>({});
+  // الفترة الافتراضية المحفوظة في «إعدادات الفلترة» تُطبَّق عند فتح الشاشة (نفس سلوك المبيعات).
+  const [filters, setFilters] = useState<FilterValues>(() =>
+    defaultDateFilterValues("opening-balances", "effective_date"),
+  );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [targetReverseRow, setTargetReverseRow] = useState<OpeningLogRow | null>(null);
   const [reverseReason, setReverseReason] = useState("");
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [postingId, setPostingId] = useState<string | null>(null);
-  const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
+  const openingColumns = useColumnVisibility("opening-balances-v2", OPENING_BALANCES_COLUMNS);
 
   // ── اشتراك ريل تايم لتحديث السجلات والقيود فورياً عبر RealtimeManager ────────
   useRealtimeSubscription({
@@ -296,8 +354,7 @@ export function OpeningBalancesPage() {
 
   /* -------------------------------- البيانات ------------------------------- */
 
-  const isReversalDoc = (doc: any) =>
-    Boolean(doc.reverses_document_id) || doc.document_number?.startsWith("OBR-");
+  const isReversalDoc = (doc: OpeningSummary) => isOpeningReversalDoc(doc);
 
   const unifiedRows = useMemo<OpeningLogRow[]>(
     () =>
@@ -312,6 +369,7 @@ export function OpeningBalancesPage() {
           created_at: (doc as any).created_at,
           status: doc.status,
           is_reversal: isReversal,
+          revision_count: Number(doc.revision_count || 1),
           notes: doc.notes,
           total_debits: Number(doc.total_debits || 0),
           total_credits: Number(doc.total_credits || 0),
@@ -338,9 +396,21 @@ export function OpeningBalancesPage() {
       posted: unifiedRows.filter((row) => row.status === "POSTED" && !row.is_reversal).length,
       draft: unifiedRows.filter((row) => row.status === "DRAFT").length,
       reversed: unifiedRows.filter((row) => row.status === "REVERSED" || row.is_reversal).length,
+      edited: unifiedRows.filter((row) => row.revision_count > 1).length,
     }),
     [unifiedRows],
   );
+
+  const kindCounts = useMemo(() => {
+    const counts = {} as Record<OpeningKindFilter, number>;
+    for (const filter of KIND_FILTERS) {
+      counts[filter.id] =
+        filter.id === "all"
+          ? unifiedRows.length
+          : unifiedRows.filter((row) => rowMatchesKind(row, filter.id)).length;
+    }
+    return counts;
+  }, [unifiedRows]);
 
   const openingFilterDefinitions: FilterDefinition[] = useMemo(
     () => [
@@ -353,48 +423,50 @@ export function OpeningBalancesPage() {
           label: filter.label,
         })),
       },
+      {
+        key: "status",
+        label: "الحالة",
+        type: "select",
+        options: [
+          { value: "DRAFT", label: "مسودة غير مرحلة" },
+          { value: "POSTED", label: "مرحَّل" },
+          { value: "REVERSED", label: "معكوس" },
+          { value: "REVERSAL", label: "قيد عكسي" },
+          { value: "EDITED", label: "معدَّل بقيد تسوية" },
+        ],
+      },
       { key: "effective_date", label: "تاريخ السريان", type: "date-range" },
+      { key: "total_debits", label: "إجمالي القيد", type: "number-range" },
     ],
     [],
   );
 
-  const activeFilterCount = useMemo(
-    () =>
-      Object.values(filters).filter((value) => {
-        if (value == null) return false;
-        if (typeof value === "string") return value !== "";
-        return Boolean(value.from || value.to);
-      }).length,
-    [filters],
-  );
-
   const filteredRows = useMemo(() => {
     let list = unifiedRows;
-    if (statusFilter !== "all") list = list.filter((row) => row.status === statusFilter);
-    if (kindFilter !== "all") list = list.filter((row) => rowMatchesKind(row, kindFilter));
+    if (statusFilter !== "all") list = list.filter((row) => rowMatchesQuick(row, statusFilter));
+    const kind = typeof filters.kind === "string" ? (filters.kind as OpeningKindFilter) : "";
+    if (kind) list = list.filter((row) => rowMatchesKind(row, kind));
+    const status = typeof filters.status === "string" ? filters.status : "";
+    if (status) list = list.filter((row) => rowMatchesStatusFilter(row, status));
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       list = list.filter(
         (row) =>
           row.document_number.toLowerCase().includes(q) ||
           row.effective_date.includes(q) ||
+          rowCategoryLabel(row).toLowerCase().includes(q) ||
+          String(row.total_debits).includes(q) ||
           (row.notes && row.notes.toLowerCase().includes(q)),
       );
     }
+    const { kind: _kind, status: _status, ...rest } = filters;
     return applyFilters(
       list,
-      filters,
-      {
-        kind: (row) => {
-          const first = KIND_FILTERS.find(
-            (filter) => filter.id !== "all" && rowMatchesKind(row, filter.id),
-          );
-          return first?.id ?? "";
-        },
-      },
+      rest,
+      { total_debits: (row) => row.total_debits },
       { dateAccessors: { effective_date: (row) => row.effective_date } },
     );
-  }, [unifiedRows, statusFilter, kindFilter, searchQuery, filters]);
+  }, [unifiedRows, statusFilter, searchQuery, filters]);
 
   const sortedRows = useMemo(() => {
     if (!sort?.key) {
@@ -435,25 +507,36 @@ export function OpeningBalancesPage() {
 
   const sortOptions: SortOption[] = useMemo(
     () => [
-      { value: "", label: "الافتراضي (الأحدث أولاً)" },
-      { value: "document_number", label: "رقم السند" },
-      { value: "effective_date", label: "تاريخ السريان" },
-      { value: "status", label: "الحالة" },
-      { value: "total_debits", label: "إجمالي المدين" },
-      { value: "total_credits", label: "إجمالي الدائن" },
+      { value: "effective_date:desc", label: "الأحدث تاريخاً" },
+      { value: "effective_date:asc", label: "الأقدم تاريخاً" },
+      { value: "total_debits:desc", label: "الأعلى قيمة (الإجمالي)" },
+      { value: "total_debits:asc", label: "الأقل قيمة (الإجمالي)" },
+      { value: "stock_amount:desc", label: "الأعلى قيمة مخزون" },
+      { value: "receivable_amount:desc", label: "الأعلى ذمم عملاء" },
+      { value: "payable_amount:desc", label: "الأعلى ذمم موردين" },
+      { value: "document_number:asc", label: "رقم السند" },
+      { value: "status:asc", label: "الحالة" },
     ],
     [],
   );
 
+  /*
+   * المؤشرات تعكس الأرصدة السارية فقط: القيود المرحّلة غير المعكوسة. القيد المعكوس
+   * ومستند عكسه (OBR-…) يلغي أحدهما الآخر، فإضافتهما كانت تضاعف الإجماليات.
+   */
   const kpiData = useMemo(() => {
     const list = documents.data ?? [];
+    const effective = list.filter((doc) => doc.status === "POSTED" && !isOpeningReversalDoc(doc));
     return {
-      totalDebits: list.reduce((acc, doc) => acc + Number(doc.total_debits || 0), 0),
-      totalCredits: list.reduce((acc, doc) => acc + Number(doc.total_credits || 0), 0),
-      postedCount: list.filter((doc) => doc.status === "POSTED").length,
+      totalDebits: effective.reduce((acc, doc) => acc + Number(doc.total_debits || 0), 0),
+      totalCredits: effective.reduce((acc, doc) => acc + Number(doc.total_credits || 0), 0),
+      postedCount: effective.length,
       draftCount: list.filter((doc) => doc.status === "DRAFT").length,
     };
   }, [documents.data]);
+
+  const openEdit = (row: OpeningLogRow) =>
+    void navigate({ to: "/opening-balances/create", search: { edit: row.id } } as never);
 
   /* -------------------------- الانتقال إلى الإنشاء -------------------------- */
 
@@ -575,25 +658,35 @@ export function OpeningBalancesPage() {
       header: "الحالة",
       sortable: true,
       cell: (row) => (
-        <Pill
-          tone={
-            row.is_reversal
-              ? "rose"
+        <div className="flex flex-wrap items-center gap-1">
+          <Pill
+            tone={
+              row.is_reversal
+                ? "rose"
+                : row.status === "POSTED"
+                  ? "emerald"
+                  : row.status === "REVERSED"
+                    ? "rose"
+                    : "amber"
+            }
+          >
+            {row.is_reversal
+              ? "قيد عكسي"
               : row.status === "POSTED"
-                ? "emerald"
+                ? "مرحَّل نهائياً"
                 : row.status === "REVERSED"
-                  ? "rose"
-                  : "amber"
-          }
-        >
-          {row.is_reversal
-            ? "قيد عكسي"
-            : row.status === "POSTED"
-              ? "مرحَّل نهائياً"
-              : row.status === "REVERSED"
-                ? "معكوس"
-                : "مسودة غير مرحلة"}
-        </Pill>
+                  ? "معكوس"
+                  : "مسودة غير مرحلة"}
+          </Pill>
+          {row.revision_count > 1 && (
+            <span
+              className="rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+              title={row.opening?.last_edit_reason ?? undefined}
+            >
+              معدَّل ×{row.revision_count - 1}
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -642,30 +735,61 @@ export function OpeningBalancesPage() {
       key: "actions",
       header: "الإجراءات المتاحة",
       align: "center",
-      width: "w-44",
+      width: "w-[120px]",
       cell: (row) => (
         <div
-          className="flex items-center justify-center gap-1.5"
+          className="inline-flex items-center justify-center gap-1.5"
           onClick={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={() => setSelectedKey(row.key)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            title="عرض التفاصيل"
-          >
-            <Eye className="size-3.5" />
-            <span className="hidden sm:inline">تفاصيل</span>
-          </button>
+          {canEditRow(row) && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              round
+              ariaLabel={
+                row.status === "POSTED" ? "تعديل القيد (قيد تسوية بالفرق)" : "تعديل المسودة"
+              }
+              icon={<Pencil />}
+              onClick={(event) => {
+                event.stopPropagation();
+                openEdit(row);
+              }}
+            />
+          )}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            tooltip
+            round
+            ariaLabel="عرض التفاصيل"
+            icon={<Eye />}
+            onClick={(event) => {
+              event.stopPropagation();
+              setSelectedKey(row.key);
+            }}
+          />
         </div>
       ),
     },
   ];
 
+  /*
+   * الأعمدة حسب نوع السجل: عند فلترة نوع قيد (مخزون، عملاء…) يظهر عمود قيمته
+   * تلقائياً حتى لو أخفاه المستخدم من قائمة الأعمدة.
+   */
+  const forcedKindColumn =
+    typeof filters.kind === "string" && filters.kind
+      ? SECTION_COLUMN_BY_KIND[filters.kind as OpeningKindFilter]
+      : undefined;
   const documentColumns = useMemo(
-    () => allColumns.filter((column) => openingColumns.visibility[column.key] !== false),
+    () =>
+      allColumns.filter(
+        (column) =>
+          column.key === forcedKindColumn || openingColumns.visibility[column.key] !== false,
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [openingColumns.visibility],
+    [openingColumns.visibility, forcedKindColumn],
   );
 
   /* --------------------------------- العرض --------------------------------- */
@@ -673,7 +797,7 @@ export function OpeningBalancesPage() {
   // الحارس (ModuleGuard) في الـ layout الأعلى، فلا يُكرَّر هنا.
   return (
     <div className="w-full space-y-3" dir="rtl">
-      {/* شريط العنوان + زر إنشاء قيد جديد */}
+      {/* شريط العنوان — الإنشاء يتم من قائمة الأرصدة الافتتاحية الجانبية */}
       <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <div>
           <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
@@ -683,15 +807,6 @@ export function OpeningBalancesPage() {
             كل القيود المحاسبية الافتتاحية وتفاصيلها وحالة ترحيلها
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => void navigate({ to: "/opening-balances/create" } as never)}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
-        >
-          <Plus className="size-4" />
-          <span>إنشاء قيد افتتاحي جديد</span>
-        </button>
       </div>
 
       <QueryErrorGuard
@@ -700,21 +815,21 @@ export function OpeningBalancesPage() {
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <VortexMetricCard
-          title="إجمالي الأصول المدينة"
+          title="إجمالي الأصول المدينة (السارية)"
           value={yer(kpiData.totalDebits)}
           type="currency"
           currency={false}
           icon={<TrendingUp className="size-4 text-emerald-500" />}
         />
         <VortexMetricCard
-          title="إجمالي الالتزامات الدائنة"
+          title="إجمالي الالتزامات الدائنة (السارية)"
           value={yer(kpiData.totalCredits)}
           type="currency"
           currency={false}
           icon={<TrendingDown className="size-4 text-rose-500" />}
         />
         <VortexMetricCard
-          title="القيود المرحَّلة نهائياً"
+          title="القيود المرحَّلة السارية"
           value={kpiData.postedCount}
           type="count"
           currency={false}
@@ -734,30 +849,51 @@ export function OpeningBalancesPage() {
       <RecordsView
         toolbar={
           <>
-            <RecordsToolbar
-              sticky={false}
-              searchValue={searchQuery}
-              onSearchChange={setSearchQuery}
-              searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-              resultCount={sortedRows.length}
-              filterLabel="فلترة"
-              activeFilterCount={activeFilterCount}
-              onFilterOpen={() => setFiltersOpen(true)}
-              onClearFilters={() => setFilters({})}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              viewModes={["table", "cards"]}
-              onSortOpen={() => setSortOpen(true)}
-              sortActive={Boolean(sort?.key)}
-              sortLabel="ترتيب"
-              columns={openingColumns.available}
-              columnVisibility={openingColumns.visibility}
-              onToggleColumn={openingColumns.toggle}
-              onResetColumns={openingColumns.reset}
+            <TableToolbar
+              lang="ar"
+              search={{
+                value: searchQuery,
+                onValueChange: setSearchQuery,
+                placeholder: "بحث برقم السند أو التاريخ أو النوع أو المبلغ أو الملاحظات…",
+                dir: "rtl",
+                resultCount: sortedRows.length,
+              }}
+              filters={{
+                definitions: openingFilterDefinitions,
+                values: filters,
+                onValueChange: setFilters,
+                settingsScope: "opening-balances",
+              }}
+              sort={{
+                options: sortOptions,
+                value: sort?.key ? `${sort.key}:${sort.direction}` : "",
+                onValueChange: (value) => {
+                  if (!value) return setSort(null);
+                  const [key, direction] = value.split(":");
+                  setSort({ key, direction: direction === "desc" ? "desc" : "asc" });
+                },
+              }}
+              viewToggle={
+                <div className="flex items-center gap-1.5">
+                  {viewMode === "table" && (
+                    <RecordsColumnPicker
+                      columns={openingColumns.available}
+                      visibility={openingColumns.visibility}
+                      onToggle={openingColumns.toggle}
+                      onReset={openingColumns.reset}
+                    />
+                  )}
+                  <RecordsViewToggle
+                    value={viewMode}
+                    onChange={setViewMode}
+                    modes={["table", "cards"]}
+                  />
+                </div>
+              }
             >
               <QuickFilterBar
                 value={statusFilter}
-                onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+                onChange={(id) => setStatusFilter(id as OpeningQuickFilter)}
                 ariaLabel="فلترة أرصدة الافتتاح السريعة"
                 items={[
                   { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
@@ -769,6 +905,12 @@ export function OpeningBalancesPage() {
                   },
                   { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
                   {
+                    id: "EDITED",
+                    label: "المعدَّلة",
+                    count: openingCounts.edited,
+                    tone: "info",
+                  },
+                  {
                     id: "REVERSED",
                     label: "المعكوسة",
                     count: openingCounts.reversed,
@@ -776,18 +918,25 @@ export function OpeningBalancesPage() {
                   },
                 ]}
               />
-            </RecordsToolbar>
-
-            <RecordsFilterPanel
-              open={filtersOpen}
-              onClose={() => setFiltersOpen(false)}
-              definitions={openingFilterDefinitions}
-              values={filters}
-              onSubmit={(next) => {
-                setFilters(next);
-                setFiltersOpen(false);
-              }}
-            />
+              <QuickFilterBar
+                value={typeof filters.kind === "string" && filters.kind ? filters.kind : "all"}
+                onChange={(id) =>
+                  setFilters((prev) => {
+                    const next = { ...prev };
+                    if (id === "all") delete next.kind;
+                    else next.kind = id;
+                    return next;
+                  })
+                }
+                ariaLabel="فلترة سريعة حسب نوع القيد"
+                items={KIND_FILTERS.map((filter) => ({
+                  id: filter.id,
+                  label: filter.label,
+                  count: kindCounts[filter.id],
+                  tone: filter.id === "all" ? "primary" : "info",
+                }))}
+              />
+            </TableToolbar>
           </>
         }
         rows={sortedRows}
@@ -873,7 +1022,7 @@ export function OpeningBalancesPage() {
         empty={{
           title: "لا توجد قيود افتتاحية مسجلة",
           description:
-            "اضغط «إنشاء قيد افتتاحي جديد» لتسجيل أرصدة المخزون أو العملاء أو الموردين أو الصناديق والبنوك.",
+            "أنشئ قيداً افتتاحياً من قائمة «الأرصدة الافتتاحية» لتسجيل أرصدة المخزون أو العملاء أو الموردين أو الصناديق والبنوك.",
           icon: <BookOpen className="size-6 text-primary" />,
         }}
       />
@@ -908,6 +1057,29 @@ export function OpeningBalancesPage() {
                 <span>طباعة سند القيد (PDF)</span>
               </button>
 
+              {(selected.status === "DRAFT" ||
+                (selected.status === "POSTED" && !isReversalDoc(selected))) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void navigate({
+                      to: "/opening-balances/create",
+                      search: { edit: selected.id },
+                    } as never)
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-bold text-primary transition hover:bg-primary/15"
+                  title={
+                    selected.status === "POSTED"
+                      ? "يُرحَّل الفرق فقط بقيد تسوية ويُحفظ القيد قبل وبعد التعديل"
+                      : "تعديل المسودة"
+                  }
+                >
+                  <Pencil className="size-3.5" />
+                  <span>
+                    {selected.status === "POSTED" ? "تعديل (قيد تسوية)" : "تعديل المسودة"}
+                  </span>
+                </button>
+              )}
               {/* الترحيل للمسودة فقط — يختفي كلياً بعد الترحيل. */}
               {selected.status === "DRAFT" && (
                 <button
@@ -1053,18 +1225,6 @@ export function OpeningBalancesPage() {
           )}
         </OpeningDetailsSheet>
       )}
-
-      <RecordsSortPanel
-        open={sortOpen}
-        onClose={() => setSortOpen(false)}
-        options={sortOptions}
-        value={sort?.key ?? ""}
-        onSubmit={(value) => {
-          setSort(value ? { key: value, direction: "asc" } : null);
-          setSortOpen(false);
-        }}
-        title="ترتيب السجل"
-      />
 
       <Dialog
         open={Boolean(targetReverseRow)}

@@ -22,6 +22,13 @@ import {
 } from "../dto/stock.dto";
 import { normalizeAndBalanceOpeningLines } from "./opening-balance-lines";
 import {
+  netJournalDifference,
+  openingJournalLines,
+  partyDeltas,
+  planStockMoves,
+  type OpeningLineLike,
+} from "./opening-balance-adjustment";
+import {
   type AdjustmentRequest,
   type AdjustmentValuationSource,
   adjustmentRequestHash,
@@ -701,6 +708,8 @@ export class StockService {
             ownerId: null,
             signedQty: qty,
             unitCost: Number(l.unit_cost) || 0,
+            // قيمة الطبقة = مبلغ السطر في القيد تماماً (لا كمية × تكلفة مقرّبة).
+            exactValue: amt,
             movementKind: "OPENING",
             sourceType: "opening_balance",
             sourceId: documentId,
@@ -917,6 +926,312 @@ export class StockService {
     });
   }
 
+  /**
+   * تعديل مستند أرصدة افتتاحية مرحّل بقيد تسوية بالفرق (لا عكس كامل ولا حذف):
+   * تُستبدل بنود المستند بالبنود المعدّلة، ويُرحَّل صافي الفرق فقط إلى الأستاذ
+   * والذمم والمخزون، ويُحفظ قبل/بعد في سجل المراجعات وسجل التدقيق.
+   */
+  async adjustPostedOpeningBalance(
+    session: ServerSession,
+    input: {
+      documentId: string;
+      effectiveDate?: string | null;
+      lines: any;
+      notes?: string | null;
+      reason: string;
+    },
+  ) {
+    const newLines = normalizeAndBalanceOpeningLines(input.lines);
+    const reason = (input.reason ?? "").trim();
+    if (!reason) {
+      throw new BusinessRuleError("Editing a posted opening entry requires a reason");
+    }
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAnyRole(
+        session,
+        ["owner", "manager", "accountant"],
+        "Only an owner, manager or accountant may edit posted opening balances",
+        tx,
+      );
+
+      const { rows: docs } = await tx.query<{
+        id: string;
+        document_number: string;
+        effective_date: string;
+        status: string;
+        notes: string | null;
+        reverses_document_id: string | null;
+        revision_count: number | null;
+      }>(
+        `SELECT id::text AS id, document_number, effective_date::text AS effective_date, status,
+                notes, reverses_document_id::text AS reverses_document_id, revision_count
+           FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE`,
+        [input.documentId],
+      );
+      const doc = docs[0];
+      if (!doc) throw new BusinessRuleError("Opening balance document not found");
+      if (doc.status !== "POSTED") {
+        throw new BusinessRuleError("Only a posted opening document can be adjusted");
+      }
+      if (doc.reverses_document_id) {
+        throw new BusinessRuleError("A reversal document cannot be edited");
+      }
+      if (input.effectiveDate && input.effectiveDate !== doc.effective_date) {
+        throw new BusinessRuleError(
+          "The effective date of a posted opening entry cannot change — reverse it and create a new one",
+        );
+      }
+
+      const { rows: oldLines } = await tx.query<OpeningLineLike & { id: string }>(
+        "SELECT * FROM public.opening_balance_lines WHERE document_id = $1::uuid ORDER BY id",
+        [input.documentId],
+      );
+
+      // الدفعات المقدمة الافتتاحية للعملاء المخصّصة لفواتير لا يجوز تغييرها.
+      const receivableChanges = partyDeltas(oldLines, newLines, "RECEIVABLE");
+      const oldCustomerCredits = new Map<string, number>();
+      const newCustomerCredits = new Map<string, number>();
+      for (const [list, map] of [
+        [oldLines, oldCustomerCredits],
+        [newLines, newCustomerCredits],
+      ] as const) {
+        for (const l of list as OpeningLineLike[]) {
+          if (l.section === "RECEIVABLE" && l.side === "CREDIT" && l.customer_id) {
+            map.set(
+              l.customer_id,
+              (map.get(l.customer_id) ?? 0) + Math.round(Number(l.amount) * 100),
+            );
+          }
+        }
+      }
+      const creditsChanged = [
+        ...new Set([...oldCustomerCredits.keys(), ...newCustomerCredits.keys()]),
+      ].some((id) => (oldCustomerCredits.get(id) ?? 0) !== (newCustomerCredits.get(id) ?? 0));
+      if (creditsChanged) {
+        const { rows: allocRows } = await tx.query<{ exists: boolean }>(
+          "SELECT EXISTS(SELECT 1 FROM public.customer_opening_credit_allocations WHERE opening_balance_id = $1::uuid) AS exists",
+          [input.documentId],
+        );
+        if (allocRows[0]?.exists) {
+          throw new BusinessRuleError(
+            "Opening customer credit has been applied to invoices and cannot be changed",
+          );
+        }
+      }
+
+      const revision = (Number(doc.revision_count) || 1) + 1;
+      const memo = `تسوية تعديل رصيد افتتاحي ${doc.document_number} (مراجعة ${revision}): ${reason}`;
+
+      // 1) المخزون — الأصناف التي تغيّرت كميتها أو تكلفتها فقط.
+      for (const move of planStockMoves(oldLines, newLines)) {
+        await this.stockEngine.postStockDelta(tx, {
+          productId: move.productId,
+          warehouseId: move.warehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: move.signedQty,
+          unitCost: move.unitCost,
+          exactUnitCost: move.kind === "reversal" ? move.unitCost : undefined,
+          exactValue: move.kind === "post" ? move.exactValue : undefined,
+          movementKind: move.kind === "post" ? "OPENING" : "ADJUSTMENT",
+          sourceType:
+            move.kind === "post"
+              ? "opening_balance_adjustment"
+              : "opening_balance_adjustment_reversal",
+          sourceId: input.documentId,
+          note: memo,
+          actorId: session.userId,
+          movementTypeLegacy: "opening",
+        });
+      }
+
+      // 2) ذمم العملاء — صافي فرق كل عميل.
+      for (const [customerId, cents] of receivableChanges) {
+        const amount = String(Math.abs(cents) / 100);
+        await tx.query(
+          `INSERT INTO public.customer_ledger
+             (customer_id, entry_type, debit, credit, reference_id, reference_type,
+              occurred_at, created_by, note)
+           VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid,
+                   'opening_balance_adjustment', $5::timestamptz, $6::uuid, $7)`,
+          [
+            customerId,
+            cents > 0 ? amount : "0",
+            cents < 0 ? amount : "0",
+            input.documentId,
+            doc.effective_date,
+            session.userId,
+            memo,
+          ],
+        );
+      }
+
+      // 3) ذمم الموردين — صافي فرق كل مورد (مدين − دائن).
+      for (const [supplierId, cents] of partyDeltas(oldLines, newLines, "PAYABLE")) {
+        const amount = Math.abs(cents) / 100;
+        const { rows: balRows } = await tx.query<{ bal: string }>(
+          "SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS bal FROM public.supplier_ledger WHERE supplier_id = $1::uuid",
+          [supplierId],
+        );
+        const balance = Number(balRows[0]?.bal ?? 0);
+        await tx.query(
+          `INSERT INTO public.supplier_ledger
+             (supplier_id, entry_type, debit, credit, balance_after, reference_type,
+              reference_id, occurred_at, source_key, note, created_by)
+           VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, $3::numeric, $4::numeric,
+                   'opening_balance_adjustment', $5::uuid, $6::timestamptz, $7, $8, $9::uuid)`,
+          [
+            supplierId,
+            cents > 0 ? String(amount) : "0",
+            cents < 0 ? String(amount) : "0",
+            String(roundN(balance - cents / 100, 2)),
+            input.documentId,
+            doc.effective_date,
+            `OBA-${input.documentId}-r${revision}-${supplierId}`,
+            memo,
+            session.userId,
+          ],
+        );
+      }
+
+      // 4) الأستاذ العام — قيد تسوية واحد بصافي الفرق.
+      const stockAccounts = new Map<string, string>();
+      const productIds = [
+        ...new Set(
+          [...oldLines, ...newLines]
+            .filter((l) => l.section === "STOCK" && l.product_id && !l.ledger_account_code)
+            .map((l) => l.product_id as string),
+        ),
+      ];
+      for (const productId of productIds) {
+        const { rows } = await tx.query<{ item_class: string | null }>(
+          "SELECT item_class FROM public.products WHERE id = $1::uuid",
+          [productId],
+        );
+        stockAccounts.set(productId, inventoryAccountCodeForClass(rows[0]?.item_class));
+      }
+      const stockAccountFor = (l: OpeningLineLike) =>
+        stockAccounts.get(l.product_id ?? "") ?? inventoryAccountCodeForClass(null);
+      const diffLines = netJournalDifference(
+        openingJournalLines(oldLines, stockAccountFor),
+        openingJournalLines(newLines, stockAccountFor),
+        memo,
+      );
+      let adjustmentJournalId: string | null = null;
+      if (diffLines.length > 0) {
+        const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
+          memo,
+          entryDate: doc.effective_date,
+          sourceType: "opening_balance_adjustment",
+          sourceId: input.documentId,
+          isSystem: true,
+          lines: diffLines,
+        });
+        adjustmentJournalId = entryId;
+      }
+
+      // 5) البنود الجديدة تحل محل القديمة، والمستند يبقى مرحّلاً برقمه نفسه.
+      await tx.query("DELETE FROM public.opening_balance_lines WHERE document_id = $1::uuid", [
+        input.documentId,
+      ]);
+      await this.insertOpeningBalanceLines(tx, input.documentId, newLines);
+
+      let totalDebit = 0;
+      let totalCredit = 0;
+      let totalCapital = 0;
+      for (const l of newLines) {
+        if (l.side === "DEBIT") totalDebit += l.amount;
+        else totalCredit += l.amount;
+        if (l.section === "CAPITAL" && l.side === "CREDIT") totalCapital += l.amount;
+      }
+      totalDebit = roundN(totalDebit, 2);
+      totalCredit = roundN(totalCredit, 2);
+      totalCapital = roundN(totalCapital, 2);
+
+      const notes = input.notes === undefined ? doc.notes : input.notes;
+      await tx.query(
+        `UPDATE public.opening_balance_documents
+            SET notes = $2,
+                total_assets = $3::numeric,
+                total_liabilities = $4::numeric,
+                capital_required = $5::numeric,
+                revision_count = $6,
+                last_edited_at = now(),
+                last_edited_by = $7::uuid,
+                last_edit_reason = $8
+          WHERE id = $1::uuid`,
+        [
+          input.documentId,
+          notes ?? null,
+          String(totalDebit),
+          String(roundN(totalCredit - totalCapital, 2)),
+          String(roundN(totalDebit - totalCredit + totalCapital, 2)),
+          revision,
+          session.userId,
+          reason,
+        ],
+      );
+
+      const snapshot = (rows: OpeningLineLike[]) =>
+        rows.map((l) => ({
+          section: l.section,
+          side: l.side,
+          description: l.description ?? null,
+          amount: Number(l.amount),
+          product_id: l.product_id ?? null,
+          warehouse_id: l.warehouse_id ?? null,
+          quantity: l.quantity != null ? Number(l.quantity) : null,
+          unit_cost: l.unit_cost != null ? Number(l.unit_cost) : null,
+          customer_id: l.customer_id ?? null,
+          supplier_id: l.supplier_id ?? null,
+          ledger_account_code: l.ledger_account_code ?? null,
+          currency_code: l.currency_code ?? null,
+          exchange_rate: l.exchange_rate != null ? Number(l.exchange_rate) : null,
+          original_amount: l.original_amount != null ? Number(l.original_amount) : null,
+        }));
+
+      await tx.query(
+        `INSERT INTO public.opening_balance_revisions
+           (document_id, revision_no, reason, before_lines, after_lines,
+            before_notes, after_notes, adjustment_journal_entry_id, created_by)
+         VALUES ($1::uuid, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8::uuid, $9::uuid)`,
+        [
+          input.documentId,
+          revision,
+          reason,
+          JSON.stringify(snapshot(oldLines)),
+          JSON.stringify(snapshot(newLines)),
+          doc.notes,
+          notes ?? null,
+          adjustmentJournalId,
+          session.userId,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'opening_balance.adjusted', 'opening_balance', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          input.documentId,
+          JSON.stringify({
+            document_number: doc.document_number,
+            revision,
+            reason,
+            adjustment_journal_entry_id: adjustmentJournalId,
+            journal_lines: diffLines,
+          }),
+        ],
+      );
+
+      return {
+        documentId: input.documentId,
+        revision,
+        adjustmentJournalEntryId: adjustmentJournalId,
+      };
+    });
+  }
+
   async reverseOpeningBalance(
     session: ServerSession,
     input: { documentId: string; reason: string },
@@ -940,12 +1255,17 @@ export class StockService {
         fiscal_year: number;
         status: string;
       }>(
-        "SELECT id::text AS id, document_number, effective_date::text AS effective_date, fiscal_year, status FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+        "SELECT id::text AS id, document_number, effective_date::text AS effective_date, fiscal_year, status, reverses_document_id::text AS reverses_document_id FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
         [input.documentId],
       );
-      const doc = docs[0];
+      const doc = docs[0] as (typeof docs)[number] & { reverses_document_id: string | null };
       if (!doc || doc.status !== "POSTED") {
         throw new BusinessRuleError("Only a posted opening document can be reversed");
+      }
+      if (doc.reverses_document_id) {
+        throw new BusinessRuleError(
+          "This document is itself a reversal of another opening entry and cannot be reversed",
+        );
       }
 
       const { rows: allocRows } = await tx.query<{ exists: boolean }>(
@@ -979,11 +1299,13 @@ export class StockService {
         `INSERT INTO public.opening_balance_lines
            (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
             customer_id, supplier_id, cashbox_id, bank_account_id, description,
-            quantity, unit_cost, amount, ledger_account_code)
+            quantity, unit_cost, amount, ledger_account_code,
+            currency_code, exchange_rate, original_amount)
          SELECT $1::uuid, section, CASE WHEN side = 'DEBIT' THEN 'CREDIT' ELSE 'DEBIT' END,
                 ref_type, ref_id, product_id, warehouse_id, customer_id, supplier_id,
                 cashbox_id, bank_account_id, 'عكس: ' || description,
-                quantity, unit_cost, amount, ledger_account_code
+                quantity, unit_cost, amount, ledger_account_code,
+                currency_code, exchange_rate, original_amount
            FROM public.opening_balance_lines
           WHERE document_id = $2::uuid`,
         [reversalId, input.documentId],
@@ -1014,6 +1336,7 @@ export class StockService {
             ownerId: null,
             signedQty: -(Number(l.quantity) || 0),
             unitCost: Number(l.unit_cost) || 0,
+            exactUnitCost: Number(l.unit_cost) || 0,
             movementKind: "ADJUSTMENT",
             sourceType: "opening_balance_reversal",
             sourceId: reversalId,
@@ -1065,20 +1388,26 @@ export class StockService {
         }
       }
 
-      const { rows: jeRows } = await tx.query<{ id: string }>(
-        `SELECT id::text AS id FROM public.journal_entries
-          WHERE source_type = 'opening_balance' AND source_id = $1::uuid AND status = 'POSTED'
+      // القيد الأصلي وكل قيود تسوية التعديل اللاحقة تُعكس معاً، فيصبح صافي أثر
+      // المستند على الأستاذ صفراً مطابقاً لعكس أثره على المخزون والذمم أعلاه.
+      const { rows: jeRows } = await tx.query<{ id: string; source_type: string }>(
+        `SELECT id::text AS id, source_type FROM public.journal_entries
+          WHERE source_type IN ('opening_balance', 'opening_balance_adjustment')
+            AND source_id = $1::uuid AND status = 'POSTED'
+          ORDER BY created_at, id
           FOR UPDATE`,
         [input.documentId],
       );
-      const journalId = jeRows[0]?.id;
+      const journalId = jeRows.find((r) => r.source_type === "opening_balance")?.id;
       if (!journalId) {
         throw new BusinessRuleError("Posted opening balance has no posted journal entry");
       }
-      await this.accountingService.reverseJournalEntryInner(tx, session, {
-        entryId: journalId,
-        reason,
-      });
+      for (const je of jeRows) {
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: je.id,
+          reason,
+        });
+      }
 
       await tx.query(
         "UPDATE public.opening_balance_documents SET status = 'REVERSED' WHERE id = $1::uuid",

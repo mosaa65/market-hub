@@ -326,6 +326,16 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
         }
       }
 
+      if (entry.isPostedEdit && !entry.adjustReason.trim()) {
+        toast.error(
+          isRtl
+            ? "اكتب سبب تعديل القيد المرحّل — يُحفظ في سجل المراجعات"
+            : "Enter a reason for editing the posted entry",
+        );
+        rootRef.current?.querySelector<HTMLElement>("[data-adjust-reason]")?.focus();
+        return;
+      }
+
       try {
         const result = await entry.save.mutateAsync(postImmediate);
         playSuccessChime({ volume: 0.2 });
@@ -336,13 +346,17 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
           posted: postImmediate,
         });
         toast.success(
-          postImmediate
+          result.adjusted
             ? isRtl
-              ? `تم ترحيل القيد الافتتاحي ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
-              : `Opening entry posted`
-            : isRtl
-              ? `تم حفظ المسودة ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
-              : `Draft saved`,
+              ? `تم اعتماد تعديل القيد ${result.documentNumber ?? ""} وترحيل الفرق بقيد تسوية`
+              : "Edit approved — difference posted as an adjustment"
+            : postImmediate
+              ? isRtl
+                ? `تم ترحيل القيد الافتتاحي ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
+                : `Opening entry posted`
+              : isRtl
+                ? `تم حفظ المسودة ${result.documentNumber ? `${result.documentNumber}` : ""} بنجاح`
+                : `Draft saved`,
         );
         if (isEditMode) {
           void navigate({ to: "/opening-balances" } as never);
@@ -422,7 +436,13 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
                     <Pencil className="size-3.5" />
-                    {isRtl ? "تعديل مسودة قيد افتتاحي" : "Editing Opening Balance Draft"}
+                    {entry.isPostedEdit
+                      ? isRtl
+                        ? "تعديل قيد افتتاحي مرحّل"
+                        : "Editing Posted Opening Entry"
+                      : isRtl
+                        ? "تعديل مسودة قيد افتتاحي"
+                        : "Editing Opening Balance Draft"}
                   </span>
                   {entry.editDocumentNumber && (
                     <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
@@ -454,6 +474,24 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                   <span>{isRtl ? "سجل الأرصدة الافتتاحية" : "Opening Balances"}</span>
                 </Button>
               </div>
+              {entry.isPostedEdit && (
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                  <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200 sm:flex-1">
+                    {isRtl
+                      ? "القيد مرحّل: عند الاعتماد يُرحَّل الفرق فقط بقيد تسوية إلى الأستاذ والمخزون والذمم، ويُحفظ القيد قبل التعديل وبعده في سجل المراجعات. تاريخ القيد ثابت."
+                      : "Posted entry: on approval only the difference is posted as an adjustment to the ledger, stock and party balances; before/after is kept in the revision log. The date is fixed."}
+                  </p>
+                  <input
+                    data-adjust-reason
+                    data-form-nav
+                    value={entry.adjustReason}
+                    onChange={(event) => entry.setAdjustReason(event.target.value)}
+                    placeholder={isRtl ? "سبب التعديل (إلزامي)" : "Reason for edit (required)"}
+                    aria-label={isRtl ? "سبب التعديل" : "Reason for edit"}
+                    className="h-9 w-full rounded-xl border border-amber-500/40 bg-background px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 sm:w-80"
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -644,6 +682,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                   notes={entry.notes}
                   onNotesChange={entry.setNotes}
                   isEditMode={isEditMode}
+                  isPostedEdit={entry.isPostedEdit}
                   editHydrated={entry.editHydrated}
                   saving={entry.save.isPending}
                   canSubmit={canSubmit}
@@ -665,15 +704,17 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
               {toSystemDigits(money(grandBalanced))}
             </AutoFitText>
           </div>
-          <button
-            type="button"
-            onClick={() => void validateAndSubmit(false)}
-            disabled={!canSubmit || entry.save.isPending}
-            className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-bold text-background shadow-sm transition active:scale-[0.99] disabled:opacity-45"
-          >
-            <Save className="size-4" />
-            <span>{isRtl ? "مسودة" : "Draft"}</span>
-          </button>
+          {!entry.isPostedEdit && (
+            <button
+              type="button"
+              onClick={() => void validateAndSubmit(false)}
+              disabled={!canSubmit || entry.save.isPending}
+              className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-3 text-xs font-bold text-background shadow-sm transition active:scale-[0.99] disabled:opacity-45"
+            >
+              <Save className="size-4" />
+              <span>{isRtl ? "مسودة" : "Draft"}</span>
+            </button>
+          )}
           <button
             type="button"
             data-mobile-summary-submit
@@ -686,7 +727,15 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
             ) : (
               <CheckCircle2 className="size-4" />
             )}
-            <span>{isRtl ? "ترحيل" : "Post"}</span>
+            <span>
+              {entry.isPostedEdit
+                ? isRtl
+                  ? "اعتماد التعديل"
+                  : "Approve"
+                : isRtl
+                  ? "ترحيل"
+                  : "Post"}
+            </span>
           </button>
         </div>
 
