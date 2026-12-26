@@ -4,6 +4,7 @@ import { BusinessRuleError, AuthorizationError, NotFoundError } from "../../../c
 import type { ServerSession } from "../../../core/auth/session-context";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
+import { AccountingService } from "../../accounting/services/accounting.service";
 import { roundN } from "../../accounting/infrastructure/accounting.repository";
 import {
   type ApproveSessionDto,
@@ -28,7 +29,7 @@ export class CashierService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
-    private readonly accountingService: import("../../accounting/services/accounting.service").AccountingService,
+    private readonly accountingService: AccountingService,
   ) { }
 
   async openSession(session: ServerSession, input: OpenSessionDto): Promise<OpenSessionResult> {
