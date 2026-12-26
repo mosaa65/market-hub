@@ -4,7 +4,7 @@
  */
 import type { ReportColumnDefinition, ReportDefinition, ReportMetricDefinition } from "../types";
 import { COMMON_REPORT_FILTERS } from "./filter-registry";
-import { OPERATION_TYPE_LABELS_AR, POSTING_STATE_LABELS_AR } from "../server/calculations/control";
+import { OPERATION_TYPE_LABELS_AR, POSTING_STATE_LABELS_AR } from "../labels/control-labels";
 
 const text = (
   key: string,

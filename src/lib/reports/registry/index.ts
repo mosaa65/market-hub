@@ -10,7 +10,7 @@
 
 import type { ReportDefinition, ReportDomain } from "../types";
 import { COMMON_REPORT_FILTERS } from "./filter-registry";
-import { CLASSIFICATION_GAP_LABELS_AR } from "../server/calculations/classification-gaps";
+import { CLASSIFICATION_GAP_LABELS_AR } from "../labels/classification-gap-labels";
 import { INVENTORY_SERVER_REPORTS } from "./inventory-reports";
 import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
 import { CONTROL_SERVER_REPORTS, REPORT_OPERATIONS_DAILY_AUDIT } from "./control-reports";

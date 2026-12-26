@@ -9,8 +9,8 @@ import {
   stockStatus,
   summarizeStockMovements,
   type StockMovementInput,
-} from "../server/calculations/stock-summary";
-import { classificationGapCode } from "../server/calculations/classification-gaps";
+} from "../execution/calculations/stock-summary";
+import { classificationGapCode } from "../execution/calculations/classification-gaps";
 
 let passed = 0;
 function test(name: string, fn: () => void) {

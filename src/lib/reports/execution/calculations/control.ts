@@ -3,15 +3,14 @@
  * دوال نقية تُختبر دون قاعدة بيانات.
  */
 import { round2 } from "../../rules";
+import type { OperationType, PostingState } from "../../labels/control-labels";
 
-export type PostingState = "posted" | "not_posted" | "never_posts" | "unbalanced";
-
-export const POSTING_STATE_LABELS_AR: Record<PostingState, string> = {
-  posted: "مرحّلة",
-  not_posted: "غير مرحّلة",
-  never_posts: "لا تُرحّل",
-  unbalanced: "قيد غير متوازن",
-};
+export {
+  OPERATION_TYPE_LABELS_AR,
+  POSTING_STATE_LABELS_AR,
+  type OperationType,
+  type PostingState,
+} from "../../labels/control-labels";
 
 const num = (value: unknown) => {
   const n = Number(value ?? 0);
@@ -42,25 +41,6 @@ export function discountPercent(discount: unknown, subtotal: unknown): number | 
   if (base <= 0) return null;
   return round2((num(discount) / base) * 100);
 }
-
-export type OperationType =
-  | "sale"
-  | "purchase"
-  | "sale_return"
-  | "purchase_return"
-  | "receipt"
-  | "supplier_payment"
-  | "cancellation";
-
-export const OPERATION_TYPE_LABELS_AR: Record<OperationType, string> = {
-  sale: "فاتورة بيع",
-  purchase: "فاتورة شراء",
-  sale_return: "مرتجع مبيعات",
-  purchase_return: "مرتجع مشتريات",
-  receipt: "سند قبض",
-  supplier_payment: "سند صرف لمورد",
-  cancellation: "إلغاء",
-};
 
 export interface OperationRow {
   id: string;

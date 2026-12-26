@@ -3,7 +3,7 @@
  * التشغيل: npx tsx src/lib/reports/__tests__/report-contract.test.ts
  */
 import assert from "node:assert/strict";
-import { statusIncluded } from "../server/filters";
+import { statusIncluded } from "../execution/filters";
 import { ReportRegistry } from "../registry";
 
 // D3، D4: المسودة والملغاة والمرتجعة كلياً خارج الإجماليات إلا باختيار صريح.

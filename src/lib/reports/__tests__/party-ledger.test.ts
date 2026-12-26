@@ -10,7 +10,7 @@ import {
   computePartyBalances,
   invoiceRemaining,
   type PartyLedgerEntry,
-} from "../server/calculations/party-ledger";
+} from "../execution/calculations/party-ledger";
 
 let passed = 0;
 function test(name: string, fn: () => void) {

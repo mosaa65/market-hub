@@ -2,7 +2,7 @@
  * مزود تقارير الخادم العامة (العملاء، الموردون، المخزون، الرقابة).
  * يستدعي نقطة التنفيذ الواحدة `executeServerReport` ولا يلمس Supabase.
  */
-import { executeServerReport } from "../server/server-report.functions";
+import { executeServerReport } from "../execution/server-report.functions";
 import type { IDataProvider, ReportExecutionRequest, ReportExecutionResult } from "./types";
 
 export const SERVER_REPORT_PROVIDER_ID = "dp-server-report";

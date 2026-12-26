@@ -7,14 +7,14 @@ import {
   comparePeriodMetric,
   periodMetrics,
   summarizeDailySettlement,
-} from "../server/calculations/sales-summary";
+} from "../execution/calculations/sales-summary";
 import {
   discountPercent,
   invoiceOperationType,
   postingState,
   summarizeOperations,
   uniqueReturns,
-} from "../server/calculations/control";
+} from "../execution/calculations/control";
 
 let passed = 0;
 function test(name: string, fn: () => void) {

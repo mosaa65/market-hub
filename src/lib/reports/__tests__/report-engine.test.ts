@@ -3,10 +3,10 @@
  * الواحد، التخزين المؤقت، والعقد الموحد.
  */
 import assert from "node:assert/strict";
-import { aggregateRows, sumBy } from "../server/aggregate";
-import { cachedReport, clearReportCache, reportCacheKey, stableKey } from "../server/cache";
-import { buildReportResponse, sortReportRows, toReportResponse } from "../server/contract";
-import { fetchRowsByIds, fetchRowsKeyset, ReportRowLimitError } from "../server/fetch";
+import { aggregateRows, sumBy } from "../execution/aggregate";
+import { cachedReport, clearReportCache, reportCacheKey, stableKey } from "../execution/cache";
+import { buildReportResponse, sortReportRows, toReportResponse } from "../execution/contract";
+import { fetchRowsByIds, fetchRowsKeyset, ReportRowLimitError } from "../execution/fetch";
 
 /** عميل Supabase وهمي يطبق gt/order/limit/in على مصفوفة في الذاكرة. */
 function fakeSupabase(table: Record<string, any>[], calls: string[] = []) {
