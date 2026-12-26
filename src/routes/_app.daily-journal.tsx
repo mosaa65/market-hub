@@ -12,6 +12,7 @@ import { exportToCSV } from "@/lib/excel-export";
 import { todayKey } from "@/lib/time/business-date";
 import { useJournalRealtime } from "@/domains/accounting/realtime/accounting-realtime";
 import { cn } from "@/lib/utils";
+import { journalSourceLabel, journalSourceTone } from "@/lib/accounting/journal-source-labels";
 import {
   MANUAL_SOURCE,
   buildJournalRows,
@@ -74,53 +75,7 @@ export const Route = createFileRoute("/_app/daily-journal")({
 const JOURNAL_QUERY_KEY = ["daily-journal"] as const;
 const DEFAULT_SORT: DataTableSort = { key: "entry", direction: "desc" };
 
-const SOURCE_LABELS: Record<string, [string, string]> = {
-  sales_invoice: ["فاتورة مبيعات", "Sales invoice"],
-  purchase_invoice: ["فاتورة مشتريات", "Purchase invoice"],
-  purchase: ["فاتورة مشتريات", "Purchase invoice"],
-  purchases: ["فاتورة مشتريات", "Purchase invoice"],
-  expense: ["مصروف", "Expense"],
-  expense_payment: ["سداد مصروف", "Expense payment"],
-  production_material_issue: ["صرف مواد للإنتاج", "Production material issue"],
-  production_expense_allocation: ["تكلفة مباشرة للإنتاج", "Direct production cost"],
-  production_completion: ["إقفال تشغيلة الإنتاج", "Production completion"],
-  smart_manufacture: ["أمر تصنيع ذكي", "Smart manufacture"],
-  stock_conversion: ["تحويل مخزني", "Stock conversion"],
-  sales_return: ["مرتجع مبيعات", "Sales return"],
-  purchase_return: ["مرتجع مشتريات", "Purchase return"],
-  stock_adjustment: ["تسوية مخزون", "Stock adjustment"],
-  customer_payment: ["تحصيل عميل", "Customer receipt"],
-  customer_advance_payment: ["دفعة مقدمة من عميل", "Customer advance"],
-  supplier_payment: ["سداد مورد", "Supplier payment"],
-  supplier_refund: ["استرداد من مورد", "Supplier refund"],
-  purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase landed cost"],
-  opening_balance: ["رصيد افتتاحي", "Opening balance"],
-  journal_reversal: ["عكس قيد", "Journal reversal"],
-};
-
-function sourceTone(source: string | null): Tone {
-  const key = (source ?? "").toLowerCase().trim();
-  if (
-    ["sales_invoice", "customer_payment", "customer_advance_payment", "sale", "sales"].includes(key)
-  )
-    return "success";
-  if (
-    [
-      "purchase_invoice",
-      "supplier_payment",
-      "purchase",
-      "purchases",
-      "purchase_landed_cost",
-    ].includes(key)
-  )
-    return "info";
-  if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (key.startsWith("production_") || key === "smart_manufacture" || key === "stock_conversion")
-    return "primary";
-  if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
-    return "danger";
-  return "neutral";
-}
+const sourceTone = journalSourceTone;
 
 async function fetchJournal(date: string): Promise<JournalEntry[]> {
   const { data, error } = await supabase
@@ -238,12 +193,11 @@ function DailyJournalPage() {
   const refreshing = journalQuery.isFetching && !journalQuery.isLoading;
 
   const sourceLabel = useCallback(
-    (source: string | null, partyName?: string | null) => {
-      const norm = (source ?? "").toLowerCase().trim();
-      const label = SOURCE_LABELS[norm]?.[ar ? 0 : 1] ?? (ar ? "قيد يدوي" : "Manual entry");
+    (source: string | null, partyName?: string | null, memo?: string | null) => {
+      const label = journalSourceLabel(source, lang, memo);
       return partyName ? `${label} — ${partyName}` : label;
     },
-    [ar],
+    [lang],
   );
 
   const rows = useMemo(() => buildJournalRows(journalQuery.data ?? []), [journalQuery.data]);
@@ -251,8 +205,12 @@ function DailyJournalPage() {
 
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const row of rows)
-      counts.set(sourceKey(row.entry), (counts.get(sourceKey(row.entry)) ?? 0) + 1);
+    for (const row of rows) {
+      const key = sourceKey(row.entry);
+      // لا فلتر «قيد يدوي»: القيود بلا مصدر تُعرض باسم عمليتها ولا تُجمع تحت تصنيف عام.
+      if (key === MANUAL_SOURCE) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows]);
 
@@ -285,7 +243,7 @@ function DailyJournalPage() {
         type: "select",
         options: sourceCounts.map(([key]) => ({
           value: key,
-          label: key === MANUAL_SOURCE ? sourceLabel(null) : sourceLabel(key),
+          label: sourceLabel(key),
         })),
       },
       {
@@ -363,7 +321,7 @@ function DailyJournalPage() {
         hideBelow: "md",
         cell: (row) => (
           <StatusBadge tone={sourceTone(row.entry.source_type)}>
-            {sourceLabel(row.entry.source_type, row.entry.source_party_name)}
+            {sourceLabel(row.entry.source_type, row.entry.source_party_name, row.entry.memo)}
           </StatusBadge>
         ),
       },
@@ -465,7 +423,7 @@ function DailyJournalPage() {
       entry_number: row.entry.entry_number,
       date: formatFormalDate(row.entry.entry_date, { isRtl: ar }),
       time: formatFormalDateTime(row.entry.created_at, { showTime: true, isRtl: ar }).time,
-      source: sourceLabel(row.entry.source_type, row.entry.source_party_name),
+      source: sourceLabel(row.entry.source_type, row.entry.source_party_name, row.entry.memo),
       debit: summarizeAccounts(row.debitLines),
       credit: summarizeAccounts(row.creditLines),
       amount: row.debit,
@@ -514,7 +472,7 @@ function DailyJournalPage() {
       summaryCards: [
         {
           label: ar ? "المصدر" : "Source",
-          value: sourceLabel(row.entry.source_type, row.entry.source_party_name),
+          value: sourceLabel(row.entry.source_type, row.entry.source_party_name, row.entry.memo),
         },
         {
           label: ar ? "التاريخ" : "Date",
@@ -686,7 +644,7 @@ function DailyJournalPage() {
                       className={quietChipClass(activeSource === key)}
                       aria-pressed={activeSource === key}
                     >
-                      {key === MANUAL_SOURCE ? sourceLabel(null) : sourceLabel(key)}
+                      {sourceLabel(key)}
                       <span className="font-mono opacity-70">{count}</span>
                     </button>
                   ))}
@@ -732,7 +690,7 @@ function DailyJournalPage() {
                   isRtl={ar}
                 />
                 <StatusBadge tone={sourceTone(row.entry.source_type)}>
-                  {sourceLabel(row.entry.source_type, row.entry.source_party_name)}
+                  {sourceLabel(row.entry.source_type, row.entry.source_party_name, row.entry.memo)}
                 </StatusBadge>
               </div>
               <div className="space-y-1.5">
@@ -844,6 +802,7 @@ function DailyJournalPage() {
                       {sourceLabel(
                         selectedRow.entry.source_type,
                         selectedRow.entry.source_party_name,
+                        selectedRow.entry.memo,
                       )}
                     </StatusBadge>
                     <StatusBadge
@@ -944,6 +903,7 @@ function DailyJournalPage() {
                       {sourceLabel(
                         selectedRow.entry.source_type,
                         selectedRow.entry.source_party_name,
+                        selectedRow.entry.memo,
                       )}
                     </p>
                     <p
