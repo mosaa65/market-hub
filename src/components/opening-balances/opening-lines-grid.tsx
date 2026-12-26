@@ -8,6 +8,7 @@ import {
   ArrowLeftRight,
   GripVertical,
   Landmark,
+  Plus,
   Package,
   Scale,
   Trash2,
@@ -37,6 +38,12 @@ import type {
   SupplierParty,
 } from "@/lib/opening-balances";
 import type { OpeningGridDraftLine } from "./use-opening-entry";
+import { CurrencySelect } from "@/components/currency/currency-select";
+import {
+  isTreasuryVesselLine,
+  treasuryOriginalAmount,
+} from "@/lib/opening-balances/treasury-lines";
+import { normalizeCurrencyCode, vesselCurrencyOf } from "@/lib/payments/vessel-currency";
 
 export interface OpeningLinesGridProps {
   lines: OpeningGridDraftLine[];
@@ -54,6 +61,12 @@ export interface OpeningLinesGridProps {
   onMove: (index: number, direction: -1 | 1) => void;
   onRequestAdd?: () => void;
   onExitForward?: () => void;
+  /** E7: العملة الأساسية — سطور الصندوق/البنك تُدخل بعملتها وتُعرض بمعادلها. */
+  baseCurrency?: string | null;
+  /** آخر سعر صرف معروف لعملة (مقترح عند تغيير عملة السطر). */
+  rateFor?: (currencyCode: string) => number | null;
+  /** إضافة رصيد بعملة أخرى للصندوق نفسه. */
+  onAddCurrency?: (index: number) => void;
 }
 
 type CellField = "qty" | "amount";
@@ -190,6 +203,11 @@ interface RowProps {
   onUpdate: (index: number, patch: Partial<OpeningGridDraftLine>) => void;
   onRemove: (index: number) => void;
   onCellKeyDown: (event: KeyboardEvent<HTMLInputElement>, row: number, field: CellField) => void;
+  baseCurrency?: string | null;
+  /** عملة البنك/المحفظة الثابتة للسطر — تقفل اختيار العملة. */
+  fixedCurrency?: string | null;
+  rateFor?: (currencyCode: string) => number | null;
+  onAddCurrency?: (index: number) => void;
 }
 
 const OpeningLineRow = memo(function OpeningLineRow({
@@ -205,8 +223,17 @@ const OpeningLineRow = memo(function OpeningLineRow({
   onUpdate,
   onRemove,
   onCellKeyDown,
+  baseCurrency,
+  fixedCurrency,
+  rateFor,
+  onAddCurrency,
 }: RowProps) {
   const isStock = line.section === "STOCK";
+  const isTreasury = isTreasuryVesselLine(line);
+  const lineCurrency = normalizeCurrencyCode(line.currency_code);
+  const base = normalizeCurrencyCode(baseCurrency);
+  const isForeign = Boolean(isTreasury && lineCurrency && base && lineCurrency !== base);
+  const originalAmount = isTreasury ? treasuryOriginalAmount(line) : 0;
   const isDebit = line.side !== "CREDIT";
   const meta = SECTION_META[line.section] ?? SECTION_META.ASSET;
   const SectionIcon = meta.icon;
@@ -394,6 +421,70 @@ const OpeningLineRow = memo(function OpeningLineRow({
               aria-label={isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`}
             />
           </div>
+        ) : isTreasury ? (
+          <div className="flex min-w-32 flex-col items-stretch gap-1">
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <CurrencySelect
+                  value={lineCurrency}
+                  baseCurrency={base ?? undefined}
+                  disabled={Boolean(fixedCurrency)}
+                  onChange={(code) =>
+                    onUpdate(index, {
+                      currency_code: code,
+                      exchange_rate: rateFor?.(code) ?? null,
+                    })
+                  }
+                  variant="compact"
+                  size="sm"
+                  triggerClassName="h-8 rounded-lg"
+                  aria-label={
+                    isRtl ? `عملة رصيد البند ${index + 1}` : `Currency of line ${index + 1}`
+                  }
+                />
+              </div>
+              {onAddCurrency && line.cashbox_id && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => onAddCurrency(index)}
+                  title={
+                    isRtl
+                      ? "إضافة رصيد بعملة أخرى لهذا الصندوق"
+                      : "Add another currency to this cashbox"
+                  }
+                  aria-label={isRtl ? "إضافة عملة أخرى" : "Add another currency"}
+                  className="grid size-8 shrink-0 place-items-center rounded-lg border border-dashed border-border/80 text-muted-foreground transition hover:border-primary/50 hover:text-primary"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              )}
+            </div>
+            {isForeign && (
+              <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <span className="shrink-0">{isRtl ? "السعر" : "Rate"}</span>
+                <AmountInput
+                  min={0}
+                  hideClear
+                  showInWords={false}
+                  value={
+                    line.exchange_rate != null && line.exchange_rate > 0
+                      ? Number(line.exchange_rate)
+                      : null
+                  }
+                  onValueChange={(v) => onUpdate(index, { exchange_rate: v && v > 0 ? v : null })}
+                  placeholder={isRtl ? "أدخل السعر" : "Rate"}
+                  className="h-7 rounded-md border-border/70 bg-surface text-center text-[11px] [text-align:center]"
+                  containerClassName="flex-1 [&_input]:h-7 [&_input]:text-center"
+                  aria-label={
+                    isRtl
+                      ? `سعر صرف ${lineCurrency} للبند ${index + 1}`
+                      : `${lineCurrency} rate for line ${index + 1}`
+                  }
+                />
+              </label>
+            )}
+          </div>
         ) : (
           <span className="text-xs text-muted-foreground/60">—</span>
         )}
@@ -412,9 +503,13 @@ const OpeningLineRow = memo(function OpeningLineRow({
                 ? line.unit_cost != null && line.unit_cost > 0
                   ? Number(line.unit_cost)
                   : null
-                : line.amount > 0
-                  ? Number(line.amount)
-                  : null
+                : isTreasury
+                  ? originalAmount > 0
+                    ? originalAmount
+                    : null
+                  : line.amount > 0
+                    ? Number(line.amount)
+                    : null
             }
             onValueChange={(v) => {
               const num = v ?? 0;
@@ -459,6 +554,16 @@ const OpeningLineRow = memo(function OpeningLineRow({
         </span>
         <span className="block text-[9px] text-muted-foreground">
           {isDebit ? (isRtl ? "مدين" : "Dr") : isRtl ? "دائن" : "Cr"}
+          {isForeign && (
+            <span className="ms-1 font-mono [direction:ltr]">
+              {toSystemDigits(money(originalAmount))} {lineCurrency}
+              {!(Number(line.exchange_rate) > 0) && (
+                <span className="ms-1 font-sans font-semibold text-amber-600 dark:text-amber-400">
+                  {isRtl ? "بلا سعر" : "no rate"}
+                </span>
+              )}
+            </span>
+          )}
         </span>
       </td>
 
@@ -495,6 +600,9 @@ export function OpeningLinesGrid({
   onMove,
   onRequestAdd,
   onExitForward,
+  baseCurrency,
+  rateFor,
+  onAddCurrency,
 }: OpeningLinesGridProps) {
   const cellRefs = useRef<Map<string, CellHandle>>(new Map());
   const handledFocusRequestRef = useRef(0);
@@ -646,7 +754,7 @@ export function OpeningLinesGrid({
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[660px] border-collapse text-right text-xs">
+        <table className="w-full min-w-[720px] border-collapse text-right text-xs">
           <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">م</th>
@@ -656,9 +764,11 @@ export function OpeningLinesGrid({
               <th className="w-32 px-2 py-2.5 text-center">
                 {isRtl ? "المستودع / الطرف" : "Warehouse / Side"}
               </th>
-              <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Qty"}</th>
+              <th className="w-36 px-2 py-2.5 text-center">
+                {isRtl ? "الكمية / العملة" : "Qty / Currency"}
+              </th>
               <th className="w-32 px-2 py-2.5 text-center">
-                {isRtl ? "التكلفة / المبلغ" : "Cost / Amount"}
+                {isRtl ? "التكلفة / المبلغ بعملته" : "Cost / Amount"}
               </th>
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
@@ -701,6 +811,10 @@ export function OpeningLinesGrid({
                   onUpdate={onUpdate}
                   onRemove={onRemove}
                   onCellKeyDown={handleCellKeyDown}
+                  baseCurrency={baseCurrency}
+                  fixedCurrency={bank ? vesselCurrencyOf(bank) : null}
+                  rateFor={rateFor}
+                  onAddCurrency={onAddCurrency}
                 />
               );
             })}

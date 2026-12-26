@@ -53,6 +53,17 @@ import { OpeningLinesGrid } from "./opening-lines-grid";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { FinderLoadingRows } from "@/components/documents/finder-loading-rows";
 import { OpeningSummaryPanel } from "./opening-summary-panel";
+import { useBaseCurrency } from "@/hooks/use-base-currency";
+import { useCurrencies } from "@/hooks/use-currencies";
+import {
+  defaultTreasuryCurrency,
+  hydrateTreasuryLine,
+  isTreasuryVesselLine,
+  nextUnusedTreasuryCurrency,
+  treasuryLinesIssue,
+  treasuryVesselKey,
+} from "@/lib/opening-balances/treasury-lines";
+import { normalizeCurrencyCode } from "@/lib/payments/vessel-currency";
 
 export interface OpeningBalanceFormProps {
   editDocumentId?: string;
@@ -79,7 +90,30 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     posted: boolean;
   } | null>(null);
 
-  const entry = useOpeningEntry(editDocumentId);
+  const baseCurrency = useBaseCurrency();
+  const baseCurrencyCode = baseCurrency.isLoading ? null : baseCurrency.code;
+  const { activeCurrencies } = useCurrencies();
+  const entry = useOpeningEntry(editDocumentId, baseCurrencyCode);
+  const { draft: entryDraft, editHydrated: entryHydrated, setDraft: setEntryDraft } = entry;
+
+  /** E7: آخر سعر صرف معروف لعملة — مقترح فقط ويبقى قابلاً للتعديل على السطر. */
+  const rateFor = useCallback(
+    (code: string | null | undefined): number | null => {
+      const ccy = normalizeCurrencyCode(code);
+      if (!ccy) return null;
+      if (ccy === normalizeCurrencyCode(baseCurrencyCode)) return 1;
+      const row = activeCurrencies.find((c) => c.code === ccy);
+      return row?.last_rate != null && row.last_rate > 0 ? Number(row.last_rate) : null;
+    },
+    [activeCurrencies, baseCurrencyCode],
+  );
+
+  // مستند قديم حُمّل قبل معرفة العملة الأساسية: نُكمل عملة سطور الخزينة عند وصولها.
+  useEffect(() => {
+    if (!baseCurrencyCode || !entryHydrated) return;
+    if (!entryDraft.some((l) => isTreasuryVesselLine(l) && !l.currency_code)) return;
+    setEntryDraft((current) => current.map((l) => hydrateTreasuryLine(l, baseCurrencyCode)));
+  }, [baseCurrencyCode, entryHydrated, entryDraft, setEntryDraft]);
 
   const stockItemsQ = useQuery({
     queryKey: ["opening", "stock-items"],
@@ -249,12 +283,37 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
 
       // الصناديق والبنوك وما في حكمها مباشرة دون وضعها تحت الأصول المتداولة
       const key = nextOpeningLineKey();
+      const cashboxId = selection.cashboxId ?? null;
+      const bankAccountId = selection.bankAccountId ?? null;
+      // E7: كل رصيد عملة سطر مستقل — البنك بعملته الثابتة، والصندوق بأول عملة
+      // لم تُضف له بعد (الأساسية أولاً)، فاختيار الصندوق مرة ثانية يضيف عملة أخرى.
+      let currencyFields: { currency_code?: string | null; exchange_rate?: number | null } = {};
+      if (cashboxId || bankAccountId) {
+        const bank = bankAccountId ? bankAccounts.find((b) => b.id === bankAccountId) : undefined;
+        const vesselKey = treasuryVesselKey({
+          cashbox_id: cashboxId,
+          bank_account_id: bankAccountId,
+        });
+        const currency = bank
+          ? defaultTreasuryCurrency(bank, baseCurrencyCode)
+          : vesselKey
+            ? (nextUnusedTreasuryCurrency(
+                entry.draft,
+                vesselKey,
+                activeCurrencies.map((c) => c.code),
+                baseCurrencyCode,
+              ) ?? defaultTreasuryCurrency(null, baseCurrencyCode))
+            : null;
+        currencyFields = { currency_code: currency, exchange_rate: rateFor(currency) };
+      }
       entry.addLine(
         {
           section: selection.section,
           side: "DEBIT",
-          cashbox_id: selection.cashboxId ?? null,
-          bank_account_id: selection.bankAccountId ?? null,
+          cashbox_id: cashboxId,
+          bank_account_id: bankAccountId,
+          ...currencyFields,
+          original_amount: cashboxId || bankAccountId ? 0 : null,
           ref_type:
             selection.treasuryKind === "CASHBOX"
               ? "cashbox"
@@ -271,7 +330,62 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       setFocusLineKey(key);
       setFocusLineRequest((n) => n + 1);
     },
-    [defaultWarehouseId, warehouses, entry, isRtl],
+    [
+      defaultWarehouseId,
+      warehouses,
+      entry,
+      isRtl,
+      bankAccounts,
+      baseCurrencyCode,
+      activeCurrencies,
+      rateFor,
+    ],
+  );
+
+  /** E7: رصيد بعملة أخرى للصندوق نفسه (مثال: 2,000$ بجانب 5,000,000 ريال). */
+  const addTreasuryCurrency = useCallback(
+    (index: number) => {
+      const source = entry.draft[index];
+      if (!source?.cashbox_id) return;
+      const vesselKey = treasuryVesselKey(source);
+      const currency = vesselKey
+        ? nextUnusedTreasuryCurrency(
+            entry.draft,
+            vesselKey,
+            activeCurrencies.map((c) => c.code),
+            baseCurrencyCode,
+          )
+        : null;
+      if (!currency) {
+        toast.error(
+          isRtl
+            ? "أُضيفت كل العملات النشطة لهذا الصندوق"
+            : "Every active currency is already on this cashbox",
+        );
+        return;
+      }
+      const key = nextOpeningLineKey();
+      entry.addLine(
+        {
+          section: source.section,
+          side: source.side ?? "DEBIT",
+          cashbox_id: source.cashbox_id,
+          bank_account_id: null,
+          ref_type: source.ref_type ?? "cashbox",
+          ref_id: source.ref_id ?? source.cashbox_id,
+          description: source.description,
+          amount: 0,
+          ledger_account_code: source.ledger_account_code ?? null,
+          currency_code: currency,
+          exchange_rate: rateFor(currency),
+          original_amount: 0,
+        },
+        key,
+      );
+      setFocusLineKey(key);
+      setFocusLineRequest((n) => n + 1);
+    },
+    [entry, activeCurrencies, baseCurrencyCode, rateFor, isRtl],
   );
 
   const validateAndSubmit = useCallback(
@@ -279,6 +393,19 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       if (entry.save.isPending) return;
       if (entry.draft.length === 0) {
         toast.error(isRtl ? "أضف بنداً واحداً على الأقل" : "Add at least one line");
+        return;
+      }
+
+      // E7: عملة وسعر كل رصيد خزينة — بنفس قواعد الخادم (M4) قبل الإرسال.
+      const treasuryIssue = treasuryLinesIssue(entry.draft, {
+        baseCurrency: baseCurrencyCode,
+        bankById: new Map(bankAccounts.map((b) => [b.id, b])),
+        lang: isRtl ? "ar" : "en",
+      });
+      if (treasuryIssue) {
+        toast.error(treasuryIssue.message);
+        setFocusLineKey(entry.draft[treasuryIssue.index]?.lineKey ?? null);
+        setFocusLineRequest((n) => n + 1);
         return;
       }
 
@@ -366,7 +493,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
         toast.error(msg);
       }
     },
-    [entry, isEditMode, isRtl, navigate],
+    [entry, isEditMode, isRtl, navigate, baseCurrencyCode, bankAccounts],
   );
 
   // اختصارات لوحة المفاتيح المطابقة لشاشات الفاتورة والمرتجعات
@@ -635,6 +762,9 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                         onRemove={entry.removeLine}
                         onMove={entry.moveLine}
                         onRequestAdd={focusFinder}
+                        baseCurrency={baseCurrencyCode}
+                        rateFor={rateFor}
+                        onAddCurrency={addTreasuryCurrency}
                         onExitForward={() => {
                           const target =
                             rootRef.current?.querySelector<HTMLElement>("[data-opening-note]") ??

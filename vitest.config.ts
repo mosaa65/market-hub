@@ -42,6 +42,7 @@ export default defineConfig({
       "src/lib/currency/__tests__/purchase-currency.test.ts",
       "src/lib/currency/__tests__/base-currency.test.ts",
       "src/lib/payments/__tests__/tender-currency.test.ts",
+      "src/lib/opening-balances/__tests__/treasury-lines.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },

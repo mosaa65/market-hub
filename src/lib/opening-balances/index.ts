@@ -348,13 +348,18 @@ export interface BankAccountItem {
   account_id?: string | null;
   is_default: boolean;
   is_active: boolean;
+  /** E7: عملة الحساب البنكي/المحفظة الثابتة — رصيده الافتتاحي بها فقط. */
+  currency_code?: string | null;
+  currency?: string | null;
 }
 
 export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
   return unwrap(
     await db
       .from("company_bank_accounts")
-      .select("id, name_ar, kind, bank_name, account_number, account_id, is_default, is_active")
+      .select(
+        "id, name_ar, kind, bank_name, account_number, account_id, is_default, is_active, currency_code, currency",
+      )
       .eq("is_active", true)
       .order("is_default", { ascending: false }),
     "تعذّر تحميل الحسابات البنكية والمحافظ",

@@ -4,7 +4,7 @@
  * يدعم إضافة البنود وتعديلها في الصف مباشرة (`updateLine`)، إعادة الترتيب (`moveLine`)،
  * وتحميل بيانات المسودة بالكامل عند التعديل (`?edit=<id>`).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -20,6 +20,12 @@ import {
 } from "@/lib/opening-balances";
 import { todayKey } from "@/lib/time/business-date";
 import { useOpeningDraftTotals } from "./use-draft-totals";
+import {
+  hydrateTreasuryLine,
+  isTreasuryVesselLine,
+  recomputeTreasuryLine,
+  stripNonTreasuryCurrency,
+} from "@/lib/opening-balances/treasury-lines";
 
 export interface OpeningGridDraftLine extends OpeningLineDraft {
   lineKey: string;
@@ -31,7 +37,9 @@ export function nextOpeningLineKey(): string {
   return `ob-line-${Date.now()}-${openingLineSeq}`;
 }
 
-export function useOpeningEntry(editDocumentId?: string) {
+export function useOpeningEntry(editDocumentId?: string, baseCurrency?: string | null) {
+  const baseCurrencyRef = useRef(baseCurrency ?? null);
+  baseCurrencyRef.current = baseCurrency ?? null;
   const qc = useQueryClient();
   const [draft, setDraft] = useState<OpeningGridDraftLine[]>([]);
   const [effectiveDate, setEffectiveDate] = useState(todayKey);
@@ -95,27 +103,32 @@ export function useOpeningEntry(editDocumentId?: string) {
             ),
         );
         setDraft(
-          filteredLines.map((line) => ({
-            lineKey: nextOpeningLineKey(),
-            section: line.section,
-            side: line.side,
-            description: line.description,
-            amount: Number(line.amount),
-            product_id: line.product_id,
-            warehouse_id: line.warehouse_id,
-            quantity: line.quantity != null ? Number(line.quantity) : null,
-            unit_cost: line.unit_cost != null ? Number(line.unit_cost) : null,
-            customer_id: line.customer_id,
-            supplier_id: line.supplier_id,
-            cashbox_id: line.cashbox_id,
-            bank_account_id: line.bank_account_id,
-            ref_type: line.ref_type,
-            ref_id: line.ref_id,
-            ledger_account_code: line.ledger_account_code,
-            currency_code: line.currency_code ?? null,
-            exchange_rate: line.exchange_rate != null ? Number(line.exchange_rate) : null,
-            original_amount: line.original_amount != null ? Number(line.original_amount) : null,
-          })),
+          filteredLines.map((line) =>
+            hydrateTreasuryLine(
+              {
+                lineKey: nextOpeningLineKey(),
+                section: line.section,
+                side: line.side,
+                description: line.description,
+                amount: Number(line.amount),
+                product_id: line.product_id,
+                warehouse_id: line.warehouse_id,
+                quantity: line.quantity != null ? Number(line.quantity) : null,
+                unit_cost: line.unit_cost != null ? Number(line.unit_cost) : null,
+                customer_id: line.customer_id,
+                supplier_id: line.supplier_id,
+                cashbox_id: line.cashbox_id,
+                bank_account_id: line.bank_account_id,
+                ref_type: line.ref_type,
+                ref_id: line.ref_id,
+                ledger_account_code: line.ledger_account_code,
+                currency_code: line.currency_code ?? null,
+                exchange_rate: line.exchange_rate != null ? Number(line.exchange_rate) : null,
+                original_amount: line.original_amount != null ? Number(line.original_amount) : null,
+              },
+              baseCurrencyRef.current,
+            ),
+          ),
         );
         setEditHydrated(true);
       } catch (cause) {
@@ -139,7 +152,9 @@ export function useOpeningEntry(editDocumentId?: string) {
   const save = useMutation({
     mutationFn: async (postImmediate: boolean) => {
       if (draft.length === 0) throw new Error("أضف بنداً واحداً على الأقل قبل الحفظ");
-      const cleanLines: OpeningLineDraft[] = draft.map(({ lineKey: _key, ...rest }) => rest);
+      const cleanLines: OpeningLineDraft[] = draft.map(({ lineKey: _key, ...rest }) =>
+        stripNonTreasuryCurrency(recomputeTreasuryLine(rest, baseCurrencyRef.current)),
+      );
       const payload = {
         effectiveDate,
         lines: cleanLines,
@@ -207,7 +222,10 @@ export function useOpeningEntry(editDocumentId?: string) {
 
   const addLine = useCallback((line: OpeningLineDraft, existingKey?: string) => {
     const key = existingKey || nextOpeningLineKey();
-    setDraft((current) => [...current, { ...line, lineKey: key }]);
+    const prepared = isTreasuryVesselLine(line)
+      ? recomputeTreasuryLine(line, baseCurrencyRef.current)
+      : line;
+    setDraft((current) => [...current, { ...prepared, lineKey: key }]);
     setError(null);
     setNotice(null);
     return key;
@@ -224,6 +242,13 @@ export function useOpeningEntry(editDocumentId?: string) {
           if ("quantity" in patch || "unit_cost" in patch) {
             merged.amount = Math.round(qty * unitCost * 100) / 100;
           }
+        }
+        if (isTreasuryVesselLine(merged)) {
+          // E7: المبلغ المُدخل بعملة السطر؛ amount هو المعادل بالأساسية.
+          if ("amount" in patch && !("original_amount" in patch)) {
+            merged.original_amount = patch.amount ?? 0;
+          }
+          return recomputeTreasuryLine(merged, baseCurrencyRef.current);
         }
         return merged;
       }),
