@@ -1,4 +1,5 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
+import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import type { CurrencySettlement } from "@/lib/currency/purchase-currency";
 import { fetchPurchaseCurrencySettlement } from "@/lib/purchases/fetch-purchase-currency-settlement";
@@ -968,9 +969,14 @@ function PurchasesPage() {
           const vessel = resolveInvoiceVessel(inv);
           return (
             <div className="flex flex-col items-start gap-0.5 py-0.5">
-              <span className="inline-flex items-center whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-                {pmLabel(inv.payment_method)}
-              </span>
+              <PaymentMethodChip
+                value={
+                  isSplitPaymentValue(inv.payment_method, inv.note) ? "split" : inv.payment_method
+                }
+                note={inv.note}
+                lang={isRtl ? "ar" : "en"}
+                className="whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+              />
               {vessel && (
                 <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
                   {vessel}
@@ -1502,12 +1508,16 @@ function PurchasesPage() {
                                 </div>
                               </div>
                               <div className="mt-2 flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                  <Wallet className="size-4 shrink-0" aria-hidden="true" />
-                                  <span className="min-w-0 break-words">
-                                    {pmLabel(inv.payment_method)}
-                                  </span>
-                                </span>
+                                <PaymentMethodChip
+                                  value={
+                                    isSplitPaymentValue(inv.payment_method, inv.note)
+                                      ? "split"
+                                      : inv.payment_method
+                                  }
+                                  note={inv.note}
+                                  lang={isRtl ? "ar" : "en"}
+                                  className="min-w-0 text-[11px] text-muted-foreground"
+                                />
                                 {resolveInvoiceVessel(inv) && (
                                   <span className="max-w-[120px] truncate text-[10px] font-medium text-foreground/80">
                                     {resolveInvoiceVessel(inv)}
@@ -1733,7 +1743,16 @@ function PurchasesPage() {
                                   showConfirmedDocumentBadge={false}
                                 />
                                 <div className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
-                                  <span className="truncate">{pmLabel(inv.payment_method)}</span>
+                                  <PaymentMethodChip
+                                    value={
+                                      isSplitPaymentValue(inv.payment_method, inv.note)
+                                        ? "split"
+                                        : inv.payment_method
+                                    }
+                                    note={inv.note}
+                                    lang={isRtl ? "ar" : "en"}
+                                    className="min-w-0 truncate text-[11px] text-muted-foreground"
+                                  />
                                   {resolveInvoiceVessel(inv) && (
                                     <span className="truncate text-[10px] text-muted-foreground">
                                       • {resolveInvoiceVessel(inv)}
@@ -2233,9 +2252,18 @@ function ViewDialog({
               <span className="text-[10px] uppercase font-semibold text-muted-foreground">
                 {isRtl ? "طريقة السداد" : "Payment Method"}
               </span>
-              <p className="mt-0.5 text-sm font-medium text-foreground">
-                {pmLabel(invoice.payment_method)}
-              </p>
+              <div className="mt-1">
+                <PaymentMethodChip
+                  value={
+                    isSplitPaymentValue(invoice.payment_method, invoice.note)
+                      ? "split"
+                      : invoice.payment_method
+                  }
+                  note={invoice.note}
+                  lang={isRtl ? "ar" : "en"}
+                  className="rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-sm font-medium text-foreground"
+                />
+              </div>
             </div>
 
             <div>

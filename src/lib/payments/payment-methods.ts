@@ -127,7 +127,7 @@ export const LEDGER_KIND_ACCOUNT_CODE: Record<LedgerKind, string | null> = {
 export const DEFAULT_ACCOUNT_NAMES: Record<string, { ar: string; en: string }> = {
   "1101": { ar: "النقدية بالصندوق", en: "Cash on hand" },
   "1111": { ar: "حسابات البنوك", en: "Bank accounts" },
-  "1131": { ar: "المحافظ الإلكترونية", en: "E-wallets" },
+  "1131": { ar: "جيب", en: "Jaib" },
   "1211": { ar: "ذمم العملاء", en: "Customer receivables" },
   "1221": { ar: "أوراق القبض", en: "Notes receivable" },
 };
@@ -740,19 +740,32 @@ const ICON_REGISTRY: Record<string, LucideIcon> = {
   generic: Wallet,
 };
 
-/** Only confidently identified, checked-in Yemeni wallet assets are registered by stable method id. */
-export const PAYMENT_METHOD_ICON_ASSETS = {
-  floosak: { src: "/yemeni_wallet_icons_svg/floosak.svg", alt: "Floosak" },
-  one_cash: { src: "/yemeni_wallet_icons_svg/one-cash.svg", alt: "One Cash" },
-  jaib: {
-    src: "/yemeni_wallet_icons_svg/%D8%B4%D8%B9%D8%A7%D8%B1-%D9%85%D8%AD%D9%81%D8%B7%D8%A9-%D8%AC%D9%8A%D8%A8.svg",
-    alt: "Jaib",
-  },
+/**
+ * Only confidently identified, checked-in Yemeni wallet assets are registered by stable id.
+ *
+ * `round` marks a circular mark that fills its avatar; other logos sit on a white
+ * disc with padding. `mobile_money` — the generic «محفظة إلكترونية» method — wears
+ * the Jaib mark because Jaib is the business's default wallet (account 1131).
+ */
+const JAIB_ICON = {
+  src: "/yemeni_wallet_icons_svg/jaib-round.svg",
+  alt: "Jaib",
+  round: true,
 } as const;
 
+export const PAYMENT_METHOD_ICON_ASSETS: Record<
+  string,
+  { src: string; alt: string; round?: boolean }
+> = {
+  floosak: { src: "/yemeni_wallet_icons_svg/floosak.svg", alt: "Floosak" },
+  one_cash: { src: "/yemeni_wallet_icons_svg/one-cash.svg", alt: "One Cash" },
+  jaib: JAIB_ICON,
+  mobile_money: JAIB_ICON,
+};
+
 export function paymentMethodIconAsset(methodId?: string | null) {
-  return methodId
-    ? PAYMENT_METHOD_ICON_ASSETS[methodId as keyof typeof PAYMENT_METHOD_ICON_ASSETS]
+  return methodId && Object.prototype.hasOwnProperty.call(PAYMENT_METHOD_ICON_ASSETS, methodId)
+    ? PAYMENT_METHOD_ICON_ASSETS[methodId]
     : undefined;
 }
 

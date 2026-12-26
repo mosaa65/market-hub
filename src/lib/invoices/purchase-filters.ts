@@ -27,6 +27,8 @@ export interface PurchaseFilterableInvoice {
   created_at: string;
   note?: string | null;
   supplier_id?: string | null;
+  /** اسم المورد العابر المكتوب على فاتورة الشراء النقدي. */
+  walk_in_name?: string | null;
   purchase_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   suppliers?: { name: string; phone?: string | null } | null;
 }
@@ -206,7 +208,9 @@ export function preparePurchaseInvoices<T extends PurchaseFilterableInvoice>(
       paid: Number(r.paid) || 0,
       supplierName: r.suppliers?.name ?? "—",
       searchNumber: (r.invoice_number ?? "").toLowerCase(),
-      searchSupplier: (r.suppliers?.name ?? "").toLowerCase(),
+      searchSupplier: `${r.walk_in_name?.trim() ?? ""} ${r.suppliers?.name ?? ""}`
+        .trim()
+        .toLowerCase(),
       searchPhone: normalizeDigitsForSearch(r.suppliers?.phone ?? "").toLowerCase(),
       searchNote: (r.note ?? "").toLowerCase(),
     };

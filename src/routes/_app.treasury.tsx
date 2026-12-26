@@ -58,7 +58,6 @@ import { formatSystemNumber } from "@/lib/format-preferences";
 import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { TreasurySectionNav } from "@/components/treasury/treasury-section-nav";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({
@@ -665,7 +664,6 @@ export function TreasuryRegistersPage() {
 
   return (
     <div className="min-w-0 space-y-4 pb-12">
-      <TreasurySectionNav />
       <TreasuryOverview
         isRtl={isRtl}
         currencySymbol={currencySymbol}
