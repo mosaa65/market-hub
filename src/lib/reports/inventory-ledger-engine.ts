@@ -295,7 +295,15 @@ export function buildInventoryLedger(input: {
 
   const allRows: InventoryLedgerRow[] = sorted.map((src) => {
     const rawQty = Number(src.quantity);
-    const descriptor = describeMovementDocument(src);
+    const descriptor = describeMovementDocument({
+      source_type: src.source_type ?? null,
+      source_id: src.source_id ?? null,
+      reference_type: src.reference_type ?? null,
+      reference_id: src.reference_id ?? null,
+      production_order_id: src.production_order_id ?? null,
+      movement_type: src.movement_type,
+      reference: src.reference ?? null,
+    });
     const cancelled = isCancelledDocumentStatus(src.document_status);
     const excluded = cancelled && !includeCancelled;
     if (excluded) excludedCancelledCount += 1;

@@ -19,12 +19,10 @@ import {
   executeInventoryMovementsReport,
   searchReportFilterOptions,
 } from "@/lib/reports/report-execution.functions";
-import {
-  createReportColumnRegistry,
-  defaultVisibility,
-} from "@/lib/reports/registry/column-bridge";
+import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
+import { defaultVisibility } from "@/lib/records/column-registry";
 import { isCostColumn } from "@/lib/reports/cost-visibility";
-import { useCanViewReportCost } from "@/hooks/use-can-view-report-cost";
+import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { formatBusinessDateTime } from "@/lib/time/business-date";
@@ -36,7 +34,6 @@ import {
 } from "@/lib/reports/inventory-ledger-documents";
 import { reportValueLabel } from "@/lib/reports/labels-ar";
 import type { ReportKpi } from "@/lib/reports/report-kpis";
-import { shouldHideCostColumn } from "./detailed-table-template";
 import { ReportDataTable, type ReportEdgeRow } from "../shared/report-data-table";
 import { ReportKpiCards } from "../shared/report-kpi-cards";
 import { ReportLayout } from "../shared/report-layout";

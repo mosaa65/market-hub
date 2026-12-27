@@ -175,7 +175,7 @@ export function documentTypeLabelAr(
   const key = (sourceType ?? "").trim().toLowerCase();
   if (key && SOURCE_TYPE_AR_OVERRIDES[key]) return SOURCE_TYPE_AR_OVERRIDES[key];
   if (key) {
-    const label = journalSourceLabel(key, true);
+    const label = journalSourceLabel(key, "ar");
     if (label && label !== key) return label;
   }
   const mType = (movementType ?? "").trim().toLowerCase();
