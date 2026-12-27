@@ -102,6 +102,7 @@ import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { useFuelProducts, useMillingCostsSettings } from "@/hooks/use-milling-costs-settings";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import { MillingChargesTable, MillingChargesFooter } from "@/components/milling/milling-charge-row";
 import {
   MillingOperationCosts,
   type MillingOperationCostInput,
@@ -234,6 +235,7 @@ function MillingMillPage() {
     dieselQuantity: "",
     directLaborCost: "",
   });
+  const [operationTotals, setOperationTotals] = useState({ diesel: 0, labor: 0 });
   // مواد التعبئة ومقايضة أكياس العميل (القسم الثالث تحت النواتج).
   const [packaging, setPackaging] = useState<MillingPackagingState>(EMPTY_PACKAGING);
   // مفتاح منع التكرار: يتولّد عند كل إرسال فعلي ويُعاد مع أي إعادة إرسال للطلب نفسه.
@@ -1610,9 +1612,39 @@ function MillingMillPage() {
                       ) : null
                     }
                   />
-                  <ul className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/70 bg-card">
+                  <MillingChargesTable
+                    footer={
+                      <MillingChargesFooter
+                        count={
+                          (feeCheckout.enabled ? 1 : 0) + (costsSettings.data?.enabled ? 2 : 0)
+                        }
+                        items={[
+                          ...(costsSettings.data?.enabled
+                            ? [
+                                {
+                                  label: "تكلفة داخلية",
+                                  value: `${fmtNum(operationTotals.diesel + operationTotals.labor)} ${currencySymbol}`,
+                                  tone: "amber" as const,
+                                },
+                              ]
+                            : []),
+                          ...(feeCheckout.enabled
+                            ? [
+                                {
+                                  label: "على العميل",
+                                  value: `${fmtNum(feeCheckout.subtotal)} ${currencySymbol}`,
+                                  tone: "primary" as const,
+                                  strong: true,
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    }
+                  >
                     {feeCheckout.enabled && (
                       <MillingFeeLine
+                        index={1}
                         checkout={feeCheckout}
                         disabled={submit.isPending}
                         currency={currencySymbol}
@@ -1630,9 +1662,11 @@ function MillingMillPage() {
                         value={operationCosts}
                         onChange={setOperationCosts}
                         followBags={!isEditMode}
+                        startIndex={feeCheckout.enabled ? 2 : 1}
+                        onTotalsChange={setOperationTotals}
                       />
                     ) : null}
-                  </ul>
+                  </MillingChargesTable>
                 </section>
               )}
             </div>
