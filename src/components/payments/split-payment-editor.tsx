@@ -10,6 +10,7 @@ import { money } from "@/lib/format";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { nestApi } from "@/lib/api/nest-client";
+import { suggestTenderCurrency, tenderBaseAmount } from "@/lib/payments/tender-currency";
 import { getPaymentMethodDefinition, type PaymentContext } from "@/lib/payments/payment-methods";
 import {
   resolveSplitPayment,
@@ -46,10 +47,28 @@ export interface SplitPaymentEditorLine {
   baseAmount?: number | null;
 }
 
+export interface SplitPaymentAccountOption {
+  id: string;
+  label: string;
+  /** عملة الحساب البنكي/المحفظة الثابتة؛ الصندوق النقدي متعدد العملات فيتركها فارغة. */
+  currencyCode?: string | null;
+}
+
 export interface SplitPaymentAccountOptions {
-  cashboxes?: Array<{ id: string; label: string }>;
-  banks?: Array<{ id: string; label: string }>;
-  wallets?: Array<{ id: string; label: string }>;
+  cashboxes?: SplitPaymentAccountOption[];
+  banks?: SplitPaymentAccountOption[];
+  wallets?: SplitPaymentAccountOption[];
+}
+
+/** حسابات طريقة الدفع حسب نوع دفترها. */
+export function splitAccountsFor(
+  ledgerKind: string | null | undefined,
+  accountOptions: SplitPaymentAccountOptions | undefined,
+): SplitPaymentAccountOption[] {
+  if (ledgerKind === "CASH") return accountOptions?.cashboxes ?? [];
+  if (ledgerKind === "WALLET") return accountOptions?.wallets ?? [];
+  if (ledgerKind === "BANK" || ledgerKind === "CARD") return accountOptions?.banks ?? [];
+  return [];
 }
 
 export interface ResolveSplitEditorInput {
@@ -59,6 +78,8 @@ export interface ResolveSplitEditorInput {
   customer?: PaymentCustomer | null;
   allowDeferredWithoutCustomer?: boolean;
   editBaseline?: PaymentEditBaseline | null;
+  /** العملة الأساسية؛ مبالغ السطور تُحوَّل إليها بسعر كل سطر. */
+  baseCurrency?: string | null;
 }
 
 /** One conversion for the editor, its dialog and the parent payment panel. */
@@ -69,6 +90,7 @@ export function resolveSplitEditorPayment({
   customer,
   allowDeferredWithoutCustomer,
   editBaseline,
+  baseCurrency,
 }: ResolveSplitEditorInput): SplitPaymentResolution {
   return resolveSplitPayment({
     total,
@@ -82,12 +104,11 @@ export function resolveSplitEditorPayment({
       methodId: line.methodId,
       legacyValue:
         methods.find((method) => method.id === line.methodId)?.legacyValue ?? line.methodId,
-      amount:
-        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
+      // E6: المعادل الأساسي لا يُفترض بسعر 1 قبل وصول سعر العملة الأجنبية.
+      amount: tenderBaseAmount(line, baseCurrency),
       currencyCode: line.currencyCode,
-      exchangeRate: line.exchangeRate ?? 1,
-      baseAmount:
-        (line.amount.trim() === "" ? 0 : Number(line.amount)) * Number(line.exchangeRate ?? 1),
+      exchangeRate: line.exchangeRate ?? null,
+      baseAmount: tenderBaseAmount(line, baseCurrency),
     })),
   });
 }
@@ -157,8 +178,9 @@ export function SplitPaymentEditor({
         customer,
         allowDeferredWithoutCustomer: context === "purchases",
         editBaseline,
+        baseCurrency,
       }),
-    [total, lines, methods, customer, context, editBaseline],
+    [total, lines, methods, customer, context, editBaseline, baseCurrency],
   );
   const pickerMethods = useMemo(() => toPickerMethods(methods), [methods]);
   const rows = lines.map((line) => ({
@@ -183,25 +205,106 @@ export function SplitPaymentEditor({
   const update = (key: string, patch: Partial<SplitPaymentEditorLine>) =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
+  /** E6: العملة المقترحة لسطر — عملة الحساب البنكي/المحفظة الثابتة، وإلا الأساسية. */
+  const suggestedCurrencyFor = (
+    method: SplitPaymentMethodOption | undefined,
+    accountId: string | null | undefined,
+  ): string | null => {
+    const account = splitAccountsFor(method?.ledgerKind, accountOptions).find(
+      (option) => option.id === accountId,
+    );
+    return suggestTenderCurrency(
+      account ? { id: account.id, currency_code: account.currencyCode } : null,
+      baseCurrency,
+    );
+  };
+
+  /** يضبط عملة السطر ويجلب سعرها الفعّال؛ لا يفترض سعر 1 لعملة أجنبية. */
+  const setLineCurrency = (
+    key: string,
+    currencyCode: string | null,
+    extra: Partial<SplitPaymentEditorLine> = {},
+  ) => {
+    if (!currencyCode || currencyCode === baseCurrency) {
+      update(key, { ...extra, currencyCode, exchangeRate: currencyCode ? 1 : null });
+      return;
+    }
+    update(key, { ...extra, currencyCode, exchangeRate: null });
+    void nestApi.currency
+      .getEffectiveRate(currencyCode, baseCurrency)
+      .then((response) => {
+        const rate = Number(response.rate);
+        if (Number.isFinite(rate) && rate > 0) update(key, { currencyCode, exchangeRate: rate });
+      })
+      .catch(() => undefined);
+  };
+
+  // سطر بلا عملة (من بيانات قديمة أو حوار سابق) يأخذ العملة المقترحة صراحةً
+  // بدل أن يُعرض بالأساسية ويُرسل بلا عملة.
+  useEffect(() => {
+    if (!baseCurrency) return;
+    const missing = lines.filter((line) => !line.currencyCode?.trim());
+    if (missing.length === 0) return;
+    onChange(
+      lines.map((line) => {
+        if (line.currencyCode?.trim()) return line;
+        const method = methods.find((candidate) => candidate.id === line.methodId);
+        const currencyCode = suggestedCurrencyFor(method, line.cashboxId ?? line.bankAccountId);
+        return {
+          ...line,
+          currencyCode,
+          exchangeRate: currencyCode === baseCurrency ? 1 : (line.exchangeRate ?? null),
+        };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, baseCurrency]);
+
   const addMethod = (method: SplitPaymentMethodOption, amount = "") => {
+    const cashboxId =
+      method.ledgerKind === "CASH" ? (accountOptions?.cashboxes?.[0]?.id ?? null) : null;
+    const bankAccountId =
+      method.ledgerKind === "WALLET"
+        ? (accountOptions?.wallets?.[0]?.id ?? null)
+        : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
+          ? (accountOptions?.banks?.[0]?.id ?? null)
+          : null;
+    const key = crypto.randomUUID();
+    const currencyCode = suggestedCurrencyFor(method, cashboxId ?? bankAccountId);
     onChange([
       ...lines,
       {
-        key: crypto.randomUUID(),
+        key,
         methodId: method.id,
         amount,
-        cashboxId:
-          method.ledgerKind === "CASH" ? (accountOptions?.cashboxes?.[0]?.id ?? null) : null,
-        bankAccountId:
-          method.ledgerKind === "WALLET"
-            ? (accountOptions?.wallets?.[0]?.id ?? null)
-            : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
-              ? (accountOptions?.banks?.[0]?.id ?? null)
-              : null,
-        currencyCode: baseCurrency,
-        exchangeRate: 1,
+        cashboxId,
+        bankAccountId,
+        currencyCode,
+        exchangeRate: currencyCode === baseCurrency ? 1 : null,
       },
     ]);
+    if (currencyCode && currencyCode !== baseCurrency) {
+      void nestApi.currency
+        .getEffectiveRate(currencyCode, baseCurrency)
+        .then((response) => {
+          const rate = Number(response.rate);
+          if (Number.isFinite(rate) && rate > 0) {
+            onChange([
+              ...lines,
+              {
+                key,
+                methodId: method.id,
+                amount,
+                cashboxId,
+                bankAccountId,
+                currencyCode,
+                exchangeRate: rate,
+              },
+            ]);
+          }
+        })
+        .catch(() => undefined);
+    }
   };
 
   const add = () => {
@@ -380,19 +483,31 @@ export function SplitPaymentEditor({
                 value={row.methodId || null}
                 onChange={(methodId) => {
                   const method = methods.find((candidate) => candidate.id === methodId);
-                  update(row.key, {
+                  const cashboxId =
+                    method?.ledgerKind === "CASH"
+                      ? (accountOptions?.cashboxes?.[0]?.id ?? null)
+                      : null;
+                  const bankAccountId =
+                    method?.ledgerKind === "WALLET"
+                      ? (accountOptions?.wallets?.[0]?.id ?? null)
+                      : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
+                        ? (accountOptions?.banks?.[0]?.id ?? null)
+                        : null;
+                  // الصندوق يحتفظ بعملة السطر الحالية؛ البنك/المحفظة يفرض عملته.
+                  const fixed = bankAccountId
+                    ? splitAccountsFor(method?.ledgerKind, accountOptions).find(
+                        (option) => option.id === bankAccountId,
+                      )?.currencyCode
+                    : null;
+                  const nextCurrency =
+                    fixed?.trim().toUpperCase() ||
+                    row.currencyCode ||
+                    suggestedCurrencyFor(method, cashboxId);
+                  setLineCurrency(row.key, nextCurrency, {
                     methodId,
                     reference: "",
-                    cashboxId:
-                      method?.ledgerKind === "CASH"
-                        ? (accountOptions?.cashboxes?.[0]?.id ?? null)
-                        : null,
-                    bankAccountId:
-                      method?.ledgerKind === "WALLET"
-                        ? (accountOptions?.wallets?.[0]?.id ?? null)
-                        : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
-                          ? (accountOptions?.banks?.[0]?.id ?? null)
-                          : null,
+                    cashboxId,
+                    bankAccountId,
                   });
                 }}
                 disabled={disabled}
@@ -422,18 +537,7 @@ export function SplitPaymentEditor({
                 <CurrencySelect
                   value={row.currencyCode ?? baseCurrency}
                   baseCurrency={baseCurrency}
-                  onChange={(currencyCode) => {
-                    if (currencyCode === baseCurrency) {
-                      update(row.key, { currencyCode, exchangeRate: 1 });
-                      return;
-                    }
-                    update(row.key, { currencyCode, exchangeRate: null });
-                    void nestApi.currency
-                      .getEffectiveRate(currencyCode, baseCurrency)
-                      .then((response) =>
-                        update(row.key, { currencyCode, exchangeRate: Number(response.rate) }),
-                      );
-                  }}
+                  onChange={(currencyCode) => setLineCurrency(row.key, currencyCode)}
                   aria-label={isAr ? `عملة الدفعة ${index + 1}` : `Payment currency ${index + 1}`}
                   variant="compact"
                   triggerClassName="h-11 rounded-xl"
@@ -444,6 +548,21 @@ export function SplitPaymentEditor({
                   {isAr ? "سعر الصرف:" : "Exchange rate:"}{" "}
                   {row.exchangeRate && row.exchangeRate > 0 ? row.exchangeRate : "…"}
                   {row.exchangeRate && row.exchangeRate > 0 ? ` ${baseCurrency}` : ""}
+                  {row.exchangeRate && row.exchangeRate > 0 && row.amountNumber > 0 ? (
+                    <>
+                      {" · "}
+                      {isAr ? "المعادل:" : "Equivalent:"}{" "}
+                      <span className="tabular-nums" dir="ltr">
+                        {money(tenderBaseAmount(row, baseCurrency))} {baseCurrency}
+                      </span>
+                    </>
+                  ) : null}
+                  {!(row.exchangeRate && row.exchangeRate > 0) ? (
+                    <span className="text-destructive">
+                      {" "}
+                      {isAr ? "— بانتظار سعر الصرف" : "— waiting for exchange rate"}
+                    </span>
+                  ) : null}
                 </p>
               )}
               <button
@@ -460,14 +579,22 @@ export function SplitPaymentEditor({
                 <select
                   value={accountValue ?? accounts[0]?.id ?? ""}
                   disabled={disabled}
-                  onChange={(event) =>
-                    update(
-                      row.key,
-                      row.method?.ledgerKind === "CASH"
-                        ? { cashboxId: event.target.value }
-                        : { bankAccountId: event.target.value },
-                    )
-                  }
+                  onChange={(event) => {
+                    const accountId = event.target.value;
+                    if (row.method?.ledgerKind === "CASH") {
+                      update(row.key, { cashboxId: accountId });
+                      return;
+                    }
+                    const fixed = accounts
+                      .find((account) => account.id === accountId)
+                      ?.currencyCode?.trim()
+                      .toUpperCase();
+                    if (fixed && fixed !== row.currencyCode) {
+                      setLineCurrency(row.key, fixed, { bankAccountId: accountId });
+                    } else {
+                      update(row.key, { bankAccountId: accountId });
+                    }
+                  }}
                   aria-label={isAr ? "الحساب أو الصندوق" : "Settlement account"}
                   data-form-nav
                   className="h-10 min-w-0 rounded-xl border border-border bg-background px-3 text-xs outline-hidden focus:border-primary sm:col-span-3"

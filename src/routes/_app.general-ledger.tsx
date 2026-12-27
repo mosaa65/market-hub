@@ -47,6 +47,9 @@ import {
 } from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { cn } from "@/lib/utils";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { lineForeignCurrency, type LineCurrencyInfo } from "@/lib/accounting/currency-columns";
+import { formatSystemNumber } from "@/lib/format-preferences";
 import { useToastSetter } from "@/hooks/use-toast-message";
 
 /**
@@ -85,6 +88,10 @@ interface LedgerRow {
   debit: number;
   credit: number;
   running: number;
+  /** E9: العملة الأصلية للسطر إن كانت غير الأساسية (null = بالعملة الأساسية). */
+  foreign: LineCurrencyInfo | null;
+  /** نص العملة للطباعة والتصدير. */
+  currency_text: string;
 }
 
 interface ReconcileRow {
@@ -126,6 +133,7 @@ function GeneralLedgerPage() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const currency = getCompanyCurrencySymbol();
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
   const { accountCode: initialAccountCode } = Route.useSearch();
 
   const today = todayKey();
@@ -171,7 +179,7 @@ function GeneralLedgerPage() {
     if (accountCode && !accountsLoaded) return;
     void loadLedger();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loadLedger يعتمد على الفترة ونطاق الحساب المحسوب
-  }, [fromDate, toDate, accountCode, accountsLoaded, accountScope]);
+  }, [fromDate, toDate, accountCode, accountsLoaded, accountScope, baseCurrencyCode]);
 
   useEffect(() => {
     void loadReconciliation();
@@ -217,7 +225,7 @@ function GeneralLedgerPage() {
     let q = supabase
       .from("journal_lines" as never)
       .select(
-        "id,debit,credit,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
+        "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
       )
       .neq("journal_entries.status", "DRAFT")
       .gte("journal_entries.entry_date", fromDate)
@@ -242,6 +250,10 @@ function GeneralLedgerPage() {
       id: string;
       debit: number | null;
       credit: number | null;
+      currency_code: string | null;
+      original_debit: number | null;
+      original_credit: number | null;
+      exchange_rate: number | null;
       accounts: { code: string; name_ar: string };
       journal_entries: {
         entry_number: string;
@@ -269,6 +281,7 @@ function GeneralLedgerPage() {
       const debit = Number(l.debit ?? 0);
       const credit = Number(l.credit ?? 0);
       running += debit - credit;
+      const foreign = lineForeignCurrency(l, baseCurrencyCode);
       return {
         id: l.id,
         entry_number: l.journal_entries.entry_number,
@@ -281,6 +294,12 @@ function GeneralLedgerPage() {
         debit,
         credit,
         running: Math.round(running * 100) / 100,
+        foreign,
+        currency_text: foreign
+          ? `${foreign.currencyCode} ${formatSystemNumber(foreign.originalAmount)}${
+              foreign.exchangeRate ? ` × ${formatSystemNumber(foreign.exchangeRate)}` : ""
+            }`
+          : baseCurrencyCode,
       };
     });
 
@@ -466,6 +485,28 @@ function GeneralLedgerPage() {
         ),
       },
       {
+        key: "currency",
+        header: ar ? "العملة / المبلغ الأصلي" : "Currency / Original",
+        sortable: true,
+        sortValue: (row) => row.foreign?.currencyCode ?? "",
+        hideBelow: "md",
+        cell: (row) =>
+          row.foreign ? (
+            <div className="flex flex-col gap-0.5 font-mono text-[11px] tabular-nums">
+              <span className="font-bold text-foreground">
+                {money(row.foreign.originalAmount, row.foreign.currencyCode)}
+              </span>
+              {row.foreign.exchangeRate != null && (
+                <span className="text-muted-foreground">
+                  × {formatSystemNumber(row.foreign.exchangeRate)}
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="font-mono text-[11px] text-muted-foreground">{baseCurrencyCode}</span>
+          ),
+      },
+      {
         key: "debit",
         header: ar ? "مدين" : "Debit",
         align: "end",
@@ -513,7 +554,7 @@ function GeneralLedgerPage() {
         ),
       },
     ];
-  }, [ar, sourceLabel]);
+  }, [ar, sourceLabel, baseCurrencyCode]);
 
   function handlePrintPDF() {
     printReport({
@@ -543,6 +584,7 @@ function GeneralLedgerPage() {
         { key: "entry_date", header: ar ? "التاريخ" : "Date" },
         { key: "account_name", header: ar ? "الحساب" : "Account" },
         { key: "source_type", header: ar ? "المصدر" : "Source" },
+        { key: "currency_text", header: ar ? "العملة / الأصلي" : "Currency" },
         { key: "debit", header: ar ? "مدين" : "Debit", format: "money", align: "right" },
         {
           key: "credit",
@@ -576,6 +618,7 @@ function GeneralLedgerPage() {
         { key: "account_code", header: "كود الحساب" },
         { key: "account_name", header: "اسم الحساب" },
         { key: "memo", header: "البيان" },
+        { key: "currency_text", header: "العملة / المبلغ الأصلي" },
         { key: "debit", header: "مدين", format: "money" },
         { key: "credit", header: "دائن", format: "money" },
         { key: "running", header: "الرصيد الجاري", format: "money" },

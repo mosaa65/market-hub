@@ -36,6 +36,8 @@
     "mobile:local:off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/stop-local-mobile-access.ps1",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:e2e:treasury": "tsx --tsconfig e2e/tsconfig.json --test --test-concurrency=1 e2e/treasury-currency/*.e2e.test.ts",
+    "test:e2e:db": "bash e2e/db/bootstrap.sh",
     "test:scripts": "node scripts/checks/run-tsx-tests.mjs",
     "test:statements": "npx tsx src/lib/statements/__tests__/engine.test.ts && npx tsx src/lib/statements/__tests__/detail-columns.test.ts",
     "test:print-engine": "npx tsx src/lib/templates/__tests__/print-engine.test.ts",

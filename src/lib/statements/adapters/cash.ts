@@ -20,6 +20,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { documentPartyName, normalizeWalkInName } from "@/lib/parties/walk-in-names";
 import type { LedgerEntry, StatementEntity } from "../types";
 
+import {
+  summarizeCashSources,
+  type CashSourceFailure,
+  type CashSourceSpec,
+} from "./cash-source-health";
+
 export const CASH_ENTITY_ID = "treasury";
 const CASH_ACCOUNT_PREFIX = "treasury:";
 
@@ -744,6 +750,10 @@ export interface CashStatementData {
   target: TreasuryStatementTarget;
   partialData?: boolean;
   warnings?: string[];
+  /** المصادر التي فشل تحميلها؛ فارغة عند اكتمال الكشف. */
+  failedSources?: CashSourceFailure[];
+  /** فشل مصدر يؤثر على المبالغ، فالأرصدة المعروضة قد تكون ناقصة. */
+  balancesIncomplete?: boolean;
   breakdown: {
     collections: number;
     supplierPayments: number;
@@ -1023,27 +1033,24 @@ export async function loadCashStatement(
     ).order("created_at", { ascending: true });
   }
 
-  const warnings: string[] = [];
-  const namedResults: Array<
-    [string, { error?: { message?: string } | null } | undefined, boolean]
-  > = [
-    ["cashboxes", cashboxesRes, false],
-    ["accounts", accountsRes, false],
-    ["company_bank_accounts", bankAccountsRes, false],
-    ["customer_payments", paymentsRes, true],
-    ["customer_payment_splits(payment)", customerSplitsRes, true],
-    ["sales_invoices", salesRes, true],
-    ["customer_payment_splits(sale)", salesSplitsRes, true],
-    ["purchase_invoices", purchasesRes, true],
-    ["payment_splits(purchase)", purchaseSplitsRes, true],
-    ["expenses", expensesRes, false],
-    ["expense_categories", expenseCategoriesRes, false],
-    ["expense_payments", expensePaymentsRes, true],
-    ["supplier_payments", supplierPaymentsRes, true],
-    ["treasury_vouchers", treasuryVouchersRes, false],
-    ["treasury_transfers", treasuryTransfersRes, false],
-    ["sales_returns", salesReturnsRes, false],
-    ["purchase_returns", purchaseReturnsRes, false],
+  const namedResults: CashSourceSpec[] = [
+    { key: "cashboxes", result: cashboxesRes, core: false },
+    { key: "accounts", result: accountsRes, core: false },
+    { key: "company_bank_accounts", result: bankAccountsRes, core: false },
+    { key: "customer_payments", result: paymentsRes, core: true },
+    { key: "customer_payment_splits(payment)", result: customerSplitsRes, core: true },
+    { key: "sales_invoices", result: salesRes, core: true },
+    { key: "customer_payment_splits(sale)", result: salesSplitsRes, core: true },
+    { key: "purchase_invoices", result: purchasesRes, core: true },
+    { key: "payment_splits(purchase)", result: purchaseSplitsRes, core: true },
+    { key: "expenses", result: expensesRes, core: false },
+    { key: "expense_categories", result: expenseCategoriesRes, core: false },
+    { key: "expense_payments", result: expensePaymentsRes, core: true },
+    { key: "supplier_payments", result: supplierPaymentsRes, core: true },
+    { key: "treasury_vouchers", result: treasuryVouchersRes, core: false },
+    { key: "treasury_transfers", result: treasuryTransfersRes, core: false },
+    { key: "sales_returns", result: salesReturnsRes, core: false },
+    { key: "purchase_returns", result: purchaseReturnsRes, core: false },
   ];
   // جدول الاستردادات قد لا يوجد قبل تطبيق ترحيله؛ لا يُعد ذلك نقصًا في البيانات.
   if (
@@ -1052,29 +1059,19 @@ export async function loadCashStatement(
       String(supplierRefundsRes.error.message ?? ""),
     )
   ) {
-    namedResults.push(["supplier_refunds", supplierRefundsRes, false]);
+    namedResults.push({ key: "supplier_refunds", result: supplierRefundsRes, core: false });
   }
 
-  let coreTotal = 0;
-  let coreFailed = 0;
-  for (const [label, res, isCore] of namedResults) {
-    if (isCore) coreTotal += 1;
-    if (res?.error) {
-      if (isCore) coreFailed += 1;
-      warnings.push(
-        lang === "ar"
-          ? `تعذّر جلب مصدر ${label}: ${res.error.message ?? "خطأ غير معروف"}`
-          : `Failed to load ${label}: ${res.error.message ?? "Unknown error"}`,
-      );
-    }
-  }
-  if (coreTotal > 0 && coreFailed === coreTotal) {
+  const sourceHealth = summarizeCashSources(namedResults, lang);
+  if (sourceHealth.allCoreFailed) {
     throw new Error(
       lang === "ar"
         ? "تعذّر تحميل جميع مصادر حركة الخزينة."
         : "Failed to load all treasury movement sources.",
     );
   }
+  const failedSources: CashSourceFailure[] = [...sourceHealth.failures];
+  const warnings: string[] = [...sourceHealth.warnings];
 
   /*
    * استبعاد المصروفات القديمة المُرحّلة إلى expense_entries حتى لا تُحتسب مرتين.
@@ -1091,11 +1088,13 @@ export async function loadCashStatement(
       error?: { message?: string } | null;
     };
     if (bridgedRes.error) {
-      warnings.push(
-        lang === "ar"
-          ? `تعذّر فحص المصروفات المرحّلة (expense_entries): ${bridgedRes.error.message}`
-          : `Failed to check bridged expenses: ${bridgedRes.error.message}`,
+      const bridged = summarizeCashSources(
+        [{ key: "expense_entries", result: bridgedRes, core: false }],
+        lang,
       );
+      // فشل الفحص قد يُظهر المصروف القديم مرتين، فهو يؤثر على المبالغ.
+      failedSources.push(...bridged.failures);
+      warnings.push(...bridged.warnings);
     } else {
       bridgedLegacyIds = new Set(
         (bridgedRes.data ?? [])
@@ -1589,6 +1588,8 @@ export async function loadCashStatement(
     target,
     partialData: warnings.length > 0,
     warnings,
+    failedSources,
+    balancesIncomplete: failedSources.some((source) => source.affectsBalances),
     breakdown: {
       collections,
       supplierPayments,

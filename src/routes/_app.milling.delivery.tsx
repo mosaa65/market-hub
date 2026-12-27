@@ -4,6 +4,7 @@
  * بدون تمرير للصفحة (Zero-Scroll)، سلة تسليم موحدة في اليسار، شريط بحث ذكي للأصناف
  * المتاحة برصيد العميل، دعم كامل للكيبورد واختصارات سريعة، واحتساب آلي للمتبقي.
  */
+import { useCompanyCurrency as useBaseCurrencyLabel } from "@/hooks/use-company-currency";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -123,7 +124,9 @@ function MillingDeliveryPage() {
   const isEditMode = Boolean(editId);
 
   const { lang } = useI18n();
-  const currencySymbol = lang === "ar" ? "ر.ي" : "YER";
+  const { currencySymbol: companySymbol, currencyCode: companyCurrencyCode } =
+    useBaseCurrencyLabel();
+  const currencySymbol = lang === "ar" ? companySymbol : companyCurrencyCode;
   const negativeCustody = useNegativeCustodySetting();
   const allowNegativeCustodyDelivery = negativeCustody.data === true;
 

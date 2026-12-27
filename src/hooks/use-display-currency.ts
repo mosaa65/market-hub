@@ -4,6 +4,7 @@ import { nestApi } from "@/lib/api/nest-client";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { convertBaseToDisplay } from "@/lib/currency/display-currency";
 import { todayKey } from "@/lib/time/business-date";
+import { displayBaseCurrency } from "@/lib/currency/base-currency";
 
 /**
  * عرض التقارير بعملة العرض (Presentation Currency).
@@ -15,7 +16,7 @@ export function useDisplayCurrency() {
   const { baseCurrency } = useCurrencies();
   const [displayCurrency, setDisplayCurrencyState] = useState<string>("");
 
-  const base = (baseCurrency || "YER").toUpperCase();
+  const base = displayBaseCurrency(baseCurrency);
   const target = (displayCurrency || base).toUpperCase();
   const isSameCurrency = target === base;
 
