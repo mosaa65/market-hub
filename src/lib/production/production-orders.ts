@@ -267,6 +267,8 @@ export interface ProductionRecoveryInput {
   uom_id: string | null;
   /** قيمة الوحدة بالوحدة المختارة. */
   unit_value: number;
+  /** الحبوب التي خرجت منها الشوالات (تُخصم قيمتها من تكلفتها وحدها)؛ null = كل الحبوب بالوزن. */
+  source_product_id?: string | null;
 }
 
 export interface ProductionOutputInput {

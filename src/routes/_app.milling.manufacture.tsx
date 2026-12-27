@@ -129,9 +129,21 @@ type MaterialDraft = {
   batchId: string;
   /** نواتج (أصناف) تتحمل تكلفة هذه المادة وحدها؛ فارغ = مشتركة على كل النواتج بالوزن. */
   targets: string[];
+  /**
+   * الهدف اقتراح آلي لم يغيّره المستخدم: يُعاد اقتراحه كلما تغيّرت النواتج
+   * (كيس قطمة أُضيف قبل ناتج القطمة كان يبقى مشتركاً ويُحمَّل على كل النواتج).
+   */
+  targetsAuto?: boolean;
 };
 /** أكياس/عبوات المنشأة المستردة من الحبوب المطحونة: تدخل المخزون بقيمة ثابتة. */
-type RecoveryDraft = { productId: string; quantity: string; uomId: string; unitValue: string };
+type RecoveryDraft = {
+  productId: string;
+  quantity: string;
+  uomId: string;
+  unitValue: string;
+  /** الحبوب التي خرجت منها الشوالات؛ "" = كل الحبوب بنسبة الوزن. */
+  sourceProductId: string;
+};
 type OutputDraft = {
   productId: string;
   quantity: string;
@@ -605,6 +617,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           uomId: o.uom_id ?? o.base_uom_id ?? "",
           unitValue:
             qty > 0 ? String(Math.round((Number(o.allocated_cost) / qty) * 100) / 100) : "",
+          sourceProductId: o.recovery_source_product_id ?? "",
         };
       }),
     );
@@ -799,11 +812,15 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
    * اقتراح ذكي لمواد التعبئة: كيس/قطمة بسعة تطابق وزن عبوة ناتج واحد فقط
    * يُخصَّص لذلك الناتج تلقائياً (يبقى قابلاً للتغيير من منتقي «يتحملها»).
    */
-  const suggestTargetsFor = (product: ProductionProduct): string[] => {
+  const suggestTargetsFor = (
+    product: ProductionProduct,
+    outputLines: Array<{ productId: string }> = outputs,
+  ): string[] => {
     if (product.item_class !== "PACKAGING") return [];
     const cap = Number(product.package_weight_kg) || 0;
-    const outputProducts = outputs
-      .map((o) => products.find((p) => p.id === o.productId))
+    const outputProducts = outputLines
+      .filter((o, i, arr) => o.productId && arr.findIndex((x) => x.productId === o.productId) === i)
+      .map((o) => productsById.get(o.productId))
       .filter((p): p is ProductionProduct => Boolean(p));
     if (outputProducts.length < 2) return [];
     let matches =
@@ -836,6 +853,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         uomId: "",
         batchId: "",
         targets: suggestTargetsFor(product),
+        targetsAuto: product.item_class === "PACKAGING",
       },
     ]);
     setFocusMaterialKey(materialLineKey(product.id, newIdx));
@@ -1026,6 +1044,24 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, dieselBasis.byMass]);
 
+  /** الحبوب المطحونة (مواد خام غير الوقود) — مصادر الشوالات المستردة. */
+  const recoverySourceOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string }> = [];
+    for (const line of materials) {
+      const product = productsById.get(line.productId);
+      if (!product || product.item_class !== "RAW_MATERIAL" || fuelIds.has(product.id)) continue;
+      if (seen.has(product.id)) continue;
+      seen.add(product.id);
+      list.push({ id: product.id, name: product.name_ar ?? product.name ?? "—" });
+    }
+    return list;
+  }, [materials, productsById, fuelIds]);
+  const recoverySourceIds = useMemo(
+    () => new Set(recoverySourceOptions.map((o) => o.id)),
+    [recoverySourceOptions],
+  );
+
   const recoveryLinesTotal = recoveries.reduce(
     (sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitValue) || 0),
     0,
@@ -1056,6 +1092,8 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     let pools: CostPool[] = [];
     const massRawIds = new Set<string>();
     const rawIds = new Set<string>();
+    const massByPool = new Map<string, number>();
+    const poolProduct = new Map<string, string>();
     let totalRawMass = 0;
     materials.forEach((line, i) => {
       const product = selectedProducts[i];
@@ -1067,11 +1105,13 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       const id = `m${i}`;
       const targets = line.targets.filter((t) => outputIds.has(t));
       pools.push({ id, amount, targetProductIds: targets.length ? targets : null });
-      if (product.item_class === "RAW_MATERIAL") {
+      poolProduct.set(id, product.id);
+      if (product.item_class === "RAW_MATERIAL" && !fuelIds.has(product.id)) {
         rawIds.add(id);
-        const mass = fuelIds.has(product.id) ? null : lineMassKg(product, baseQty);
+        const mass = lineMassKg(product, baseQty);
         if (mass && mass > 0) {
           massRawIds.add(id);
+          massByPool.set(id, mass);
           totalRawMass += mass;
         }
       }
@@ -1103,13 +1143,25 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
 
     let recoveryError: string | null = null;
     if (recoveryLinesTotal > 0) {
+      // نفس قاعدة الخادم: المحدد مصدره يُخصم من حبوبه وحدها، والباقي من كل الحبوب بنسبة الكيلوجرامات.
+      const grainIds = massRawIds.size ? massRawIds : rawIds;
+      const bySource = new Map<string, number>();
+      for (const line of recoveries) {
+        const value = (Number(line.quantity) || 0) * (Number(line.unitValue) || 0);
+        if (value <= 0) continue;
+        const key = recoverySourceIds.has(line.sourceProductId) ? line.sourceProductId : "";
+        bySource.set(key, (bySource.get(key) ?? 0) + value);
+      }
       try {
-        pools = deductFromPools(
-          pools,
-          massRawIds.size ? massRawIds : rawIds,
-          recoveryLinesTotal,
-          "قيمة الأكياس المستردة",
-        );
+        for (const [sourceId, value] of bySource) {
+          if (!sourceId) continue;
+          const ids = new Set([...grainIds].filter((id) => poolProduct.get(id) === sourceId));
+          pools = deductFromPools(pools, ids, value, "قيمة الأكياس المستردة", massByPool);
+        }
+        const unsourced = bySource.get("") ?? 0;
+        if (unsourced > 0) {
+          pools = deductFromPools(pools, grainIds, unsourced, "قيمة الأكياس المستردة", massByPool);
+        }
       } catch (e) {
         recoveryError = e instanceof Error ? e.message : String(e);
       }
@@ -1146,12 +1198,33 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     kiloUnit?.factor_to_reference,
     estimatedConversionCost,
     recoveryLinesTotal,
+    recoveries,
+    recoverySourceIds,
     selectedUom,
     lineMassKg,
     materialUnitCost,
     fuelIds,
     productsById,
   ]);
+
+  // إعادة اقتراح هدف مواد التعبئة الآلية عند تغيّر النواتج (إضافة/حذف/تبديل صنف).
+  const outputProductKey = outputs.map((o) => o.productId).join("|");
+  useEffect(() => {
+    setMaterials((current) => {
+      let changed = false;
+      const next = current.map((line) => {
+        if (!line.targetsAuto) return line;
+        const product = productsById.get(line.productId);
+        if (!product) return line;
+        const suggested = suggestTargetsFor(product, outputs);
+        if (suggested.join("|") === line.targets.join("|")) return line;
+        changed = true;
+        return { ...line, targets: suggested };
+      });
+      return changed ? next : current;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputProductKey, productsById]);
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -1174,6 +1247,11 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           quantity: Number(line.quantity),
           uom_id: line.uomId || null,
           unit_value: Number(line.unitValue) || 0,
+          // يُرسل المصدر فقط إن كان ما زال من حبوب التشغيلة وعندها أكثر من صنف حبوب.
+          source_product_id:
+            recoverySourceOptions.length > 1 && recoverySourceIds.has(line.sourceProductId)
+              ? line.sourceProductId
+              : null,
         }));
       // التوزيع بالوزن تلقائياً في الخادم: لا نرسل سعر البيع كقيمة توزيع
       // (كان يحوّل التوزيع إلى القيمة البيعية بدل الوزن فتختل تكلفة الأكياس).
@@ -1467,6 +1545,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
           quantity: "",
           uomId: "",
           unitValue: cost > 0 ? String(Math.round(cost * 100) / 100) : "",
+          sourceProductId: "",
         },
       ];
     });
@@ -1534,7 +1613,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
               <MaterialTargetPicker
                 value={line.targets}
                 options={targetOptions}
-                onChange={(targets) => updateMaterial(index, { targets })}
+                onChange={(targets) => updateMaterial(index, { targets, targetsAuto: false })}
               />
             ) : null,
           batchMode: product?.tracking === "BATCH" ? ("pick" as const) : null,
@@ -2440,8 +2519,17 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                         quantity: line.quantity,
                         unitValue: line.unitValue,
                         unitLabel: baseChoice?.label ?? "وحدة",
+                        sourceProductId: recoverySourceIds.has(line.sourceProductId)
+                          ? line.sourceProductId
+                          : "",
                       };
                     })}
+                    sourceOptions={recoverySourceOptions}
+                    onSourceChange={(index, sourceProductId) =>
+                      setRecoveries((cur) =>
+                        cur.map((r, i) => (i === index ? { ...r, sourceProductId } : r)),
+                      )
+                    }
                     onQuantityChange={(index, quantity) =>
                       setRecoveries((cur) =>
                         cur.map((r, i) => (i === index ? { ...r, quantity } : r)),

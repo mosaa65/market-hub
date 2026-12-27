@@ -1,4 +1,4 @@
-import { Injectable, Optional } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { BusinessRuleError, AuthorizationError, NotFoundError } from "../../../core/errors/domain-error";
 import type { ServerSession } from "../../../core/auth/session-context";
@@ -29,8 +29,7 @@ export class CashierService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
-    // E8: نوع مستورد صراحةً حتى يحلّه حقن Nest (النوع المضمّن import() يُرسل Object).
-    @Optional() private readonly accountingService?: AccountingService,
+    private readonly accountingService: AccountingService,
   ) { }
 
   async openSession(session: ServerSession, input: OpenSessionDto): Promise<OpenSessionResult> {

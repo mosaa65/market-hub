@@ -19,6 +19,11 @@ export const recoveryLineSchema = z.object({
   quantity: z.number().positive({ message: "كمية العبوات المستردة يجب أن تكون موجبة" }),
   uom_id: z.string().uuid().nullable().optional(),
   unit_value: z.number().positive({ message: "قيمة الكيس المسترد يجب أن تكون موجبة" }),
+  /**
+   * المادة الخام (الحبوب) التي خرجت منها هذه الشوالات. تُخصم قيمتها من تكلفة تلك الحبوب وحدها.
+   * غير مرسل = تُخصم من كل الحبوب المطحونة بنسبة أوزانها (عدد الأكياس يتبع الكيلوجرامات لا السعر).
+   */
+  source_product_id: z.string().uuid().nullable().optional(),
 });
 
 export const outputLineSchema = z.object({

@@ -28,6 +28,13 @@ export interface RecoveryLine {
   quantity: string;
   unitValue: string;
   unitLabel: string;
+  /** الحبوب التي خرجت منها الشوالات؛ "" = كل الحبوب بنسبة الوزن. */
+  sourceProductId?: string;
+}
+
+export interface RecoverySourceOption {
+  id: string;
+  name: string;
 }
 
 const fmt = (n: number) => toSystemDigits(formatAmountNumber(n));
@@ -39,9 +46,14 @@ export function RecoveryLines({
   onValueChange,
   onRemove,
   onExitForward,
+  sourceOptions = [],
+  onSourceChange,
 }: {
   lines: RecoveryLine[];
   currency: string;
+  /** عند طحن أكثر من صنف حبوب: يختار المستخدم مصدر الشوالات حتى يُخصم من حبوبها وحدها. */
+  sourceOptions?: RecoverySourceOption[];
+  onSourceChange?: (index: number, sourceProductId: string) => void;
   onQuantityChange: (index: number, quantity: string) => void;
   onValueChange: (index: number, unitValue: string) => void;
   onRemove: (index: number) => void;
@@ -89,6 +101,24 @@ export function RecoveryLines({
                   </span>
                   {line.sku ? <span className="truncate font-mono">{line.sku}</span> : null}
                 </span>
+                {sourceOptions.length > 1 && onSourceChange ? (
+                  <label className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 font-semibold">من حبوب:</span>
+                    <select
+                      value={line.sourceProductId ?? ""}
+                      onChange={(e) => onSourceChange(line.index, e.target.value)}
+                      aria-label="الحبوب التي خرجت منها الشوالات"
+                      className="h-6 min-w-0 max-w-[14rem] cursor-pointer truncate rounded-md border border-border/70 bg-surface px-1.5 text-[10.5px] font-semibold text-foreground outline-none transition focus:border-violet-500/50 focus:ring-2 focus:ring-violet-500/15"
+                    >
+                      <option value="">كل الحبوب (بنسبة الوزن)</option>
+                      {sourceOptions.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
               </div>
             </div>
 
@@ -142,7 +172,8 @@ export function RecoveryLines({
         );
       })}
       <p className="px-1 text-[10.5px] leading-4 text-muted-foreground">
-        تدخل الأكياس المستردة المخزون بقيمتها، وتُخصم القيمة نفسها من تكلفة الحبوب المصروفة.
+        تدخل الأكياس المستردة مخزون التعبئة بقيمتها، وتُخصم القيمة نفسها من تكلفة الحبوب التي خرجت
+        منها، فتنخفض تكلفة المنتجات التي تتحمل تلك الحبوب — لا تُخصم من صنف بعينه ولا من التعبئة.
         {lines.length > 1 ? ` (${toSystemDigits(lines.length)} أصناف)` : ""}
       </p>
     </div>

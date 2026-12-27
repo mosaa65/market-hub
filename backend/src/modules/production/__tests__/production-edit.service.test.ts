@@ -301,6 +301,7 @@ function buildServiceFixture(overrides?: {
       }
     },
     loadBatchSettings: async () => ({ strategy: "FEFO", preventExpired: true }),
+    loadDefaultDieselProductId: async () => null,
     getProduct: async (_tx: any, id: string) => {
       if (id === RAW_PROD_ID) {
         return {
@@ -521,13 +522,14 @@ async function main() {
         "يجب حذف التخصيصات قبل عكس مصروف التكلفة المباشرة",
       );
 
-      // عكس المخزون بالدقة المحاسبية: سحب 8 بتكلفة 150 وإرجاع 10 بتكلفة 100
+      // عكس المخزون بالدقة المحاسبية: إرجاع المواد أولاً (10 بتكلفة 100) ثم سحب الناتج (8 بتكلفة 150)
+      // — الشوال المسترد قد صُرف مادة تعبئة في التشغيلة نفسها، فسحبه قبل إعادته يُسقط رصيده تحت الصفر.
       assert.equal(stockDeltas[0].sourceType, "production_order_edit_reversal");
-      assert.equal(stockDeltas[0].signedQty, -8);
-      assert.equal(stockDeltas[0].unitCost, 150);
+      assert.equal(stockDeltas[0].signedQty, 10);
+      assert.equal(stockDeltas[0].unitCost, 100);
       assert.equal(stockDeltas[1].sourceType, "production_order_edit_reversal");
-      assert.equal(stockDeltas[1].signedQty, 10);
-      assert.equal(stockDeltas[1].unitCost, 100);
+      assert.equal(stockDeltas[1].signedQty, -8);
+      assert.equal(stockDeltas[1].unitCost, 150);
 
       // وسم الحركات القديمة كـ superseded
       const supCall = calls.find((c) => c.name === "markProductionMovementsSuperseded");

@@ -7,6 +7,15 @@
  *  3. التعامل الموحد مع الأخطاء والرسائل المترجمة الصادرة من GlobalExceptionFilter.
  */
 import { supabase } from "@/integrations/supabase/client";
+import {
+  FALLBACK_BASE_CURRENCY,
+  fillCurrencyField,
+  fillExpensePaymentCurrency,
+  fillInvoicePaymentCurrencies,
+  fillTenderCurrencies,
+  fillTransferCurrencies,
+  normalizeCurrencyCode,
+} from "@/lib/api/default-currency";
 import type {
   HrAttendanceDay,
   HrAttendanceFilters,
@@ -215,6 +224,44 @@ async function request<T>(endpoint: string, options: RequestInit = {}, retry = t
   return body as T;
 }
 
+/* ───── العملة الأساسية للمنشأة (لتعبئة عملة الحركات النقدية الفارغة) ───── */
+const BASE_CURRENCY_TTL_MS = 5 * 60 * 1000;
+let baseCurrencyCache: { code: string; at: number } | null = null;
+let baseCurrencyInflight: Promise<string | null> | null = null;
+
+/** يُحدّث الذاكرة المؤقتة عند جلب قائمة العملات أو تغيير العملة الأساسية. */
+export function rememberBaseCurrency(code: string | null | undefined): void {
+  const c = normalizeCurrencyCode(code);
+  if (c) baseCurrencyCache = { code: c, at: Date.now() };
+}
+
+async function resolveBaseCurrencyCode(): Promise<string> {
+  if (baseCurrencyCache && Date.now() - baseCurrencyCache.at < BASE_CURRENCY_TTL_MS) {
+    return baseCurrencyCache.code;
+  }
+  if (!baseCurrencyInflight) {
+    baseCurrencyInflight = request<{ baseCurrency?: string | null }>("currency/currencies")
+      .then((res) => {
+        rememberBaseCurrency(res?.baseCurrency);
+        return normalizeCurrencyCode(res?.baseCurrency);
+      })
+      .catch(() => null)
+      .finally(() => {
+        baseCurrencyInflight = null;
+      });
+  }
+  const fetched = await baseCurrencyInflight;
+  return fetched ?? baseCurrencyCache?.code ?? FALLBACK_BASE_CURRENCY;
+}
+
+/**
+ * يمرر العملة الأساسية لدالة التعبئة: الحقل الفارغ = ما تعرضه الشاشة (الأساسية)،
+ * فيُرسل صراحةً بدل أن يرفضه الخادم بـ«يجب تحديد عملة الحركة صراحةً».
+ */
+async function withBaseCurrency<T>(fill: (baseCurrency: string) => T): Promise<T> {
+  return fill(await resolveBaseCurrencyCode());
+}
+
 export const nestApi = {
   // System Health
   system: {
@@ -240,7 +287,10 @@ export const nestApi = {
           last_rate: number | null;
           last_rate_date: string | null;
         }>;
-      }>("currency/currencies"),
+      }>("currency/currencies").then((res) => {
+        rememberBaseCurrency(res?.baseCurrency);
+        return res;
+      }),
 
     updateCurrency: (dto: {
       code: string;
@@ -271,6 +321,9 @@ export const nestApi = {
       request<{ ok: true; baseCurrency: string }>("currency/base-currency", {
         method: "PATCH",
         body: JSON.stringify({ code }),
+      }).then((res) => {
+        rememberBaseCurrency(res?.baseCurrency ?? code);
+        return res;
       }),
 
     listCurrencyAudit: (limit = 100) =>
@@ -436,7 +489,7 @@ export const nestApi = {
 
   // Sales Domain
   sales: {
-    createSale: (dto: {
+    createSale: async (dto: {
       warehouseId: string;
       customerId?: string | null;
       /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
@@ -488,7 +541,7 @@ export const nestApi = {
         remaining: number;
       }>("sales", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b, { fillDirect: true }))),
       }),
 
     getEditContext: (invoiceId: string) =>
@@ -604,7 +657,7 @@ export const nestApi = {
         }>;
       }>(`sales/${invoiceId}/revisions`),
 
-    updateSale: (
+    updateSale: async (
       invoiceId: string,
       dto: {
         warehouseId: string;
@@ -658,7 +711,7 @@ export const nestApi = {
         newJournalEntryId: string | null;
       }>(`sales/${invoiceId}`, {
         method: "PUT",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b))),
       }),
 
     createSalesReturn: (dto: {
@@ -923,7 +976,7 @@ export const nestApi = {
 
   // Purchasing Domain
   purchasing: {
-    createPurchase: (dto: {
+    createPurchase: async (dto: {
       warehouseId: string;
       supplierId: string;
       /** اسم عابر على مستند الجهة النقدية — بلا حساب ولا رصيد. */
@@ -997,7 +1050,7 @@ export const nestApi = {
         remaining: number;
       }>("purchasing/invoices", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b))),
       }),
 
     getEditContext: (invoiceId: string) =>
@@ -1129,7 +1182,7 @@ export const nestApi = {
         }>;
       }>(`purchasing/invoices/${invoiceId}/revisions`),
 
-    updatePurchase: (
+    updatePurchase: async (
       invoiceId: string,
       dto: {
         warehouseId: string;
@@ -1206,7 +1259,7 @@ export const nestApi = {
         newJournalEntryId: string | null;
       }>(`purchasing/invoices/${invoiceId}`, {
         method: "PUT",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b))),
       }),
 
     createPurchaseReturn: (dto: {
@@ -1303,7 +1356,7 @@ export const nestApi = {
   },
 
   treasury: {
-    recordCustomerPayment: (dto: {
+    recordCustomerPayment: async (dto: {
       customerId: string;
       /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
       currencyCode?: string | null;
@@ -1326,17 +1379,17 @@ export const nestApi = {
         "treasury/customer-payments",
         {
           method: "POST",
-          body: JSON.stringify(dto),
+          body: JSON.stringify(await withBaseCurrency((b) => fillCurrencyField(dto, b))),
         },
       ),
 
-    recordTreasuryTransfer: (dto: TreasuryTransferInput) =>
+    recordTreasuryTransfer: async (dto: TreasuryTransferInput) =>
       request<{ ok: true; transferId: string; transferNumber: string; journalEntryId: string }>(
         "treasury/transfers",
-        { method: "POST", body: JSON.stringify(dto) },
+        { method: "POST", body: JSON.stringify(await withBaseCurrency((b) => fillTransferCurrencies(dto, b))) },
       ),
 
-    recordSupplierPayment: (dto: {
+    recordSupplierPayment: async (dto: {
       supplierId: string;
       /** عملة السند وسعره المجمّد (اختياريان — الافتراضي العملة الأساسية). */
       currencyCode?: string | null;
@@ -1359,7 +1412,7 @@ export const nestApi = {
         newBalance: number;
       }>("treasury/supplier-payments", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillCurrencyField(dto, b))),
       }),
 
     clearCheque: (dto: {
@@ -1388,7 +1441,7 @@ export const nestApi = {
         },
       ),
 
-    refundCustomerCredit: (dto: {
+    refundCustomerCredit: async (dto: {
       customerId: string;
       amount: number;
       currencyCode?: string | null;
@@ -1405,13 +1458,16 @@ export const nestApi = {
         "treasury/customer-refunds",
         {
           method: "POST",
-          body: JSON.stringify(dto),
+          body: JSON.stringify(await withBaseCurrency((b) => fillCurrencyField(dto, b))),
         },
       ),
 
-    refundSupplierAdvance: (dto: {
+    refundSupplierAdvance: async (dto: {
       supplierId: string;
       amount: number;
+      /** عملة السند وسعره (الفارغ يُرسل بالعملة الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       paymentMethod?: string | null;
       paymentMethodId?: string | null;
       cashboxId?: string | null;
@@ -1428,10 +1484,10 @@ export const nestApi = {
         newBalance: number;
       }>("treasury/supplier-refunds", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillCurrencyField(dto, b))),
       }),
 
-    recordCustomerAdvancePayment: (dto: {
+    recordCustomerAdvancePayment: async (dto: {
       customerId: string;
       amount: number;
       currencyCode?: string | null;
@@ -1446,7 +1502,7 @@ export const nestApi = {
     }) =>
       request<{ ok: boolean; paymentId: string }>("treasury/customer-advance-payments", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillCurrencyField(dto, b))),
       }),
 
     /* â”€â”€â”€â”€â”€ تعديل السندات المعتمدة (ط¹ظƒس القيد وإعادة الترحيل) â”€â”€â”€â”€â”€ */
@@ -1480,7 +1536,7 @@ export const nestApi = {
         { method: "POST", body: JSON.stringify(dto) },
       ),
 
-    recordCustomerPaymentSplits: (dto: {
+    recordCustomerPaymentSplits: async (dto: {
       customerId: string;
       invoiceId?: string | null;
       amount: number;
@@ -1502,7 +1558,7 @@ export const nestApi = {
         "treasury/customer-payment-splits",
         {
           method: "POST",
-          body: JSON.stringify(dto),
+          body: JSON.stringify(await withBaseCurrency((b) => ({ ...dto, splits: fillTenderCurrencies(dto.splits, b) ?? dto.splits }))),
         },
       ),
 
@@ -1727,7 +1783,7 @@ export const nestApi = {
       }),
 
     /** صرف مباشر ذري: إنشاء + اعتماد + ترحيل + سداد في معاملة واحدة على الخادم. */
-    createAndPostExpense: (dto: {
+    createAndPostExpense: async (dto: {
       lines: Array<{
         description?: string | null;
         category_id?: string | null;
@@ -1759,6 +1815,9 @@ export const nestApi = {
         cashboxId?: string | null;
         bankAccountId?: string | null;
         paymentMethodId?: string | null;
+        /** عملة السداد وسعره (الفارغ يُرسل بالعملة الأساسية). */
+        currencyCode?: string | null;
+        exchangeRate?: number | null;
         referenceNo?: string | null;
       };
     }) =>
@@ -1771,7 +1830,7 @@ export const nestApi = {
         journalEntryId: string | null;
       }>("expenses/direct", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => dto.payment && dto.payment.payNow !== false ? { ...dto, payment: fillExpensePaymentCurrency(dto.payment, b) } : dto)),
       }),
 
     submitExpense: (entryId: string) =>
@@ -1789,7 +1848,7 @@ export const nestApi = {
         },
       ),
 
-    postExpense: (dto: {
+    postExpense: async (dto: {
       entryId: string;
       payNow?: boolean;
       paymentMethod?: string | null;
@@ -1798,15 +1857,18 @@ export const nestApi = {
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
       accountLabel?: string | null;
+      /** عملة السداد وسعره (الفارغ يُرسل بالعملة الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       referenceNo?: string | null;
       idempotencyKey?: string | null;
     }) =>
       request<{ ok: boolean; journalEntryId: string }>("expenses/post", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => dto.payNow ? fillExpensePaymentCurrency(dto, b) : dto)),
       }),
 
-    recordExpensePayment: (dto: {
+    recordExpensePayment: async (dto: {
       entryId: string;
       amount: number;
       paymentMethod: string;
@@ -1815,13 +1877,16 @@ export const nestApi = {
       bankAccountId?: string | null;
       paymentMethodId?: string | null;
       accountLabel?: string | null;
+      /** عملة السداد وسعره (الفارغ يُرسل بالعملة الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       referenceNo?: string | null;
       note?: string | null;
       idempotencyKey?: string | null;
     }) =>
       request<{ ok: boolean; paymentId: string }>("expenses/payments", {
         method: "POST",
-        body: JSON.stringify(dto),
+        body: JSON.stringify(await withBaseCurrency((b) => fillExpensePaymentCurrency(dto, b))),
       }),
 
     reverseExpensePayment: (dto: { paymentId: string; reason?: string | null }) =>
@@ -2004,6 +2069,7 @@ export const nestApi = {
           expiry_date: string | null;
           stock_movement_id: string | null;
           output_role?: "PRODUCT" | "RECOVERY";
+          recovery_source_product_id?: string | null;
         }>;
         allocations: Array<{
           id: string;
