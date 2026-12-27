@@ -15,6 +15,8 @@
 
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import type { ReportExportPayload } from "./types";
+import { formatBusinessDateTime } from "@/lib/time/business-date";
+import { reportValueLabel } from "../labels-ar";
 
 const DEFAULT_CHUNK_SIZE = 500;
 
@@ -100,7 +102,10 @@ export async function generateReportCSVChunked(
   const cell = escapeCsvCell;
 
   parts.push(cell(definition.titleAr));
-  parts.push(cell(`تاريخ الاستخراج: ${new Date().toLocaleString("ar-SA")}`));
+  parts.push(cell(`تاريخ الاستخراج: ${formatBusinessDateTime(new Date()).full}`));
+  if (appliedFilters.productName) parts.push(cell(`الصنف: ${appliedFilters.productName}`));
+  if (appliedFilters.warehouseName) parts.push(cell(`المستودع: ${appliedFilters.warehouseName}`));
+  if (appliedFilters.baseUnit) parts.push(cell(`وحدة الأساس: ${appliedFilters.baseUnit}`));
   if (appliedFilters.startDate || appliedFilters.endDate) {
     const from = appliedFilters.startDate || "البداية";
     const to = appliedFilters.endDate || "الآن";
@@ -119,7 +124,10 @@ export async function generateReportCSVChunked(
     parts.push('""');
   }
 
-  const exportableCols = definition.columns.filter((c) => c.exportable !== false);
+  const visibleKeys = payload.visibleColumnKeys ? new Set(payload.visibleColumnKeys) : null;
+  const exportableCols = definition.columns.filter(
+    (c) => c.exportable !== false && (!visibleKeys || visibleKeys.has(c.key)),
+  );
   const rtlCols = [...exportableCols].reverse();
 
   parts.push(
@@ -155,10 +163,18 @@ export async function generateReportCSVChunked(
                 col.dataType === "quantity" ||
                 col.dataType === "percentage"
               ) {
+                if (val === null || val === undefined || val === "") return cell("—");
                 const numeric = Number(val);
-                return Number.isFinite(numeric) ? String(numeric) : "0";
+                return Number.isFinite(numeric) ? String(numeric) : cell("—");
               }
-              return cell(val);
+              if (col.dataType === "datetime") {
+                return cell(val ? formatBusinessDateTime(String(val)).full : "—");
+              }
+              if (col.dataType === "date") {
+                return cell(val ? formatBusinessDateTime(String(val), { includeSeconds: false }).date : "—");
+              }
+              if (val === null || val === undefined || val === "") return cell("—");
+              return cell(reportValueLabel(col.key, val, col.valueMap));
             })
             .join(","),
         );
