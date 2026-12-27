@@ -71,12 +71,7 @@ function NotificationsPage() {
   const backupHealth = useBackupHealth();
 
   // Ultra-fast cached React Query with 60s stale time
-  const {
-    data: queryAlerts = [],
-    isLoading,
-    isRefetching,
-    refetch,
-  } = useQuery({
+  const { data: queryAlerts = [], isLoading } = useQuery({
     queryKey: ["vortex-system-notifications", lang],
     staleTime: 60_000,
     gcTime: 300_000,
@@ -224,18 +219,6 @@ function NotificationsPage() {
           isAr
             ? "مركز التنبيهات الذكي لرصد المخزون الحرج، الذمم المالية، ومواعيد النسخ الاحتياطي المحلي"
             : "Smart alert hub for critical stock, outstanding balances, and backup health"
-        }
-        actions={
-          <button
-            onClick={() => refetch()}
-            disabled={isRefetching}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition shadow-xs active:scale-95 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`size-3.5 text-muted-foreground ${isRefetching ? "animate-spin" : ""}`}
-            />
-            <span>{isAr ? "تحديث التنبيهات" : "Refresh"}</span>
-          </button>
         }
       />
 
