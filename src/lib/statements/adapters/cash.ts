@@ -771,7 +771,8 @@ function ownerDrawingToCashEntry(
   if (!(amount > 0)) return null;
   const settlementId = movementSettlementId(row);
   const owner = row.owner_name || (lang === "ar" ? "المالك" : "Owner");
-  const label = lang === "ar" ? `مسحوبات المالك ${row.drawing_number}` : `Owner drawing ${row.drawing_number}`;
+  const label =
+    lang === "ar" ? `مسحوبات المالك ${row.drawing_number}` : `Owner drawing ${row.drawing_number}`;
   return {
     id: `drw:${row.id}`,
     occurredAt: row.created_at || `${row.drawing_date}T00:00:00Z`,
@@ -804,10 +805,7 @@ function ownerDrawingToCashEntry(
  * العجز أولًا، فنكتب في بيانه كم غطّى من العجز وكم بقي، ليرى المالك أن الإيداع
  * اختُصم مما كان عليه. يُعيد العجز المتبقي لكل وعاء.
  */
-function annotateOverdraftCoverage(
-  entries: LedgerEntry[],
-  lang: "ar" | "en",
-): Map<string, number> {
+function annotateOverdraftCoverage(entries: LedgerEntry[], lang: "ar" | "en"): Map<string, number> {
   const byVessel = new Map<string, LedgerEntry[]>();
   for (const entry of entries) {
     const settlementId = String(entry.meta?.settlementId ?? "");
@@ -928,6 +926,7 @@ export async function loadCashStatement(
     purchaseReturnsInitialRes,
     supplierRefundsRes,
     ownerDrawingsInitialRes,
+    paymentMethodsRes,
   ] = await Promise.all([
     // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
     (supabase as any).from("cashboxes").select("id,name_ar,code,is_active,is_default"),
@@ -1132,6 +1131,8 @@ export async function loadCashStatement(
             : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
+    // نوع القناة لكل طريقة دفع (نقد/بنك/محفظة) لإسناد الحركات القديمة بلا وعاء إلى وعائها الحقيقي.
+    (supabase as any).from("payment_methods").select("id, ledger_kind, legacy_id"),
   ]);
 
   let salesReturnsRes = salesReturnsInitialRes;
@@ -1211,7 +1212,9 @@ export async function loadCashStatement(
   // مسحوبات المالك مقروءة للمالك والمدير والمحاسب فقط؛ غيابها لا يُعد نقصًا إن لم يُطبَّق ترحيلها.
   if (
     ownerDrawingsRes?.error &&
-    !/owner_drawings|does not exist|schema cache/i.test(String(ownerDrawingsRes.error.message ?? ""))
+    !/owner_drawings|does not exist|schema cache/i.test(
+      String(ownerDrawingsRes.error.message ?? ""),
+    )
   ) {
     namedResults.push({ key: "owner_drawings", result: ownerDrawingsRes, core: false });
   }
@@ -1267,6 +1270,86 @@ export async function loadCashStatement(
       expenseCategoryNames.set(category.id, category.name_ar ?? "");
     }
   }
+
+  /*
+   * الإسناد إلى الوعاء الحقيقي: حركة قديمة سُجّلت بلا صندوق/بنك (cashbox_id و
+   * bank_account_id فارغان) رحّلها الخادم فعليًا على الوعاء الافتراضي لقناة
+   * طريقة دفعها (resolve_document_settlement_account ← resolve_default_settlement_vessel):
+   * النقد ← الصندوق الافتراضي، البنك/الشبكة ← البنك الافتراضي، المحفظة ← المحفظة
+   * الافتراضية. نُسندها لذلك الوعاء بدل «غير مسند»، ونعلّمها vesselInferred.
+   * الآجل والشيكات تحت التحصيل لا وعاء لها فتبقى كما هي.
+   */
+  const methodKinds = new Map<string, string>();
+  if (!paymentMethodsRes?.error) {
+    for (const m of (paymentMethodsRes?.data ?? []) as Array<{
+      id: string;
+      ledger_kind: string | null;
+      legacy_id: string | null;
+    }>) {
+      if (m.ledger_kind) methodKinds.set(String(m.id).toLowerCase(), m.ledger_kind.toUpperCase());
+    }
+  }
+  const pickDefault = <T extends { id: string; is_default?: boolean; is_active?: boolean }>(
+    list: T[],
+  ): T | undefined =>
+    list.find((v) => v.is_default && v.is_active !== false) ??
+    list.find((v) => v.is_active !== false) ??
+    list[0];
+  const allCashboxes = (cashboxesRes.data ?? []) as Array<{
+    id: string;
+    is_default?: boolean;
+    is_active?: boolean;
+  }>;
+  const allBankAccounts = (bankAccountsRes.data ?? []) as Array<{
+    id: string;
+    kind?: string;
+    is_default?: boolean;
+    is_active?: boolean;
+  }>;
+  const ledgerKindFor = (method: string, methodId: string): string | null => {
+    const known = methodKinds.get(methodId) ?? methodKinds.get(method);
+    if (known) return known;
+    const m = methodId || method;
+    if (m === "cash") return "CASH";
+    if (m === "bank_transfer" || m === "bank" || m === "card") return "BANK";
+    if (m === "mobile_money" || m === "wallet") return "WALLET";
+    return null;
+  };
+  const assignRealVessel = (entry: LedgerEntry) => {
+    if (entry.meta?.settlementId || entry.referenceType === "treasury_transfer") return;
+    const method = String(entry.meta?.paymentMethod ?? "")
+      .trim()
+      .toLowerCase();
+    const methodId = String(entry.meta?.paymentMethodId ?? "")
+      .trim()
+      .toLowerCase();
+    if (["credit", "split", "cheque"].includes(methodId || method)) return;
+    const kind = ledgerKindFor(method, methodId);
+    let cashboxId: string | null = null;
+    let bankAccountId: string | null = null;
+    if (kind === "CASH") {
+      cashboxId = pickDefault(allCashboxes)?.id ?? null;
+    } else if (kind === "BANK" || kind === "CARD") {
+      bankAccountId =
+        pickDefault(allBankAccounts.filter((a) => (a.kind ?? "BANK") === "BANK"))?.id ?? null;
+    } else if (kind === "WALLET") {
+      bankAccountId = pickDefault(allBankAccounts.filter((a) => a.kind === "WALLET"))?.id ?? null;
+    }
+    if (!cashboxId && !bankAccountId) return;
+    const settlementId = cashboxId
+      ? treasuryEntityId("cashbox", cashboxId)
+      : treasuryEntityId("account", bankAccountId!);
+    entry.cashboxId = cashboxId;
+    entry.bankAccountId = bankAccountId;
+    entry.meta = {
+      ...entry.meta,
+      cashboxId,
+      bankAccountId,
+      settlementId,
+      entityId: settlementId,
+      vesselInferred: true,
+    };
+  };
 
   const entries: LedgerEntry[] = [];
   const salesInvoices = salesRes.error
@@ -1535,36 +1618,7 @@ export async function loadCashStatement(
       },
       lang,
     );
-    const method = String(row.payment_method ?? "").toLowerCase();
-    const defaultSettlementId =
-      method === "cash"
-        ? (cashboxesRes.data ?? []).find((box: { is_default?: boolean }) => box.is_default)?.id
-        : method === "mobile_money"
-          ? (bankAccountsRes.data ?? []).find(
-              (account: { kind?: string; is_default?: boolean }) =>
-                account.kind === "WALLET" && account.is_default,
-            )?.id
-          : method === "bank_transfer" || method === "card"
-            ? (bankAccountsRes.data ?? []).find(
-                (account: { kind?: string; is_default?: boolean }) =>
-                  account.kind === "BANK" && account.is_default,
-              )?.id
-            : undefined;
-    if (!entry.meta?.settlementId && defaultSettlementId) {
-      const isCash = method === "cash";
-      const settlementId = treasuryEntityId(isCash ? "cashbox" : "account", defaultSettlementId);
-      const vesselId = isCash
-        ? { cashboxId: defaultSettlementId }
-        : { bankAccountId: defaultSettlementId };
-      entry.cashboxId = isCash ? defaultSettlementId : null;
-      entry.bankAccountId = isCash ? null : defaultSettlementId;
-      entry.meta = {
-        ...entry.meta,
-        ...vesselId,
-        settlementId,
-        entityId: settlementId,
-      };
-    }
+    assignRealVessel(entry);
     entry.sourceKind = "derived";
     entries.push(entry);
   }
@@ -1595,6 +1649,8 @@ export async function loadCashStatement(
     name_ar: string;
     code: string;
   }>;
+
+  for (const entry of entries) assignRealVessel(entry);
 
   const overdraftDeficits = annotateOverdraftCoverage(entries, lang);
 
