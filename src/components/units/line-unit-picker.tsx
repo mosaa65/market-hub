@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
-import { Boxes, Check, ChevronDown, Droplet, Layers, Package, Ruler, Scale } from "lucide-react";
+import { Boxes, Check, ChevronDown } from "lucide-react";
+import { unitIcon } from "@/components/units/unit-icon";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { PickerHeader, PickerSurface, useIsCompactViewport } from "@/components/ui/picker-kit";
 import { formatQuantity, money } from "@/lib/format";
@@ -13,6 +14,8 @@ export interface LineUnitOption {
   factor: number;
   /** سعر الوحدة المقترح (شراء أو بيع حسب الشاشة). */
   price: number;
+  /** نص بديل لسطر المعامل (مثلاً أساس احتساب خدمة). */
+  hint?: string;
 }
 
 const AVATARS = [
@@ -22,17 +25,6 @@ const AVATARS = [
   "from-emerald-500/90 to-emerald-700/90",
   "from-rose-500/90 to-rose-700/90",
 ];
-
-/** أيقونة تقريبية من اسم الوحدة: كيس، قطمة/كرتون، كيلو، لتر... */
-function unitIcon(label: string) {
-  const l = label.toLowerCase();
-  if (/كيس|شوال|جوال|bag|sack/.test(l)) return Package;
-  if (/قطم|كرتون|صندوق|علب|باك|درزن|box|carton|pack|dozen/.test(l)) return Boxes;
-  if (/كيلو|كجم|كغ|جرام|غرام|طن|رطل|kg|gram|ton/.test(l)) return Scale;
-  if (/لتر|ليتر|جالون|برميل|liter|litre|gallon/.test(l)) return Droplet;
-  if (/متر|سم|ياردة|meter|metre|cm/.test(l)) return Ruler;
-  return Layers;
-}
 
 /**
  * قائمة اختيار وحدة البند — بنفس تجربة قائمة «احتساب مادة التعبئة» في
@@ -53,6 +45,9 @@ export function LineUnitPicker({
   priceLabel,
   onTriggerKeyDown,
   triggerProps,
+  subtitle,
+  triggerClassName,
+  disabled,
 }: {
   options: LineUnitOption[];
   value: string | null;
@@ -64,6 +59,10 @@ export function LineUnitPicker({
   priceLabel: string;
   onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   triggerProps?: Record<string, string | number | boolean | undefined>;
+  /** يستبدل سطر «الوحدة الأساسية» في رأس القائمة. */
+  subtitle?: string;
+  triggerClassName?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const compact = useIsCompactViewport();
@@ -81,6 +80,7 @@ export function LineUnitPicker({
           type="button"
           aria-label={ariaLabel}
           aria-haspopup="listbox"
+          disabled={disabled}
           {...triggerProps}
           onKeyDown={(event) => {
             if (event.altKey && event.key === "ArrowDown") {
@@ -90,7 +90,10 @@ export function LineUnitPicker({
             }
             onTriggerKeyDown?.(event);
           }}
-          className="inline-flex h-8 w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg border border-border/70 bg-surface px-1.5 text-[11px] font-semibold text-foreground outline-none transition hover:border-primary/40 focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+          className={cn(
+            "inline-flex h-8 w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg border border-border/70 bg-surface px-1.5 text-[11px] font-semibold text-foreground outline-none transition hover:border-primary/40 focus:border-primary/60 focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60",
+            triggerClassName,
+          )}
         >
           <CurrentIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-center">{current?.label ?? "—"}</span>
@@ -109,7 +112,8 @@ export function LineUnitPicker({
           icon={<Boxes />}
           title={title}
           subtitle={
-            isRtl ? `الوحدة الأساسية: ${baseLabel || "—"}` : `Base unit: ${baseLabel || "—"}`
+            subtitle ??
+            (isRtl ? `الوحدة الأساسية: ${baseLabel || "—"}` : `Base unit: ${baseLabel || "—"}`)
           }
           count={options.length}
           compact={compact}
@@ -123,13 +127,15 @@ export function LineUnitPicker({
             const Icon = unitIcon(o.label);
             const selected = index === currentIndex;
             const isBase = Number(o.factor) === 1;
-            const hint = isBase
-              ? isRtl
-                ? "الوحدة الأساسية"
-                : "Base unit"
-              : isRtl
-                ? `= ${toSystemDigits(formatQuantity(o.factor))} ${baseLabel}`
-                : `= ${formatQuantity(o.factor)} ${baseLabel}`;
+            const hint = o.hint
+              ? o.hint
+              : isBase
+                ? isRtl
+                  ? "الوحدة الأساسية"
+                  : "Base unit"
+                : isRtl
+                  ? `= ${toSystemDigits(formatQuantity(o.factor))} ${baseLabel}`
+                  : `= ${formatQuantity(o.factor)} ${baseLabel}`;
             return (
               <button
                 key={o.id ?? "base"}

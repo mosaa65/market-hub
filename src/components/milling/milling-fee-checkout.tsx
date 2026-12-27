@@ -33,10 +33,12 @@ import {
 import { fmtNum } from "@/components/milling/milling-ui";
 import type { SettlementRow } from "@/components/commerce/invoice-settlement-card";
 import {
-  MillingChargeRow,
-  ChargeValueCell,
+  MillingChargeLine,
+  ChargeBadge,
+  ChargeValue,
   CHARGE_INPUT_CLASS,
 } from "@/components/milling/milling-charge-row";
+import { LineUnitPicker, type LineUnitOption } from "@/components/units/line-unit-picker";
 import { cn } from "@/lib/utils";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -422,93 +424,108 @@ export function MillingTotalsCard({
 }
 
 /**
- * بند «أجور الطحن والتجهيز» في حاوية البنود — صف بنفس تصميم بنود مواد التعبئة:
- * أساس الاحتساب (كيس/كجم)، الكمية المفوترة × الأجر، ثم إجمالي الأجور على العميل.
+ * بند «أجور الطحن والتجهيز» — صف في جدول بنود الأجور بنفس بنود الحبوب:
+ * الوحدة (كيس/كيلوجرام) من قائمة اختيار وحدات البند نفسها في الفواتير،
+ * الكمية المفوترة (قراءة فقط)، الأجر لكل وحدة، ثم الإجمالي على العميل.
  */
 export function MillingFeeLine({
   checkout: c,
   disabled,
   currency,
+  index = 1,
 }: {
   checkout: MillingFeeCheckout;
   disabled?: boolean;
   currency?: string;
+  index?: number;
 }) {
   if (!c.enabled) return null;
   const fullyPrepaid = c.milledQty > 0 && c.billableQty === 0;
   const rateMissing = c.billableQty > 0 && !(Number(c.feePerUnit) > 0);
+  const rate = Number(c.feePerUnit) || 0;
+  const basisOptions: LineUnitOption[] = [
+    {
+      id: "PER_BAG",
+      label: "كيس",
+      factor: 1,
+      price: c.billingBasis === "PER_BAG" ? rate : 0,
+      hint: "الاحتساب بعدد الأكياس المطحونة",
+    },
+    {
+      id: "PER_KG",
+      label: "كيلوجرام",
+      factor: 1,
+      price: c.billingBasis === "PER_KG" ? rate : 0,
+      hint: "الاحتساب بوزن الحبوب المطحونة",
+    },
+  ];
   return (
-    <MillingChargeRow
+    <MillingChargeLine
+      index={index}
       tone="primary"
       icon={<ReceiptText />}
-      badge="خدمة"
       title={c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
-      total={fmtNum(c.subtotal)}
-      totalCaption={currency ? `${currency} · على العميل` : "على العميل"}
-      invalid={rateMissing}
+      badges={
+        <>
+          <ChargeBadge tone="primary">خدمة</ChargeBadge>
+          <ChargeBadge tone="violet">على العميل</ChargeBadge>
+        </>
+      }
       meta={
-        <>
-          <span
-            role="radiogroup"
-            aria-label="أساس احتساب الأجور"
-            className="inline-flex shrink-0 items-center rounded-full bg-muted/70 p-px text-[9.5px] font-bold"
-          >
-            {(["PER_BAG", "PER_KG"] as const).map((b) => (
-              <button
-                key={b}
-                type="button"
-                role="radio"
-                tabIndex={-1}
-                aria-checked={c.billingBasis === b}
-                disabled={disabled}
-                onClick={() => c.setBasisOverride(b)}
-                className={cn(
-                  "cursor-pointer rounded-full px-2 leading-[18px] transition",
-                  c.billingBasis === b
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {b === "PER_BAG" ? "بالكيس" : "بالكجم"}
-              </button>
-            ))}
+        fullyPrepaid ? (
+          <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">
+            مدفوعة مسبقاً عند الاستلام
           </span>
-          {fullyPrepaid ? (
-            <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">
-              مدفوعة مسبقاً عند الاستلام
-            </span>
-          ) : c.prepaidApplied > 0 ? (
-            <span className="truncate tabular-nums">
-              مدفوع مسبقاً {fmtNum(c.prepaidApplied)} {c.unitLabel}
-            </span>
-          ) : null}
-        </>
+        ) : c.prepaidApplied > 0 ? (
+          <span className="truncate tabular-nums">
+            خُصم المدفوع مسبقاً {fmtNum(c.prepaidApplied)} {c.unitLabel}
+          </span>
+        ) : rateMissing ? (
+          <span className="truncate font-semibold text-rose-600 dark:text-rose-400">
+            أدخل أجر الطحن
+          </span>
+        ) : null
       }
-      controls={
-        <>
-          <ChargeValueCell title={`الكمية المفوترة (${c.unitLabel})`}>
-            {fmtNum(c.billableQty)}
-            <span className="font-sans text-[9.5px] font-medium text-muted-foreground">
-              {c.unitLabel}
-            </span>
-          </ChargeValueCell>
-          <div className="w-24">
-            <AmountInput
-              id="milling-fee-per-unit"
-              min={0}
-              showInWords={false}
-              currencySymbol=""
-              data-form-nav
-              placeholder="الأجر"
-              aria-label={`أجر الطحن لكل ${c.unitLabel}`}
-              disabled={disabled}
-              value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
-              onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
-              className={cn(CHARGE_INPUT_CLASS, rateMissing && "border-rose-500 text-rose-600")}
-            />
-          </div>
-        </>
+      unit={
+        <LineUnitPicker
+          options={basisOptions}
+          value={c.billingBasis}
+          onChange={(id) => {
+            if (id === "PER_BAG" || id === "PER_KG") c.setBasisOverride(id);
+          }}
+          baseLabel=""
+          isRtl
+          title="أساس احتساب الأجور"
+          subtitle="تُحتسب الأجور على الكمية المطحونة"
+          ariaLabel="أساس احتساب أجور الطحن"
+          priceLabel="الأجر"
+          disabled={disabled}
+          triggerClassName="h-9 text-[11.5px]"
+        />
       }
+      quantity={
+        <ChargeValue unit={c.unitLabel} title={`الكمية المفوترة (${c.unitLabel})`}>
+          {fmtNum(c.billableQty)}
+        </ChargeValue>
+      }
+      price={
+        <AmountInput
+          id="milling-fee-per-unit"
+          min={0}
+          showInWords={false}
+          currencySymbol=""
+          data-form-nav
+          placeholder="الأجر"
+          aria-label={`أجر الطحن لكل ${c.unitLabel}`}
+          disabled={disabled}
+          value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
+          onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
+          className={cn(CHARGE_INPUT_CLASS, rateMissing && "border-rose-500 text-rose-600")}
+        />
+      }
+      total={fmtNum(c.subtotal)}
+      totalCaption={currency}
+      invalid={rateMissing}
     />
   );
 }
