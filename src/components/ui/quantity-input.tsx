@@ -158,7 +158,15 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
     );
 
     const [text, setText] = React.useState(() => formatStored(value));
+    /**
+     * `editing` = «كتب المستخدم في الحقل منذ التركيز»، لا مجرد التركيز (نفس AmountInput).
+     * كان التركيز وحده يجمّد المزامنة: كتابة الأكياس ثم Enter ينقل التركيز إلى حقل الوزن
+     * قبل وصول الوزن المحسوب، فيبقى الوزن القديم ظاهراً ثم يُعاد إرساله عند المغادرة
+     * ويمسح الوزن الصحيح — فتُحتسب الأجور والديزل والمخزون على وزن خاطئ.
+     */
     const editing = React.useRef(false);
+    const valueRef = React.useRef(value);
+    valueRef.current = value;
     const inputRef = React.useRef<HTMLInputElement | null>(null);
     const pendingCaret = React.useRef<number | null>(null);
     const lastEmitted = React.useRef<number | null>(value);
@@ -170,6 +178,18 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
       if (value === lastEmitted.current) return;
       lastEmitted.current = value;
       setText(formatStored(value));
+      const el = inputRef.current;
+      if (el && typeof document !== "undefined" && document.activeElement === el) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === el && !editing.current) {
+            try {
+              el.select();
+            } catch {
+              /* ignore */
+            }
+          }
+        });
+      }
     }, [value, formatStored]);
 
     // استعادة موضع المؤشر بعد إعادة الرسم بالنص المجمع.
@@ -225,7 +245,7 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
         )}
         containerClassName={containerClassName}
         onFocus={(e) => {
-          editing.current = true;
+          editing.current = false;
           try {
             e.currentTarget.select();
           } catch {
@@ -234,7 +254,15 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
           onFocus?.(e);
         }}
         onBlur={(e) => {
+          const typed = editing.current;
           editing.current = false;
+          if (!typed && !parseTimer.current && !(emptyAsZero && valueRef.current == null)) {
+            // لم يُكتب شيء منذ التركيز: نعرض القيمة الخارجية الحالية ولا نُعيد إرسال نص قديم.
+            lastEmitted.current = valueRef.current;
+            setText(formatStored(valueRef.current));
+            onBlur?.(e);
+            return;
+          }
           commitValue(text);
           onBlur?.(e);
         }}
@@ -246,8 +274,9 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
           }
         }}
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === "Enter") {
+          if (e.key === "Enter" && (editing.current || parseTimer.current)) {
             commitValue((e.target as HTMLInputElement).value);
+            editing.current = false;
           }
           props.onKeyDown?.(e);
           if (e.key === "Enter" && !e.defaultPrevented) {
@@ -267,6 +296,7 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
           }
         }}
         onValueChange={(next) => {
+          editing.current = true;
           const shown = groupThousands ? groupTyped(next, decimals) : sanitizeNumericString(next);
           setText(shown);
 

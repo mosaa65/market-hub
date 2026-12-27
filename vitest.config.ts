@@ -40,6 +40,7 @@ export default defineConfig({
       "src/lib/parties/__tests__/*.test.ts",
       "src/lib/currency/__tests__/purchase-currency.test.ts",
       "src/lib/search/__tests__/*.test.ts",
+      "src/lib/milling/__tests__/*.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },
