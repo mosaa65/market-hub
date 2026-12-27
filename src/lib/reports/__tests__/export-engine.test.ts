@@ -148,11 +148,14 @@ console.log("\n▶ [REP-022..025] اختبارات محرك الطباعة ال�
   assert(htmlDetailed.includes('dir="rtl"'), "اتجاه الصفحة عربي RTL");
   assert(htmlDetailed.includes("Cairo"), "تضمين خط Cairo العربي");
   assert(htmlDetailed.includes("Amiri"), "تضمين خط Amiri العربي");
-  assert(htmlDetailed.includes("thead {"), "تكرار الترويسة في الطباعة متعددة الصفحات");
+  assert(
+    htmlDetailed.includes("display:table-header-group"),
+    "تكرار الترويسة في الطباعة متعددة الصفحات",
+  );
   assert(htmlDetailed.includes("المراجع والمدقق الداخلي"), "تضمين مساحات التوقيع والاعتماد");
 
   const htmlMovement = generateReportPrintHtml(mockMovementPayload, "movement");
-  assert(htmlMovement.includes("movement-balance-box"), "تضمين مربع كشف الرصيد للحركات");
+  assert(htmlMovement.includes("lx-kpi ink"), "تضمين مربع كشف الرصيد للحركات");
   assert(htmlMovement.includes("الرصيد الافتتاحي"), "إبراز الرصيد الافتتاحي");
   assert(htmlMovement.includes("الرصيد الختامي"), "إبراز الرصيد الختامي");
 }

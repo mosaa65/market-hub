@@ -1,31 +1,134 @@
 /**
- * Vortex ERP — محرك قوالب الطباعة و PDF المعتمد (Unified Report Print Engine)
- * المرحلة 6: REP-022, REP-023, REP-024, REP-025
+ * Vortex ERP — محرك طباعة تقارير السجل (A4 · PDF) بالهوية الفاخرة الموحّدة
  *
- * يوفر 3 قوالب طباعة رسمية بنظام الخطوط العربية (Cairo و Amiri):
- * 1. summary: قالب الملخص التنفيذي والمؤشرات
- * 2. detailed: قالب الجداول التفصيلية متعدد الصفحات مع تكرار الترويسات
- * 3. movement: كشف الحركات المتسلسلة مع الرصيد الافتتاحي واللحظي ومساحات التوقيع
+ * ثلاثة قوالب على نفس الهوية (src/lib/print/luxury-document.ts):
+ * 1. summary: ملخص تنفيذي — المؤشرات أولًا ثم الجدول.
+ * 2. detailed: جدول تفصيلي متعدد الصفحات مع تكرار الترويسة.
+ * 3. movement: كشف حركات — الرصيد الافتتاحي والوارد والصادر والختامي ثم الجدول.
+ *
+ * ما تغيّر عن القالب السابق:
+ *  - تُطبع الأعمدة الظاهرة للمستخدم فقط (لا كل الأعمدة القابلة للتصدير) —
+ *    كان الجدول يتجاوز عرض الورقة فيُقص، وتظهر أعمدة تكلفة مخفية.
+ *  - القيم الخام (posted، cash…) تُترجم بنفس قاموس الشاشة.
+ *  - الإجماليات من مؤشرات الخادم أولًا — لا «إجمالي صفحة» مضلل.
+ *  - لا خط Mono لاتيني ولا أرقام بلا عزل — لا نص معكوس.
+ *  - حذف «صفحة 1 من 1» الثابت وعبارة «جميع الحقوق محفوظة»؛ ترقيم الصفحات حقيقي.
  */
 
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
+import { openPrintWindow } from "@/lib/print/print-window";
+import { reportValueLabel } from "../labels-ar";
+import {
+  companyFromProfile,
+  densityFor,
+  esc,
+  luxuryCell,
+  luxuryDocument,
+  luxuryHeadCell,
+  moneyHtml,
+  num,
+  orientationFor,
+  renderKpis,
+  renderLuxuryFooter,
+  renderLuxuryHeader,
+  renderMetaRibbon,
+  renderSectionTitle,
+  renderSignatures,
+  type LuxuryAlign,
+  type LuxuryKpi,
+} from "@/lib/print/luxury-document";
+import { serverTotalFor } from "./server-totals";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
 
-function esc(s: unknown): string {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+type TemplateType = "summary" | "detailed" | "movement";
+
+const DOMAIN_KICKER: Record<string, string> = {
+  sales: "تقارير المبيعات",
+  purchases: "تقارير المشتريات",
+  inventory: "تقارير المخزون",
+  customers: "تقارير العملاء",
+  suppliers: "تقارير الموردين",
+  operations_audit: "تقارير الرقابة والتدقيق",
+};
+
+const fmtQty = (v: unknown) =>
+  Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+
+function colAlign(col: ReportColumnDefinition): LuxuryAlign {
+  if (col.align === "center") return "center";
+  if (["money", "money_pair", "quantity", "percentage"].includes(col.dataType)) return "end";
+  return "start";
+}
+
+/** الأعمدة المطبوعة: ما يراه المستخدم، وإلا الافتراضية — لا أعمدة مخفية. */
+export function resolvePrintColumns(payload: ReportExportPayload): ReportColumnDefinition[] {
+  const exportable = payload.definition.columns.filter(
+    (c) => c.exportable !== false && c.dataType !== "action_link",
+  );
+  if (payload.visibleColumnKeys && payload.visibleColumnKeys.length) {
+    const wanted = new Set(payload.visibleColumnKeys);
+    const picked = exportable.filter((c) => wanted.has(c.key));
+    if (picked.length) return picked;
+  }
+  const defaults = exportable.filter((c) => c.defaultVisible !== false || c.essential);
+  return defaults.length ? defaults : exportable;
+}
+
+function cellHtml(
+  val: unknown,
+  col: ReportColumnDefinition,
+  row: Record<string, unknown>,
+  currencySymbol: string,
+): string | null {
+  if (val === undefined || val === null || val === "") return null;
+  switch (col.dataType) {
+    case "money": {
+      const n = Number(val);
+      return Number.isNaN(n) ? null : moneyHtml(formatAmountNumber(n), col.unit || currencySymbol);
+    }
+    case "money_pair": {
+      const n = Number(val);
+      if (Number.isNaN(n)) return null;
+      const cur = String((col.currencyKey ? row[col.currencyKey] : "") ?? "")
+        .trim()
+        .toUpperCase();
+      return moneyHtml(formatAmountNumber(n), cur || col.unit || currencySymbol);
+    }
+    case "quantity":
+      return col.unit ? moneyHtml(fmtQty(val), col.unit) : num(fmtQty(val));
+    case "percentage":
+      return num(`${formatAmountNumber(Number(val || 0), { maxDecimals: 2 })}%`);
+    case "date": {
+      const s = String(val);
+      return num(s.includes("T") ? s.split("T")[0] : s);
+    }
+    case "datetime":
+      return num(formatFormalDateTime(String(val)).full);
+    default:
+      return null;
+  }
+}
+
+function filterSummary(payload: ReportExportPayload): string {
+  const parts: string[] = [];
+  for (const f of payload.definition.filters ?? []) {
+    if (f.controlType === "date_range") continue;
+    const v = payload.appliedFilters?.[f.key];
+    if (v === undefined || v === null || v === "" || v === "all") continue;
+    if (Array.isArray(v) && !v.length) continue;
+    const label =
+      payload.appliedFilters?.[`${f.key}Label`] ?? payload.appliedFilters?.[`${f.key}_label`];
+    if (label) parts.push(`${f.labelAr}: ${label}`);
+  }
+  return parts.join(" · ");
 }
 
 export function generateReportPrintHtml(
   payload: ReportExportPayload,
-  templateType: "summary" | "detailed" | "movement" = "detailed",
+  templateType: TemplateType = "detailed",
 ): string {
   const {
     definition,
@@ -34,423 +137,167 @@ export function generateReportPrintHtml(
     appliedFilters,
     currencySymbol = getCompanyCurrencySymbol(),
   } = payload;
-  const company = getCachedCompanyProfile();
+  const lang = "ar" as const;
+  const company = companyFromProfile(getCachedCompanyProfile());
+  const cols = resolvePrintColumns(payload);
+  const title = payload.titleAr || definition.titleAr;
 
-  const exportableCols: ReportColumnDefinition[] = definition.columns.filter(
-    (c) => c.exportable !== false,
+  // ── المؤشرات ──
+  const kpis: LuxuryKpi[] = (definition.metrics ?? [])
+    .filter((m) => metrics[m.key] !== undefined && metrics[m.key] !== null)
+    .map((m) => {
+      const val = Number(metrics[m.key]);
+      const html =
+        m.format === "money"
+          ? moneyHtml(formatAmountNumber(val), currencySymbol)
+          : m.format === "percentage"
+            ? num(`${val.toFixed(2)}%`)
+            : m.format === "quantity"
+              ? num(fmtQty(val))
+              : num(val.toLocaleString("en-US"));
+      return { label: m.labelAr, html };
+    });
+
+  const movementKpis: LuxuryKpi[] =
+    templateType === "movement"
+      ? [
+          { label: "الرصيد الافتتاحي", html: num(fmtQty(metrics.openingBalance)) },
+          { label: "إجمالي الوارد (+)", html: num(fmtQty(metrics.totalInbound)), tone: "pos" },
+          { label: "إجمالي الصادر (−)", html: num(fmtQty(metrics.totalOutbound)), tone: "neg" },
+          { label: "الرصيد الختامي", html: num(fmtQty(metrics.closingBalance)), tone: "ink" },
+        ]
+      : [];
+  const movementKeys = new Set([
+    "openingBalance",
+    "totalInbound",
+    "totalOutbound",
+    "closingBalance",
+  ]);
+  const visibleMetrics = (definition.metrics ?? []).filter(
+    (m) => metrics[m.key] !== undefined && metrics[m.key] !== null,
   );
+  const extraKpis =
+    templateType === "movement"
+      ? kpis.filter((_, i) => !movementKeys.has(visibleMetrics[i]?.key))
+      : kpis;
 
-  // تنسيق قيم الخلايا في الطباعة
-  const formatPrintCell = (val: any, col: ReportColumnDefinition): string => {
-    if (val === undefined || val === null || val === "") return "—";
-    if (col.dataType === "money") {
-      return `${formatAmountNumber(Number(val || 0))} <small class="unit">${col.unit || currencySymbol}</small>`;
-    }
-    if (col.dataType === "quantity") {
-      return Number(val || 0).toLocaleString("en-US", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 3,
-      });
-    }
-    if (col.dataType === "percentage") {
-      return `${Number(val || 0).toFixed(2)}%`;
-    }
-    return esc(val);
-  };
+  // ── الجدول ──
+  const head = `<tr><th style="text-align:center">م</th>${cols
+    .map((c) => luxuryHeadCell(c.labelAr, lang, colAlign(c)))
+    .join("")}</tr>`;
 
-  // توليد صفوف الجدول
-  const tableRowsHtml = rows
-    .map(
-      (row, idx) => `
-    <tr class="${idx % 2 === 1 ? "even" : ""}">
-      ${exportableCols
-        .map((col) => {
-          const align =
-            col.align === "left"
-              ? "text-left mono"
-              : col.align === "center"
-                ? "text-center"
-                : "text-right";
-          return `<td class="${align}">${formatPrintCell(row[col.key], col)}</td>`;
-        })
-        .join("")}
-    </tr>`,
-    )
-    .join("");
+  const body = rows.length
+    ? rows
+        .map(
+          (row, idx) =>
+            `<tr><td class="idx" style="text-align:center">${num(idx + 1)}</td>${cols
+              .map((col) => {
+                const val = row[col.key];
+                const html = cellHtml(val, col, row, currencySymbol);
+                const text =
+                  val === undefined || val === null || val === ""
+                    ? "—"
+                    : reportValueLabel(col.key, val, col.valueMap);
+                const numeric = html !== null;
+                return luxuryCell(text, {
+                  lang,
+                  align: colAlign(col),
+                  numeric,
+                  html: html ?? undefined,
+                  className: col.essential && !numeric ? "strong" : undefined,
+                });
+              })
+              .join("")}</tr>`,
+        )
+        .join("")
+    : `<tr><td class="empty" colspan="${cols.length + 1}">لا توجد بيانات ضمن الفترة والتصفية المحددة</td></tr>`;
 
-  // سطر الإجماليات
-  const hasAggregates = exportableCols.some((c) => c.aggregate && c.aggregate !== "none");
-  let totalsRowHtml = "";
+  const hasAggregates = cols.some((c) => c.aggregate && c.aggregate !== "none");
+  let totals = "";
   if (hasAggregates && rows.length > 0) {
-    totalsRowHtml = `
-    <tr class="totals-row">
-      ${exportableCols
-        .map((col, idx) => {
-          const align =
-            col.align === "left"
-              ? "text-left mono"
-              : col.align === "center"
-                ? "text-center"
-                : "text-right";
-          if (col.aggregate === "sum") {
-            const sum = rows.reduce((acc, r) => acc + (Number(r[col.key]) || 0), 0);
-            return `<td class="${align}">${formatAmountNumber(sum)} <small class="unit">${col.unit || currencySymbol}</small></td>`;
-          }
-          if (col.aggregate === "count") {
-            return `<td class="${align}">${rows.length}</td>`;
-          }
-          if (idx === 0) {
-            return `<td class="text-right bold">الإجمالي العام</td>`;
-          }
-          return `<td></td>`;
-        })
-        .join("")}
-    </tr>`;
+    const firstAgg = cols.findIndex((c) => c.aggregate && c.aggregate !== "none");
+    const span = Math.max(1, firstAgg + 1);
+    totals = `<tfoot><tr class="lx-total"><td class="lx-total-label" colspan="${span}">الإجمالي</td>${cols
+      .slice(span - 1)
+      .map((col) => {
+        if (col.aggregate === "sum") {
+          const server = serverTotalFor(col.key, metrics);
+          const sum = server ?? rows.reduce((acc, r) => acc + (Number(r[col.key]) || 0), 0);
+          const html =
+            col.dataType === "quantity"
+              ? num(fmtQty(sum))
+              : col.dataType === "percentage"
+                ? num(`${formatAmountNumber(sum, { maxDecimals: 2 })}%`)
+                : moneyHtml(formatAmountNumber(sum), col.unit || currencySymbol);
+          return luxuryCell("", { lang, align: colAlign(col), numeric: true, html });
+        }
+        if (col.aggregate === "count")
+          return luxuryCell("", {
+            lang,
+            align: colAlign(col),
+            numeric: true,
+            html: num(rows.length),
+          });
+        return "<td></td>";
+      })
+      .join("")}</tr></tfoot>`;
   }
 
-  // بطاقات المؤشرات (Metrics Cards)
-  let metricsDeckHtml = "";
-  if (definition.metrics.length > 0) {
-    metricsDeckHtml = `
-    <div class="metrics-deck">
-      ${definition.metrics
-        .map((m) => {
-          const val = metrics[m.key];
-          let formattedVal = "—";
-          if (val !== undefined && val !== null) {
-            if (m.format === "money") {
-              formattedVal = `${formatAmountNumber(Number(val))} ${currencySymbol}`;
-            } else if (m.format === "quantity") {
-              formattedVal = Number(val).toLocaleString("en-US", { maximumFractionDigits: 3 });
-            } else if (m.format === "percentage") {
-              formattedVal = `${Number(val).toFixed(2)}%`;
-            } else {
-              formattedVal = Number(val).toLocaleString("en-US");
-            }
-          }
-          return `
-          <div class="metric-card">
-            <div class="metric-label">${esc(m.labelAr)}</div>
-            <div class="metric-value mono">${formattedVal}</div>
-          </div>`;
-        })
-        .join("")}
-    </div>`;
-  }
+  const period =
+    payload.dateRangeText ||
+    (appliedFilters?.startDate || appliedFilters?.endDate
+      ? `من ${appliedFilters.startDate || "البداية"} إلى ${appliedFilters.endDate || "اليوم"}`
+      : "كل الفترات");
 
-  // مربع الرصيد الافتتاحي والختامي لكشف الحركات (Movement Template)
-  let movementHeaderHtml = "";
-  if (templateType === "movement") {
-    movementHeaderHtml = `
-    <div class="movement-balance-box">
-      <div class="balance-item">
-        <span class="label">الرصيد الافتتاحي:</span>
-        <span class="val mono">${Number(metrics.openingBalance || 0).toLocaleString("en-US", { maximumFractionDigits: 3 })}</span>
-      </div>
-      <div class="balance-item in">
-        <span class="label">إجمالي الوارد (+):</span>
-        <span class="val mono">${Number(metrics.totalInbound || 0).toLocaleString("en-US", { maximumFractionDigits: 3 })}</span>
-      </div>
-      <div class="balance-item out">
-        <span class="label">إجمالي الصادر (-):</span>
-        <span class="val mono">${Number(metrics.totalOutbound || 0).toLocaleString("en-US", { maximumFractionDigits: 3 })}</span>
-      </div>
-      <div class="balance-item closing">
-        <span class="label">الرصيد الختامي:</span>
-        <span class="val mono bold">${Number(metrics.closingBalance || 0).toLocaleString("en-US", { maximumFractionDigits: 3 })}</span>
-      </div>
-    </div>`;
-  }
+  const costNotice =
+    payload.costBasisNotice && payload.costBasisNotice !== "ACTUAL"
+      ? `<div class="lx-notice"><div><b>ملاحظة التكلفة:</b> ${
+          payload.costBasisNotice === "REFERENCE_ONLY"
+            ? "التكاليف في هذا التقرير مرجعية تقديرية وليست تكلفة فعلية."
+            : "بعض التكاليف في هذا التقرير مرجعية تقديرية."
+        }</div></div>`
+      : "";
 
-  return `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8">
-  <title>${esc(definition.titleAr)} - ${esc(company.name || "Vortex ERP")}</title>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Mono:wght@500;700&display=swap');
+  const issued = formatFormalDateTime(new Date()).full;
+  const tableHtml = `${renderSectionTitle(templateType === "movement" ? "سجل الحركات" : "تفاصيل التقرير", lang, definition.rowGrainAr ? `كل سطر يمثل: ${definition.rowGrainAr}` : undefined)}
+  <table class="lx-table"><thead>${head}</thead><tbody>${body}</tbody>${totals}</table>`;
 
-    @page {
-      size: A4 portrait;
-      margin: 12mm 10mm 15mm 10mm;
-    }
+  const kpiBlock =
+    templateType === "movement"
+      ? renderKpis(movementKpis, lang) + renderKpis(extraKpis, lang)
+      : renderKpis(kpis.slice(0, 8), lang);
 
-    * {
-      box-sizing: border-box;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
+  const bodyHtml = `
+  ${renderLuxuryHeader({ lang, company, title, kicker: DOMAIN_KICKER[definition.domain] ?? "تقرير" })}
+  ${renderMetaRibbon(
+    [
+      { label: "الفترة", value: period },
+      { label: "التصفية", value: filterSummary(payload) },
+      { label: "العملة", value: currencySymbol },
+      { label: "عدد السجلات", value: String(rows.length) },
+    ],
+    lang,
+  )}
+  ${costNotice}
+  ${kpiBlock}
+  ${tableHtml}
+  ${templateType === "summary" ? "" : renderSignatures(lang, ["المحاسب المسؤول", "المراجع والمدقق الداخلي", "اعتماد المدير العام"])}
+  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
 
-    body {
-      font-family: 'Cairo', 'Amiri', -apple-system, BlinkMacSystemFont, sans-serif;
-      margin: 0;
-      padding: 0;
-      color: #0f172a;
-      background: #ffffff;
-      font-size: 11px;
-      line-height: 1.4;
-      direction: rtl;
-    }
-
-    .mono {
-      font-family: 'IBM Plex Mono', monospace;
-    }
-
-    .report-sheet {
-      width: 100%;
-      max-width: 210mm;
-      margin: 0 auto;
-    }
-
-    /* ── ترويسة المنشأة والتقرير ────────────────────────── */
-    .company-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 2px solid #0f766e;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-    }
-
-    .company-info h1 {
-      margin: 0 0 2px 0;
-      font-size: 16px;
-      font-weight: 800;
-      color: #0f766e;
-    }
-
-    .company-info .meta {
-      font-size: 9.5px;
-      color: #475569;
-    }
-
-    .report-title-box {
-      text-align: left;
-    }
-
-    .report-title-box h2 {
-      margin: 0 0 2px 0;
-      font-size: 15px;
-      font-weight: 800;
-      color: #1e293b;
-    }
-
-    .report-title-box .period {
-      font-size: 9.5px;
-      color: #0f766e;
-      font-weight: 700;
-    }
-
-    /* ── بطاقات المؤشرات ────────────────────────────── */
-    .metrics-deck {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      margin-bottom: 12px;
-    }
-
-    .metric-card {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 4px;
-      padding: 6px 8px;
-      text-align: right;
-    }
-
-    .metric-label {
-      font-size: 8.5px;
-      color: #64748b;
-      margin-bottom: 2px;
-    }
-
-    .metric-value {
-      font-size: 12px;
-      font-weight: 700;
-      color: #0f766e;
-    }
-
-    /* ── كشف رصيد الحركات ───────────────────────────── */
-    .movement-balance-box {
-      display: flex;
-      justify-content: space-between;
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      padding: 6px 12px;
-      margin-bottom: 12px;
-    }
-
-    .balance-item .label {
-      font-size: 9px;
-      color: #475569;
-      margin-left: 4px;
-    }
-
-    .balance-item.in .val { color: #059669; }
-    .balance-item.out .val { color: #e11d48; }
-    .balance-item.closing .val { color: #0f766e; font-size: 12px; }
-
-    /* ── جدول البيانات ─────────────────────────────── */
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 4px;
-      page-break-inside: auto;
-    }
-
-    thead {
-      display: table-header-group;
-    }
-
-    tr {
-      page-break-inside: avoid;
-      page-break-after: auto;
-    }
-
-    th {
-      background: #0f766e;
-      color: #ffffff;
-      font-size: 9.5px;
-      font-weight: 700;
-      padding: 6px 5px;
-      border: 1px solid #0d655e;
-      text-align: right;
-    }
-
-    td {
-      padding: 4px 5px;
-      border: 1px solid #e2e8f0;
-      font-size: 9px;
-    }
-
-    tr.even {
-      background: #f8fafc;
-    }
-
-    .totals-row td {
-      background: #f1f5f9;
-      border-top: 2px solid #0f766e;
-      border-bottom: 2px solid #0f766e;
-      font-weight: 700;
-      font-size: 9.5px;
-      color: #0f766e;
-    }
-
-    .text-left { text-align: left; }
-    .text-center { text-align: center; }
-    .text-right { text-align: right; }
-    .bold { font-weight: 700; }
-    .unit { font-size: 7.5px; color: #64748b; font-weight: normal; }
-
-    /* ── التوقيعات والختام ──────────────────────────── */
-    .signatures-block {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 25px;
-      page-break-inside: avoid;
-    }
-
-    .sig-line {
-      width: 28%;
-      text-align: center;
-    }
-
-    .sig-space {
-      height: 35px;
-      border-bottom: 1px dashed #94a3b8;
-      margin-bottom: 4px;
-    }
-
-    .sig-title {
-      font-size: 9px;
-      color: #475569;
-      font-weight: 600;
-    }
-
-    .report-footer {
-      margin-top: 20px;
-      padding-top: 8px;
-      border-top: 1px solid #e2e8f0;
-      display: flex;
-      justify-content: space-between;
-      font-size: 8px;
-      color: #94a3b8;
-    }
-  </style>
-</head>
-<body>
-  <div class="report-sheet">
-    <!-- ترويسة المنشأة -->
-    <div class="company-header">
-      <div class="company-info">
-        <h1>${esc(company.name || "Vortex ERP")}</h1>
-        <div class="meta">${esc(company.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : "")} ${esc(company.phone ? `· هاتف: ${company.phone}` : "")}</div>
-        <div class="meta">${esc(company.address || "")}</div>
-      </div>
-      <div class="report-title-box">
-        <h2>${esc(definition.titleAr)}</h2>
-        <div class="period">الفترة: ${esc(appliedFilters.startDate || "البداية")} إلى ${esc(appliedFilters.endDate || "الآن")}</div>
-        <div style="font-size:8px;color:#94a3b8;margin-top:2px;">تاريخ الطباعة: ${esc(formatFormalDateTime(new Date()).full)}</div>
-      </div>
-    </div>
-
-    ${movementHeaderHtml}
-    ${metricsDeckHtml}
-
-    <!-- جدول التقرير -->
-    <table>
-      <thead>
-        <tr>
-          ${exportableCols.map((c) => `<th class="${c.align === "left" ? "text-left" : c.align === "center" ? "text-center" : "text-right"}">${esc(c.labelAr)}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${tableRowsHtml}
-        ${totalsRowHtml}
-      </tbody>
-    </table>
-
-    <!-- التوقيعات الرسمية -->
-    <div class="signatures-block">
-      <div class="sig-line">
-        <div class="sig-space"></div>
-        <div class="sig-title">المحاسب المسؤول</div>
-      </div>
-      <div class="sig-line">
-        <div class="sig-space"></div>
-        <div class="sig-title">المراجع والمدقق الداخلي</div>
-      </div>
-      <div class="sig-line">
-        <div class="sig-space"></div>
-        <div class="sig-title">اعتماد المدير العام</div>
-      </div>
-    </div>
-
-    <!-- الفوتر الختامي -->
-    <div class="report-footer">
-      <div>طُبع بواسطة نظام Vortex ERP المحاسبي الموحد · جميع الحقوق محفوظة</div>
-      <div>صفحة 1 من 1</div>
-    </div>
-  </div>
-
-  <script>
-    window.onload = function() {
-      window.print();
-    };
-  </script>
-</body>
-</html>`;
+  const colCount = cols.length + 1;
+  return luxuryDocument({
+    lang,
+    title: `${title}${company.name ? ` - ${company.name}` : ""}`,
+    body: bodyHtml,
+    density: densityFor(colCount),
+    orientation: orientationFor(colCount),
+  });
 }
 
 export function printReportDocument(
   payload: ReportExportPayload,
-  templateType: "summary" | "detailed" | "movement" = "detailed",
+  templateType: TemplateType = "detailed",
 ): void {
   const html = generateReportPrintHtml(payload, templateType);
-  const printWindow = window.open("", "_blank");
-  if (printWindow) {
-    printWindow.document.open();
-    printWindow.document.write(html);
-    printWindow.document.close();
-  }
+  openPrintWindow(html, { title: payload.titleAr || payload.definition.titleAr });
 }

@@ -144,17 +144,6 @@ export function GroupedRankingTemplate({
     }
   }
 
-  const exportPayload: ReportExportPayload = useMemo(
-    () => ({
-      definition,
-      rows,
-      metrics,
-      appliedFilters: filters,
-      currencySymbol,
-    }),
-    [definition, rows, metrics, filters, currencySymbol],
-  );
-
   const canViewCost = useCanViewReportCost();
   const visibleColumns = useMemo(() => {
     return computedColumns.filter(
@@ -162,6 +151,18 @@ export function GroupedRankingTemplate({
         columnVisibility[c.key] !== false && !shouldHideCostColumn(definition, c.key, canViewCost),
     );
   }, [computedColumns, columnVisibility, definition, canViewCost]);
+
+  const exportPayload: ReportExportPayload = useMemo(
+    () => ({
+      definition,
+      rows,
+      metrics,
+      appliedFilters: filters,
+      currencySymbol,
+      visibleColumnKeys: visibleColumns.map((c) => c.key),
+    }),
+    [definition, rows, metrics, filters, currencySymbol, visibleColumns],
+  );
 
   return (
     <ReportLayout
