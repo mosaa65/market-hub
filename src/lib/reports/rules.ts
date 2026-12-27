@@ -24,7 +24,27 @@ export function round2(n: number): number {
  */
 export function round3(n: number): number {
   if (!Number.isFinite(n)) return 0;
-  return Math.round((n + Number.EPSILON) * 1000) / 1000;
+  const sign = n < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(n) + Number.EPSILON) * 1000)) / 1000;
+}
+
+/**
+ * تقريب كميات المخزون بدقة 6 منازل عشرية لمنع فقدان الكسور الناتجة عن تحويل الوحدات.
+ */
+export function round6(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  const sign = n < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(n) + Number.EPSILON) * 1_000_000)) / 1_000_000;
+}
+
+/**
+ * تقريب قيم وتكاليف المخزون بدقة 9 منازل عشرية مطابقة لأعمدة numeric(28,9).
+ */
+export function round9(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  const sign = n < 0 ? -1 : 1;
+  const scale = 1_000_000_000;
+  return (sign * Math.round(Math.abs(n) * scale)) / scale;
 }
 
 /* ------------------------------------------------------------------ */
@@ -114,7 +134,10 @@ export type StockDeltaKind =
   | "adjustment_out" // تسوية جرد سالبة (- صادر)
   | "transfer_in" // تحويل مستودعي وارد (+ وارد)
   | "transfer_out" // تحويل مستودعي صادر (- صادر)
-  | "opening"; // رصيد افتتاحي (+ وارد)
+  | "production_in" // إنتاج وارد (+ وارد)
+  | "production_out" // استهلاك مواد إنتاج (- صادر)
+  | "opening" // رصيد افتتاحي (+ وارد)
+  | "opening_reversal"; // عكس رصيد افتتاحي (- صادر)
 
 export interface RawStockMovement {
   id: string;
@@ -138,29 +161,52 @@ function isStockInbound(kind: StockDeltaKind): boolean {
     kind === "return_in" ||
     kind === "adjustment_in" ||
     kind === "transfer_in" ||
+    kind === "production_in" ||
     kind === "opening"
   );
 }
 
 /**
  * تحويل نوع الحركة المخزنية من قاعدة البيانات إلى النوع الحسابي المعتمد.
+ * عند توفر كمية موقّعة غير صفرية (الأثر الفعلي على المخزون)، يُعطى الأثر الفعلي
+ * الأولوية لتحديد الاتجاه حتى تُعالَج الحركات العكسية (مثل عكس الرصيد الافتتاحي أو
+ * عكس فاتورة شراء/بيع أو التسوية بالعجز) بدقة تامة.
  */
-export function mapDbMovementTypeToKind(movementType: string, quantity = 0): StockDeltaKind {
+export function mapDbMovementTypeToKind(
+  movementType: string,
+  quantity = 0,
+  sourceType?: string | null,
+): StockDeltaKind {
+  const hasExplicitSign = Number.isFinite(quantity) && quantity !== 0;
+  const isNegative = hasExplicitSign && quantity < 0;
+  const isPositive = hasExplicitSign && quantity > 0;
+
+  // حالات الإنتاج والعكس الصريحة
+  if (movementType === "production_in") {
+    return isNegative ? "production_out" : "production_in";
+  }
+  if (movementType === "production_out") {
+    return isPositive ? "production_in" : "production_out";
+  }
+  if (sourceType === "opening_balance_reversal" || sourceType === "opening_balance_adjustment_reversal") {
+    return isPositive ? "opening" : "opening_reversal";
+  }
+
   switch (movementType) {
     case "purchase":
-      return "receipt";
+      return isNegative ? "issue" : "receipt";
     case "sale":
-      return "issue";
+      return isPositive ? "receipt" : "issue";
     case "sale_return":
-      return "return_in";
+      return isNegative ? "issue" : "return_in";
     case "purchase_return":
-      return "return_out";
+      return isPositive ? "receipt" : "return_out";
     case "transfer_in":
-      return "transfer_in";
+      return isNegative ? "transfer_out" : "transfer_in";
     case "transfer_out":
-      return "transfer_out";
+      return isPositive ? "transfer_in" : "transfer_out";
     case "opening":
-      return "opening";
+      return isNegative ? "opening_reversal" : "opening";
     case "adjustment":
       return quantity >= 0 ? "adjustment_in" : "adjustment_out";
     default:
@@ -171,9 +217,40 @@ export function mapDbMovementTypeToKind(movementType: string, quantity = 0): Sto
 /**
  * فحص ما إذا كانت الحركة إدخالاً لحساب الرصيد الافتتاحي وتجميع الوارد والصادر.
  */
-export function isInboundMovement(movementType: string, quantity = 0): boolean {
-  const kind = mapDbMovementTypeToKind(movementType, quantity);
+export function isInboundMovement(
+  movementType: string,
+  quantity = 0,
+  sourceType?: string | null,
+): boolean {
+  const kind = mapDbMovementTypeToKind(movementType, quantity, sourceType);
   return isStockInbound(kind);
+}
+
+/**
+ * استخراج الأثر الكمي الفعلي لحركة مخزنية دون الاعتماد الأعمى على اسم نوع الحركة.
+ */
+export function resolveMovementDirection(
+  movementType: string,
+  rawQuantity: number,
+  sourceType?: string | null,
+): {
+  direction: "IN" | "OUT";
+  kind: StockDeltaKind;
+  signedQty: number;
+  inQty: number;
+  outQty: number;
+} {
+  const qtyNum = Number.isFinite(rawQuantity) ? round6(rawQuantity) : 0;
+  const kind = mapDbMovementTypeToKind(movementType, qtyNum, sourceType);
+  const inbound = qtyNum !== 0 ? qtyNum > 0 : isStockInbound(kind);
+  const absQty = Math.abs(qtyNum);
+  return {
+    direction: inbound ? "IN" : "OUT",
+    kind,
+    signedQty: inbound ? absQty : -absQty,
+    inQty: inbound ? absQty : 0,
+    outQty: inbound ? 0 : absQty,
+  };
 }
 
 /**
@@ -181,6 +258,11 @@ export function isInboundMovement(movementType: string, quantity = 0): boolean {
  */
 function compareStockMovements(a: RawStockMovement, b: RawStockMovement): number {
   if (a.createdAt !== b.createdAt) {
+    const ta = Date.parse(a.createdAt);
+    const tb = Date.parse(b.createdAt);
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+      return ta - tb;
+    }
     return a.createdAt.localeCompare(b.createdAt);
   }
   return a.id.localeCompare(b.id);
@@ -197,15 +279,16 @@ export function calculateRunningInventoryMovements(
   openingBalance = 0,
 ): CalculatedStockMovementRow[] {
   const sorted = [...movements].sort(compareStockMovements);
-  let current = round3(openingBalance);
+  let current = round6(openingBalance);
 
   return sorted.map((m) => {
-    const qty = Math.abs(round3(m.quantity));
-    const inbound = isStockInbound(m.kind);
-    const inQty = inbound ? qty : 0;
-    const outQty = inbound ? 0 : qty;
+    const absQty = Math.abs(round6(m.quantity));
+    // الأثر الفعلي (إشارة الكمية) يحسم الاتجاه إن وُجد، وإلا يُشتق من kind.
+    const inbound = m.quantity < 0 ? false : isStockInbound(m.kind);
+    const inQty = inbound ? absQty : 0;
+    const outQty = inbound ? 0 : absQty;
 
-    current = round3(current + inQty - outQty);
+    current = round6(current + inQty - outQty);
 
     return {
       ...m,
