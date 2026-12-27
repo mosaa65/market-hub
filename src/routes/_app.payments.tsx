@@ -613,6 +613,10 @@ function CustomerReceiptsPage() {
         paymentDate,
         notes: note.trim() || undefined,
         remainingBalance: remainingCustBal,
+        invoiceNumber:
+          customerInvoices.find((inv) => inv.id === selectedInvoiceId)?.invoice_number ?? null,
+        accountName: settlement.cashboxName || settlement.bankAccountName || null,
+        reference: settlement.reference?.trim() || null,
       });
 
       // Reset form
@@ -1507,7 +1511,10 @@ function CustomerReceiptsPage() {
             methodId: successReceipt.methodId,
             remainingBalance: successReceipt.remainingBalance,
             notes: successReceipt.notes,
+            invoiceNumber: successReceipt.invoiceNumber ?? null,
           }}
+          paymentAccount={successReceipt.accountName}
+          paymentReference={successReceipt.reference}
           eventType="payment_received"
           onPrint={() => {
             const pObj = payments.find((p) => p.id === successReceipt.id);

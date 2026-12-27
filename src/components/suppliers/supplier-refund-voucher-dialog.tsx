@@ -348,6 +348,9 @@ export function SupplierRefundVoucherDialog({
             remainingBalance: Math.max(0, round2(-success.newBalance)),
             notes: success.notes,
           }}
+          partyRole="supplier"
+          paymentAccount={success.cashboxName || success.bankAccountName || null}
+          partyBalance={round2(success.newBalance)}
           eventType="payment_received"
           onPrint={() => {
             const doc = buildSupplierRefundVoucherDocument(

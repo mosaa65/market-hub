@@ -28,7 +28,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
-import { money } from "@/lib/format";
+import { money, resolveCurrencySymbol } from "@/lib/format";
 import { usePurchasePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
@@ -89,7 +89,7 @@ import {
 import { executePurchase } from "@/lib/api/purchasing-bridge";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { OperationSuccessModal } from "@/components/communication";
-import type { CustomerContext, InvoiceContext } from "@/lib/communication";
+import type { CustomerContext, InvoiceContext, PaymentContext } from "@/lib/communication";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
@@ -489,6 +489,11 @@ function PurchasePOSPage() {
     currency: string;
     customer: CustomerContext | null;
     invoice: InvoiceContext;
+    payment: PaymentContext | null;
+    paymentCurrency: { code: string; amount: number; rate: number } | null;
+    paymentAccount: string | null;
+    paymentReference: string | null;
+    paymentSplits: Array<{ method: string; methodId: string | null; amount: number }> | null;
   } | null>(null);
   const [purchasePrintRequest, setPurchasePrintRequest] = useState<PrintRequest | null>(null);
   const lastPurchasePrintRequestRef = useRef<PrintRequest | null>(null);
@@ -1829,7 +1834,50 @@ function PurchasePOSPage() {
         total,
         paid: effectivePaid,
         remaining: remainingDebt,
-        currency: selectedCurrency?.symbol ?? effectiveCurrency,
+        // المستند ورصيد المورد بالعملة الأساسية؛ عملة الدفع تُعرض منفصلة.
+        currency: resolveCurrencySymbol(baseCurrency || "YER"),
+        payment:
+          effectivePaid > 0 || paymentMethod === "credit"
+            ? {
+                receiptNumber: finalInvoiceNumber,
+                date: purchaseDate,
+                amount: effectivePaid,
+                method:
+                  paymentMethod === "split"
+                    ? "split"
+                    : (selectedPurchasePaymentMethod?.legacyValue ??
+                      toLegacyPaymentValue(paymentMethod)),
+                methodId:
+                  paymentMethod === "split"
+                    ? null
+                    : paymentSelection.paymentMethodId ||
+                      selectedPurchasePaymentMethod?.id ||
+                      paymentMethod,
+              }
+            : null,
+        paymentCurrency:
+          paymentMethod !== "split" && isForeignCurrency && effectivePaid > 0 && payRate > 0
+            ? { code: effectiveCurrency, amount: round2(paidOriginalN), rate: payRate }
+            : null,
+        paymentAccount:
+          paymentMethod !== "split" && effectivePaid > 0
+            ? paymentSelection.cashboxName || paymentSelection.bankAccountName || null
+            : null,
+        paymentReference:
+          paymentMethod !== "split"
+            ? paymentSelection.reference ||
+              paymentSelection.paymentReference ||
+              transferRef.trim() ||
+              null
+            : null,
+        paymentSplits:
+          paymentMethod === "split"
+            ? purchaseSplits.map((line) => ({
+                method: line.method,
+                methodId: line.paymentMethodId,
+                amount: line.amount,
+              }))
+            : null,
         customer: currentSup
           ? {
               id: currentSup.id,
@@ -1852,6 +1900,7 @@ function PurchasePOSPage() {
           id: invoiceId ?? finalInvoiceNumber,
           invoiceNumber: finalInvoiceNumber,
           date: purchaseDate,
+          currencyCode: baseCurrency || null,
           subtotal,
           tax: taxTotal,
           discount: discountN,
@@ -3392,6 +3441,11 @@ function PurchasePOSPage() {
         referenceNumber={purchaseSuccess?.number}
         customer={purchaseSuccess?.customer}
         invoice={purchaseSuccess?.invoice}
+        payment={purchaseSuccess?.payment}
+        paymentCurrency={purchaseSuccess?.paymentCurrency}
+        paymentAccount={purchaseSuccess?.paymentAccount}
+        paymentReference={purchaseSuccess?.paymentReference}
+        paymentSplits={purchaseSuccess?.paymentSplits}
         eventType="purchase_invoice_share"
         onPrint={() => {
           if (lastPurchasePrintRequestRef.current) {
