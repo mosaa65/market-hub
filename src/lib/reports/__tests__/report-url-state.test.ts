@@ -90,4 +90,27 @@ const B = "22222222-2222-4222-8222-222222222222";
 // «group» فارغ في الرابط يعني عرضًا تفصيليًا بلا أبعاد، لا الافتراضي.
 assert.deepEqual(parseReportSearch({ group: "" }, today).group, []);
 
+// التصنيفات وإعدادات التقرير الرقمية تُقرأ وتُكتب وتُحفظ مع التقرير المحفوظ.
+{
+  const s = parseReportSearch(
+    {
+      categories: `${A},bad,${B}`,
+      rp: "slowDays-120,consumptionDays-60,minValue-1500.5,bad-x,-5,stagnantDays--3",
+      status: "negative_balance,low_stock",
+    },
+    today,
+  );
+  assert.deepEqual(s.categoryIds, [A, B]);
+  assert.deepEqual(s.params, { slowDays: 120, consumptionDays: 60, minValue: 1500.5 });
+  assert.deepEqual(s.statuses, ["negative_balance", "low_stock"]);
+  const out = serializeReportState(s, today);
+  assert.equal(out.categories, `${A},${B}`);
+  assert.equal(out.rp, "consumptionDays-60,minValue-1500.5,slowDays-120");
+  assert.deepEqual(parseReportSearch(out, today).params, s.params);
+  assert.deepEqual(toServerFilters(s).categoryIds, [A, B]);
+  // إعداد سالب أو غير رقمي لا يُكتب في الرابط.
+  const cleaned = serializeReportState({ ...s, params: { slowDays: -1, fastDays: NaN } }, today);
+  assert.equal(cleaned.rp, undefined);
+}
+
 console.log("report-url-state: all checks passed");

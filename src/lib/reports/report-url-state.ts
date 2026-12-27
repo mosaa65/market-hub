@@ -11,6 +11,8 @@
  *   cmp      previous | last_year
  *   q        البحث
  *   customers, suppliers, products, warehouses, pm, status   قوائم مفصولة بفواصل
+ *   categories  تصنيفات الأصناف (قائمة معرّفات)
+ *   rp       إعدادات التقرير الرقمية بصيغة اسم-قيمة (lead-14,cover-30)
  *   group    أبعاد التجميع بالترتيب (product,customer)
  *   view     table | grouped | chart
  */
@@ -30,6 +32,9 @@ export interface ReportUrlState {
   warehouseIds: string[];
   paymentMethods: string[];
   statuses: string[];
+  categoryIds: string[];
+  /** إعدادات التقرير الرقمية (عتبات الركود، مدة التوريد...)؛ تُحفظ مع التقرير المحفوظ. */
+  params: Record<string, number>;
   group: string[] | null;
   view: ReportUrlView | null;
 }
@@ -49,6 +54,8 @@ export const REPORT_STATE_KEYS = [
   "warehouses",
   "pm",
   "status",
+  "categories",
+  "rp",
   "group",
   "view",
 ] as const;
@@ -56,6 +63,29 @@ export const REPORT_STATE_KEYS = [
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const MAX_LIST = 200;
+const PARAM_RE = /^([a-zA-Z][a-zA-Z0-9_]{0,24})-(\d{1,12}(?:\.\d{1,4})?)$/;
+
+/** يقرأ إعدادات التقرير «اسم-قيمة» المفصولة بفواصل، ويهمل ما لا يطابق الصيغة. */
+export function parseReportParams(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  const raw = typeof value === "string" ? value : "";
+  for (const part of raw.split(",").slice(0, 30)) {
+    const match = PARAM_RE.exec(part.trim());
+    if (match) out[match[1]] = Number(match[2]);
+  }
+  return out;
+}
+
+export function serializeReportParams(params: Record<string, number>): string | undefined {
+  const parts = Object.entries(params)
+    .filter(
+      ([key, value]) =>
+        /^[a-zA-Z][a-zA-Z0-9_]{0,24}$/.test(key) && Number.isFinite(value) && value >= 0,
+    )
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}-${value}`);
+  return parts.length ? parts.join(",") : undefined;
+}
 
 function text(value: unknown): string {
   if (typeof value === "string") return value;
@@ -103,6 +133,8 @@ export function parseReportSearch(search: ReportSearchParams, today: string): Re
     warehouseIds: list(search.warehouses, UUID_RE),
     paymentMethods: list(search.pm, TOKEN_RE),
     statuses: list(search.status, TOKEN_RE),
+    categoryIds: list(search.categories, UUID_RE),
+    params: parseReportParams(search.rp),
     group: "group" in search ? group : null,
     view: view === "table" || view === "grouped" || view === "chart" ? view : null,
   };
@@ -133,6 +165,8 @@ export function serializeReportState(
     warehouses: join(state.warehouseIds),
     pm: join(state.paymentMethods),
     status: join(state.statuses),
+    categories: join(state.categoryIds ?? []),
+    rp: serializeReportParams(state.params ?? {}),
     group: state.group ? state.group.join(",") : undefined,
     view: state.view ?? undefined,
   };
@@ -150,6 +184,7 @@ export function toServerFilters(state: ReportUrlState): Record<string, unknown> 
   if (state.warehouseIds.length) filters.warehouseIds = state.warehouseIds;
   if (state.paymentMethods.length) filters.paymentMethods = state.paymentMethods;
   if (state.statuses.length) filters.statuses = state.statuses;
+  if (state.categoryIds?.length) filters.categoryIds = state.categoryIds;
   return filters;
 }
 
@@ -162,5 +197,6 @@ export function countEntityFilters(state: ReportUrlState): number {
     state.warehouseIds,
     state.paymentMethods,
     state.statuses,
+    state.categoryIds ?? [],
   ].filter((values) => values.length > 0).length;
 }
