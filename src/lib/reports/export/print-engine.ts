@@ -304,3 +304,227 @@ export function printReportDocument(
   const html = generateReportPrintHtml(payload, templateType);
   openPrintWindow(html, { title: payload.titleAr || payload.definition.titleAr });
 }
+
+export interface SingleReconciliationPrintInput {
+  document: Record<string, any>;
+  lines: Array<Record<string, any>>;
+  accounting?: {
+    entries: Array<{
+      entry_number: string;
+      entry_date: string;
+      status: string;
+      memo: string;
+      total_debit: number;
+      total_credit: number;
+      is_balanced: boolean;
+      currency_code: string;
+      exchange_rate: number;
+      lines: Array<{
+        account_code: string;
+        account_name_ar: string;
+        debit: number;
+        credit: number;
+        memo?: string | null;
+      }>;
+    }>;
+  } | null;
+  concurrentMovements?: Array<{
+    product_name?: string;
+    movement_type: string;
+    quantity: string | number;
+    created_at: string;
+    relation: "before" | "after";
+    minutes_offset: number;
+  }>;
+  currencySymbol?: string;
+  costHidden?: boolean;
+}
+
+export function generateSingleStockReconciliationPrintHtml(
+  input: SingleReconciliationPrintInput,
+): string {
+  const lang = "ar";
+  const company = companyFromProfile(getCachedCompanyProfile(), lang);
+  const doc = input.document;
+  const currency = input.currencySymbol || getCompanyCurrencySymbol();
+  const costHidden = Boolean(input.costHidden);
+  const issued = formatFormalDateTime(new Date().toISOString());
+
+  const kpis: LuxuryKpi[] = [
+    { label: "عدد الأصناف", value: num(Number(doc.item_count ?? input.lines.length)), tone: "navy" },
+    { label: "أصناف بعجز", value: num(Number(doc.shortage_count ?? 0)), tone: "red" },
+    { label: "أصناف بزيادة", value: num(Number(doc.surplus_count ?? 0)), tone: "green" },
+    { label: "أصناف مطابقة", value: num(Number(doc.matched_count ?? 0)), tone: "navy" },
+  ];
+  if (!costHidden) {
+    kpis.push(
+      { label: "قيمة العجز", value: `${formatAmountNumber(Number(doc.total_shortage_value ?? 0))} ${currency}`, tone: "red" },
+      { label: "قيمة الزيادة", value: `${formatAmountNumber(Number(doc.total_surplus_value ?? 0))} ${currency}`, tone: "green" },
+      { label: "صافي القيمة المالية", value: `${formatAmountNumber(Number(doc.net_value_variance ?? 0))} ${currency}`, tone: "navy" },
+    );
+  }
+
+  const headCols = [
+    { label: "رمز الصنف", align: "right" as LuxuryAlign },
+    { label: "الصنف", align: "right" as LuxuryAlign },
+    { label: "الوحدة", align: "center" as LuxuryAlign },
+    { label: "رصيد النظام", align: "left" as LuxuryAlign },
+    { label: "العد الفعلي", align: "left" as LuxuryAlign },
+    { label: "الفرق", align: "left" as LuxuryAlign },
+    { label: "النوع", align: "center" as LuxuryAlign },
+    { label: "بعد التسوية", align: "left" as LuxuryAlign },
+  ];
+  if (!costHidden) {
+    headCols.push(
+      { label: "تكلفة الوحدة", align: "left" as LuxuryAlign },
+      { label: "قيمة الفرق", align: "left" as LuxuryAlign },
+      { label: "مصدر التكلفة", align: "center" as LuxuryAlign },
+    );
+  }
+  headCols.push({ label: "السبب / ملاحظة", align: "right" as LuxuryAlign });
+
+  const rowsHtml = input.lines
+    .map((l) => {
+      const qtyVar = Number(l.qty_variance ?? 0);
+      const vLabel = reportValueLabel("variance_type", l.variance_type);
+      const cells = [
+        luxuryCell(esc(l.sku ?? "—"), "right"),
+        luxuryCell(esc(l.product_name ?? "—"), "right"),
+        luxuryCell(
+          esc(
+            l.count_uom_name && l.count_uom_name !== l.base_uom_name
+              ? `${l.base_uom_name} (العد: ${l.count_uom_name} × ${l.uom_conversion_factor ?? 1})`
+              : l.base_uom_name ?? "—",
+          ),
+          "center",
+        ),
+        luxuryCell(l.system_qty === null || l.system_qty === undefined ? "غير متاح" : num(Number(l.system_qty)), "left"),
+        luxuryCell(l.counted_qty === null || l.counted_qty === undefined ? "غير متاح" : num(Number(l.counted_qty)), "left"),
+        luxuryCell(`${qtyVar > 0 ? "+" : ""}${num(qtyVar)}`, "left"),
+        luxuryCell(esc(vLabel), "center"),
+        luxuryCell(l.post_balance === null || l.post_balance === undefined ? "غير متاح" : num(Number(l.post_balance)), "left"),
+      ];
+      if (!costHidden) {
+        cells.push(
+          luxuryCell(moneyHtml(Number(l.unit_cost ?? 0)), "left"),
+          luxuryCell(moneyHtml(Number(l.value_variance ?? 0)), "left"),
+          luxuryCell(esc(reportValueLabel("valuation_source", l.valuation_source)), "center"),
+        );
+      }
+      cells.push(luxuryCell(esc(l.note || l.reason || "—"), "right"));
+      return `<tr>${cells.join("")}</tr>`;
+    })
+    .join("");
+
+  const linesTable = `
+    ${renderSectionTitle("تفاصيل بنود الجرد والفروقات")}
+    <table class="lx-table">
+      <thead><tr>${headCols.map((c) => luxuryHeadCell(c.label, c.align)).join("")}</tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+
+  let accountingHtml = "";
+  if (!costHidden && input.accounting && input.accounting.entries.length > 0) {
+    const entryBlocks = input.accounting.entries
+      .map((je) => {
+        const jRows = je.lines
+          .map(
+            (ln) => `<tr>
+              ${luxuryCell(esc(ln.account_code), "center")}
+              ${luxuryCell(esc(ln.account_name_ar), "right")}
+              ${luxuryCell(ln.debit > 0 ? moneyHtml(ln.debit) : "—", "left")}
+              ${luxuryCell(ln.credit > 0 ? moneyHtml(ln.credit) : "—", "left")}
+              ${luxuryCell(esc(ln.memo ?? "—"), "right")}
+            </tr>`,
+          )
+          .join("");
+        return `
+          <div style="margin-top:10px;">
+            <div style="font-size:11px;font-weight:700;margin-bottom:4px;">
+              قيد رقم ${esc(je.entry_number)} — التاريخ: ${esc(je.entry_date)} — الحالة: ${esc(reportValueLabel("reconciliation_status", je.status))} — ${je.is_balanced ? "متوازن" : "غير متوازن"}
+            </div>
+            <table class="lx-table">
+              <thead><tr>
+                ${luxuryHeadCell("رقم الحساب", "center")}
+                ${luxuryHeadCell("اسم الحساب", "right")}
+                ${luxuryHeadCell("مدين", "left")}
+                ${luxuryHeadCell("دائن", "left")}
+                ${luxuryHeadCell("البيان", "right")}
+              </tr></thead>
+              <tbody>${jRows}</tbody>
+            </table>
+          </div>
+        `;
+      })
+      .join("");
+    accountingHtml = `${renderSectionTitle("الأثر المحاسبي وقيود اليومية")}${entryBlocks}`;
+  }
+
+  let concurrentHtml = "";
+  if (input.concurrentMovements && input.concurrentMovements.length > 0) {
+    const cRows = input.concurrentMovements
+      .map(
+        (m) => `<tr>
+          ${luxuryCell(esc(m.product_name ?? "—"), "right")}
+          ${luxuryCell(esc(reportValueLabel("movement_type", m.movement_type)), "center")}
+          ${luxuryCell(num(Number(m.quantity)), "left")}
+          ${luxuryCell(esc(formatBusinessDateTime(m.created_at)), "center")}
+          ${luxuryCell(esc(m.relation === "before" ? `قبل التسوية بـ ${m.minutes_offset} دقيقة` : `بعد التسوية بـ ${m.minutes_offset} دقيقة`), "center")}
+        </tr>`,
+      )
+      .join("");
+    concurrentHtml = `
+      ${renderSectionTitle("حركات مخزنية قريبة زمنياً (±24 ساعة)")}
+      <table class="lx-table">
+        <thead><tr>
+          ${luxuryHeadCell("الصنف", "right")}
+          ${luxuryHeadCell("نوع الحركة", "center")}
+          ${luxuryHeadCell("الكمية", "left")}
+          ${luxuryHeadCell("التاريخ والوقت", "center")}
+          ${luxuryHeadCell("التوقيت النسبي", "center")}
+        </tr></thead>
+        <tbody>${cRows}</tbody>
+      </table>
+    `;
+  }
+
+  const bodyHtml = `
+    ${renderLuxuryHeader({ lang, company, title: `محضر تسوية وجرد مخزني — ${esc(doc.document_number ?? "")}`, kicker: "تقارير المخزون والجرد" })}
+    ${renderMetaRibbon(
+      [
+        { label: "رقم الجرد", value: esc(doc.document_number ?? "—") },
+        { label: "تاريخ الجرد", value: esc(doc.effective_date ?? "—") },
+        { label: "وقت الترحيل", value: esc(formatBusinessDateTime(doc.created_at)) },
+        { label: "المستودع", value: esc(doc.warehouse_name ?? "—") },
+        { label: "منفذ الجرد", value: esc(doc.created_by_name ?? "—") },
+        { label: "الحالة", value: esc(reportValueLabel("reconciliation_status", doc.status)) },
+        { label: "السبب", value: esc(doc.reason ?? "—") },
+        { label: "العملة", value: esc(currency) },
+      ],
+      lang,
+    )}
+    ${doc.note ? `<div style="font-size:11px;margin:8px 0;padding:6px 10px;border:1px solid #e2e8f0;border-radius:6px;">ملاحظات: ${esc(doc.note)}</div>` : ""}
+    ${renderKpis(kpis, lang)}
+    ${linesTable}
+    ${accountingHtml}
+    ${concurrentHtml}
+    ${renderSignatures(lang, ["منفذ الجرد", "المراجع والمدقق الداخلي", "اعتماد المدير العام"])}
+    ${renderLuxuryFooter({ lang, company, issuedAt: issued })}
+  `;
+
+  return luxuryDocument({
+    lang,
+    title: `محضر جرد ${doc.document_number ?? ""}`,
+    body: bodyHtml,
+    density: densityFor(headCols.length),
+    orientation: orientationFor(headCols.length),
+  });
+}
+
+export function printSingleStockReconciliationDocument(
+  input: SingleReconciliationPrintInput,
+): void {
+  const html = generateSingleStockReconciliationPrintHtml(input);
+  openPrintWindow(html, { title: `محضر جرد ${input.document.document_number ?? ""}` });
+}
