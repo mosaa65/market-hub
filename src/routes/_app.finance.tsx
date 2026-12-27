@@ -73,6 +73,7 @@ function FinancePage() {
   const [expenses, setExpenses] = useState<ExpenseListRow[]>([]);
   const [debtors, setDebtors] = useState<any[]>([]);
   const [creditors, setCreditors] = useState<any[]>([]);
+  const [notPostedCount, setNotPostedCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   // Dialog and drawer states
@@ -82,43 +83,48 @@ function FinancePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [sales, purchases, expRes, expenseStats, custs, supps] = await Promise.all([
-        supabase
-          .from("sales_invoices")
-          .select("total,paid")
-          // lowercase statuses — exclude drafts/cancelled from financial totals
-          .not("status", "in", "(draft,cancelled)")
-          .order("created_at", { ascending: false })
-          .limit(3000),
-        supabase
-          .from("purchase_invoices")
-          .select("total,paid")
-          .not("status", "in", "(draft,cancelled)")
-          .order("created_at", { ascending: false })
-          .limit(3000),
-        listExpensesFn({
-          data: {
-            search: null,
-            status: null,
-            limit: 15,
-            cursorDate: null,
-            cursorId: null,
-          },
-        }),
-        fetchUnifiedExpenseStats(),
-        supabase
-          .from("customers")
-          .select("id,name,balance")
-          .gt("balance", 0)
-          .order("balance", { ascending: false })
-          .limit(15),
-        supabase
-          .from("suppliers")
-          .select("id,name,balance")
-          .gt("balance", 0)
-          .order("balance", { ascending: false })
-          .limit(15),
-      ]);
+      const [sales, purchases, expRes, expenseStats, custs, supps, ledgerStatus] =
+        await Promise.all([
+          supabase
+            .from("sales_invoices")
+            .select("total,paid")
+            // lowercase statuses — exclude drafts/cancelled from financial totals
+            .not("status", "in", "(draft,cancelled)")
+            .order("created_at", { ascending: false })
+            .limit(3000),
+          supabase
+            .from("purchase_invoices")
+            .select("total,paid")
+            .not("status", "in", "(draft,cancelled)")
+            .order("created_at", { ascending: false })
+            .limit(3000),
+          listExpensesFn({
+            data: {
+              search: null,
+              status: null,
+              limit: 15,
+              cursorDate: null,
+              cursorId: null,
+            },
+          }),
+          fetchUnifiedExpenseStats(),
+          supabase
+            .from("customers")
+            .select("id,name,balance")
+            .gt("balance", 0)
+            .order("balance", { ascending: false })
+            .limit(15),
+          supabase
+            .from("suppliers")
+            .select("id,name,balance")
+            .gt("balance", 0)
+            .order("balance", { ascending: false })
+            .limit(15),
+          supabase
+            .from("invoice_ledger_status" as never)
+            .select("invoice_id")
+            .eq("ledger_state", "NOT_POSTED"),
+        ]);
 
       const s = sales.data ?? [];
       const p = purchases.data ?? [];
@@ -146,6 +152,7 @@ function FinancePage() {
       setExpenses((expRes ?? []) as unknown as ExpenseListRow[]);
       setDebtors(custs.data ?? []);
       setCreditors(supps.data ?? []);
+      setNotPostedCount(ledgerStatus.data?.length ?? 0);
     } finally {
       setLoading(false);
     }
@@ -240,6 +247,25 @@ function FinancePage() {
       />
 
       <div className="space-y-6">
+        {notPostedCount > 0 ? (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            <div className="font-bold">
+              {ar ? "تنبيه مطابقة دفتر الأستاذ" : "Ledger reconciliation warning"}
+            </div>
+            <p className="mt-1 text-xs opacity-90">
+              {ar
+                ? `يوجد ${notPostedCount} مستند مؤكد لم يظهر قيده في دفتر الأستاذ بعد. الأرقام التشغيلية أدناه لا تُعد بديلاً عن التقارير المحاسبية المرحّلة.`
+                : `${notPostedCount} confirmed document(s) have no ledger entry yet. The operational figures below are not a substitute for posted accounting reports.`}
+            </p>
+            <Link
+              to="/general-ledger"
+              className="mt-2 inline-flex text-xs font-bold underline underline-offset-4"
+            >
+              {ar ? "فتح مطابقة الأستاذ" : "Open ledger reconciliation"}
+            </Link>
+          </div>
+        ) : null}
+
         {/* 1. كروت المؤشرات المالية الأربعة الموحدة مع تصميم النظام */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <VortexMetricCard

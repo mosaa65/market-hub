@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Printer, FileSpreadsheet } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 /**
  * T-14: قائمة الدخل من دفتر الأستاذ.
@@ -73,6 +74,17 @@ function IncomeStatementPage() {
   async function loadIncomeStatement() {
     setLoading(true);
     setError(null);
+
+    if (range.from > range.to) {
+      setError(
+        lang === "ar"
+          ? "تاريخ البداية يجب أن يسبق تاريخ النهاية."
+          : "The start date must be before the end date.",
+      );
+      setPnl({ revenue: 0, cogs: 0, grossProfit: 0, operatingExpenses: 0, netProfit: 0 });
+      setLoading(false);
+      return;
+    }
 
     /*
      * سطور القيود المرحّلة داخل الفترة، مع الحساب. استعلام واحد على journal_lines
@@ -311,6 +323,50 @@ function IncomeStatementPage() {
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <VortexMetricCard
+            title={lang === "ar" ? "الإيرادات" : "Revenue"}
+            value={pnl.revenue}
+            type="currency"
+            tone="info"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "تكلفة المبيعات" : "COGS"}
+            value={pnl.cogs}
+            type="currency"
+            tone="warning"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "إجمالي الربح" : "Gross profit"}
+            value={pnl.grossProfit}
+            type="currency"
+            tone="success"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "المصروفات التشغيلية" : "Operating expenses"}
+            value={pnl.operatingExpenses}
+            type="currency"
+            tone="danger"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "صافي الربح / الخسارة" : "Net profit / loss"}
+            value={pnl.netProfit}
+            type="currency"
+            tone={pnl.netProfit >= 0 ? "success" : "danger"}
+            tinted
+            highlight
+            loading={loading}
+          />
         </div>
 
         {/* P&L Statement Grid */}
