@@ -12,7 +12,8 @@ import { businessTodayKey } from "../../../core/database/business-time";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { TreasuryService } from "./treasury.service";
-import { assertSufficientVesselBalance } from "./vessel-balance";
+import { lockAndReadVesselCurrencyBalance } from "./vessel-balance";
+import { roundMoney } from "../../../common/money";
 import { readBaseCurrency } from "../../../common/money";
 import type { CreateOwnerDrawingInput, ReverseOwnerDrawingInput } from "../dto/owner-drawings.dto";
 
@@ -112,6 +113,22 @@ export class OwnerDrawingsService {
     return rows[0] ? { ...input, cashboxId: rows[0].id } : input;
   }
 
+  private overdraftColumnsKnown: boolean | null = null;
+
+  /** هل طُبّق ترحيل أعمدة السحب بالسالب؟ (يُفحص مرة واحدة لكل عملية تشغيل). */
+  private async hasOverdraftColumns(tx: PoolClient): Promise<boolean> {
+    if (this.overdraftColumnsKnown !== null) return this.overdraftColumnsKnown;
+    const { rows } = await tx.query(
+      `SELECT count(*)::int AS n
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'owner_drawings'
+          AND column_name IN ('balance_before', 'overdraft_amount')`,
+    );
+    const known = Number(rows[0]?.n ?? 0) === 2;
+    if (known) this.overdraftColumnsKnown = true;
+    return known;
+  }
+
   private async nextNumber(tx: PoolClient, date: string): Promise<string> {
     const { rows } = await tx.query<{ n: string | null }>(
       `SELECT public.fn_next_document_number(
@@ -178,15 +195,31 @@ export class OwnerDrawingsService {
           );
         }
       }
-      // Y7: لا يُسحب من الوعاء أكثر من رصيده بالعملة الأساسية.
-      await assertSufficientVesselBalance(tx as any, {
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
-        accountCode: creditCode,
-        currencyCode: baseCurrency,
-        amount,
-        context: "مسحوبات المالك",
-      });
+      // السحب بالسالب: المالك يسحب حتى لو لم يكفِ رصيد الوعاء (صندوق أو بنك أو محفظة)،
+      // فيصبح الوعاء مكشوفًا (رصيد سالب)، وأول إيداع لاحق يغطي العجز أولًا ثم يزيد الرصيد.
+      // غير المالك (المدير/المحاسب) يبقى ممنوعًا من تجاوز الرصيد كما كان.
+      let balanceBefore: number | null = null;
+      let overdraftAmount = 0;
+      if (input.cashboxId || input.bankAccountId) {
+        balanceBefore = await lockAndReadVesselCurrencyBalance(tx as any, {
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+          accountCode: creditCode,
+          currencyCode: baseCurrency,
+        });
+        overdraftAmount = roundMoney(Math.min(amount, Math.max(0, amount - balanceBefore)));
+        if (overdraftAmount > 0.005) {
+          const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+          if (!isOwner) {
+            throw new BusinessRuleError(
+              `مسحوبات المالك: رصيد الوعاء بعملة ${baseCurrency} (${balanceBefore}) لا يكفي لصرف ${amount} — ` +
+                "السحب بالسالب متاح لحساب المالك فقط",
+            );
+          }
+        } else {
+          overdraftAmount = 0;
+        }
+      }
       const vesselName = await this.vesselName(tx, input);
       const drawingNumber = await this.nextNumber(tx, drawingDate);
       const drawingId = randomUUID();
@@ -218,11 +251,15 @@ export class OwnerDrawingsService {
             currency_code: baseCurrency,
             exchange_rate: 1,
             original_credit: amount,
-            memo: `صرف مسحوبات ${drawingNumber}${vesselName ? ` من ${vesselName}` : ""}`,
+            memo:
+              `صرف مسحوبات ${drawingNumber}${vesselName ? ` من ${vesselName}` : ""}` +
+              (overdraftAmount > 0 ? ` — سحب بالسالب: تجاوز الرصيد بمبلغ ${overdraftAmount}` : ""),
           },
         ],
       });
 
+      // السحب بالسالب يُوثَّق على السند نفسه (الرصيد قبل السحب ومقدار التجاوز) إن وُجد العمودان.
+      const overdraftCols = await this.hasOverdraftColumns(tx);
       await tx.query(
         `INSERT INTO public.owner_drawings (
            id, drawing_number, drawing_date, amount, purpose, description,
@@ -257,11 +294,23 @@ export class OwnerDrawingsService {
         ],
       );
 
+      if (overdraftCols) {
+        await tx.query(
+          `UPDATE public.owner_drawings
+              SET balance_before = $2, overdraft_amount = $3
+            WHERE id = $1::uuid`,
+          [drawingId, balanceBefore, overdraftAmount],
+        );
+      }
+
       return {
         drawingId,
         drawingNumber,
         journalEntryNumber: journal.entryNumber,
         duplicate: false,
+        balanceBefore,
+        overdraftAmount,
+        balanceAfter: balanceBefore == null ? null : roundMoney(balanceBefore - amount),
       };
     });
   }

@@ -743,6 +743,118 @@ function expensePaymentToCashEntry(
   };
 }
 
+export interface OwnerDrawingCashRow {
+  id: string;
+  drawing_number: string;
+  drawing_date: string;
+  amount: number | string | null;
+  description: string | null;
+  owner_name: string | null;
+  cashbox_id: string | null;
+  bank_account_id: string | null;
+  payment_method_id: string | null;
+  status: string;
+  created_at: string | null;
+  overdraft_amount?: number | string | null;
+}
+
+/**
+ * مسحوبات المالك صادرة من الوعاء (دائن صندوق/بنك). تُعرض المرحّلة فقط؛
+ * السحب الملغى وقيده العكسي يتعادلان فلا يظهر أيّ منهما.
+ */
+function ownerDrawingToCashEntry(
+  row: OwnerDrawingCashRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry | null {
+  if (row.status !== "POSTED") return null;
+  const amount = Number(row.amount ?? 0);
+  if (!(amount > 0)) return null;
+  const settlementId = movementSettlementId(row);
+  const owner = row.owner_name || (lang === "ar" ? "المالك" : "Owner");
+  const label = lang === "ar" ? `مسحوبات المالك ${row.drawing_number}` : `Owner drawing ${row.drawing_number}`;
+  return {
+    id: `drw:${row.id}`,
+    occurredAt: row.created_at || `${row.drawing_date}T00:00:00Z`,
+    kind: "expense",
+    debit: 0,
+    credit: amount,
+    reference: row.drawing_number,
+    description: row.description ? `${label} — ${row.description}` : label,
+    referenceId: row.id,
+    referenceType: "owner_drawing",
+    sourceKind: "derived",
+    meta: {
+      entitySource: "owner_drawings",
+      paymentMethod: row.payment_method_id,
+      paymentMethodId: row.payment_method_id,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: owner,
+      documentDate: row.drawing_date,
+      overdraftAmount: Number(row.overdraft_amount ?? 0),
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
+/**
+ * السحب بالسالب: لكل وعاء نتتبع «عجز السحب بالسالب» المسجَّل على سندات
+ * مسحوبات المالك (overdraft_amount). كل وارد لاحق إلى الوعاء نفسه يُخصم منه
+ * العجز أولًا، فنكتب في بيانه كم غطّى من العجز وكم بقي، ليرى المالك أن الإيداع
+ * اختُصم مما كان عليه. يُعيد العجز المتبقي لكل وعاء.
+ */
+function annotateOverdraftCoverage(
+  entries: LedgerEntry[],
+  lang: "ar" | "en",
+): Map<string, number> {
+  const byVessel = new Map<string, LedgerEntry[]>();
+  for (const entry of entries) {
+    const settlementId = String(entry.meta?.settlementId ?? "");
+    if (!settlementId) continue;
+    const list = byVessel.get(settlementId) ?? [];
+    list.push(entry);
+    byVessel.set(settlementId, list);
+  }
+  const remaining = new Map<string, number>();
+  const fmt = (n: number) =>
+    n.toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 2 });
+  for (const [settlementId, list] of byVessel) {
+    if (!list.some((e) => Number(e.meta?.overdraftAmount ?? 0) > 0)) continue;
+    list.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
+    let deficit = 0;
+    for (const entry of list) {
+      const overdraft = round2(Number(entry.meta?.overdraftAmount ?? 0));
+      if (entry.referenceType === "owner_drawing" && overdraft > 0) {
+        deficit = round2(deficit + overdraft);
+        entry.description =
+          `${entry.description ?? ""} — ` +
+          (lang === "ar"
+            ? `سحب بالسالب: تجاوز الرصيد بمبلغ ${fmt(overdraft)} (العجز القائم ${fmt(deficit)})`
+            : `Overdrawn by ${fmt(overdraft)} (outstanding deficit ${fmt(deficit)})`);
+        entry.meta = { ...entry.meta, deficitAfter: deficit };
+        continue;
+      }
+      if (deficit <= 0 || !(entry.debit > 0)) continue;
+      const covered = round2(Math.min(entry.debit, deficit));
+      deficit = round2(deficit - covered);
+      const rest = round2(entry.debit - covered);
+      entry.description =
+        `${entry.description ?? ""} — ` +
+        (lang === "ar"
+          ? `خُصم منها ${fmt(covered)} لتغطية عجز السحب بالسالب` +
+            (rest > 0 ? `، والباقي ${fmt(rest)} أُضيف للرصيد` : "") +
+            (deficit > 0 ? ` (المتبقي من العجز ${fmt(deficit)})` : " (سُدّد العجز بالكامل)")
+          : `${fmt(covered)} covered the overdraft deficit` +
+            (rest > 0 ? `, ${fmt(rest)} added to the balance` : "") +
+            (deficit > 0 ? ` (deficit left ${fmt(deficit)})` : " (deficit fully covered)"));
+      entry.meta = { ...entry.meta, deficitCovered: covered, deficitAfter: deficit };
+    }
+    remaining.set(settlementId, deficit);
+  }
+  return remaining;
+}
+
 export interface CashStatementData {
   entity: StatementEntity;
   entries: LedgerEntry[];
@@ -754,10 +866,13 @@ export interface CashStatementData {
   failedSources?: CashSourceFailure[];
   /** فشل مصدر يؤثر على المبالغ، فالأرصدة المعروضة قد تكون ناقصة. */
   balancesIncomplete?: boolean;
+  /** عجز السحب بالسالب المتبقي لكل وعاء (settlementId → المبلغ). */
+  overdraftDeficits?: Record<string, number>;
   breakdown: {
     collections: number;
     supplierPayments: number;
     expenses: number;
+    ownerDrawings?: number;
     salesRefunds?: number;
     purchaseRefunds?: number;
     transfersIn?: number;
@@ -812,6 +927,7 @@ export async function loadCashStatement(
     salesReturnsInitialRes,
     purchaseReturnsInitialRes,
     supplierRefundsRes,
+    ownerDrawingsInitialRes,
   ] = await Promise.all([
     // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
     (supabase as any).from("cashboxes").select("id,name_ar,code,is_active,is_default"),
@@ -1001,6 +1117,21 @@ export async function loadCashStatement(
             : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
+    applySingleVessel(
+      (supabase as any)
+        .from("owner_drawings")
+        .select(
+          "id, drawing_number, drawing_date, amount, description, owner_name, cashbox_id, bank_account_id, payment_method_id, status, created_at, overdraft_amount",
+        )
+        .eq("status", "POSTED"),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true }),
   ]);
 
   let salesReturnsRes = salesReturnsInitialRes;
@@ -1033,6 +1164,22 @@ export async function loadCashStatement(
     ).order("created_at", { ascending: true });
   }
 
+  // قبل تطبيق ترحيل السحب بالسالب لا يوجد عمود overdraft_amount؛ نعيد القراءة بدونه.
+  let ownerDrawingsRes = ownerDrawingsInitialRes;
+  if (
+    ownerDrawingsRes?.error &&
+    /overdraft_amount|column .* does not exist/i.test(String(ownerDrawingsRes.error.message ?? ""))
+  ) {
+    ownerDrawingsRes = await applySingleVessel(
+      (supabase as any)
+        .from("owner_drawings")
+        .select(
+          "id, drawing_number, drawing_date, amount, description, owner_name, cashbox_id, bank_account_id, payment_method_id, status, created_at",
+        )
+        .eq("status", "POSTED"),
+    ).order("created_at", { ascending: true });
+  }
+
   const namedResults: CashSourceSpec[] = [
     { key: "cashboxes", result: cashboxesRes, core: false },
     { key: "accounts", result: accountsRes, core: false },
@@ -1060,6 +1207,13 @@ export async function loadCashStatement(
     )
   ) {
     namedResults.push({ key: "supplier_refunds", result: supplierRefundsRes, core: false });
+  }
+  // مسحوبات المالك مقروءة للمالك والمدير والمحاسب فقط؛ غيابها لا يُعد نقصًا إن لم يُطبَّق ترحيلها.
+  if (
+    ownerDrawingsRes?.error &&
+    !/owner_drawings|does not exist|schema cache/i.test(String(ownerDrawingsRes.error.message ?? ""))
+  ) {
+    namedResults.push({ key: "owner_drawings", result: ownerDrawingsRes, core: false });
   }
 
   const sourceHealth = summarizeCashSources(namedResults, lang);
@@ -1318,6 +1472,12 @@ export async function loadCashStatement(
     entry.sourceKind = "derived";
     entries.push(entry);
   }
+  for (const row of (ownerDrawingsRes?.error
+    ? []
+    : (ownerDrawingsRes?.data ?? [])) as unknown as OwnerDrawingCashRow[]) {
+    const entry = ownerDrawingToCashEntry(row, lang);
+    if (entry) entries.push(entry);
+  }
   for (const row of (treasuryVouchersRes?.error
     ? []
     : (treasuryVouchersRes?.data ?? [])) as unknown as TreasuryVoucherRow[]) {
@@ -1436,6 +1596,8 @@ export async function loadCashStatement(
     code: string;
   }>;
 
+  const overdraftDeficits = annotateOverdraftCoverage(entries, lang);
+
   const filteredEntries = entries.filter((entry) => {
     const settlementId = String(entry.meta?.settlementId ?? "");
     if (!settlementId && target.kind !== "all" && target.kind !== "unassigned") {
@@ -1552,6 +1714,11 @@ export async function loadCashStatement(
       )
       .reduce((sum, row) => sum + row.credit, 0),
   );
+  const ownerDrawings = round2(
+    filteredEntries
+      .filter((row) => row.referenceType === "owner_drawing")
+      .reduce((sum, row) => sum + row.credit, 0),
+  );
   const transfersIn = round2(
     filteredEntries
       .filter((row) => row.referenceType === "treasury_transfer" && row.debit > 0)
@@ -1590,10 +1757,12 @@ export async function loadCashStatement(
     warnings,
     failedSources,
     balancesIncomplete: failedSources.some((source) => source.affectsBalances),
+    overdraftDeficits: Object.fromEntries(overdraftDeficits),
     breakdown: {
       collections,
       supplierPayments,
       expenses,
+      ownerDrawings,
       salesRefunds,
       purchaseRefunds,
       transfersIn,
