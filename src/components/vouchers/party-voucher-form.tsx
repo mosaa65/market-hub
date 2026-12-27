@@ -26,7 +26,10 @@ import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export type PartyVoucherKind =
   "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
 
@@ -123,6 +126,8 @@ export function useVoucherSettlement(
   const editing = options.editing === true;
   const context = CONTEXT_BY_KIND[kind];
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit: false });
+  const { defaultCashbox } = useCashboxes();
+  const { defaultBank, defaultWallet } = useCompanyBankAccounts();
   const [settlement, setSettlement] = React.useState<PaymentSettlementSelection>(EMPTY_SETTLEMENT);
 
   const methodId = settlement.paymentMethodId || settlement.method || "cash";
@@ -161,6 +166,47 @@ export function useVoucherSettlement(
     if (editing || needsReference) return;
     setSettlement((current) => (current.reference ? { ...current, reference: "" } : current));
   }, [editing, needsReference]);
+
+  // كل سند دفع يجب أن يخرج من وعاء مالي واضح. نطبّق الوعاء الافتراضي
+  // بعد تحميل الكتالوج، مع احترام أي وعاء اختاره المستخدم أو مرّره النموذج.
+  React.useEffect(() => {
+    if (editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId) return;
+    const ledgerKind = resolvedMethod.ledgerKind;
+    const vessel =
+      ledgerKind === "CASH"
+        ? defaultCashbox
+        : ledgerKind === "WALLET"
+          ? defaultWallet
+          : ledgerKind === "BANK" || ledgerKind === "CARD"
+            ? defaultBank
+            : null;
+    if (!vessel) return;
+    setSettlement((current) => {
+      if (current.cashboxId || current.bankAccountId) return current;
+      if (ledgerKind === "CASH") {
+        return {
+          ...current,
+          cashboxId: vessel.id,
+          cashboxName: vessel.name_ar ?? null,
+          chartAccountId: current.chartAccountId ?? vessel.account_id ?? null,
+        };
+      }
+      return {
+        ...current,
+        bankAccountId: vessel.id,
+        bankAccountName: vessel.name_ar ?? null,
+        chartAccountId: current.chartAccountId ?? vessel.account_id ?? null,
+      };
+    });
+  }, [
+    defaultBank,
+    defaultCashbox,
+    defaultWallet,
+    editing,
+    resolvedMethod,
+    settlement.bankAccountId,
+    settlement.cashboxId,
+  ]);
 
   /** يحوّل معرّف طريقة أو قيمتها القديمة إلى المعرّف المعتمد بنفس قاعدة الطريقة الظاهرة. */
   const resolveMethodId = React.useCallback(
@@ -329,7 +375,7 @@ export function PartyVoucherForm({
   const { baseCurrency } = useCurrencies();
   const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
   const displayMoney = (value: number) =>
-    money(value, settlement.currencyCode || baseCurrency || "YER");
+    money(value, settlement.currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY);
 
   React.useEffect(() => {
     const nextRate = settlement.currencyCode
@@ -413,7 +459,7 @@ export function PartyVoucherForm({
           >
             <span>{balancePreview.label}</span>
             <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {money(Math.abs(balancePreview.value), baseCurrency || "YER")}
+              {money(Math.abs(balancePreview.value), baseCurrency || FALLBACK_BASE_CURRENCY)}
             </span>
           </div>
         )}

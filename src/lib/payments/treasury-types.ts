@@ -15,6 +15,8 @@ export interface Cashbox {
     name_ar: string;
   } | null;
   is_default: boolean;
+  /** M5 (D9): الفرع الذي يتبعه الوعاء (warehouses)؛ NULL = مشترك. */
+  branch_id?: string | null;
   is_active: boolean;
   /** عملة الصندوق الافتراضية/المقترحة (ISO 4217) — يمكن تسجيل حركات بعملات أخرى. */
   currency_code?: string | null;
@@ -43,6 +45,8 @@ export interface CompanyBankAccount {
     name_ar: string;
   } | null;
   is_default: boolean;
+  /** M5 (D9): الفرع الذي يتبعه الوعاء (warehouses)؛ NULL = مشترك. */
+  branch_id?: string | null;
   is_active: boolean;
   /** هوية المحفظة/البنك للعرض (jaib, floosak, one_cash …) — لا أثر محاسبي. */
   brand_key?: string | null;

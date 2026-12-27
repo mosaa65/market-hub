@@ -330,7 +330,7 @@ export class TreasuryVesselsService {
           `INSERT INTO public.company_bank_accounts
              (name_ar, name_en, kind, bank_name, account_number, iban, currency, currency_code,
               branch_id, account_id, is_default, is_active, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $7::char(3), $8::uuid, $9::uuid, $10, true, $11)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::text, $7::char(3), $8::uuid, $9::uuid, $10, true, $11)
            RETURNING id::text AS id`,
           [
             input.nameAr.trim(),

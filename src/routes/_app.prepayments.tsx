@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/select";
 import { CalendarRange, Plus, Play, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 export const Route = createFileRoute("/_app/prepayments")({
   head: () => ({ meta: [{ title: "المصروفات والإيرادات المقدمة — Vortex ERP" }] }),
@@ -243,7 +244,7 @@ function PrepaymentsPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 space-y-4">
+    <div className="mx-auto w-full max-w-[1600px] space-y-5 p-4 pb-10 sm:p-6">
       <PageHeader
         title={t("nav.prepayments") || "المصروفات والإيرادات المقدمة"}
         subtitle="إدارة العقود الممتدة (إيجار، اشتراكات، خدمات) وتوزيعها آلياً على الفترات المحاسبية"
@@ -268,47 +269,36 @@ function PrepaymentsPage() {
       />
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              العقود النشطة
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{summary.activeCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              متبقي المصروفات المقدمة (1511)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-amber-600">{money(summary.prepaidRem)}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              متبقي الإيرادات المؤجلة (2231)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-600">{money(summary.defRevRem)}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              إجمالي ما تم استهلاكه
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">{money(summary.totalAmort)}</div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <VortexMetricCard
+          title="العقود النشطة"
+          value={summary.activeCount}
+          type="count"
+          currency={false}
+          tone="default"
+          tinted
+        />
+        <VortexMetricCard
+          title="متبقي المصروفات المقدمة (1511)"
+          value={summary.prepaidRem}
+          type="currency"
+          tone="warning"
+          tinted
+        />
+        <VortexMetricCard
+          title="متبقي الإيرادات المؤجلة (2231)"
+          value={summary.defRevRem}
+          type="currency"
+          tone="info"
+          tinted
+        />
+        <VortexMetricCard
+          title="إجمالي ما تم استهلاكه"
+          value={summary.totalAmort}
+          type="currency"
+          tone="success"
+          tinted
+        />
       </div>
 
       {/* Contracts Table */}

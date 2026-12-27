@@ -149,7 +149,8 @@ export class CashierService {
            FROM public.customer_payment_splits
           WHERE cashbox_id = $1::uuid
             AND created_at >= (SELECT opened_at FROM public.cashier_sessions WHERE id = $2::uuid)
-            AND created_at <= now()`,
+            AND created_at <= now()
+          GROUP BY currency_code`,
         [s.cashbox_id, s.id],
       );
       for (const row of collected) {

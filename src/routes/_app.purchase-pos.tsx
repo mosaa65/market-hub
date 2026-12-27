@@ -28,7 +28,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
-import { money } from "@/lib/format";
+import { money, resolveCurrencySymbol } from "@/lib/format";
 import { usePurchasePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
@@ -75,7 +75,9 @@ import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-p
 import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
-import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { isSplitAllocationOnly, splitCashTenderTotal } from "@/lib/payments/split-tenders";
+import { tenderBaseAmount, tenderCurrencyBlockReason } from "@/lib/payments/tender-currency";
+import { normalizeCurrencyCode, vesselCurrencyOf } from "@/lib/payments/vessel-currency";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -87,7 +89,7 @@ import {
 import { executePurchase } from "@/lib/api/purchasing-bridge";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { OperationSuccessModal } from "@/components/communication";
-import type { CustomerContext, InvoiceContext } from "@/lib/communication";
+import type { CustomerContext, InvoiceContext, PaymentContext } from "@/lib/communication";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
@@ -97,6 +99,7 @@ import { PurchaseCurrencyBreakdown } from "@/components/purchases/purchase-curre
 import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
 import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
   validateSearch: (search: Record<string, unknown>): { supplierId?: string } => ({
@@ -432,11 +435,14 @@ function PurchasePOSPage() {
   const [purchaseDate, setPurchaseDate] = useState(todayKey);
   const [currencyCode, setCurrencyCode] = useState("");
   const [transferRef, setTransferRef] = useState("");
-  const effectiveCurrency = (currencyCode || baseCurrency || "YER").trim().toUpperCase();
-  const isForeignCurrency = effectiveCurrency !== (baseCurrency || "YER").trim().toUpperCase();
+  const effectiveCurrency = (currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY)
+    .trim()
+    .toUpperCase();
+  const isForeignCurrency =
+    effectiveCurrency !== (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const fx = useEffectiveRate(
     effectiveCurrency,
-    baseCurrency || "YER",
+    baseCurrency || FALLBACK_BASE_CURRENCY,
     purchaseDate,
     isForeignCurrency,
   );
@@ -483,6 +489,11 @@ function PurchasePOSPage() {
     currency: string;
     customer: CustomerContext | null;
     invoice: InvoiceContext;
+    payment: PaymentContext | null;
+    paymentCurrency: { code: string; amount: number; rate: number } | null;
+    paymentAccount: string | null;
+    paymentReference: string | null;
+    paymentSplits: Array<{ method: string; methodId: string | null; amount: number }> | null;
   } | null>(null);
   const [purchasePrintRequest, setPurchasePrintRequest] = useState<PrintRequest | null>(null);
   const lastPurchasePrintRequestRef = useRef<PrintRequest | null>(null);
@@ -1298,8 +1309,8 @@ function PurchasePOSPage() {
       method:
         splitPaymentMethods.find((candidate) => candidate.id === line.methodId)?.legacyValue ??
         line.methodId,
-      // كل سطر بعملته: المبلغ بالأساسي = المبلغ × سعر سطره.
-      amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
+      // كل سطر بعملته: المبلغ بالأساسي = المبلغ × سعر سطره (E6: لا سعر 1 مفترض).
+      amount: tenderBaseAmount(line, baseCurrency),
     })),
   );
   /** المدفوع بعملة الدفع كما أدخله المستخدم. */
@@ -1595,9 +1606,13 @@ function PurchasePOSPage() {
               cashboxId: line.cashboxId ?? null,
               bankAccountId: line.bankAccountId ?? null,
               // المبلغ بالأساسي، مع عملة السطر ومبلغه الأصلي وسعره المجمّد.
-              amount: toBase(Number(line.amount) || 0, line.exchangeRate ?? 1),
-              currencyCode: line.currencyCode || baseCurrency || null,
-              exchangeRate: Number(line.exchangeRate) > 0 ? Number(line.exchangeRate) : 1,
+              // E6/M3: لا تُفترض الأساسية ولا سعر 1 — السطر الناقص يُمنع قبل الإرسال.
+              amount: tenderBaseAmount(line, baseCurrency),
+              currencyCode: normalizeCurrencyCode(line.currencyCode),
+              exchangeRate:
+                normalizeCurrencyCode(line.currencyCode) === normalizeCurrencyCode(baseCurrency)
+                  ? 1
+                  : Number(line.exchangeRate) || 0,
               originalAmount: round2(Number(line.amount) || 0) || null,
               reference: line.reference?.trim() || null,
             }
@@ -1626,6 +1641,28 @@ function PurchasePOSPage() {
     }
 
     if (paymentMethod === "split") {
+      const currencyBlock = tenderCurrencyBlockReason(
+        splitPaymentLines.map((line) => {
+          const method = splitPaymentMethods.find((candidate) => candidate.id === line.methodId);
+          const fixedVessel =
+            method?.ledgerKind === "WALLET"
+              ? companyWallets.find((account) => account.id === line.bankAccountId)
+              : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
+                ? companyBanks.find((account) => account.id === line.bankAccountId)
+                : undefined;
+          return {
+            amount: line.amount,
+            currencyCode: line.currencyCode,
+            exchangeRate: line.exchangeRate,
+            label: method?.nameAr ?? null,
+            isTender: Boolean(method) && !isSplitAllocationOnly(method?.legacyValue),
+            fixedCurrencyVessel: fixedVessel ?? null,
+          };
+        }),
+        baseCurrency,
+        lang === "ar" ? "ar" : "en",
+      );
+      if (currencyBlock) return toast.error(currencyBlock);
       if (
         purchaseSplits.length < 2 ||
         splitPaymentLines.some((line) => {
@@ -1797,7 +1834,50 @@ function PurchasePOSPage() {
         total,
         paid: effectivePaid,
         remaining: remainingDebt,
-        currency: selectedCurrency?.symbol ?? effectiveCurrency,
+        // المستند ورصيد المورد بالعملة الأساسية؛ عملة الدفع تُعرض منفصلة.
+        currency: resolveCurrencySymbol(baseCurrency || "YER"),
+        payment:
+          effectivePaid > 0 || paymentMethod === "credit"
+            ? {
+                receiptNumber: finalInvoiceNumber,
+                date: purchaseDate,
+                amount: effectivePaid,
+                method:
+                  paymentMethod === "split"
+                    ? "split"
+                    : (selectedPurchasePaymentMethod?.legacyValue ??
+                      toLegacyPaymentValue(paymentMethod)),
+                methodId:
+                  paymentMethod === "split"
+                    ? null
+                    : paymentSelection.paymentMethodId ||
+                      selectedPurchasePaymentMethod?.id ||
+                      paymentMethod,
+              }
+            : null,
+        paymentCurrency:
+          paymentMethod !== "split" && isForeignCurrency && effectivePaid > 0 && payRate > 0
+            ? { code: effectiveCurrency, amount: round2(paidOriginalN), rate: payRate }
+            : null,
+        paymentAccount:
+          paymentMethod !== "split" && effectivePaid > 0
+            ? paymentSelection.cashboxName || paymentSelection.bankAccountName || null
+            : null,
+        paymentReference:
+          paymentMethod !== "split"
+            ? paymentSelection.reference ||
+              paymentSelection.paymentReference ||
+              transferRef.trim() ||
+              null
+            : null,
+        paymentSplits:
+          paymentMethod === "split"
+            ? purchaseSplits.map((line) => ({
+                method: line.method,
+                methodId: line.paymentMethodId,
+                amount: line.amount,
+              }))
+            : null,
         customer: currentSup
           ? {
               id: currentSup.id,
@@ -1820,6 +1900,7 @@ function PurchasePOSPage() {
           id: invoiceId ?? finalInvoiceNumber,
           invoiceNumber: finalInvoiceNumber,
           date: purchaseDate,
+          currencyCode: baseCurrency || null,
           subtotal,
           tax: taxTotal,
           discount: discountN,
@@ -3002,8 +3083,8 @@ function PurchasePOSPage() {
                   <PurchaseCurrencyBreakdown
                     className="order-last col-span-2"
                     isRtl={lang === "ar"}
-                    baseCurrency={baseCurrency || "YER"}
-                    documentCurrency={baseCurrency || "YER"}
+                    baseCurrency={baseCurrency || FALLBACK_BASE_CURRENCY}
+                    documentCurrency={baseCurrency || FALLBACK_BASE_CURRENCY}
                     documentRate={1}
                     paymentCurrency={effectiveCurrency}
                     paymentRate={payRate}
@@ -3222,10 +3303,15 @@ function PurchasePOSPage() {
             initialLines={splitPaymentLines}
             accountOptions={{
               cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
-              banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+              banks: companyBanks.map((account) => ({
+                id: account.id,
+                label: account.name_ar,
+                currencyCode: vesselCurrencyOf(account),
+              })),
               wallets: companyWallets.map((account) => ({
                 id: account.id,
                 label: account.name_ar,
+                currencyCode: vesselCurrencyOf(account),
               })),
             }}
             defaultCashboxId={defaultCashbox?.id}
@@ -3245,7 +3331,7 @@ function PurchasePOSPage() {
                   autoAmount: tender.autoAmount,
                   // نحتفظ بعملة كل سطر وسعره — كان حذفهما يجعل 100$ تُسجَّل 100 ريال.
                   currencyCode: tender.currencyCode ?? null,
-                  exchangeRate: tender.exchangeRate ?? 1,
+                  exchangeRate: tender.exchangeRate ?? null,
                   baseAmount: tender.baseAmount ?? null,
                 })),
               );
@@ -3355,6 +3441,11 @@ function PurchasePOSPage() {
         referenceNumber={purchaseSuccess?.number}
         customer={purchaseSuccess?.customer}
         invoice={purchaseSuccess?.invoice}
+        payment={purchaseSuccess?.payment}
+        paymentCurrency={purchaseSuccess?.paymentCurrency}
+        paymentAccount={purchaseSuccess?.paymentAccount}
+        paymentReference={purchaseSuccess?.paymentReference}
+        paymentSplits={purchaseSuccess?.paymentSplits}
         eventType="purchase_invoice_share"
         onPrint={() => {
           if (lastPurchasePrintRequestRef.current) {

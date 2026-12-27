@@ -9,6 +9,7 @@ import {
   type CurrencySettlement,
 } from "@/lib/currency/purchase-currency";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 type NamedVessel = { id: string; name_ar: string; name_en?: string | null };
 
 type HeaderRow = {
@@ -78,7 +79,9 @@ export async function fetchPurchaseCurrencySettlement(args: {
       ),
   );
 
-  const base = (header.base_currency_code || args.baseCurrency || "YER").trim().toUpperCase();
+  const base = (header.base_currency_code || args.baseCurrency || FALLBACK_BASE_CURRENCY)
+    .trim()
+    .toUpperCase();
   const pick = (v: NamedVessel) => (args.lang === "ar" ? v.name_ar : v.name_en || v.name_ar);
   const totalBase = Number(header.total) || 0;
   const advance = Number(header.advance_applied) || 0;

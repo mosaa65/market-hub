@@ -16,6 +16,7 @@ import {
 } from "./printing/company-profile";
 import { setDefaultCurrencyResolver } from "./number-format-settings";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 /**
  * حقول العملة فقط — تُقرأ من Company Profile المركزي.
  * لم يعد هذا الملف يقرأ `localStorage` بنفسه: القراءة المباشرة للكاش
@@ -34,7 +35,7 @@ export function resolveCurrencySymbol(codeOrSymbol?: string | null): string {
   if (!raw) {
     const company = readCompanyCurrency();
     if (company.currency && !/^[A-Za-z]{3}$/.test(company.currency)) return company.currency;
-    return getCurrencySymbol(company.currencyCode || company.currency || "YER");
+    return getCurrencySymbol(company.currencyCode || company.currency || FALLBACK_BASE_CURRENCY);
   }
   if (/^[A-Za-z]{3}$/.test(raw)) {
     const code = raw.toUpperCase();
@@ -79,7 +80,8 @@ export const AMOUNT_SYMBOL_GAP = "\u00A0";
 
 export function money(n: number, currency?: string, locale?: string) {
   const settings = readCompanyCurrency();
-  const currencyCode = currency || settings.currencyCode || settings.currency || "YER";
+  const currencyCode =
+    currency || settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
   // Numeric glyphs are a user preference, not a browser-language preference.
   // Format from Latin digits first, then let `toSystemDigits` apply the company's
   // selected digit style. Otherwise an Arabic browser locale leaks eastern
@@ -220,7 +222,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();
   const numberLocale = locale || "en-US";
-  const currencyCode = settings.currencyCode || settings.currency || "YER";
+  const currencyCode = settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
   const base = formatAmountNumber(n, { locale: numberLocale, currency: currencyCode });
   return withCurrencySymbol(toSystemDigits(base), resolveCurrencySymbol());
 }

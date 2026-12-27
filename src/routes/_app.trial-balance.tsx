@@ -25,6 +25,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { nestApi } from "@/lib/api/nest-client";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import {
+  aggregateForeignBalances,
+  type AccountCurrencyBalance,
+} from "@/lib/accounting/currency-columns";
 import { useAuth } from "@/lib/auth";
 import { useDisplayCurrency } from "@/hooks/use-display-currency";
 import { DisplayCurrencyToggle } from "@/components/currency/display-currency-toggle";
@@ -68,6 +73,12 @@ function TrialBalancePage() {
     Awaited<ReturnType<typeof nestApi.reports.getFinancialReconciliation>>["reconciliation"] | null
   >(null);
   const [reconLoading, setReconLoading] = useState(false);
+  // E9: عمود العملة — الأرصدة الأصلية للعملات غير الأساسية لكل حساب.
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
+  const [foreignByAccount, setForeignByAccount] = useState<Map<string, AccountCurrencyBalance[]>>(
+    () => new Map(),
+  );
+  const [foreignState, setForeignState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [reconError, setReconError] = useState<string | null>(null);
 
   const loadTrialBalance = useCallback(async () => {
@@ -102,6 +113,48 @@ function TrialBalancePage() {
     }
   }, [canViewReconciliation]);
 
+  const loadForeignBalances = useCallback(async () => {
+    if (!baseCurrencyCode) return;
+    setForeignState("loading");
+    const PAGE = 1000;
+    const lines: Array<{
+      currency_code: string | null;
+      original_debit: number | null;
+      original_credit: number | null;
+      debit: number | null;
+      credit: number | null;
+      accounts: { code: string } | null;
+    }> = [];
+    // صفحات متتالية حتى لا يُقتطع الناتج عند حدّ الصفوف الافتراضي.
+    for (let from = 0; ; from += PAGE) {
+      const { data, error: qErr } = await supabase
+        .from("journal_lines" as never)
+        .select(
+          "currency_code,original_debit,original_credit,debit,credit,accounts(code),journal_entries!inner(status)",
+        )
+        .in("journal_entries.status", ["POSTED", "REVERSED"])
+        .not("currency_code", "is", null)
+        .neq("currency_code", baseCurrencyCode)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (qErr) {
+        setForeignState("error");
+        return;
+      }
+      const batch = (data ?? []) as unknown as typeof lines;
+      lines.push(...batch);
+      if (batch.length < PAGE) break;
+    }
+    setForeignByAccount(
+      aggregateForeignBalances(lines, baseCurrencyCode, (l) => l.accounts?.code ?? null),
+    );
+    setForeignState("ready");
+  }, [baseCurrencyCode]);
+
+  useEffect(() => {
+    void loadForeignBalances();
+  }, [loadForeignBalances]);
+
   useEffect(() => {
     void loadTrialBalance();
     void loadReconciliation();
@@ -113,6 +166,12 @@ function TrialBalancePage() {
     const difference = Math.abs(totalDebit - totalCredit);
     return { totalDebit, totalCredit, difference, isBalanced: difference < 0.005 };
   }, [rows]);
+
+  /** نص العملات الأصلية للحساب في الطباعة والتصدير (لا جمع بين العملات). */
+  const foreignText = (code: string) =>
+    (foreignByAccount.get(code) ?? [])
+      .map((c) => money(c.originalBalance, c.currencyCode))
+      .join(" · ");
 
   function handlePrintPDF() {
     printReport({
@@ -167,6 +226,7 @@ function TrialBalancePage() {
           align: "right",
           format: "money",
         },
+        { key: "foreign", header: lang === "ar" ? "بالعملات الأصلية" : "Original currencies" },
       ],
       rows: rows.map((r) => ({
         code: r.code,
@@ -175,6 +235,7 @@ function TrialBalancePage() {
         total_debit: Number(r.total_debit),
         total_credit: Number(r.total_credit),
         natural_balance: Number(r.natural_balance),
+        foreign: foreignText(r.code),
       })) as any,
       totalsRow: {
         code: "",
@@ -199,6 +260,7 @@ function TrialBalancePage() {
         { key: "total_debit", header: "أرصدة مدينة (Debit)", format: "money" },
         { key: "total_credit", header: "أرصدة دائنة (Credit)", format: "money" },
         { key: "natural_balance", header: "الرصيد الطبيعي", format: "money" },
+        { key: "foreign", header: "الأرصدة بالعملات الأصلية" },
       ],
       rows: rows.map((r) => ({
         code: r.code,
@@ -207,6 +269,7 @@ function TrialBalancePage() {
         total_debit: Number(r.total_debit),
         total_credit: Number(r.total_credit),
         natural_balance: Number(r.natural_balance),
+        foreign: foreignText(r.code),
       })) as any,
       totalsRow: {
         code: "",
@@ -312,6 +375,16 @@ function TrialBalancePage() {
 
         {/* Table */}
         <div className="panel-elevated p-4">
+          {foreignState === "error" && (
+            <p
+              role="status"
+              className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+            >
+              {lang === "ar"
+                ? "تعذّر تحميل الأرصدة بالعملات الأصلية؛ الأرصدة بالعملة الأساسية أعلاه صحيحة."
+                : "Could not load original-currency balances; base-currency balances are unaffected."}
+            </p>
+          )}
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -326,24 +399,27 @@ function TrialBalancePage() {
                     {lang === "ar" ? "أرصدة دائنة (Credit)" : "Credit"}
                   </TableHead>
                   <TableHead className="text-end">{lang === "ar" ? "الرصيد" : "Balance"}</TableHead>
+                  <TableHead className="text-end">
+                    {lang === "ar" ? "الأرصدة بالعملات الأصلية" : "Original currency balances"}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                       {t("common.loading")}
                     </TableCell>
                   </TableRow>
                 ) : error ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-rose-500 text-sm">
+                    <TableCell colSpan={7} className="py-8 text-center text-rose-500 text-sm">
                       {error}
                     </TableCell>
                   </TableRow>
                 ) : rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                       {lang === "ar"
                         ? "لا قيود مرحّلة بعد — الميزان فارغ لأن الدفتر فارغ"
                         : "No posted entries yet — the ledger is empty"}
@@ -372,6 +448,21 @@ function TrialBalancePage() {
                       <TableCell className="text-end font-mono">
                         {money(displayCurrency.convert(Number(r.natural_balance)))}
                       </TableCell>
+                      <TableCell className="text-end">
+                        {foreignByAccount.get(r.code)?.length ? (
+                          <div className="flex flex-col items-end gap-0.5 font-mono text-[11px] tabular-nums">
+                            {foreignByAccount.get(r.code)!.map((c) => (
+                              <span key={c.currencyCode} className="whitespace-nowrap">
+                                {money(c.originalBalance, c.currencyCode)}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">
+                            {foreignState === "error" ? "!" : baseCurrencyCode}
+                          </span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))
                 )}
@@ -385,6 +476,7 @@ function TrialBalancePage() {
                   <TableCell className="text-end font-mono text-emerald-500 text-base">
                     {money(displayCurrency.convert(totals.totalCredit))}
                   </TableCell>
+                  <TableCell />
                   <TableCell />
                 </TableRow>
               </TableBody>

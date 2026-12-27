@@ -11,12 +11,26 @@ import {
   RefreshCw,
   Scale,
   Wallet,
+  BookCheck,
+  TriangleAlert,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
+import { money } from "@/lib/format";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type {
+  LedgerVesselSummary,
+  VesselReconciliation,
+} from "@/lib/treasury/ledger-reconciliation";
 
 /**
  * شبكة مرنة تتمدد بطاقاتها لتملأ عرض الصف كاملًا (لا تبقى خانة فارغة):
@@ -42,8 +56,21 @@ export interface TreasuryOverviewProps {
   currencySymbol: string;
   totals: { inflow: number; outflow: number; net: number; count: number };
   currencyBalances?: readonly (readonly [string, number])[];
+  /** مصدر بطاقات العملات: الأستاذ (رسمي، Y11) أو الكشف التشغيلي عند تعذّره. */
+  balanceSource?: "ledger" | "register";
+  /** إجمالي الأرصدة بالعملة الأساسية (قيمة دفترية) — الجمع الوحيد المسموح بين العملات. */
+  ledgerTotalBase?: number | null;
+  /** الإجمالي بأسعار اليوم؛ null إن غاب سعر عملة. */
+  ledgerTotalCurrentBase?: number | null;
+  ledgerError?: boolean;
+  ledgerAsOf?: string | null;
   vessels: readonly TreasuryVessel[];
   vesselStats: ReadonlyMap<string, { inflow: number; outflow: number; count: number }>;
+  vesselLedger?: ReadonlyMap<string, LedgerVesselSummary>;
+  reconciliation?: ReadonlyMap<string, VesselReconciliation>;
+  branchOptions?: readonly { id: string; name: string }[];
+  branchId?: string;
+  onBranchChange?: (id: string) => void;
   selectedVesselId: string;
   loading: boolean;
   loadingVessels: boolean;
@@ -57,14 +84,27 @@ export interface TreasuryOverviewProps {
   onStatement: () => void;
 }
 
-/** Presentation only: amounts and filtering remain owned by the register. */
+/**
+ * عرض فقط. الأرصدة الرسمية تأتي من دفتر الأستاذ (Y11) عبر الصفحة، والكشف
+ * التشغيلي للتفاصيل ولمؤشر «غير مطابق» (E2-ب).
+ */
 export function TreasuryOverview({
   isRtl,
   currencySymbol,
   totals,
   currencyBalances = [],
+  balanceSource = "register",
+  ledgerTotalBase = null,
+  ledgerTotalCurrentBase = null,
+  ledgerError = false,
+  ledgerAsOf = null,
   vessels,
   vesselStats,
+  vesselLedger,
+  reconciliation,
+  branchOptions = [],
+  branchId = "all",
+  onBranchChange,
   selectedVesselId,
   loading,
   loadingVessels,
@@ -186,7 +226,7 @@ export function TreasuryOverview({
           </div>
         ))}
       </div>
-      {currencyBalances.length > 0 && (
+      {(currencyBalances.length > 0 || balanceSource === "ledger") && (
         <section
           className="space-y-2"
           aria-label={isRtl ? "الرصيد حسب العملة" : "Balance by currency"}
@@ -198,10 +238,39 @@ export function TreasuryOverview({
                 ({toSystemDigits(currencyBalances.length)})
               </span>
             </h2>
-            <span className="text-xs text-muted-foreground">
-              {isRtl ? "الحركات المعروضة" : "Displayed movements"}
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 text-xs",
+                balanceSource === "ledger"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-muted-foreground",
+              )}
+            >
+              {balanceSource === "ledger" ? (
+                <>
+                  <BookCheck className="size-3.5" />
+                  {isRtl
+                    ? `من دفتر الأستاذ${ledgerAsOf ? ` حتى ${toSystemDigits(ledgerAsOf)}` : ""}`
+                    : `From the ledger${ledgerAsOf ? ` as of ${ledgerAsOf}` : ""}`}
+                </>
+              ) : isRtl ? (
+                "صافي الحركات المعروضة (تشغيلي)"
+              ) : (
+                "Displayed movements (operational)"
+              )}
             </span>
           </div>
+          {ledgerError && (
+            <p
+              role="status"
+              className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+            >
+              <TriangleAlert className="size-4 shrink-0" />
+              {isRtl
+                ? "تعذّر تحميل الأرصدة من دفتر الأستاذ؛ المعروض صافي الحركات التشغيلية وقد لا يطابق الرصيد الرسمي."
+                : "Could not load ledger balances; showing operational movement totals, which may differ from the official balance."}
+            </p>
+          )}
           <div className={FLUID_ROW}>
             {currencyBalances.map(([code, balance], index) => (
               <div key={code} className={cn(FLUID_ITEM, RISE_IN)} style={riseDelay(index)}>
@@ -216,12 +285,44 @@ export function TreasuryOverview({
                   animateValue
                   tinted
                   subtitle={
-                    isRtl ? "صافي الحركة بالعملة الأصلية" : "Net movement in original currency"
+                    balanceSource === "ledger"
+                      ? isRtl
+                        ? "الرصيد بالعملة الأصلية"
+                        : "Balance in original currency"
+                      : isRtl
+                        ? "صافي الحركة بالعملة الأصلية"
+                        : "Net movement in original currency"
                   }
                   className="h-full"
                 />
               </div>
             ))}
+            {balanceSource === "ledger" && ledgerTotalBase != null && (
+              <div className={cn(FLUID_ITEM, RISE_IN)} style={riseDelay(currencyBalances.length)}>
+                <VortexMetricCard
+                  title={isRtl ? "الإجمالي بالعملة الأساسية" : "Total in base currency"}
+                  value={ledgerTotalBase}
+                  currency={currencySymbol}
+                  type="currency"
+                  icon={<Scale />}
+                  tone="default"
+                  loading={loading}
+                  animateValue
+                  tinted
+                  subtitle={
+                    ledgerTotalCurrentBase != null &&
+                    Math.abs(ledgerTotalCurrentBase - ledgerTotalBase) > 0.005
+                      ? isRtl
+                        ? `قيمة دفترية · بسعر اليوم ${formatSystemNumber(ledgerTotalCurrentBase)}`
+                        : `Book value · at today's rate ${formatSystemNumber(ledgerTotalCurrentBase)}`
+                      : isRtl
+                        ? "القيمة الدفترية لكل العملات"
+                        : "Book value of all currencies"
+                  }
+                  className="h-full"
+                />
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -240,11 +341,31 @@ export function TreasuryOverview({
                 : "Select a vessel to filter the register and direct new vouchers"}
             </p>
           </div>
-          {selectedVesselId !== "all" && (
-            <Button variant="ghost" size="sm" onClick={() => onSelectVessel("all")}>
-              {isRtl ? "إلغاء التحديد" : "Clear selection"}
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {selectedVesselId !== "all" && (
+              <Button variant="ghost" size="sm" onClick={() => onSelectVessel("all")}>
+                {isRtl ? "إلغاء التحديد" : "Clear selection"}
+              </Button>
+            )}
+            {branchOptions.length > 0 && onBranchChange && (
+              <Select value={branchId} onValueChange={onBranchChange}>
+                <SelectTrigger
+                  className="h-8 w-auto min-w-[8.5rem] rounded-full text-xs"
+                  aria-label={isRtl ? "الفرع" : "Branch"}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{isRtl ? "كل الفروع" : "All branches"}</SelectItem>
+                  {branchOptions.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
         </div>
         {loadingVessels ? (
           <p
@@ -257,7 +378,7 @@ export function TreasuryOverview({
         ) : vessels.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
             {isRtl
-              ? "لا توجد أوعية مالية نشطة. أضف صندوقًا أو حسابًا من إعدادات المنشأة."
+              ? "لا توجد أوعية مالية نشطة. أضف صندوقًا أو بنكًا أو محفظة من صفحاتها في القائمة الجانبية."
               : "No active financial vessels. Add a cashbox or account in company settings."}
           </p>
         ) : (
@@ -265,6 +386,17 @@ export function TreasuryOverview({
             {visibleVessels.map((vessel, index) => {
               const stats = vesselStats.get(vessel.vId) ?? { inflow: 0, outflow: 0, count: 0 };
               const selected = selectedVesselId === vessel.vId;
+              const ledger = vesselLedger?.get(vessel.vId);
+              const recon = reconciliation?.get(vessel.vId);
+              const official = balanceSource === "ledger";
+              const registerNet = stats.inflow - stats.outflow;
+              const currencyLine =
+                official && ledger && ledger.currencies.length > 0
+                  ? ledger.currencies
+                      .map((c) => money(c.originalBalance, c.currencyCode))
+                      .join(" · ")
+                  : null;
+              const flowLine = `${isRtl ? "وارد" : "In"} ${formatSystemNumber(stats.inflow)} · ${isRtl ? "صادر" : "Out"} ${formatSystemNumber(stats.outflow)}`;
               const label =
                 vessel.kind === "cashbox"
                   ? isRtl
@@ -294,10 +426,10 @@ export function TreasuryOverview({
                 >
                   <VortexMetricCard
                     title={vessel.name}
-                    value={stats.inflow - stats.outflow}
+                    value={official ? (ledger?.bookValueBase ?? 0) : registerNet}
                     currency={currencySymbol}
                     type="currency"
-                    subtitle={`${isRtl ? "وارد" : "In"} ${formatSystemNumber(stats.inflow)} · ${isRtl ? "صادر" : "Out"} ${formatSystemNumber(stats.outflow)}`}
+                    subtitle={currencyLine ?? flowLine}
                     badge={vessel.isDefault ? `${label} · ${isRtl ? "افتراضي" : "Default"}` : label}
                     icon={
                       vessel.kind === "cashbox" ? (
@@ -321,6 +453,27 @@ export function TreasuryOverview({
                     tinted
                     className="h-full"
                   />
+                  {recon?.status === "mismatch" && (
+                    <span
+                      className="mt-1.5 flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                      title={
+                        isRtl
+                          ? "الكشف التشغيلي لا يشمل الرواتب والمسحوبات والأرصدة الافتتاحية والقيود اليدوية؛ راجع الأستاذ العام لهذا الحساب."
+                          : "The operational register excludes payroll, drawings, opening balances and manual entries; review the general ledger for this account."
+                      }
+                    >
+                      <TriangleAlert className="size-3.5 shrink-0" />
+                      {isRtl ? "غير مطابق للكشف" : "Register mismatch"} · {isRtl ? "الفرق" : "diff"}{" "}
+                      {formatSystemNumber(recon.difference)}
+                    </span>
+                  )}
+                  {recon?.status === "shared" && (
+                    <span className="mt-1.5 block px-2.5 text-[11px] text-muted-foreground">
+                      {isRtl
+                        ? "حساب أستاذ مشترك مع وعاء آخر: الرصيد للحساب كله"
+                        : "Ledger account shared with another vessel: balance is for the whole account"}
+                    </span>
+                  )}
                 </button>
               );
             })}

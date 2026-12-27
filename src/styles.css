@@ -2023,3 +2023,37 @@ tr.vortex-record-highlight > td:first-child {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* ── Analytics: staggered entrance + growth animations ───────────────── */
+@keyframes analytics-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes analytics-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.analytics-rise {
+  animation: analytics-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.analytics-pop {
+  animation: analytics-pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .analytics-rise,
+  .analytics-pop {
+    animation: none;
+  }
+}

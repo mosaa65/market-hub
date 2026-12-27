@@ -1,3 +1,4 @@
+import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
 /** M7 — جلسات الكاشير: عقود الـ DTO (تُشارك مع عماد لبناء الواجهة عليها). */
@@ -58,3 +59,9 @@ export interface ApproveSessionResult {
   sessionId: string;
   status: "APPROVED";
 }
+
+/* ─── E8: أصناف DTO للـ controller (تحقق zod عبر nestjs-zod) ─── */
+
+export class OpenSessionBodyDto extends createZodDto(openSessionSchema) {}
+export class CloseSessionBodyDto extends createZodDto(closeSessionSchema) {}
+export class ApproveSessionBodyDto extends createZodDto(approveSessionSchema) {}

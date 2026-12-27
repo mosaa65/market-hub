@@ -35,6 +35,7 @@ import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 const CURRENCY_SORTS: PickerSortId[] = ["usage", "code", "name"];
 
 function currencyCommandFilter(value: string, search: string): number {
@@ -127,7 +128,7 @@ export function CurrencySelect({
   const { activeCurrencies, baseCurrency: fetchedBase, isLoading } = useCurrencies();
   const { hasRole } = useAuth();
   const canEditRates = hasRole("manager");
-  const base = (baseCurrency ?? fetchedBase ?? "YER").trim().toUpperCase();
+  const base = (baseCurrency ?? fetchedBase ?? FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const current = (value || base).trim().toUpperCase();
   const compact = useIsCompactViewport();
   const [open, setOpenState] = React.useState(false);

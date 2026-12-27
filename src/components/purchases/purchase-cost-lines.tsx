@@ -22,6 +22,7 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 export interface LandedCostDraftItem {
   id: string;
   /** بنود قديمة فقط: مفتاح سطر تخصه التكلفة. البنود الجديدة عامة دائماً (فارغ). */
@@ -102,7 +103,7 @@ export function PurchaseCostRows({
 }: PurchaseCostRowsProps) {
   if (costs.length === 0) return null;
 
-  const docCcy = (invoiceCurrency || baseCurrency || "YER").trim().toUpperCase();
+  const docCcy = (invoiceCurrency || baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const baseCcy = (baseCurrency || docCcy).trim().toUpperCase();
   const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
   const resolveRowCurrency = (c: LandedCostDraftItem) =>
@@ -325,7 +326,7 @@ export function PurchaseCostSettlement({
     [allPaymentMethods],
   );
 
-  const baseCcy = (baseCurrency || invoiceCurrency || "YER").trim().toUpperCase();
+  const baseCcy = (baseCurrency || invoiceCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const docCcy = (invoiceCurrency || baseCcy).trim().toUpperCase();
   const docFx = Number(invoiceExchangeRate) > 0 ? Number(invoiceExchangeRate) : 1;
   const ref = costs[0];

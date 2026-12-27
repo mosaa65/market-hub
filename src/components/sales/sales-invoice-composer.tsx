@@ -151,6 +151,7 @@ import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-
 import { QUERY_KEYS, salesKeys } from "@/lib/query-keys";
 import { Button } from "@/components/ui/button";
 
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 interface Warehouse {
   id: string;
   name: string;
@@ -375,7 +376,7 @@ export function SalesInvoiceComposer({
   const finderRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { currencySymbol, currencyCode: baseCurrency } = useCompanyCurrency();
-  const baseCode = (baseCurrency || "YER").trim().toUpperCase();
+  const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   /**
    * عملة المستند (أسعار البنود والخصم): الأساسية دائمًا للفاتورة الجديدة — أسعار الأصناف
    * مخزنة بالأساسية، فلا يجوز أن يعيد اختيار عملة الدفع تفسيرها بعملة أخرى. عند تعديل
