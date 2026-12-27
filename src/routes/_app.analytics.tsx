@@ -1,52 +1,99 @@
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { PageHeader } from "@/components/page-header";
-import { supabase } from "@/integrations/supabase/client";
-import { useI18n } from "@/lib/i18n";
-import { money, num } from "@/lib/format";
-import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
-import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  Sparkles,
-  TrendingUp,
-  TrendingDown,
-  Users,
-  Package,
-  Wallet,
-  ShoppingCart,
-  Calendar,
   Activity,
   AlertTriangle,
-  Award,
+  Archive,
+  BadgePercent,
+  Boxes,
+  CalendarClock,
+  CircleDollarSign,
+  Clock3,
+  Coins,
+  Crown,
+  Flame,
+  Gauge,
+  HandCoins,
+  LayoutDashboard,
   Layers,
-  PieChart as PieChartIcon,
+  PackageX,
+  Receipt,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  ShoppingCart,
+  Sparkles,
+  Tags,
+  TrendingDown,
+  TrendingUp,
+  Truck,
+  UserMinus,
+  UserPlus,
+  Users,
+  Wallet,
+  Warehouse,
 } from "lucide-react";
 import {
-  AreaChart,
   Area,
-  LineChart,
-  Line,
-  BarChart,
   Bar,
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  PieChart,
-  Pie,
-  Cell,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
   ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  CartesianGrid,
-  Legend,
-  ComposedChart,
+  Cell,
 } from "recharts";
+import { PageHeader } from "@/components/page-header";
+import { PeriodControl } from "@/components/ui/period-control";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
+import { dateKey } from "@/components/dashboard/dashboard-period";
+import { useI18n } from "@/lib/i18n";
+import { money } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import {
+  compareModeLabel,
+  isCompareMode,
+  resolveComparePeriod,
+  type ReportCompareMode,
+} from "@/lib/reports/report-period";
+import {
+  computeAnalytics,
+  formatHour,
+  type AnalyticsResult,
+  type Metric,
+} from "@/lib/analytics/analytics-engine";
+import { fetchPeriodRows, fetchSnapshot } from "@/lib/analytics/analytics-data";
+import {
+  ChartCard,
+  ChartTooltip,
+  DonutBreakdown,
+  EmptyChart,
+  GrowBar,
+  InsightStrip,
+  MiniToggle,
+  PeakHeatmap,
+  ProfitFlow,
+  RankBadge,
+  RankedList,
+  RingGauge,
+  StatTile,
+} from "@/components/analytics/analytics-kit";
+import {
+  CHART_ANIMATION,
+  colorAt,
+  compactNumber,
+  countText,
+  percentText,
+} from "@/components/analytics/analytics-format";
 import { useToastMessage } from "@/hooks/use-toast-message";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/analytics")({
   head: () => ({ meta: [{ title: "Analytics — Vortex ERP" }] }),
@@ -57,1153 +104,1499 @@ export const Route = createFileRoute("/_app/analytics")({
   ),
 });
 
-const PALETTE = [
-  "oklch(0.62 0.21 260)", // Indigo
-  "oklch(0.7 0.18 180)", // Teal
-  "oklch(0.72 0.18 60)", // Amber
-  "oklch(0.68 0.2 340)", // Rose
-  "oklch(0.75 0.15 140)", // Emerald
-  "oklch(0.65 0.2 20)", // Orange
+type AnalyticsTab = "overview" | "sales" | "products" | "customers" | "inventory" | "expenses";
+const TABS: AnalyticsTab[] = [
+  "overview",
+  "sales",
+  "products",
+  "customers",
+  "inventory",
+  "expenses",
 ];
+const STORAGE_KEY = "analytics.view.v2";
 
-// Theme-aware tooltip styling with high contrast in both dark and light modes.
-const TOOLTIP_STYLE = {
-  background: "var(--card)",
-  color: "var(--foreground)",
-  border: "1px solid var(--border)",
-  borderRadius: 14,
-  fontSize: 12,
-  padding: "10px 14px",
-  boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.2)",
-} as const;
+interface ViewState {
+  from: string;
+  to: string;
+  compare: ReportCompareMode;
+  tab: AnalyticsTab;
+}
 
-const TOOLTIP_ITEM_STYLE = {
-  color: "var(--foreground)",
-  fontWeight: 600,
-  paddingTop: 2,
-  paddingBottom: 2,
-} as const;
+function defaultView(): ViewState {
+  const to = new Date();
+  const from = new Date();
+  from.setDate(from.getDate() - 29);
+  return { from: dateKey(from), to: dateKey(to), compare: "previous", tab: "overview" };
+}
 
-const TOOLTIP_LABEL_STYLE = {
-  color: "var(--muted-foreground)",
-  fontWeight: 600,
-  marginBottom: 6,
-  borderBottom: "1px solid var(--border)",
-  paddingBottom: 4,
-} as const;
-
-const CHART_GRID_STROKE = "var(--border)";
-const CHART_AXIS_STROKE = "var(--muted-foreground)";
-const CHART_POLAR_GRID_STROKE = "var(--border)";
+function readView(): ViewState {
+  const base = defaultView();
+  if (typeof window === "undefined") return base;
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
+    if (!raw || typeof raw !== "object") return base;
+    return {
+      // الفترة المخصصة تُحفظ، والافتراضية تتجدد يوميًا (آخر 30 يومًا حتى اليوم).
+      from: raw.pinned && typeof raw.from === "string" ? raw.from : base.from,
+      to: raw.pinned && typeof raw.to === "string" ? raw.to : base.to,
+      compare: isCompareMode(raw.compare) ? raw.compare : base.compare,
+      tab: TABS.includes(raw.tab) ? raw.tab : base.tab,
+    };
+  } catch {
+    return base;
+  }
+}
 
 function AnalyticsPage() {
-  const { t, lang } = useI18n();
+  const { lang } = useI18n();
   const isAr = lang === "ar";
-  const [days, setDays] = useState(30);
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const [view, setView] = useState<ViewState>(readView);
+  const [pinned, setPinned] = useState(false);
 
-  const chartLabels = useMemo(
-    () => ({
-      revenue: isAr ? "الإيرادات" : "Revenue",
-      expenses: isAr ? "المصروفات" : "Expenses",
-      profit: isAr ? "الأرباح" : "Profit",
-      orders: isAr ? "عدد الطلبات" : "Orders",
-      customers: isAr ? "عدد العملاء" : "Customers",
-      quantity: isAr ? "الكمية" : "Quantity",
-      day: isAr ? "اليوم" : "Day",
-    }),
-    [isAr],
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...view, pinned }));
+    } catch {
+      /* التخزين غير متاح — لا شيء */
+    }
+  }, [view, pinned]);
+
+  const range = useMemo(() => ({ from: view.from, to: view.to }), [view.from, view.to]);
+  const compareRange = useMemo(
+    () => resolveComparePeriod(range, view.compare),
+    [range, view.compare],
   );
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["analytics", days],
-    staleTime: 60_000,
-    queryFn: async () => {
-      const since = new Date(Date.now() - days * 86400_000).toISOString();
-      const [
-        sales,
-        items,
-        products,
-        inv,
-        expenses,
-        purchases,
-        cogsMovements,
-        productionAllocations,
-      ] = await Promise.all([
-        supabase
-          .from("sales_invoices")
-          .select("id,total,paid,payment_method,status,created_at,customer_id")
-          // sales_invoices.status is lowercase (draft/confirmed/paid/unpaid/partial/…):
-          // exclude voided documents only, mirroring profit-sales-report.tsx.
-          .not("status", "in", "(draft,cancelled)")
-          .gte("created_at", since)
-          .order("created_at", { ascending: false })
-          .limit(1500),
-        supabase
-          .from("sales_invoice_items")
-          .select(
-            "product_id,quantity,total,invoice_id,sales_invoices!inner(created_at,customer_id)",
-          )
-          .gte("sales_invoices.created_at", since)
-          .limit(3000),
-        supabase
-          .from("products")
-          .select(
-            "id,name,name_ar,cost_price,sale_price,min_stock,category_id,brand_id,categories(name,name_ar),brands(name,name_ar)",
-          )
-          .limit(2000),
-        supabase
-          .from("inventory")
-          .select("product_id,quantity,warehouse_id,warehouses(name,name_ar)")
-          .limit(2000),
-        (supabase as any)
-          .from("expense_entries")
-          .select(
-            "id,total_amount,expense_date,created_at,expense_lines(id,net_amount,gross_amount,category_id,expense_categories(name,name_ar))",
-          )
-          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"] as any)
-          .gte("expense_date", since.slice(0, 10))
-          .limit(2000),
-        supabase
-          .from("purchase_invoices")
-          .select("total,created_at")
-          .not("status", "in", "(draft,cancelled)")
-          .gte("created_at", since)
-          .limit(1000),
-        (supabase as any)
-          .from("stock_movements")
-          .select("total_cost,source_id,created_at")
-          .eq("source_type", "sales_invoice")
-          .eq("movement_type", "sale")
-          .gte("created_at", since)
-          .limit(5000),
-        (supabase as any)
-          .from("production_order_cost_allocations")
-          .select("expense_line_id,amount")
-          .limit(5000),
-      ]);
-      return {
-        sales: sales.data ?? [],
-        items: items.data ?? [],
-        products: products.data ?? [],
-        inv: inv.data ?? [],
-        expenses: (expenses.data ?? []) as any[],
-        purchases: purchases.data ?? [],
-        cogsMovements: cogsMovements.data ?? [],
-        productionAllocations: productionAllocations.data ?? [],
-      };
-    },
+  const snapshotQuery = useQuery({
+    queryKey: ["analytics", "snapshot"],
+    queryFn: fetchSnapshot,
+    staleTime: 5 * 60_000,
   });
+  const currentQuery = useQuery({
+    queryKey: ["analytics", "period", range.from, range.to],
+    queryFn: () => fetchPeriodRows(range),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+  const previousQuery = useQuery({
+    queryKey: ["analytics", "period", compareRange?.from, compareRange?.to],
+    queryFn: () => fetchPeriodRows(compareRange!),
+    enabled: Boolean(compareRange),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
+  const isError = snapshotQuery.isError || currentQuery.isError || previousQuery.isError;
   useToastMessage(
     isError
-      ? isAr
-        ? "تعذّر تحميل بيانات التحليلات. حدّث الصفحة للمحاولة مجددًا."
-        : "Could not load analytics data. Refresh the page to try again."
+      ? t(
+          "تعذّر تحميل بيانات التحليلات. حدّث الصفحة للمحاولة مجددًا.",
+          "Could not load analytics data. Refresh the page to try again.",
+        )
       : null,
     "error",
   );
 
-  const insights = useMemo(() => {
-    if (!data) return null;
-    const sales = data.sales as any[];
-    const items = data.items as any[];
-    const prodMap = new Map((data.products as any[]).map((p) => [p.id, p]));
-    const allocatedByExpenseLine = new Map<string, number>();
-    for (const allocation of data.productionAllocations as any[]) {
-      allocatedByExpenseLine.set(
-        allocation.expense_line_id,
-        (allocatedByExpenseLine.get(allocation.expense_line_id) ?? 0) +
-          Number(allocation.amount ?? 0),
-      );
-    }
-    const remainingExpense = (entry: any) => {
-      const lines = entry.expense_lines ?? [];
-      if (!lines.length) return Number(entry.total_amount ?? 0);
-      return lines.reduce(
-        (sum: number, line: any) =>
-          sum +
-          Math.max(
-            0,
-            Number(line.net_amount ?? line.gross_amount ?? 0) -
-              (allocatedByExpenseLine.get(line.id) ?? 0),
-          ),
-        0,
-      );
-    };
-    const cogsByInvoice = new Map<string, number>();
-    for (const movement of data.cogsMovements as any[]) {
-      const invoiceId = movement.source_id as string | null;
-      if (!invoiceId) continue;
-      cogsByInvoice.set(
-        invoiceId,
-        (cogsByInvoice.get(invoiceId) ?? 0) + Number(movement.total_cost ?? 0),
-      );
-    }
+  const result = useMemo<AnalyticsResult | null>(() => {
+    if (!currentQuery.data || !snapshotQuery.data) return null;
+    return computeAnalytics({
+      range,
+      current: currentQuery.data,
+      compareRange,
+      previous: compareRange ? (previousQuery.data ?? null) : null,
+      snapshot: snapshotQuery.data,
+      isAr,
+      paymentLabel: (m) => (m ? paymentMethodLabel(m, isAr ? "ar" : "en") : t("آجل", "Credit")),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQuery.data, previousQuery.data, snapshotQuery.data, range, compareRange, isAr]);
 
-    // Daily buckets
-    const daily: Record<
-      string,
-      { revenue: number; profit: number; orders: number; expenses: number; purchases: number }
-    > = {};
-    for (let i = days - 1; i >= 0; i--) {
-      const key = localDayKey(new Date(Date.now() - i * 86400_000));
-      daily[key] = { revenue: 0, profit: 0, orders: 0, expenses: 0, purchases: 0 };
-    }
-    sales.forEach((s) => {
-      const key = localDayKey(s.created_at);
-      if (!daily[key]) return;
-      daily[key].revenue += Number(s.total);
-      daily[key].orders += 1;
-      daily[key].profit += Number(s.total) - (cogsByInvoice.get(s.id) ?? 0);
-    });
-    data.expenses.forEach((e: any) => {
-      const key = localDayKey(e.expense_date || e.created_at);
-      if (!daily[key]) return;
-      daily[key].expenses += remainingExpense(e);
-    });
-    data.purchases.forEach((p: any) => {
-      const key = localDayKey(p.created_at);
-      if (!daily[key]) return;
-      daily[key].purchases += Number(p.total);
-    });
-    const dailyArr = Object.entries(daily).map(([date, v]) => ({ date: date.slice(5), ...v }));
+  const loading =
+    !result || currentQuery.isFetching || snapshotQuery.isFetching || previousQuery.isFetching;
+  const updatedAt = currentQuery.dataUpdatedAt
+    ? new Date(currentQuery.dataUpdatedAt).toLocaleTimeString(isAr ? "ar" : "en", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
 
-    // Category revenue
-    const catAgg = new Map<string, { name: string; revenue: number }>();
-    items.forEach((it: any) => {
-      const p = prodMap.get(it.product_id) as any;
-      const cat = p?.categories;
-      const key = cat?.name ?? "—";
-      const label = isAr ? cat?.name_ar || cat?.name || "—" : cat?.name || "—";
-      const cur = catAgg.get(key) ?? { name: label, revenue: 0 };
-      cur.revenue += Number(it.total);
-      catAgg.set(key, cur);
-    });
-    const byCategory = Array.from(catAgg.values()).sort((a, b) => b.revenue - a.revenue);
+  const refresh = () => {
+    void snapshotQuery.refetch();
+    void currentQuery.refetch();
+    if (compareRange) void previousQuery.refetch();
+  };
 
-    // Brand share
-    const brandAgg = new Map<string, { name: string; qty: number; revenue: number }>();
-    items.forEach((it: any) => {
-      const p = prodMap.get(it.product_id) as any;
-      const b = p?.brands;
-      const key = b?.name ?? "—";
-      const label = isAr ? b?.name_ar || b?.name || "—" : b?.name || "—";
-      const cur = brandAgg.get(key) ?? { name: label, qty: 0, revenue: 0 };
-      cur.qty += Number(it.quantity);
-      cur.revenue += Number(it.total);
-      brandAgg.set(key, cur);
-    });
-    const byBrand = Array.from(brandAgg.values())
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 6);
+  const tabItems = [
+    { value: "overview" as const, label: t("نظرة عامة", "Overview"), icon: <LayoutDashboard /> },
+    { value: "sales" as const, label: t("المبيعات", "Sales"), icon: <ShoppingCart /> },
+    { value: "products" as const, label: t("الأصناف", "Products"), icon: <Tags /> },
+    { value: "customers" as const, label: t("العملاء", "Customers"), icon: <Users /> },
+    { value: "inventory" as const, label: t("المخزون", "Inventory"), icon: <Boxes /> },
+    { value: "expenses" as const, label: t("المصروفات", "Expenses"), icon: <Receipt /> },
+  ];
 
-    // Hour of day heat
-    const hourAgg = new Array(24).fill(0);
-    sales.forEach((s) => {
-      const h = new Date(s.created_at).getHours();
-      hourAgg[h] += Number(s.total);
-    });
-    const hourly = hourAgg.map((v, h) => ({ hour: `${h}:00`, revenue: v }));
-
-    // Weekday pattern
-    const dowAgg = new Array(7).fill(0);
-    const dowCount = new Array(7).fill(0);
-    sales.forEach((s) => {
-      const d = new Date(s.created_at).getDay();
-      dowAgg[d] += Number(s.total);
-      dowCount[d] += 1;
-    });
-    const dowLabels = isAr
-      ? ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
-      : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const weekday = dowAgg.map((v, i) => ({ day: dowLabels[i], revenue: v, orders: dowCount[i] }));
-
-    // Payment mix
-    const paySplit: Record<string, number> = {};
-    sales.forEach((s) => {
-      const label = paymentMethodLabel(s.payment_method, isAr);
-      paySplit[label] = (paySplit[label] ?? 0) + Number(s.paid);
-    });
-    const payment = Object.entries(paySplit).map(([name, value]) => ({ name, value }));
-
-    // Top products
-    const prodAgg = new Map<string, { qty: number; total: number }>();
-    items.forEach((it: any) => {
-      const cur = prodAgg.get(it.product_id) ?? { qty: 0, total: 0 };
-      cur.qty += Number(it.quantity);
-      cur.total += Number(it.total);
-      prodAgg.set(it.product_id, cur);
-    });
-    const topProducts = Array.from(prodAgg.entries())
-      .map(([id, v]) => ({ ...v, product: prodMap.get(id) as any }))
-      .filter((x) => x.product)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 10);
-
-    // Inventory value at cost
-    let invValue = 0;
-    (data.inv as any[]).forEach((r) => {
-      const p = prodMap.get(r.product_id) as any;
-      if (p) invValue += Number(p.cost_price ?? 0) * Number(r.quantity);
-    });
-
-    // Warehouse distribution
-    const whAgg = new Map<string, { name: string; qty: number }>();
-    (data.inv as any[]).forEach((r) => {
-      const w = r.warehouses;
-      const label = isAr ? w?.name_ar || w?.name || "—" : w?.name || "—";
-      const cur = whAgg.get(label) ?? { name: label, qty: 0 };
-      cur.qty += Number(r.quantity);
-      whAgg.set(label, cur);
-    });
-    const warehouses = Array.from(whAgg.values());
-
-    // Customer segmentation (RFM-lite)
-    const custAgg = new Map<string, { count: number; spend: number }>();
-    sales.forEach((s) => {
-      if (!s.customer_id) return;
-      const cur = custAgg.get(s.customer_id) ?? { count: 0, spend: 0 };
-      cur.count += 1;
-      cur.spend += Number(s.total);
-      custAgg.set(s.customer_id, cur);
-    });
-    const segments = { vip: 0, regular: 0, occasional: 0, walkin: 0 };
-    let walkin = 0;
-    sales.forEach((s) => {
-      if (!s.customer_id) walkin += 1;
-    });
-    segments.walkin = walkin;
-    custAgg.forEach((v) => {
-      if (v.spend > 1000 || v.count >= 5) segments.vip += 1;
-      else if (v.count >= 2) segments.regular += 1;
-      else segments.occasional += 1;
-    });
-    const segData = [
-      { name: "VIP", value: segments.vip, label: isAr ? "عملاء مميزون (VIP)" : "VIP" },
-      {
-        name: isAr ? "منتظمون" : "Regular",
-        value: segments.regular,
-        label: isAr ? "منتظمون" : "Regular",
-      },
-      {
-        name: isAr ? "متقطعون" : "Occasional",
-        value: segments.occasional,
-        label: isAr ? "متقطعون" : "Occasional",
-      },
-      {
-        name: isAr ? "عابرون" : "Walk-in",
-        value: segments.walkin,
-        label: isAr ? "نقدي / عابر" : "Walk-in",
-      },
-    ].filter((s) => s.value > 0);
-
-    // Totals
-    const totalRev = sales.reduce((a, s) => a + Number(s.total), 0);
-    const totalProfit = dailyArr.reduce((a, d) => a + d.profit, 0);
-    const totalExp = data.expenses.reduce(
-      (sum: number, entry: any) => sum + remainingExpense(entry),
-      0,
-    );
-    const avgOrder = sales.length ? totalRev / sales.length : 0;
-    const uniqueCustomers = new Set(sales.map((s) => s.customer_id).filter(Boolean)).size;
-
-    // Expense categories
-    const expAgg = new Map<string, number>();
-    data.expenses.forEach((e: any) => {
-      const lines = e.expense_lines ?? [];
-      if (lines.length > 0) {
-        lines.forEach((l: any) => {
-          const cat = l.expense_categories;
-          const label = isAr ? cat?.name_ar || cat?.name || "—" : cat?.name || "—";
-          const unallocated = Math.max(
-            0,
-            Number(l.net_amount ?? l.gross_amount ?? 0) - (allocatedByExpenseLine.get(l.id) ?? 0),
-          );
-          if (unallocated > 0) expAgg.set(label, (expAgg.get(label) ?? 0) + unallocated);
-        });
-      } else {
-        const label = isAr ? "مصروفات عامة" : "General";
-        expAgg.set(label, (expAgg.get(label) ?? 0) + remainingExpense(e));
-      }
-    });
-    const expByCat = Array.from(expAgg.entries())
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-
-    return {
-      dailyArr,
-      byCategory,
-      byBrand,
-      hourly,
-      weekday,
-      payment,
-      topProducts,
-      invValue,
-      warehouses,
-      segData,
-      totalRev,
-      totalProfit,
-      totalExp,
-      avgOrder,
-      uniqueCustomers,
-      expByCat,
-      totalOrders: sales.length,
-    };
-    // `lang` is read through `isAr` above, which is derived from it — the memo
-    // only depends on the derived flag, not on the raw value as well.
-  }, [data, days, isAr]);
-
-  const dayRanges = [7, 14, 30, 90];
+  const granularityLabel = result
+    ? {
+        day: t("تجميع يومي", "Daily"),
+        week: t("تجميع أسبوعي", "Weekly"),
+        month: t("تجميع شهري", "Monthly"),
+      }[result.granularity]
+    : null;
 
   return (
-    <>
+    <div className="space-y-4 sm:space-y-5">
       <PageHeader
-        title={isAr ? "التحليلات المتقدمة" : "Advanced Analytics"}
-        subtitle={
-          isAr
-            ? "رؤى بيانية ذكية وعميقة حول الأداء، العملاء، وهوامش الربح والمخزون"
-            : "Deep insights into performance, customers, margins, and inventory"
-        }
+        title={t("التحليلات", "Analytics")}
+        subtitle={t(
+          "صورة كاملة لأداء نشاطك: المبيعات والربحية والعملاء والمخزون والمصروفات",
+          "The full picture: sales, profitability, customers, stock and spending",
+        )}
         actions={
-          <div className="flex items-center gap-1 rounded-full border border-border/80 bg-surface p-1 shadow-sm">
-            {dayRanges.map((d) => (
-              <button
-                key={d}
-                onClick={() => setDays(d)}
-                aria-pressed={days === d}
-                className={`h-7 rounded-full px-3 text-[11px] font-bold transition-all ${
-                  days === d
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {d}
-                {isAr ? " يوم" : "d"}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            className="inline-flex h-9 items-center gap-2 rounded-full border border-border/70 bg-surface px-3.5 text-[11px] font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            <RefreshCw className={cn("size-3.5", loading && result && "animate-spin")} />
+            <span className="hidden sm:inline">
+              {updatedAt
+                ? `${t("آخر تحديث", "Updated")} ${toSystemDigits(updatedAt)}`
+                : t("تحديث", "Refresh")}
+            </span>
+          </button>
         }
       />
 
-      {/* Luxury Vortex KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">
-        <VortexMetricCard
-          title={isAr ? "إجمالي المبيعات" : "Total Revenue"}
-          value={money(insights?.totalRev ?? 0)}
-          subtitle={
-            isAr
-              ? `${num(insights?.totalOrders ?? 0)} طلب مسجّل`
-              : `${num(insights?.totalOrders ?? 0)} orders`
-          }
-          currency=""
-          icon={<TrendingUp className="size-5" />}
-          iconClassName="bg-primary/10 text-primary"
-          trend={{
-            value: `${num(insights?.totalOrders ?? 0)}`,
-            direction: "up",
-            isPositive: true,
-            label: isAr ? "معاملة" : "tx",
+      {/* شريط الفترة والمقارنة */}
+      <div className="analytics-rise flex flex-wrap items-center gap-2 rounded-3xl border border-border/70 bg-card p-2.5 shadow-sm">
+        <PeriodControl
+          from={view.from}
+          to={view.to}
+          lang={lang}
+          onChange={(next) => {
+            setPinned(true);
+            setView((v) => ({ ...v, from: next.from, to: next.to }));
           }}
+          compare={view.compare}
+          onCompareChange={(compare) => setView((v) => ({ ...v, compare }))}
         />
-
-        <VortexMetricCard
-          title={isAr ? "صافي الربح التقديري" : "Gross Profit"}
-          value={money(insights?.totalProfit ?? 0)}
-          subtitle={
-            insights && insights.totalRev > 0
-              ? `${((insights.totalProfit / insights.totalRev) * 100).toFixed(1)}% ${isAr ? "هامش ربح إجمالي" : "margin"}`
-              : "—"
-          }
-          currency=""
-          icon={<Sparkles className="size-5" />}
-          iconClassName="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          trend={{
-            value:
-              insights && insights.totalRev > 0
-                ? `${((insights.totalProfit / insights.totalRev) * 100).toFixed(1)}%`
-                : "0%",
-            direction: "up",
-            isPositive: (insights?.totalProfit ?? 0) >= 0,
-            label: isAr ? "هامش" : "margin",
-          }}
-          highlight
-        />
-
-        <VortexMetricCard
-          title={isAr ? "متوسط قيمة الفاتورة" : "Avg. Order"}
-          value={money(insights?.avgOrder ?? 0)}
-          subtitle={isAr ? "معدل الصرف لكل معاملة" : "per transaction"}
-          currency=""
-          icon={<ShoppingCart className="size-5" />}
-          iconClassName="bg-chart-2/10 text-chart-2"
-          trend={{
-            value: money(insights?.avgOrder ?? 0),
-            direction: "neutral",
-            label: isAr ? "معدل" : "avg",
-          }}
-        />
-
-        <VortexMetricCard
-          title={isAr ? "العملاء النشطون والمخزون" : "Active Customers"}
-          value={num(insights?.uniqueCustomers ?? 0)}
-          subtitle={
-            isAr
-              ? `تكلفة المخزون: ${money(insights?.invValue ?? 0)}`
-              : `Inventory cost: ${money(insights?.invValue ?? 0)}`
-          }
-          currency=""
-          badge={isAr ? "عميل" : "Clients"}
-          icon={<Users className="size-5" />}
-          iconClassName="bg-chart-4/10 text-chart-4"
-          trend={{
-            value: money(insights?.invValue ?? 0),
-            direction: "neutral",
-            label: isAr ? "مخزون" : "stock",
-          }}
-        />
+        <div className="ms-auto flex flex-wrap items-center gap-1.5 text-[11px]">
+          {granularityLabel ? (
+            <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-muted/60 px-3 font-semibold text-muted-foreground">
+              <CalendarClock className="size-3.5" />
+              {granularityLabel} · {toSystemDigits(result!.days)} {t("يوم", "days")}
+            </span>
+          ) : null}
+          {compareRange ? (
+            <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-semibold text-amber-700 dark:text-amber-300">
+              {t("مقارنة مع", "vs")} {compareModeLabel(view.compare, isAr)}
+            </span>
+          ) : null}
+        </div>
       </div>
 
-      {/* Main Revenue vs Expenses & Profit Composed Chart */}
-      <div className="panel-elevated p-5 sm:p-6 mb-6 rounded-3xl border border-border/80 shadow-sm">
-        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold flex items-center gap-2">
-              <Activity className="size-4 text-primary" />{" "}
-              {isAr ? "مخطط تدفق الإيرادات والأرباح والمصروفات" : "Revenue, Profit & Expenses"}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {isAr ? `توزيع الحركات المالية اليومية لآخر ${days} يوماً` : `Last ${days} days`}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-primary" />
-              <span>{chartLabels.revenue}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-emerald-500" />
-              <span>{chartLabels.profit}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-rose-500" />
-              <span>{chartLabels.expenses}</span>
-            </span>
-          </div>
-        </div>
+      <KpiGrid result={result} loading={loading} isAr={isAr} compare={Boolean(compareRange)} />
 
-        <div className="h-72 sm:h-80 w-full">
-          {isLoading && !insights ? (
-            chartSkeleton()
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={insights?.dailyArr ?? []}>
-                <defs>
-                  <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--primary, #3b82f6)" stopOpacity={0.4} />
-                    <stop offset="100%" stopColor="var(--primary, #3b82f6)" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  stroke={CHART_AXIS_STROKE}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  stroke={CHART_AXIS_STROKE}
-                  fontSize={11}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-                />
-                <Tooltip
-                  contentStyle={TOOLTIP_STYLE}
-                  itemStyle={TOOLTIP_ITEM_STYLE}
-                  labelStyle={TOOLTIP_LABEL_STYLE}
-                  formatter={(val: any, name: any) => [money(Number(val)), name]}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke="var(--primary, #3b82f6)"
-                  strokeWidth={2.5}
-                  fill="url(#revGrad)"
-                  name={chartLabels.revenue}
-                />
-                <Bar
-                  dataKey="expenses"
-                  fill="oklch(0.65 0.2 20)"
-                  radius={[4, 4, 0, 0]}
-                  opacity={0.8}
-                  name={chartLabels.expenses}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="profit"
-                  stroke="oklch(0.72 0.18 140)"
-                  strokeWidth={2.5}
-                  dot={false}
-                  name={chartLabels.profit}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
+      {result ? <InsightStrip insights={result.insights} isAr={isAr} /> : null}
+
+      <SegmentedTabs
+        value={view.tab}
+        onChange={(tab) => setView((v) => ({ ...v, tab }))}
+        items={tabItems}
+        ariaLabel={t("أقسام التحليلات", "Analytics sections")}
+        className="analytics-rise sticky top-2 z-10 bg-card/85 shadow-sm backdrop-blur-md"
+      />
+
+      {!result ? (
+        <LoadingGrid />
+      ) : (
+        <div key={`${view.tab}-${range.from}-${range.to}-${view.compare}`}>
+          {view.tab === "overview" && <OverviewTab r={result} isAr={isAr} />}
+          {view.tab === "sales" && <SalesTab r={result} isAr={isAr} />}
+          {view.tab === "products" && <ProductsTab r={result} isAr={isAr} />}
+          {view.tab === "customers" && <CustomersTab r={result} isAr={isAr} />}
+          {view.tab === "inventory" && <InventoryTab r={result} isAr={isAr} />}
+          {view.tab === "expenses" && <ExpensesTab r={result} isAr={isAr} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ================================================================== */
+/* المؤشرات                                                            */
+/* ================================================================== */
+
+function trendOf(m: Metric, compare: boolean, isAr: boolean, goodWhenUp = true) {
+  if (!compare) return undefined;
+  if (m.change == null) {
+    return { value: "—", direction: "neutral" as const, label: isAr ? "لا مقارنة" : "n/a" };
+  }
+  const dir = Math.abs(m.change) < 0.05 ? "neutral" : m.change > 0 ? "up" : "down";
+  return {
+    value: percentText(Math.abs(m.change)),
+    direction: dir as "up" | "down" | "neutral",
+    isPositive: dir === "neutral" ? undefined : m.change > 0 === goodWhenUp,
+    label: isAr ? "عن المقارنة" : "vs compare",
+  };
+}
+
+function KpiGrid({
+  result,
+  loading,
+  isAr,
+  compare,
+}: {
+  result: AnalyticsResult | null;
+  loading: boolean;
+  isAr: boolean;
+  compare: boolean;
+}) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const k = result?.kpis;
+  const z = { value: 0, previous: null, change: null } as Metric;
+  const cards = [
+    {
+      title: t("صافي المبيعات", "Net sales"),
+      metric: k?.netSales ?? z,
+      type: "currency" as const,
+      subtitle: k ? `${t("المرتجعات", "Returns")} ${money(k.returns.value)}` : undefined,
+      icon: <CircleDollarSign />,
+      tone: "info",
+      highlight: true,
+    },
+    {
+      title: t("مجمل الربح", "Gross profit"),
+      metric: k?.grossProfit ?? z,
+      type: "currency" as const,
+      subtitle: k ? `${t("هامش", "Margin")} ${percentText(k.grossMargin.value)}` : undefined,
+      icon: <Sparkles />,
+      tone: "success",
+    },
+    {
+      title: t("صافي الربح التشغيلي", "Operating profit"),
+      metric: k?.netProfit ?? z,
+      type: "currency" as const,
+      subtitle: k ? `${t("هامش", "Margin")} ${percentText(k.netMargin.value)}` : undefined,
+      icon: <Coins />,
+      tone: (k?.netProfit.value ?? 0) >= 0 ? "success" : "danger",
+    },
+    {
+      title: t("المصروفات", "Expenses"),
+      metric: k?.expenses ?? z,
+      type: "currency" as const,
+      subtitle: k
+        ? `${percentText(k.netSales.value ? (k.expenses.value / k.netSales.value) * 100 : 0)} ${t("من المبيعات", "of sales")}`
+        : undefined,
+      icon: <Receipt />,
+      tone: "danger",
+      goodWhenUp: false,
+    },
+    {
+      title: t("عدد الفواتير", "Invoices"),
+      metric: k?.orders ?? z,
+      type: "count" as const,
+      subtitle: k ? `${countText(k.itemsSold.value)} ${t("وحدة مباعة", "units sold")}` : undefined,
+      icon: <ShoppingBag />,
+      tone: "default",
+    },
+    {
+      title: t("متوسط الفاتورة", "Average invoice"),
+      metric: k?.avgOrder ?? z,
+      type: "currency" as const,
+      subtitle: t("قيمة السلة للفاتورة الواحدة", "Basket value per invoice"),
+      icon: <ShoppingCart />,
+      tone: "info",
+    },
+    {
+      title: t("العملاء المشترون", "Buying customers"),
+      metric: k?.customers ?? z,
+      type: "count" as const,
+      subtitle: result ? `${countText(result.customers.newCount)} ${t("جديد", "new")}` : undefined,
+      icon: <Users />,
+      tone: "default",
+    },
+    {
+      title: t("نسبة التحصيل", "Collection rate"),
+      metric: k?.collectionRate ?? z,
+      type: "percentage" as const,
+      subtitle: k ? `${t("محصّل", "Collected")} ${money(k.collected.value)}` : undefined,
+      icon: <HandCoins />,
+      tone: (k?.collectionRate.value ?? 100) >= 70 ? "success" : "warning",
+    },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+      {cards.map((c, i) => (
+        <div
+          key={c.title}
+          className="analytics-rise min-w-0"
+          style={{ animationDelay: `${i * 55}ms` }}
+        >
+          <VortexMetricCard
+            title={c.title}
+            value={
+              c.type === "currency"
+                ? money(c.metric.value)
+                : c.type === "percentage"
+                  ? percentText(c.metric.value)
+                  : c.metric.value
+            }
+            type={c.type}
+            currency={c.type === "currency" ? undefined : false}
+            subtitle={c.subtitle}
+            icon={c.icon}
+            tone={c.tone}
+            tinted
+            highlight={c.highlight}
+            loading={loading}
+            trend={trendOf(c.metric, compare, isAr, c.goodWhenUp ?? true)}
+            className="h-full"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadingGrid() {
+  return (
+    <div className="grid gap-3 lg:grid-cols-3">
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          className={cn(
+            "shimmer h-72 rounded-3xl border border-border/60 bg-muted/30",
+            i === 0 && "lg:col-span-2",
           )}
-        </div>
-      </div>
+        />
+      ))}
+    </div>
+  );
+}
 
-      {/* Second Row: Category breakdown, Customer Segments, Top Brands */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 mb-6">
-        {/* Categories BarChart */}
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-              <Layers className="size-4 text-primary" />
-              {isAr ? "الإيراد حسب التصنيف" : "Revenue by Category"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr ? "أعلى التصنيفات إيراداً" : "Top performing categories"}
-            </p>
-          </div>
-          <div className="h-60 w-full">
-            {(insights?.byCategory.length ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={insights!.byCategory.slice(0, 5)}
-                  margin={{ top: 10, right: 10, left: 10, bottom: 20 }}
+/* ================================================================== */
+/* رسوم مشتركة                                                          */
+/* ================================================================== */
+
+const axisProps = {
+  stroke: "var(--muted-foreground)",
+  fontSize: 10.5,
+  tickLine: false,
+  axisLine: false,
+} as const;
+
+function yAxis() {
+  return <YAxis {...axisProps} width={44} tickFormatter={(v: number) => compactNumber(v)} />;
+}
+
+/* ================================================================== */
+/* نظرة عامة                                                           */
+/* ================================================================== */
+
+type PerfMetric = "revenue" | "profit" | "orders";
+
+function OverviewTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const [metricKey, setMetricKey] = useState<PerfMetric>("revenue");
+  const k = r.kpis;
+  const hasCompare = Boolean(r.compareRange);
+  const labels: Record<PerfMetric, string> = {
+    revenue: t("صافي المبيعات", "Net sales"),
+    profit: t("مجمل الربح", "Gross profit"),
+    orders: t("الفواتير", "Invoices"),
+  };
+  const prevKey =
+    metricKey === "revenue" ? "previousRevenue" : metricKey === "profit" ? "previousProfit" : null;
+  const color =
+    metricKey === "profit"
+      ? "oklch(0.7 0.17 155)"
+      : metricKey === "orders"
+        ? "var(--chart-4)"
+        : "var(--chart-1)";
+  const fmt = metricKey === "orders" ? (v: number) => countText(v) : (v: number) => money(v);
+  const totalForMetric =
+    metricKey === "revenue" ? k.netSales : metricKey === "profit" ? k.grossProfit : k.orders;
+
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-3">
+        <ChartCard
+          index={0}
+          className="xl:col-span-2"
+          icon={<Activity />}
+          title={t("منحنى الأداء", "Performance")}
+          subtitle={
+            <>
+              {labels[metricKey]}:{" "}
+              <b className="font-mono text-foreground">{fmt(totalForMetric.value)}</b>
+              {totalForMetric.change != null ? (
+                <span
+                  className={cn(
+                    "ms-2 font-bold",
+                    totalForMetric.change >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400",
+                  )}
                 >
-                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={10}
-                    tickLine={false}
-                    axisLine={false}
-                    interval={0}
-                  />
-                  <YAxis
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={10}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-                  />
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any) => [money(Number(val)), chartLabels.revenue]}
-                  />
-                  <Bar dataKey="revenue" radius={[6, 6, 0, 0]}>
-                    {insights!.byCategory.slice(0, 5).map((_, i) => (
-                      <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-
-        {/* Customer Segments (Luxury Donut PieChart) */}
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-              <Users className="size-4 text-chart-2" />
-              {isAr ? "شرائح وولاء العملاء" : "Customer Segments"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr ? "تصنيف سلوك الشراء والتكرار" : "Loyalty & purchasing behavior"}
-            </p>
-          </div>
-          <div className="h-60 w-full flex flex-col justify-center">
-            {(insights?.segData.length ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
-              <div className="flex flex-col h-full justify-between">
-                <div className="h-44 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={insights?.segData ?? []}
-                        dataKey="value"
-                        nameKey="label"
-                        innerRadius={45}
-                        outerRadius={70}
-                        paddingAngle={3}
-                        stroke="none"
-                      >
-                        {(insights?.segData ?? []).map((_, i) => (
-                          <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        contentStyle={TOOLTIP_STYLE}
-                        itemStyle={TOOLTIP_ITEM_STYLE}
-                        labelStyle={TOOLTIP_LABEL_STYLE}
-                        formatter={(val: any, name: any) => [
-                          `${num(Number(val))} ${chartLabels.customers}`,
-                          name,
-                        ]}
+                  {totalForMetric.change >= 0 ? "▲" : "▼"}{" "}
+                  {percentText(Math.abs(totalForMetric.change))}
+                </span>
+              ) : null}
+            </>
+          }
+          actions={
+            <MiniToggle
+              value={metricKey}
+              onChange={setMetricKey}
+              items={[
+                { value: "revenue", label: t("المبيعات", "Sales") },
+                { value: "profit", label: t("الربح", "Profit") },
+                { value: "orders", label: t("الفواتير", "Invoices") },
+              ]}
+            />
+          }
+        >
+          {!r.hasData ? (
+            <EmptyChart isAr={isAr} />
+          ) : (
+            <>
+              <div className="h-72 w-full sm:h-80" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={r.timeline}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id="perfFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={color} stopOpacity={0.38} />
+                        <stop offset="100%" stopColor={color} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
+                    <XAxis dataKey="label" {...axisProps} minTickGap={18} />
+                    {yAxis()}
+                    <Tooltip
+                      cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
+                      content={
+                        <ChartTooltip format={fmt} formatters={{ expenses: (v) => money(v) }} />
+                      }
+                    />
+                    {metricKey === "revenue" ? (
+                      <Bar
+                        dataKey="expenses"
+                        name={t("المصروفات", "Expenses")}
+                        fill="oklch(0.66 0.19 20)"
+                        fillOpacity={0.55}
+                        radius={[5, 5, 0, 0]}
+                        maxBarSize={18}
+                        {...CHART_ANIMATION}
                       />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-border/50">
-                  {(insights?.segData ?? []).map((seg, i) => (
-                    <div key={seg.name} className="flex items-center justify-between px-1">
-                      <span className="flex items-center gap-1.5 text-muted-foreground truncate">
-                        <span
-                          className="size-2 rounded-full shrink-0"
-                          style={{ background: PALETTE[i % PALETTE.length] }}
-                        />
-                        <span className="truncate">{seg.label}</span>
-                      </span>
-                      <span className="font-mono font-bold">{num(seg.value)}</span>
-                    </div>
-                  ))}
-                </div>
+                    ) : null}
+                    <Area
+                      type="monotone"
+                      dataKey={metricKey}
+                      name={labels[metricKey]}
+                      stroke={color}
+                      strokeWidth={2.6}
+                      fill="url(#perfFill)"
+                      activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--card)" }}
+                      {...CHART_ANIMATION}
+                    />
+                    {hasCompare && prevKey ? (
+                      <Line
+                        type="monotone"
+                        dataKey={prevKey}
+                        name={t("فترة المقارنة", "Comparison")}
+                        stroke="var(--muted-foreground)"
+                        strokeWidth={1.8}
+                        strokeDasharray="5 5"
+                        dot={false}
+                        {...CHART_ANIMATION}
+                        animationBegin={250}
+                      />
+                    ) : null}
+                  </ComposedChart>
+                </ResponsiveContainer>
               </div>
-            )}
-          </div>
-        </div>
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+                <Legend color={color} label={labels[metricKey]} />
+                {metricKey === "revenue" ? (
+                  <Legend color="oklch(0.66 0.19 20)" label={t("المصروفات", "Expenses")} />
+                ) : null}
+                {hasCompare && prevKey ? (
+                  <Legend
+                    dashed
+                    color="var(--muted-foreground)"
+                    label={t("فترة المقارنة", "Comparison")}
+                  />
+                ) : null}
+              </div>
+            </>
+          )}
+        </ChartCard>
 
-        {/* Top Brands (Radar or Sleek Progress Ranking) */}
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-              <Award className="size-4 text-amber-500" />
-              {isAr ? "أفضل العلامات التجارية" : "Top Brands"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr ? "الأكثر مبيعاً من حيث الكمية" : "Best-selling by quantity"}
-            </p>
-          </div>
-          <div className="h-60 w-full">
-            {(insights?.byBrand.length ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (insights?.byBrand.length ?? 0) >= 3 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <RadarChart data={insights?.byBrand ?? []}>
-                  <PolarGrid stroke={CHART_POLAR_GRID_STROKE} />
-                  <PolarAngleAxis
-                    dataKey="name"
-                    tick={{ fill: "var(--foreground)", fontSize: 10, fontWeight: 500 }}
-                  />
-                  <PolarRadiusAxis tick={{ fill: "var(--muted-foreground)", fontSize: 9 }} />
-                  <Radar
-                    dataKey="qty"
-                    name={chartLabels.quantity}
-                    stroke="oklch(0.68 0.2 340)"
-                    fill="oklch(0.68 0.2 340)"
-                    fillOpacity={0.45}
-                  />
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any, name: any) => [num(Number(val)), name]}
-                  />
-                </RadarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="space-y-3 pt-2">
-                {insights!.byBrand.map((b, i) => {
-                  const max = insights!.byBrand[0].qty || 1;
-                  const pct = Math.round((b.qty / max) * 100);
-                  return (
-                    <div key={b.name} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-foreground flex items-center gap-1.5">
-                          <span className="size-2 rounded-full bg-primary" />
-                          <span>{b.name}</span>
-                        </span>
-                        <span className="font-mono text-muted-foreground">
-                          {num(b.qty)} {chartLabels.quantity}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-primary to-chart-4"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+        <ChartCard
+          index={1}
+          icon={<Layers />}
+          tone="emerald"
+          title={t("من المبيعات إلى الربح", "From sales to profit")}
+          subtitle={t("أين تذهب كل ريال من مبيعاتك", "Where each unit of sales goes")}
+        >
+          <ProfitFlow
+            steps={[
+              {
+                key: "gross",
+                label: t("إجمالي المبيعات", "Gross sales"),
+                value: k.grossSales.value,
+                kind: "base",
+              },
+              {
+                key: "returns",
+                label: t("المرتجعات", "Returns"),
+                value: k.returns.value,
+                kind: "minus",
+              },
+              {
+                key: "cogs",
+                label: t("تكلفة البضاعة المباعة", "Cost of goods"),
+                value: k.cogs.value,
+                kind: "minus",
+              },
+              {
+                key: "gp",
+                label: t("مجمل الربح", "Gross profit"),
+                value: k.grossProfit.value,
+                kind: "result",
+              },
+              {
+                key: "exp",
+                label: t("المصروفات التشغيلية", "Operating expenses"),
+                value: k.expenses.value,
+                kind: "minus",
+              },
+              {
+                key: "np",
+                label: t("صافي الربح التشغيلي", "Operating profit"),
+                value: k.netProfit.value,
+                kind: "result",
+              },
+            ]}
+          />
+          <p className="mt-3 text-[10.5px] leading-4 text-muted-foreground">
+            {t(
+              "المصروفات المحمّلة على أوامر الإنتاج مستبعدة لأنها دخلت في تكلفة المنتج.",
+              "Expenses allocated to production orders are excluded — they are already in product cost.",
             )}
-          </div>
-        </div>
+          </p>
+        </ChartCard>
       </div>
 
-      {/* Third row: Patterns (Weekday & Peak Hours) */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 mb-6">
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm">
-          <h3 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-            <Calendar className="size-4 text-chart-2" />{" "}
-            {isAr ? "نمط أيام الأسبوع" : "Weekday Pattern"}
-          </h3>
-          <p className="text-xs text-muted-foreground mb-3">
-            {isAr ? "توزيع إجمالي الإيرادات حسب أيام الأسبوع" : "Revenue distribution by day"}
-          </p>
-          <div className="h-64 w-full">
-            {(insights?.weekday.reduce((a, d) => a + d.revenue, 0) ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-3">
+        <ChartCard
+          index={2}
+          className="xl:col-span-2"
+          icon={<Flame />}
+          tone="amber"
+          title={t("خريطة أوقات الذروة", "Peak-time heatmap")}
+          subtitle={
+            r.peak.weekday != null && r.peak.hour != null
+              ? t(
+                  `أقوى الأوقات حول ${formatHour(r.peak.hour, true)}`,
+                  `Strongest around ${formatHour(r.peak.hour, false)}`,
+                )
+              : t("المبيعات حسب اليوم والساعة", "Sales by day and hour")
+          }
+        >
+          <PeakHeatmap
+            cells={r.heatmap.cells}
+            orders={r.heatmap.orders}
+            max={r.heatmap.max}
+            isAr={isAr}
+          />
+        </ChartCard>
+
+        <ChartCard
+          index={3}
+          icon={<Wallet />}
+          tone="sky"
+          title={t("التحصيل حسب طريقة الدفع", "Collections by method")}
+          subtitle={t("المحصّل فعليًا، والآجل المتبقي", "Collected, plus outstanding credit")}
+        >
+          <DonutBreakdown
+            rows={r.payments}
+            isAr={isAr}
+            centerLabel={t("إجمالي المبيعات", "Gross sales")}
+          />
+        </ChartCard>
+      </div>
+    </div>
+  );
+}
+
+function Legend({ color, label, dashed }: { color: string; label: string; dashed?: boolean }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {dashed ? (
+        <span className="w-4 border-t-2 border-dashed" style={{ borderColor: color }} />
+      ) : (
+        <span className="size-2.5 rounded-full" style={{ background: color }} />
+      )}
+      {label}
+    </span>
+  );
+}
+
+/* ================================================================== */
+/* المبيعات                                                            */
+/* ================================================================== */
+
+function SalesTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const days = isAr
+    ? ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
+    : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekday = r.weekday.map((d) => ({ ...d, label: days[d.day] }));
+  const bestDay = r.peak.weekday;
+  const hourly = r.hourly.map((h) => ({ ...h, label: formatHour(h.hour, isAr) }));
+  const k = r.kpis;
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatTile
+          icon={<CircleDollarSign />}
+          label={t("إجمالي المبيعات", "Gross sales")}
+          value={money(k.grossSales.value)}
+        />
+        <StatTile
+          icon={<RotateCcw />}
+          tone="bad"
+          label={t("المرتجعات", "Returns")}
+          value={money(k.returns.value)}
+          hint={`${percentText(k.returnRate.value)} ${t("من المبيعات", "of sales")}`}
+        />
+        <StatTile
+          icon={<ShoppingBag />}
+          tone="good"
+          label={t("الوحدات المباعة", "Units sold")}
+          value={countText(k.itemsSold.value)}
+        />
+        <StatTile
+          icon={<BadgePercent />}
+          tone="warn"
+          label={t("هامش مجمل الربح", "Gross margin")}
+          value={percentText(k.grossMargin.value)}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-2">
+        <ChartCard
+          index={0}
+          icon={<Layers />}
+          title={t("المبيعات حسب التصنيف", "Sales by category")}
+          subtitle={t("حصة كل تصنيف من إيراد الأصناف", "Each category's share of item revenue")}
+        >
+          <DonutBreakdown
+            rows={r.categories}
+            isAr={isAr}
+            centerLabel={t("إيراد الأصناف", "Item revenue")}
+          />
+        </ChartCard>
+        <ChartCard
+          index={1}
+          icon={<Crown />}
+          tone="amber"
+          title={t("أقوى العلامات التجارية", "Top brands")}
+          subtitle={t("حسب صافي الإيراد", "By net revenue")}
+        >
+          <RankedList
+            rows={r.brands}
+            isAr={isAr}
+            meta={(row) => {
+              const b = r.brands.find((x) => x.key === row.key);
+              return b ? percentText(b.share) : null;
+            }}
+          />
+        </ChartCard>
+      </div>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-2">
+        <ChartCard
+          index={2}
+          icon={<CalendarClock />}
+          tone="violet"
+          title={t("أيام الأسبوع", "Days of the week")}
+          subtitle={
+            bestDay != null
+              ? t(`أفضل يوم: ${days[bestDay]}`, `Best day: ${days[bestDay]}`)
+              : undefined
+          }
+        >
+          {r.weekday.every((d) => d.revenue === 0) ? (
+            <EmptyChart isAr={isAr} />
+          ) : (
+            <div className="h-64" dir="ltr">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={insights?.weekday ?? []}>
-                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="day"
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-                  />
+                <BarChart data={weekday} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
+                  <XAxis dataKey="label" {...axisProps} interval={0} />
+                  {yAxis()}
                   <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any, name: any) =>
-                      name === chartLabels.revenue
-                        ? [money(Number(val)), name]
-                        : [`${num(Number(val))} ${chartLabels.orders}`, name]
-                    }
+                    cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                    content={<ChartTooltip formatters={{ orders: (v) => countText(v) }} />}
                   />
-                  <Bar dataKey="revenue" name={chartLabels.revenue} radius={[8, 8, 0, 0]}>
-                    {(insights?.weekday ?? []).map((_, i) => (
-                      <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+                  <Bar
+                    dataKey="revenue"
+                    name={t("المبيعات", "Sales")}
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={42}
+                    {...CHART_ANIMATION}
+                  >
+                    {weekday.map((d) => (
+                      <Cell
+                        key={d.day}
+                        fill={d.day === bestDay ? "var(--chart-4)" : "var(--chart-1)"}
+                        fillOpacity={d.day === bestDay ? 1 : 0.7}
+                      />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm">
-          <h3 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-            <Activity className="size-4 text-chart-4" />{" "}
-            {isAr ? "ساعات الذروة التشغيلية" : "Peak Hours"}
-          </h3>
-          <p className="text-xs text-muted-foreground mb-3">
-            {isAr ? "توزيع الإيراد على مدار 24 ساعة" : "Revenue throughout the day"}
-          </p>
-          <div className="h-64 w-full">
-            {(insights?.hourly.reduce((a, h) => a + h.revenue, 0) ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
+            </div>
+          )}
+        </ChartCard>
+        <ChartCard
+          index={3}
+          icon={<Clock3 />}
+          tone="sky"
+          title={t("ساعات اليوم", "Hours of the day")}
+          subtitle={
+            r.peak.hour != null
+              ? t(
+                  `الذروة ${formatHour(r.peak.hour, true)}`,
+                  `Peak ${formatHour(r.peak.hour, false)}`,
+                )
+              : undefined
+          }
+        >
+          {r.hourly.every((h) => h.revenue === 0) ? (
+            <EmptyChart isAr={isAr} />
+          ) : (
+            <div className="h-64" dir="ltr">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={insights?.hourly ?? []}>
+                <ComposedChart data={hourly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="peakHourGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="oklch(0.68 0.2 340)" stopOpacity={0.5} />
-                      <stop offset="100%" stopColor="oklch(0.68 0.2 340)" stopOpacity={0.0} />
+                    <linearGradient id="hourFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.45} />
+                      <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="hour"
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={10}
-                    tickLine={false}
-                    axisLine={false}
-                    interval={2}
-                  />
-                  <YAxis
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-                  />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
+                  <XAxis dataKey="label" {...axisProps} interval={2} />
+                  {yAxis()}
                   <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any) => [money(Number(val)), chartLabels.revenue]}
+                    content={<ChartTooltip formatters={{ orders: (v) => countText(v) }} />}
                   />
                   <Area
                     type="monotone"
                     dataKey="revenue"
-                    name={chartLabels.revenue}
-                    stroke="oklch(0.68 0.2 340)"
+                    name={t("المبيعات", "Sales")}
+                    stroke="var(--chart-2)"
                     strokeWidth={2.5}
-                    fill="url(#peakHourGrad)"
+                    fill="url(#hourFill)"
+                    {...CHART_ANIMATION}
                   />
-                </AreaChart>
+                </ComposedChart>
               </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Fourth row: top products & warehouses */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 mb-6">
-        <div className="panel-elevated p-5 sm:p-6 lg:col-span-2 rounded-3xl border border-border/80 shadow-sm">
-          <h3 className="text-sm sm:text-base font-bold mb-1 flex items-center gap-1.5">
-            <Package className="size-4 text-primary" />{" "}
-            {isAr ? "أفضل 10 منتجات مبيعاً" : "Top 10 Products"}
-          </h3>
-          <p className="text-xs text-muted-foreground mb-4">
-            {isAr ? "مرتبة تنازلياً حسب إجمالي الإيراد المحقق" : "Ranked by revenue"}
-          </p>
-          <div className="space-y-2.5">
-            {(insights?.topProducts.length ?? 0) === 0 ? (
-              <div className="grid place-items-center py-10 text-xs text-muted-foreground">
-                {t("common.no_data")}
-              </div>
-            ) : (
-              insights!.topProducts.map((tp, i) => {
-                const max = insights!.topProducts[0].total || 1;
-                const pct = (tp.total / max) * 100;
-                const name = isAr
-                  ? tp.product?.name_ar || tp.product?.name
-                  : tp.product?.name || tp.product?.name_ar;
-                return (
-                  <div
-                    key={i}
-                    className="rounded-2xl border border-border/70 bg-card p-3 shadow-xs"
-                  >
-                    <div className="mb-2 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-black ${
-                            i < 3
-                              ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-xs"
-                              : "bg-surface-2 text-muted-foreground"
-                          }`}
-                        >
-                          {i + 1}
-                        </span>
-                        <span className="truncate font-semibold text-foreground">{name}</span>
-                      </div>
-                      <span className="font-mono font-bold text-muted-foreground shrink-0">
-                        {num(tp.qty)} × · <span className="text-foreground">{money(tp.total)}</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-primary via-chart-4 to-chart-2"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* Warehouse Distribution */}
-        <div className="panel-elevated p-5 sm:p-6 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold mb-1 flex items-center gap-1.5">
-              <Layers className="size-4 text-cyan-500" />
-              {isAr ? "توزيع كميات المخازن" : "Warehouse Distribution"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr ? "توزيع بضاعة المخزون حسب المستودع" : "Stock quantity split"}
-            </p>
-          </div>
-          <div className="h-56 w-full">
-            {(insights?.warehouses.length ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={insights?.warehouses ?? []}
-                    dataKey="qty"
-                    nameKey="name"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={3}
-                    stroke="none"
-                  >
-                    {(insights?.warehouses ?? []).map((_, i) => (
-                      <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any, name: any) => [
-                      `${num(Number(val))} ${chartLabels.quantity}`,
-                      name,
-                    ]}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-          <div className="mt-2 space-y-1.5 border-t border-border/50 pt-2">
-            {(insights?.warehouses ?? []).map((w, i) => (
-              <div key={w.name} className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <span
-                    className="size-2 rounded-full"
-                    style={{ background: PALETTE[i % PALETTE.length] }}
-                  />
-                  <span className="truncate">{w.name}</span>
-                </span>
-                <span className="font-mono font-bold text-foreground">{num(w.qty)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Fifth row: Payment methods + Expense categories */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 mb-6">
-        {/* Payment Methods */}
-        <div className="panel-elevated p-5 sm:p-6 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold mb-1 flex items-center gap-1.5">
-              <Wallet className="size-4 text-chart-3" />{" "}
-              {isAr ? "طرق الدفع والتحصيل" : "Payment Methods"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr ? "توزيع المبالغ المحصلة حسب قناة الدفع" : "Collected split"}
-            </p>
-          </div>
-          <div className="h-56 w-full">
-            {(insights?.payment.length ?? 0) === 0 ? (
-              emptyState(lang)
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={insights?.payment ?? []}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={3}
-                    stroke="none"
-                  >
-                    {(insights?.payment ?? []).map((_, i) => (
-                      <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any, name: any) => [money(Number(val)), name]}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-          {(insights?.payment.length ?? 0) > 0 && (
-            <div className="mt-2 space-y-1.5 border-t border-border/50 pt-2">
-              {(insights?.payment ?? []).map((p, i) => (
-                <div key={p.name} className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ background: PALETTE[i % PALETTE.length] }}
-                    />
-                    <span className="truncate">{p.name}</span>
-                  </span>
-                  <span className="font-mono font-bold text-foreground">{money(p.value)}</span>
-                </div>
-              ))}
             </div>
           )}
-        </div>
+        </ChartCard>
+      </div>
+    </div>
+  );
+}
 
-        {/* Expenses by Category */}
-        <div className="panel-elevated p-5 sm:p-6 rounded-3xl border border-border/80 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold mb-1 flex items-center gap-1.5">
-              <TrendingDown className="size-4 text-rose-500" />{" "}
-              {isAr ? "المصروفات حسب التصنيف" : "Expenses by Category"}
-            </h3>
-            <p className="text-xs text-muted-foreground mb-3">
-              {isAr
-                ? `إجمالي: ${money(insights?.totalExp ?? 0)}`
-                : `Total: ${money(insights?.totalExp ?? 0)}`}
+/* ================================================================== */
+/* الأصناف                                                             */
+/* ================================================================== */
+
+type ProductSort = "revenue" | "profit" | "qty" | "margin";
+
+function ProductsTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const [sort, setSort] = useState<ProductSort>("revenue");
+  const sorted = useMemo(() => {
+    const list = [...r.products];
+    list.sort((a, b) =>
+      sort === "margin" ? (b.margin ?? -Infinity) - (a.margin ?? -Infinity) : b[sort] - a[sort],
+    );
+    return list.slice(0, 15);
+  }, [r.products, sort]);
+  const max = Math.max(
+    ...sorted.map((p) => Math.abs(sort === "margin" ? (p.margin ?? 0) : p[sort])),
+    1,
+  );
+  const lowMargin = r.products
+    .filter((p) => p.margin != null && p.revenue > 0)
+    .sort((a, b) => (a.margin ?? 0) - (b.margin ?? 0))
+    .slice(0, 6);
+  const top20 = (() => {
+    // تركيز الإيراد: كم صنفًا يصنع 80% من الإيراد (قاعدة باريتو).
+    let acc = 0;
+    let count = 0;
+    for (const p of [...r.products].sort((a, b) => b.revenue - a.revenue)) {
+      if (acc >= 80) break;
+      acc += p.share;
+      count += 1;
+    }
+    return count;
+  })();
+
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatTile
+          icon={<Tags />}
+          label={t("أصناف بيعت", "Items sold")}
+          value={countText(r.products.length)}
+        />
+        <StatTile
+          icon={<Crown />}
+          tone="warn"
+          label={t("تصنع 80% من الإيراد", "Make 80% of revenue")}
+          value={`${countText(top20)} ${t("صنف", "items")}`}
+          hint={
+            r.products.length
+              ? percentText((top20 / r.products.length) * 100) + t(" من الأصناف", " of items")
+              : undefined
+          }
+        />
+        <StatTile
+          icon={<TrendingUp />}
+          tone="good"
+          label={t("مجمل الربح", "Gross profit")}
+          value={money(r.kpis.grossProfit.value)}
+        />
+        <StatTile
+          icon={<BadgePercent />}
+          label={t("متوسط الهامش", "Average margin")}
+          value={percentText(r.kpis.grossMargin.value)}
+        />
+      </div>
+
+      <ChartCard
+        index={0}
+        icon={<Tags />}
+        title={t("أداء الأصناف", "Item performance")}
+        subtitle={t("أفضل 15 صنفًا حسب الترتيب المختار", "Top 15 by the selected order")}
+        actions={
+          <MiniToggle
+            value={sort}
+            onChange={setSort}
+            items={[
+              { value: "revenue", label: t("الإيراد", "Revenue") },
+              { value: "profit", label: t("الربح", "Profit") },
+              { value: "qty", label: t("الكمية", "Qty") },
+              { value: "margin", label: t("الهامش", "Margin") },
+            ]}
+          />
+        }
+        bodyClassName="p-0 sm:p-0"
+      >
+        {!sorted.length ? (
+          <div className="p-4">
+            <EmptyChart isAr={isAr} />
+          </div>
+        ) : (
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full min-w-[720px] text-xs">
+              <thead>
+                <tr className="border-b border-border/60 text-[10.5px] text-muted-foreground">
+                  <th className="px-4 py-2.5 text-start font-semibold">{t("الصنف", "Item")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">{t("الكمية", "Qty")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">{t("الإيراد", "Revenue")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">{t("التكلفة", "Cost")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">{t("الربح", "Profit")}</th>
+                  <th className="px-3 py-2.5 text-center font-semibold">{t("الهامش", "Margin")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">
+                    {t("يكفي المخزون", "Stock cover")}
+                  </th>
+                  <th className="w-36 px-4 py-2.5 font-semibold" />
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((p, i) => {
+                  const v = sort === "margin" ? (p.margin ?? 0) : p[sort];
+                  return (
+                    <tr
+                      key={p.id}
+                      className="analytics-rise border-b border-border/40 transition-colors last:border-0 hover:bg-muted/30"
+                      style={{ animationDelay: `${i * 35}ms` }}
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <RankBadge rank={i + 1} />
+                          <div className="min-w-0">
+                            <div className="max-w-[220px] truncate font-semibold text-foreground">
+                              {p.name}
+                            </div>
+                            <div className="truncate text-[10.5px] text-muted-foreground">
+                              {p.category}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-end font-mono tabular-nums">
+                        {countText(p.qty)}
+                      </td>
+                      <td className="px-3 py-2.5 text-end font-mono font-bold tabular-nums">
+                        {money(p.revenue)}
+                      </td>
+                      <td className="px-3 py-2.5 text-end font-mono tabular-nums text-muted-foreground">
+                        {money(p.cost)}
+                      </td>
+                      <td
+                        className={cn(
+                          "px-3 py-2.5 text-end font-mono font-bold tabular-nums",
+                          p.profit < 0
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-emerald-600 dark:text-emerald-400",
+                        )}
+                      >
+                        {money(p.profit)}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <MarginBadge margin={p.margin} />
+                      </td>
+                      <td className="px-3 py-2.5 text-end text-[11px] text-muted-foreground tabular-nums">
+                        {p.coverDays == null
+                          ? "—"
+                          : p.coverDays > 365
+                            ? t("+سنة", "1y+")
+                            : `${toSystemDigits(Math.round(p.coverDays))} ${t("يوم", "d")}`}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <GrowBar pct={(Math.abs(v) / max) * 100} color={colorAt(i)} index={i} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </ChartCard>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-2">
+        <ChartCard
+          index={1}
+          icon={<TrendingDown />}
+          tone="rose"
+          title={t("أضعف الهوامش", "Thinnest margins")}
+          subtitle={t("أصناف تستحق مراجعة السعر أو التكلفة", "Worth reviewing price or cost")}
+        >
+          <RankedList
+            rows={lowMargin.map((p) => ({ key: p.id, name: p.name, value: p.margin ?? 0 }))}
+            isAr={isAr}
+            format={(v) => percentText(v)}
+            scaleMax={100}
+            meta={(row) => money(lowMargin.find((p) => p.id === row.key)?.revenue ?? 0)}
+          />
+        </ChartCard>
+        <ChartCard
+          index={2}
+          icon={<ShoppingBag />}
+          tone="emerald"
+          title={t("الأكثر طلبًا بالكمية", "Most wanted by quantity")}
+          subtitle={t("ما يخرج من الرفوف أسرع", "What leaves the shelf fastest")}
+        >
+          <RankedList
+            rows={[...r.products]
+              .sort((a, b) => b.qty - a.qty)
+              .slice(0, 6)
+              .map((p) => ({ key: p.id, name: p.name, value: p.qty }))}
+            isAr={isAr}
+            format={(v) => countText(v)}
+          />
+        </ChartCard>
+      </div>
+    </div>
+  );
+}
+
+function MarginBadge({ margin }: { margin: number | null }) {
+  if (margin == null) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-14 justify-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums",
+        margin < 0
+          ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
+          : margin < 10
+            ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+            : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+      )}
+    >
+      {percentText(margin)}
+    </span>
+  );
+}
+
+/* ================================================================== */
+/* العملاء                                                             */
+/* ================================================================== */
+
+function CustomersTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const c = r.customers;
+  const named = r.kpis.grossSales.value - c.walkInRevenue;
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatTile
+          icon={<Users />}
+          label={t("عملاء اشتروا", "Buying customers")}
+          value={countText(c.active)}
+        />
+        <StatTile
+          icon={<UserPlus />}
+          tone="good"
+          label={t("عملاء جدد", "New customers")}
+          value={countText(c.newCount)}
+        />
+        <StatTile
+          icon={<UserMinus />}
+          tone="warn"
+          label={t("لم يعودوا", "Didn't return")}
+          value={r.compareRange ? countText(c.lapsed) : "—"}
+          hint={r.compareRange ? undefined : t("فعّل المقارنة", "Turn on comparison")}
+        />
+        <StatTile
+          icon={<Wallet />}
+          tone="bad"
+          label={t("ذمم العملاء الحالية", "Current receivables")}
+          value={money(c.receivables)}
+          hint={`${countText(c.debtors)} ${t("عميل مدين", "debtors")}`}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-3">
+        <ChartCard
+          index={0}
+          icon={<Crown />}
+          tone="violet"
+          title={t("شرائح العملاء", "Customer segments")}
+          subtitle={t("حسب التكرار والقيمة في الفترة", "By frequency and value in the period")}
+        >
+          <DonutBreakdown
+            rows={c.segments}
+            isAr={isAr}
+            centerLabel={t("عميل", "customers")}
+            format={(v) => countText(v)}
+          />
+        </ChartCard>
+
+        <ChartCard
+          index={1}
+          icon={<Gauge />}
+          tone="sky"
+          title={t("جودة التحصيل", "Collection quality")}
+          subtitle={t("المحصّل من مبيعات الفترة", "Collected from the period's sales")}
+        >
+          <div className="flex flex-col items-center gap-4">
+            <RingGauge
+              value={r.kpis.collectionRate.value}
+              label={t("نسبة التحصيل", "Collection rate")}
+              color={
+                r.kpis.collectionRate.value >= 70 ? "oklch(0.7 0.17 155)" : "oklch(0.75 0.16 70)"
+              }
+            />
+            <div className="grid w-full grid-cols-2 gap-2 text-center text-xs">
+              <div className="rounded-2xl bg-muted/40 p-2.5">
+                <div className="text-[10.5px] text-muted-foreground">
+                  {t("عملاء مسجّلون", "Named customers")}
+                </div>
+                <div className="font-mono font-bold tabular-nums">
+                  {percentText(
+                    r.kpis.grossSales.value ? (named / r.kpis.grossSales.value) * 100 : 0,
+                  )}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-muted/40 p-2.5">
+                <div className="text-[10.5px] text-muted-foreground">
+                  {t("بيع نقدي عابر", "Walk-in")}
+                </div>
+                <div className="font-mono font-bold tabular-nums">
+                  {countText(c.walkInOrders)} {t("فاتورة", "inv.")}
+                </div>
+              </div>
+            </div>
+          </div>
+        </ChartCard>
+
+        <ChartCard
+          index={2}
+          icon={<TrendingUp />}
+          tone="emerald"
+          title={t("تركيز المبيعات", "Sales concentration")}
+          subtitle={t("حصة أكبر 5 عملاء", "Share of the top 5 customers")}
+        >
+          <div className="flex flex-col items-center gap-3">
+            <RingGauge
+              value={c.top.slice(0, 5).reduce((a, x) => a + x.share, 0)}
+              label={t("من مبيعات العملاء المسجّلين", "Of named-customer sales")}
+              color="var(--chart-4)"
+            />
+            <p className="text-center text-[11px] leading-4 text-muted-foreground">
+              {t(
+                "كلما ارتفعت النسبة زاد اعتمادك على عدد قليل من العملاء.",
+                "The higher it is, the more you depend on a few customers.",
+              )}
             </p>
           </div>
-          <div className="h-56 w-full">
-            {(insights?.expByCat.length ?? 0) === 0 ? (
-              emptyState(lang)
+        </ChartCard>
+      </div>
+
+      <ChartCard
+        index={3}
+        icon={<Users />}
+        title={t("أفضل العملاء", "Top customers")}
+        subtitle={t("حسب صافي المشتريات في الفترة", "By net purchases in the period")}
+        bodyClassName="p-0 sm:p-0"
+      >
+        {!c.top.length ? (
+          <div className="p-4">
+            <EmptyChart isAr={isAr} />
+          </div>
+        ) : (
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full min-w-[640px] text-xs">
+              <thead>
+                <tr className="border-b border-border/60 text-[10.5px] text-muted-foreground">
+                  <th className="px-4 py-2.5 text-start font-semibold">
+                    {t("العميل", "Customer")}
+                  </th>
+                  <th className="px-3 py-2.5 text-end font-semibold">
+                    {t("الفواتير", "Invoices")}
+                  </th>
+                  <th className="px-3 py-2.5 text-end font-semibold">{t("المشتريات", "Spend")}</th>
+                  <th className="px-3 py-2.5 text-end font-semibold">
+                    {t("متوسط الفاتورة", "Avg.")}
+                  </th>
+                  <th className="px-3 py-2.5 text-end font-semibold">
+                    {t("الرصيد الحالي", "Balance")}
+                  </th>
+                  <th className="px-3 py-2.5 text-end font-semibold">
+                    {t("آخر شراء", "Last purchase")}
+                  </th>
+                  <th className="w-32 px-4 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {c.top.slice(0, 12).map((x, i) => (
+                  <tr
+                    key={x.id}
+                    className="analytics-rise border-b border-border/40 last:border-0 hover:bg-muted/30"
+                    style={{ animationDelay: `${i * 35}ms` }}
+                  >
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <RankBadge rank={i + 1} />
+                        <span className="max-w-[220px] truncate font-semibold">{x.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-end font-mono tabular-nums">
+                      {countText(x.orders)}
+                    </td>
+                    <td className="px-3 py-2.5 text-end font-mono font-bold tabular-nums">
+                      {money(x.spend)}
+                    </td>
+                    <td className="px-3 py-2.5 text-end font-mono tabular-nums text-muted-foreground">
+                      {money(x.avg)}
+                    </td>
+                    <td
+                      className={cn(
+                        "px-3 py-2.5 text-end font-mono tabular-nums",
+                        x.balance > 0.005
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {money(x.balance)}
+                    </td>
+                    <td className="px-3 py-2.5 text-end text-[11px] text-muted-foreground tabular-nums">
+                      {toSystemDigits(x.lastAt.slice(0, 10))}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <GrowBar
+                        pct={x.share * (100 / Math.max(c.top[0]?.share || 1, 1))}
+                        color={colorAt(i)}
+                        index={i}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </ChartCard>
+    </div>
+  );
+}
+
+/* ================================================================== */
+/* المخزون                                                             */
+/* ================================================================== */
+
+function InventoryTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const inv = r.inventory;
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatTile
+          icon={<Warehouse />}
+          label={t("قيمة المخزون بالتكلفة", "Stock value at cost")}
+          value={money(inv.value)}
+          hint={`${countText(inv.units)} ${t("وحدة", "units")}`}
+        />
+        <StatTile
+          icon={<RefreshCw />}
+          tone="good"
+          label={t("دوران المخزون السنوي", "Annual stock turns")}
+          value={inv.turnover == null ? "—" : `${toSystemDigits(inv.turnover.toFixed(1))}×`}
+          hint={
+            inv.turnover
+              ? `${t("يُباع كل", "Sells through every")} ${toSystemDigits(Math.round(365 / inv.turnover))} ${t("يوم", "days")}`
+              : undefined
+          }
+        />
+        <StatTile
+          icon={<AlertTriangle />}
+          tone="warn"
+          label={t("يحتاج إعادة طلب", "Needs reorder")}
+          value={countText(inv.outOfStock.length + inv.lowStock.length)}
+          hint={`${countText(inv.outOfStock.length)} ${t("نفد", "out")} · ${countText(inv.lowStock.length)} ${t("منخفض", "low")}`}
+        />
+        <StatTile
+          icon={<Archive />}
+          tone="bad"
+          label={t("مخزون راكد", "Idle stock")}
+          value={money(inv.slowValue)}
+          hint={`${countText(inv.slowMovers.length)} ${t("صنف بلا مبيعات في الفترة", "items unsold this period")}`}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-3">
+        <ChartCard
+          index={0}
+          icon={<Warehouse />}
+          tone="sky"
+          title={t("قيمة المخزون حسب المستودع", "Stock value by warehouse")}
+        >
+          <DonutBreakdown
+            rows={inv.warehouses}
+            isAr={isAr}
+            centerLabel={t("قيمة المخزون", "Stock value")}
+          />
+        </ChartCard>
+        <ChartCard
+          index={1}
+          icon={<PackageX />}
+          tone="rose"
+          title={t("نفد أو قارب على النفاد", "Out or running low")}
+          subtitle={t("قارن الكمية بالحد الأدنى للصنف", "Quantity vs the item's minimum")}
+        >
+          <StockList
+            isAr={isAr}
+            rows={[...inv.outOfStock, ...inv.lowStock].slice(0, 8)}
+            mode="reorder"
+          />
+        </ChartCard>
+        <ChartCard
+          index={2}
+          icon={<Archive />}
+          tone="amber"
+          title={t("أصناف راكدة", "Idle items")}
+          subtitle={t("في المخزون ولم تُبع في الفترة", "In stock, unsold in the period")}
+        >
+          <StockList isAr={isAr} rows={inv.slowMovers.slice(0, 8)} mode="idle" />
+        </ChartCard>
+      </div>
+    </div>
+  );
+}
+
+function StockList({
+  rows,
+  isAr,
+  mode,
+}: {
+  rows: { id: string; name: string; qty: number; minStock: number; value: number }[];
+  isAr: boolean;
+  mode: "reorder" | "idle";
+}) {
+  if (!rows.length) {
+    return (
+      <EmptyChart
+        isAr={isAr}
+        label={
+          mode === "reorder"
+            ? isAr
+              ? "كل الأصناف فوق الحد الأدنى"
+              : "Every item is above its minimum"
+            : isAr
+              ? "لا أصناف راكدة — كل المخزون يتحرك"
+              : "No idle items — all stock is moving"
+        }
+      />
+    );
+  }
+  return (
+    <ul className="space-y-2.5">
+      {rows.map((s, i) => {
+        const pct =
+          mode === "reorder" ? (s.minStock > 0 ? (Math.max(0, s.qty) / s.minStock) * 100 : 0) : 100;
+        return (
+          <li key={s.id}>
+            <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+              <span className="truncate font-semibold text-foreground">{s.name}</span>
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-[11px] font-bold tabular-nums",
+                  mode === "reorder" && s.qty <= 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-muted-foreground",
+                )}
+              >
+                {mode === "reorder"
+                  ? s.qty <= 0
+                    ? isAr
+                      ? "نفد"
+                      : "Out"
+                    : `${countText(s.qty)} / ${countText(s.minStock)}`
+                  : money(s.value)}
+              </span>
+            </div>
+            {mode === "reorder" ? (
+              <GrowBar
+                pct={pct}
+                index={i}
+                color={s.qty <= 0 ? "oklch(0.64 0.21 17)" : "oklch(0.75 0.16 70)"}
+              />
             ) : (
+              <div className="text-[10.5px] text-muted-foreground">
+                {countText(s.qty)} {isAr ? "وحدة" : "units"}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/* ================================================================== */
+/* المصروفات                                                           */
+/* ================================================================== */
+
+function ExpensesTab({ r, isAr }: { r: AnalyticsResult; isAr: boolean }) {
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const k = r.kpis;
+  const ratio = k.netSales.value ? (k.expenses.value / k.netSales.value) * 100 : 0;
+  const hasFlow = r.timeline.some((p) => p.expenses > 0 || p.purchases > 0);
+  return (
+    <div className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatTile
+          icon={<Receipt />}
+          tone="bad"
+          label={t("المصروفات التشغيلية", "Operating expenses")}
+          value={money(k.expenses.value)}
+        />
+        <StatTile
+          icon={<Truck />}
+          label={t("المشتريات", "Purchases")}
+          value={money(k.purchases.value)}
+        />
+        <StatTile
+          icon={<BadgePercent />}
+          tone="warn"
+          label={t("المصروفات من المبيعات", "Expenses to sales")}
+          value={percentText(ratio)}
+        />
+        <StatTile
+          icon={<Coins />}
+          tone={k.netProfit.value >= 0 ? "good" : "bad"}
+          label={t("صافي الربح التشغيلي", "Operating profit")}
+          value={money(k.netProfit.value)}
+        />
+      </div>
+
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-3">
+        <ChartCard
+          index={0}
+          className="xl:col-span-2"
+          icon={<Activity />}
+          tone="rose"
+          title={t("المصروفات والمشتريات عبر الزمن", "Expenses and purchases over time")}
+        >
+          {!hasFlow ? (
+            <EmptyChart isAr={isAr} />
+          ) : (
+            <div className="h-72" dir="ltr">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={insights?.expByCat.slice(0, 6) ?? []}>
-                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={10}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <YAxis
-                    stroke={CHART_AXIS_STROKE}
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-                  />
+                <BarChart
+                  data={r.timeline}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                  barGap={3}
+                >
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} />
+                  <XAxis dataKey="label" {...axisProps} minTickGap={18} />
+                  {yAxis()}
                   <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any) => [money(Number(val)), chartLabels.expenses]}
+                    cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                    content={<ChartTooltip />}
                   />
-                  <Bar dataKey="value" fill="oklch(0.65 0.2 20)" radius={[8, 8, 0, 0]} />
+                  <Bar
+                    dataKey="purchases"
+                    name={t("المشتريات", "Purchases")}
+                    fill="var(--chart-1)"
+                    fillOpacity={0.75}
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={16}
+                    {...CHART_ANIMATION}
+                  />
+                  <Bar
+                    dataKey="expenses"
+                    name={t("المصروفات", "Expenses")}
+                    fill="oklch(0.66 0.19 20)"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={16}
+                    {...CHART_ANIMATION}
+                    animationBegin={150}
+                  />
                 </BarChart>
               </ResponsiveContainer>
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </ChartCard>
+        <ChartCard
+          index={1}
+          icon={<Receipt />}
+          tone="rose"
+          title={t("المصروفات حسب التصنيف", "Expenses by category")}
+        >
+          <DonutBreakdown
+            rows={r.expenseCategories}
+            isAr={isAr}
+            centerLabel={t("المصروفات", "Expenses")}
+            limit={5}
+          />
+        </ChartCard>
       </div>
-    </>
-  );
-}
-
-function emptyState(lang: string) {
-  return (
-    <div className="grid h-full place-items-center text-xs text-muted-foreground py-6">
-      {lang === "ar" ? "لا توجد بيانات مسجلة لهذه الفترة" : "No data recorded for this period"}
     </div>
   );
-}
-
-function chartSkeleton() {
-  return (
-    <div className="flex h-full w-full items-center justify-center">
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-    </div>
-  );
-}
-
-function localDayKey(input: string | Date): string {
-  const d = typeof input === "string" ? new Date(input) : input;
-  if (Number.isNaN(d.getTime())) return "";
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function paymentMethodLabel(method: string | null | undefined, isAr: boolean): string {
-  // Reads the catalogue instead of a local map. The map that used to sit here
-  // knew cash/card/bank_transfer/bank/credit only, so a mobile-money sale —
-  // which the till has been able to take for a long time — rendered as the raw
-  // string "mobile_money", and a cheque rendered as "cheque".
-  return paymentMethodLabelFromCatalog(method, isAr ? "ar" : "en");
 }
