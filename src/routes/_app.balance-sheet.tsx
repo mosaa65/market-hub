@@ -13,6 +13,7 @@ import { exportToCSV } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
 import { Printer, Landmark, Wallet, FileSpreadsheet } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 /**
  * T-15: الميزانية العمومية من دفتر الأستاذ.
@@ -340,6 +341,42 @@ function BalanceSheetPage() {
       />
 
       <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <VortexMetricCard
+            title={lang === "ar" ? "إجمالي الأصول" : "Total assets"}
+            value={bs.totalAssets}
+            type="currency"
+            tone="success"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "إجمالي الخصوم" : "Total liabilities"}
+            value={bs.totalLiabilities}
+            type="currency"
+            tone="danger"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "حقوق الملكية" : "Equity"}
+            value={bs.equity}
+            type="currency"
+            tone="info"
+            tinted
+            loading={loading}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "فارق المطابقة" : "Reconciliation gap"}
+            value={Math.abs(bs.difference)}
+            type="currency"
+            tone={bs.difference === 0 ? "success" : "danger"}
+            tinted
+            highlight
+            loading={loading}
+          />
+        </div>
+
         {/* Main Grid: Assets vs Liabilities & Equity */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* ASSETS */}
