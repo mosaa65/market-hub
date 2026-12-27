@@ -18,6 +18,7 @@
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
+import { formatBusinessDateTime } from "@/lib/time/business-date";
 import { openPrintWindow } from "@/lib/print/print-window";
 import { reportValueLabel } from "../labels-ar";
 import {
@@ -106,7 +107,7 @@ function cellHtml(
       return num(s.includes("T") ? s.split("T")[0] : s);
     }
     case "datetime":
-      return num(formatFormalDateTime(String(val)).full);
+      return num(formatBusinessDateTime(String(val)).full);
     default:
       return null;
   }
@@ -164,6 +165,7 @@ export function generateReportPrintHtml(
           { label: "الرصيد الافتتاحي", html: num(fmtQty(metrics.openingBalance)) },
           { label: "إجمالي الوارد (+)", html: num(fmtQty(metrics.totalInbound)), tone: "pos" },
           { label: "إجمالي الصادر (−)", html: num(fmtQty(metrics.totalOutbound)), tone: "neg" },
+          ...(metrics.netMovement !== undefined && metrics.netMovement !== null ? [{ label: "صافي الحركة", html: num(fmtQty(metrics.netMovement)) }] : []),
           { label: "الرصيد الختامي", html: num(fmtQty(metrics.closingBalance)), tone: "ink" },
         ]
       : [];
@@ -171,6 +173,7 @@ export function generateReportPrintHtml(
     "openingBalance",
     "totalInbound",
     "totalOutbound",
+    "netMovement",
     "closingBalance",
   ]);
   const visibleMetrics = (definition.metrics ?? []).filter(

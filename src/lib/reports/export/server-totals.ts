@@ -30,6 +30,8 @@ export const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   quantity: ["totalQuantity"],
   inbound_quantity: ["totalInbound"],
   outbound_quantity: ["totalOutbound"],
+  inbound_value: ["totalInboundValue"],
+  outbound_value: ["totalOutboundValue"],
   tax: ["totalTax"],
   invoice_count: ["invoiceCount"],
   gross_purchases: ["grossPurchases"],

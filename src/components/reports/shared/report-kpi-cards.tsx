@@ -8,7 +8,9 @@ import {
   PackageCheck,
   PackageOpen,
   TicketPercent,
+  Activity,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { DashboardStatCard } from "@/components/dashboard/dashboard-sections";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
@@ -29,7 +31,11 @@ const KPI_ICONS: Record<string, React.ReactNode> = {
   openingBalance: <PackageOpen />,
   totalInbound: <ArrowDownToLine />,
   totalOutbound: <ArrowUpFromLine />,
+  netMovement: <Activity />,
   closingBalance: <PackageCheck />,
+  totalInboundValue: <Wallet />,
+  totalOutboundValue: <Coins />,
+  closingInventoryValue: <Package />,
 };
 
 export function formatKpi(kpi: Pick<ReportKpi, "value" | "kind">, currency: string): string {

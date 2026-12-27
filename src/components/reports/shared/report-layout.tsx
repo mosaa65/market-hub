@@ -18,6 +18,8 @@ export interface ReportLayoutProps {
   toolbar: Omit<ReportToolbarProps, "onPrint" | "onExport">;
   /** بيانات الطباعة والتصدير؛ بدونها لا يظهر الزران. */
   exportPayload?: ReportExportPayload;
+  /** جلب كامل النتائج المفلترة عند التصدير أو الطباعة. */
+  loadFullExportPayload?: () => Promise<ReportExportPayload>;
   children: ReactNode;
   /** الترقيم أسفل الجدول. */
   footer?: ReactNode;
@@ -41,6 +43,7 @@ export function ReportLayout({
   kpis,
   toolbar,
   exportPayload,
+  loadFullExportPayload,
   children,
   footer,
 }: ReportLayoutProps) {
@@ -100,6 +103,7 @@ export function ReportLayout({
           open={exportOpen}
           onOpenChange={setExportOpen}
           payload={exportPayload}
+          loadFullPayload={loadFullExportPayload}
           defaultMode={exportMode}
         />
       ) : null}

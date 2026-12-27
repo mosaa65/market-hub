@@ -11,6 +11,9 @@
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
+import { formatBusinessDateTime } from "@/lib/time/business-date";
+import { reportValueLabel } from "../labels-ar";
+import { serverTotalFor } from "./server-totals";
 
 function escapeXml(unsafe: any): string {
   if (unsafe === undefined || unsafe === null) return "";
@@ -30,8 +33,9 @@ export function generateReportExcelXml(payload: ReportExportPayload): string {
     appliedFilters,
     currencySymbol = getCompanyCurrencySymbol(),
   } = payload;
+  const visibleKeys = payload.visibleColumnKeys ? new Set(payload.visibleColumnKeys) : null;
   const exportableCols: ReportColumnDefinition[] = definition.columns.filter(
-    (c) => c.exportable !== false,
+    (c) => c.exportable !== false && (!visibleKeys || visibleKeys.has(c.key)),
   );
 
   let xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -131,6 +135,18 @@ export function generateReportExcelXml(payload: ReportExportPayload): string {
     <Cell ss:StyleID="MetaLabelStyle"><Data ss:Type="String">نطاق التقرير</Data></Cell>
     <Cell ss:StyleID="MetaValueStyle"><Data ss:Type="String">${escapeXml(definition.domain)}</Data></Cell>
    </Row>
+   ${appliedFilters.productName ? `<Row>
+    <Cell ss:StyleID="MetaLabelStyle"><Data ss:Type="String">الصنف</Data></Cell>
+    <Cell ss:StyleID="MetaValueStyle"><Data ss:Type="String">${escapeXml(appliedFilters.productName)}</Data></Cell>
+   </Row>` : ""}
+   ${appliedFilters.warehouseName ? `<Row>
+    <Cell ss:StyleID="MetaLabelStyle"><Data ss:Type="String">المستودع</Data></Cell>
+    <Cell ss:StyleID="MetaValueStyle"><Data ss:Type="String">${escapeXml(appliedFilters.warehouseName)}</Data></Cell>
+   </Row>` : ""}
+   ${appliedFilters.baseUnit ? `<Row>
+    <Cell ss:StyleID="MetaLabelStyle"><Data ss:Type="String">وحدة الأساس</Data></Cell>
+    <Cell ss:StyleID="MetaValueStyle"><Data ss:Type="String">${escapeXml(appliedFilters.baseUnit)}</Data></Cell>
+   </Row>` : ""}
    <Row>
     <Cell ss:StyleID="MetaLabelStyle"><Data ss:Type="String">الفترة المحددة</Data></Cell>
     <Cell ss:StyleID="MetaValueStyle"><Data ss:Type="String">${escapeXml(`من: ${appliedFilters.startDate || "البداية"} إلى: ${appliedFilters.endDate || "الآن"}`)}</Data></Cell>
@@ -193,10 +209,18 @@ export function generateReportExcelXml(payload: ReportExportPayload): string {
         col.dataType === "quantity" ||
         col.dataType === "percentage"
       ) {
-        const numVal = Number(val) || 0;
-        xml += `    <Cell ss:StyleID="DataNumber"><Data ss:Type="Number">${numVal}</Data></Cell>\n`;
+        if (val === null || val === undefined || val === "" || !Number.isFinite(Number(val))) {
+          xml += `    <Cell ss:StyleID="DataText"><Data ss:Type="String">—</Data></Cell>\n`;
+        } else {
+          xml += `    <Cell ss:StyleID="DataNumber"><Data ss:Type="Number">${Number(val)}</Data></Cell>\n`;
+        }
+      } else if (col.dataType === "datetime") {
+        xml += `    <Cell ss:StyleID="DataText"><Data ss:Type="String">${escapeXml(val ? formatBusinessDateTime(String(val)).full : "—")}</Data></Cell>\n`;
+      } else if (col.dataType === "date") {
+        xml += `    <Cell ss:StyleID="DataText"><Data ss:Type="String">${escapeXml(val ? formatBusinessDateTime(String(val), { includeSeconds: false }).date : "—")}</Data></Cell>\n`;
       } else {
-        xml += `    <Cell ss:StyleID="DataText"><Data ss:Type="String">${escapeXml(val ?? "")}</Data></Cell>\n`;
+        const display = val === null || val === undefined || val === "" ? "—" : reportValueLabel(col.key, val, col.valueMap);
+        xml += `    <Cell ss:StyleID="DataText"><Data ss:Type="String">${escapeXml(display)}</Data></Cell>\n`;
       }
     }
     xml += `   </Row>\n`;
@@ -209,8 +233,9 @@ export function generateReportExcelXml(payload: ReportExportPayload): string {
     for (let i = 0; i < exportableCols.length; i++) {
       const col = exportableCols[i];
       if (col.aggregate === "sum") {
-        const sum = rows.reduce((acc, r) => acc + (Number(r[col.key]) || 0), 0);
-        xml += `    <Cell ss:StyleID="TotalRowStyle"><Data ss:Type="Number">${Number(sum.toFixed(3))}</Data></Cell>\n`;
+        const fromServer = serverTotalFor(col.key, metrics);
+        const sum = fromServer !== undefined ? fromServer : rows.reduce((acc, r) => acc + (Number(r[col.key]) || 0), 0);
+        xml += `    <Cell ss:StyleID="TotalRowStyle"><Data ss:Type="Number">${Number(sum.toFixed(6))}</Data></Cell>\n`;
       } else if (i === 0) {
         xml += `    <Cell ss:StyleID="TotalRowStyle"><Data ss:Type="String">الإجمالي العام</Data></Cell>\n`;
       } else {

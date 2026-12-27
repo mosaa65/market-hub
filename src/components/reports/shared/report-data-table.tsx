@@ -1,4 +1,4 @@
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
 import { useNavigate } from "@tanstack/react-router";
@@ -6,6 +6,7 @@ import { useNumberFormatSettings } from "@/hooks/use-number-format";
 import { resolveRowLink, type ReportRowLink } from "@/lib/reports/row-link";
 import { formatQuantity } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
+import { formatBusinessDateTime } from "@/lib/time/business-date";
 import { Ltr } from "@/components/ltr-value";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatAmountNumber } from "@/lib/format-preferences";
@@ -45,6 +46,10 @@ interface ReportDataTableProps {
   trailingRows?: ReportEdgeRow[];
   /** التقرير الذي يحدد وجهة النقر على الصف (فاتورة، كشف حساب، كشف صنف). */
   drillFrom?: Pick<ReportDefinition, "id" | "domain" | "dataSourceName" | "drillDown">;
+  /** تنسيق مخصص اختياري لبعض الخلايا (مثل روابط المستندات وتمييز الوارد/الصادر). */
+  renderCell?: (col: ReportColumnDefinition, row: Record<string, any>, fallback: ReactNode) => ReactNode;
+  /** فتح تفاصيل الصف عند النقر (في حال عدم وجود drillFrom). */
+  onRowClick?: (row: Record<string, any>) => void;
 }
 
 export interface ReportEdgeRow {
@@ -66,6 +71,8 @@ export function ReportDataTable({
   leadingRows = [],
   trailingRows = [],
   drillFrom,
+  renderCell,
+  onRowClick,
 }: ReportDataTableProps) {
   const navigate = useNavigate();
   // يعاد رسم الأرقام فور تغيير دقة العرض أو نمط الأرقام في الإعدادات.
@@ -150,8 +157,12 @@ export function ReportDataTable({
       }
       case "date": {
         const str = String(val);
-        if (str.includes("T")) return str.split("T")[0];
-        return str;
+        if (str.includes("T")) return formatBusinessDateTime(str, { includeSeconds: false }).date;
+        return formatBusinessDateTime(str, { includeSeconds: false }).date;
+      }
+      case "datetime": {
+        const formatted = formatBusinessDateTime(String(val), { includeSeconds: true, isRtl: true });
+        return <Ltr className="font-mono text-[11px]">{toSystemDigits(formatted.full)}</Ltr>;
       }
       case "status_badge": {
         const tone = REPORT_BADGE_TONES[String(val)] ?? "neutral";
@@ -309,24 +320,29 @@ export function ReportDataTable({
 
             {rows.map((row, rIdx) => {
               const link = drillFrom ? resolveRowLink(drillFrom, row) : null;
+              const interactive = Boolean(link || onRowClick);
               return (
                 <tr
                   key={row.id || row.invoice_item_id || row.invoice_id || rIdx}
-                  className={`transition-colors hover:bg-muted/40 ${link ? "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none" : ""}`}
-                  {...(link
+                  className={`transition-colors hover:bg-muted/40 ${interactive ? "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none" : ""}${row.is_cancelled_excluded ? " opacity-60 line-through" : ""}`}
+                  {...(interactive
                     ? {
                         tabIndex: 0,
-                        role: "link",
-                        title: link.label,
-                        "aria-label": link.label,
+                        role: link ? "link" : "button",
+                        title: link ? link.label : "عرض تفاصيل الحركة",
+                        "aria-label": link ? link.label : "عرض تفاصيل الحركة",
                         onClick: (event: MouseEvent<HTMLTableRowElement>) => {
                           // تحديد نص الخلية للنسخ لا يفتح المستند.
                           if (window.getSelection()?.toString()) return;
                           if (event.defaultPrevented) return;
-                          openRow(link);
+                          if (link) openRow(link);
+                          else onRowClick?.(row);
                         },
                         onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => {
-                          if (event.key === "Enter") openRow(link);
+                          if (event.key === "Enter") {
+                            if (link) openRow(link);
+                            else onRowClick?.(row);
+                          }
                         },
                       }
                     : {})}
@@ -344,7 +360,7 @@ export function ReportDataTable({
                         key={col.key}
                         className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
                       >
-                        {formatCellValue(row[col.key], col, row)}
+                        {renderCell ? renderCell(col, row, formatCellValue(row[col.key], col, row)) : formatCellValue(row[col.key], col, row)}
                       </td>
                     );
                   })}

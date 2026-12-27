@@ -45,6 +45,15 @@ export const InventoryMovementsFilterSchema = DateRangeFilterSchema.extend({
   warehouseIds: z.array(z.string().uuid()).optional(),
   movementType: z.string().optional(),
   movementTypes: z.array(z.string()).optional(),
+  documentType: z.string().optional(),
+  documentTypes: z.array(z.string()).optional(),
+  createdBy: z.string().uuid().optional(),
+  documentStatus: z.string().optional(),
+  documentStatuses: z.array(z.string()).optional(),
+  searchScope: z.enum(["all", "document_number", "reference", "note"]).optional(),
+  includeFinancials: z.boolean().optional(),
+  includeCancelled: z.boolean().optional(),
+  forExport: z.boolean().optional(),
   search: z.string().optional(),
 });
 

@@ -19,6 +19,16 @@ export const INVOICE_STATUS_LABELS: Record<string, string> = {
   partially_paid: "مدفوعة جزئيًا",
   unpaid: "غير مدفوعة",
   overdue: "متأخرة",
+  pending: "قيد الانتظار",
+  in_transit: "قيد النقل",
+  in_progress: "قيد التنفيذ",
+  approved: "معتمدة",
+  reversed: "معكوسة",
+  superseded: "مُستبدَلة بتعديل",
+  rejected: "مرفوضة",
+  void: "ملغاة",
+  voided: "ملغاة",
+  canceled: "ملغاة",
 };
 
 export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
@@ -115,6 +125,9 @@ export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> 
   payment_method: PAYMENT_METHOD_LABELS,
   payment_method_name: PAYMENT_METHOD_LABELS,
   costing_method: COSTING_METHOD_LABELS,
+  valuation_method: COSTING_METHOD_LABELS,
+  document_status: INVOICE_STATUS_LABELS,
+  journal_entry_status: INVOICE_STATUS_LABELS,
   item_nature: ITEM_NATURE_LABELS,
   item_class: ITEM_CLASS_LABELS,
   inventory_policy: INVENTORY_POLICY_LABELS,

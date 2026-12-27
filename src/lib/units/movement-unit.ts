@@ -40,18 +40,18 @@ export function movementUnitInfo(
   const unitName =
     (isRtl ? uom?.name_ar || uom?.name : uom?.name || uom?.name_ar) || uom?.short_name || "";
   if (!unitName) return null;
-  return { enteredQuantity: round(entered, 6), unitName, factor: round(factor, 6) };
+  return { enteredQuantity: round(entered, 6), unitName, factor: round(factor, 12) };
 }
 
 /** نص مختصر: «2 كرتون» ، ومع معامل ≠ 1: «2 كرتون × 12». */
 export function formatMovementUnit(info: MovementUnitInfo | null): string | null {
   if (!info) return null;
   const qty = info.enteredQuantity.toLocaleString("en-US", {
-    maximumFractionDigits: 3,
+    maximumFractionDigits: 6,
   });
   if (info.factor === 1) return `${qty} ${info.unitName}`;
   const factor = info.factor.toLocaleString("en-US", {
-    maximumFractionDigits: 6,
+    maximumFractionDigits: 12,
   });
   return `${qty} ${info.unitName} × ${factor}`;
 }

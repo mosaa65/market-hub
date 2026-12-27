@@ -22,6 +22,8 @@ interface ReportExportDialogProps {
   onOpenChange: (open: boolean) => void;
   payload: ReportExportPayload;
   defaultMode?: "print" | "export";
+  /** دالة اختيارية لجلب كامل النتائج المفلترة من الخادم قبل التصدير أو الطباعة. */
+  loadFullPayload?: () => Promise<ReportExportPayload>;
 }
 
 export function ReportExportDialog({
@@ -29,26 +31,56 @@ export function ReportExportDialog({
   onOpenChange,
   payload,
   defaultMode = "print",
+  loadFullPayload,
 }: ReportExportDialogProps) {
   const [csvProgress, setCsvProgress] = useState<number | null>(null);
+  const [loadingFull, setLoadingFull] = useState(false);
   const setCsvError = useToastSetter("error");
   const csvAbortController = useRef<AbortController | null>(null);
   const { definition } = payload;
   const caps = definition.exportCapabilities;
 
-  const handlePrintA4 = () => {
-    printReportDocument(payload, caps.pdfTemplate);
-    onOpenChange(false);
+  const resolvePayload = async (): Promise<ReportExportPayload> => {
+    if (!loadFullPayload) return payload;
+    setLoadingFull(true);
+    try {
+      return await loadFullPayload();
+    } finally {
+      setLoadingFull(false);
+    }
   };
 
-  const handlePrintSlip = () => {
-    printThermalSlipDocument(payload);
-    onOpenChange(false);
+  const handlePrintA4 = async () => {
+    setCsvError(null);
+    try {
+      const target = await resolvePayload();
+      printReportDocument(target, caps.pdfTemplate);
+      onOpenChange(false);
+    } catch (error) {
+      setCsvError(error instanceof Error ? error.message : "تعذر تجهيز بيانات الطباعة");
+    }
   };
 
-  const handleExportExcel = () => {
-    downloadReportExcel(payload);
-    onOpenChange(false);
+  const handlePrintSlip = async () => {
+    setCsvError(null);
+    try {
+      const target = await resolvePayload();
+      printThermalSlipDocument(target);
+      onOpenChange(false);
+    } catch (error) {
+      setCsvError(error instanceof Error ? error.message : "تعذر تجهيز بيانات الإيصال");
+    }
+  };
+
+  const handleExportExcel = async () => {
+    setCsvError(null);
+    try {
+      const target = await resolvePayload();
+      downloadReportExcel(target);
+      onOpenChange(false);
+    } catch (error) {
+      setCsvError(error instanceof Error ? error.message : "تعذر إنشاء جدول البيانات");
+    }
   };
 
   const handleExportCSV = async () => {
@@ -57,7 +89,8 @@ export function ReportExportDialog({
     setCsvError(null);
     setCsvProgress(0);
     try {
-      await downloadReportCSVChunked(payload, undefined, {
+      const target = await resolvePayload();
+      await downloadReportCSVChunked(target, undefined, {
         signal: controller.signal,
         onProgress: (progress) => setCsvProgress(progress),
       });
@@ -90,7 +123,8 @@ export function ReportExportDialog({
           {/* خيار 1: طباعة A4 */}
           <Button
             variant="outline"
-            onClick={handlePrintA4}
+            disabled={loadingFull}
+            onClick={() => void handlePrintA4()}
             className="flex h-auto flex-col items-start gap-1 p-3 text-right hover:border-primary/50 hover:bg-primary/5"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -106,7 +140,8 @@ export function ReportExportDialog({
           {caps.directPrintSlip && (
             <Button
               variant="outline"
-              onClick={handlePrintSlip}
+              disabled={loadingFull}
+              onClick={() => void handlePrintSlip()}
               className="flex h-auto flex-col items-start gap-1 p-3 text-right hover:border-primary/50 hover:bg-primary/5"
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -122,7 +157,8 @@ export function ReportExportDialog({
           {/* خيار 3: إكسل متعدد الصفحات */}
           <Button
             variant="outline"
-            onClick={handleExportExcel}
+            disabled={loadingFull}
+            onClick={() => void handleExportExcel()}
             className="flex h-auto flex-col items-start gap-1 p-3 text-right hover:border-emerald-500/50 hover:bg-emerald-500/5"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -137,8 +173,8 @@ export function ReportExportDialog({
           {/* خيار 4: CSV آمن */}
           <Button
             variant="outline"
-            onClick={handleExportCSV}
-            disabled={csvProgress !== null}
+            onClick={() => void handleExportCSV()}
+            disabled={csvProgress !== null || loadingFull}
             className="flex h-auto flex-col items-start gap-1 p-3 text-right hover:border-blue-500/50 hover:bg-blue-500/5"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
@@ -146,10 +182,11 @@ export function ReportExportDialog({
               <span>{csvProgress === null ? "ملف قيم مفصولة بفواصل" : "جارٍ تجهيز الملف..."}</span>
             </div>
             <span className="text-[10px] text-muted-foreground">
-              تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية الخلايا من الصيغ الضارة
+              {loadFullPayload ? "تصدير جميع السجلات المطابقة للفلاتر على دفعات" : "تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية الخلايا من الصيغ الضارة"}
             </span>
           </Button>
         </div>
+        {loadingFull && (<div className="border-t border-border pt-3 text-center text-xs text-muted-foreground">جارٍ جلب جميع السجلات المطابقة للفلاتر...</div>)}
         {csvProgress !== null && (
           <div className="flex items-center gap-2 border-t border-border pt-3">
             <progress className="h-2 flex-1 accent-primary" max={1} value={csvProgress} />
