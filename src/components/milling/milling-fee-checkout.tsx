@@ -6,7 +6,8 @@
  * أجوره مسبقاً عند الاستلام (السندات القديمة)، ولا يُسمح بالطحن بأجور صفرية.
  *
  * - `useMillingFeeCheckout`: الحالة والحسابات وشكل طلب الخادم.
- * - `MillingFeeLine`: بند الأجور في السلة (كمية × أجر).
+ * - `MillingFeeLine`: بند الأجور في حاوية البنود (كمية × أجر).
+ * - `millingSettlementRows`: صفوف بطاقة الإجماليات الموحّدة في السلة.
  * - `MillingFeePaymentRow`: صف الدفع المثبت أسفل السلة (طريقة الدفع + المدفوع).
  * - `MillingFeeSplitDialog`: نافذة الدفع المجزأ (نفس مكوّن شاشة الاستلام).
  */
@@ -30,12 +31,12 @@ import {
   type MillingOperationFeeInput,
 } from "@/lib/milling/custody";
 import { fmtNum } from "@/components/milling/milling-ui";
+import type { SettlementRow } from "@/components/commerce/invoice-settlement-card";
 import {
-  BASKET_INPUT_CLASS,
-  BasketTimes,
-  BasketValueCell,
-  MillingBasketLine,
-} from "@/components/milling/milling-basket-line";
+  MillingChargeRow,
+  ChargeValueCell,
+  CHARGE_INPUT_CLASS,
+} from "@/components/milling/milling-charge-row";
 import { cn } from "@/lib/utils";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -290,77 +291,55 @@ export function useMillingFeeCheckout({
 
 export type MillingFeeCheckout = ReturnType<typeof useMillingFeeCheckout>;
 
-/** صفوف بطاقة الإجماليات في أسفل السلة — بيانات فاتورة الأجور فقط. */
-export function millingFeeTotalsRows(c: MillingFeeCheckout, currency: string) {
-  const rows = [
+/**
+ * صفوف بطاقة الإجماليات الموحّدة (`InvoiceSettlementCard` نفس سلة فاتورة المبيعات):
+ * كل تفصيل يظهر فقط حين توجد قيمته — بلا زر «التفاصيل».
+ *   الأجور ← مواد التعبئة ← الخصم ← أكياس العميل (مقايضة) ← [المدفوع] ← الرصيد/المتبقي/الباقي.
+ */
+export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
+  const money = (n: number) => `${fmtNum(n)} ${currency}`;
+  const rows: SettlementRow[] = [
+    ...(c.billableQty > 0 || c.subtotal > 0 || c.milledQty > 0
+      ? [
+          {
+            label: `أجور الطحن والتجهيز · ${fmtNum(c.billableQty)} ${c.unitLabel}`,
+            value: money(c.subtotal),
+          },
+        ]
+      : []),
     ...(c.packagingTotal > 0
       ? [
-          { label: "أجور خدمة الطحن", value: `${fmtNum(c.subtotal)} ${currency}` },
           {
             label: "مواد التعبئة المفوترة",
-            value: `${fmtNum(c.packagingTotal)} ${currency}`,
-            className: "text-violet-600 dark:text-violet-400 font-semibold",
+            value: money(c.packagingTotal),
+            className: "text-violet-700 dark:text-violet-300",
           },
         ]
-      : []),
-    ...(c.currentDiscount > 0 || c.inKindCredit > 0
-      ? [{ label: "الإجمالي قبل الخصم", value: `${fmtNum(c.invoiceGross)} ${currency}` }]
       : []),
     ...(c.currentDiscount > 0
-      ? [
-          {
-            label: "الخصم الممنوح",
-            value: `− ${fmtNum(c.currentDiscount)} ${currency}`,
-            className: "text-rose-600 dark:text-rose-400 font-semibold",
-          },
-        ]
+      ? [{ label: "الخصم", value: `− ${money(c.currentDiscount)}`, tone: "rose" as const }]
       : []),
     ...(c.inKindCredit > 0
       ? [
           {
-            label: "خصم أكياس العميل",
-            value: `− ${fmtNum(c.inKindCredit)} ${currency}`,
-            className: "text-sky-600 dark:text-sky-400 font-semibold",
+            label: "أكياس العميل (مقايضة)",
+            value: `− ${money(c.inKindCredit)}`,
+            tone: "sky" as const,
           },
         ]
       : []),
-    ...(c.cashPaid > 0
-      ? [
-          {
-            label: "المدفوع",
-            value: `${fmtNum(c.cashPaid)} ${currency}`,
-            className: "text-emerald-600 dark:text-emerald-400 font-semibold",
-          },
-        ]
-      : []),
+  ];
+  const afterPaidRows: SettlementRow[] = [
     ...(c.advanceApplied > 0
-      ? [
-          {
-            label: "المخصوم من رصيد العميل الدائن",
-            value: `${fmtNum(c.advanceApplied)} ${currency}`,
-            className: "text-sky-600 dark:text-sky-400 font-semibold",
-          },
-        ]
+      ? [{ label: "المخصوم من رصيد العميل", value: money(c.advanceApplied), tone: "sky" as const }]
       : []),
     ...(c.remainingDue > 0
-      ? [
-          {
-            label: "المتبقي آجلاً",
-            value: `${fmtNum(c.remainingDue)} ${currency}`,
-            className: "text-amber-600 dark:text-amber-400 font-bold",
-          },
-        ]
+      ? [{ label: "المتبقي / الآجل", value: money(c.remainingDue), tone: "amber" as const }]
       : c.change > 0
-        ? [
-            {
-              label: "الباقي للعميل",
-              value: `${fmtNum(c.change)} ${currency}`,
-              className: "text-sky-600 dark:text-sky-400 font-semibold",
-            },
-          ]
+        ? [{ label: "الباقي للعميل", value: money(c.change), tone: "sky" as const }]
         : []),
   ];
-  return rows;
+  return { rows, afterPaidRows, paidValue: money(c.cashPaid) };
 }
 
 type TotalsRow = { label: string; value: string; className?: string };
@@ -442,63 +421,51 @@ export function MillingTotalsCard({
   );
 }
 
-/** صفوف بطاقة الإجماليات مقسّمة: أساسيات تظهر دائماً وتفاصيل قابلة للطيّ. */
-export function millingFeeTotalsParts(c: MillingFeeCheckout, currency: string) {
-  const all = millingFeeTotalsRows(c, currency);
-  const basicLabels = new Set([
-    "المدفوع",
-    "المخصوم من رصيد العميل الدائن",
-    "المتبقي آجلاً",
-    "الباقي للعميل",
-  ]);
-  return {
-    basics: all.filter((r) => basicLabels.has(r.label)),
-    details: all.filter((r) => !basicLabels.has(r.label)),
-  };
-}
-
 /**
- * بند «أجور الطحن» في السلة — بنفس هيكل بند سلة نقطة البيع:
- * الاسم وإجمالي الأجور، ثم أساس الاحتساب (كيس/كجم) والكمية × الأجر.
+ * بند «أجور الطحن والتجهيز» في حاوية البنود — صف بنفس تصميم بنود مواد التعبئة:
+ * أساس الاحتساب (كيس/كجم)، الكمية المفوترة × الأجر، ثم إجمالي الأجور على العميل.
  */
 export function MillingFeeLine({
   checkout: c,
   disabled,
+  currency,
 }: {
   checkout: MillingFeeCheckout;
   disabled?: boolean;
+  currency?: string;
 }) {
   if (!c.enabled) return null;
   const fullyPrepaid = c.milledQty > 0 && c.billableQty === 0;
   const rateMissing = c.billableQty > 0 && !(Number(c.feePerUnit) > 0);
   return (
-    <MillingBasketLine
+    <MillingChargeRow
       tone="primary"
       icon={<ReceiptText />}
       badge="خدمة"
       title={c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
       total={fmtNum(c.subtotal)}
-      totalCaption="إجمالي الأجور على العميل"
+      totalCaption={currency ? `${currency} · على العميل` : "على العميل"}
       invalid={rateMissing}
       meta={
         <>
           <span
             role="radiogroup"
             aria-label="أساس احتساب الأجور"
-            className="inline-flex shrink-0 items-center rounded-full bg-muted/60 p-px text-[9px] font-bold"
+            className="inline-flex shrink-0 items-center rounded-full bg-muted/70 p-px text-[9.5px] font-bold"
           >
             {(["PER_BAG", "PER_KG"] as const).map((b) => (
               <button
                 key={b}
                 type="button"
                 role="radio"
+                tabIndex={-1}
                 aria-checked={c.billingBasis === b}
                 disabled={disabled}
                 onClick={() => c.setBasisOverride(b)}
                 className={cn(
-                  "cursor-pointer rounded-full px-1.5 leading-4 transition",
+                  "cursor-pointer rounded-full px-2 leading-[18px] transition",
                   c.billingBasis === b
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -506,42 +473,40 @@ export function MillingFeeLine({
               </button>
             ))}
           </span>
-          <span className="min-w-0 truncate">
-            {fullyPrepaid
-              ? "مدفوعة مسبقاً عند الاستلام"
-              : c.prepaidApplied > 0
-                ? `مدفوع مسبقاً ${fmtNum(c.prepaidApplied)}`
-                : null}
-          </span>
+          {fullyPrepaid ? (
+            <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">
+              مدفوعة مسبقاً عند الاستلام
+            </span>
+          ) : c.prepaidApplied > 0 ? (
+            <span className="truncate tabular-nums">
+              مدفوع مسبقاً {fmtNum(c.prepaidApplied)} {c.unitLabel}
+            </span>
+          ) : null}
         </>
       }
       controls={
         <>
-          <BasketValueCell title={`الكمية المفوترة (${c.unitLabel})`}>
+          <ChargeValueCell title={`الكمية المفوترة (${c.unitLabel})`}>
             {fmtNum(c.billableQty)}
-            <span className="font-sans text-[9px] font-medium text-muted-foreground">
+            <span className="font-sans text-[9.5px] font-medium text-muted-foreground">
               {c.unitLabel}
             </span>
-          </BasketValueCell>
-          <BasketTimes />
-          <AmountInput
-            id="milling-fee-per-unit"
-            min={0}
-            showInWords={false}
-            currencySymbol=""
-            data-form-nav
-            placeholder="الأجر"
-            aria-label={`أجر الطحن لكل ${c.unitLabel}`}
-            disabled={disabled}
-            value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
-            onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
-            containerClassName="w-[5.5rem] shrink-0"
-            className={cn(
-              BASKET_INPUT_CLASS,
-              "w-full",
-              rateMissing && "border-rose-500 text-rose-600",
-            )}
-          />
+          </ChargeValueCell>
+          <div className="w-24">
+            <AmountInput
+              id="milling-fee-per-unit"
+              min={0}
+              showInWords={false}
+              currencySymbol=""
+              data-form-nav
+              placeholder="الأجر"
+              aria-label={`أجر الطحن لكل ${c.unitLabel}`}
+              disabled={disabled}
+              value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
+              onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
+              className={cn(CHARGE_INPUT_CLASS, rateMissing && "border-rose-500 text-rose-600")}
+            />
+          </div>
         </>
       }
     />
