@@ -478,6 +478,7 @@ export function MillingFeeLine({
       badge="خدمة"
       title={c.serviceItem?.name_ar || c.serviceItem?.name || "أجور الطحن والتجهيز"}
       total={fmtNum(c.subtotal)}
+      totalCaption="إجمالي الأجور على العميل"
       invalid={rateMissing}
       meta={
         <>
@@ -534,7 +535,7 @@ export function MillingFeeLine({
             disabled={disabled}
             value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
             onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
-            containerClassName="w-[4.25rem] shrink-0"
+            containerClassName="w-[5.5rem] shrink-0"
             className={cn(
               BASKET_INPUT_CLASS,
               "w-full",
@@ -711,7 +712,8 @@ export function MillingFeeSplitDialog({
             c.splitConfirmedRef.current = false;
           }
         }}
-        total={c.grandTotal}
+        // قنوات الدفع تغطي الصافي النقدي فقط: أكياس العميل خُصمت من الإجمالي قبلها.
+        total={c.cashDue}
         context="sales"
         initialLines={initialLines}
         customer={customer}

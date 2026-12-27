@@ -209,6 +209,10 @@ export function MillingOperationCosts({
         total={dieselCost}
         unit={unit}
         currency={currency}
+        basisUnits={fuelBasis}
+        basisWord={fuelWord}
+        ratePerUnit={isAutoQty ? ratePerBag : undefined}
+        unitPrice={selectedFuel?.price}
       />
     ) : null;
 
@@ -397,6 +401,7 @@ export function MillingOperationCosts({
             ) : null
           }
           total={fmt(dieselCost)}
+          totalCaption={`${currency} · تكلفة داخلية`}
           meta={
             <>
               {selectedFuel ? (
@@ -453,7 +458,7 @@ export function MillingOperationCosts({
                 placeholder="0"
                 disabled={!value.dieselProductId}
                 aria-label={`كمية الديزل المصروفة (${unit})`}
-                containerClassName="w-[4rem] shrink-0"
+                containerClassName="w-[5.5rem] shrink-0"
                 className={cn(
                   BASKET_INPUT_CLASS,
                   "w-full",
@@ -496,6 +501,7 @@ export function MillingOperationCosts({
             muted
             title="أجور العمالة المباشرة"
             total={fmt(labor)}
+            totalCaption={`${currency} · تكلفة داخلية`}
             meta={
               autoLabor > 0 ? (
                 <button
@@ -529,8 +535,10 @@ export function MillingOperationCosts({
                   currencySymbol=""
                   showInWords={false}
                   placeholder="0"
+                  id="milling-direct-labor"
+                  data-form-nav
                   aria-label="أجور عمال الطحن المباشرة"
-                  containerClassName="w-[4rem] shrink-0"
+                  containerClassName="w-[5.5rem] shrink-0"
                   className={cn(BASKET_INPUT_CLASS, "w-full")}
                 />
                 <span className="w-6 shrink-0 truncate text-start text-[9.5px] font-semibold text-muted-foreground">
@@ -747,6 +755,10 @@ function DieselBreakdownPanel({
   total,
   unit,
   currency,
+  basisUnits,
+  basisWord,
+  ratePerUnit,
+  unitPrice,
 }: {
   rows: DieselBreakdownRow[];
   open: boolean;
@@ -755,45 +767,105 @@ function DieselBreakdownPanel({
   total: number;
   unit: string;
   currency: string;
+  /** مجموع أساس الديزل (أكياس مرجعية). */
+  basisUnits?: number;
+  basisWord?: string;
+  /** المعدل لكل وحدة أساس (لتر/كيس مرجعي). */
+  ratePerUnit?: number;
+  /** سعر لتر الديزل. */
+  unitPrice?: number;
 }) {
+  const basis = rows.reduce((sum, row) => sum + row.units, 0);
   return (
     <div className="relative border-t border-amber-500/15">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full cursor-pointer items-center justify-center gap-1 py-1 text-[10.5px] font-semibold text-muted-foreground transition hover:bg-amber-500/[0.06] hover:text-foreground"
+        className="flex w-full cursor-pointer items-center justify-center gap-1 py-1 text-[10.5px] font-semibold text-amber-700/80 transition hover:bg-amber-500/[0.06] hover:text-amber-800 dark:text-amber-300/80"
       >
-        {open ? "إخفاء التفاصيل" : "عرض المزيد"}
+        {open ? "إخفاء توزيع الديزل" : `توزيع الديزل على الحبوب (${rows.length})`}
         <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div className="px-2.5 pb-2.5 animate-in fade-in duration-200">
-          <section className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] px-3 py-1.5">
-            {rows.map((row) => (
-              <div
-                key={row.key}
-                className="flex items-center justify-between gap-3 border-b border-amber-500/15 py-1.5 text-xs last:border-0"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold text-foreground">{row.label}</span>
-                  {row.detail ? (
-                    <span className="block truncate text-[10px] text-muted-foreground">
-                      {row.detail}
+        <div className="px-2.5 pb-2.5 animate-in fade-in slide-in-from-top-1 duration-200">
+          <section className="overflow-hidden rounded-xl border border-amber-500/25 bg-gradient-to-b from-amber-500/[0.07] to-transparent">
+            {/* معادلة الاحتساب */}
+            {basisUnits != null && basisUnits > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 border-b border-amber-500/15 bg-amber-500/[0.06] px-3 py-1.5 font-mono text-[10.5px] tabular-nums text-amber-800 [unicode-bidi:isolate] dark:text-amber-200">
+                <span>
+                  {fmt(basisUnits, 3)} {basisWord ?? "كيس"}
+                </span>
+                {ratePerUnit != null && ratePerUnit > 0 && (
+                  <>
+                    <span aria-hidden>×</span>
+                    <span>
+                      {fmt(ratePerUnit, 3)} {unit}
                     </span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
-                  <span className="block text-[11px] font-semibold tabular-nums text-muted-foreground">
-                    {fmt(row.liters, 3)} {unit}
-                  </span>
-                  <span className="block font-bold tabular-nums text-foreground">
-                    {fmt(row.cost)} {currency}
-                  </span>
-                </span>
+                  </>
+                )}
+                <span aria-hidden>=</span>
+                <strong>
+                  {fmt(quantity, 3)} {unit}
+                </strong>
+                {unitPrice != null && unitPrice > 0 && (
+                  <>
+                    <span aria-hidden>×</span>
+                    <span>{fmt(unitPrice)}</span>
+                    <span aria-hidden>=</span>
+                    <strong>
+                      {fmt(total)} {currency}
+                    </strong>
+                  </>
+                )}
               </div>
-            ))}
-            <div className="flex items-center justify-between gap-3 border-t border-amber-500/25 pt-1.5 text-xs font-bold">
+            )}
+            <div className="divide-y divide-amber-500/15 px-3">
+              {rows.map((row) => {
+                const share = basis > 0 ? (row.units / basis) * 100 : 0;
+                return (
+                  <div key={row.key} className="space-y-1 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                          <Fuel className="size-3" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-bold text-foreground">
+                            {row.label}
+                          </span>
+                          {row.detail ? (
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {row.detail}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
+                        <span className="block font-bold tabular-nums text-foreground">
+                          {fmt(row.cost)} {currency}
+                        </span>
+                        <span className="block text-[10.5px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                          {fmt(row.liters, 3)} {unit}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-500/10">
+                        <span
+                          className="block h-full rounded-full bg-gradient-to-l from-amber-400 to-amber-600 transition-all duration-500"
+                          style={{ width: `${Math.min(100, Math.max(2, share))}%` }}
+                        />
+                      </span>
+                      <span className="w-10 shrink-0 text-end font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
+                        {fmt(Math.round(share * 10) / 10, 1)}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-amber-500/25 bg-amber-500/[0.06] px-3 py-1.5 text-xs font-bold">
               <span>
                 الإجمالي · {fmt(quantity, 3)} {unit}
               </span>

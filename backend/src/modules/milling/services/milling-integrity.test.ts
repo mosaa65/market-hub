@@ -224,3 +224,57 @@ test("يُرفض تسليم صنف غير موجود في الكتالوج", asy
   await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 1, bags: 0 }]), /غير موجود/);
   assert.equal(f.movements.length, 0);
 });
+
+test("bag barter is deducted from the invoice total and never counted as cash paid", async () => {
+  const f = fixture();
+  const result = await (f.service as any).prepareFeeSettlement(f.tx, {
+    customerId: U,
+    serviceTotal: 10000,
+    paymentMethod: "cash",
+    paid: 10000,
+    bagExchange: { productId: P, quantity: 10, unitValue: 300 },
+  });
+  assert.equal(result.totalBeforeInKind, 10000);
+  assert.equal(result.inKindApplied, 3000);
+  assert.equal(result.total, 7000);
+  // النقد المقبوض لا يتجاوز الصافي بعد المقايضة
+  assert.equal(result.paid, 7000);
+  assert.equal(result.totalSettled, 7000);
+  assert.equal(result.finalRemaining, 0);
+});
+
+test("credit milling invoice with bag barter stays fully deferred on its net total", async () => {
+  const f = fixture();
+  const result = await (f.service as any).prepareFeeSettlement(f.tx, {
+    customerId: U,
+    serviceTotal: 120000,
+    paymentMethod: "credit",
+    paid: 0,
+    bagExchange: { productId: P, quantity: 10, unitValue: 2000 },
+  });
+  assert.equal(result.inKindApplied, 20000);
+  assert.equal(result.total, 100000);
+  assert.equal(result.paid, 0);
+  // الرصيد الدائن المسبق (50000 في الـ fixture) فقط يدخل المسدَّد — الأكياس لا
+  assert.equal(result.totalSettled, result.advanceApplied);
+  assert.equal(round(result.advanceApplied + result.finalRemaining), 100000);
+});
+
+test("bag barter cannot exceed the invoice total after discount", async () => {
+  const f = fixture();
+  await assert.rejects(
+    (f.service as any).prepareFeeSettlement(f.tx, {
+      customerId: U,
+      serviceTotal: 1000,
+      discount: 200,
+      paymentMethod: "cash",
+      paid: 0,
+      bagExchange: { productId: P, quantity: 3, unitValue: 300 },
+    }),
+    /تتجاوز إجمالي الفاتورة/,
+  );
+});
+
+function round(n: number) {
+  return Math.round(n * 100) / 100;
+}

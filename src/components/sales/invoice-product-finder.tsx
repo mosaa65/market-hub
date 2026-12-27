@@ -1,4 +1,5 @@
 import * as React from "react";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import { ArrowDown, ArrowUp, CornerDownLeft, Search, SearchX, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -40,6 +41,8 @@ export interface InvoiceProductFinderProps {
   onPick: (product: SellableProduct, uomId?: string) => void;
   /** Tab من البحث: ينتقل إلى أول بند في المستند بدل الخروج من الشاشة. */
   onTabForward?: () => void;
+  /** Enter في بحث فارغ ينقل التركيز للحقل التالي (للأقسام الاختيارية كمواد التعبئة). */
+  advanceOnEmptyEnter?: boolean;
   /** الحد الأقصى لعدد النتائج المعروضة */
   limit?: number;
   className?: string;
@@ -155,6 +158,7 @@ export function InvoiceProductFinder({
   disabled,
   onPick,
   onTabForward,
+  advanceOnEmptyEnter = false,
   limit = 50,
   className,
   inputRef: externalInputRef,
@@ -190,6 +194,8 @@ export function InvoiceProductFinder({
   const listRef = React.useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
+  /** هل تنقّل المستخدم بالأسهم في النتائج؟ عندها Enter يختار ولا يتخطى. */
+  const arrowedRef = React.useRef(false);
   /** تُفتح النتائج عند الكتابة أو التركيز لتسهيل البحث والاختيار السريع. */
   const [open, setOpen] = React.useState(false);
   const [visibleLimit, setVisibleLimit] = React.useState(limit);
@@ -242,6 +248,7 @@ export function InvoiceProductFinder({
       event.stopPropagation();
     }
 
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") arrowedRef.current = true;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) setOpen(true);
@@ -270,6 +277,12 @@ export function InvoiceProductFinder({
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      if (advanceOnEmptyEnter && query.trim() === "" && !arrowedRef.current) {
+        setOpen(false);
+        if (inputRef.current)
+          moveFieldFocus(inputRef.current, event.shiftKey ? "previous" : "next");
+        return;
+      }
       const target = results[activeIndex] ?? results[0];
       if (target) pick(target);
       return;
@@ -305,6 +318,7 @@ export function InvoiceProductFinder({
             setActiveIndex(0);
           }}
           onFocus={() => {
+            arrowedRef.current = false;
             setOpen(true);
           }}
           onBlur={() => {
