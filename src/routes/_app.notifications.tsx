@@ -577,11 +577,8 @@ function buildBackupAlert(health: ProtectionState | null, isAr: boolean): AlertI
     { title: [string, string]; sub: [string, string]; severity: "danger" | "warn" }
   > = {
     setup: {
-      title: ["عامل النسخ الاحتياطي لم يتصل بعد", "The backup worker has not connected yet"],
-      sub: [
-        "لا توجد نسخ تلقائية حتى تُشغَّل حاوية backup-worker على الخادم.",
-        "No automatic backups until the backup-worker container runs.",
-      ],
+      title: ["نسخ احتياطي", "Backup"],
+      sub: ["أنشئ نسخة احتياطية لحماية بياناتك.", "Create a backup to protect your data."],
       severity: "warn",
     },
     offline: {
