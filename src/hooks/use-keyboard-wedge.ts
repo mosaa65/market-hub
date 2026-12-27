@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { normalizeScannedCode, wedgeCharFromEvent } from "@/lib/barcode/symbology";
 
 /**
  * Keyboard-Wedge barcode capture.
@@ -16,14 +17,17 @@ import { useEffect, useRef } from "react";
  * - Never capture keystrokes typed inside a real form field (input / textarea /
  *   select / contenteditable), so normal typing is never hijacked.
  * - Never capture while disabled (e.g. while a camera dialog is open).
- * - Only accept printable characters, ending on Enter.
+ * - Only accept printable characters, ending on Enter or Tab (both are common
+ *   reader suffixes).
+ * - Decode by physical key (`KeyboardEvent.code`) so a reader still types the
+ *   right barcode while the OS keyboard layout is Arabic.
  * - Reject sequences that are too short or too slow to be a scan.
  */
 
 const MIN_LENGTH = 4;
 const MAX_LENGTH = 64;
 /** Max gap between two keystrokes that still counts as machine-typed. */
-const MAX_KEY_GAP_MS = 50;
+const MAX_KEY_GAP_MS = 60;
 /** Max total time from the first key to Enter that still counts as a scan. */
 const MAX_TOTAL_MS = 1500;
 
@@ -66,24 +70,35 @@ export function useKeyboardWedge({ onScan, disabled = false }: UseKeyboardWedgeO
 
       const now = Date.now();
 
-      // Enter / NumpadEnter commits the buffered sequence.
-      if (e.key === "Enter" || e.key === "NumpadEnter") {
+      // Enter / NumpadEnter / Tab commits the buffered sequence.
+      if (e.key === "Enter" || e.key === "NumpadEnter" || e.key === "Tab") {
         if (
           buffer.length >= MIN_LENGTH &&
           buffer.length <= MAX_LENGTH &&
-          now - firstKeyAt <= MAX_TOTAL_MS
+          now - firstKeyAt <= MAX_TOTAL_MS &&
+          now - lastKeyAt <= MAX_KEY_GAP_MS * 4
         ) {
-          const code = buffer;
+          const code = normalizeScannedCode(buffer);
           reset();
-          onScanRef.current(code);
+          // The terminator belongs to the reader, not to the focused button.
+          e.preventDefault();
+          if (code) onScanRef.current(code);
         } else {
           reset();
         }
         return;
       }
 
-      // Only single printable characters build a barcode.
-      if (e.key.length !== 1) {
+      // Modifier keys alone never break a scan (readers press Shift for capitals).
+      if (e.key === "Shift" || e.key === "CapsLock") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        reset();
+        return;
+      }
+
+      // Only printable characters build a barcode.
+      const ch = wedgeCharFromEvent(e);
+      if (ch === null) {
         reset();
         return;
       }
@@ -96,7 +111,7 @@ export function useKeyboardWedge({ onScan, disabled = false }: UseKeyboardWedgeO
 
       if (firstKeyAt === 0) firstKeyAt = now;
       lastKeyAt = now;
-      buffer += e.key;
+      buffer += ch;
 
       if (buffer.length > MAX_LENGTH) reset();
     };

@@ -2057,3 +2057,75 @@ tr.vortex-record-highlight > td:first-child {
     animation: none;
   }
 }
+
+/* ───────────── Barcode camera: laser sweep + scan pulses ───────────── */
+.barcode-camera-video video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+}
+.barcode-camera-video canvas,
+.barcode-camera-video #qr-shaded-region {
+  display: none !important;
+}
+@keyframes barcode-laser-sweep {
+  0% {
+    top: 14%;
+  }
+  50% {
+    top: 86%;
+  }
+  100% {
+    top: 14%;
+  }
+}
+.barcode-laser {
+  position: absolute;
+  inset-inline: 7%;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #22c55e 12%, #4ade80 50%, #22c55e 88%, transparent);
+  box-shadow:
+    0 0 10px 2px rgba(34, 197, 94, 0.75),
+    0 0 28px 6px rgba(34, 197, 94, 0.35);
+  animation: barcode-laser-sweep 2.4s ease-in-out infinite;
+}
+.barcode-laser[data-state="success"] {
+  background: linear-gradient(90deg, transparent, #86efac, #ffffff, #86efac, transparent);
+}
+.barcode-laser[data-state="error"] {
+  background: linear-gradient(90deg, transparent, #ef4444 12%, #f87171 50%, #ef4444 88%, transparent);
+  box-shadow: 0 0 12px 3px rgba(239, 68, 68, 0.7);
+}
+@keyframes barcode-pulse {
+  0% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.barcode-pulse {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  animation: barcode-pulse 0.55s ease-out forwards;
+}
+.barcode-pulse[data-kind="success"] {
+  box-shadow: inset 0 0 0 4px rgba(34, 197, 94, 0.95), inset 0 0 60px rgba(34, 197, 94, 0.35);
+}
+.barcode-pulse[data-kind="error"] {
+  box-shadow: inset 0 0 0 4px rgba(239, 68, 68, 0.95), inset 0 0 60px rgba(239, 68, 68, 0.3);
+}
+.barcode-pulse[data-kind="warning"] {
+  box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.95);
+}
+@media (prefers-reduced-motion: reduce) {
+  .barcode-laser {
+    animation: none;
+    top: 50%;
+  }
+}

@@ -56,7 +56,10 @@ import {
   lineBaseQuantity,
   safeFactor,
 } from "@/lib/units/unit-switch";
-import { BarcodeScanner } from "@/components/barcode-scanner";
+import { BarcodeScanner, type ScanOutcome } from "@/components/barcode-scanner";
+import { InlineBarcodeScanner } from "@/components/barcode/inline-barcode-scanner";
+import { normalizeScannedCode, resolveBarcode } from "@/lib/barcode/symbology";
+import { playScanFeedback } from "@/lib/barcode/scan-feedback";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { useMillingMode } from "@/lib/milling-mode";
@@ -492,6 +495,8 @@ function POSPage() {
     paymentSplits: Array<{ method: string; methodId: string; amount: number }> | null;
   } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  // Mobile: the camera takes the place of the payment panel (no pop-up form).
+  const [inlineScanOpen, setInlineScanOpen] = useState(false);
   const [barcodeReaderEnabled, setBarcodeReaderEnabled] = useState(() => {
     if (typeof window === "undefined") return true;
     return localStorage.getItem("pos_barcode_reader_enabled") !== "false";
@@ -537,6 +542,7 @@ function POSPage() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const scanHandlerRef = useRef<(code: string) => void>(() => undefined);
+  const lastScanRef = useRef<{ product: Product; price?: number; unit?: string } | null>(null);
 
   useEffect(() => {
     void loadAll();
@@ -1696,8 +1702,16 @@ function POSPage() {
   }
 
   function handleCode(code: string): boolean {
-    const q = code.trim();
-    if (!q) return false;
+    const raw = normalizeScannedCode(code);
+    if (!raw) return false;
+    // UPC-A ↔ EAN-13, GTIN-14 and reader prefixes all resolve to the stored form.
+    const q =
+      resolveBarcode(
+        raw,
+        (candidate) =>
+          Boolean(unitBarcodeMap[candidate]) ||
+          products.some((p) => p.barcode === candidate || p.sku === candidate),
+      ) ?? raw;
     if (!saleUomsLoaded) {
       toast.info(
         lang === "ar"
@@ -1712,6 +1726,7 @@ function POSPage() {
       const uom = product?.sale_uoms?.find((option) => option.unit_id === mappedBarcode.uom_id);
       if (product && uom) {
         addToCart(product, undefined, uom);
+        lastScanRef.current = { product, price: uom.sale_price, unit: uom.label };
         confirmScan();
         setSearch("");
         return true;
@@ -1724,6 +1739,7 @@ function POSPage() {
           ? exact.sale_uoms?.find((option) => option.unit_id === exact.unit_id)
           : undefined;
       addToCart(exact, undefined, baseUom);
+      lastScanRef.current = { product: exact, price: baseUom?.sale_price ?? exact.sale_price };
       confirmScan();
       setSearch("");
       return true;
@@ -1737,6 +1753,7 @@ function POSPage() {
     );
     if (partial.length === 1) {
       addToCart(partial[0]);
+      lastScanRef.current = { product: partial[0], price: partial[0].sale_price };
       confirmScan();
       setSearch("");
       return true;
@@ -1769,6 +1786,9 @@ function POSPage() {
     // الشبكي/البلوتوث إطلاقاً — الإعداد يقود السلوك الفعلي لا الزر وحده.
     if (!catalogConfig.enableBarcode) return;
     const matched = handleCode(code);
+    // Hardware readers beep on every read; we add the miss cue so the cashier
+    // hears an unknown barcode without looking at the screen.
+    if (!matched) playScanFeedback("error");
     if (matched) {
       navigator.vibrate?.(35);
       toast.success(lang === "ar" ? "تم استقبال الباركود" : "Barcode received", {
@@ -1782,6 +1802,39 @@ function POSPage() {
   }
 
   scanHandlerRef.current = handleCode;
+
+  /** Camera scans (dialog or inline) report the product back to the viewfinder. */
+  function scanFromCamera(code: string): ScanOutcome {
+    lastScanRef.current = null;
+    const ok = handleCode(code);
+    const hit = lastScanRef.current as {
+      product: Product;
+      price?: number;
+      unit?: string;
+    } | null;
+    if (!ok || !hit) {
+      return {
+        ok: false,
+        label: lang === "ar" ? "لا يوجد منتج بهذا الباركود" : "No product for this barcode",
+      };
+    }
+    const name =
+      lang === "ar"
+        ? hit.product.name_ar || hit.product.name
+        : hit.product.name || hit.product.name_ar;
+    const alreadyInCart = cart.some((line) => line.product_id === hit.product.id);
+    return {
+      ok: true,
+      label: name ?? undefined,
+      detail: [hit.unit, money(Number(hit.price ?? 0), baseCurrency)].filter(Boolean).join(" · "),
+      tone: alreadyInCart ? "repeat" : "success",
+    };
+  }
+
+  function openCameraScan() {
+    if (!isDesktop) setInlineScanOpen((v) => !v);
+    else setScannerOpen(true);
+  }
 
   // Global USB/Bluetooth keyboard-wedge support: a scanner connected to a
   // desktop/laptop can type a barcode even when no field is focused. It is
@@ -2831,7 +2884,8 @@ function POSPage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setScannerOpen(true)}
+                    onClick={openCameraScan}
+                    aria-pressed={inlineScanOpen}
                     title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
                     className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20 xl:w-auto xl:px-3"
                   >
@@ -2950,7 +3004,7 @@ function POSPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setScannerOpen(true)}
+                          onClick={openCameraScan}
                           title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
                           className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20"
                         >
@@ -3634,6 +3688,20 @@ function POSPage() {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}
+                {!isDesktop && catalogConfig.enableBarcode && (
+                  <button
+                    type="button"
+                    onClick={() => setInlineScanOpen((v) => !v)}
+                    aria-pressed={inlineScanOpen}
+                    className={`grid size-8 shrink-0 place-items-center rounded-full border transition active:scale-95 ${inlineScanOpen ? "border-emerald-500/40 bg-emerald-500 text-white" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"}`}
+                    title={lang === "ar" ? "مسح الباركود بالكاميرا" : "Scan barcodes with camera"}
+                    aria-label={
+                      lang === "ar" ? "مسح الباركود بالكاميرا" : "Scan barcodes with camera"
+                    }
+                  >
+                    <ScanBarcode className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {!isDesktop && (
                   <button
                     type="button"
@@ -3742,12 +3810,19 @@ function POSPage() {
             {/* data-form-nav-scope: the counter's keyboard order. Tab and Enter
                 walk method → reference → paid → discount → note → pay, so no
                 mouse is needed. See src/lib/keyboard/form-navigation.ts. */}
+            {inlineScanOpen && !isDesktop && (
+              <InlineBarcodeScanner
+                onClose={() => setInlineScanOpen(false)}
+                onDetected={scanFromCamera}
+                summary={`${cart.length} ${lang === "ar" ? "أصناف" : "items"} · ${displayMoney(total)}`}
+              />
+            )}
             <div
               ref={posFormScopeRef}
               data-form-nav-scope
               data-form-nav-before="[data-party-picker]"
               data-form-nav-submit=""
-              className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
+              className={`${inlineScanOpen && !isDesktop ? "hidden " : ""}max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5`}
             >
               {/* ─── Payment & Summary Section ─── */}
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
@@ -4138,7 +4213,7 @@ function POSPage() {
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
         continuous
-        onDetected={handleCode}
+        onDetected={scanFromCamera}
       />
 
       {/* Unified Operation Success Experience (after a confirmed sale) */}

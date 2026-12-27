@@ -1,245 +1,241 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { X, Camera, RotateCw, ScanBarcode } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, Keyboard, ScanBarcode, X, XCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { useToastSetter } from "@/hooks/use-toast-message";
+import { cn } from "@/lib/utils";
+import {
+  BarcodeCameraView,
+  type ScanHistoryEntry,
+  type ScanOutcome,
+} from "@/components/barcode/barcode-camera-view";
+import { normalizeScannedCode, type ScanMode } from "@/lib/barcode/symbology";
+import { primeScanAudio } from "@/lib/barcode/scan-feedback";
+
+export type { ScanOutcome } from "@/components/barcode/barcode-camera-view";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  onDetected: (code: string) => void;
+  /**
+   * Receives each validated code. Return `false` (or `{ ok: false }`) when the
+   * code is unknown so the scanner plays the error cue instead of the beep.
+   */
+  onDetected: (code: string) => ScanOutcome | Promise<ScanOutcome>;
+  /** Keep scanning after a successful read (POS, stock counts…). */
   continuous?: boolean;
+  /** `product` (default) reads linear retail barcodes only; `any` also reads QR. */
+  mode?: ScanMode;
+  title?: string;
+  subtitle?: string;
 }
 
-export function BarcodeScanner({ open, onClose, onDetected, continuous = false }: Props) {
+/**
+ * Camera barcode scanner dialog — immersive full-screen on phones, a focused
+ * card on larger screens. The camera fills the whole surface (no crop box),
+ * with a sweeping green laser, beeps and a manual-entry fallback.
+ */
+export function BarcodeScanner({
+  open,
+  onClose,
+  onDetected,
+  continuous = false,
+  mode = "product",
+  title,
+  subtitle,
+}: Props) {
   const { lang } = useI18n();
-  const containerId = "barcode-camera-preview";
-  const scannerRef = useRef<any>(null);
-  const lastDetectionRef = useRef({ code: "", at: 0 });
-  const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
-  const [cameraId, setCameraId] = useState("");
-  const setError = useToastSetter("error");
-  const [lastCode, setLastCode] = useState("");
-  const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
+  const isAr = lang === "ar";
+  const [mounted, setMounted] = useState(false);
+  const [history, setHistory] = useState<ScanHistoryEntry[]>([]);
+  const [manual, setManual] = useState("");
+  const [manualOpen, setManualOpen] = useState(false);
 
-  const stopScanner = useCallback(async (scanner = scannerRef.current) => {
-    if (!scanner) return;
-    if (scannerRef.current === scanner) scannerRef.current = null;
-    try {
-      await scanner.stop();
-    } catch {
-      /* Scanner might not have started yet. */
-    }
-    try {
-      await scanner.clear();
-    } catch {
-      /* Its container may already be unmounted. */
-    }
-  }, []);
-
-  const close = useCallback(() => {
-    void stopScanner();
-    onClose();
-  }, [onClose, stopScanner]);
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
-    setError("");
-    setLastCode("");
-    setCameraId("");
-    setIsLoadingLibrary(true);
-
-    import("html5-qrcode")
-      .then(({ Html5Qrcode }) => {
-        if (cancelled) return;
-        setIsLoadingLibrary(false);
-        return Html5Qrcode.getCameras().then((list) => {
-          if (cancelled) return;
-          setCameras(list);
-          const back =
-            list.find((c) => /back|rear|environment|خلف/i.test(c.label)) ??
-            list[list.length - 1] ??
-            list[0];
-          if (!back) {
-            setError(lang === "ar" ? "لم يتم العثور على كاميرا متاحة." : "No camera is available.");
-            return;
-          }
-          setCameraId(back.id);
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setIsLoadingLibrary(false);
-          setError(
-            lang === "ar"
-              ? "تعذر الوصول إلى الكاميرا. اسمح بإذن الكاميرا واستخدم اتصال HTTPS."
-              : "Camera access failed. Allow camera permission and use HTTPS.",
-          );
-        }
-      });
-
-    return () => {
-      cancelled = true;
-      void stopScanner();
+    primeScanAudio();
+    setHistory([]);
+    setManual("");
+    setManualOpen(false);
+    const body = document.body;
+    const prev = body.style.overflow;
+    body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
     };
-  }, [lang, open, stopScanner]);
-
-  useEffect(() => {
-    if (!open || !cameraId) return;
-    let cancelled = false;
-    let activeScanner: any = null;
-
-    import("html5-qrcode")
-      .then(({ Html5Qrcode, Html5QrcodeSupportedFormats }) => {
-        if (cancelled) return;
-
-        const formats = [
-          Html5QrcodeSupportedFormats.QR_CODE,
-          Html5QrcodeSupportedFormats.AZTEC,
-          Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.DATA_MATRIX,
-          Html5QrcodeSupportedFormats.MAXICODE,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.CODE_93,
-          Html5QrcodeSupportedFormats.CODABAR,
-          Html5QrcodeSupportedFormats.EAN_13,
-          Html5QrcodeSupportedFormats.EAN_8,
-          Html5QrcodeSupportedFormats.ITF,
-          Html5QrcodeSupportedFormats.PDF_417,
-          Html5QrcodeSupportedFormats.RSS_14,
-          Html5QrcodeSupportedFormats.RSS_EXPANDED,
-          Html5QrcodeSupportedFormats.UPC_A,
-          Html5QrcodeSupportedFormats.UPC_E,
-          Html5QrcodeSupportedFormats.UPC_EAN_EXTENSION,
-        ];
-
-        const scanner = new Html5Qrcode(containerId, {
-          formatsToSupport: formats,
-          verbose: false,
-        });
-        activeScanner = scanner;
-        scannerRef.current = scanner;
-
-        return scanner.start(
-          cameraId,
-          {
-            fps: 12,
-            qrbox: (viewWidth: number, viewHeight: number) => ({
-              width: Math.min(viewWidth * 0.96, 420),
-              height: Math.min(viewHeight * 0.68, 230),
-            }),
-            disableFlip: true,
-          },
-          (decoded: string) => {
-            const now = Date.now();
-            const previous = lastDetectionRef.current;
-            if (decoded === previous.code && now - previous.at < 1200) return;
-            lastDetectionRef.current = { code: decoded, at: now };
-            setLastCode(decoded);
-            onDetected(decoded);
-            if (!continuous) close();
-          },
-          () => undefined,
-        );
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError(
-            lang === "ar"
-              ? "تعذر بدء الكاميرا. جرّب اختيار كاميرا أخرى أو تحقق من الإذن."
-              : "Could not start the camera. Try another camera or check its permission.",
-          );
-        }
-      });
-
+    window.addEventListener("keydown", onKey, true);
     return () => {
-      cancelled = true;
-      if (activeScanner) void stopScanner(activeScanner);
+      body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey, true);
     };
-  }, [cameraId, close, continuous, lang, onDetected, open, stopScanner]);
+  }, [open, onClose]);
 
-  if (!open) return null;
+  const handleDetected = useCallback(
+    async (code: string) => {
+      const outcome = await onDetected(code);
+      const ok =
+        outcome === undefined || outcome === true || (typeof outcome === "object" && outcome.ok);
+      if (ok && !continuous) setTimeout(onClose, 380);
+      return outcome;
+    },
+    [continuous, onClose, onDetected],
+  );
 
-  return (
+  const submitManual = async () => {
+    const code = normalizeScannedCode(manual);
+    if (!code) return;
+    setManual("");
+    const outcome = await handleDetected(code);
+    const ok =
+      outcome === undefined || outcome === true || (typeof outcome === "object" && outcome.ok);
+    setHistory((h) =>
+      [
+        {
+          id: Date.now(),
+          code,
+          ok: Boolean(ok),
+          label: typeof outcome === "object" ? outcome.label : undefined,
+          detail: typeof outcome === "object" ? outcome.detail : undefined,
+          at: Date.now(),
+        },
+        ...h,
+      ].slice(0, 20),
+    );
+  };
+
+  if (!open || !mounted) return null;
+
+  const closeBtn = (
+    <button
+      type="button"
+      onClick={onClose}
+      className="grid size-10 place-items-center rounded-full bg-white text-black shadow-lg transition active:scale-95"
+      aria-label={isAr ? "إغلاق" : "Close"}
+    >
+      <X className="size-4" />
+    </button>
+  );
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[60] grid place-items-center bg-background/90 p-4 backdrop-blur-md"
-      onClick={close}
+      className="fixed inset-0 z-[70] flex items-stretch justify-center bg-black/80 backdrop-blur-md md:items-center md:p-6"
       role="dialog"
       aria-modal="true"
+      aria-label={title ?? (isAr ? "قراءة الباركود" : "Scan barcode")}
+      onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-border bg-surface p-4 shadow-2xl"
+        className="flex w-full flex-col bg-black md:max-w-xl md:overflow-hidden md:rounded-[2rem] md:border md:border-white/10 md:bg-surface md:shadow-2xl"
         onClick={(e) => e.stopPropagation()}
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary">
-              <ScanBarcode className="h-4 w-4" />
+        <div className="hidden items-center gap-3 px-5 pb-3 pt-5 md:flex">
+          <div className="grid size-10 place-items-center rounded-2xl bg-primary/10 text-primary">
+            <ScanBarcode className="size-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-foreground">
+              {title ?? (isAr ? "قراءة باركود المنتج" : "Scan product barcode")}
             </div>
-            <div>
-              <div className="text-sm font-semibold">
-                {lang === "ar" ? "قراءة باركود المنتج" : "Scan product barcode"}
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                {isLoadingLibrary
-                  ? lang === "ar"
-                    ? "جاري تهيئة قارئ الكاميرا..."
-                    : "Initializing camera engine..."
-                  : lang === "ar"
-                    ? "وجّه الخطوط داخل الإطار وانتظر لحظة"
-                    : "Place the bars inside the frame and hold still"}
-              </div>
+            <div className="text-[11px] text-muted-foreground">
+              {subtitle ??
+                (continuous
+                  ? isAr
+                    ? "المسح المتتابع مفعّل — تابع مسح الأصناف"
+                    : "Continuous mode — keep scanning items"
+                  : isAr
+                    ? "يُغلق تلقائيًا بعد قراءة ناجحة"
+                    : "Closes automatically after a successful read")}
             </div>
           </div>
           <button
-            onClick={close}
-            className="rounded-full p-1.5 hover:bg-surface-2"
-            aria-label={lang === "ar" ? "إغلاق" : "Close"}
+            type="button"
+            onClick={onClose}
+            className="grid size-9 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+            aria-label={isAr ? "إغلاق" : "Close"}
           >
-            <X className="h-4 w-4" />
+            <X className="size-4" />
           </button>
         </div>
 
+        <div className="relative flex-1 md:flex-none md:px-5">
+          <BarcodeCameraView
+            active={open}
+            mode={mode}
+            onDetected={handleDetected}
+            onResult={(entry) => setHistory((h) => [entry, ...h].slice(0, 20))}
+            toolbarEnd={<span className="md:hidden">{closeBtn}</span>}
+            className="h-full min-h-[60dvh] rounded-none md:h-[min(62dvh,440px)] md:min-h-0 md:rounded-[1.6rem]"
+          />
+        </div>
+
         <div
-          id={containerId}
-          className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-black"
-        />
-
-        {cameras.length > 1 && (
-          <div className="mt-3 flex items-center gap-2">
-            <Camera className="h-4 w-4 text-muted-foreground" />
-            <select
-              value={cameraId}
-              onChange={(e) => setCameraId(e.target.value)}
-              className="h-9 flex-1 rounded-full border border-border bg-surface px-3 text-xs"
-              aria-label={lang === "ar" ? "اختيار الكاميرا" : "Choose camera"}
+          className="space-y-3 bg-black px-4 pb-4 pt-3 md:bg-transparent md:px-5 md:pb-5"
+          style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        >
+          {manualOpen ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitManual();
+              }}
+              className="flex items-center gap-2"
             >
-              {cameras.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label || c.id.slice(0, 8)}
-                </option>
-              ))}
-            </select>
+              <input
+                autoFocus
+                value={manual}
+                onChange={(e) => setManual(e.target.value)}
+                inputMode="numeric"
+                dir="ltr"
+                placeholder={isAr ? "اكتب رقم الباركود" : "Type the barcode number"}
+                className="h-11 min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-4 font-mono text-sm text-white placeholder:text-white/40 focus:border-emerald-400 focus:outline-none md:border-border md:bg-surface-2 md:text-foreground md:placeholder:text-muted-foreground"
+              />
+              <button
+                type="submit"
+                className="h-11 rounded-full bg-emerald-500 px-5 text-sm font-bold text-white active:scale-95"
+              >
+                {isAr ? "إضافة" : "Add"}
+              </button>
+            </form>
+          ) : (
             <button
-              onClick={() =>
-                setCameraId(
-                  cameras[(cameras.findIndex((c) => c.id === cameraId) + 1) % cameras.length].id,
-                )
-              }
-              className="grid h-9 w-9 place-items-center rounded-full border border-border hover:bg-surface-2"
-              title={lang === "ar" ? "تبديل الكاميرا" : "Switch camera"}
+              type="button"
+              onClick={() => setManualOpen(true)}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-white/15 text-sm font-semibold text-white/85 transition hover:bg-white/10 md:border-border md:text-muted-foreground md:hover:bg-surface-2"
             >
-              <RotateCw className="h-3.5 w-3.5" />
+              <Keyboard className="size-4" />
+              {isAr ? "إدخال الباركود يدويًا" : "Enter barcode manually"}
             </button>
-          </div>
-        )}
+          )}
 
-        {lastCode && (
-          <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2 text-center font-mono text-xs text-emerald-500">
-            ✓ {lastCode}
-          </div>
-        )}
+          {continuous && history.length > 0 && (
+            <ul className="max-h-32 space-y-1 overflow-y-auto">
+              {history.map((h) => (
+                <li
+                  key={h.id}
+                  className={cn(
+                    "flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs",
+                    h.ok
+                      ? "bg-emerald-500/10 text-emerald-300 md:text-emerald-700 dark:md:text-emerald-300"
+                      : "bg-rose-500/10 text-rose-300 md:text-rose-700 dark:md:text-rose-300",
+                  )}
+                >
+                  {h.ok ? <CheckCircle2 className="size-3.5" /> : <XCircle className="size-3.5" />}
+                  <span className="min-w-0 flex-1 truncate font-semibold">{h.label ?? h.code}</span>
+                  <span className="font-mono opacity-80" dir="ltr">
+                    {h.code}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
