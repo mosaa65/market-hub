@@ -12,6 +12,7 @@ export type ReportViewTemplateType =
   | "chart"
   | "grouped_ranking"
   | "movement_statement"
+  | "stock_reconciliation"
   | "summary"
   | "comparison"
   | "status_exceptions";

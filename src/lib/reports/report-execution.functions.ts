@@ -20,3 +20,7 @@ export {
 export { executeInventoryMovementsReport } from "./execution/inventory.functions";
 export { executeExceptionsReport } from "./execution/exceptions.functions";
 export { searchReportFilterOptions } from "./execution/options.functions";
+export {
+  executeStockReconciliationReport,
+  executeStockReconciliationDetail,
+} from "./execution/stock-reconciliation.functions";

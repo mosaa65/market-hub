@@ -26,6 +26,20 @@ export const COST_ROW_FIELDS = new Set([
   "closing_value",
   "journal_total_debit",
   "journal_total_credit",
+  "total_shortage_value",
+  "total_surplus_value",
+  "net_value_variance",
+  "gross_value",
+  "value_variance",
+  "value_signed",
+  "stock_vs_cost_diff",
+  "stock_vs_journal_diff",
+  "cost_val_before",
+  "cost_val_after",
+  "shortage_value",
+  "surplus_value",
+  "net_value",
+  "avg_unit_cost",
 ]);
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
@@ -44,6 +58,12 @@ const COST_METRIC_FIELDS = new Set([
   "totalOutboundValue",
   "closingInventoryValue",
   "reconciledInventoryValue",
+  "totalShortageValue",
+  "totalSurplusValue",
+  "netValueVariance",
+  "totalJournalDebit",
+  "totalJournalCredit",
+  "totalStockVsJournalDiff",
 ]);
 
 /** الأدوار التي ترى التكلفة (المالك ومشرف المنصة الأعلى يرثان كل الأدوار في has_role). */

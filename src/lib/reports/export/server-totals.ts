@@ -37,6 +37,12 @@ export const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   gross_purchases: ["grossPurchases"],
   uncosted_lines: ["uncostedLines"],
   uncosted_net_sales: ["uncostedNetSales"],
+  total_shortage_qty: ["totalShortageQty"],
+  total_surplus_qty: ["totalSurplusQty"],
+  net_qty_variance: ["netQtyVariance"],
+  total_shortage_value: ["totalShortageValue"],
+  total_surplus_value: ["totalSurplusValue"],
+  net_value_variance: ["netValueVariance"],
 };
 
 export function serverTotalFor(
