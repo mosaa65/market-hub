@@ -218,6 +218,7 @@ check(
     "rep-inventory-item-card",
     "rep-inventory-low-stock",
     "rep-inventory-slow-moving",
+    "rep-inventory-stock-reconciliation",
     "rep-item-classification-gaps",
     "rep-operations-exceptions",
     "rep-operations-daily-audit",
@@ -234,7 +235,7 @@ check(
 const children = getSidebarChildren();
 check(
   "domain report children are grouped under their domain",
-  (children["reports-inventory"] ?? []).length >= 3 &&
+  (children["reports-inventory"] ?? []).length >= 4 &&
     (children["reports-sales"] ?? []).length >= 5 &&
     (children["reports-customers"] ?? []).length >= 6,
 );
