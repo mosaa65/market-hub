@@ -28,7 +28,6 @@ import {
   Filter,
   Info,
   Package,
-  Plus,
   Printer,
   RotateCcw,
   ShieldCheck,
@@ -198,6 +197,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const [subReport, setSubReport] = useState<SubReportKey>("shortage_product");
   const [selectedAdjustmentId, setSelectedAdjustmentId] = useState<string | null>(null);
   const [lineSearch, setLineSearch] = useState<string>("");
+  const [showFilters, setShowFilters] = useState<boolean>(false);
 
   // إعدادات إظهار وإخفاء الأعمدة
   const columnRegistry = useMemo(() => createReportColumnRegistry(definition.id, definition.columns), [definition]);
@@ -263,6 +263,39 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       searchText,
     ],
   );
+
+  const activeFiltersCount = useMemo(() => {
+    let count = 0;
+    if (startDate) count += 1;
+    if (endDate) count += 1;
+    if (warehouseId) count += 1;
+    if (productId) count += 1;
+    if (categoryId) count += 1;
+    if (createdBy) count += 1;
+    if (reasonFilter) count += 1;
+    if (varianceType !== "all") count += 1;
+    if (healthFilter !== "all") count += 1;
+    if (docStatus !== "all") count += 1;
+    if (costingMethod) count += 1;
+    if (currencyCode) count += 1;
+    if (searchText.trim()) count += 1;
+    return count;
+  }, [
+    startDate,
+    endDate,
+    warehouseId,
+    productId,
+    categoryId,
+    createdBy,
+    reasonFilter,
+    varianceType,
+    healthFilter,
+    docStatus,
+    costingMethod,
+    currencyCode,
+    searchText,
+  ]);
+  const hasActiveFilters = activeFiltersCount > 0;
 
   // الاستعلام الرئيسي للتقرير
   const reportQ = useQuery({
@@ -560,18 +593,29 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
         visibleColumnsCount: visibleColumns.length,
       }}
       headerActions={
-        <Button
-          size="sm"
-          onClick={() => navigate({ to: "/stock-settlement" })}
-          className="gap-1.5"
-        >
-          <Plus className="h-4 w-4" />
-          تسوية جردية جديدة
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant={showFilters || hasActiveFilters ? "secondary" : "outline"}
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>
+              عوامل التصفية والبحث
+              {hasActiveFilters ? ` (${toSystemDigits(activeFiltersCount)})` : ""}
+            </span>
+          </Button>
+        </div>
       }
-    >
-      {/* تنبيهات المعمارية الفعلية للنظام (شفافية كاملة دون بيانات وهمية) */}
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+      kpis={
+        !reportQ.isError || showFilters ? (
+          <div className="flex flex-col gap-2.5">
+            {!reportQ.isError && (
+              <>
+                {/* تنبيهات المعمارية الفعلية للنظام (شفافية كاملة دون بيانات وهمية) */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
         <Info className="h-4 w-4 shrink-0 text-primary" />
         <span>
           يعرض التقرير مستندات التسوية الجردية الفعلية المرحلة ذرياً مع ربطها بحركات المخزون وطبقات التكلفة وقيود دفتر الأستاذ. البنود المطابقة (صفر فرق) لا تُحفظ كحركات عند الترحيل.
@@ -583,9 +627,43 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
           </span>
         )}
       </div>
+            <ReportKpiCards kpis={docKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
+            <ReportKpiCards kpis={varianceKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
 
-      {/* شريط الفلاتر المتكامل */}
-      <div className="mb-4 rounded-xl border border-border bg-card p-3 shadow-xs">
+            {/* شريط الكميات مع حارس اختلاف الوحدات */}
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3">
+              <div className="flex items-center justify-between rounded-lg bg-rose-500/5 px-3 py-2">
+                <span className="text-xs font-medium text-muted-foreground">إجمالي كمية العجز</span>
+                <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                  <Ltr>-{formatQty(metrics.totalShortageQty ?? 0)}</Ltr>
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-emerald-500/5 px-3 py-2">
+                <span className="text-xs font-medium text-muted-foreground">إجمالي كمية الزيادة</span>
+                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                  <Ltr>+{formatQty(metrics.totalSurplusQty ?? 0)}</Ltr>
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2">
+                <span className="text-xs font-medium text-muted-foreground">صافي فرق الكميات</span>
+                <span className="text-sm font-bold text-foreground">
+                  <Ltr>{formatSignedQty(metrics.netQtyVariance ?? 0)}</Ltr>
+                </span>
+              </div>
+              {metrics.hasMixedUnits && (
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 sm:col-span-3">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  تنبيه دقة الوحدات: تشمل النتائج منتجات بوحدات قياس مختلفة ({toSystemDigits(metrics.distinctUomCount ?? 2)} وحدات)؛ يُرجى عدم تفسير مجموع الكميات كوحدة واحدة، والاعتماد على القيم المالية أو التصفية حسب الصنف.
+                </div>
+              )}
+            </div>
+
+              </>
+            )}
+
+            {/* لوحة عوامل التصفية والبحث القابلة للإظهار والإخفاء */}
+      {showFilters && (
+        <div className="rounded-lg border border-border bg-muted/20 p-3">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <Filter className="h-4 w-4 text-primary" />
@@ -781,49 +859,17 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
           </div>
         </div>
       </div>
-
+            )}
+          </div>
+        ) : undefined
+      }
+    >
       {/* حالة الخطأ */}
       {reportQ.isError && (
         <ReportErrorState
           error={reportQ.error instanceof Error ? reportQ.error.message : "تعذّر تحميل تقرير التسويات والجرد"}
           onRetry={() => reportQ.refetch()}
         />
-      )}
-
-      {/* البطاقات الإحصائية */}
-      {!reportQ.isError && (
-        <div className="mb-4 space-y-2">
-          <ReportKpiCards kpis={docKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
-          <ReportKpiCards kpis={varianceKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
-
-          {/* شريط الكميات مع حارس اختلاف الوحدات */}
-          <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3">
-            <div className="flex items-center justify-between rounded-lg bg-rose-500/5 px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">إجمالي كمية العجز</span>
-              <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
-                <Ltr>-{formatQty(metrics.totalShortageQty ?? 0)}</Ltr>
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-emerald-500/5 px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">إجمالي كمية الزيادة</span>
-              <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                <Ltr>+{formatQty(metrics.totalSurplusQty ?? 0)}</Ltr>
-              </span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">صافي فرق الكميات</span>
-              <span className="text-sm font-bold text-foreground">
-                <Ltr>{formatSignedQty(metrics.netQtyVariance ?? 0)}</Ltr>
-              </span>
-            </div>
-            {metrics.hasMixedUnits && (
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 sm:col-span-3">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                تنبيه دقة الوحدات: تشمل النتائج منتجات بوحدات قياس مختلفة ({toSystemDigits(metrics.distinctUomCount ?? 2)} وحدات)؛ يُرجى عدم تفسير مجموع الكميات كوحدة واحدة، والاعتماد على القيم المالية أو التصفية حسب الصنف.
-              </div>
-            )}
-          </div>
-        </div>
       )}
 
       {/* الأقسام الأربعة الرئيسية */}
