@@ -92,6 +92,7 @@ function makeKpi(
     previous: null,
     changePct: null,
     direction: "neutral",
+    isPositive: true,
     hint,
   };
 }
@@ -100,14 +101,14 @@ function formatQty(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   const num = Number(value);
   if (!Number.isFinite(num)) return "—";
-  return toSystemDigits(formatAmountNumber(num, 3));
+  return toSystemDigits(formatAmountNumber(num, { maxDecimals: 3 }));
 }
 
 function formatSignedQty(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   const num = Number(value);
   if (!Number.isFinite(num)) return "—";
-  const formatted = toSystemDigits(formatAmountNumber(Math.abs(num), 3));
+  const formatted = toSystemDigits(formatAmountNumber(Math.abs(num), { maxDecimals: 3 }));
   if (num > 0) return `+${formatted}`;
   if (num < 0) return `-${formatted}`;
   return formatted;
@@ -199,7 +200,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const [lineSearch, setLineSearch] = useState<string>("");
 
   // إعدادات إظهار وإخفاء الأعمدة
-  const columnRegistry = useMemo(() => createReportColumnRegistry(definition), [definition]);
+  const columnRegistry = useMemo(() => createReportColumnRegistry(definition.id, definition.columns), [definition]);
   const [visibility, setVisibility] = useState<Record<string, boolean>>(() =>
     defaultVisibility(columnRegistry),
   );
@@ -307,7 +308,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
   const visibleColumns: ReportColumnDefinition[] = useMemo(() => {
     return definition.columns.filter((c) => {
-      if (shouldHideCostColumn(c.key, !costHidden)) return false;
+      if (shouldHideCostColumn(definition, c.key, !costHidden)) return false;
       if (c.essential) return true;
       return visibility[c.key] ?? c.defaultVisible;
     });
@@ -315,7 +316,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
   const docKpis: ReportKpi[] = useMemo(
     () => [
-      makeKpi("totalDocuments", "إجمالي عمليات الجرد", metrics.totalDocuments ?? 0, "navy", "count"),
+      makeKpi("totalDocuments", "إجمالي عمليات الجرد", metrics.totalDocuments ?? 0, "primary", "count"),
       makeKpi("postedDocuments", "العمليات المرحلة", metrics.postedDocuments ?? 0, "emerald", "count"),
       makeKpi("reversedDocuments", "العمليات المعكوسة", metrics.reversedDocuments ?? 0, "amber", "count"),
       makeKpi("attentionDocuments", "تحتاج مراجعة", metrics.attentionDocuments ?? 0, (metrics.attentionDocuments ?? 0) > 0 ? "rose" : "emerald", "count"),
@@ -332,7 +333,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
         "matchedItems",
         "بنود مطابقة مسجلة",
         metrics.matchedItems ?? 0,
-        "navy",
+        "primary",
         "count",
         "تُحفظ البنود ذات الفرق فقط عند الترحيل",
       ),
@@ -345,7 +346,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
           "netValueVariance",
           "صافي القيمة المالية",
           metrics.netValueVariance ?? 0,
-          (metrics.netValueVariance ?? 0) < 0 ? "rose" : (metrics.netValueVariance ?? 0) > 0 ? "emerald" : "navy",
+          (metrics.netValueVariance ?? 0) < 0 ? "rose" : (metrics.netValueVariance ?? 0) > 0 ? "emerald" : "primary",
           "money",
         ),
       );
@@ -404,7 +405,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
     setCurrencyCode("");
     setSearchText("");
     setPage(1);
-    updateUrlState({ from: null, to: null });
+    updateUrlState({ from: undefined, to: undefined });
   };
 
   const handleSort = (field: string) => {
@@ -432,11 +433,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       metrics: full.metrics ?? {},
       appliedFilters: appliedFiltersRecord,
       titleAr: definition.titleAr,
-      dateRangeLabel:
+      dateRangeText:
         startDate || endDate ? `${startDate || "البداية"} — ${endDate || "اليوم"}` : "كل الفترات",
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
-      totalRowCount: full.totalCount ?? (full.rows?.length ?? 0),
     };
   }, [definition, filtersPayload, sortField, sortOrder, appliedFiltersRecord, startDate, endDate, currencySymbol, visibleColumns]);
 
@@ -449,7 +449,6 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
     );
   }, [lineRows, lineSearch]);
 
-  const edgeRows: ReportEdgeRow[] = useMemo(() => [], []);
 
   const renderDocCell = useCallback(
     (col: ReportColumnDefinition, row: Record<string, any>) => {
@@ -534,11 +533,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       metrics,
       appliedFilters: appliedFiltersRecord,
       titleAr: definition.titleAr,
-      dateRangeLabel:
+      dateRangeText:
         startDate || endDate ? `${startDate || "البداية"} — ${endDate || "اليوم"}` : "كل الفترات",
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
-      totalRowCount: totalCount,
     }),
     [definition, rows, metrics, appliedFiltersRecord, startDate, endDate, currencySymbol, visibleColumns, totalCount],
   );
@@ -546,15 +544,22 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   return (
     <ReportLayout
       definition={definition}
+      companyName={companyInfo.companyName}
       exportPayload={exportPayload}
       loadFullExportPayload={loadFullExportPayload}
-      columnRegistry={columnRegistry}
-      columnVisibility={visibility}
-      onColumnVisibilityChange={setVisibility}
-      onRefresh={() => reportQ.refetch()}
-      refreshing={reportQ.isFetching}
-      resultCount={totalCount}
-      headerExtra={
+      toolbar={{
+        filterSet: "inventory",
+        showPeriod: false,
+        showCompare: false,
+        showSearch: false,
+        loading: reportQ.isFetching,
+        columns: definition.columns.filter((c) => !shouldHideCostColumn(definition, c.key, !costHidden)),
+        columnVisibility: visibility,
+        onChangeVisibility: setVisibility,
+        onResetVisibility: () => setVisibility(defaultVisibility(columnRegistry)),
+        visibleColumnsCount: visibleColumns.length,
+      }}
+      headerActions={
         <Button
           size="sm"
           onClick={() => navigate({ to: "/stock-settlement" })}
@@ -780,7 +785,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       {/* حالة الخطأ */}
       {reportQ.isError && (
         <ReportErrorState
-          message={reportQ.error instanceof Error ? reportQ.error.message : "تعذّر تحميل تقرير التسويات والجرد"}
+          error={reportQ.error instanceof Error ? reportQ.error.message : "تعذّر تحميل تقرير التسويات والجرد"}
           onRetry={() => reportQ.refetch()}
         />
       )}
@@ -862,12 +867,14 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                   onSort={handleSort}
                   onRowClick={(row) => setSelectedAdjustmentId(row.id)}
                   renderCell={renderDocCell}
-                  edgeRows={edgeRows}
+                  totals={metrics}
+                  totalRowCount={totalCount}
                 />
                 <ReportPagination
                   page={page}
                   pageSize={pageSize}
-                  totalCount={totalCount}
+                  totalPages={Math.max(1, Math.ceil(totalCount / pageSize))}
+                  totalRowCount={totalCount}
                   onPageChange={setPage}
                   onPageSizeChange={(next) => {
                     setPageSize(next);
@@ -978,7 +985,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         {!costHidden && (
                           <>
                             <td className="px-3 py-2 text-left">
-                              <Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), 4)}</Ltr>
+                              <Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}</Ltr>
                             </td>
                             <td className="px-3 py-2 text-left font-medium">
                               <Ltr>{formatAmountNumber(Number(ln.value_variance ?? 0))}</Ltr>
@@ -1212,7 +1219,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         <td className="px-3 py-2 text-center">{r.base_uom_name}</td>
                         {!costHidden && (
                           <>
-                            <td className="px-3 py-2 text-left"><Ltr>{formatAmountNumber(Number(r.avg_unit_cost ?? 0), 4)}</Ltr></td>
+                            <td className="px-3 py-2 text-left"><Ltr>{formatAmountNumber(Number(r.avg_unit_cost ?? 0), { maxDecimals: 4 })}</Ltr></td>
                             <td className="px-3 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(r.total_value ?? 0))}</Ltr></td>
                           </>
                         )}
@@ -1374,7 +1381,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                   className="gap-1.5"
                   onClick={() =>
                     printSingleStockReconciliationDocument({
-                      document: detailQ.data!.document,
+                      document: detailQ.data!.document as Record<string, any>,
                       lines: detailQ.data!.lines,
                       accounting: detailQ.data!.accounting,
                       concurrentMovements: detailQ.data!.concurrentMovements,
@@ -1401,7 +1408,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
           {detailQ.isError && (
             <ReportErrorState
-              message={detailQ.error instanceof Error ? detailQ.error.message : "تعذّر تحميل تفاصيل المستند"}
+              error={detailQ.error instanceof Error ? detailQ.error.message : "تعذّر تحميل تفاصيل المستند"}
               onRetry={() => detailQ.refetch()}
             />
           )}
@@ -1420,7 +1427,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 <div>
                   <div className="text-[11px] text-muted-foreground">تاريخ ووقت الترحيل</div>
                   <div className="mt-0.5 font-semibold">
-                    <Ltr>{formatBusinessDateTime(detailQ.data.document.created_at)}</Ltr>
+                    <Ltr>{formatBusinessDateTime(detailQ.data.document.created_at).full}</Ltr>
                   </div>
                 </div>
                 <div>
@@ -1513,7 +1520,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         </td>
                         {!detailQ.data.costHidden && (
                           <>
-                            <td className="px-2.5 py-2 text-left"><Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), 4)}</Ltr></td>
+                            <td className="px-2.5 py-2 text-left"><Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}</Ltr></td>
                             <td className="px-2.5 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(ln.value_variance ?? 0))}</Ltr></td>
                             <td className="px-2.5 py-2 text-center text-[11px] text-muted-foreground">
                               {reportValueLabel("valuation_source", ln.valuation_source)}
@@ -1527,7 +1534,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
               </div>
 
               {/* القيود المحاسبية المرتبطة */}
-              {!detailQ.data.costHidden && detailQ.data.accounting?.entries?.length > 0 && (
+              {!detailQ.data.costHidden && (detailQ.data.accounting?.entries?.length ?? 0) > 0 && detailQ.data.accounting && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h4 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -1535,7 +1542,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                       القيود المحاسبية المرتبطة
                     </h4>
                     <span className="text-[11px] text-muted-foreground">
-                      فرق تقريب المخزون مقابل القيد: <Ltr>{formatAmountNumber(Number(detailQ.data.document.stock_vs_journal_diff ?? 0), 4)}</Ltr>
+                      فرق تقريب المخزون مقابل القيد: <Ltr>{formatAmountNumber(Number(detailQ.data.document.stock_vs_journal_diff ?? 0), { maxDecimals: 4 })}</Ltr>
                     </span>
                   </div>
                   {detailQ.data.accounting.entries.map((je: any) => (
@@ -1599,7 +1606,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                             <td className="px-2 py-1">{m.product_name}</td>
                             <td className="px-2 py-1 text-center">{reportValueLabel("movement_type", m.movement_type)}</td>
                             <td className="px-2 py-1 text-left"><Ltr>{formatSignedQty(m.quantity)}</Ltr></td>
-                            <td className="px-2 py-1 text-center"><Ltr>{formatBusinessDateTime(m.created_at)}</Ltr></td>
+                            <td className="px-2 py-1 text-center"><Ltr>{formatBusinessDateTime(m.created_at).full}</Ltr></td>
                             <td className="px-2 py-1 text-center">
                               {m.relation === "before"
                                 ? `قبل الترحيل بـ ${toSystemDigits(m.minutes_offset)} دقيقة`
