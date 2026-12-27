@@ -30,6 +30,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { executeSale } from "@/lib/api/sales-bridge";
 import { useI18n } from "@/lib/i18n";
 import { money, resolveCurrencySymbol } from "@/lib/format";
+import type { PrintPaymentLine } from "@/lib/templates/types";
 import { todayKey } from "@/lib/time/business-date";
 import { decomposeStock, formatDecomposed } from "@/lib/stock-decompose";
 import { usePosRealtime } from "@/domains/pos/realtime/pos-realtime";
@@ -2349,7 +2350,66 @@ function POSPage() {
       // Build invoice doc for printing
       const customer = customers.find((c) => c.id === customerId);
       const warehouse = warehouses.find((w) => w.id === warehouseId);
-      const cur = selectedCurrency?.symbol ?? effectiveCurrency;
+      // مبالغ السلة والفاتورة محفوظة بالعملة الأساسية (currencyCode: baseCurrency أعلاه)،
+      // فرمز الفاتورة المطبوعة هو رمز الأساسية. كان يُطبع رمز العملة المختارة بجانب
+      // مبلغ أساسي، فتظهر 1,000,000 $ لفاتورة قيمتها مليون ريال. عملة الدفع الأجنبية
+      // تُطبع في بند السداد بمبلغها الأصلي وسعر الصرف.
+      const baseCode = (baseCurrency || "YER").trim().toUpperCase();
+      const cur = resolveCurrencySymbol(baseCode);
+      // الفاتورة والمبالغ بالعملة الأساسية؛ عملة الدفع تُعرض منفصلة بمبلغها الأصلي وسعرها.
+      const saleCashboxId =
+        selectedSingleMethod?.ledgerKind === "CASH"
+          ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
+          : null;
+      const saleBankAccountId =
+        selectedSingleMethod?.ledgerKind === "WALLET"
+          ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
+          : selectedSingleMethod?.ledgerKind === "BANK" ||
+              selectedSingleMethod?.ledgerKind === "CARD"
+            ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
+            : null;
+      const saleAccountName =
+        !isSplitPayment && recordedPaid > 0
+          ? (activeCashboxes.find((box) => box.id === saleCashboxId)?.name_ar ??
+            [...companyBanks, ...companyWallets].find((acc) => acc.id === saleBankAccountId)
+              ?.name_ar ??
+            null)
+          : null;
+      const salePaymentReference = !isSplitPayment
+        ? settlement.reference?.trim() || transferRef.trim() || null
+        : null;
+      const printPayments: PrintPaymentLine[] = isSplitPayment
+        ? splitRows.map((line) => ({
+            method:
+              (lang === "ar"
+                ? line.method!.nameAr || line.method!.nameEn
+                : line.method!.nameEn || line.method!.nameAr) ||
+              paymentMethodLabel(
+                line.method!.legacyValue as LegacyPaymentValue,
+                lang === "ar" ? "ar" : "en",
+              ),
+            amount: line.amount,
+            reference: line.reference?.trim() || null,
+          }))
+        : recordedPaid > 0
+          ? [
+              {
+                method: paymentMethodLabel(
+                  finalMethod as LegacyPaymentValue,
+                  lang === "ar" ? "ar" : "en",
+                ),
+                account: saleAccountName ?? undefined,
+                amount: recordedPaid,
+                currencyCode: isForeignCurrency ? effectiveCurrency : baseCode,
+                originalAmount:
+                  isForeignCurrency && fxRate > 0
+                    ? Math.round((recordedPaid / fxRate) * 100) / 100
+                    : null,
+                exchangeRate: isForeignCurrency ? fxRate : 1,
+                reference: salePaymentReference,
+              },
+            ]
+          : [];
       const invoiceDoc: InvoiceDoc = {
         title: lang === "ar" ? "فاتورة بيع" : "Sales Invoice",
         number: invoiceNumber,
@@ -2407,25 +2467,6 @@ function POSPage() {
 
       // Unified Success Experience (shown for both named and walk-in sales)
       const saleCustomer = customerId ? customers.find((c) => c.id === customerId) : null;
-      // الفاتورة والمبالغ بالعملة الأساسية؛ عملة الدفع تُعرض منفصلة بمبلغها الأصلي وسعرها.
-      const saleCashboxId =
-        selectedSingleMethod?.ledgerKind === "CASH"
-          ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
-          : null;
-      const saleBankAccountId =
-        selectedSingleMethod?.ledgerKind === "WALLET"
-          ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
-          : selectedSingleMethod?.ledgerKind === "BANK" ||
-              selectedSingleMethod?.ledgerKind === "CARD"
-            ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
-            : null;
-      const saleAccountName =
-        !isSplitPayment && recordedPaid > 0
-          ? (activeCashboxes.find((box) => box.id === saleCashboxId)?.name_ar ??
-            [...companyBanks, ...companyWallets].find((acc) => acc.id === saleBankAccountId)
-              ?.name_ar ??
-            null)
-          : null;
       setSaleSuccess({
         id: invoiceId,
         number: invoiceNumber,
@@ -2442,9 +2483,7 @@ function POSPage() {
               }
             : null,
         paymentAccount: saleAccountName,
-        paymentReference: !isSplitPayment
-          ? settlement.reference?.trim() || transferRef.trim() || null
-          : null,
+        paymentReference: salePaymentReference,
         paymentSplits: isSplitPayment
           ? splitRows.map((line) => ({
               method: line.method!.legacyValue,
@@ -2562,6 +2601,10 @@ function POSPage() {
           paid: invoiceDoc.paid,
           balance: recordedRemainingDebt,
           currency: invoiceDoc.currency,
+          currencyCode: baseCode,
+          baseCurrencyCode: baseCode,
+          exchangeRate: 1,
+          payments: printPayments,
           notes: invoiceDoc.notes,
           company: invoiceDoc.company,
           lines: invoiceDoc.lines.map((line) => ({
@@ -2616,7 +2659,15 @@ function POSPage() {
       return toast.error(lang === "ar" ? "السلة فارغة" : t("pos.cart_empty"));
     }
     const customer = customers.find((c) => c.id === customerId);
-    const cur = selectedCurrency?.symbol ?? effectiveCurrency;
+    // أسعار السلة بالعملة الأساسية؛ عند اختيار عملة أجنبية يُحوَّل العرض إليها
+    // بسعر اليوم، ويطبع المحرك سعر الصرف والمعادل بالأساسية.
+    const quoteBaseCode = (baseCurrency || "YER").trim().toUpperCase();
+    const quoteForeign = isForeignCurrency && fxRate > 0;
+    const quoteRate = quoteForeign ? fxRate : 1;
+    const toQuote = (value: number) => Math.round((value / quoteRate) * 100) / 100;
+    const cur = quoteForeign
+      ? (selectedCurrency?.symbol ?? resolveCurrencySymbol(effectiveCurrency))
+      : resolveCurrencySymbol(quoteBaseCode);
     const request: PrintRequest = {
       doc: {
         docType: "quotation",
@@ -2639,12 +2690,15 @@ function POSPage() {
             : warehouses.find((w) => w.id === warehouseId)?.name,
         status: lang === "ar" ? "عرض سعر" : "Quotation",
         currency: cur,
-        subtotal,
-        tax: taxTotal,
-        discount: discountN,
-        total,
+        currencyCode: quoteForeign ? effectiveCurrency : quoteBaseCode,
+        baseCurrencyCode: quoteBaseCode,
+        exchangeRate: quoteRate,
+        subtotal: toQuote(subtotal),
+        tax: toQuote(taxTotal),
+        discount: toQuote(discountN),
+        total: toQuote(total),
         paid: 0,
-        balance: total,
+        balance: toQuote(total),
         notes:
           lang === "ar"
             ? "هذا عرض أسعار وليس فاتورة — الأسعار صالحة حسب الاتفاق."
@@ -2653,8 +2707,8 @@ function POSPage() {
           product: l.name,
           unit: l.uom_label || undefined,
           qty: l.quantity,
-          price: l.unit_price,
-          total: Math.round(l.unit_price * l.quantity * (1 + l.tax_rate / 100) * 100) / 100,
+          price: toQuote(l.unit_price),
+          total: toQuote(l.unit_price * l.quantity * (1 + l.tax_rate / 100)),
         })),
         company: companySettings
           ? {
