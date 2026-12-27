@@ -203,8 +203,15 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
   const icons = Object.fromEntries(config.counts.map((spec) => [spec.key, spec.icon]));
 
   const exportPayload: ReportExportPayload = useMemo(
-    () => ({ definition, rows, metrics, appliedFilters: filters, currencySymbol }),
-    [definition, rows, metrics, filters, currencySymbol],
+    () => ({
+      definition,
+      rows,
+      metrics,
+      appliedFilters: filters,
+      currencySymbol,
+      visibleColumnKeys: visibleColumns.map((c) => c.key),
+    }),
+    [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
 
   const handleSort = (field: string) => {

@@ -14,6 +14,11 @@ export interface ReportExportPayload {
   currencySymbol?: string;
   dateRangeText?: string;
   titleAr?: string;
+  /**
+   * الأعمدة الظاهرة للمستخدم على الشاشة (بعد إخفاء أعمدة التكلفة وما أخفاه
+   * المستخدم). الطباعة تلتزم بها؛ وبدونها تُطبع الأعمدة الافتراضية فقط.
+   */
+  visibleColumnKeys?: string[];
   comparison?: {
     metricLabelAr: string;
     currentValue: number;

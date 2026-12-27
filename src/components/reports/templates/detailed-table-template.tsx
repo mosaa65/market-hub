@@ -84,17 +84,6 @@ export function DetailedTableTemplate({
     }
   }
 
-  const exportPayload: ReportExportPayload = useMemo(
-    () => ({
-      definition,
-      rows,
-      metrics,
-      appliedFilters: filters,
-      currencySymbol,
-    }),
-    [definition, rows, metrics, filters, currencySymbol],
-  );
-
   const canViewCost = useCanViewReportCost();
   const visibleColumns = useMemo(() => {
     return definition.columns.filter(
@@ -102,6 +91,18 @@ export function DetailedTableTemplate({
         columnVisibility[c.key] !== false && !shouldHideCostColumn(definition, c.key, canViewCost),
     );
   }, [definition, columnVisibility, canViewCost]);
+
+  const exportPayload: ReportExportPayload = useMemo(
+    () => ({
+      definition,
+      rows,
+      metrics,
+      appliedFilters: filters,
+      currencySymbol,
+      visibleColumnKeys: visibleColumns.map((c) => c.key),
+    }),
+    [definition, rows, metrics, filters, currencySymbol, visibleColumns],
+  );
 
   const costBasisNotice =
     typeof metrics.uncostedLines === "number" && typeof metrics.costedLines === "number"

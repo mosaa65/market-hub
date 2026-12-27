@@ -152,8 +152,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
       metrics: metrics as Record<string, number>,
       appliedFilters: filters,
       currencySymbol,
+      visibleColumnKeys: visibleColumns.map((c) => c.key),
     }),
-    [definition, rows, metrics, filters, currencySymbol],
+    [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
 
   const unit = rows[0]?.base_uom_name_ar as string | undefined;

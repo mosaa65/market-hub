@@ -115,8 +115,15 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
   );
 
   const exportPayload: ReportExportPayload = useMemo(
-    () => ({ definition, rows, metrics, appliedFilters: filters, currencySymbol }),
-    [definition, rows, metrics, filters, currencySymbol],
+    () => ({
+      definition,
+      rows,
+      metrics,
+      appliedFilters: filters,
+      currencySymbol,
+      visibleColumnKeys: visibleColumns.map((c) => c.key),
+    }),
+    [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
 

@@ -1,0 +1,49 @@
+/**
+ * مفاتيح إجماليات الخادم لأعمدة التقارير — مصدر واحد للشاشة والطباعة.
+ *
+ * الصفحة المعروضة قد تكون جزءًا من البيانات فقط، فجمع صفوفها محليًا يعطي
+ * «إجمالي الصفحة» باسم «الإجمالي» وهو رقم مضلل؛ لذلك يُقرأ الإجمالي من
+ * مؤشرات الخادم أولًا.
+ */
+/** مفتاح إجمالي الخادم لكل عمود قابل للجمع؛ أول مفتاح موجود يُستخدم. */
+export const SERVER_TOTAL_KEYS: Record<string, string[]> = {
+  gross_sales: ["grossSales"],
+  discounts: ["itemDiscounts"],
+  discount: ["itemDiscounts"],
+  net_sales: ["netSales"],
+  net_purchases: ["netPurchases"],
+  // عمود «الإجمالي» في السجلات التفصيلية يشمل الضريبة؛ يقابله grandTotal لا الصافي.
+  total: ["grandTotal", "totalValue"],
+  total_with_tax: ["grandTotal"],
+  additional_costs: ["additionalCosts"],
+  inventory_cost: ["inventoryCost"],
+  // صفوف التقارير المجمعة بعد المرتجعات، فإجماليها بعد المرتجعات أيضًا إن وُجد.
+  total_cost: ["costAfterReturns", "totalCost"],
+  line_cost: ["totalCost"],
+  gross_margin: ["grossMarginAfterReturns", "grossMargin"],
+  margin_percentage: ["marginPercentageAfterReturns", "marginPercentage"],
+  sales_returns: ["salesReturns"],
+  net_after_returns: ["netSalesAfterReturns"],
+  invoices_total: ["invoicesTotal"],
+  paid_amount: ["paidAmount"],
+  remaining_amount: ["remainingAmount"],
+  quantity: ["totalQuantity"],
+  inbound_quantity: ["totalInbound"],
+  outbound_quantity: ["totalOutbound"],
+  tax: ["totalTax"],
+  invoice_count: ["invoiceCount"],
+  gross_purchases: ["grossPurchases"],
+  uncosted_lines: ["uncostedLines"],
+  uncosted_net_sales: ["uncostedNetSales"],
+};
+
+export function serverTotalFor(
+  key: string,
+  metrics: Record<string, number | null | undefined> | undefined,
+): number | undefined {
+  for (const metricKey of SERVER_TOTAL_KEYS[key] ?? []) {
+    const value = metrics?.[metricKey];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
