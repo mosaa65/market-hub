@@ -17,6 +17,8 @@ export const COST_ROW_FIELDS = new Set([
   "reference_unit_cost",
   "returned_cost",
   "cost_after_returns",
+  "profit_share",
+  "profit_per_invoice",
 ]);
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */

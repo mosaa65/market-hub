@@ -223,6 +223,11 @@ check(
     "rep-operations-daily-audit",
     "rep-purchases-register",
     "rep-customers-sales-turnover",
+    "rep-customers-top-sales",
+    "rep-customers-most-profitable",
+    "rep-customers-active",
+    "rep-customers-inactive",
+    "rep-customers-late-payers",
     "rep-suppliers-payables",
   ].every((id) => childReportIds.includes(id)) && !childReportIds.includes("rep-sales-branch"),
 );
@@ -230,7 +235,8 @@ const children = getSidebarChildren();
 check(
   "domain report children are grouped under their domain",
   (children["reports-inventory"] ?? []).length >= 3 &&
-    (children["reports-sales"] ?? []).length >= 5,
+    (children["reports-sales"] ?? []).length >= 5 &&
+    (children["reports-customers"] ?? []).length >= 6,
 );
 
 /**

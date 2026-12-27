@@ -22,6 +22,7 @@ import {
   salesReturnFigures,
 } from "../line-economics";
 import { aggregateRows } from "./aggregate";
+import { invoiceRemaining } from "./calculations/party-ledger";
 import { cachedReport, reportCacheKey } from "./cache";
 import { fetchRowsByIds, fetchRowsKeyset } from "./fetch";
 import {
@@ -260,6 +261,9 @@ interface SalesGroupAcc {
   sales: SalesAccumulator;
   returns: SalesReturnAccumulator;
   invoices: Set<string>;
+  /** أول وآخر لحظة بيع في المجموعة (لتقارير نشاط العملاء). */
+  firstSaleAt: string | null;
+  lastSaleAt: string | null;
 }
 
 /**
@@ -268,7 +272,7 @@ interface SalesGroupAcc {
  * المرتجع يُربط ببند الفاتورة الأصلي (`invoice_item_id`) فيُطرح بنفس صافيه
  * وتكلفته (D2)، ولا يدخل إلا إن كانت فاتورته الأصلية ضمن فلتر الحالة.
  */
-async function computeSalesGrouped(
+export async function computeSalesGrouped(
   supabase: any,
   filters: Record<string, any>,
   dimensions: SalesDimension[],
@@ -420,6 +424,8 @@ async function computeSalesGrouped(
     sales: new SalesAccumulator(),
     returns: new SalesReturnAccumulator(),
     invoices: new Set(),
+    firstSaleAt: null,
+    lastSaleAt: null,
   });
   const aggregated = aggregateRows(tagged, {
     keyOf: (item) => keyOf(item.row),
@@ -429,6 +435,11 @@ async function computeSalesGrouped(
       if (item.kind === "sale") {
         acc.sales.add(salesLineFigures(item.row));
         if (item.row.invoice_id) acc.invoices.add(item.row.invoice_id);
+        const at = item.row.created_at as string | null;
+        if (at) {
+          if (!acc.firstSaleAt || at < acc.firstSaleAt) acc.firstSaleAt = at;
+          if (!acc.lastSaleAt || at > acc.lastSaleAt) acc.lastSaleAt = at;
+        }
       } else {
         acc.returns.add(salesReturnFigures(item.row, item.row.original));
       }
@@ -441,6 +452,11 @@ async function computeSalesGrouped(
         id,
         ...acc.dims,
         invoice_count: acc.invoices.size,
+        average_invoice: acc.invoices.size
+          ? round2(after.netSalesAfterReturns / acc.invoices.size)
+          : null,
+        first_invoice_at: acc.firstSaleAt,
+        last_invoice_at: acc.lastSaleAt,
         quantity: t.totalQuantity,
         returned_quantity: r.returnedQuantity,
         net_quantity: round2(t.totalQuantity - r.returnedQuantity),
@@ -460,6 +476,12 @@ async function computeSalesGrouped(
     },
   });
 
+  // تجميع حسب العميل وحده: يُضاف المسدد والمتبقي من فواتير الفترة لكل عميل.
+  let collections: { paid: number; remaining: number; invoicesTotal: number } | null = null;
+  if (dimensions.length === 1 && dimensions[0] === "customer") {
+    collections = await attachCustomerCollections(supabase, aggregated.rows, lines);
+  }
+
   const totalsAcc = aggregated.totals!;
   const totals = totalsAcc.sales.result();
   const returnTotals = totalsAcc.returns.result();
@@ -473,8 +495,72 @@ async function computeSalesGrouped(
       ...totals,
       ...returnTotals,
       ...after,
+      ...(collections
+        ? {
+            invoicesTotal: collections.invoicesTotal,
+            paidAmount: collections.paid,
+            remainingAmount: collections.remaining,
+            collectionRate:
+              collections.invoicesTotal > 0
+                ? round2((collections.paid / collections.invoicesTotal) * 100)
+                : null,
+            customerCount: aggregated.rows.length,
+            averageInvoice: totalsAcc.invoices.size
+              ? round2(after.netSalesAfterReturns / totalsAcc.invoices.size)
+              : null,
+          }
+        : {}),
     } as Record<string, number | null>,
   };
+}
+
+/**
+ * يضيف لكل صف عميل: إجمالي فواتير الفترة شاملة الضريبة، والمسدد منها، والمتبقي،
+ * ونسبة التحصيل. الأرقام من رأس الفاتورة (`sales_invoice_register`) نفسه الذي
+ * تعتمد عليه شاشة الفواتير المستحقة، فلا يختلف المتبقي بين التقريرين.
+ */
+async function attachCustomerCollections(
+  supabase: any,
+  rows: Record<string, any>[],
+  lines: Record<string, any>[],
+) {
+  const invoiceIds = new Set<string>();
+  for (const line of lines) if (line.invoice_id) invoiceIds.add(line.invoice_id);
+  const headers = await fetchRowsByIds<Record<string, any>>(supabase, {
+    source: "sales_invoice_register",
+    columns: ["invoice_id", "customer_id", "total", "paid"],
+    idColumn: "invoice_id",
+    ids: invoiceIds,
+    context: "SalesGroupedCustomerCollections",
+  });
+  const byCustomer = new Map<string, { total: number; paid: number; remaining: number }>();
+  for (const header of headers) {
+    const key = header.customer_id || "walk-in";
+    const acc = byCustomer.get(key) ?? { total: 0, paid: 0, remaining: 0 };
+    const total = toNumber(header.total);
+    const remaining = invoiceRemaining(header);
+    acc.total += total;
+    acc.remaining += remaining;
+    acc.paid += Math.max(0, total - remaining);
+    byCustomer.set(key, acc);
+  }
+  let paid = 0;
+  let remaining = 0;
+  let invoicesTotal = 0;
+  for (const row of rows) {
+    const acc = byCustomer.get(String(row.id));
+    const total = round2(acc?.total ?? 0);
+    const rowPaid = round2(acc?.paid ?? 0);
+    const rowRemaining = round2(acc?.remaining ?? 0);
+    row.invoices_total = total;
+    row.paid_amount = rowPaid;
+    row.remaining_amount = rowRemaining;
+    row.collection_rate = total > 0 ? round2((rowPaid / total) * 100) : null;
+    paid += rowPaid;
+    remaining += rowRemaining;
+    invoicesTotal += total;
+  }
+  return { paid: round2(paid), remaining: round2(remaining), invoicesTotal: round2(invoicesTotal) };
 }
 
 const comparisonRequestSchema = z.object({

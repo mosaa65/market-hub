@@ -140,6 +140,11 @@ interface SidebarLinkProps {
   hintSide: "left" | "right";
   onToggleFavorite?: (id: string) => void;
   onNavigate?: () => void;
+  /**
+   * عنوان رئيسي له تقارير فرعية: الضغط عليه يفتح قائمته الفرعية ويُبقي القائمة
+   * الجانبية مفتوحة بدل الانتقال مباشرةً إلى أول تقرير فرعي.
+   */
+  disclosure?: { expanded: boolean; controls: string; onToggle: () => void };
 }
 
 const SidebarLink = memo(function SidebarLink({
@@ -156,6 +161,7 @@ const SidebarLink = memo(function SidebarLink({
   hintSide,
   onToggleFavorite,
   onNavigate,
+  disclosure,
 }: SidebarLinkProps) {
   const Icon = routeIcon(entry.id);
   const [entryPath, entryQuery] = entry.path.split("?");
@@ -183,45 +189,74 @@ const SidebarLink = memo(function SidebarLink({
     );
   }
 
-  return (
-    <li className="group/item relative">
-      <Link
-        to={entryPath}
-        search={search as never}
-        onClick={onNavigate}
-        aria-current={active ? "page" : undefined}
+  const rowClass = cn(
+    "relative flex w-full items-center gap-2.5 rounded-lg ps-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+    onToggleFavorite ? "pe-8" : "pe-2",
+    compact ? "min-h-8 py-1 text-[12.5px]" : "min-h-9 py-1.5 text-[13px]",
+    active
+      ? cn(tone.row, "font-semibold text-foreground")
+      : "font-medium text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+  );
+  const rowContent = (
+    <>
+      {active && (
+        <span
+          aria-hidden
+          className={cn("absolute inset-y-1.5 start-0 w-[3px] rounded-full", tone.bar)}
+        />
+      )}
+      <span
         className={cn(
-          "relative flex items-center gap-2.5 rounded-lg ps-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-          onToggleFavorite ? "pe-8" : "pe-2",
-          compact ? "min-h-8 py-1 text-[12.5px]" : "min-h-9 py-1.5 text-[13px]",
-          active
-            ? cn(tone.row, "font-semibold text-foreground")
-            : "font-medium text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+          "grid shrink-0 place-items-center transition-colors",
+          compact ? "size-6" : "size-7",
+          shape,
+          active ? tone.boxActive : tone.box,
         )}
       >
-        {active && (
-          <span
-            aria-hidden
-            className={cn("absolute inset-y-1.5 start-0 w-[3px] rounded-full", tone.bar)}
-          />
-        )}
-        <span
+        <Icon className={compact ? "size-3.5" : "size-[15px]"} />
+      </span>
+      <span
+        onPointerEnter={revealClippedLabel}
+        className={cn("min-w-0 flex-1", sidebarLabelClass(wrap), !wrap && "leading-5")}
+      >
+        {title}
+      </span>
+      {disclosure && (
+        <ChevronDown
+          aria-hidden
           className={cn(
-            "grid shrink-0 place-items-center transition-colors",
-            compact ? "size-6" : "size-7",
-            shape,
-            active ? tone.boxActive : tone.box,
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+            !disclosure.expanded && "ltr:-rotate-90 rtl:rotate-90",
           )}
+        />
+      )}
+    </>
+  );
+
+  return (
+    <li className="group/item relative">
+      {disclosure ? (
+        // العنوان الرئيسي يفتح تقاريره الفرعية فقط، ولا ينتقل ولا يغلق القائمة.
+        <button
+          type="button"
+          onClick={disclosure.onToggle}
+          aria-expanded={disclosure.expanded}
+          aria-controls={disclosure.controls}
+          className={rowClass}
         >
-          <Icon className={compact ? "size-3.5" : "size-[15px]"} />
-        </span>
-        <span
-          onPointerEnter={revealClippedLabel}
-          className={cn("min-w-0 flex-1", sidebarLabelClass(wrap), !wrap && "leading-5")}
+          {rowContent}
+        </button>
+      ) : (
+        <Link
+          to={entryPath}
+          search={search as never}
+          onClick={onNavigate}
+          aria-current={active ? "page" : undefined}
+          className={rowClass}
         >
-          {title}
-        </span>
-      </Link>
+          {rowContent}
+        </Link>
+      )}
       {onToggleFavorite && (
         <button
           type="button"
@@ -439,6 +474,17 @@ export const AppSidebar = memo(function AppSidebar({
         .slice(0, 5)
     : [];
 
+  /* ── عناوين التقارير الرئيسية المفتوحة ──
+   * مجال التقرير المفتوح حاليًا يبدأ مفتوحًا، وأي عنوان آخر يُفتح ويُغلق بالضغط عليه. */
+  const [parentOverrides, setParentOverrides] = useState<Record<string, boolean>>({});
+  const isParentExpanded = (id: string) => parentOverrides[id] ?? id === activeId;
+  const toggleParent = (id: string) =>
+    setParentOverrides((current) => ({ ...current, [id]: !(current[id] ?? id === activeId) }));
+  /* عند الانتقال إلى شاشة أخرى يعود كل عنوان إلى حالته الافتراضية (مفتوح للمجال النشط فقط). */
+  useEffect(() => {
+    setParentOverrides({});
+  }, [activeId]);
+
   const renderLink = (entry: RouteSearchEntry, tone: SidebarTone, allowFavorite = true) => {
     const favorite = preferences.favorites.includes(entry.id);
     const children = childrenByParent[entry.id] ?? [];
@@ -446,8 +492,10 @@ export const AppSidebar = memo(function AppSidebar({
     const saved = domainPath
       ? savedReports.filter((r) => savedReportDomainPath(r.domain) === domainPath)
       : [];
-    // تقارير المجال وتقاريري المحفوظة تظهر تحته حين يكون المجال هو الشاشة المفتوحة فقط.
-    const showChildren = !collapsed && entry.id === activeId && children.length + saved.length > 0;
+    // للمجال تقارير فرعية: عنوانه يفتح قائمتها ويغلقها، والتقرير الفرعي هو ما ينقل المستخدم.
+    const hasChildren = !collapsed && children.length + saved.length > 0;
+    const showChildren = hasChildren && isParentExpanded(entry.id);
+    const childrenId = `sidebar-children-${entry.id}`;
     const link = (
       <SidebarLink
         key={entry.id}
@@ -464,6 +512,15 @@ export const AppSidebar = memo(function AppSidebar({
         hintSide={hintSide}
         onToggleFavorite={allowFavorite && !collapsed ? toggleFavorite : undefined}
         onNavigate={onNavigate}
+        disclosure={
+          hasChildren
+            ? {
+                expanded: showChildren,
+                controls: childrenId,
+                onToggle: () => toggleParent(entry.id),
+              }
+            : undefined
+        }
       />
     );
     if (!showChildren) return link;
@@ -471,7 +528,10 @@ export const AppSidebar = memo(function AppSidebar({
       <Fragment key={entry.id}>
         {link}
         <li>
-          <ul className="ms-5 mt-0.5 flex flex-col gap-0.5 border-s border-sidebar-border ps-2">
+          <ul
+            id={childrenId}
+            className="ms-5 mt-0.5 flex flex-col gap-0.5 border-s border-sidebar-border ps-2"
+          >
             {children.map((child) => {
               const [to, query] = child.path.split("?");
               const search = Object.fromEntries(new URLSearchParams(query ?? ""));
