@@ -242,14 +242,12 @@ export async function loadMovementStats(
       context: "Inventory health movements",
     });
 
-  // النافذة الحديثة: لكل الأصناف المطلوبة. إن كانت قليلة نقيّد بها الاستعلام.
+  // النافذة الحديثة: على دفعات من 200 صنف حتى لا يبلغ استعلام واحد حد الصفوف
+  // قبل الوصول إلى الأصناف المطلوبة.
   const recent: Record<string, any>[] = [];
-  if (wanted.size <= 200) {
-    recent.push(...(await fetchFor([...wanted], windowStartIso, endIso, false)));
-  } else {
-    for (const row of await fetchFor(null, windowStartIso, endIso, false)) {
-      if (wanted.has(row.product_id)) recent.push(row);
-    }
+  const wantedIds = [...wanted];
+  for (let i = 0; i < wantedIds.length; i += 200) {
+    recent.push(...(await fetchFor(wantedIds.slice(i, i + 200), windowStartIso, endIso, false)));
   }
   summarizeHealthMovements(recent as any, windows, stats);
 

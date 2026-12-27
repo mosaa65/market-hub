@@ -216,6 +216,18 @@ test("عكس تعديل فاتورة البيع لا يضاعف كمية الب�
   assert.equal(stats.sales30, 6);
   assert.equal(stats.usageQty, 6);
 });
+test("ترتيب الصفوف لا يغيّر النتيجة: العكس قبل البيع الأصلي", () => {
+  const stats = summarizeHealthMovements(
+    [
+      mv(5, "2026-12-03T00:00:00Z", "sales_invoice_edit_reversal"),
+      mv(-6, "2026-12-03T00:00:01Z", "sales_invoice", "sale"),
+      mv(-5, "2026-12-02T00:00:00Z", "sales_invoice", "sale"),
+    ],
+    windows,
+  ).get("p1:w1")!;
+  assert.equal(stats.sales30, 6);
+  assert.equal(stats.usageQty, 6);
+});
 test("صنف لديه مرتجعات فقط: لا حركة مؤثرة", () => {
   const stats = summarizeHealthMovements(
     [mv(2, "2026-12-01T00:00:00Z", "sales_return", "sale_return")],

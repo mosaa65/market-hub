@@ -350,11 +350,13 @@ export function summarizeHealthMovements(
     const at = m.created_at;
     const qty = Math.abs(Number(m.quantity) || 0);
     if (role === "sale_reversal" || role === "usage_reversal") {
-      if (at >= windows.usageFromIso) stats.usageQty = round3(Math.max(0, stats.usageQty - qty));
+      // تُطرح العكوسات بلا قص هنا: ترتيب الصفوف (بالمعرّف) قد يسبق فيه العكس البيعَ الأصلي،
+      // فالقص إلى صفر يكون بعد جمع كل الصفوف حتى لا تعتمد النتيجة على الترتيب.
+      if (at >= windows.usageFromIso) stats.usageQty -= qty;
       if (role === "sale_reversal") {
-        if (at >= windows.sales180Iso) stats.sales180 = round3(Math.max(0, stats.sales180 - qty));
-        if (at >= windows.sales90Iso) stats.sales90 = round3(Math.max(0, stats.sales90 - qty));
-        if (at >= windows.sales30Iso) stats.sales30 = round3(Math.max(0, stats.sales30 - qty));
+        if (at >= windows.sales180Iso) stats.sales180 -= qty;
+        if (at >= windows.sales90Iso) stats.sales90 -= qty;
+        if (at >= windows.sales30Iso) stats.sales30 -= qty;
       }
       continue;
     }
@@ -362,7 +364,7 @@ export function summarizeHealthMovements(
     if (role === "usage" || role === "sale") {
       stats.lastUsageAt = later(stats.lastUsageAt, at);
       if (at >= windows.usageFromIso) {
-        stats.usageQty = round3(stats.usageQty + qty);
+        stats.usageQty += qty;
         const source = m.source_type || m.movement_type || "other";
         const totals = sourceTotals.get(key) ?? new Map<string, number>();
         totals.set(source, (totals.get(source) ?? 0) + qty);
@@ -371,12 +373,18 @@ export function summarizeHealthMovements(
     }
     if (role === "sale") {
       stats.lastSaleAt = later(stats.lastSaleAt, at);
-      if (at >= windows.sales180Iso) stats.sales180 = round3(stats.sales180 + qty);
-      if (at >= windows.sales90Iso) stats.sales90 = round3(stats.sales90 + qty);
-      if (at >= windows.sales30Iso) stats.sales30 = round3(stats.sales30 + qty);
+      if (at >= windows.sales180Iso) stats.sales180 += qty;
+      if (at >= windows.sales90Iso) stats.sales90 += qty;
+      if (at >= windows.sales30Iso) stats.sales30 += qty;
     }
     if (role === "purchase") stats.lastPurchaseAt = later(stats.lastPurchaseAt, at);
     if (role === "sale_return") stats.lastReturnAt = later(stats.lastReturnAt, at);
+  }
+  for (const stats of into.values()) {
+    stats.usageQty = round3(Math.max(0, stats.usageQty));
+    stats.sales30 = round3(Math.max(0, stats.sales30));
+    stats.sales90 = round3(Math.max(0, stats.sales90));
+    stats.sales180 = round3(Math.max(0, stats.sales180));
   }
   for (const [key, totals] of sourceTotals) {
     let top: string | null = null;
