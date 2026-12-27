@@ -46,6 +46,7 @@ export default defineConfig({
       "src/lib/opening-balances/__tests__/treasury-lines.test.ts",
       "src/lib/cashier/__tests__/sessions.test.ts",
       "src/lib/search/__tests__/*.test.ts",
+      "src/lib/analytics/__tests__/*.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },
