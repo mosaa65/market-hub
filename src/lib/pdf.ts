@@ -108,11 +108,6 @@ export interface ReportPrintData {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function fmtMoney(n: number, cur = "") {
-  const formatted = formatAmountNumber(n, { locale: "ar-YE" });
-  return cur ? `${formatted} ${cur}` : formatted;
-}
-
 function esc(s: unknown) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -127,7 +122,31 @@ function esc(s: unknown) {
 // ---------------------------------------------------------------------------
 
 import { printInvoice, Labels } from "./invoice-print";
-import { formatAmountNumber } from "@/lib/format-preferences";
+import { formatAmountNumber, formatFormalDateTime } from "@/lib/format-preferences";
+import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
+import { openPrintWindow as openSharedPrintWindow } from "@/lib/print/print-window";
+import {
+  alignCss,
+  bidiText,
+  cleanLabel,
+  companyFromProfile,
+  densityFor,
+  luxuryCell,
+  luxuryDocument,
+  luxuryHeadCell,
+  moneyHtml,
+  num,
+  orientationFor,
+  renderKpis,
+  renderLuxuryFooter,
+  renderLuxuryHeader,
+  renderMetaRibbon,
+  renderSignatures,
+  type LuxuryAlign,
+  type LuxuryCompany,
+  type LuxuryLang,
+  type LuxuryTone,
+} from "@/lib/print/luxury-document";
 
 export function getDefaultArabicLabels(): Labels {
   return {
@@ -299,163 +318,125 @@ async function generateInvoicePdfDoc(doc: InvoiceDoc) {
 }
 
 // ---------------------------------------------------------------------------
-// Print Report via HTML Window (Arabic-first, RTL, Google Fonts)
+// Print Report — الهوية الفاخرة الموحدة (src/lib/print/luxury-document.ts)
 // ---------------------------------------------------------------------------
 
-export function printReport(data: ReportPrintData) {
-  const rtl = data.rtl ?? true;
-  const cur = data.currency ?? "ر.ي";
+function luxuryCompanyFor(data: { company?: ReportPrintData["company"] }): LuxuryCompany {
+  const profile = companyFromProfile(getCachedCompanyProfile());
+  return {
+    ...profile,
+    name: profile.name || data.company?.name || "",
+    address: profile.address || data.company?.address || null,
+    phone: profile.phone || data.company?.phone || null,
+    taxNumber: profile.taxNumber || data.company?.vat || null,
+  };
+}
 
-  const formatCell = (val: string | number, col: ReportColumn) => {
-    if (col.format === "money" && typeof val === "number") return fmtMoney(val, cur);
-    if (col.format === "number" && typeof val === "number")
-      return new Intl.NumberFormat("ar-YE").format(val);
-    return esc(val);
+/** يعرض التاريخ ISO بصيغة مقروءة بدل «2026-12-27T00:41:52.000Z». */
+function readableDate(value: string | undefined, rtl: boolean): string | undefined {
+  if (!value) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatFormalDateTime(value, { isRtl: rtl }).full;
+  return value;
+}
+
+function toneFromColor(color?: string): LuxuryTone | undefined {
+  if (!color) return undefined;
+  const c = color.toLowerCase();
+  if (["#10b981", "#047857", "#059669", "#16a34a"].includes(c)) return "pos";
+  if (["#f43f5e", "#ef4444", "#b91c1c", "#dc2626", "#e11d48"].includes(c)) return "neg";
+  if (["#b8935a", "#f59e0b", "#d97706"].includes(c)) return "gold";
+  return undefined;
+}
+
+export function buildPrintReportHtml(data: ReportPrintData): string {
+  const rtl = data.rtl ?? true;
+  const lang: LuxuryLang = rtl ? "ar" : "en";
+  const cur = data.currency ?? "ر.ي";
+  const company = luxuryCompanyFor(data);
+
+  const isNumericCol = (c: ReportColumn) => c.format === "money" || c.format === "number";
+  const align = (c: ReportColumn): LuxuryAlign =>
+    isNumericCol(c) ? "end" : c.align === "center" ? "center" : "start";
+
+  const render = (val: string | number | undefined, c: ReportColumn): string => {
+    if (val === undefined || val === null || val === "")
+      return luxuryCell("", { lang, align: align(c) });
+    if (c.format === "money" && typeof val === "number")
+      return luxuryCell("", {
+        lang,
+        align: "end",
+        numeric: true,
+        html: moneyHtml(formatAmountNumber(val), cur),
+      });
+    if (c.format === "number" && typeof val === "number")
+      return luxuryCell("", {
+        lang,
+        align: "end",
+        numeric: true,
+        html: num(val.toLocaleString("en-US")),
+      });
+    return luxuryCell(String(val), { lang, align: align(c) });
   };
 
-  const headerCells = data.columns
-    .map(
-      (c) =>
-        `<th style="text-align:${c.align ?? (rtl ? "right" : "left")}; ${c.width ? `width:${c.width}px;` : ""}">${esc(c.header)}</th>`,
-    )
-    .join("");
-
-  const bodyRows = data.rows
-    .map(
-      (row) =>
-        `<tr>${data.columns
-          .map(
-            (c) =>
-              `<td style="text-align:${c.align ?? (rtl ? "right" : "left")}">${formatCell(row[c.key] ?? "", c)}</td>`,
-          )
-          .join("")}</tr>`,
-    )
-    .join("");
-
-  const totalsRowHtml = data.totalsRow
-    ? `<tr class="totals-row">${data.columns
-        .map(
-          (c) =>
-            `<td style="text-align:${c.align ?? (rtl ? "right" : "left")}">${formatCell(data.totalsRow![c.key] ?? "", c)}</td>`,
-        )
-        .join("")}</tr>`
+  const head = data.columns.map((c) => luxuryHeadCell(c.header, lang, align(c))).join("");
+  const body = data.rows.length
+    ? data.rows
+        .map((row) => `<tr>${data.columns.map((c) => render(row[c.key], c)).join("")}</tr>`)
+        .join("")
+    : `<tr><td class="empty" colspan="${data.columns.length}">${rtl ? "لا توجد بيانات للعرض" : "No data"}</td></tr>`;
+  const totals = data.totalsRow
+    ? `<tfoot><tr class="lx-total">${data.columns
+        .map((c, i) => {
+          const v = data.totalsRow![c.key];
+          if (i === 0 && (v === undefined || v === ""))
+            return `<td class="lx-total-label">${rtl ? "الإجمالي" : "Total"}</td>`;
+          if (typeof v === "string" && !isNumericCol(c))
+            return `<td class="lx-total-label" style="text-align:${alignCss(align(c), lang)}">${esc(v)}</td>`;
+          if (v === undefined || v === null || v === "") return "<td></td>";
+          return render(v, c);
+        })
+        .join("")}</tr></tfoot>`
     : "";
 
-  const summaryHtml = data.summaryCards?.length
-    ? `<div class="summary-cards">${data.summaryCards
-        .map(
-          (s) =>
-            `<div class="scard" style="border-color:${s.color ?? "#b8935a"}">
-          <div class="sk">${esc(s.label)}</div>
-          <div class="sv" style="color:${s.color ?? "#0a1128"}">${esc(s.value)}</div>
-        </div>`,
-        )
-        .join("")}</div>`
-    : "";
+  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
+  const html = `
+  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "تقرير محاسبي" : "Accounting report" })}
+  ${renderMetaRibbon(
+    [
+      {
+        label: rtl ? "البيان" : "Scope",
+        value: data.subtitle ? cleanLabel(data.subtitle, lang) : undefined,
+      },
+      { label: rtl ? "الفترة" : "Period", value: data.periodLabel },
+      { label: rtl ? "التاريخ" : "Date", value: readableDate(data.date, rtl) },
+      { label: rtl ? "العملة" : "Currency", value: cur },
+      { label: rtl ? "عدد السجلات" : "Records", value: String(data.rows.length) },
+    ],
+    lang,
+  )}
+  ${renderKpis(
+    data.summaryCards?.map((s) => ({
+      label: s.label,
+      value: s.value,
+      tone: toneFromColor(s.color),
+    })),
+    lang,
+  )}
+  <table class="lx-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${totals}</table>
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
+  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
 
-  const html = `<!doctype html><html dir="${rtl ? "rtl" : "ltr"}" lang="${rtl ? "ar" : "en"}"><head><meta charset="utf-8"><title>${esc(data.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 12mm 15mm; }
-  * { box-sizing: border-box; }
-  :root {
-    --ink: #0a1128; --gold: #b8935a; --gold-light: #d4b483; --line: #e2dfd6;
-    --muted: #6b6860; --bg: #fffdf9; --surface: #f8f6f0;
-  }
-  html, body { margin:0; padding:0; background: var(--bg); color: var(--ink);
-    font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; font-size: 12px; line-height: 1.5; }
+  return luxuryDocument({
+    lang,
+    title: data.title,
+    body: html,
+    density: densityFor(data.columns.length),
+    orientation: orientationFor(data.columns.length),
+  });
+}
 
-  .page { max-width: 210mm; margin: 0 auto; padding: 24px 28px; position: relative; }
-
-  /* Header */
-  .report-header { display: flex; justify-content: space-between; align-items: flex-start;
-    padding-bottom: 16px; border-bottom: 2px solid var(--ink); margin-bottom: 20px; }
-  .co-info h1 { font-family: 'Amiri', serif; font-size: 28px; font-weight: 700; margin: 0; color: var(--ink); }
-  .co-info .sub { color: var(--muted); font-size: 11px; line-height: 1.6; margin-top: 4px; }
-  .report-title { text-align: ${rtl ? "left" : "right"}; }
-  .report-title h2 { font-family: 'Amiri', serif; font-size: 24px; font-weight: 700; margin: 0; color: var(--gold); }
-  .report-title .meta { color: var(--muted); font-size: 11px; margin-top: 4px; }
-  .report-title .period { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink);
-    background: var(--surface); padding: 3px 10px; border-radius: 4px; display: inline-block; margin-top: 6px; }
-
-  /* Summary Cards */
-  .summary-cards { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-  .scard { flex: 1; min-width: 140px; padding: 12px 14px; border-radius: 6px; background: var(--surface);
-    border-top: 3px solid var(--gold); }
-  .sk { font-size: 10px; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; }
-  .sv { font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 700; margin-top: 4px; }
-
-  /* Table */
-  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-  thead th { background: var(--ink); color: #fff; padding: 10px 10px; font-size: 11px; font-weight: 600;
-    letter-spacing: 0.5px; white-space: nowrap; }
-  tbody td { padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
-  tbody tr:nth-child(even) { background: rgba(248,246,240,.6); }
-  tbody tr:hover { background: rgba(184,147,90,.06); }
-  .totals-row td { background: var(--ink) !important; color: #fff !important; font-weight: 700; font-size: 13px;
-    border-bottom: none; padding: 11px 10px; }
-
-  /* Mono for numbers */
-  td:nth-child(n+2) { font-family: 'IBM Plex Mono', monospace; }
-
-  /* Footer */
-  .report-footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line);
-    display: flex; justify-content: space-between; align-items: center; }
-  .report-footer .stamp { color: var(--muted); font-size: 10px; }
-  .report-footer .branding { font-family: 'Amiri', serif; font-size: 12px; color: var(--gold);
-    letter-spacing: 2px; }
-
-  /* Signatures */
-  .signatures { display: flex; justify-content: space-between; gap: 40px; margin-top: 40px; }
-  .sig { flex: 1; text-align: center; }
-  .sig .line { border-top: 1px solid var(--ink); padding-top: 6px; color: var(--muted); font-size: 10px;
-    letter-spacing: 1.5px; }
-
-  /* Print */
-  @media screen { body { background: #e8e4db; padding: 20px 0; }
-    .page { background: #fff; box-shadow: 0 10px 50px rgba(0,0,0,.15); border-radius: 4px; } }
-  @media print { body { background: #fff; } .page { box-shadow: none; } }
-</style></head><body onload="setTimeout(()=>window.print(),400)">
-<div class="page">
-  <div class="report-header">
-    <div class="co-info">
-      <h1>${esc(data.company?.name ?? "")}</h1>
-      <div class="sub">
-        ${data.company?.address ? `${esc(data.company.address)}<br>` : ""}
-        ${data.company?.phone ? `${esc(data.company.phone)}<br>` : ""}
-        ${data.company?.vat ? `${rtl ? "الرقم الضريبي" : "VAT"}: ${esc(data.company.vat)}` : ""}
-      </div>
-    </div>
-    <div class="report-title">
-      <h2>${esc(data.title)}</h2>
-      ${data.subtitle ? `<div class="meta">${esc(data.subtitle)}</div>` : ""}
-      ${data.periodLabel ? `<div class="period">${esc(data.periodLabel)}</div>` : ""}
-      ${data.date ? `<div class="meta" style="margin-top:4px">${esc(data.date)}</div>` : ""}
-    </div>
-  </div>
-
-  ${summaryHtml}
-
-  <table>
-    <thead><tr>${headerCells}</tr></thead>
-    <tbody>${bodyRows}${totalsRowHtml}</tbody>
-  </table>
-
-  <div class="signatures">
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المراجع والمدقق" : "Auditor"}</div></div>
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المحاسب المسؤول" : "Accountant"}</div></div>
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المدير العام" : "General Manager"}</div></div>
-  </div>
-
-  <div class="report-footer">
-    <div class="stamp">${rtl ? "طُبع بواسطة نظام فورتكس المحاسبي" : "Printed by Vortex ERP"} — ${new Date().toLocaleString(rtl ? "ar-YE" : "en-US")}</div>
-    <div class="branding">VORTEX ERP</div>
-  </div>
-</div></body></html>`;
-
-  openPrintWindow(html);
+export function printReport(data: ReportPrintData) {
+  openSharedPrintWindow(buildPrintReportHtml(data), { title: data.title });
 }
 
 // ---------------------------------------------------------------------------
@@ -481,173 +462,78 @@ export interface FinancialStatementData {
   columnTitles?: [string, string];
 }
 
-export function printFinancialStatement(data: FinancialStatementData) {
+export function buildFinancialStatementHtml(data: FinancialStatementData): string {
   const rtl = data.rtl ?? true;
+  const lang: LuxuryLang = rtl ? "ar" : "en";
   const cur = data.currency ?? "ر.ي";
-  const m = (n: number) => fmtMoney(n, cur);
+  const m = (n: number) => moneyHtml(formatAmountNumber(Number(n)), cur);
+  const company = luxuryCompanyFor(data);
+  const colorStyle = (color?: string) => (color ? ` style="color:${esc(color)}"` : "");
 
   const renderSection = (sec: FinancialStatementSection) => `
-    <div class="fs-section">
-      <div class="fs-section-title">${esc(sec.title)}</div>
+    <div class="lx-fs">
+      <div class="lx-fs-h">${bidiText(cleanLabel(sec.title, lang), lang)}</div>
       ${sec.items
         .map(
-          (item) => `
-        <div class="fs-row ${item.bold ? "bold" : ""}">
-          <span>${esc(item.label)}</span>
-          <span class="mono" style="${item.color ? `color:${item.color}` : ""}">${m(item.value)}</span>
-        </div>
-      `,
+          (item) => `<div class="lx-fs-row${item.bold ? " bold" : ""}">
+            <span class="lbl">${bidiText(cleanLabel(item.label, lang), lang)}</span><span class="dots"></span>
+            <span class="amt"${colorStyle(item.color)}>${m(item.value)}</span></div>`,
         )
         .join("")}
       ${
         sec.total
-          ? `
-        <div class="fs-section-total" style="${sec.total.color ? `color:${sec.total.color};border-color:${sec.total.color}` : ""}">
-          <span>${esc(sec.total.label)}</span>
-          <span class="mono">${m(sec.total.value)}</span>
-        </div>
-      `
+          ? `<div class="lx-fs-total"><span>${bidiText(cleanLabel(sec.total.label, lang), lang)}</span><span${colorStyle(
+              sec.total.color,
+            )}>${m(sec.total.value)}</span></div>`
           : ""
       }
-    </div>
-  `;
+    </div>`;
 
-  let bodyContent: string;
+  let content: string;
   if (data.twoColumn && data.sections.length >= 2) {
     const mid = Math.ceil(data.sections.length / 2);
-    const left = data.sections.slice(0, mid).map(renderSection).join("");
-    const right = data.sections.slice(mid).map(renderSection).join("");
-    bodyContent = `
-      <div class="fs-columns">
-        <div class="fs-col">
-          ${data.columnTitles ? `<div class="fs-col-title">${esc(data.columnTitles[0])}</div>` : ""}
-          ${left}
-        </div>
-        <div class="fs-col">
-          ${data.columnTitles ? `<div class="fs-col-title">${esc(data.columnTitles[1])}</div>` : ""}
-          ${right}
-        </div>
-      </div>
-    `;
+    content = `<div class="lx-fs-cols">
+      <div>${data.columnTitles ? `<div class="lx-fs-col-title">${esc(data.columnTitles[0])}</div>` : ""}${data.sections
+        .slice(0, mid)
+        .map(renderSection)
+        .join("")}</div>
+      <div>${data.columnTitles ? `<div class="lx-fs-col-title">${esc(data.columnTitles[1])}</div>` : ""}${data.sections
+        .slice(mid)
+        .map(renderSection)
+        .join("")}</div>
+    </div>`;
   } else {
-    bodyContent = data.sections.map(renderSection).join("");
+    content = data.sections.map(renderSection).join("");
   }
 
-  const html = `<!doctype html><html dir="${rtl ? "rtl" : "ltr"}" lang="${rtl ? "ar" : "en"}"><head><meta charset="utf-8"><title>${esc(data.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 14mm 16mm; }
-  * { box-sizing: border-box; }
-  :root { --ink:#0a1128; --gold:#b8935a; --line:#e2dfd6; --muted:#6b6860; --bg:#fffdf9; --surface:#f8f6f0; }
-  html,body { margin:0; padding:0; background:var(--bg); color:var(--ink);
-    font-family:'Cairo','Segoe UI',Tahoma,sans-serif; font-size:12px; line-height:1.5; }
-  .page { max-width:210mm; margin:0 auto; padding:24px 28px; }
-  .mono { font-family:'IBM Plex Mono',monospace; }
+  const grand = data.grandTotal
+    ? `<div class="lx-grand"><span class="lbl">${bidiText(cleanLabel(data.grandTotal.label, lang), lang)}</span><span class="amt">${m(
+        data.grandTotal.value,
+      )}</span></div>`
+    : "";
 
-  /* Header */
-  .fs-header { text-align:center; padding-bottom:16px; border-bottom:2px solid var(--ink); margin-bottom:20px; }
-  .fs-header h1 { font-family:'Amiri',serif; font-size:28px; margin:0; }
-  .fs-header h2 { font-family:'Amiri',serif; font-size:22px; margin:6px 0 0; color:var(--gold); }
-  .fs-header .meta { color:var(--muted); font-size:11px; margin-top:6px; }
-  .fs-header .period { font-family:'IBM Plex Mono',monospace; font-size:11px; background:var(--surface);
-    padding:3px 12px; border-radius:4px; display:inline-block; margin-top:6px; }
+  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
+  const html = `
+  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "القوائم المالية" : "Financial statements" })}
+  ${renderMetaRibbon(
+    [
+      {
+        label: rtl ? "البيان" : "Scope",
+        value: data.subtitle ? cleanLabel(data.subtitle, lang) : undefined,
+      },
+      { label: rtl ? "الفترة" : "Period", value: data.periodLabel },
+      { label: rtl ? "العملة" : "Currency", value: cur },
+    ],
+    lang,
+  )}
+  ${content}
+  ${grand}
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
+  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
 
-  /* Sections */
-  .fs-section { margin-bottom:16px; }
-  .fs-section-title { font-size:12px; font-weight:700; color:var(--gold); letter-spacing:1px;
-    text-transform:uppercase; padding:6px 0; border-bottom:1px solid var(--line); margin-bottom:6px; }
-  .fs-row { display:flex; justify-content:space-between; padding:6px 12px; font-size:12.5px; }
-  .fs-row.bold { font-weight:700; }
-  .fs-row:nth-child(even) { background:rgba(248,246,240,.5); }
-  .fs-section-total { display:flex; justify-content:space-between; padding:10px 12px; margin-top:6px;
-    font-weight:700; font-size:14px; border-top:2px solid var(--ink); background:var(--surface); border-radius:4px; }
-
-  /* Two columns layout */
-  .fs-columns { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
-  .fs-col { border:1px solid var(--line); border-radius:6px; padding:16px; }
-  .fs-col-title { font-family:'Amiri',serif; font-size:16px; font-weight:700; text-align:center;
-    padding:8px; margin-bottom:12px; background:var(--ink); color:#fff; border-radius:4px; }
-
-  /* Grand Total */
-  .fs-grand { display:flex; justify-content:space-between; padding:14px 20px; margin-top:20px;
-    font-weight:800; font-size:18px; border:2px solid var(--ink); border-radius:8px;
-    background:linear-gradient(135deg,var(--surface),#fff); }
-
-  /* Footer & Signatures */
-  .signatures { display:flex; justify-content:space-between; gap:40px; margin-top:50px; }
-  .sig { flex:1; text-align:center; }
-  .sig .line { border-top:1px solid var(--ink); padding-top:6px; color:var(--muted); font-size:10px; letter-spacing:1.5px; }
-  .fs-footer { margin-top:28px; padding-top:14px; border-top:1px solid var(--line);
-    display:flex; justify-content:space-between; }
-  .fs-footer .stamp { color:var(--muted); font-size:10px; }
-  .fs-footer .branding { font-family:'Amiri',serif; font-size:12px; color:var(--gold); letter-spacing:2px; }
-
-  @media screen { body{background:#e8e4db;padding:20px 0;} .page{background:#fff;box-shadow:0 10px 50px rgba(0,0,0,.15);border-radius:4px;} }
-  @media print { body{background:#fff;} .page{box-shadow:none;} }
-</style></head><body onload="setTimeout(()=>window.print(),400)">
-<div class="page">
-  <div class="fs-header">
-    <h1>${esc(data.company?.name ?? "")}</h1>
-    ${data.company?.address ? `<div style="color:var(--muted);font-size:11px">${esc(data.company.address)}</div>` : ""}
-    <h2>${esc(data.title)}</h2>
-    ${data.subtitle ? `<div class="meta">${esc(data.subtitle)}</div>` : ""}
-    ${data.periodLabel ? `<div class="period">${esc(data.periodLabel)}</div>` : ""}
-  </div>
-
-  ${bodyContent}
-
-  ${
-    data.grandTotal
-      ? `
-    <div class="fs-grand" style="${data.grandTotal.color ? `color:${data.grandTotal.color};border-color:${data.grandTotal.color}` : ""}">
-      <span>${esc(data.grandTotal.label)}</span>
-      <span class="mono">${m(data.grandTotal.value)}</span>
-    </div>
-  `
-      : ""
-  }
-
-  <div class="signatures">
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المراجع والمدقق" : "Auditor"}</div></div>
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المحاسب المسؤول" : "Accountant"}</div></div>
-    <div class="sig"><div style="height:40px"></div><div class="line">${rtl ? "المدير العام" : "General Manager"}</div></div>
-  </div>
-
-  <div class="fs-footer">
-    <div class="stamp">${rtl ? "طُبع بواسطة نظام فورتكس المحاسبي" : "Printed by Vortex ERP"} — ${new Date().toLocaleString(rtl ? "ar-YE" : "en-US")}</div>
-    <div class="branding">VORTEX ERP</div>
-  </div>
-</div></body></html>`;
-
-  openPrintWindow(html);
+  return luxuryDocument({ lang, title: data.title, body: html });
 }
 
-// ---------------------------------------------------------------------------
-// Open Print Window helper
-// ---------------------------------------------------------------------------
-
-function openPrintWindow(html: string) {
-  const w = window.open("", "_blank", "width=900,height=1000");
-  if (!w) {
-    // popup blocked — fallback to iframe
-    const iframe = document.createElement("iframe");
-    iframe.style.cssText =
-      "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:9999;background:#000";
-    document.body.appendChild(iframe);
-    const cw = iframe.contentWindow!;
-    cw.document.open();
-    cw.document.write(html);
-    cw.document.close();
-    setTimeout(() => {
-      cw.focus();
-      cw.print();
-      setTimeout(() => document.body.removeChild(iframe), 1000);
-    }, 500);
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+export function printFinancialStatement(data: FinancialStatementData) {
+  openSharedPrintWindow(buildFinancialStatementHtml(data), { title: data.title });
 }
