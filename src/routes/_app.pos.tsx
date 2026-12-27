@@ -29,7 +29,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { executeSale } from "@/lib/api/sales-bridge";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
+import { money, resolveCurrencySymbol } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { decomposeStock, formatDecomposed } from "@/lib/stock-decompose";
 import { usePosRealtime } from "@/domains/pos/realtime/pos-realtime";
@@ -478,6 +478,10 @@ function POSPage() {
     customer: CustomerContext | null;
     invoice: InvoiceContext;
     payment: PaymentContext;
+    paymentCurrency: { code: string; amount: number; rate: number } | null;
+    paymentAccount: string | null;
+    paymentReference: string | null;
+    paymentSplits: Array<{ method: string; methodId: string; amount: number }> | null;
   } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [barcodeReaderEnabled, setBarcodeReaderEnabled] = useState(() => {
@@ -2361,13 +2365,51 @@ function POSPage() {
 
       // Unified Success Experience (shown for both named and walk-in sales)
       const saleCustomer = customerId ? customers.find((c) => c.id === customerId) : null;
+      // الفاتورة والمبالغ بالعملة الأساسية؛ عملة الدفع تُعرض منفصلة بمبلغها الأصلي وسعرها.
+      const saleCashboxId =
+        selectedSingleMethod?.ledgerKind === "CASH"
+          ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
+          : null;
+      const saleBankAccountId =
+        selectedSingleMethod?.ledgerKind === "WALLET"
+          ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
+          : selectedSingleMethod?.ledgerKind === "BANK" ||
+              selectedSingleMethod?.ledgerKind === "CARD"
+            ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
+            : null;
+      const saleAccountName =
+        !isSplitPayment && recordedPaid > 0
+          ? (activeCashboxes.find((box) => box.id === saleCashboxId)?.name_ar ??
+            [...companyBanks, ...companyWallets].find((acc) => acc.id === saleBankAccountId)
+              ?.name_ar ??
+            null)
+          : null;
       setSaleSuccess({
         id: invoiceId,
         number: invoiceNumber,
         total,
         paid: recordedPaid,
         remaining: recordedRemainingDebt,
-        currency: cur,
+        currency: resolveCurrencySymbol(baseCurrency || "YER"),
+        paymentCurrency:
+          isForeignCurrency && recordedPaid > 0 && fxRate > 0
+            ? {
+                code: effectiveCurrency,
+                amount: Math.round((recordedPaid / fxRate) * 100) / 100,
+                rate: fxRate,
+              }
+            : null,
+        paymentAccount: saleAccountName,
+        paymentReference: !isSplitPayment
+          ? settlement.reference?.trim() || transferRef.trim() || null
+          : null,
+        paymentSplits: isSplitPayment
+          ? splitRows.map((line) => ({
+              method: line.method!.legacyValue,
+              methodId: line.method!.id,
+              amount: line.amount,
+            }))
+          : null,
         payment: {
           receiptNumber: invoiceNumber,
           date: saleDate,
@@ -3992,6 +4034,10 @@ function POSPage() {
         customer={saleSuccess?.customer}
         invoice={saleSuccess?.invoice}
         payment={saleSuccess?.payment}
+        paymentCurrency={saleSuccess?.paymentCurrency}
+        paymentAccount={saleSuccess?.paymentAccount}
+        paymentReference={saleSuccess?.paymentReference}
+        paymentSplits={saleSuccess?.paymentSplits}
         eventType="invoice_created"
         onPrint={() => {
           if (lastSalePrintRequestRef.current) {

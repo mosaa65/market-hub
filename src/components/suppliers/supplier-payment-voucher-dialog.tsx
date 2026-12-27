@@ -478,6 +478,7 @@ export function SupplierPaymentVoucherDialog({
             remainingBalance: successVoucher.remainingBalance,
             notes: successVoucher.notes,
           }}
+          paymentAccount={successVoucher.cashboxName || successVoucher.bankAccountName || null}
           eventType="supplier_payment_voucher"
           onPrint={() => {
             const doc = buildSupplierVoucherDocument(
