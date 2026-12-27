@@ -114,6 +114,41 @@ export const BOOLEAN_LABELS: Record<string, string> = {
   false: "لا",
 };
 
+
+export const RECONCILIATION_STATUS_LABELS: Record<string, string> = {
+  POSTED: "مرحّل",
+  REVERSED: "معكوس",
+  DRAFT: "مسودة",
+};
+
+export const RECONCILIATION_HEALTH_LABELS: Record<string, string> = {
+  healthy: "سليم",
+  attention: "يحتاج مراجعة",
+  MISSING_MOVEMENT: "حركة مخزون مفقودة",
+  DUPLICATE_MOVEMENT: "حركة مخزون مكررة",
+  MISSING_JOURNAL: "قيد محاسبي مفقود",
+  DUPLICATE_JOURNAL: "قيد محاسبي مكرر",
+  UNBALANCED_JOURNAL: "قيد غير متوازن",
+  VALUE_MISMATCH: "فرق مطابقة قيمة",
+  LEGACY_NO_SNAPSHOT: "بدون لقطة رصيد سابقة",
+};
+
+export const VARIANCE_TYPE_LABELS: Record<string, string> = {
+  shortage: "عجز",
+  surplus: "زيادة",
+  matched: "مطابق",
+};
+
+export const VALUATION_SOURCE_LABELS: Record<string, string> = {
+  LAYER_AVERAGE: "متوسط طبقة المستودع",
+  NEGATIVE_LAYER_AVERAGE: "متوسط الرصيد السالب",
+  LAST_UNIT_COST: "آخر تكلفة في المستودع",
+  COMPANY_AVERAGE: "متوسط الشركة",
+  MANUAL: "إدخال يدوي مصرح",
+  ZERO: "صفر (بدون تكلفة)",
+  LEGACY: "تقييم تاريخي قديم",
+};
+
 /** قاموس كل عمود معروف بمفتاحه في السجل. */
 export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> = {
   status: INVOICE_STATUS_LABELS,
@@ -133,6 +168,10 @@ export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> 
   inventory_policy: INVENTORY_POLICY_LABELS,
   reason: CLASSIFICATION_GAP_REASON_LABELS,
   valuation_is_reference_based: BOOLEAN_LABELS,
+  reconciliation_status: RECONCILIATION_STATUS_LABELS,
+  health: RECONCILIATION_HEALTH_LABELS,
+  variance_type: VARIANCE_TYPE_LABELS,
+  valuation_source: VALUATION_SOURCE_LABELS,
 };
 
 export type ReportBadgeTone = "neutral" | "success" | "warning" | "danger" | "info";

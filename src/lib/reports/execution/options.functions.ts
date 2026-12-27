@@ -7,7 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchTerm } from "./shared";
 
 const filterOptionsSchema = z.object({
-  source: z.enum(["customers", "suppliers", "warehouses", "products", "branches", "users"]),
+  source: z.enum(["customers", "suppliers", "warehouses", "products", "categories", "branches", "users"]),
   search: z.string().trim().max(80).optional(),
 });
 
@@ -32,6 +32,12 @@ export const searchReportFilterOptions = createServerFn({ method: "POST" })
         columns: "id,name,name_ar,sku",
         label: "name_ar",
         searchColumns: ["name_ar", "name", "sku"],
+      },
+      categories: {
+        table: "categories",
+        columns: "id,name,name_ar",
+        label: "name_ar",
+        searchColumns: ["name_ar", "name"],
       },
       branches: {
         table: "branches",

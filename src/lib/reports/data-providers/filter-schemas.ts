@@ -74,3 +74,20 @@ export const PurchaseRegisterFilterSchema = DateRangeFilterSchema.extend({
 });
 
 export type PurchaseRegisterFilters = z.infer<typeof PurchaseRegisterFilterSchema>;
+
+export const StockReconciliationFilterSchema = DateRangeFilterSchema.extend({
+  warehouseId: z.string().uuid().optional(),
+  productId: z.string().uuid().optional(),
+  categoryId: z.string().uuid().optional(),
+  createdBy: z.string().uuid().optional(),
+  reason: z.string().max(120).optional(),
+  varianceType: z.enum(["all", "shortage", "surplus", "matched"]).optional(),
+  healthFilter: z.enum(["all", "healthy", "attention", "legacy"]).optional(),
+  docStatus: z.enum(["all", "POSTED", "REVERSED"]).optional(),
+  costingMethod: z.string().max(40).optional(),
+  currencyCode: z.string().max(8).optional(),
+  forExport: z.boolean().optional(),
+  search: z.string().max(120).optional(),
+});
+
+export type StockReconciliationFilters = z.infer<typeof StockReconciliationFilterSchema>;
