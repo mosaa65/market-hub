@@ -52,6 +52,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 export const Route = createFileRoute("/_app/fixed-assets")({
   head: () => ({ meta: [{ title: "الأصول الثابتة — Vortex ERP" }] }),
@@ -279,7 +280,7 @@ function FixedAssetsPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 space-y-4">
+    <div className="mx-auto w-full max-w-[1600px] space-y-5 p-4 pb-10 sm:p-6">
       <PageHeader
         title={t("nav.fixed_assets") || "سجل الأصول الثابتة"}
         subtitle="إدارة الأصول الرأسمالية، حساب الإهلاك الدوري (Dr 5611 / Cr 1491)، واستبعاد الأصول"
@@ -304,47 +305,36 @@ function FixedAssetsPage() {
       />
 
       {/* Summary Deck */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              إجمالي التكلفة التاريخية
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{money(summary.totalCost)}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              مجمع الإهلاك المتراكم
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-amber-600">{money(summary.totalDepr)}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              صافي القيمة الدفترية
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">{money(summary.totalBook)}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              الأصول النشطة
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{summary.activeCount}</div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <VortexMetricCard
+          title="إجمالي التكلفة التاريخية"
+          value={summary.totalCost}
+          type="currency"
+          tone="info"
+          tinted
+        />
+        <VortexMetricCard
+          title="مجمع الإهلاك المتراكم"
+          value={summary.totalDepr}
+          type="currency"
+          tone="warning"
+          tinted
+        />
+        <VortexMetricCard
+          title="صافي القيمة الدفترية"
+          value={summary.totalBook}
+          type="currency"
+          tone="success"
+          tinted
+        />
+        <VortexMetricCard
+          title="الأصول النشطة"
+          value={summary.activeCount}
+          type="count"
+          currency={false}
+          tone="default"
+          tinted
+        />
       </div>
 
       {/* Assets Table */}
