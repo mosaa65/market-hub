@@ -7,7 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchTerm } from "./shared";
 
 const filterOptionsSchema = z.object({
-  source: z.enum(["customers", "suppliers", "warehouses", "products", "branches"]),
+  source: z.enum(["customers", "suppliers", "warehouses", "products", "branches", "users"]),
   search: z.string().trim().max(80).optional(),
 });
 
@@ -39,6 +39,12 @@ export const searchReportFilterOptions = createServerFn({ method: "POST" })
         label: "name",
         searchColumns: ["name"],
       },
+      users: {
+        table: "profiles",
+        columns: "id,full_name",
+        label: "full_name",
+        searchColumns: ["full_name"],
+      },
     } as const;
     const source = (config as Record<string, any>)[data.source] ?? config.customers;
     let query = supabase
@@ -62,7 +68,7 @@ export const searchReportFilterOptions = createServerFn({ method: "POST" })
     }
     return (options ?? []).map((option: any) => ({
       id: option.id,
-      label: option.name_ar || option.name || option.sku || "—",
+      label: option.full_name || option.name_ar || option.name || option.sku || "—",
       secondaryLabel: option.sku || null,
     }));
   });

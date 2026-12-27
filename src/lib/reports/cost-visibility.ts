@@ -19,6 +19,13 @@ export const COST_ROW_FIELDS = new Set([
   "cost_after_returns",
   "profit_share",
   "profit_per_invoice",
+  "inbound_value",
+  "outbound_value",
+  "cost_layer_ref",
+  "opening_value",
+  "closing_value",
+  "journal_total_debit",
+  "journal_total_credit",
 ]);
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
@@ -32,6 +39,11 @@ const COST_METRIC_FIELDS = new Set([
   "grossMarginAfterReturns",
   "marginPercentageAfterReturns",
   "uncostedNetSales",
+  "openingInventoryValue",
+  "totalInboundValue",
+  "totalOutboundValue",
+  "closingInventoryValue",
+  "reconciledInventoryValue",
 ]);
 
 /** الأدوار التي ترى التكلفة (المالك ومشرف المنصة الأعلى يرثان كل الأدوار في has_role). */
