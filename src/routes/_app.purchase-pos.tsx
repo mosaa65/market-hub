@@ -34,7 +34,10 @@ import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
 import { DollarSign, Archive, Zap, Truck } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
-import { BarcodeScanner } from "@/components/barcode-scanner";
+import { BarcodeScanner, type ScanOutcome } from "@/components/barcode-scanner";
+import { InlineBarcodeScanner } from "@/components/barcode/inline-barcode-scanner";
+import { normalizeScannedCode, resolveBarcode } from "@/lib/barcode/symbology";
+import { playScanFeedback } from "@/lib/barcode/scan-feedback";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
@@ -468,6 +471,7 @@ function PurchasePOSPage() {
 
   const [loading, setLoading] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [inlineScanOpen, setInlineScanOpen] = useState(false);
   const [barcodeReaderEnabled, setBarcodeReaderEnabled] = useState(() => {
     if (typeof window === "undefined") return true;
     return localStorage.getItem("purchase_pos_barcode_reader_enabled") !== "false";
@@ -500,7 +504,10 @@ function PurchasePOSPage() {
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
-  const scanHandlerRef = useRef<(code: string) => void>(() => undefined);
+  const scanHandlerRef = useRef<(code: string) => boolean | void>(() => undefined);
+  const lastScanRef = useRef<{ name: string; price?: number; unit?: string; id: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     void loadAll();
@@ -1202,16 +1209,27 @@ function PurchasePOSPage() {
   }
 
   // Barcode Handler
-  const handleBarcode = (code: string) => {
-    const trimmed = code.trim();
-    if (!trimmed) return;
+  const handleBarcode = (code: string): boolean => {
+    const raw = normalizeScannedCode(code);
+    if (!raw) return false;
+    const trimmed =
+      resolveBarcode(
+        raw,
+        (candidate) =>
+          Boolean(unitBarcodeMap[candidate]) ||
+          products.some(
+            (p) =>
+              p.barcode?.toLowerCase() === candidate.toLowerCase() ||
+              p.sku?.toLowerCase() === candidate.toLowerCase(),
+          ),
+      ) ?? raw;
     if (!purchaseUomsLoaded) {
       toast.info(
         lang === "ar"
           ? "جارٍ تحميل وحدات الشراء؛ حاول مجددًا بعد لحظة"
           : "Loading purchase units; try scanning again in a moment.",
       );
-      return;
+      return false;
     }
     const mapped = unitBarcodeMap[trimmed];
     if (mapped) {
@@ -1219,12 +1237,18 @@ function PurchasePOSPage() {
       const uom = product?.purchase_uoms?.find((unit) => unit.unit_id === mapped.uom_id);
       if (product && uom) {
         addToCart(product, uom);
+        lastScanRef.current = {
+          id: product.id,
+          name: (lang === "ar" ? product.name_ar || product.name : product.name) ?? "",
+          price: uom.purchase_price,
+          unit: uom.label,
+        };
         toast.success(
           lang === "ar"
             ? `تمت إضافة: ${product.name_ar || product.name} (${uom.label})`
             : `Added: ${product.name} (${uom.label})`,
         );
-        return;
+        return true;
       }
     }
     // Do not report a false miss while later catalog pages are still loading.
@@ -1234,7 +1258,7 @@ function PurchasePOSPage() {
           ? "جارٍ تحميل بقية أصناف المشتريات؛ أعد المسح بعد لحظة"
           : "Purchase catalog is still loading; scan again in a moment.",
       );
-      return;
+      return false;
     }
 
     const found = products.find(
@@ -1248,16 +1272,51 @@ function PurchasePOSPage() {
           ? found.purchase_uoms?.find((unit) => unit.unit_id === found.unit_id)
           : undefined;
       addToCart(found, baseUom);
+      lastScanRef.current = {
+        id: found.id,
+        name: (lang === "ar" ? found.name_ar || found.name : found.name || found.name_ar) ?? "",
+        price: baseUom?.purchase_price ?? found.cost_price,
+        unit: baseUom?.label,
+      };
       toast.success(
         lang === "ar"
           ? `تمت إضافة: ${found.name_ar || found.name}`
           : `Added: ${found.name || found.name_ar}`,
       );
-    } else {
-      toast.error(
-        lang === "ar" ? "لم يتم العثور على الصنف بالباركود" : "Product barcode not found",
-      );
+      return true;
     }
+    toast.error(lang === "ar" ? "لم يتم العثور على الصنف بالباركود" : "Product barcode not found");
+    return false;
+  };
+
+  /** Camera scans report the product back to the viewfinder chip. */
+  const scanFromCamera = (code: string): ScanOutcome => {
+    lastScanRef.current = null;
+    const alreadyInCartIds = new Set(cart.map((line) => line.product_id));
+    const ok = handleBarcode(code);
+    const hit = lastScanRef.current as {
+      name: string;
+      price?: number;
+      unit?: string;
+      id: string;
+    } | null;
+    if (!ok || !hit) {
+      return {
+        ok: false,
+        label: lang === "ar" ? "لا يوجد صنف بهذا الباركود" : "No item for this barcode",
+      };
+    }
+    return {
+      ok: true,
+      label: hit.name,
+      detail: [hit.unit, displayMoney(Number(hit.price ?? 0))].filter(Boolean).join(" · "),
+      tone: alreadyInCartIds.has(hit.id) ? "repeat" : "success",
+    };
+  };
+
+  const openCameraScan = () => {
+    if (!isDesktop) setInlineScanOpen((v) => !v);
+    else setScannerOpen(true);
   };
 
   useEffect(() => {
@@ -1266,7 +1325,7 @@ function PurchasePOSPage() {
 
   useKeyboardWedge({
     onScan: (scanned) => {
-      scanHandlerRef.current(scanned);
+      if (scanHandlerRef.current(scanned) === false) playScanFeedback("error");
     },
     disabled: scannerOpen || !catalogConfig.enableBarcode || !barcodeReaderEnabled,
   });
@@ -2157,7 +2216,8 @@ function PurchasePOSPage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setScannerOpen(true)}
+                    onClick={openCameraScan}
+                    aria-pressed={inlineScanOpen}
                     title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
                     className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20 xl:w-auto xl:px-3"
                   >
@@ -2273,7 +2333,7 @@ function PurchasePOSPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setScannerOpen(true)}
+                          onClick={openCameraScan}
                           title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
                           className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20"
                         >
@@ -2834,6 +2894,20 @@ function PurchasePOSPage() {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}
+                {!isDesktop && catalogConfig.enableBarcode && (
+                  <button
+                    type="button"
+                    onClick={() => setInlineScanOpen((v) => !v)}
+                    aria-pressed={inlineScanOpen}
+                    className={`grid size-8 shrink-0 place-items-center rounded-full border transition active:scale-95 ${inlineScanOpen ? "border-emerald-500/40 bg-emerald-500 text-white" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"}`}
+                    title={lang === "ar" ? "مسح الباركود بالكاميرا" : "Scan barcodes with camera"}
+                    aria-label={
+                      lang === "ar" ? "مسح الباركود بالكاميرا" : "Scan barcodes with camera"
+                    }
+                  >
+                    <ScanBarcode className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {!isDesktop && (
                   <button
                     type="button"
@@ -2947,11 +3021,18 @@ function PurchasePOSPage() {
             {/* Fixed payment, totals and note footer */}
             {/* data-form-nav-scope: the counter's keyboard order. Tab and Enter
               walk method → reference → paid → discount → note → save. */}
+            {inlineScanOpen && !isDesktop && (
+              <InlineBarcodeScanner
+                onClose={() => setInlineScanOpen(false)}
+                onDetected={scanFromCamera}
+                summary={`${cart.length} ${lang === "ar" ? "أصناف" : "items"} · ${displayMoney(total)}`}
+              />
+            )}
             <div
               ref={purchaseFormScopeRef}
               data-form-nav-scope
               data-form-nav-before="[data-party-picker]"
-              className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
+              className={`${inlineScanOpen && !isDesktop ? "hidden " : ""}max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5`}
             >
               <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
                 <PosLabeledField
@@ -3359,10 +3440,7 @@ function PurchasePOSPage() {
         {scannerOpen && (
           <BarcodeScanner
             open={scannerOpen}
-            onDetected={(code) => {
-              setScannerOpen(false);
-              handleBarcode(code);
-            }}
+            onDetected={scanFromCamera}
             onClose={() => setScannerOpen(false)}
           />
         )}
@@ -3477,10 +3555,7 @@ function PurchasePOSPage() {
       {scannerOpen && (
         <BarcodeScanner
           open={scannerOpen}
-          onDetected={(code) => {
-            setScannerOpen(false);
-            handleBarcode(code);
-          }}
+          onDetected={scanFromCamera}
           onClose={() => setScannerOpen(false)}
         />
       )}
