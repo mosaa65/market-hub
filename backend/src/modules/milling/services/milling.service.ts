@@ -1806,8 +1806,10 @@ export class MillingService {
       [invoiceId],
     );
     const oldInKind = Number(kindRows[0]?.in_kind ?? 0);
+    // paid = نقد + رصيد دائن فقط (المقايضة مخصومة من الإجمالي وليست مدفوعاً).
+    void oldInKind;
     const oldCashPaid = round2(
-      Math.max(0, Number(invoice.paid) - Number(invoice.advance_applied) - oldInKind),
+      Math.max(0, Number(invoice.paid) - Number(invoice.advance_applied)),
     );
     const oldSplits = await this.salesRepo.getSalesPaymentSplitsSnapshot(tx, invoiceId);
 
@@ -1854,9 +1856,9 @@ export class MillingService {
     }
     const discount = round2(Math.min(Number(row.discount) || 0, serviceGross));
     const packagingTotal = packagingBilledTotal(billedLines);
-    const total = round2(Math.max(0, serviceGross + packagingTotal - discount));
+    const totalBeforeInKind = round2(Math.max(0, serviceGross + packagingTotal - discount));
     const inKind = bagExchangeValue(bagExchange);
-    const cashable = round2(Math.max(0, total - Math.min(inKind, total)));
+    const cashable = round2(Math.max(0, totalBeforeInKind - Math.min(inKind, totalBeforeInKind)));
     const cashPaid = round2(Math.min(cashable, oldCashPaid));
 
     // 1) عكس القيد النشط للفاتورة + أثر الذمة + تقسيمات الدفع + بند الخدمة فقط
@@ -1998,16 +2000,7 @@ export class MillingService {
       editedBy: session.userId,
       editReason: `تعديل الطحنة ${op.operation_number}: ${args.reason}`,
     });
-    await tx.query(
-      `UPDATE public.sales_invoices
-          SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
-              in_kind_applied = $2::numeric,
-              payment_status = public.derive_payment_status(
-                round(coalesce(paid, 0) + $2::numeric, 2), total),
-              updated_at = now()
-        WHERE id = $1::uuid`,
-      [invoiceId, String(settlement.inKindApplied)],
-    );
+    await setInvoiceInKind(tx, invoiceId, settlement.inKindApplied);
     if (settlement.serviceGross > 0) {
       await this.salesRepo.insertSalesInvoiceItem(tx, {
         invoiceId,
@@ -2808,15 +2801,18 @@ export class MillingService {
     if (discount > serviceGross) {
       throw new BusinessRuleError("الخصم يُطبَّق على أجور الخدمة فقط ولا يتجاوزها");
     }
-    const total = round2(Math.max(0, gross - discount));
-    // التسوية العينية (أكياس العميل) تُطبَّق أولاً، ثم النقد على الباقي فقط.
+    // الإجمالي قبل المقايضة = أجور الخدمة + التعبئة المفوترة − الخصم (= الإيراد المرحَّل).
+    const totalBeforeInKind = round2(Math.max(0, gross - discount));
+    // مقايضة أكياس العميل تُخصم من إجمالي الفاتورة نفسه: ليست نقداً مقبوضاً ولا تدخل
+    // «المدفوع» ولا قنوات الدفع. الفاتورة الآجلة تبقى آجلة بصافيها بعد المقايضة.
     const inKindApplied = bagExchangeValue(input.bagExchange);
-    if (inKindApplied > total + 0.004) {
+    if (inKindApplied > totalBeforeInKind + 0.004) {
       throw new BusinessRuleError(
-        `قيمة أكياس العميل (${inKindApplied}) تتجاوز إجمالي الفاتورة (${total}) — خفّض العدد أو قيمة الكيس`,
+        `قيمة أكياس العميل (${inKindApplied}) تتجاوز إجمالي الفاتورة (${totalBeforeInKind}) — خفّض العدد أو قيمة الكيس`,
       );
     }
-    const cashable = round2(Math.max(0, total - inKindApplied));
+    const total = round2(Math.max(0, totalBeforeInKind - inKindApplied));
+    const cashable = total;
     // `paid` هنا هو النقد المحصَّل فعلياً فقط. الرصيد الدائن المسبق للعميل يُطبَّق
     // أدناه على الخادم — نفس عقد فاتورة المبيعات (SalesService.createSale).
     const paid = round2(Math.min(cashable, Math.max(0, input.paid ?? 0)));
@@ -2888,6 +2884,7 @@ export class MillingService {
       packagingTotal,
       inKindApplied,
       discount,
+      totalBeforeInKind,
       total,
       paid,
       remaining,
@@ -2895,8 +2892,8 @@ export class MillingService {
       advanceApplied,
       effectivePaid,
       finalRemaining,
-      /** المسدد إجمالاً (نقد + رصيد دائن + عيني) كما يُحفظ في paid. */
-      totalSettled: round2(effectivePaid + inKindApplied),
+      /** المسدد فعلياً (نقد + رصيد دائن) كما يُحفظ في paid — المقايضة خارجه لأنها خُصمت من الإجمالي. */
+      totalSettled: effectivePaid,
       invoiceNote,
     };
   }
@@ -2938,18 +2935,9 @@ export class MillingService {
     if (s.advanceApplied > 0) {
       await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, s.advanceApplied);
     }
-    // التسوية العينية: تدخل paid (لتصح حالة السداد والمتبقي) وتُستثنى من قنوات الدفع.
+    // المقايضة: قيمة مخصومة من الإجمالي (للعرض والطباعة والتقارير) — لا تمس paid.
     if (s.inKindApplied > 0) {
-      await tx.query(
-        `UPDATE public.sales_invoices
-            SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
-                in_kind_applied = round(coalesce(in_kind_applied, 0) + $2::numeric, 2),
-                payment_status = public.derive_payment_status(
-                  round(coalesce(paid, 0) + $2::numeric, 2), total),
-                updated_at = now()
-          WHERE id = $1::uuid`,
-        [invoiceId, String(s.inKindApplied)],
-      );
+      await setInvoiceInKind(tx, invoiceId, s.inKindApplied);
     }
 
     if (s.serviceGross > 0) {
@@ -4475,4 +4463,23 @@ export class MillingService {
       };
     });
   }
+}
+
+/**
+ * يسجّل قيمة مقايضة أكياس العميل على فاتورة الأجور. الإجمالي محفوظ أصلاً صافياً بعد
+ * المقايضة؛ هنا نحفظ قيمتها للعرض ونصحّح حالة السداد: فاتورة صافيها صفر لأن الأكياس
+ * غطّتها كاملة «مسددة» لا «غير مسددة».
+ */
+async function setInvoiceInKind(tx: any, invoiceId: string, inKind: number): Promise<void> {
+  await tx.query(
+    `UPDATE public.sales_invoices
+        SET in_kind_applied = round($2::numeric, 2),
+            payment_status = CASE
+              WHEN coalesce(total, 0) <= 0.005 AND $2::numeric > 0 THEN 'paid'::public.payment_status
+              ELSE public.derive_payment_status(paid, total)
+            END,
+            updated_at = now()
+      WHERE id = $1::uuid`,
+    [invoiceId, String(round2(Math.max(0, inKind)))],
+  );
 }

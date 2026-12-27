@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, Package2, Trash2, Wand2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -263,6 +263,7 @@ function PackagingFinder({
   ariaLabel,
   tone = "packaging",
   onPick,
+  inputRef,
 }: {
   items: PackagingItem[];
   addedIds?: Set<string>;
@@ -273,6 +274,7 @@ function PackagingFinder({
   ariaLabel: string;
   tone?: "packaging" | "delivery";
   onPick: (item: PackagingItem) => void;
+  inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const products = useMemo(() => items.map(toFinderProduct), [items]);
@@ -289,6 +291,8 @@ function PackagingFinder({
       listId={listId}
       placeholder={placeholder}
       ariaLabel={ariaLabel}
+      inputRef={inputRef}
+      advanceOnEmptyEnter
       emptyTitle={items.length === 0 ? "لا توجد مواد تعبئة مخزنية" : "لا يوجد صنف مطابق"}
       emptyHint={
         items.length === 0
@@ -346,6 +350,9 @@ function PackagingFinder({
   );
 }
 
+const EXCHANGE_QTY_ID = "milling-bag-exchange-qty";
+const pkgQtyId = (productId: string) => `milling-pkg-qty-${productId}`;
+
 const cellInput =
   "h-8 rounded-lg border-border/70 bg-surface px-2 text-center text-xs font-bold tabular-nums [text-align:center] [direction:ltr] focus:border-violet-500/60 focus:ring-2 focus:ring-violet-500/15";
 
@@ -363,6 +370,7 @@ export function MillingPackagingSection({
   billingLocked,
   currency,
   disabled,
+  finderInputRef,
 }: {
   warehouseId: string;
   /** عدد أكياس النواتج — اقتراح سريع لعدد الأكياس المصروفة. */
@@ -375,8 +383,24 @@ export function MillingPackagingSection({
   billingLocked?: boolean;
   currency: string;
   disabled?: boolean;
+  /** مرجع حقل بحث مواد التعبئة — تنتقل إليه لوحة المفاتيح بعد آخر ناتج. */
+  finderInputRef?: React.Ref<HTMLInputElement>;
 }) {
   const pk = usePackagingItems(warehouseId);
+  // بعد اختيار صنف ينتقل التركيز إلى عدده مباشرة (ثم Enter → السعر → التالي).
+  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusTarget) return;
+    const id = window.requestAnimationFrame(() => {
+      const el = document.getElementById(focusTarget) as HTMLInputElement | null;
+      if (el) {
+        el.focus();
+        el.select?.();
+      }
+      setFocusTarget(null);
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [focusTarget]);
   const totals = packagingTotals(value, pk.items);
   const addedIds = useMemo(() => new Set(value.lines.map((l) => l.productId)), [value.lines]);
 
@@ -401,6 +425,7 @@ export function MillingPackagingSection({
         },
       ],
     });
+    setFocusTarget(pkgQtyId(item.id));
   };
   const setExchange = (patch: Partial<BagExchangeDraft>) =>
     onChange({ ...value, exchange: { ...value.exchange, ...patch } });
@@ -426,6 +451,7 @@ export function MillingPackagingSection({
         placeholder="ابحث في مواد التعبئة (كيس، شوال، خيط…)"
         ariaLabel="إضافة مادة تعبئة من مخزون المنشأة"
         onPick={addLine}
+        inputRef={finderInputRef}
       />
 
       {value.lines.length > 0 && (
@@ -477,6 +503,8 @@ export function MillingPackagingSection({
                         min={0}
                         placeholder="العدد"
                         disabled={disabled}
+                        id={pkgQtyId(line.productId)}
+                        data-form-nav
                         aria-label="عدد مواد التعبئة المصروفة"
                         className={cn(cellInput, short && "border-destructive/60 text-destructive")}
                       />
@@ -505,6 +533,7 @@ export function MillingPackagingSection({
                         placeholder="السعر"
                         disabled={disabled || !billed}
                         readOnly={!billed}
+                        data-form-nav
                         aria-label="سعر بيع مادة التعبئة"
                         className={cn(
                           cellInput,
@@ -605,14 +634,15 @@ export function MillingPackagingSection({
                 listId="milling-bag-exchange-results"
                 placeholder="ابحث عن صنف الأكياس التي يسلّمها العميل…"
                 ariaLabel="صنف أكياس العميل"
-                onPick={(item) =>
+                onPick={(item) => {
                   setExchange({
                     productId: item.id,
                     unitValue:
                       value.exchange.unitValue ||
                       (item.salePrice > 0 ? String(item.salePrice) : ""),
-                  })
-                }
+                  });
+                  setFocusTarget(EXCHANGE_QTY_ID);
+                }}
               />
             ) : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-sky-500/25 bg-card px-3 py-2 shadow-2xs">
@@ -638,6 +668,8 @@ export function MillingPackagingSection({
                       min={0}
                       placeholder="العدد"
                       disabled={disabled}
+                      id={EXCHANGE_QTY_ID}
+                      data-form-nav
                       aria-label="عدد أكياس العميل"
                       className={cellInput}
                     />
@@ -654,6 +686,7 @@ export function MillingPackagingSection({
                       showInWords={false}
                       placeholder="قيمة الكيس"
                       disabled={disabled}
+                      data-form-nav
                       aria-label="قيمة الكيس المستلم"
                       className={cellInput}
                     />

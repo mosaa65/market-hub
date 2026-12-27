@@ -94,6 +94,8 @@ import { useI18n } from "@/lib/i18n";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { todayKey } from "@/lib/time/business-date";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
@@ -222,6 +224,7 @@ function MillingMillPage() {
   const outputSearchInputRef = useRef<HTMLInputElement | null>(null);
   const outputSearchDropdownRef = useRef<HTMLDivElement | null>(null);
   const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+  const packagingFinderRef = useRef<HTMLInputElement | null>(null);
 
   const grainBagsInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
   const grainKgInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
@@ -241,6 +244,8 @@ function MillingMillPage() {
   // مفتاح منع التكرار: يتولّد عند كل إرسال فعلي ويُعاد مع أي إعادة إرسال للطلب نفسه.
   const submitRequestIdRef = useRef<string>("");
   const [notes, setNotes] = useState("");
+  /** تاريخ عملية الطحن — يُرحَّل به المخزون والقيود والفاتورة (منتقي التاريخ الموحّد). */
+  const [operationDate, setOperationDate] = useState(todayKey);
   /** الفاقد والملاحظة مطويان افتراضياً تحت زر «معلومات إضافية» كما في سلة نقطة البيع. */
   const [showExtra, setShowExtra] = useState(false);
   /** سند النجاح بعد اعتماد عملية الطحن: بطاقة «تم تسجيل عملية الطحن» مع أزرار الطباعة والواتساب. */
@@ -938,6 +943,7 @@ function MillingMillPage() {
         ...packagingPayload(packaging),
         idempotencyKey: submitRequestIdRef.current,
         notes: combinedNotes || undefined,
+        documentDate: operationDate || null,
       });
     },
     onSuccess: async (res) => {
@@ -1005,13 +1011,18 @@ function MillingMillPage() {
         invoiceId: fee?.invoiceId ?? null,
         invoiceNumber: fee?.invoiceNumber ?? null,
         feeQuantity: Number(fee?.feeQuantity ?? 0),
-        subtotal: Number(fee?.total ?? 0),
+        // الإجمالي المرجَّع صافٍ بعد مقايضة الأكياس؛ المجموع قبلها = الصافي + قيمة الأكياس.
+        subtotal:
+          Math.round((Number(fee?.total ?? 0) + (fee ? feeCheckout.inKindCredit : 0)) * 100) / 100,
         discount: feeCheckout.currentDiscount || 0,
         total: Number(fee?.total ?? 0),
         paid: Number(fee?.paid ?? 0),
         remaining: Number(fee?.remaining ?? 0),
         paymentMethod: feeCheckout.paymentMethod || null,
-        date: new Date().toISOString(),
+        date:
+          operationDate && operationDate !== todayKey()
+            ? `${operationDate}T12:00:00`
+            : new Date().toISOString(),
         customerId: handoffCustomerId,
         customerName: handoffCustomerName,
         customerPhone: handoffCustomerPhone,
@@ -1101,6 +1112,7 @@ function MillingMillPage() {
     setPackaging(EMPTY_PACKAGING);
     submitRequestIdRef.current = "";
     setNotes("");
+    setOperationDate(todayKey());
     feeCheckout.reset();
     grainSearchInputRef.current?.focus();
   }
@@ -1540,7 +1552,9 @@ function MillingMillPage() {
                   onKgChange={setOutputKg}
                   onRemove={handleRemoveOutput}
                   onRequestAdd={() => outputSearchInputRef.current?.focus()}
-                  onExitForward={() => submitButtonRef.current?.focus()}
+                  onExitForward={() =>
+                    (packagingFinderRef.current ?? submitButtonRef.current)?.focus()
+                  }
                 />
               </section>
 
@@ -1569,6 +1583,7 @@ function MillingMillPage() {
                   billingLocked={isEditMode}
                   currency={currencySymbol}
                   disabled={submit.isPending}
+                  finderInputRef={packagingFinderRef}
                 />
               </section>
             </div>
@@ -1651,13 +1666,29 @@ function MillingMillPage() {
               </span>
             </div>
 
+            {/* تاريخ العملية — منتقي التاريخ الموحّد للنظام (مستقل عن المستودع والمخزون) */}
+            {!isEditMode && (
+              <div className="shrink-0 border-b border-border/60 px-2.5 py-2">
+                <PosDatePicker
+                  value={operationDate}
+                  onChange={setOperationDate}
+                  lang="ar"
+                  label="تاريخ العملية"
+                  fiscalGuard
+                  disabled={submit.isPending}
+                  className="w-full"
+                  controlClassName="h-9 rounded-xl border-border/80 bg-background/80 text-xs"
+                />
+              </div>
+            )}
+
             {/* جسم السلة: البنود فقط — العميل ظاهر في حقل العميل أعلى الشاشة فلا يُكرَّر هنا */}
             <div className="space-y-2 p-2.5 lg:min-h-[7.5rem] lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
               {feeCheckout.enabled && (
                 <BasketGroup
                   label="بنود الفاتورة"
                   icon={<ReceiptText />}
-                  value={`${fmtNum(feeCheckout.grandTotal)} ${currencySymbol}`}
+                  value={`${fmtNum(feeCheckout.cashDue)} ${currencySymbol}`}
                 >
                   {/* ① مواد التعبئة المفوترة أصنافاً في بداية الفاتورة */}
                   {billedPackagingLines.map((l) => (
@@ -1668,6 +1699,7 @@ function MillingMillPage() {
                       badge="تعبئة"
                       title={l.name}
                       total={fmtNum(l.total)}
+                      totalCaption={`${currencySymbol} · على العميل`}
                       meta={<span className="truncate">مفوترة على العميل</span>}
                       controls={
                         <>
@@ -1703,6 +1735,7 @@ function MillingMillPage() {
                           ?.nameAr ?? "أكياس مستلمة من العميل"
                       }
                       total={`− ${fmtNum(pkgTotals.exchangeValue)}`}
+                      totalCaption={`${currencySymbol} · تُخصم من الفاتورة`}
                       meta={<span className="truncate">أكياس من العميل · تُخصم</span>}
                       controls={
                         <>

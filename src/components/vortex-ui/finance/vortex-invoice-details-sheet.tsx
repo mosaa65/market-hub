@@ -93,6 +93,8 @@ export interface VortexInvoiceDetailsSheetProps {
     payment_status?: string | null;
     subtotal: number | string;
     discount: number | string;
+    /** مقايضة أكياس العميل في فواتير الطحن — مخصومة من الإجمالي، ليست نقداً مدفوعاً. */
+    inKindApplied?: number | string | null;
     tax: number | string;
     total: number | string;
     paid: number | string;
@@ -201,6 +203,7 @@ export function VortexInvoiceDetailsSheet({
   const subtotal = Number(invoice.subtotal) || 0;
   const discount = Number(invoice.discount) || 0;
   const tax = Number(invoice.tax) || 0;
+  const inKindApplied = Number(invoice.inKindApplied) || 0;
 
   const linkedReturns = normalizeLinkedReturns(invoice.returns);
   const breakdown = resolveInvoiceStatusBreakdown({
@@ -799,7 +802,12 @@ export function VortexInvoiceDetailsSheet({
 
           {/* Subtotal / Discount / Tax breakdown */}
           {!isStandaloneReturn && (
-            <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-muted/30 border border-border/60 text-xs text-center">
+            <div
+              className={cn(
+                "grid gap-2 p-3 rounded-2xl bg-muted/30 border border-border/60 text-xs text-center",
+                inKindApplied > 0 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+              )}
+            >
               <div>
                 <span className="text-[10px] text-muted-foreground block font-medium">
                   {isRtl ? "المجموع الفرعي" : "Subtotal"}
@@ -822,6 +830,16 @@ export function VortexInvoiceDetailsSheet({
                   {currencySymbol}
                 </span>
               </div>
+              {inKindApplied > 0 && (
+                <div>
+                  <span className="text-[10px] text-muted-foreground block font-medium">
+                    {isRtl ? "أكياس العميل (مقايضة)" : "Customer bags (barter)"}
+                  </span>
+                  <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
+                    -{toSystemDigits(formatSystemNumber(inKindApplied))} {currencySymbol}
+                  </span>
+                </div>
+              )}
               <div>
                 <span className="text-[10px] text-muted-foreground block font-medium">
                   {isRtl ? "الضريبة" : "Tax"}

@@ -221,7 +221,7 @@ const INVOICES_PAGE_SIZE = 50;
 const SUMMARY_BATCH_SIZE = 1000;
 const ID_IN_CHUNK = 80;
 const SALES_INVOICE_SELECT =
-  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
+  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,in_kind_applied,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
 
 const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
   metrics: {
@@ -2487,6 +2487,8 @@ export function SalesPage() {
                   payment_status: selected.payment_status,
                   subtotal: selected.subtotal,
                   discount: selected.discount,
+                  inKindApplied: (selected as { in_kind_applied?: number | string | null })
+                    .in_kind_applied,
                   tax: selected.tax,
                   total: selected.total,
                   paid: selected.paid,
