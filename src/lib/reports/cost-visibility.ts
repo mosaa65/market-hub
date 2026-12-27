@@ -40,6 +40,9 @@ export const COST_ROW_FIELDS = new Set([
   "surplus_value",
   "net_value",
   "avg_unit_cost",
+  "stock_value",
+  "negative_exposure_value",
+  "suggested_order_value",
 ]);
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
@@ -64,6 +67,17 @@ const COST_METRIC_FIELDS = new Set([
   "totalJournalDebit",
   "totalJournalCredit",
   "totalStockVsJournalDiff",
+  "stockValue",
+  "shortageValue",
+  "suggestedOrderValue",
+  "negativeExposureValue",
+  "totalStockValue",
+  "immobilizedValue",
+  "slowValue",
+  "deadValue",
+  "neverMovedValue",
+  "filteredStockValue",
+  "immobilizedPct",
 ]);
 
 /** الأدوار التي ترى التكلفة (المالك ومشرف المنصة الأعلى يرثان كل الأدوار في has_role). */
