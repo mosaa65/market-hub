@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import {
   AlertTriangle,
   Ban,
   Clock3,
   FileWarning,
+  MinusCircle,
   PackageX,
+  Percent,
+  ShoppingCart,
+  Skull,
   Tags,
   Undo2,
   Wallet,
@@ -25,6 +29,7 @@ import { ReportPagination } from "../shared/report-pagination";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { ReportKpiCards } from "../shared/report-kpi-cards";
 import type { ReportFilterSet } from "../shared/report-toolbar";
+import { InventoryHealthPanel, type HealthSettingSpec } from "./inventory-health-panel";
 
 type ExceptionSource =
   | "sales_register"
@@ -43,6 +48,12 @@ interface CountSpec {
 
 interface ExceptionConfig {
   source: ExceptionSource;
+  /** إعدادات رقمية قابلة للتعديل (تُحفظ في الرابط وفي التقرير المحفوظ). */
+  settings?: HealthSettingSpec[];
+  /** شرح التعريفات والافتراضات المعروض فوق الجدول. */
+  notes?: string[];
+  /** التقرير المرتبط (منتهية ↔ راكدة) بنفس الفلاتر. */
+  related?: { reportId: string; label: string };
   filterSet: ReportFilterSet;
   showPeriod: boolean;
   showSearch: boolean;
@@ -54,40 +65,94 @@ interface ExceptionConfig {
 const CONFIGS: Record<string, ExceptionConfig> = {
   "rep-inventory-low-stock": {
     source: "inventory_low_stock",
-    filterSet: "inventory",
+    filterSet: "inventory_low_stock",
     showPeriod: false,
     showSearch: true,
     counts: [
+      { key: "negativeCount", label: "أرصدة سالبة", tone: "rose", icon: <MinusCircle /> },
       { key: "outOfStockCount", label: "أصناف نافدة", tone: "rose", icon: <PackageX /> },
       { key: "lowStockCount", label: "أصناف منخفضة", tone: "amber", icon: <AlertTriangle /> },
+      { key: "needsReorderCount", label: "تحتاج طلب شراء", tone: "sky", icon: <ShoppingCart /> },
       {
-        key: "totalValue",
-        label: "قيمة الرصيد المتبقي",
+        key: "suggestedOrderValue",
+        label: "قيمة الطلب المقترح",
         kind: "money",
         tone: "primary",
         icon: <Wallet />,
       },
-    ],
-    emptyTitle: "لا توجد أصناف نافدة أو منخفضة",
-    emptyDescription: "كل الأصناف فوق حدها الأدنى في المستودعات المحددة.",
-  },
-  "rep-inventory-slow-moving": {
-    source: "inventory_slow_moving",
-    filterSet: "inventory",
-    showPeriod: true,
-    showSearch: true,
-    counts: [
-      { key: "exceptionCount", label: "أصناف راكدة", tone: "amber", icon: <Clock3 /> },
       {
-        key: "totalValue",
-        label: "قيمة المخزون الراكد",
+        key: "negativeExposureValue",
+        label: "قيمة العجز السالب",
         kind: "money",
         tone: "rose",
         icon: <Wallet />,
       },
     ],
-    emptyTitle: "لا توجد أصناف راكدة في الفترة",
-    emptyDescription: "كل صنف له رصيد خرجت منه حركة واحدة على الأقل خلال الفترة.",
+    settings: [
+      { key: "consumptionDays", label: "نافذة الاستهلاك (يوم)", placeholder: "90" },
+      { key: "leadTimeDays", label: "مدة التوريد (يوم)", placeholder: "غير محددة" },
+      { key: "safetyDays", label: "مخزون الأمان (يوم)", placeholder: "غير محدد" },
+      { key: "coverDays", label: "التغطية المستهدفة (يوم)", placeholder: "غير محددة" },
+    ],
+    notes: [
+      "الحالة بالترتيب: رصيد سالب (أقل من صفر)، نافد (صفر مع حد أدنى)، منخفض (لا يتجاوز الحد الأدنى)، متوفر، بلا حد أدنى. الافتراضي يعرض السالب والنافد والمنخفض.",
+      "النقص = الحد الأدنى − الرصيد الفعلي، فالرصيد السالب يُحسب عجزه كاملاً. الكمية المقترحة = الرصيد المستهدف − الرصيد المتوقع (المتاح + شراء مسودة + تحويل وارد غير مكتمل).",
+      "بدون مدة توريد أو أمان أو تغطية يكون المستهدف هو الحد الأدنى. لا يوجد في النظام حجز كميات ولا أوامر شراء مؤكدة منفصلة، فالشراء المفتوح هو فواتير شراء مسودة غير مرحّلة.",
+      "التكلفة من طبقة التكلفة الفعلية للمستودع (متوسطها، ثم آخر تكلفة وحدة)، ولا تُخترع تكلفة لصنف بلا طبقة. التقرير قراءة فقط ولا يعدّل أي رصيد أو تكلفة.",
+    ],
+    related: { reportId: "rep-inventory-slow-moving", label: "عرض الأصناف الراكدة بنفس الفلاتر" },
+    emptyTitle: "لا توجد أصناف نافدة أو منخفضة أو سالبة",
+    emptyDescription:
+      "كل الأرصدة المطابقة فوق حدها الأدنى. غيّر الحالة لعرض المتوفر أو ما بلا حد أدنى.",
+  },
+  "rep-inventory-slow-moving": {
+    source: "inventory_slow_moving",
+    filterSet: "inventory_slow_moving",
+    showPeriod: true,
+    showSearch: true,
+    counts: [
+      { key: "exceptionCount", label: "أرصدة معروضة", tone: "amber", icon: <Clock3 /> },
+      {
+        key: "immobilizedValue",
+        label: "القيمة المجمّدة",
+        kind: "money",
+        tone: "rose",
+        icon: <Wallet />,
+      },
+      {
+        key: "immobilizedPct",
+        label: "نسبة المجمّد من المخزون",
+        kind: "percent",
+        tone: "amber",
+        icon: <Percent />,
+      },
+      { key: "deadValue", label: "قيمة الميت", kind: "money", tone: "rose", icon: <Skull /> },
+      {
+        key: "neverMovedValue",
+        label: "قيمة ما لم يتحرك أبداً",
+        kind: "money",
+        tone: "violet",
+        icon: <PackageX />,
+      },
+    ],
+    settings: [
+      { key: "fastDays", label: "سريع حتى (يوم)", placeholder: "30" },
+      { key: "mediumDays", label: "متوسط حتى (يوم)", placeholder: "60" },
+      { key: "slowDays", label: "بطيء حتى (يوم)", placeholder: "90" },
+      { key: "stagnantDays", label: "راكد حتى (يوم)", placeholder: "180" },
+      { key: "consumptionDays", label: "نافذة الصرف (يوم)", placeholder: "90" },
+      { key: "minValue", label: "أقل قيمة رصيد", placeholder: "بلا حد" },
+      { key: "maxValue", label: "أعلى قيمة رصيد", placeholder: "بلا حد" },
+    ],
+    notes: [
+      "تاريخ الاحتساب هو نهاية الفترة (اليوم إن لم تُحدد). أيام بلا صرف = من آخر صرف مؤثر حتى تاريخ الاحتساب؛ وما بعد «راكد» يُصنَّف ميتاً.",
+      "الصرف المؤثر: البيع والصرف للإنتاج والطحن والتحويل الصادر ومرتجع الشراء، بعد خصم عكوسات تعديل الفواتير. الشراء والمرتجع الوارد والتسويات والرصيد الافتتاحي لا تُحسب حركة صرف.",
+      "آخر بيع وآخر شراء يُعرضان منفصلين عن آخر حركة. الافتراضي يعرض البطيء والراكد والميت وما لم يتحرك والرصيد السالب.",
+      "القيمة من طبقة التكلفة الفعلية للمستودع. التوصيات إدارية للمراجعة فقط ولا يغيّر التقرير أي سعر أو تكلفة أو رصيد.",
+    ],
+    related: { reportId: "rep-inventory-low-stock", label: "عرض الأصناف المنتهية بنفس الفلاتر" },
+    emptyTitle: "لا توجد أرصدة بطيئة أو راكدة",
+    emptyDescription: "كل الأرصدة المطابقة لها صرف مؤثر ضمن العتبات المحددة.",
   },
   "rep-item-classification-gaps": {
     source: "item_classification_gaps",
@@ -132,12 +197,15 @@ function configFor(definition: ReportDefinition): ExceptionConfig {
 }
 
 const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
+const many = (ids: string[]) => (ids.length ? ids : undefined);
 
 /** عارض تقارير الاستثناءات: بطاقات عدّ من الخادم وجدول بشارات حالة عربية. */
 export function ExceptionsTemplate({ definition }: { definition: ReportDefinition }) {
   const config = configFor(definition);
   const { companyName, currencySymbol } = useReportCompanyInfo();
-  const { state, filters, resetFilters } = useReportUrlState();
+  const { state, filters, update, resetFilters } = useReportUrlState();
+  const isInventoryHealth =
+    config.source === "inventory_low_stock" || config.source === "inventory_slow_moving";
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortField, setSortField] = useState(definition.defaultSortField || "created_at");
@@ -159,7 +227,15 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
     [definition, columnVisibility, canViewCost],
   );
 
-  const request = useMemo(
+  const healthSettings = useMemo(() => {
+    if (!isInventoryHealth) return {};
+    const allowed = new Set((config.settings ?? []).map((spec) => spec.key));
+    return Object.fromEntries(
+      Object.entries(state.params).filter(([key, value]) => allowed.has(key) && value >= 0),
+    );
+  }, [isInventoryHealth, config.settings, state.params]);
+
+  const baseRequest = useMemo(
     () => ({
       reportId: definition.id,
       source: config.source,
@@ -169,16 +245,39 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
         search: config.showSearch ? (filters.search as string | undefined) : undefined,
         customerId: only(state.customerIds),
         supplierId: only(state.supplierIds),
-        productId: only(state.productIds),
-        warehouseId: only(state.warehouseIds),
+        ...(isInventoryHealth
+          ? {
+              // تقارير صحة المخزون تقبل اختياراً متعدداً للمستودعات والأصناف والتصنيفات.
+              warehouseIds: many(state.warehouseIds),
+              productIds: many(state.productIds),
+              categoryIds: many(state.categoryIds),
+              statuses: many(state.statuses),
+              ...healthSettings,
+            }
+          : {
+              productId: only(state.productIds),
+              warehouseId: only(state.warehouseIds),
+            }),
       },
-      pagination: { page, pageSize },
       sort: { field: sortField, order: sortOrder },
     }),
-    [definition.id, config, filters, state, page, pageSize, sortField, sortOrder],
+    [
+      definition.id,
+      config,
+      filters,
+      state,
+      isInventoryHealth,
+      healthSettings,
+      sortField,
+      sortOrder,
+    ],
+  );
+  const request = useMemo(
+    () => ({ ...baseRequest, pagination: { page, pageSize } }),
+    [baseRequest, page, pageSize],
   );
 
-  const { rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
+  const { data, rows, metrics, totalRowCount, loading, error, refetch } = useReportQuery({
     definition,
     kind: "exceptions",
     request,
@@ -188,7 +287,12 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
   const kpis: ReportKpi[] = config.counts
-    .filter((spec) => spec.kind !== "money" || canViewCost || spec.key === "exceptionValue")
+    .filter(
+      (spec) =>
+        (spec.kind !== "money" && spec.kind !== "percent") ||
+        canViewCost ||
+        spec.key === "exceptionValue",
+    )
     .map((spec) => ({
       key: spec.key,
       label: spec.label,
@@ -214,6 +318,14 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
     [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
 
+  /** التصدير والطباعة الكاملة: كل الصفوف المطابقة لا الصفحة المعروضة فقط. */
+  const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
+    const full: any = await executeExceptionsReport({
+      data: { ...baseRequest, pagination: { page: 1, pageSize: 500 }, allRows: true } as any,
+    });
+    return { ...exportPayload, rows: full?.rows ?? [], metrics: full?.metrics ?? metrics };
+  }, [baseRequest, exportPayload, metrics]);
+
   const handleSort = (field: string) => {
     if (sortField === field) setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
     else {
@@ -235,6 +347,7 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
         />
       }
       exportPayload={exportPayload}
+      loadFullExportPayload={isInventoryHealth ? loadFullExportPayload : undefined}
       toolbar={{
         filterSet: config.filterSet,
         showPeriod: config.showPeriod,
@@ -264,6 +377,21 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
         ) : null
       }
     >
+      {isInventoryHealth ? (
+        <InventoryHealthPanel
+          settings={config.settings ?? []}
+          values={state.params}
+          onApply={(params) => {
+            update({ params });
+            setPage(1);
+          }}
+          notes={config.notes ?? []}
+          meta={(data as any)?.meta}
+          canViewCost={canViewCost}
+          currencySymbol={currencySymbol}
+          related={config.related}
+        />
+      ) : null}
       {error ? (
         <ReportErrorState error={error} onRetry={refetch} />
       ) : rows.length === 0 && !loading ? (
@@ -271,7 +399,11 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
           title={config.emptyTitle}
           description={config.emptyDescription}
           onResetFilters={
-            state.customerIds.length || state.productIds.length || state.warehouseIds.length
+            state.customerIds.length ||
+            state.productIds.length ||
+            state.warehouseIds.length ||
+            state.categoryIds.length ||
+            state.statuses.length
               ? resetFilters
               : undefined
           }
@@ -284,9 +416,9 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
           loading={loading}
           totals={metrics}
           totalRowCount={totalRowCount}
-          sortField={config.source.endsWith("_register") ? sortField : undefined}
+          sortField={config.source !== "item_classification_gaps" ? sortField : undefined}
           sortOrder={sortOrder}
-          onSort={config.source.endsWith("_register") ? handleSort : undefined}
+          onSort={config.source !== "item_classification_gaps" ? handleSort : undefined}
           currencySymbol={currencySymbol}
         />
       )}
