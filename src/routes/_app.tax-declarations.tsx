@@ -50,6 +50,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 export const Route = createFileRoute("/_app/tax-declarations")({
   head: () => ({ meta: [{ title: "الإقرار والتسوية الضريبية — Vortex ERP" }] }),
@@ -209,7 +210,7 @@ function TaxDeclarationsPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 space-y-4">
+    <div className="mx-auto w-full max-w-[1600px] space-y-5 p-4 pb-10 sm:p-6">
       <PageHeader
         title={t("nav.tax_declarations") || "الإقرار والتسوية الضريبية"}
         subtitle="حساب ضريبة القيمة المضافة، مطابقة المخرجات 2311 والمدخلات 1316، وسداد صافي الضريبة 2321"
@@ -258,71 +259,49 @@ function TaxDeclarationsPage() {
         </CardContent>
       </Card>
 
-      {/* Declaration Summary Deck */}
+      {/* Declaration Summary Deck — نفس بطاقات المؤشرات الموحدة في بقية النظام */}
       {declaration && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs text-muted-foreground">
-                المبيعات الخاضعة للضريبة
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold">{money(declaration.taxable_sales)}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs text-muted-foreground">ضريبة المخرجات (2311)</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold text-amber-600">
-                {money(declaration.output_tax)}
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs text-muted-foreground">
-                المشتريات الخاضعة للضريبة
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold">{money(declaration.taxable_purchases)}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs text-muted-foreground">ضريبة المدخلات (1316)</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-bold text-blue-600">{money(declaration.input_tax)}</div>
-            </CardContent>
-          </Card>
-          <Card
-            className={
-              declaration.net_tax_payable > 0
-                ? "border-destructive/40 bg-destructive/5"
-                : "border-green-500/40 bg-green-500/5"
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <VortexMetricCard
+            title="المبيعات الخاضعة للضريبة"
+            value={declaration.taxable_sales}
+            type="currency"
+            tone="info"
+            tinted
+          />
+          <VortexMetricCard
+            title="ضريبة المخرجات (2311)"
+            value={declaration.output_tax}
+            type="currency"
+            tone="warning"
+            tinted
+          />
+          <VortexMetricCard
+            title="المشتريات الخاضعة للضريبة"
+            value={declaration.taxable_purchases}
+            type="currency"
+            tone="default"
+            tinted
+          />
+          <VortexMetricCard
+            title="ضريبة المدخلات (1316)"
+            value={declaration.input_tax}
+            type="currency"
+            tone="info"
+            tinted
+          />
+          <VortexMetricCard
+            title={
+              declaration.net_tax_payable >= 0
+                ? "صافي الضريبة المستحقة (2321)"
+                : "رصيد ضريبة مرحّل (2321)"
             }
-          >
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-semibold">
-                {declaration.net_tax_payable >= 0
-                  ? "صافي الضريبة واجبة السداد (2321)"
-                  : "رصيد ضريبة فائض مسترد (2321)"}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div
-                className={`text-xl font-bold ${
-                  declaration.net_tax_payable >= 0 ? "text-destructive" : "text-green-600"
-                }`}
-              >
-                {money(Math.abs(declaration.net_tax_payable))}
-              </div>
-            </CardContent>
-          </Card>
+            value={Math.abs(declaration.net_tax_payable)}
+            type="currency"
+            tone={declaration.net_tax_payable > 0 ? "danger" : "success"}
+            tinted
+            highlight
+          />
         </div>
       )}
 
