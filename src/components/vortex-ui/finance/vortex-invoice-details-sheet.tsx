@@ -1131,6 +1131,11 @@ export function VortexInvoiceDetailsSheet({
                                             {isRtl ? "تقديري" : "est."}
                                           </span>
                                         )}
+                                        {row.source === "milling" && (
+                                          <span className="ms-1 text-muted-foreground">
+                                            {isRtl ? "بعد التشغيل" : "after costs"}
+                                          </span>
+                                        )}
                                       </span>
                                     </span>
                                   );
@@ -1286,6 +1291,26 @@ function InvoiceProfitCard({
       ? Math.max(0, Math.min(100, (summary.cost / summary.revenue) * 100))
       : 0;
   const fmt = (value: number) => `${toSystemDigits(formatSystemNumber(value))} ${currencySymbol}`;
+  const milling = analysis?.milling ?? null;
+  const goodsCost = summary && milling ? Math.max(0, summary.cost - milling.total) : 0;
+  const millingParts = milling
+    ? [
+        { key: "diesel", label: isRtl ? "الديزل" : "Diesel", value: milling.diesel },
+        {
+          key: "labor",
+          label: isRtl ? "أجور العمال المباشرة" : "Direct labor",
+          value: milling.labor,
+        },
+        {
+          key: "packaging",
+          label: isRtl ? "مواد تعبئة ضمن الخدمة" : "Included packaging",
+          value: milling.packaging,
+        },
+        ...(goodsCost > 0.004
+          ? [{ key: "goods", label: isRtl ? "مواد مفوترة" : "Billed goods", value: goodsCost }]
+          : []),
+      ].filter((part) => part.value > 0.004)
+    : [];
 
   return (
     <section
@@ -1320,7 +1345,15 @@ function InvoiceProfitCard({
               value={fmt(summary.revenue)}
             />
             <ProfitStat
-              label={isRtl ? "تكلفة البضاعة" : "Cost of goods"}
+              label={
+                milling
+                  ? isRtl
+                    ? "تكلفة التشغيل"
+                    : "Operating cost"
+                  : isRtl
+                    ? "تكلفة البضاعة"
+                    : "Cost of goods"
+              }
               value={fmt(summary.cost)}
               muted
             />
@@ -1341,6 +1374,27 @@ function InvoiceProfitCard({
             />
           </div>
 
+          {milling && millingParts.length > 0 && (
+            <div className="rounded-xl border border-border/60 bg-card/80 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-muted-foreground">
+                <span>{isRtl ? "تفصيل تكلفة الطحن" : "Milling cost breakdown"}</span>
+                <span dir="ltr" className="truncate font-mono">
+                  {toSystemDigits(milling.operationNumbers.join("، "))}
+                </span>
+              </div>
+              <ul className="space-y-1">
+                {millingParts.map((part) => (
+                  <li key={part.key} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted-foreground">{part.label}</span>
+                    <span className="font-mono font-semibold tabular-nums text-foreground">
+                      {fmt(part.value)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="space-y-1">
             <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
               <span className="h-full bg-muted-foreground/40" style={{ width: `${costShare}%` }} />
@@ -1358,9 +1412,18 @@ function InvoiceProfitCard({
             </div>
             <ul className="space-y-0.5 text-[10px] leading-relaxed text-muted-foreground">
               <li>
-                {isRtl
-                  ? "التكلفة الفعلية من حركات صرف المخزون لهذه الفاتورة — نفس مصدر قيد تكلفة البضاعة المباعة."
-                  : "Actual cost from this invoice's stock issues — the same source as the COGS entry."}
+                {milling
+                  ? isRtl
+                    ? "فاتورة أجور طحن: التكلفة هي تكلفة تشغيل عملية الطحن الفعلية (الديزل المصروف وأجور العمال ومواد التعبئة ضمن الخدمة) مع تكلفة أي مواد مفوترة."
+                    : "Milling fee invoice: cost is the operation's actual running cost (diesel, direct labor, included packaging) plus any billed materials."
+                  : isRtl
+                    ? "التكلفة الفعلية من حركات صرف المخزون لهذه الفاتورة — نفس مصدر قيد تكلفة البضاعة المباعة."
+                    : "Actual cost from this invoice's stock issues — the same source as the COGS entry."}
+                {milling &&
+                  milling.billedQuantity + 0.0005 < milling.milledQuantity &&
+                  (isRtl
+                    ? ` حُمّلت الفاتورة بحصتها فقط (${toSystemDigits(formatSystemNumber(milling.billedQuantity))} من ${toSystemDigits(formatSystemNumber(milling.milledQuantity))}) ${milling.stage === "intake" ? "والباقي على فاتورة أجور الطحن." : "لأن الباقي مسدّدة أجوره مسبقاً في سند الاستلام."}`
+                    : ` Only this invoice's share is charged (${formatSystemNumber(milling.billedQuantity)} of ${formatSystemNumber(milling.milledQuantity)}); ${milling.stage === "intake" ? "the rest is on the milling fee invoice." : "the rest was prepaid at intake."}`)}
                 {analysis &&
                   analysis.discount > 0 &&
                   (isRtl
