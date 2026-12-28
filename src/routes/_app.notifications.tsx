@@ -25,6 +25,16 @@ import {
   CalendarClock,
   TrendingDown,
 } from "lucide-react";
+import { PeriodControl } from "@/components/ui/period-control";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { dateKey } from "@/components/dashboard/dashboard-period";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { useBackupHealth } from "@/lib/backup/use-backup-center";
 import { formatRelative, type ProtectionState } from "@/lib/backup/control-plane";
@@ -46,6 +56,40 @@ export const Route = createFileRoute("/_app/notifications")({
   component: NotificationsPage,
 });
 
+/** فلتر الحدود: يحصر التنبيهات بحسب الحد الذي تجاوزته. */
+const LIMIT_FILTERS = ["all", "credit_over", "safety", "out", "negative"] as const;
+type LimitFilter = (typeof LIMIT_FILTERS)[number];
+
+const LIMIT_FILTER_LABELS: Record<LimitFilter, [string, string]> = {
+  all: ["كل الحدود", "All limits"],
+  credit_over: ["تجاوز الحد الائتماني", "Over credit limit"],
+  safety: ["تحت حد الأمان", "Below safety stock"],
+  out: ["نفاد المخزون", "Out of stock"],
+  negative: ["رصيد سالب", "Negative stock"],
+};
+
+function matchesLimit(alert: AlertItem, limit: LimitFilter): boolean {
+  switch (limit) {
+    case "credit_over":
+      return alert.kind === "debt_c" && alert.overLimit === true;
+    case "safety":
+      return alert.kind === "low";
+    case "out":
+      return alert.kind === "out";
+    case "negative":
+      return alert.kind === "negative";
+    default:
+      return true;
+  }
+}
+
+/** يوم آخر تحديث بالتوقيت المحلي (YYYY-MM-DD) لمقارنته بالفترة المختارة. */
+function dayOf(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : dateKey(d);
+}
+
 interface AlertItem {
   id: string;
   kind: "negative" | "out" | "low" | "debt_c" | "debt_s" | "backup_due";
@@ -58,6 +102,10 @@ interface AlertItem {
   actionSearch?: Record<string, string>;
   actionLabel: string;
   isBackupReminder?: boolean;
+  /** يوم آخر حركة مرتبطة بالتنبيه؛ تنبيهات بلا تاريخ (النسخ الاحتياطي) تظهر دائمًا. */
+  date?: string;
+  /** العميل تجاوز حده الائتماني. */
+  overLimit?: boolean;
 }
 
 function NotificationsPage() {
@@ -71,6 +119,8 @@ function NotificationsPage() {
   }, [initialTab]);
   const dueStats = useDueReminderStats();
   const [searchQuery, setSearchQuery] = useState("");
+  const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [limitFilter, setLimitFilter] = useState<LimitFilter>("all");
   const backupHealth = useBackupHealth();
 
   // Ultra-fast cached React Query with 60s stale time
@@ -85,25 +135,29 @@ function NotificationsPage() {
           .select("id,name,name_ar,min_stock")
           .eq("is_active", true)
           .limit(300),
-        supabase.from("inventory").select("product_id,quantity"),
+        supabase.from("inventory").select("product_id,quantity,updated_at"),
         supabase
           .from("customers")
-          .select("id,name,balance,credit_limit")
+          .select("id,name,balance,credit_limit,updated_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
         supabase
           .from("suppliers")
-          .select("id,name,balance")
+          .select("id,name,balance,updated_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
       ]);
 
       const stock = new Map<string, number>();
-      (invRes.data ?? []).forEach((i: any) =>
-        stock.set(i.product_id, (stock.get(i.product_id) ?? 0) + Number(i.quantity)),
-      );
+      const lastMove = new Map<string, string>();
+      (invRes.data ?? []).forEach((i: any) => {
+        stock.set(i.product_id, (stock.get(i.product_id) ?? 0) + Number(i.quantity));
+        const prev = lastMove.get(i.product_id);
+        if (i.updated_at && (!prev || i.updated_at > prev))
+          lastMove.set(i.product_id, i.updated_at);
+      });
 
       const items: AlertItem[] = [];
 
@@ -112,10 +166,12 @@ function NotificationsPage() {
         const q = stock.get(p.id) ?? 0;
         const min = Number(p.min_stock ?? 0);
         const name = isAr ? (p.name_ar ?? p.name) : p.name;
+        const date = dayOf(lastMove.get(p.id));
         if (q < 0) {
           // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
           items.push({
             id: `neg-${p.id}`,
+            date,
             kind: "negative",
             title: name,
             sub: isAr
@@ -129,6 +185,7 @@ function NotificationsPage() {
         } else if (q === 0) {
           items.push({
             id: `out-${p.id}`,
+            date,
             kind: "out",
             title: name,
             sub: isAr ? "نفد رصيد المخزون تماماً (0 متوفر)" : "Completely out of stock (0 on hand)",
@@ -140,6 +197,7 @@ function NotificationsPage() {
         } else if (q <= min && min > 0) {
           items.push({
             id: `low-${p.id}`,
+            date,
             kind: "low",
             title: name,
             sub: isAr
@@ -157,6 +215,8 @@ function NotificationsPage() {
         const over = Number(c.credit_limit) > 0 && Number(c.balance) > Number(c.credit_limit);
         items.push({
           id: `cust-${c.id}`,
+          date: dayOf(c.updated_at),
+          overLimit: over,
           kind: "debt_c",
           title: c.name,
           sub: over
@@ -177,6 +237,7 @@ function NotificationsPage() {
       (suppsRes.data ?? []).forEach((s: any) => {
         items.push({
           id: `supp-${s.id}`,
+          date: dayOf(s.updated_at),
           kind: "debt_s",
           title: s.name,
           sub: isAr ? "مستحقات للمورد واجبة السداد" : "Payable balance due to supplier",
@@ -223,6 +284,15 @@ function NotificationsPage() {
         return false;
       if (activeTab === "backup" && alert.kind !== "backup_due") return false;
 
+      // فلتر الحدود
+      if (!matchesLimit(alert, limitFilter)) return false;
+
+      // فلتر الفترة: التنبيهات المؤرخة فقط تُحصر بالفترة.
+      if (alert.date) {
+        if (period.from && alert.date < period.from) return false;
+        if (period.to && alert.date > period.to) return false;
+      }
+
       // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -234,7 +304,9 @@ function NotificationsPage() {
       }
       return true;
     });
-  }, [alerts, activeTab, searchQuery]);
+  }, [alerts, activeTab, searchQuery, limitFilter, period]);
+
+  const hasExtraFilters = Boolean(period.from || period.to || limitFilter !== "all");
 
   return (
     <div className="space-y-6 pb-12">
@@ -446,6 +518,40 @@ function NotificationsPage() {
             </div>
           </div>
 
+          {/* الفترة والحدود */}
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodControl
+              from={period.from}
+              to={period.to}
+              lang={lang}
+              onChange={(next) => setPeriod({ from: next.from, to: next.to })}
+            />
+            <Select value={limitFilter} onValueChange={(v) => setLimitFilter(v as LimitFilter)}>
+              <SelectTrigger className="h-9 w-auto min-w-[160px] rounded-xl text-xs font-semibold">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LIMIT_FILTERS.map((key) => (
+                  <SelectItem key={key} value={key} className="text-xs">
+                    {isAr ? LIMIT_FILTER_LABELS[key][0] : LIMIT_FILTER_LABELS[key][1]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {hasExtraFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriod({ from: "", to: "" });
+                  setLimitFilter("all");
+                }}
+                className="rounded-xl px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+              >
+                {isAr ? "مسح الفلاتر" : "Clear filters"}
+              </button>
+            )}
+          </div>
+
           {/* Notifications List Container */}
           <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
             {isLoading ? (
@@ -558,6 +664,12 @@ function NotificationsPage() {
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             {alert.sub}
                           </p>
+                          {alert.date && (
+                            <p className="text-[10px] text-muted-foreground/80">
+                              {isAr ? "آخر حركة: " : "Last activity: "}
+                              {toSystemDigits(alert.date)}
+                            </p>
+                          )}
                         </div>
                       </div>
 
