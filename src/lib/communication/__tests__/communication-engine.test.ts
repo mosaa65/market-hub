@@ -13,6 +13,10 @@ import {
   describePaymentStatus,
 } from "../message-formatter";
 
+/** يزيل رمز العملة وعلامات عزل الاتجاه التي يضيفها `money()` لمقارنة المبالغ كنص. */
+const plainAmounts = (text: string) =>
+  text.replace(/[\u2066-\u2069]/g, "").replace(/ر\.ي\s*|YER\s*/g, "");
+
 describe("Communication Engine — Phone Normalization", () => {
   it("converts Eastern Arabic and Persian digits to ASCII", () => {
     assert.equal(toAsciiDigits("٠١٢٣٤٥٦٧٨٩"), "0123456789");
@@ -505,7 +509,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
       settings: noItemPricesSettings,
       forcedStyle: "detailed",
     });
-    assert.ok(noItemPrices.text.includes("الإجمالي: 1,200"));
+    assert.ok(plainAmounts(noItemPrices.text).includes("الإجمالي: 1,200"));
     assert.ok(noItemPrices.text.includes("دقيق بر: 2 كيس"));
     assert.ok(!noItemPrices.text.includes("دقيق بر: 2 كيس — 800"));
 
@@ -520,8 +524,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
       },
       forcedStyle: "detailed",
     });
-    assert.ok(onlyItemPrices.text.includes("دقيق بر: 2 كيس — 800"));
-    assert.ok(!onlyItemPrices.text.includes("الإجمالي: 1,200"));
+    assert.ok(plainAmounts(onlyItemPrices.text).includes("دقيق بر: 2 كيس — 800"));
+    assert.ok(!plainAmounts(onlyItemPrices.text).includes("الإجمالي: 1,200"));
 
     const noItems = renderMessage(ctx, {
       settings: {
@@ -598,8 +602,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("سند صرف للمورد"));
     assert.ok(rendered.text.includes("محفظة إلكترونية"));
-    assert.ok(rendered.text.includes("المبلغ المصروف: 2,000"));
-    assert.ok(rendered.text.includes("رصيد حساب المورد"));
+    assert.ok(plainAmounts(rendered.text).includes("المبلغ المصروف: 2,000"));
+    assert.ok(rendered.text.includes("رصيد حسابكم لدينا"));
     assert.ok(!rendered.text.includes("سند استلام دفعة"));
 
     const disabledVoucher = renderMessage(ctx, {
@@ -1326,7 +1330,7 @@ describe("Communication Engine — Contradictory settlement amounts (v266)", () 
       assert.ok(text.includes("آجلة"), text);
       assert.ok(text.includes("5,000"), text);
     }
-    assert.ok(rendered.text.includes("المتبقي: 5,000"), rendered.text);
+    assert.ok(plainAmounts(rendered.text).includes("المتبقي: 5,000"), rendered.text);
   });
 
   it("derives remaining from total − paid when the caller omits remaining", () => {
@@ -1419,7 +1423,10 @@ describe("Communication Engine — Contradictory settlement amounts (v266)", () 
       assert.ok(!text.includes("مسددة بالكامل"), text);
       assert.ok(text.includes("آجلة"), text);
     }
-    assert.ok(rendered.text.includes("المتبقي على هذه الفاتورة: 5,000"), rendered.text);
+    assert.ok(
+      plainAmounts(rendered.text).includes("المتبقي على هذه الفاتورة: 5,000"),
+      rendered.text,
+    );
   });
 
   it("milling fees: zero remaining with zero paid is corrected", () => {

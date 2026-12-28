@@ -59,6 +59,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useSuppliersRealtime } from "@/domains/customers/realtime/customers-realtime";
 import { supplierKeys } from "@/lib/query-keys";
+import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { toast } from "@/components/ui/sonner";
 import { confirmAction } from "@/components/ui/confirm-host";
 
@@ -93,6 +94,13 @@ function SuppliersPage() {
   const navigate = useNavigate();
 
   const [search, setSearch] = useState("");
+  /* رصيد الدفتر لكل مورد (مصدر الحقيقة) لرسائل الحساب؛ المخزّن احتياطي فقط. */
+  const { index: supplierLedgerIndex } = useDebtIndex("supplier");
+  const supplierLedgerBalance = useCallback(
+    (r: { id: string; balance?: number | string | null }) =>
+      supplierLedgerIndex.get(r.id)?.ledgerBalance ?? Number(r.balance ?? 0),
+    [supplierLedgerIndex],
+  );
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("name_asc");
@@ -432,7 +440,7 @@ function SuppliersPage() {
   const whatsAppFor = (r: Supplier) =>
     supplierMessage({
       name: r.name,
-      balance: money(Number(r.balance)),
+      balance: supplierLedgerBalance(r),
       lang,
     });
 
@@ -721,7 +729,7 @@ function SuppliersPage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, isRtl, lang, deleting, goPayment, goStatement]);
+  }, [t, isRtl, lang, deleting, goPayment, goStatement, supplierLedgerBalance]);
 
   return (
     <div className="space-y-5 pb-12">
@@ -927,7 +935,7 @@ function SuppliersPage() {
           if (!isOpen) setSelectedSupplier(null);
         }}
         supplier={selectedSupplier}
-        balance={Number(selectedSupplier?.balance || 0)}
+        balance={selectedSupplier ? supplierLedgerBalance(selectedSupplier) : 0}
         activity={supplierActivity}
         loadingActivity={activityLoading}
         totals={supplierActivityTotals}

@@ -162,7 +162,11 @@ interface CustomerActivityItem {
   description?: string | null;
 }
 
-function handleCustomerSMS(customer: Customer, lang: "ar" | "en") {
+/**
+ * `ledgerBalance` هو رصيد الدفتر (مصدر الحقيقة)؛ رصيد `customers.balance`
+ * المخزّن قد يتأخر عن الحركات فلا يُستعمل إلا احتياطيًا.
+ */
+function handleCustomerSMS(customer: Customer, lang: "ar" | "en", ledgerBalance?: number) {
   if (!customer.phone) {
     toast.warning(
       lang === "ar"
@@ -171,13 +175,17 @@ function handleCustomerSMS(customer: Customer, lang: "ar" | "en") {
     );
     return;
   }
+  const balance =
+    ledgerBalance != null && Number.isFinite(ledgerBalance)
+      ? ledgerBalance
+      : Number(customer.balance ?? 0);
   const ctx = buildUnifiedContext({
-    event: Number(customer.balance) > 0 ? "debt_reminder" : "general_customer_notice",
+    event: balance > 0.005 ? "debt_reminder" : "general_customer_notice",
     customer: {
       id: customer.id,
       name: customer.name,
       phone: customer.phone,
-      balance: Number(customer.balance),
+      balance,
     },
     language: lang,
   });
@@ -428,7 +436,7 @@ function CustomersPage() {
                   id: r.id,
                   name: r.name,
                   phone: r.phone,
-                  balance: Number(r.balance),
+                  balance: ledgerIndex.get(r.id)?.ledgerBalance ?? Number(r.balance),
                   hasLedgerActivity: Boolean(
                     ledgerIndex.get(r.id)?.lastMovementAt || Number(r.balance) !== 0,
                   ),
@@ -1551,7 +1559,7 @@ function CustomersPage() {
           if (selected) setEdit(selected);
         }}
         onSendSMS={() => {
-          if (selected) void handleCustomerSMS(selected, lang);
+          if (selected) void handleCustomerSMS(selected, lang, selectedBalance);
         }}
         onOpenMillingStatement={
           isModuleEnabled("milling_operations")

@@ -151,7 +151,8 @@ function SupplierProfilePage() {
     const totalReturns =
       movementsData?.totalReturns ?? returns.reduce((sum, r) => sum + r.amount, 0);
     // موجب = مستحق للمورد علينا، سالب = دفعة مقدمة لدى المورد.
-    const balance = Number(supplier?.balance ?? movementsData?.ledgerBalance ?? 0);
+    // الدفتر مصدر الحقيقة؛ رصيد suppliers.balance المخزّن احتياطي قبل وصول الحركات.
+    const balance = Number(movementsData?.ledgerBalance ?? supplier?.balance ?? 0);
     const avgInvoice = invoices.length > 0 ? totalInvoiced / invoices.length : 0;
     // المصدر مرتب الأحدث أولاً.
     const lastActivity = activity.length > 0 ? activity[0].occurredAt : null;
@@ -177,7 +178,7 @@ function SupplierProfilePage() {
     if (!supplier) return "";
     return supplierMessage({
       name: supplier.name,
-      balance: String(Math.abs(stats.balance)),
+      balance: stats.balance,
       lang: isAr ? "ar" : "en",
     });
   }, [supplier, stats.balance, isAr]);
