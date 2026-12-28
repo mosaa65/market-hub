@@ -8,6 +8,7 @@
  * القراءة ما زالت من `company_bank_accounts` لأن قائمة الخادم لا تُرجع بعد هوية
  * المحفظة (`brand_key`) — [طلب-عقد] ليونس لإضافتها ثم نقل القراءة.
  */
+import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
@@ -50,12 +51,12 @@ export function useCompanyBankAccounts(kind?: BankAccountKind) {
     staleTime: 5 * 60 * 1000,
   });
 
-  const accounts = query.data ?? [];
-  const activeAccounts = accounts.filter((a) => a.is_active);
-  const banks = activeAccounts.filter((a) => a.kind === "BANK");
-  const wallets = activeAccounts.filter((a) => a.kind === "WALLET");
-  const defaultBank = banks.find((b) => b.is_default) ?? banks[0];
-  const defaultWallet = wallets.find((w) => w.is_default) ?? wallets[0];
+  const accounts = useMemo(() => query.data ?? [], [query.data]);
+  const activeAccounts = useMemo(() => accounts.filter((a) => a.is_active), [accounts]);
+  const banks = useMemo(() => activeAccounts.filter((a) => a.kind === "BANK"), [activeAccounts]);
+  const wallets = useMemo(() => activeAccounts.filter((a) => a.kind === "WALLET"), [activeAccounts]);
+  const defaultBank = useMemo(() => banks.find((b) => b.is_default) ?? banks[0], [banks]);
+  const defaultWallet = useMemo(() => wallets.find((w) => w.is_default) ?? wallets[0], [wallets]);
 
   return {
     accounts,

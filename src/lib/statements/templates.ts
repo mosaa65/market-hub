@@ -220,8 +220,10 @@ export interface ResolveLayoutOptions {
  * دمج نتيجة الكشف + إعدادات المستخدم + تعريف القالب → وصف عرض جاهز.
  * لا حساب مالي هنا مطلقًا.
  */
-export function resolveStatementLayout(options: ResolveLayoutOptions): StatementLayout {
-  const { result, settings, lang } = options;
+export function resolveStatementColumns(
+  options: Omit<ResolveLayoutOptions, "result">,
+): StatementColumn[] {
+  const { settings, lang } = options;
   const templateId = options.templateId ?? settings.defaultTemplate;
   const template = STATEMENT_TEMPLATES[templateId] ?? STATEMENT_TEMPLATES.detailed;
 
@@ -253,6 +255,14 @@ export function resolveStatementLayout(options: ResolveLayoutOptions): Statement
       });
     }
   }
+  return columns;
+}
+
+export function resolveStatementLayout(options: ResolveLayoutOptions): StatementLayout {
+  const { settings, lang } = options;
+  const templateId = options.templateId ?? settings.defaultTemplate;
+  const template = STATEMENT_TEMPLATES[templateId] ?? STATEMENT_TEMPLATES.detailed;
+  const columns = resolveStatementColumns(options);
 
   const titleOverride = settings.reportTitles[template.titleKey]?.trim();
   const defaultTitle =

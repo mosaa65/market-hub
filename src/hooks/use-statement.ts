@@ -83,6 +83,8 @@ export interface UseStatementReturn {
     transfersOut?: number;
   };
   isLoading: boolean;
+  /** إعادة جلب خلفية لا تفرّغ الجدول ولا تُعيد إظهار الهيكل */
+  isFetching: boolean;
   /** جاري تحميل الأعمدة التفصيلية (لا يمنع عرض الكشف) */
   detailsLoading: boolean;
   isError: boolean;
@@ -174,8 +176,10 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     queryKey: statementKeys.source(entityType, entityId),
     queryFn: () => loadStatementSource(entityType, entityId, lang),
     enabled: enabled && isValidId,
-    staleTime: 5_000,
-    refetchOnWindowFocus: true,
+    // نفس منطق شاشة المبيعات والفواتير: نُبقي البيانات حيّة عبر Realtime دون وميض
+    // أو إعادة جلب قسرية مع كل تركيز نافذة.
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
     placeholderData: undefined,
   });
 
@@ -267,6 +271,7 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
     informationalCount: result?.informationalCount ?? 0,
     breakdown: alignedSource?.breakdown,
     isLoading: isValidId && enabled ? sourceQuery.isLoading : false,
+    isFetching: isValidId && enabled ? sourceQuery.isFetching : false,
     detailsLoading: isValidId && enabled ? detailsQuery.isFetching : false,
     isError: isValidId && enabled ? sourceQuery.isError : false,
     error: isValidId && enabled ? ((sourceQuery.error as Error | null) ?? null) : null,

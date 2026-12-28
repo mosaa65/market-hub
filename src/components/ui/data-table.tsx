@@ -594,7 +594,10 @@ export function DataTable<T>({
               /* الحاوية متزامنة بسلاسة ومطاطية طبيعية مع الرأس */
               "w-full overflow-x-auto touch-auto [-webkit-overflow-scrolling:touch] overscroll-x-contain",
               horizontalScroll || minWidth ? "scrollbar-x-none" : "",
-              refreshing && "opacity-70 transition-opacity",
+              /* بيان 24-12: لا تخفي البيانات المعروضة أثناء إعادة الجلب الخلفي.
+               * طبقة opacity-70 كانت تُفعَّل مع كل إبطال لحظي (realtime) وتنطفئ
+               * بعدها بلحظات، فيرى المستخدم الجدول «يومض/يهتز» بدون سبب.
+               * مؤشّر التحديث يظهر في شريط العنوان بدل ذلك. */
               scrollClassName,
             )}
           >
@@ -616,7 +619,10 @@ export function DataTable<T>({
                   ? Array.from({ length: 7 }).map((_, rowIndex) => (
                       <tr
                         key={`skeleton-row-${rowIndex}`}
-                        className="border-b border-border/50 transition-colors"
+                        /* بيان 24-12: ارتفاع صف الهيكل مطابق لارتفاع الصف الحقيقي
+                         * (صفوف الكشوف متعددة الأسطر) حتى لا يقفز الجدول عند وصول
+                         * البيانات ويختفي الهيكل — سبب «اهتزاز الشاشة» أثناء التحميل. */
+                        className="h-[3.75rem] border-b border-border/50"
                       >
                         {visibleColumns.map((col, colIdx) => {
                           const stickyCol = col.sticky ?? (pinFirst && col === visibleColumns[0]);
@@ -624,7 +630,9 @@ export function DataTable<T>({
                             <td
                               key={col.key}
                               className={cn(
-                                "px-3 py-3 align-middle first:ps-4 last:pe-5",
+                                "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
+                                /* مطابقة ارتفاع الصف الحقيقي: نفس py + ارتفاع أدنى ثابت */
+                                "min-h-[3.25rem]",
                                 col.align === "end"
                                   ? "text-right"
                                   : col.align === "center"
