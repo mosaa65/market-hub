@@ -25,6 +25,7 @@ import { StockEngine } from "../../stock/domain/stock-engine";
 import { StockRepository } from "../../stock/infrastructure/stock.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
 import { MillingSchemaRepairService } from "../infrastructure/milling-schema-repair.service";
+import { equivalentFeeBags, packKgOfProduct } from "./milling-fee-units";
 import type { MillingBagExchangeInput, MillingPackagingLineInput } from "../dto/milling.dto";
 import {
   assertPackagingSchema,
@@ -593,14 +594,14 @@ export class MillingService {
                     WHERE r.reverses_id = e.id::uuid
                       OR (r.source_type = 'journal_entry' AND r.source_id = e.id::uuid)
                  )`,
-            [op.operation_id],
-          );
-          const reversedEntryIds: string[] = [];
-          for (const e of entries as Array<{ id: string }>) {
-            await this.accountingService.reverseJournalEntryInner(tx, session, {
-              entryId: e.id,
-              reason: `عملية الطحن ${op.operation_number}: ${reason}`,
-            });
+      [op.operation_id],
+    );
+    const reversedEntryIds: string[] = [];
+    for (const e of entries as Array<{ id: string }>) {
+      await this.accountingService.reverseJournalEntryInner(tx, session, {
+        entryId: e.id,
+        reason: `عملية الطحن ${op.operation_number}: ${reason}`,
+      });
       reversedEntryIds.push(e.id);
     }
     // مواد التعبئة: تعود بالتكلفة الحرفية المحفوظة، وتخرج أكياس العميل، ويُعكس قيد 5354.
@@ -1487,9 +1488,27 @@ export class MillingService {
       cur.kg += Number(g.kg || 0);
       byItem.set(g.itemId, cur);
     }
+    // الأجر بالكيس = أجر كيس 50 كجم: كيس صنف 25 كجم نصف كيس، و10 كجم خُمس كيس.
+    const packKgByItem = new Map<string, number | null>();
+    if (args.basis === "PER_BAG" && byItem.size > 0) {
+      const { rows: products } = await tx.query(
+        `SELECT id::text, package_weight_kg::text AS package_weight_kg, name_ar, name
+           FROM public.products WHERE id = ANY($1::uuid[])`,
+        [[...byItem.keys()]],
+      );
+      for (const p of products as Array<{
+        id: string;
+        package_weight_kg: string | null;
+        name_ar: string | null;
+        name: string | null;
+      }>) {
+        packKgByItem.set(p.id.toLowerCase(), packKgOfProduct(p));
+      }
+    }
     let milledQty = 0;
     let prepaidApplied = 0;
     for (const [itemId, q] of byItem) {
+      const packKg = packKgByItem.get(itemId.toLowerCase()) ?? null;
       const { rows } = await tx.query(
         `SELECT prepaid_bags::text AS bags, prepaid_kg::text AS kg
            FROM public.milling_fee_prepaid_balances
@@ -1501,8 +1520,8 @@ export class MillingService {
       // رصيد مسبق سالب (تعديل سند استلام بعد استهلاكه) لا يُستهلك ولا يرفع الكمية المفوترة.
       const useBags = round3(Math.max(0, Math.min(pb, q.bags)));
       const useKg = round3(Math.max(0, Math.min(pk, q.kg)));
-      milledQty += args.basis === "PER_BAG" ? q.bags : q.kg;
-      prepaidApplied += args.basis === "PER_BAG" ? useBags : useKg;
+      milledQty += args.basis === "PER_BAG" ? equivalentFeeBags(q.bags, packKg) : q.kg;
+      prepaidApplied += args.basis === "PER_BAG" ? equivalentFeeBags(useBags, packKg) : useKg;
       if (useBags > 0 || useKg > 0) {
         await this.insertPrepaidRow(tx, session, {
           customerId: args.customerId,
@@ -1808,9 +1827,7 @@ export class MillingService {
     const oldInKind = Number(kindRows[0]?.in_kind ?? 0);
     // paid = نقد + رصيد دائن فقط (المقايضة مخصومة من الإجمالي وليست مدفوعاً).
     void oldInKind;
-    const oldCashPaid = round2(
-      Math.max(0, Number(invoice.paid) - Number(invoice.advance_applied)),
-    );
+    const oldCashPaid = round2(Math.max(0, Number(invoice.paid) - Number(invoice.advance_applied)));
     const oldSplits = await this.salesRepo.getSalesPaymentSplitsSnapshot(tx, invoiceId);
 
     // مواد التعبئة المفوترة وأكياس العميل (مخزونها مرحَّل ولا يُمس).
