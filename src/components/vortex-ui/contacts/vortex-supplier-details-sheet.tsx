@@ -554,7 +554,7 @@ export function VortexSupplierDetailsSheet({
                       sendWhatsApp(
                         supplierMessage({
                           name: supplier.name,
-                          balance: String(Number(balance || 0)),
+                          balance: Number(balance || 0),
                           lang: isAr ? "ar" : "en",
                         }),
                       )

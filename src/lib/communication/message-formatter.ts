@@ -473,7 +473,44 @@ interface ResolvedMessageData {
   contentSections: Array<{ title: string; lines: string[] }>;
   financialSummary?: Array<{ label: string; value: string }>;
   accountBalance?: string | null;
+  /** عنوان قسم الملخص المالي (نص فقط دون رموز)؛ يُستنتج من الحدث إن غاب. */
+  financialTitle?: string | null;
+  /** عنوان سطر رصيد الحساب (نص فقط)؛ يُستنتج من الحدث إن غاب. */
+  accountBalanceLabel?: string | null;
   compactSummary: string;
+}
+
+/**
+ * الأحداث القانونية (V2) التي لها مُولّد مكافئ باسمه القديم. بدون هذا الربط
+ * كانت معاينة الإعدادات لفاتورة المبيعات وكشف الحساب تسقط إلى «إشعار للعميل» العام.
+ */
+const RENDER_EVENT_ALIASES: Record<string, string> = {
+  sales_invoice_created: "invoice_created",
+  sales_invoice_share: "invoice_share",
+  customer_statement_share: "statement_share",
+};
+
+function withRenderEventAlias(context: UnifiedCommunicationContext): UnifiedCommunicationContext {
+  const alias = RENDER_EVENT_ALIASES[context.event];
+  return alias ? ({ ...context, event: alias } as UnifiedCommunicationContext) : context;
+}
+
+const isSupplierAccountEvent = (event: string) =>
+  event === "supplier_notice" ||
+  event === "supplier_payment_voucher" ||
+  event === "purchase_invoice_share";
+
+/** رصيد المورد مع اتجاهه: موجب = مستحق للمورد لدينا، سالب = مستحق على المورد لنا. */
+function describeSupplierBalance(
+  value: number,
+  formatted: (n: number) => string,
+  language: MessageLanguage,
+): string {
+  const ar = language === "ar";
+  if (Math.abs(value) < 0.005) return `${formatted(0)} ${ar ? "(الحساب مسدد)" : "(settled)"}`;
+  return value > 0
+    ? `${formatted(value)} ${ar ? "(مستحق لكم لدينا)" : "(payable to you)"}`
+    : `${formatted(Math.abs(value))} ${ar ? "(مستحق عليكم لنا)" : "(due from you)"}`;
 }
 
 function formatCountWithoutBagUnit(
@@ -627,7 +664,8 @@ function extractMessageData(
   const partyBalance = (value: unknown): string => {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return "";
-    if (!isSupplierSide && parsed < -0.005) {
+    if (isSupplierSide) return describeSupplierBalance(parsed, (n) => baseAmount(n), language);
+    if (parsed < -0.005) {
       return `${baseAmount(Math.abs(parsed))} ${ar ? "(رصيد دائن لكم)" : "(credit in your favor)"}`;
     }
     return baseAmount(parsed);
@@ -1182,6 +1220,12 @@ function extractMessageData(
         contentSections,
         financialSummary,
         accountBalance,
+        partyLabel: isPurchase ? (ar ? "المورد" : "Supplier") : null,
+        accountBalanceLabel: isPurchase
+          ? ar
+            ? "رصيد حسابكم لدينا"
+            : "Your account balance with us"
+          : null,
         compactSummary,
       };
     }
@@ -1430,45 +1474,75 @@ function extractMessageData(
           : "Balance settlement reminder";
       const icon = isRequest ? "⚠️" : "🔔";
       const dateVal = safeFormatDate(new Date().toISOString(), language);
-      const due = Number(customer?.balance ?? invoice?.remaining ?? 0);
+      const rawDue = Number(customer?.balance ?? invoice?.remaining ?? 0);
+      const due = Number.isFinite(rawDue) ? rawDue : 0;
+      const hasDue = due > 0.005;
+      const hasCredit = due < -0.005;
+      const dueText = amount(Math.abs(due));
 
       const financialSummary: Array<{ label: string; value: string }> = [];
       if (fields.showPrices && (fields.showPartyAccountBalance ?? true)) {
         financialSummary.push({
-          label: isRequest
+          label: hasCredit
             ? ar
-              ? "الرصيد المستحق"
-              : "Amount due"
+              ? "رصيد دائن لكم"
+              : "Credit in your favor"
             : ar
-              ? "الرصيد الحالي"
-              : "Current balance",
-          value: amount(due),
+              ? "الرصيد المستحق على حسابكم"
+              : "Balance due on your account",
+          value: dueText,
+        });
+      }
+      if (
+        fields.showInvoiceRemaining &&
+        invoice?.invoiceNumber &&
+        invoice.remaining != null &&
+        !balancesMatch(invoice.remaining, due)
+      ) {
+        financialSummary.push({
+          label: ar
+            ? `المتبقي من الفاتورة ${safeLine(invoice.invoiceNumber)}`
+            : `Remaining on invoice ${safeLine(invoice.invoiceNumber)}`,
+          value: amount(invoice.remaining),
         });
       }
 
-      const compactSummary = isRequest
-        ? ar
-          ? `نفيدكم بوجود رصيد مستحق على حسابكم بقيمة ${amount(due)}. نرجو التكرم بالتنسيق للسداد.`
-          : `Notice: You have an outstanding balance of ${amount(due)}. Please arrange settlement.`
-        : ar
-          ? `نود تذكيركم بوجود رصيد مستحق بقيمة ${amount(due)}. نسعد بتواصلكم معنا لتسويته.`
-          : `Reminder: Your account balance is ${amount(due)}. Please contact us to settle.`;
+      const introduction = !hasDue
+        ? hasCredit
+          ? ar
+            ? "نفيدكم بأن حسابكم لدينا لا يتضمن أي مبالغ مستحقة، وله رصيد دائن لصالحكم."
+            : "Your account has no outstanding amount and carries a credit in your favor."
+          : ar
+            ? "نفيدكم بأن حسابكم لدينا مسدد بالكامل ولا توجد مبالغ مستحقة."
+            : "Your account is fully settled with no outstanding amount."
+        : isRequest
+          ? ar
+            ? "نفيدكم بوجود رصيد مستحق على حسابكم لدينا، ونرجو التكرم بالتنسيق للسداد في أقرب وقت."
+            : "There is an outstanding balance on your account. Please arrange payment at your earliest convenience."
+          : ar
+            ? "نود تذكيركم بلطف بوجود رصيد مستحق على حسابكم لدينا، ويسعدنا التنسيق معكم لتسويته."
+            : "This is a friendly reminder that your account has an outstanding balance. We are happy to help you settle it.";
+
+      const compactSummary = !hasDue
+        ? introduction
+        : isRequest
+          ? ar
+            ? `نفيدكم بوجود رصيد مستحق على حسابكم بقيمة ${dueText}، ونرجو التنسيق للسداد.`
+            : `You have an outstanding balance of ${dueText}. Please arrange settlement.`
+          : ar
+            ? `نذكّركم بوجود رصيد مستحق على حسابكم بقيمة ${dueText}، ويسعدنا التنسيق لتسويته.`
+            : `Reminder: your outstanding balance is ${dueText}. Please contact us to settle it.`;
 
       return {
         title,
         icon,
         documentTypeLabel: title,
         dateStr: dateVal,
-        introduction: isRequest
-          ? ar
-            ? "نفيدكم بوجود رصيد مستحق على حسابكم، ونرجو التنسيق للسداد."
-            : "There is an outstanding balance on your account. Please contact us to arrange payment."
-          : ar
-            ? "نود تذكيركم بوجود رصيد مستحق على حسابكم. يسعدنا التنسيق معكم لتسويته."
-            : "This is a friendly reminder that your account has an outstanding balance. Please contact us to settle it.",
+        introduction,
         contentSections: [],
         financialSummary,
-        accountBalance: amount(due),
+        financialTitle: ar ? "ملخص الحساب" : "Account summary",
+        accountBalance: dueText,
         compactSummary,
       };
     }
@@ -1517,6 +1591,7 @@ function extractMessageData(
         dateStr: dateVal,
         contentSections: [],
         financialSummary,
+        financialTitle: ar ? "ملخص كشف الحساب" : "Statement summary",
         accountBalance: null,
         compactSummary,
       };
@@ -1538,7 +1613,11 @@ function extractMessageData(
         (isPaymentVoucher ? payment?.date : undefined) ?? new Date().toISOString(),
         language,
       );
-      const bal = customer?.balance != null ? amount(customer.balance) : "";
+      const supplierBal = customer?.balance != null ? Number(customer.balance) : null;
+      const bal =
+        supplierBal != null && Number.isFinite(supplierBal)
+          ? describeSupplierBalance(supplierBal, (n) => amount(n), language)
+          : "";
       const methodStr =
         isPaymentVoucher && payment?.method
           ? translatePaymentMethodForLanguage(
@@ -1561,8 +1640,22 @@ function extractMessageData(
           ? `تم صرف ${amount(payment?.amount)} للمورد ${customer?.name || ""}${ref ? ` بموجب السند ${ref}` : ""}.`
           : `Paid ${amount(payment?.amount)} to supplier ${customer?.name || ""}${ref ? ` under voucher ${ref}` : ""}.`
         : ar
-          ? `إشعار حساب المورد ${customer?.name || ""}: الرصيد المسجل ${bal}.`
-          : `Supplier notice for ${customer?.name || ""}: Recorded balance ${bal}.`;
+          ? `إشعار حساب المورد ${customer?.name || ""}${bal ? `: رصيد حسابكم لدينا ${bal}` : ""}.`
+          : `Supplier account notice for ${customer?.name || ""}${bal ? `: your balance with us ${bal}` : ""}.`;
+      const supplierIntro =
+        !isPaymentVoucher && supplierBal != null && Number.isFinite(supplierBal)
+          ? Math.abs(supplierBal) < 0.005
+            ? ar
+              ? "نفيدكم بأن حسابكم لدينا مسدد بالكامل حتى تاريخه."
+              : "Your account with us is fully settled to date."
+            : supplierBal > 0
+              ? ar
+                ? "نفيدكم بآخر رصيد لحسابكم لدينا، وهو مبلغ مستحق لكم."
+                : "Here is your latest account balance with us; this amount is payable to you."
+              : ar
+                ? "نفيدكم بآخر رصيد لحسابكم لدينا، وهو مبلغ مستحق عليكم، ونرجو التنسيق لتسويته."
+                : "Here is your latest account balance with us; this amount is due from you. Please arrange settlement."
+          : undefined;
       const contentSections =
         isPaymentVoucher && payment?.notes
           ? [
@@ -1585,6 +1678,8 @@ function extractMessageData(
         contentSections,
         financialSummary,
         accountBalance: partyBalanceOn(fields, context.event) && bal ? bal : null,
+        introduction: supplierIntro,
+        accountBalanceLabel: ar ? "رصيد حسابكم لدينا" : "Your account balance with us",
         compactSummary,
       };
     }
@@ -1649,6 +1744,7 @@ function extractMessageData(
         icon,
         documentTypeLabel: title,
         referenceNumber: ref,
+        financialTitle: ar ? "المبالغ" : "Amounts",
         partyLabel: ar ? "الجهة / المستفيد" : "Payee",
         partyName: payee || null,
         dateStr: dateVal,
@@ -1767,6 +1863,7 @@ function extractMessageData(
         icon,
         documentTypeLabel: title,
         referenceNumber: ref,
+        financialTitle: ar ? "تفاصيل المبلغ" : "Amount details",
         partyLabel: ar ? "الموظف" : "Employee",
         partyName: employeeName || null,
         dateStr: dateVal,
@@ -1880,6 +1977,7 @@ export function formatConfiguredMessage(
   settings: CommunicationSettings,
   forcedStyle?: MessageStyle,
 ): string {
+  context = withRenderEventAlias(context);
   const ar = language === "ar";
   /* الحقول الفعلية — نفس الجسر المستخدم في استخراج البيانات. */
   const storedV2Shared = toSettingsV2(settings as unknown);
@@ -1982,7 +2080,11 @@ export function formatConfiguredMessage(
       );
       if (phone) parts.push(`(${phone})`);
     }
-    return parts.join(" ").trim();
+    return parts
+      .join(" ")
+      .replace(/\s*\n+\s*/g, " ")
+      .replace(/ {2,}/g, " ")
+      .trim();
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -2050,13 +2152,15 @@ export function formatConfiguredMessage(
 
     if (data.financialSummary?.length) {
       blocks.push(
-        context.event === "supplier_notice" || context.event === "supplier_payment_voucher"
-          ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
-          : context.event === "expense_voucher_share"
-            ? `*${ar ? "تفاصيل المصروف" : "Expense details"}*`
-            : context.event === "payment_due_reminder"
-              ? `*${ar ? "تفاصيل الاستحقاق" : "Due details"}*`
-              : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
+        data.financialTitle
+          ? `*${data.financialTitle}*`
+          : context.event === "supplier_notice" || context.event === "supplier_payment_voucher"
+            ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
+            : context.event === "expense_voucher_share"
+              ? `*${ar ? "تفاصيل المصروف" : "Expense details"}*`
+              : context.event === "payment_due_reminder"
+                ? `*${ar ? "تفاصيل الاستحقاق" : "Due details"}*`
+                : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
       );
       for (const f of data.financialSummary) {
         blocks.push(`• ${f.label}: ${f.value}`);
@@ -2072,7 +2176,7 @@ export function formatConfiguredMessage(
       context.event !== "expense_voucher_share"
     ) {
       blocks.push(
-        `${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد المورد" : "Supplier balance") : ar ? "الرصيد الحالي طرفكم" : "Current balance"}: ${data.accountBalance}`,
+        `${data.accountBalanceLabel || (isSupplierAccountEvent(context.event) ? (ar ? "رصيد حسابكم لدينا" : "Your account balance with us") : ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance")}: ${data.accountBalance}`,
       );
     }
 
@@ -2172,8 +2276,9 @@ export function formatConfiguredMessage(
     context.event === "milling_processing" ||
     context.event === "milling_delivery";
   if (data.financialSummary?.length && !isMillingEvent) {
-    const finTitle =
-      context.event === "payment_received" || context.event === "customer_payment_received"
+    const finTitle = data.financialTitle
+      ? `💳 *${data.financialTitle}:*`
+      : context.event === "payment_received" || context.event === "customer_payment_received"
         ? ar
           ? "💳 *تفاصيل العملية:*"
           : "💳 *Transaction details:*"
@@ -2213,7 +2318,7 @@ export function formatConfiguredMessage(
     context.event !== "expense_voucher_share"
   ) {
     sections.push(
-      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance"}* ${data.accountBalance}`,
+      `⚖️ *${data.accountBalanceLabel || (isSupplierAccountEvent(context.event) ? (ar ? "رصيد حسابكم لدينا" : "Your account balance with us") : ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance")}:* ${data.accountBalance}`,
     );
   }
 

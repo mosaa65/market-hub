@@ -556,7 +556,7 @@ function DebtsPage() {
                 eventKey="debt_reminder"
                 message={debtReminderMessage({
                   name: r.name,
-                  balance: money(r.ledgerBalance),
+                  balance: r.ledgerBalance,
                   lang,
                 })}
                 className="inline-flex size-8 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-400"
@@ -646,7 +646,7 @@ function DebtsPage() {
               eventKey="debt_reminder"
               message={debtReminderMessage({
                 name: r.name,
-                balance: money(r.ledgerBalance),
+                balance: r.ledgerBalance,
                 lang,
               })}
               className="hidden size-8 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 sm:inline-flex dark:text-emerald-400"
@@ -767,7 +767,7 @@ function DebtsPage() {
                 eventKey="debt_reminder"
                 message={debtReminderMessage({
                   name: r.name,
-                  balance: money(r.ledgerBalance),
+                  balance: r.ledgerBalance,
                   lang,
                 })}
                 className="inline-flex size-8 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-400"
@@ -999,7 +999,7 @@ function DebtsPage() {
                     label={isAr ? "تذكير واتساب" : "WhatsApp reminder"}
                     message={debtReminderMessage({
                       name: selected.name,
-                      balance: money(selectedLedgerBalance),
+                      balance: selectedLedgerBalance,
                       lang,
                     })}
                     className="flex h-9 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-emerald-400"
