@@ -8,6 +8,7 @@
  * القراءة ما زالت من `cashboxes` لأن قائمة الخادم لا تُرجع بعد العملة المقترحة
  * للصندوق (`currency_code`) — [طلب-عقد] ليونس لإضافتها ثم نقل القراءة.
  */
+import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
@@ -44,9 +45,12 @@ export function useCashboxes() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const cashboxes = query.data ?? [];
-  const activeCashboxes = cashboxes.filter((c) => c.is_active);
-  const defaultCashbox = activeCashboxes.find((c) => c.is_default) ?? activeCashboxes[0];
+  const cashboxes = useMemo(() => query.data ?? [], [query.data]);
+  const activeCashboxes = useMemo(() => cashboxes.filter((c) => c.is_active), [cashboxes]);
+  const defaultCashbox = useMemo(
+    () => activeCashboxes.find((c) => c.is_default) ?? activeCashboxes[0],
+    [activeCashboxes],
+  );
 
   return {
     cashboxes,

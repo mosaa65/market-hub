@@ -8,7 +8,7 @@
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
   FileSpreadsheet,
@@ -26,7 +26,8 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { statementKeys, useStatement } from "@/hooks/use-statement";
+import { useStatement } from "@/hooks/use-statement";
+import { defaultTemplateFor, resolveStatementColumns } from "@/lib/statements/templates";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useStatementSettings } from "@/lib/statements/settings";
@@ -261,8 +262,6 @@ export function StatementPage() {
   );
   // نفس المكوّن يُعاد استخدامه عند التنقل بين /statements/customer و supplier و cash،
   // فنصفّر الاختيار ونحترم معرّفات الرابط الصالحة فقط لكل نوع.
-  const [partyList, setPartyList] = useState<PartyOption[]>([]);
-  const [loadingParties, setLoadingParties] = useState(false);
   const [lastPartyType, setLastPartyType] = useState(partyType);
   const [isSwitchingType, setIsSwitchingType] = useState(false);
   if (lastPartyType !== partyType) {
@@ -277,12 +276,6 @@ export function StatementPage() {
       ),
     );
   }
-  useEffect(() => {
-    if (!isSwitchingType) return;
-    if (loadingParties) return;
-    const timer = window.setTimeout(() => setIsSwitchingType(false), 220);
-    return () => window.clearTimeout(timer);
-  }, [isSwitchingType, loadingParties]);
   const [detailEntry, setDetailEntry] = useState<StatementTransaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
@@ -357,6 +350,14 @@ export function StatementPage() {
   }, [partyId, partyType]);
 
   // تحديث قائمة الأطراف لحظيًا عند إضافة/تعديل عميل أو مورد أو فاتورة عابرة
+  const partyTable = partyType === "customer" ? "customers" : "suppliers";
+  const deepLinkPartyId =
+    partyType === "customer"
+      ? (searchParams.customerId ?? searchParams.entityId)
+      : searchParams.entityId;
+  const validDeepLink =
+    deepLinkPartyId && isPartyIdValidFor(partyType, deepLinkPartyId) ? deepLinkPartyId : "";
+
   useRealtimeInvalidate(
     `statements:parties:${partyType}`,
     partyType === "customer"
@@ -364,206 +365,202 @@ export function StatementPage() {
       : partyType === "supplier"
         ? ["suppliers", "purchase_invoices"]
         : ["cashboxes", "company_bank_accounts"],
-    [["statements", "parties", partyType === "customer" ? "customers" : "suppliers"]],
+    [["statements", "parties", partyTable]],
     { enabled: partyType !== "cash" },
   );
 
-  // جلب أطراف الحسابات
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadParties() {
-      if (partyType === "cash") {
-        // كل وعاء مالي خيار مستقل، مع حسابات تجميعية لكل نوع ولإجمالي الخزينة.
-        const treasuryOptions: PartyOption[] = [
-          {
-            id: CASH_ENTITY_ID,
-            name: ar ? "إجمالي الخزينة (كل الأوعية)" : "Whole treasury (all vessels)",
-            kind: "group",
-            hint: ar ? "كل الصناديق والبنوك والمحافظ" : "All cashboxes, banks and wallets",
-          },
-        ];
-        if (activeCashboxes.length > 0) {
-          treasuryOptions.push({
-            id: "treasury:group:cash",
-            name: ar ? "كل الصناديق" : "All cashboxes",
-            kind: "group",
-            hint: ar ? `${activeCashboxes.length} صندوق` : `${activeCashboxes.length} cashboxes`,
-          });
-        }
-        if (banks.length > 0) {
-          treasuryOptions.push({
-            id: "treasury:group:bank",
-            name: ar ? "كل الحسابات البنكية" : "All bank accounts",
-            kind: "group",
-            hint: ar ? `${banks.length} حساب` : `${banks.length} accounts`,
-          });
-        }
-        if (wallets.length > 0) {
-          treasuryOptions.push({
-            id: "treasury:group:wallet",
-            name: ar ? "كل المحافظ الإلكترونية" : "All e-wallets",
-            kind: "group",
-            hint: ar ? `${wallets.length} محفظة` : `${wallets.length} wallets`,
-          });
-        }
-        for (const box of activeCashboxes) {
-          treasuryOptions.push({
-            id: treasuryEntityId("cashbox", box.id),
-            name: ar ? box.name_ar : box.name_en || box.name_ar,
-            kind: "cashbox",
-            code: box.code,
-            hint: [box.code, box.account?.code].filter(Boolean).join(" · "),
-            currency: box.currency_code ?? null,
-            isDefault: box.is_default,
-          });
-        }
-        for (const [kind, list] of [
-          ["bank", banks],
-          ["wallet", wallets],
-        ] as const) {
-          for (const account of list) {
-            treasuryOptions.push({
-              id: treasuryEntityId("account", account.id),
-              name: ar ? account.name_ar : account.name_en || account.name_ar,
-              kind,
-              code: account.account?.code ?? null,
-              hint: [account.bank_name, account.account_number, account.account?.code]
-                .filter(Boolean)
-                .join(" · "),
-              currency: account.currency_code || account.currency || null,
-              isDefault: account.is_default,
-            });
-          }
-        }
-        const deepCashId = searchParams.entityId ?? savedEntityId;
-        const selectedTreasuryId = (id: string) =>
-          treasuryOptions.find((option) => option.id === id)?.id ?? "";
-        const deepSelection =
-          deepCashId && isPartyIdValidFor("cash", deepCashId) ? selectedTreasuryId(deepCashId) : "";
-        setPartyList(treasuryOptions);
-        setPartyId((current) => selectedTreasuryId(current) || deepSelection);
-        return;
-      }
-
-      setLoadingParties(true);
-      const table = partyType === "customer" ? "customers" : "suppliers";
-      try {
-        const list = await queryClient.fetchQuery({
-          queryKey: ["statements", "parties", table],
-          staleTime: 5_000,
-          queryFn: async () => {
-            const invoiceTable = partyType === "customer" ? "sales_invoices" : "purchase_invoices";
-            const [partiesRes, walkInsRes] = await Promise.all([
-              supabase
-                .from(table)
-                .select("id, name, phone, balance, is_system")
-                .eq("is_active", true)
-                .order("name")
-                .limit(5000),
-              (supabase as any)
-                .from(invoiceTable)
-                .select("walk_in_name, created_at")
-                .not("walk_in_name", "is", null)
-                .order("created_at", { ascending: false })
-                .limit(1000),
-            ]);
-            if (partiesRes.error) throw partiesRes.error;
-            const regularParties = ((partiesRes.data ?? []) as PartyOption[]).map((party) => ({
-              ...party,
-              balance: Number(party.balance ?? 0),
-            }));
-            const walkInSuggestions = walkInsRes.error
-              ? []
-              : aggregateWalkInNames(
-                  (walkInsRes.data ?? []) as Array<{
-                    walk_in_name: string | null;
-                    created_at: string | null;
-                  }>,
-                );
-            const walkInParties: PartyOption[] = walkInSuggestions.map((w) => ({
-              id: `${WALKIN_CUSTOMER_PREFIX}${w.name}`,
-              name: `${w.name} (${ar ? (partyType === "customer" ? "عميل عابر" : "مورد عابر") : "Walk-in"})`,
-              phone: null,
-              balance: 0,
-              is_system: false,
-            }));
-            return [...regularParties, ...walkInParties];
-          },
-        });
-
-        if (cancelled) return;
-
-        const deepLink =
-          partyType === "customer"
-            ? (searchParams.customerId ?? searchParams.entityId)
-            : searchParams.entityId;
-        const validDeepLink = deepLink && isPartyIdValidFor(partyType, deepLink) ? deepLink : "";
-
-        let nextList = list;
-        if (validDeepLink && !nextList.some((p) => p.id === validDeepLink)) {
-          const { data: extraParty } = await supabase
-            .from(table)
-            .select("id, name, phone, balance, is_active")
-            .eq("id", validDeepLink)
-            .maybeSingle();
-          if (extraParty && !cancelled) {
-            const extra = extraParty as PartyOption & { is_active?: boolean | null };
-            nextList = [
-              {
-                id: extra.id,
-                name:
-                  extra.is_active === false
-                    ? `${extra.name} ${ar ? "(غير نشط)" : "(inactive)"}`
-                    : extra.name,
-                phone: extra.phone,
-                balance: Number(extra.balance ?? 0),
-              },
-              ...nextList,
-            ];
-          }
-        }
-
-        if (cancelled) return;
-        setPartyList(nextList);
-
-        // نحترم اختيار المستخدم أو الرابط العميق الصالح، ولا نختار أول طرف تلقائيًا بصمت.
-        setPartyId((current) => {
-          if (current && isPartyIdValidFor(partyType, current)) return current;
-          if (validDeepLink) return validDeepLink;
-          return "";
-        });
-      } catch (cause) {
-        if (!cancelled) {
-          setPartyList([]);
-          toast.error(
-            cause instanceof Error
-              ? cause.message
-              : ar
-                ? "تعذّر تحميل قائمة الحسابات"
-                : "Could not load accounts",
+  // نفس منطق شاشة المبيعات والفواتير: جلب الأطراف عبر React Query مستقر بالكاش
+  // بدل useEffect يضبط loadingParties=true مع كل إعادة رسم (سبب حلقة الاهتزاز).
+  const partiesQuery = useQuery<PartyOption[]>({
+    queryKey: ["statements", "parties", partyTable, ar ? "ar" : "en"],
+    enabled: partyType !== "cash",
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const invoiceTable = partyType === "customer" ? "sales_invoices" : "purchase_invoices";
+      const [partiesRes, walkInsRes] = await Promise.all([
+        supabase
+          .from(partyTable)
+          .select("id, name, phone, balance, is_system")
+          .eq("is_active", true)
+          .order("name")
+          .limit(5000),
+        (supabase as any)
+          .from(invoiceTable)
+          .select("walk_in_name, created_at")
+          .not("walk_in_name", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(1000),
+      ]);
+      if (partiesRes.error) throw partiesRes.error;
+      const regularParties = ((partiesRes.data ?? []) as PartyOption[]).map((party) => ({
+        ...party,
+        balance: Number(party.balance ?? 0),
+      }));
+      const walkInSuggestions = walkInsRes.error
+        ? []
+        : aggregateWalkInNames(
+            (walkInsRes.data ?? []) as Array<{
+              walk_in_name: string | null;
+              created_at: string | null;
+            }>,
           );
-        }
-      } finally {
-        if (!cancelled) setLoadingParties(false);
+      const walkInParties: PartyOption[] = walkInSuggestions.map((w) => ({
+        id: `${WALKIN_CUSTOMER_PREFIX}${w.name}`,
+        name: `${w.name} (${ar ? (partyType === "customer" ? "عميل عابر" : "مورد عابر") : "Walk-in"})`,
+        phone: null,
+        balance: 0,
+        is_system: false,
+      }));
+      return [...regularParties, ...walkInParties];
+    },
+  });
+
+  useEffect(() => {
+    if (!partiesQuery.error) return;
+    toast.error(
+      partiesQuery.error instanceof Error
+        ? partiesQuery.error.message
+        : ar
+          ? "تعذّر تحميل قائمة الحسابات"
+          : "Could not load accounts",
+    );
+  }, [partiesQuery.error, ar]);
+
+  const missingDeepLink =
+    partyType !== "cash" &&
+    Boolean(validDeepLink) &&
+    partiesQuery.isSuccess &&
+    !partiesQuery.data.some((p) => p.id === validDeepLink);
+
+  const extraDeepLinkPartyQuery = useQuery<PartyOption | null>({
+    queryKey: ["statements", "parties", partyTable, "extra", validDeepLink, ar ? "ar" : "en"],
+    enabled: missingDeepLink,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const { data: extraParty } = await supabase
+        .from(partyTable)
+        .select("id, name, phone, balance, is_active")
+        .eq("id", validDeepLink)
+        .maybeSingle();
+      if (!extraParty) return null;
+      const extra = extraParty as PartyOption & { is_active?: boolean | null };
+      return {
+        id: extra.id,
+        name:
+          extra.is_active === false
+            ? `${extra.name} ${ar ? "(غير نشط)" : "(inactive)"}`
+            : extra.name,
+        phone: extra.phone,
+        balance: Number(extra.balance ?? 0),
+      };
+    },
+  });
+
+  const treasuryOptions = useMemo<PartyOption[]>(() => {
+    if (partyType !== "cash") return [];
+    const options: PartyOption[] = [
+      {
+        id: CASH_ENTITY_ID,
+        name: ar ? "إجمالي الخزينة (كل الأوعية)" : "Whole treasury (all vessels)",
+        kind: "group",
+        hint: ar ? "كل الصناديق والبنوك والمحافظ" : "All cashboxes, banks and wallets",
+      },
+    ];
+    if (activeCashboxes.length > 0) {
+      options.push({
+        id: "treasury:group:cash",
+        name: ar ? "كل الصناديق" : "All cashboxes",
+        kind: "group",
+        hint: ar ? `${activeCashboxes.length} صندوق` : `${activeCashboxes.length} cashboxes`,
+      });
+    }
+    if (banks.length > 0) {
+      options.push({
+        id: "treasury:group:bank",
+        name: ar ? "كل الحسابات البنكية" : "All bank accounts",
+        kind: "group",
+        hint: ar ? `${banks.length} حساب` : `${banks.length} accounts`,
+      });
+    }
+    if (wallets.length > 0) {
+      options.push({
+        id: "treasury:group:wallet",
+        name: ar ? "كل المحافظ الإلكترونية" : "All e-wallets",
+        kind: "group",
+        hint: ar ? `${wallets.length} محفظة` : `${wallets.length} wallets`,
+      });
+    }
+    for (const box of activeCashboxes) {
+      options.push({
+        id: treasuryEntityId("cashbox", box.id),
+        name: ar ? box.name_ar : box.name_en || box.name_ar,
+        kind: "cashbox",
+        code: box.code,
+        hint: [box.code, box.account?.code].filter(Boolean).join(" · "),
+        currency: box.currency_code ?? null,
+        isDefault: box.is_default,
+      });
+    }
+    for (const [kind, list] of [
+      ["bank", banks],
+      ["wallet", wallets],
+    ] as const) {
+      for (const account of list) {
+        options.push({
+          id: treasuryEntityId("account", account.id),
+          name: ar ? account.name_ar : account.name_en || account.name_ar,
+          kind,
+          code: account.account?.code ?? null,
+          hint: [account.bank_name, account.account_number, account.account?.code]
+            .filter(Boolean)
+            .join(" · "),
+          currency: account.currency_code || account.currency || null,
+          isDefault: account.is_default,
+        });
       }
     }
+    return options;
+  }, [partyType, ar, activeCashboxes, banks, wallets]);
 
-    void loadParties();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    partyType,
-    activeCashboxes,
-    banks,
-    wallets,
-    searchParams.customerId,
-    searchParams.entityId,
-    savedEntityId,
-    ar,
-    queryClient,
-  ]);
+  const partyList = useMemo<PartyOption[]>(() => {
+    if (partyType === "cash") return treasuryOptions;
+    const base = partiesQuery.data ?? [];
+    const extra = extraDeepLinkPartyQuery.data;
+    if (extra && !base.some((p) => p.id === extra.id)) return [extra, ...base];
+    return base;
+  }, [partyType, treasuryOptions, partiesQuery.data, extraDeepLinkPartyQuery.data]);
+
+  const loadingParties = partyType !== "cash" && partiesQuery.isLoading;
+
+  useEffect(() => {
+    if (!isSwitchingType) return;
+    if (loadingParties) return;
+    const timer = window.setTimeout(() => setIsSwitchingType(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [isSwitchingType, loadingParties]);
+
+  // نثبّت الاختيار الصالح فقط عند تغيّر الرابط العميق أو قائمة الخزينة دون حلقات إعادة رسم.
+  useEffect(() => {
+    if (partyType === "cash") {
+      const deepCashId = searchParams.entityId ?? savedEntityId;
+      const selectedTreasuryId = (id: string) =>
+        treasuryOptions.find((option) => option.id === id)?.id ?? "";
+      const deepSelection =
+        deepCashId && isPartyIdValidFor("cash", deepCashId) ? selectedTreasuryId(deepCashId) : "";
+      setPartyId((current) => {
+        const next = selectedTreasuryId(current) || deepSelection;
+        return next === current ? current : next;
+      });
+      return;
+    }
+    if (!validDeepLink) return;
+    setPartyId((current) => {
+      if (current && isPartyIdValidFor(partyType, current)) return current;
+      return validDeepLink;
+    });
+  }, [partyType, treasuryOptions, searchParams.entityId, savedEntityId, validDeepLink]);
 
   // استدعاء محرك كشف الحساب
   const {
@@ -573,6 +570,7 @@ export function StatementPage() {
     warnings,
     partialData,
     isLoading,
+    isFetching,
     detailsLoading,
     isError,
     error,
@@ -586,26 +584,6 @@ export function StatementPage() {
     includeZeroRows: includeZero,
     enabled: isPartyIdValidFor(partyType, partyId),
   });
-
-  // تحديث لحظي لكشف الحساب: أي فاتورة أو مرتجع أو سند أو قيد على الطرف.
-  useRealtimeInvalidate(
-    "statements",
-    [
-      "customer_ledger",
-      "supplier_ledger",
-      "customer_payments",
-      "supplier_payments",
-      "sales_invoices",
-      "purchase_invoices",
-      "sales_returns",
-      "purchase_returns",
-      "treasury_vouchers",
-      "custody_ledger",
-      "journal_entries",
-    ],
-    [statementKeys.all],
-    { enabled: isPartyIdValidFor(partyType, partyId) },
-  );
 
   const isResultAligned = Boolean(
     result &&
@@ -633,8 +611,9 @@ export function StatementPage() {
   );
 
   // عمود بلا أي قيمة في كل صفوف الكشف لا يُعرض كعمود فراغات — ما لم يختره المستخدم.
+  // لا نعدّل الأعمدة أثناء التحميل أو تبديل العميل حتى لا تقفز أعمدة الجدول مرتين.
   useEffect(() => {
-    if (detailsLoading) return;
+    if (!isResultAligned || detailsLoading) return;
     const base = (baseCurrencyCode ?? "").trim();
     const empty = new Set<StatementFieldKey>();
     if (rawRows.length > 0) {
@@ -1114,9 +1093,21 @@ export function StatementPage() {
    * والتاريخ» يحمل رقم المرجع مع زر النسخ وشارة التاريخ والوقت، فلا داعي لعمود
    * الترقيم «م» ولا لعمود «المرجع» المنفصل (يبقيان في الطباعة والتصدير).
    */
-  const columns = (layout?.columns ?? []).filter(
-    (column) => column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
-  );
+  // نفس منطق سجل المبيعات: أعمدة الجدول تبقى ثابتة حتى أثناء التحميل الأولي وتبديل العميل
+  // بدل صفوف هيكل فارغة (0 عمود) تقفز فجأة إلى 8 أعمدة عند وصول النتيجة.
+  const columns = useMemo(() => {
+    const base =
+      layout?.columns ??
+      resolveStatementColumns({
+        settings,
+        templateId: settings.defaultTemplate ?? defaultTemplateFor(partyType),
+        lang,
+        columnVisibility: visibleColumns,
+      });
+    return base.filter(
+      (column) => column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
+    );
+  }, [layout?.columns, settings, partyType, lang, visibleColumns]);
 
   /**
    * بند 14.6: يعرض المبلغ بالعملة الأصلية بجانب الأساسي («أصلي ≈ أساسي») عندما
@@ -1288,48 +1279,53 @@ export function StatementPage() {
     }
   };
 
-  const recordColumns: DataTableColumn<StatementTransaction>[] = columns.map((column) => ({
-    key: column.key,
-    header: column.label,
-    align: column.align,
-    width: column.width,
-    sortable: [
-      "date",
-      "debit",
-      "credit",
-      "balance",
-      "reference",
-      "documentTotal",
-      "paidAmount",
-      "remainingAmount",
-      "ageDays",
-    ].includes(column.key),
-    sortValue: (row) => {
-      switch (column.key) {
-        case "date":
-          return row.occurredAt;
-        case "debit":
-          return row.debit;
-        case "credit":
-          return row.credit;
-        case "balance":
-          return row.runningBalance;
-        case "reference":
-          return row.reference ?? "";
-        case "documentTotal":
-          return row.details?.documentTotal ?? row.documentTotal ?? 0;
-        case "paidAmount":
-          return row.details?.paidAmount ?? row.paidAmount ?? 0;
-        case "remainingAmount":
-          return row.details?.remainingAmount ?? row.remainingAmount ?? 0;
-        case "ageDays":
-          return row.details?.ageDays ?? -1;
-        default:
-          return "";
-      }
-    },
-    cell: (row) => renderCell(row, column.key),
-  }));
+  const recordColumns = useMemo<DataTableColumn<StatementTransaction>[]>(
+    () =>
+      columns.map((column) => ({
+        key: column.key,
+        header: column.label,
+        align: column.align,
+        width: column.width,
+        sortable: [
+          "date",
+          "debit",
+          "credit",
+          "balance",
+          "reference",
+          "documentTotal",
+          "paidAmount",
+          "remainingAmount",
+          "ageDays",
+        ].includes(column.key),
+        sortValue: (row) => {
+          switch (column.key) {
+            case "date":
+              return row.occurredAt;
+            case "debit":
+              return row.debit;
+            case "credit":
+              return row.credit;
+            case "balance":
+              return row.runningBalance;
+            case "reference":
+              return row.reference ?? "";
+            case "documentTotal":
+              return row.details?.documentTotal ?? row.documentTotal ?? 0;
+            case "paidAmount":
+              return row.details?.paidAmount ?? row.paidAmount ?? 0;
+            case "remainingAmount":
+              return row.details?.remainingAmount ?? row.remainingAmount ?? 0;
+            case "ageDays":
+              return row.details?.ageDays ?? -1;
+            default:
+              return "";
+          }
+        },
+        cell: (row) => renderCell(row, column.key),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columns, lang, baseCurrencyCode, currencySymbol, partyType, detailsLoading],
+  );
 
   const controlledSort: DataTableSort | null = {
     key: sortField,
@@ -1596,6 +1592,7 @@ export function StatementPage() {
            * إبطال لحظي) وبلا `loading` (شيمر وتخفيت شفافية مع كل تحديث).
            * القيمة تُمرر نصًا منسّقًا كي لا يتفعّل العدّاد الافتراضي. */}
           <VortexMetricCard
+            animateValue={false}
             title={ar ? "إجمالي الحركات" : "Total movements"}
             value={String(rawRows.length)}
             type="count"
@@ -1604,6 +1601,7 @@ export function StatementPage() {
             tone="info"
           />
           <VortexMetricCard
+            animateValue={false}
             title={ar ? "إجمالي المدين" : "Total debit"}
             value={toSystemDigits(money(totalDebit))}
             subtitle={
@@ -1623,6 +1621,7 @@ export function StatementPage() {
             tone="danger"
           />
           <VortexMetricCard
+            animateValue={false}
             title={ar ? "إجمالي الدائن" : "Total credit"}
             value={toSystemDigits(money(totalCredit))}
             subtitle={
@@ -1642,6 +1641,7 @@ export function StatementPage() {
             tone="success"
           />
           <VortexMetricCard
+            animateValue={false}
             title={ar ? "الرصيد الختامي" : "Closing balance"}
             value={toSystemDigits(money(closingBalance))}
             subtitle={
@@ -1769,14 +1769,18 @@ export function StatementPage() {
               columns={recordColumns}
               sort={controlledSort}
               onSortChange={setSortFromTable}
-              loading={isSwitchingType || loadingParties || (Boolean(partyId) && isLoading)}
+              loading={
+                isSwitchingType ||
+                (Boolean(partyId) && isLoading) ||
+                (!partyId && loadingParties && partyList.length === 0)
+              }
               error={isError ? error : null}
               onRetry={() => void refetch()}
               minWidth={980}
               /* نفس منطق سجل المبيعات: تمرير أفقي مقصود على الشاشات الصغيرة
                * بدل ضغط الأعمدة — يمنع اهتزاز الأعمدة أثناء التحميل والفلترة. */
               horizontalScroll={tableUsesHorizontalScroll}
-              refreshing={isFilterPending}
+              refreshing={isFilterPending || (Boolean(partyId) && isFetching && !isLoading)}
               infinite
               hasMore={visibleRows.length < statementRows.length}
               onLoadMore={() =>
@@ -1997,7 +2001,11 @@ export function StatementPage() {
         open={customerFormOpen}
         onClose={() => setCustomerFormOpen(false)}
         onSaved={(record: CustomerRecord) => {
-          setPartyList((current) => [...current, record]);
+          queryClient.setQueryData<PartyOption[]>(
+            ["statements", "parties", "customers", ar ? "ar" : "en"],
+            (current) => (current ? [...current, record] : [record]),
+          );
+          void queryClient.invalidateQueries({ queryKey: ["statements", "parties", "customers"] });
           setPartyId(record.id);
           setCustomerFormOpen(false);
         }}
@@ -2006,7 +2014,11 @@ export function StatementPage() {
         open={supplierFormOpen}
         onClose={() => setSupplierFormOpen(false)}
         onSaved={(record: SupplierRecord) => {
-          setPartyList((current) => [...current, record]);
+          queryClient.setQueryData<PartyOption[]>(
+            ["statements", "parties", "suppliers", ar ? "ar" : "en"],
+            (current) => (current ? [...current, record] : [record]),
+          );
+          void queryClient.invalidateQueries({ queryKey: ["statements", "parties", "suppliers"] });
           setPartyId(record.id);
           setSupplierFormOpen(false);
         }}
