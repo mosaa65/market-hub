@@ -23,6 +23,7 @@ import {
   Database,
   Loader2,
   CalendarClock,
+  TrendingDown,
 } from "lucide-react";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { useBackupHealth } from "@/lib/backup/use-backup-center";
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/_app/notifications")({
 
 interface AlertItem {
   id: string;
-  kind: "out" | "low" | "debt_c" | "debt_s" | "backup_due";
+  kind: "negative" | "out" | "low" | "debt_c" | "debt_s" | "backup_due";
   title: string;
   sub: string;
   meta?: string;
@@ -111,7 +112,21 @@ function NotificationsPage() {
         const q = stock.get(p.id) ?? 0;
         const min = Number(p.min_stock ?? 0);
         const name = isAr ? (p.name_ar ?? p.name) : p.name;
-        if (q <= 0) {
+        if (q < 0) {
+          // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
+          items.push({
+            id: `neg-${p.id}`,
+            kind: "negative",
+            title: name,
+            sub: isAr
+              ? `تم البيع برصيد سالب — الرصيد الحالي (${num(q)})، يلزم شراء ${num(Math.abs(q))} على الأقل لتسويته`
+              : `Sold below zero — current balance (${q}); buy at least ${Math.abs(q)} to settle it`,
+            severity: "danger",
+            actionUrl: "/purchase-invoice",
+            actionSearch: { productId: p.id },
+            actionLabel: isAr ? "شراء" : "Purchase",
+          });
+        } else if (q === 0) {
           items.push({
             id: `out-${p.id}`,
             kind: "out",
@@ -186,7 +201,8 @@ function NotificationsPage() {
     return {
       total: alerts.length,
       danger: alerts.filter((a) => a.severity === "danger").length,
-      stock: alerts.filter((a) => a.kind === "out" || a.kind === "low").length,
+      stock: alerts.filter((a) => a.kind === "negative" || a.kind === "out" || a.kind === "low")
+        .length,
       finance: alerts.filter((a) => a.kind === "debt_c" || a.kind === "debt_s").length,
       backup: alerts.filter((a) => a.kind === "backup_due").length,
     };
@@ -196,7 +212,13 @@ function NotificationsPage() {
     return alerts.filter((alert) => {
       // Tab filter
       if (activeTab === "danger" && alert.severity !== "danger") return false;
-      if (activeTab === "stock" && alert.kind !== "out" && alert.kind !== "low") return false;
+      if (
+        activeTab === "stock" &&
+        alert.kind !== "negative" &&
+        alert.kind !== "out" &&
+        alert.kind !== "low"
+      )
+        return false;
       if (activeTab === "finance" && alert.kind !== "debt_c" && alert.kind !== "debt_s")
         return false;
       if (activeTab === "backup" && alert.kind !== "backup_due") return false;
@@ -269,7 +291,7 @@ function NotificationsPage() {
             title={isAr ? "نواقص المخزون" : "Stock Warnings"}
             value={num(counts.stock)}
             currency=""
-            subtitle={isAr ? "أصناف نفدت أو قاربت" : "Low or out of stock"}
+            subtitle={isAr ? "أصناف نفدت أو قاربت أو بيعت بالسالب" : "Low, out or negative stock"}
             icon={<PackageX className="size-5" />}
             iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
             highlight={activeTab === "stock"}
@@ -478,6 +500,8 @@ function NotificationsPage() {
                         >
                           {isBackup ? (
                             <HardDriveDownload className="size-5" />
+                          ) : alert.kind === "negative" ? (
+                            <TrendingDown className="size-5" />
                           ) : alert.kind === "out" ? (
                             <PackageX className="size-5" />
                           ) : alert.kind === "low" ? (
@@ -510,21 +534,25 @@ function NotificationsPage() {
                                 ? isAr
                                   ? "النسخ الاحتياطي"
                                   : "Backups"
-                                : alert.kind === "out"
+                                : alert.kind === "negative"
                                   ? isAr
-                                    ? "نفاد مخزون"
-                                    : "Out of stock"
-                                  : alert.kind === "low"
+                                    ? "رصيد سالب"
+                                    : "Negative stock"
+                                  : alert.kind === "out"
                                     ? isAr
-                                      ? "حد أمان"
-                                      : "Low stock"
-                                    : alert.kind === "debt_c"
+                                      ? "نفاد مخزون"
+                                      : "Out of stock"
+                                    : alert.kind === "low"
                                       ? isAr
-                                        ? "ذمم عملاء"
-                                        : "Customer Debt"
-                                      : isAr
-                                        ? "ذمم موردين"
-                                        : "Supplier Payable"}
+                                        ? "حد أمان"
+                                        : "Low stock"
+                                      : alert.kind === "debt_c"
+                                        ? isAr
+                                          ? "ذمم عملاء"
+                                          : "Customer Debt"
+                                        : isAr
+                                          ? "ذمم موردين"
+                                          : "Supplier Payable"}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">
