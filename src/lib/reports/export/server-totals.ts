@@ -43,6 +43,12 @@ export const SERVER_TOTAL_KEYS: Record<string, string[]> = {
   total_shortage_value: ["totalShortageValue"],
   total_surplus_value: ["totalSurplusValue"],
   net_value_variance: ["netValueVariance"],
+  // صحة المخزون (المنتهية والراكدة): إجماليات كل الصفوف المطابقة لا الصفحة.
+  stock_value: ["filteredStockValue", "stockValue"],
+  shortage_value: ["shortageValue"],
+  suggested_order_value: ["suggestedOrderValue"],
+  negative_exposure_value: ["negativeExposureValue"],
+  negative_quantity: ["totalNegativeQuantity"],
 };
 
 export function serverTotalFor(

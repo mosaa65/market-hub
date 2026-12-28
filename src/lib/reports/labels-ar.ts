@@ -107,13 +107,47 @@ export const STOCK_STATUS_LABELS: Record<string, string> = {
   out_of_stock: "نافد",
   low_stock: "منخفض",
   slow_moving: "راكد",
+  negative_balance: "رصيد سالب",
+  available: "متوفر",
+  no_min_level: "بلا حد أدنى",
+};
+
+/** تصنيف الحركة حسب الأيام منذ آخر صرف مؤثر (تقريرا الراكدة والمنتهية). */
+export const MOVEMENT_CLASS_LABELS: Record<string, string> = {
+  fast: "سريع الحركة",
+  medium: "متوسط الحركة",
+  slow: "بطيء الحركة",
+  stagnant: "راكد",
+  dead: "ميت",
+  never_moved: "لم يتحرك أبداً",
+  no_recent_usage: "لا صرف ضمن النافذة",
+};
+
+/** أساس الكمية المقترح طلبها. */
+export const REPLENISHMENT_BASIS_LABELS: Record<string, string> = {
+  min_level: "الحد الأدنى",
+  consumption: "الاستهلاك ومدة التوريد",
+  no_min_level: "سد العجز فقط (بلا حد أدنى)",
+  not_needed: "المتوقع يكفي",
+};
+
+/** مصدر تكلفة الوحدة في تقريري صحة المخزون. */
+export const HEALTH_COST_SOURCE_LABELS: Record<string, string> = {
+  LAYER_AVERAGE: "متوسط طبقة التكلفة",
+  LAST_UNIT_COST: "آخر تكلفة وحدة",
+  NO_COST: "بلا تكلفة",
+};
+
+export const HEALTH_FLAG_LABELS: Record<string, string> = {
+  review: "راجع قبل الطلب",
+  mismatch: "طبقة التكلفة لا تطابق الرصيد",
+  yes: "نعم",
 };
 
 export const BOOLEAN_LABELS: Record<string, string> = {
   true: "نعم",
   false: "لا",
 };
-
 
 export const RECONCILIATION_STATUS_LABELS: Record<string, string> = {
   POSTED: "مرحّل",
@@ -172,6 +206,12 @@ export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> 
   health: RECONCILIATION_HEALTH_LABELS,
   variance_type: VARIANCE_TYPE_LABELS,
   valuation_source: VALUATION_SOURCE_LABELS,
+  movement_class: MOVEMENT_CLASS_LABELS,
+  replenishment_basis: REPLENISHMENT_BASIS_LABELS,
+  cost_source: HEALTH_COST_SOURCE_LABELS,
+  order_review_required: HEALTH_FLAG_LABELS,
+  cost_layer_mismatch: HEALTH_FLAG_LABELS,
+  active_elsewhere: HEALTH_FLAG_LABELS,
 };
 
 export type ReportBadgeTone = "neutral" | "success" | "warning" | "danger" | "info";
@@ -190,6 +230,18 @@ export const REPORT_BADGE_TONES: Record<string, ReportBadgeTone> = {
   out_of_stock: "danger",
   low_stock: "warning",
   slow_moving: "neutral",
+  negative_balance: "danger",
+  available: "success",
+  no_min_level: "neutral",
+  fast: "success",
+  medium: "info",
+  slow: "warning",
+  stagnant: "warning",
+  dead: "danger",
+  never_moved: "danger",
+  no_recent_usage: "neutral",
+  review: "warning",
+  mismatch: "warning",
   opening: "neutral",
   purchase: "success",
   sale: "info",

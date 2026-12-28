@@ -37,7 +37,14 @@ import { useReportUrlState } from "./use-report-url-state";
 
 /** مجموعة الفلاتر التي يعرضها شيت الفلترة حسب مصدر التقرير. */
 export type ReportFilterSet =
-  "sales" | "purchases" | "inventory" | "products_only" | "customers_only" | "none";
+  | "sales"
+  | "purchases"
+  | "inventory"
+  | "inventory_low_stock"
+  | "inventory_slow_moving"
+  | "products_only"
+  | "customers_only"
+  | "none";
 
 const PAYMENT_OPTIONS: FilterOption[] = Array.from(
   new Map(
@@ -56,7 +63,36 @@ const INVOICE_STATUS_OPTIONS: FilterOption[] = [
   { value: "returned", label: "مرتجعة" },
 ];
 
-type OptionSource = "customers" | "suppliers" | "products" | "warehouses";
+/** حالات رصيد تقرير المنتهية والمنخفضة، مع فلترين مشتقين للطلب والشراء المفتوح. */
+const LOW_STOCK_STATUS_OPTIONS: FilterOption[] = [
+  { value: "negative_balance", label: "رصيد سالب" },
+  { value: "out_of_stock", label: "نافد" },
+  { value: "low_stock", label: "منخفض" },
+  { value: "available", label: "متوفر" },
+  { value: "no_min_level", label: "بلا حد أدنى" },
+  { value: "needs_reorder", label: "يحتاج طلب شراء" },
+  { value: "has_open_purchase", label: "عليه شراء مفتوح" },
+];
+
+/** تصنيفات الحركة في تقرير الراكدة، مع حالة الرصيد السالب. */
+const SLOW_MOVING_STATUS_OPTIONS: FilterOption[] = [
+  { value: "fast", label: "سريع الحركة" },
+  { value: "medium", label: "متوسط الحركة" },
+  { value: "slow", label: "بطيء الحركة" },
+  { value: "stagnant", label: "راكد" },
+  { value: "dead", label: "ميت" },
+  { value: "never_moved", label: "لم يتحرك أبداً" },
+  { value: "negative_balance", label: "رصيد سالب" },
+  { value: "no_cost", label: "بلا تكلفة" },
+];
+
+function statusOptionsFor(set: ReportFilterSet): FilterOption[] {
+  if (set === "inventory_low_stock") return LOW_STOCK_STATUS_OPTIONS;
+  if (set === "inventory_slow_moving") return SLOW_MOVING_STATUS_OPTIONS;
+  return INVOICE_STATUS_OPTIONS;
+}
+
+type OptionSource = "customers" | "suppliers" | "products" | "warehouses" | "categories";
 
 function remoteOptions(source: OptionSource) {
   return async (search: string): Promise<FilterOption[]> => {
@@ -76,6 +112,7 @@ const LOADERS: Record<OptionSource, (search: string) => Promise<FilterOption[]>>
   suppliers: remoteOptions("suppliers"),
   products: remoteOptions("products"),
   warehouses: remoteOptions("warehouses"),
+  categories: remoteOptions("categories"),
 };
 
 function filterDefinitions(set: ReportFilterSet): FilterDefinition[] {
@@ -121,6 +158,29 @@ function filterDefinitions(set: ReportFilterSet): FilterDefinition[] {
           loadOptions: LOADERS.warehouses,
         },
       ];
+    case "inventory_low_stock":
+    case "inventory_slow_moving":
+      return [
+        products,
+        {
+          key: "warehouses",
+          label: "المستودع",
+          type: "multi-select",
+          loadOptions: LOADERS.warehouses,
+        },
+        {
+          key: "categories",
+          label: "التصنيف",
+          type: "multi-select",
+          loadOptions: LOADERS.categories,
+        },
+        {
+          key: "status",
+          label: set === "inventory_low_stock" ? "حالة الرصيد" : "تصنيف الحركة",
+          type: "multi-select",
+          options: statusOptionsFor(set),
+        },
+      ];
     case "products_only":
       return [products];
     case "customers_only":
@@ -154,7 +214,11 @@ export interface ReportToolbarProps {
   className?: string;
 }
 
-function useChips(state: ReportUrlState, update: (patch: Partial<ReportUrlState>) => void) {
+function useChips(
+  state: ReportUrlState,
+  update: (patch: Partial<ReportUrlState>) => void,
+  statusOptions: FilterOption[],
+) {
   return useMemo(() => {
     const list: Array<{ key: string; label: string; clear: () => void }> = [];
     const count = (n: number) => toSystemDigits(String(n));
@@ -174,6 +238,7 @@ function useChips(state: ReportUrlState, update: (patch: Partial<ReportUrlState>
     entity("suppliers", "المورد", state.supplierIds, { supplierIds: [] });
     entity("products", "الصنف", state.productIds, { productIds: [] });
     entity("warehouses", "المستودع", state.warehouseIds, { warehouseIds: [] });
+    entity("categories", "التصنيف", state.categoryIds ?? [], { categoryIds: [] });
     if (state.paymentMethods.length)
       list.push({
         key: "pm",
@@ -183,11 +248,11 @@ function useChips(state: ReportUrlState, update: (patch: Partial<ReportUrlState>
     if (state.statuses.length)
       list.push({
         key: "status",
-        label: `الحالة: ${pick(INVOICE_STATUS_OPTIONS, state.statuses)}`,
+        label: `الحالة: ${pick(statusOptions, state.statuses)}`,
         clear: () => update({ statuses: [] }),
       });
     return list;
-  }, [state, update]);
+  }, [state, update, statusOptions]);
 }
 
 /**
@@ -240,6 +305,7 @@ export function ReportToolbar({
     set("suppliers", state.supplierIds);
     set("products", state.productIds);
     set("warehouses", state.warehouseIds);
+    set("categories", state.categoryIds ?? []);
     set("pm", state.paymentMethods);
     set("status", state.statuses);
     return values;
@@ -253,13 +319,14 @@ export function ReportToolbar({
       supplierIds: read("suppliers"),
       productIds: read("products"),
       warehouseIds: read("warehouses"),
+      categoryIds: read("categories"),
       paymentMethods: read("pm"),
       statuses: read("status"),
     });
     setFiltersOpen(false);
   };
 
-  const chips = useChips(state, update);
+  const chips = useChips(state, update, statusOptionsFor(filterSet));
   const activeCount = countEntityFilters(state);
   const hasAnything = activeCount > 0 || Boolean(state.search) || state.compare !== "none";
   const hasColumns = Boolean(columns && columns.length && onChangeVisibility);

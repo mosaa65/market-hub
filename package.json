@@ -67,7 +67,8 @@
     "audit:customer-balances": "node scripts/checks/audit-customer-balances.mjs",
     "test:report-url-state": "tsx src/lib/reports/__tests__/report-url-state.test.ts",
     "test:report-kpis": "tsx src/lib/reports/__tests__/report-kpis.test.ts",
-    "test:report-control": "tsx src/lib/reports/__tests__/control-reports.test.ts"
+    "test:report-control": "tsx src/lib/reports/__tests__/control-reports.test.ts",
+    "test:inventory-health": "tsx src/lib/reports/__tests__/inventory-health.test.ts && tsx src/lib/reports/__tests__/inventory-health-reports.test.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.15",
