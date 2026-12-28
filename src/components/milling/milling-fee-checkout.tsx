@@ -26,18 +26,30 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import {
+  capacityKgOf,
+  fetchGrainItems,
   fetchMillingFeePrepaidBalances,
   fetchServiceItem,
   type MillingOperationFeeInput,
 } from "@/lib/milling/custody";
+import {
+  MILLING_FEE_REFERENCE_KG,
+  distributeFeeAmount,
+  equivalentFeeBags,
+  type MillingFeeBreakdownRow,
+} from "@/lib/milling/fee-units";
 import { fmtNum } from "@/components/milling/milling-ui";
 import type { SettlementRow } from "@/components/commerce/invoice-settlement-card";
 import {
   MillingChargeLine,
   ChargeBadge,
   ChargeValue,
+  ChargeSubLines,
+  ChargeSubLine,
+  ChargeSubValue,
   CHARGE_INPUT_CLASS,
 } from "@/components/milling/milling-charge-row";
+import { CustodyGrainAvatar } from "@/components/milling/custody-grain-visual";
 import { LineUnitPicker, type LineUnitOption } from "@/components/units/line-unit-picker";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +84,14 @@ export function useMillingFeeCheckout({
     enabled,
   });
 
+  // سعة كيس كل حبوب (من بطاقة الصنف) — أساس تحويل الأكياس إلى أكياس 50 كجم.
+  const grainItems = useQuery({
+    queryKey: ["milling", "grain-items"],
+    queryFn: fetchGrainItems,
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const prepaid = useQuery({
     queryKey: ["milling", "fee-prepaid", customerId, warehouseId],
     queryFn: () => fetchMillingFeePrepaidBalances(customerId, warehouseId),
@@ -89,6 +109,8 @@ export function useMillingFeeCheckout({
   const [basisOverride, setBasisOverride] = useState<"PER_BAG" | "PER_KG" | null>(null);
   const billingBasis = basisOverride ?? serviceBasis;
   const unitLabel = billingBasis === "PER_BAG" ? "كيس" : "كجم";
+  /** وصف وحدة الفوترة بالكيس: أجر كيس 50 كجم. */
+  const unitHint = billingBasis === "PER_BAG" ? `كيس ${MILLING_FEE_REFERENCE_KG} كجم` : "كجم";
 
   const [feePerUnit, setFeePerUnit] = useState("");
   const [discount, setDiscount] = useState("");
@@ -113,7 +135,8 @@ export function useMillingFeeCheckout({
   }, [serviceItem.data, feePerUnit]);
 
   // الكمية المطحونة والمدفوع مسبقاً منها — نفس قاعدة الخادم (لكل صنف: الأقل من الرصيد والمطحون).
-  const { milledQty, prepaidApplied } = useMemo(() => {
+  // بالكيس: الأجر لكيس 50 كجم، فكيس صنف 25 كجم يُحتسب نصف كيس و10 كجم خُمس كيس.
+  const feeRows = useMemo(() => {
     const byItem = new Map<string, { bags: number; kg: number }>();
     for (const g of grains) {
       if (!g.itemId) continue;
@@ -122,25 +145,63 @@ export function useMillingFeeCheckout({
       cur.kg += Number(g.kg) || 0;
       byItem.set(g.itemId, cur);
     }
-    let milled = 0;
-    let applied = 0;
+    const rows: Omit<MillingFeeBreakdownRow, "amount">[] = [];
     for (const [itemId, q] of byItem) {
+      const item = (grainItems.data ?? []).find((p) => p.id === itemId);
+      const packKg = item ? capacityKgOf(item) : null;
       const p = prepaid.data?.[itemId] ?? { bags: 0, kg: 0 };
+      const label = item?.name_ar || item?.name || "حبوب";
       if (billingBasis === "PER_BAG") {
-        milled += q.bags;
-        applied += Math.min(Math.max(0, p.bags), q.bags);
+        const equivalentBags = equivalentFeeBags(q.bags, packKg);
+        const prepaidEq = equivalentFeeBags(Math.min(Math.max(0, p.bags), q.bags), packKg);
+        rows.push({
+          key: itemId,
+          itemId,
+          label,
+          bags: q.bags,
+          kg: q.kg,
+          packKg,
+          equivalentBags,
+          prepaid: prepaidEq,
+          billable: round3(Math.max(0, equivalentBags - prepaidEq)),
+        });
       } else {
-        milled += q.kg;
-        applied += Math.min(Math.max(0, p.kg), q.kg);
+        const prepaidKg = Math.min(Math.max(0, p.kg), q.kg);
+        rows.push({
+          key: itemId,
+          itemId,
+          label,
+          bags: q.bags,
+          kg: q.kg,
+          packKg,
+          equivalentBags: round3(q.kg / MILLING_FEE_REFERENCE_KG),
+          prepaid: round3(prepaidKg),
+          billable: round3(Math.max(0, q.kg - prepaidKg)),
+        });
       }
     }
+    return rows;
+  }, [grains, prepaid.data, billingBasis, grainItems.data]);
+
+  const { milledQty, prepaidApplied } = useMemo(() => {
+    let milled = 0;
+    let applied = 0;
+    for (const r of feeRows) {
+      milled += billingBasis === "PER_BAG" ? r.equivalentBags : r.kg;
+      applied += r.prepaid;
+    }
     return { milledQty: round3(milled), prepaidApplied: round3(applied) };
-  }, [grains, prepaid.data, billingBasis]);
+  }, [feeRows, billingBasis]);
 
   const billableQty = round3(Math.max(0, milledQty - prepaidApplied));
   const rate = Number(feePerUnit) || 0;
   /** أجور الخدمة وحدها (يُطبَّق عليها الخصم). */
   const subtotal = round2(billableQty * rate);
+  /** تفاصيل بند الأجور: حصة كل حبوب من الأجور بعد تحويل أكياسها إلى أكياس 50 كجم. */
+  const feeBreakdown = useMemo<MillingFeeBreakdownRow[]>(
+    () => distributeFeeAmount(feeRows, subtotal),
+    [feeRows, subtotal],
+  );
   const packagingTotal = enabled ? round2(Math.max(0, packagingTotalRaw)) : 0;
   const inKindCredit = enabled ? round2(Math.max(0, inKindCreditRaw)) : 0;
   const invoiceGross = round2(subtotal + packagingTotal);
@@ -246,6 +307,7 @@ export function useMillingFeeCheckout({
     billingBasis,
     setBasisOverride,
     unitLabel,
+    unitHint,
     feePerUnit,
     setFeePerUnit,
     discount,
@@ -267,6 +329,7 @@ export function useMillingFeeCheckout({
     milledQty,
     prepaidApplied,
     billableQty,
+    feeBreakdown,
     subtotal,
     packagingTotal,
     inKindCredit,
@@ -304,7 +367,7 @@ export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
     ...(c.billableQty > 0 || c.subtotal > 0 || c.milledQty > 0
       ? [
           {
-            label: `أجور الطحن والتجهيز · ${fmtNum(c.billableQty)} ${c.unitLabel}`,
+            label: `أجور الطحن والتجهيز · ${fmtNum(c.billableQty)} ${c.unitHint}`,
             value: money(c.subtotal),
           },
         ]
@@ -439,8 +502,43 @@ export function MillingFeeLine({
   currency?: string;
   index?: number;
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
   if (!c.enabled) return null;
   const fullyPrepaid = c.milledQty > 0 && c.billableQty === 0;
+  const detailRows = c.feeBreakdown.filter((r) => r.bags > 0 || r.kg > 0);
+  const perBag = c.billingBasis === "PER_BAG";
+  const detailText = (r: MillingFeeBreakdownRow) =>
+    perBag
+      ? [
+          `${fmtNum(r.bags)} كيس`,
+          r.packKg ? `${fmtNum(r.packKg)} كجم/كيس` : "سعة الكيس غير محددة ⇒ كيس كامل",
+          `≡ ${fmtNum(r.equivalentBags)} كيس ${fmtNum(MILLING_FEE_REFERENCE_KG)} كجم`,
+          r.prepaid > 0 ? `مدفوع مسبقاً ${fmtNum(r.prepaid)}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : [
+          r.bags > 0 ? `${fmtNum(r.bags)} كيس` : null,
+          `${fmtNum(r.kg)} كجم`,
+          r.prepaid > 0 ? `مدفوع مسبقاً ${fmtNum(r.prepaid)} كجم` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  const billableTotal = detailRows.reduce((sum, r) => sum + r.billable, 0);
+  const feeMeta = () =>
+    fullyPrepaid ? (
+      <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">
+        مدفوعة مسبقاً عند الاستلام
+      </span>
+    ) : c.prepaidApplied > 0 ? (
+      <span className="truncate tabular-nums">
+        خُصم المدفوع مسبقاً {fmtNum(c.prepaidApplied)} {c.unitLabel}
+      </span>
+    ) : rateMissing ? (
+      <span className="truncate font-semibold text-rose-600 dark:text-rose-400">
+        أدخل أجر الطحن
+      </span>
+    ) : null;
   const rateMissing = c.billableQty > 0 && !(Number(c.feePerUnit) > 0);
   const rate = Number(c.feePerUnit) || 0;
   const basisOptions: LineUnitOption[] = [
@@ -449,7 +547,7 @@ export function MillingFeeLine({
       label: "كيس",
       factor: 1,
       price: c.billingBasis === "PER_BAG" ? rate : 0,
-      hint: "الاحتساب بعدد الأكياس المطحونة",
+      hint: "الأجر لكيس 50 كجم — كيس 25 كجم نصف كيس",
     },
     {
       id: "PER_KG",
@@ -472,19 +570,28 @@ export function MillingFeeLine({
         </>
       }
       meta={
-        fullyPrepaid ? (
-          <span className="truncate font-semibold text-emerald-600 dark:text-emerald-400">
-            مدفوعة مسبقاً عند الاستلام
-          </span>
-        ) : c.prepaidApplied > 0 ? (
-          <span className="truncate tabular-nums">
-            خُصم المدفوع مسبقاً {fmtNum(c.prepaidApplied)} {c.unitLabel}
-          </span>
-        ) : rateMissing ? (
-          <span className="truncate font-semibold text-rose-600 dark:text-rose-400">
-            أدخل أجر الطحن
-          </span>
-        ) : null
+        <>
+          {feeMeta()}
+          {detailRows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((open) => !open)}
+              aria-expanded={detailsOpen}
+              aria-controls="milling-fee-distribution"
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full border px-1.5 text-[9.5px] font-bold leading-4 transition",
+                detailsOpen
+                  ? "border-primary/40 bg-primary/15 text-primary"
+                  : "border-border/80 text-muted-foreground hover:border-primary/40 hover:text-primary",
+              )}
+            >
+              {detailsOpen ? "إخفاء التفاصيل" : `التفاصيل (${detailRows.length})`}
+              <ChevronDown
+                className={cn("size-2.5 transition-transform", detailsOpen && "rotate-180")}
+              />
+            </button>
+          )}
+        </>
       }
       unit={
         <LineUnitPicker
@@ -504,7 +611,7 @@ export function MillingFeeLine({
         />
       }
       quantity={
-        <ChargeValue unit={c.unitLabel} title={`الكمية المفوترة (${c.unitLabel})`}>
+        <ChargeValue unit={c.unitLabel} title={`الكمية المفوترة (${c.unitHint})`}>
           {fmtNum(c.billableQty)}
         </ChargeValue>
       }
@@ -516,7 +623,7 @@ export function MillingFeeLine({
           currencySymbol=""
           data-form-nav
           placeholder="الأجر"
-          aria-label={`أجر الطحن لكل ${c.unitLabel}`}
+          aria-label={`أجر الطحن لكل ${c.unitHint}`}
           disabled={disabled}
           value={c.feePerUnit === "" ? null : Number(c.feePerUnit)}
           onValueChange={(v) => c.setFeePerUnit(v == null ? "" : String(v))}
@@ -526,7 +633,66 @@ export function MillingFeeLine({
       total={fmtNum(c.subtotal)}
       totalCaption={currency}
       invalid={rateMissing}
-    />
+    >
+      {/* تفاصيل البند: حصة كل حبوب من الأجور — الأجر المُدخل لكيس 50 كجم ويُضرب بنسبة سعة كيس كل صنف */}
+      {detailsOpen && detailRows.length > 0 && (
+        <div id="milling-fee-distribution">
+          <ChargeSubLines tone="primary">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 bg-primary/[0.06] px-3 py-1.5 text-[10.5px]">
+              <span className="font-bold text-primary">توزيع أجور الطحن على الحبوب</span>
+              <span className="text-muted-foreground tabular-nums">
+                {perBag
+                  ? `الأجر لكل كيس ${fmtNum(MILLING_FEE_REFERENCE_KG)} كجم · كيس 25 كجم = نصف كيس`
+                  : "الأجر لكل كجم"}
+              </span>
+            </div>
+            {detailRows.map((row, i) => (
+              <ChargeSubLine
+                key={row.key}
+                number={`${index}.${i + 1}`}
+                avatar={<CustodyGrainAvatar size="xs" active />}
+                title={row.label}
+                detail={detailText(row)}
+                unit={
+                  <ChargeSubValue unit={perBag ? "كيس" : "كجم"}>
+                    {fmtNum(perBag ? row.bags : row.kg)}
+                  </ChargeSubValue>
+                }
+                quantity={<ChargeSubValue unit={c.unitHint}>{fmtNum(row.billable)}</ChargeSubValue>}
+                price={<ChargeSubValue>{rate > 0 ? fmtNum(rate) : "—"}</ChargeSubValue>}
+                total={fmtNum(row.amount)}
+                share={billableTotal > 0 ? (row.billable / billableTotal) * 100 : 0}
+                shareLabel="حصة الأجور"
+              />
+            ))}
+            {detailRows.length > 1 && (
+              <ChargeSubLine
+                number="Σ"
+                strong
+                avatar={
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/15 text-primary ring-1 ring-primary/25">
+                    <ReceiptText className="size-3.5" />
+                  </span>
+                }
+                title="إجمالي أجور الطحن"
+                shareLabel="مغطّى"
+                unit={
+                  <ChargeSubValue unit={perBag ? "كيس" : "كجم"}>
+                    {fmtNum(detailRows.reduce((s, r) => s + (perBag ? r.bags : r.kg), 0))}
+                  </ChargeSubValue>
+                }
+                quantity={
+                  <ChargeSubValue unit={c.unitHint}>{fmtNum(c.billableQty)}</ChargeSubValue>
+                }
+                price={<ChargeSubValue>{rate > 0 ? fmtNum(rate) : "—"}</ChargeSubValue>}
+                total={fmtNum(c.subtotal)}
+                share={100}
+              />
+            )}
+          </ChargeSubLines>
+        </div>
+      )}
+    </MillingChargeLine>
   );
 }
 

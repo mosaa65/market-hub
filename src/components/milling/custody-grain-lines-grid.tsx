@@ -155,7 +155,17 @@ export function CustodyGrainLinesGrid({
     const before = line.balanceBefore;
     const bags = (before?.bags ?? 0) + num(line.bags);
     const kg = (before?.kg ?? 0) + num(line.kg);
-    return { bags, kg, hadBefore: Boolean(before && (before.bags > 0 || before.kg > 0)) };
+    // رصيد سالب سابق = نواتج سُلّمت للعميل قبل طحنها؛ هذا الناتج يسدّها أولاً.
+    const negativeBags = Math.max(0, -(before?.bags ?? 0));
+    const negativeKg = Math.max(0, -(before?.kg ?? 0));
+    return {
+      bags,
+      kg,
+      hadBefore: Boolean(before && (before.bags > 0 || before.kg > 0)),
+      coversNegative: negativeBags > 0.0005 || negativeKg > 0.0005,
+      negativeBags,
+      negativeKg,
+    };
   };
 
   const bagsInput = (line: CustodyGrainGridLine, row: number, mobile = false) => (
@@ -327,6 +337,17 @@ export function CustodyGrainLinesGrid({
                           {fmtGrainQty(after.bags)} كيس
                           {after.hadBefore ? " · مع الرصيد السابق" : ""}
                         </span>
+                        {after.coversNegative && (
+                          <span
+                            className="mt-0.5 block text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                            title="نواتج سُلّمت للعميل بالسالب قبل الطحن — تُخصم من هذا الناتج تلقائياً"
+                          >
+                            يسدّ سالباً مسلَّماً: {fmtGrainQty(after.negativeKg)} كجم
+                            {after.negativeBags > 0.0005
+                              ? ` / ${fmtGrainQty(after.negativeBags)} كيس`
+                              : ""}
+                          </span>
+                        )}
                       </td>
                     )}
 
@@ -436,6 +457,12 @@ export function CustodyGrainLinesGrid({
                   <span className="font-mono font-bold text-foreground">
                     {fmtGrainQty(after.kg)} كجم · {fmtGrainQty(after.bags)} كيس
                   </span>
+                </div>
+              )}
+              {showBalanceAfter && after.coversNegative && (
+                <div className="mt-1 rounded-lg bg-amber-500/10 px-2 py-1 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                  يسدّ سالباً مسلَّماً: {fmtGrainQty(after.negativeKg)} كجم
+                  {after.negativeBags > 0.0005 ? ` / ${fmtGrainQty(after.negativeBags)} كيس` : ""}
                 </div>
               )}
             </div>

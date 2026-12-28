@@ -415,12 +415,21 @@ function MillingDeliveryPage() {
     }
     if (customerId !== handoff.customerId || warehouseId !== handoff.warehouseId) return;
     if (!balances.isSuccess || balances.isFetching) return;
+    const coveredNegative: string[] = [];
     const prepared = handoff.lines
       .map((line) => {
         const bal = available.find((b) => b.item_id === line.itemId);
         if (!bal) return null;
-        const cap = (value: number, balance: number) =>
-          allowsNegativeFor(bal.item_class) ? value : Math.min(value, Math.max(0, balance || 0));
+        // رصيد العميل بعد الطحن صافٍ من أي نواتج سُلّمت له بالسالب قبل الطحن،
+        // فالمتاح للتسليم هو الرصيد الموجب فقط — حتى مع تفعيل التسليم بالسالب.
+        // (كان التسليم يُجهَّز بكامل الكمية المطحونة فيُعيد الرصيد سالباً من جديد.)
+        const cap = (value: number, balance: number) => Math.min(value, Math.max(0, balance || 0));
+        if (
+          Number(bal.kg_balance) + 0.0005 < line.kg ||
+          (line.bags > 0 && Number(bal.bags_balance) + 0.0005 < line.bags)
+        ) {
+          coveredNegative.push(bal.name_ar || "ناتج");
+        }
         const bags = cap(line.bags, Number(bal.bags_balance));
         const kg = cap(line.kg, Number(bal.kg_balance));
         if (bags <= 0 && kg <= 0) return null;
@@ -433,6 +442,14 @@ function MillingDeliveryPage() {
       .filter((l): l is { itemId: string; bags: string; kg: string } => l !== null);
     setAppliedHandoffId(handoffId);
     clearMillingHandoff(handoffId);
+    if (coveredNegative.length > 0) {
+      toast.info("خُصم ما سُلّم بالسالب سابقاً من نواتج هذه الطحنة", {
+        description:
+          prepared.length > 0
+            ? `جُهّز المتبقي فقط للتسليم: ${coveredNegative.join("، ")}`
+            : `نواتج الطحنة غطّت السالب المسلَّم ولا يتبقى للتسليم: ${coveredNegative.join("، ")}`,
+      });
+    }
     if (prepared.length > 0) {
       setLines(prepared);
       // الكمية المطحونة جاهزة للتسليم؛ يُحدَّد حقل الكمية الأول للمراجعة أو التعديل السريع.
@@ -600,11 +617,16 @@ function MillingDeliveryPage() {
           const beforeKg = Number(balance.kg_balance) || 0;
           summary.beforeBags += beforeBags;
           summary.beforeKg += beforeKg;
-          summary.afterBags += Math.max(0, beforeBags - (Number(deliveryLine?.bags) || 0));
-          summary.afterKg += Math.max(0, beforeKg - (Number(deliveryLine?.kg) || 0));
+          const afterBags = beforeBags - (Number(deliveryLine?.bags) || 0);
+          const afterKg = beforeKg - (Number(deliveryLine?.kg) || 0);
+          summary.afterBags += Math.max(0, afterBags);
+          summary.afterKg += Math.max(0, afterKg);
+          // ما يُسلَّم بالسالب يبقى ديناً على أمانة العميل ويُسدّ تلقائياً من الطحنة القادمة.
+          summary.negativeKg += Math.max(0, -afterKg);
+          summary.negativeBags += Math.max(0, -afterBags);
           return summary;
         },
-        { beforeBags: 0, beforeKg: 0, afterBags: 0, afterKg: 0 },
+        { beforeBags: 0, beforeKg: 0, afterBags: 0, afterKg: 0, negativeBags: 0, negativeKg: 0 },
       ),
     [available, lines],
   );
@@ -1568,7 +1590,14 @@ function DeliveryReceiptSummary({
   customer: CustomerOption | null | undefined;
   currencySymbol: string;
   custodyTotals: { bags: number; kg: number; items: number } | null;
-  balanceSummary: { beforeBags: number; beforeKg: number; afterBags: number; afterKg: number };
+  balanceSummary: {
+    beforeBags: number;
+    beforeKg: number;
+    afterBags: number;
+    afterKg: number;
+    negativeBags: number;
+    negativeKg: number;
+  };
   lines: CustodyDeliveryGridLine[];
   totalBags: number;
   totalKg: number;
@@ -1776,6 +1805,19 @@ function DeliveryReceiptSummary({
                 <span className="text-[10px] font-semibold text-muted-foreground">كجم</span>
               </p>
             </div>
+            {balanceSummary.negativeKg > 0.0005 && (
+              <div className="col-span-2 rounded-lg bg-rose-500/10 px-2 py-1 text-rose-700 dark:text-rose-300">
+                <p className="font-semibold">
+                  تسليم بالسالب: {fmtGrainQty(balanceSummary.negativeKg)} كجم
+                  {balanceSummary.negativeBags > 0.0005
+                    ? ` / ${fmtGrainQty(balanceSummary.negativeBags)} كيس`
+                    : ""}
+                </p>
+                <p className="text-[10px] opacity-80">
+                  يُخصم تلقائياً من نواتج الطحنة القادمة لنفس الصنف
+                </p>
+              </div>
+            )}
           </div>
         )}
       </section>

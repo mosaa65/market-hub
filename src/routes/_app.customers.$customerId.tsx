@@ -136,7 +136,10 @@ function CustomerProfilePage() {
     enabled: custodyEnabled && !!customer,
     queryFn: async (): Promise<CustodyBalance[]> => {
       const bal = await fetchCustodyBalances(customerId);
-      return bal.filter((b) => b.bags_balance > 0 || b.kg_balance > 0);
+      // الأرصدة السالبة (نواتج سُلّمت قبل طحنها) تظهر أيضاً حتى لا تختفي عن العميل.
+      return bal.filter(
+        (b) => Math.abs(b.bags_balance) > 0.0005 || Math.abs(b.kg_balance) > 0.0005,
+      );
     },
     staleTime: 30_000,
   });
