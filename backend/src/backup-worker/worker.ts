@@ -1387,9 +1387,7 @@ export class BackupWorker {
           try {
             await mkdir(local.mountPath, { recursive: true, mode: 0o700 });
             await new Promise<void>((resolve, reject) => {
-              copyFile(finalPath, packageCopy, (error) =>
-                error ? reject(error) : resolve(),
-              );
+              copyFile(finalPath, packageCopy, (error) => (error ? reject(error) : resolve()));
             });
             await new Promise<void>((resolve, reject) => {
               copyFile(finalManifestPath, manifestCopy, (error) =>
