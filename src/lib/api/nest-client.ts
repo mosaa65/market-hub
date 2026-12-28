@@ -1346,6 +1346,11 @@ export const nestApi = {
         drawingNumber: string;
         journalEntryNumber: string | null;
         duplicate: boolean;
+        /** رصيد الوعاء قبل السحب (بالعملة الأساسية). */
+        balanceBefore?: number | null;
+        /** ما تجاوز به السحب رصيد الوعاء (سحب بالسالب). */
+        overdraftAmount?: number;
+        balanceAfter?: number | null;
       }>("treasury/owner-drawings", { method: "POST", body: JSON.stringify(dto) }),
 
     reverse: (dto: { drawingId: string; reason: string; reversalDate?: string | null }) =>

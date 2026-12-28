@@ -144,6 +144,18 @@ export function OwnerDrawingCreatePage() {
           ? `تم تسجيل السحب ${res.drawingNumber} وترحيل القيد ${res.journalEntryNumber ?? ""}`
           : `Drawing ${res.drawingNumber} posted`,
       );
+      // سحب بالسالب: نُعلم المالك بمقدار العجز وأنه سيُغطّى من أول إيداع في الوعاء.
+      if (Number(res.overdraftAmount ?? 0) > 0) {
+        const after = res.balanceAfter != null ? toSystemDigits(money(res.balanceAfter)) : "";
+        toast.warning(
+          ar
+            ? `سحب بالسالب: تجاوز رصيد ${vesselLabel || "الوعاء"} بمبلغ ${toSystemDigits(money(Number(res.overdraftAmount)))}` +
+                (after ? ` — الرصيد الآن ${after}` : "") +
+                ". أول إيداع في الوعاء يُخصم منه هذا العجز تلقائيًا."
+            : `Overdrawn by ${money(Number(res.overdraftAmount))}. The next deposit into this vessel covers the deficit first.`,
+          { duration: 9000 },
+        );
+      }
       requestKey.current = crypto.randomUUID();
       void navigate({ to: "/owner-drawings" });
     } catch (e) {
@@ -313,6 +325,11 @@ export function OwnerDrawingCreatePage() {
                 }}
                 includeCredit={false}
               />
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                {ar
+                  ? "للمالك أن يسحب حتى لو لم يكفِ رصيد الوعاء؛ يصبح الرصيد بالسالب، وأول إيداع لاحق يُخصم منه العجز أولًا."
+                  : "The owner may withdraw beyond the balance; the vessel goes negative and the next deposit covers the deficit first."}
+              </p>
               {err("vessel") ? (
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold text-destructive">
                   <AlertTriangle className="size-3.5" />
