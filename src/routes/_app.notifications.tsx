@@ -23,7 +23,18 @@ import {
   Database,
   Loader2,
   CalendarClock,
+  TrendingDown,
 } from "lucide-react";
+import { PeriodControl } from "@/components/ui/period-control";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { dateKey } from "@/components/dashboard/dashboard-period";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { useBackupHealth } from "@/lib/backup/use-backup-center";
 import { formatRelative, type ProtectionState } from "@/lib/backup/control-plane";
@@ -45,16 +56,56 @@ export const Route = createFileRoute("/_app/notifications")({
   component: NotificationsPage,
 });
 
+/** فلتر الحدود: يحصر التنبيهات بحسب الحد الذي تجاوزته. */
+const LIMIT_FILTERS = ["all", "credit_over", "safety", "out", "negative"] as const;
+type LimitFilter = (typeof LIMIT_FILTERS)[number];
+
+const LIMIT_FILTER_LABELS: Record<LimitFilter, [string, string]> = {
+  all: ["كل الحدود", "All limits"],
+  credit_over: ["تجاوز الحد الائتماني", "Over credit limit"],
+  safety: ["تحت حد الأمان", "Below safety stock"],
+  out: ["نفاد المخزون", "Out of stock"],
+  negative: ["رصيد سالب", "Negative stock"],
+};
+
+function matchesLimit(alert: AlertItem, limit: LimitFilter): boolean {
+  switch (limit) {
+    case "credit_over":
+      return alert.kind === "debt_c" && alert.overLimit === true;
+    case "safety":
+      return alert.kind === "low";
+    case "out":
+      return alert.kind === "out";
+    case "negative":
+      return alert.kind === "negative";
+    default:
+      return true;
+  }
+}
+
+/** يوم آخر تحديث بالتوقيت المحلي (YYYY-MM-DD) لمقارنته بالفترة المختارة. */
+function dayOf(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : dateKey(d);
+}
+
 interface AlertItem {
   id: string;
-  kind: "out" | "low" | "debt_c" | "debt_s" | "backup_due";
+  kind: "negative" | "out" | "low" | "debt_c" | "debt_s" | "backup_due";
   title: string;
   sub: string;
   meta?: string;
   severity: "danger" | "warn" | "info";
   actionUrl: string;
+  /** معاملات الرابط، مثل الصنف المطلوب شراؤه في فاتورة المشتريات. */
+  actionSearch?: Record<string, string>;
   actionLabel: string;
   isBackupReminder?: boolean;
+  /** يوم آخر حركة مرتبطة بالتنبيه؛ تنبيهات بلا تاريخ (النسخ الاحتياطي) تظهر دائمًا. */
+  date?: string;
+  /** العميل تجاوز حده الائتماني. */
+  overLimit?: boolean;
 }
 
 function NotificationsPage() {
@@ -68,15 +119,12 @@ function NotificationsPage() {
   }, [initialTab]);
   const dueStats = useDueReminderStats();
   const [searchQuery, setSearchQuery] = useState("");
+  const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [limitFilter, setLimitFilter] = useState<LimitFilter>("all");
   const backupHealth = useBackupHealth();
 
   // Ultra-fast cached React Query with 60s stale time
-  const {
-    data: queryAlerts = [],
-    isLoading,
-    isRefetching,
-    refetch,
-  } = useQuery({
+  const { data: queryAlerts = [], isLoading } = useQuery({
     queryKey: ["vortex-system-notifications", lang],
     staleTime: 60_000,
     gcTime: 300_000,
@@ -87,25 +135,29 @@ function NotificationsPage() {
           .select("id,name,name_ar,min_stock")
           .eq("is_active", true)
           .limit(300),
-        supabase.from("inventory").select("product_id,quantity"),
+        supabase.from("inventory").select("product_id,quantity,updated_at"),
         supabase
           .from("customers")
-          .select("id,name,balance,credit_limit")
+          .select("id,name,balance,credit_limit,updated_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
         supabase
           .from("suppliers")
-          .select("id,name,balance")
+          .select("id,name,balance,updated_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
       ]);
 
       const stock = new Map<string, number>();
-      (invRes.data ?? []).forEach((i: any) =>
-        stock.set(i.product_id, (stock.get(i.product_id) ?? 0) + Number(i.quantity)),
-      );
+      const lastMove = new Map<string, string>();
+      (invRes.data ?? []).forEach((i: any) => {
+        stock.set(i.product_id, (stock.get(i.product_id) ?? 0) + Number(i.quantity));
+        const prev = lastMove.get(i.product_id);
+        if (i.updated_at && (!prev || i.updated_at > prev))
+          lastMove.set(i.product_id, i.updated_at);
+      });
 
       const items: AlertItem[] = [];
 
@@ -114,19 +166,38 @@ function NotificationsPage() {
         const q = stock.get(p.id) ?? 0;
         const min = Number(p.min_stock ?? 0);
         const name = isAr ? (p.name_ar ?? p.name) : p.name;
-        if (q <= 0) {
+        const date = dayOf(lastMove.get(p.id));
+        if (q < 0) {
+          // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
+          items.push({
+            id: `neg-${p.id}`,
+            date,
+            kind: "negative",
+            title: name,
+            sub: isAr
+              ? `تم البيع برصيد سالب — الرصيد الحالي (${num(q)})، يلزم شراء ${num(Math.abs(q))} على الأقل لتسويته`
+              : `Sold below zero — current balance (${q}); buy at least ${Math.abs(q)} to settle it`,
+            severity: "danger",
+            actionUrl: "/purchase-invoice",
+            actionSearch: { productId: p.id },
+            actionLabel: isAr ? "شراء" : "Purchase",
+          });
+        } else if (q === 0) {
           items.push({
             id: `out-${p.id}`,
+            date,
             kind: "out",
             title: name,
             sub: isAr ? "نفد رصيد المخزون تماماً (0 متوفر)" : "Completely out of stock (0 on hand)",
             severity: "danger",
-            actionUrl: "/inventory",
-            actionLabel: isAr ? "طلب توريد" : "Order stock",
+            actionUrl: "/purchase-invoice",
+            actionSearch: { productId: p.id },
+            actionLabel: isAr ? "شراء" : "Purchase",
           });
         } else if (q <= min && min > 0) {
           items.push({
             id: `low-${p.id}`,
+            date,
             kind: "low",
             title: name,
             sub: isAr
@@ -144,6 +215,8 @@ function NotificationsPage() {
         const over = Number(c.credit_limit) > 0 && Number(c.balance) > Number(c.credit_limit);
         items.push({
           id: `cust-${c.id}`,
+          date: dayOf(c.updated_at),
+          overLimit: over,
           kind: "debt_c",
           title: c.name,
           sub: over
@@ -164,6 +237,7 @@ function NotificationsPage() {
       (suppsRes.data ?? []).forEach((s: any) => {
         items.push({
           id: `supp-${s.id}`,
+          date: dayOf(s.updated_at),
           kind: "debt_s",
           title: s.name,
           sub: isAr ? "مستحقات للمورد واجبة السداد" : "Payable balance due to supplier",
@@ -188,7 +262,8 @@ function NotificationsPage() {
     return {
       total: alerts.length,
       danger: alerts.filter((a) => a.severity === "danger").length,
-      stock: alerts.filter((a) => a.kind === "out" || a.kind === "low").length,
+      stock: alerts.filter((a) => a.kind === "negative" || a.kind === "out" || a.kind === "low")
+        .length,
       finance: alerts.filter((a) => a.kind === "debt_c" || a.kind === "debt_s").length,
       backup: alerts.filter((a) => a.kind === "backup_due").length,
     };
@@ -198,10 +273,25 @@ function NotificationsPage() {
     return alerts.filter((alert) => {
       // Tab filter
       if (activeTab === "danger" && alert.severity !== "danger") return false;
-      if (activeTab === "stock" && alert.kind !== "out" && alert.kind !== "low") return false;
+      if (
+        activeTab === "stock" &&
+        alert.kind !== "negative" &&
+        alert.kind !== "out" &&
+        alert.kind !== "low"
+      )
+        return false;
       if (activeTab === "finance" && alert.kind !== "debt_c" && alert.kind !== "debt_s")
         return false;
       if (activeTab === "backup" && alert.kind !== "backup_due") return false;
+
+      // فلتر الحدود
+      if (!matchesLimit(alert, limitFilter)) return false;
+
+      // فلتر الفترة: التنبيهات المؤرخة فقط تُحصر بالفترة.
+      if (alert.date) {
+        if (period.from && alert.date < period.from) return false;
+        if (period.to && alert.date > period.to) return false;
+      }
 
       // Search query
       if (searchQuery.trim()) {
@@ -214,7 +304,9 @@ function NotificationsPage() {
       }
       return true;
     });
-  }, [alerts, activeTab, searchQuery]);
+  }, [alerts, activeTab, searchQuery, limitFilter, period]);
+
+  const hasExtraFilters = Boolean(period.from || period.to || limitFilter !== "all");
 
   return (
     <div className="space-y-6 pb-12">
@@ -224,18 +316,6 @@ function NotificationsPage() {
           isAr
             ? "مركز التنبيهات الذكي لرصد المخزون الحرج، الذمم المالية، ومواعيد النسخ الاحتياطي المحلي"
             : "Smart alert hub for critical stock, outstanding balances, and backup health"
-        }
-        actions={
-          <button
-            onClick={() => refetch()}
-            disabled={isRefetching}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition shadow-xs active:scale-95 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`size-3.5 text-muted-foreground ${isRefetching ? "animate-spin" : ""}`}
-            />
-            <span>{isAr ? "تحديث التنبيهات" : "Refresh"}</span>
-          </button>
         }
       />
 
@@ -283,7 +363,7 @@ function NotificationsPage() {
             title={isAr ? "نواقص المخزون" : "Stock Warnings"}
             value={num(counts.stock)}
             currency=""
-            subtitle={isAr ? "أصناف نفدت أو قاربت" : "Low or out of stock"}
+            subtitle={isAr ? "أصناف نفدت أو قاربت أو بيعت بالسالب" : "Low, out or negative stock"}
             icon={<PackageX className="size-5" />}
             iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
             highlight={activeTab === "stock"}
@@ -438,6 +518,40 @@ function NotificationsPage() {
             </div>
           </div>
 
+          {/* الفترة والحدود */}
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodControl
+              from={period.from}
+              to={period.to}
+              lang={lang}
+              onChange={(next) => setPeriod({ from: next.from, to: next.to })}
+            />
+            <Select value={limitFilter} onValueChange={(v) => setLimitFilter(v as LimitFilter)}>
+              <SelectTrigger className="h-9 w-auto min-w-[160px] rounded-xl text-xs font-semibold">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LIMIT_FILTERS.map((key) => (
+                  <SelectItem key={key} value={key} className="text-xs">
+                    {isAr ? LIMIT_FILTER_LABELS[key][0] : LIMIT_FILTER_LABELS[key][1]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {hasExtraFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriod({ from: "", to: "" });
+                  setLimitFilter("all");
+                }}
+                className="rounded-xl px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+              >
+                {isAr ? "مسح الفلاتر" : "Clear filters"}
+              </button>
+            )}
+          </div>
+
           {/* Notifications List Container */}
           <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
             {isLoading ? (
@@ -492,6 +606,8 @@ function NotificationsPage() {
                         >
                           {isBackup ? (
                             <HardDriveDownload className="size-5" />
+                          ) : alert.kind === "negative" ? (
+                            <TrendingDown className="size-5" />
                           ) : alert.kind === "out" ? (
                             <PackageX className="size-5" />
                           ) : alert.kind === "low" ? (
@@ -524,26 +640,36 @@ function NotificationsPage() {
                                 ? isAr
                                   ? "النسخ الاحتياطي"
                                   : "Backups"
-                                : alert.kind === "out"
+                                : alert.kind === "negative"
                                   ? isAr
-                                    ? "نفاد مخزون"
-                                    : "Out of stock"
-                                  : alert.kind === "low"
+                                    ? "رصيد سالب"
+                                    : "Negative stock"
+                                  : alert.kind === "out"
                                     ? isAr
-                                      ? "حد أمان"
-                                      : "Low stock"
-                                    : alert.kind === "debt_c"
+                                      ? "نفاد مخزون"
+                                      : "Out of stock"
+                                    : alert.kind === "low"
                                       ? isAr
-                                        ? "ذمم عملاء"
-                                        : "Customer Debt"
-                                      : isAr
-                                        ? "ذمم موردين"
-                                        : "Supplier Payable"}
+                                        ? "حد أمان"
+                                        : "Low stock"
+                                      : alert.kind === "debt_c"
+                                        ? isAr
+                                          ? "ذمم عملاء"
+                                          : "Customer Debt"
+                                        : isAr
+                                          ? "ذمم موردين"
+                                          : "Supplier Payable"}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             {alert.sub}
                           </p>
+                          {alert.date && (
+                            <p className="text-[10px] text-muted-foreground/80">
+                              {isAr ? "آخر حركة: " : "Last activity: "}
+                              {toSystemDigits(alert.date)}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -567,6 +693,7 @@ function NotificationsPage() {
                         ) : (
                           <Link
                             to={alert.actionUrl}
+                            search={alert.actionSearch}
                             className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all active:scale-95 shadow-xs"
                           >
                             <span>{alert.actionLabel}</span>
@@ -594,11 +721,8 @@ function buildBackupAlert(health: ProtectionState | null, isAr: boolean): AlertI
     { title: [string, string]; sub: [string, string]; severity: "danger" | "warn" }
   > = {
     setup: {
-      title: ["عامل النسخ الاحتياطي لم يتصل بعد", "The backup worker has not connected yet"],
-      sub: [
-        "لا توجد نسخ تلقائية حتى تُشغَّل حاوية backup-worker على الخادم.",
-        "No automatic backups until the backup-worker container runs.",
-      ],
+      title: ["نسخ احتياطي", "Backup"],
+      sub: ["أنشئ نسخة احتياطية لحماية بياناتك.", "Create a backup to protect your data."],
       severity: "warn",
     },
     offline: {

@@ -132,6 +132,8 @@ export interface PurchaseInvoiceComposerProps {
   editInvoiceId?: string;
   /** مورد يُحدَّد مسبقاً عند القدوم من بطاقة المورد أو ملفه. */
   initialSupplierId?: string;
+  /** صنف يُضاف تلقائيًا كبند أول عند القدوم من تنبيه نفاد المخزون. */
+  initialProductId?: string;
 }
 
 /**
@@ -155,6 +157,7 @@ function unitPurchaseCost(
 export function PurchaseInvoiceComposer({
   editInvoiceId,
   initialSupplierId,
+  initialProductId,
 }: PurchaseInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const isRtl = lang === "ar";
@@ -1098,6 +1101,16 @@ export function PurchaseInvoiceComposer({
     },
     [cart, isTouchDevice],
   );
+
+  // صنف قادم من تنبيه نفاد المخزون: يُضاف مرة واحدة بعد تحميل الأصناف، ثم يبقى للمستخدم ضبطه.
+  const initialProductAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!initialProductId || isEditMode || initialProductAppliedRef.current) return;
+    if (productsLoading || products.length === 0) return;
+    initialProductAppliedRef.current = true;
+    const product = products.find((p) => p.id === initialProductId);
+    if (product) handlePickProduct(product);
+  }, [initialProductId, isEditMode, productsLoading, products, handlePickProduct]);
 
   // Update line
   const handleUpdateLine = useCallback((index: number, patch: Partial<PurchaseCartLine>) => {
