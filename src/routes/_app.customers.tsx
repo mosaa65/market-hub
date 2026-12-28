@@ -839,7 +839,9 @@ function CustomersPage() {
         fetchCustodyBalances(customer.id),
         fetchCustodyServiceMoney(customer.id),
       ]);
-      setCustodyBalances(bal.filter((b) => b.bags_balance > 0 || b.kg_balance > 0));
+      setCustodyBalances(
+        bal.filter((b) => Math.abs(b.bags_balance) > 0.0005 || Math.abs(b.kg_balance) > 0.0005),
+      );
       setCustodyMoney(money.slice(0, 5));
     }
   }
