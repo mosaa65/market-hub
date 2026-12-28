@@ -27,6 +27,7 @@ import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { statementKeys, useStatement } from "@/hooks/use-statement";
+import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
@@ -38,7 +39,6 @@ import {
   scopeStatementColumnVisibility,
   statementColumnDefinitions,
 } from "@/lib/statements/column-definitions";
-import { StatementAccountInsights } from "@/components/statements/account-insights";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import {
   CORE_PAYMENT_METHOD_IDS,
@@ -76,6 +76,7 @@ import type {
 import { StatementEntryDetails } from "@/components/statements/entry-details";
 import { StatementDateControls } from "@/components/statements/statement-date-controls";
 import { money } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "@/components/ui/sonner";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
@@ -229,6 +230,11 @@ export function StatementPage() {
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
+  /* نفس منطق سجل المبيعات: الجدول العريض يتحول إلى تمرير أفقي على الشاشات
+   * الصغيرة بدل ضغط الأعمدة وتمددها مع كل تحميل — مصدر اهتزاز الأعمدة. */
+  const breakpoint = useBreakpoint();
+  const tableUsesHorizontalScroll =
+    breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
   const { banks, wallets } = useCompanyBankAccounts();
   /*
    * الفترة عند فتح الكشف: إن حدّد المستخدم فترة افتراضية في «إعدادات الفلترة»
@@ -1264,12 +1270,12 @@ export function StatementPage() {
         return <Ltr className="font-mono text-xs font-semibold text-foreground">{shown}</Ltr>;
       }
       default: {
+        /* بيان 28-12: أزلنا العنصر النائب المكعّب أثناء تحميل التفاصيل — كان
+         * ارتفاعه وعرضه مختلفين عن الخلية الحقيقية (h-3.5 w-14 مقابل سطر نص)،
+         * فيقفز ارتفاع الصف وعرض الأعمدة لحظة وصول القيمة. الآن تُرسم نفس
+         * الخلية النصية دائمًا («—» بلون خافت حتى تصل القيمة) كما في سجل
+         * المبيعات، فلا إعادة تدفق للجدول. */
         const text = detailCellText(row, key, lang);
-        if (text === "—" && detailsLoading) {
-          /* بيان 24-12: عنصر نائب ثابت بلا نبض (animate-pulse) — النبض كان
-           * يُعاد رسمه مع كل render فيقفز ارتفاع الصف عند وصول القيمة الحقيقية. */
-          return <span className="inline-block h-3.5 w-14 rounded bg-muted" aria-hidden />;
-        }
         return (
           <span
             className={`block max-w-[16rem] truncate text-xs ${text === "—" ? "text-muted-foreground" : "text-foreground"}`}
@@ -1585,25 +1591,21 @@ export function StatementPage() {
 
         {/* بطاقات الإجماليات الأربع — بعناوين سياقية صحيحة لكل نوع حساب */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:hidden">
+          {/* بيان 28-12: بطاقات الكشوفات بنفس منطق بطاقات سجل المبيعات — بلا
+           * `animateValue` (العداد يعيد الرسم كل إطار فيولّد اهتزازًا مع كل
+           * إبطال لحظي) وبلا `loading` (شيمر وتخفيت شفافية مع كل تحديث).
+           * القيمة تُمرر نصًا منسّقًا كي لا يتفعّل العدّاد الافتراضي. */}
           <VortexMetricCard
-            animateValue
-            tinted
-            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي الحركات" : "Total movements"}
-            value={rawRows.length}
+            value={String(rawRows.length)}
             type="count"
             subtitle={ar ? "حركة في الكشف" : "movements in statement"}
             icon={<Activity className="text-sky-500" />}
             tone="info"
           />
           <VortexMetricCard
-            animateValue
-            tinted
-            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي المدين" : "Total debit"}
-            value={totalDebit}
-            type="currency"
-            currency={currencySymbol}
+            value={toSystemDigits(money(totalDebit))}
             subtitle={
               partyType === "customer"
                 ? ar
@@ -1621,13 +1623,8 @@ export function StatementPage() {
             tone="danger"
           />
           <VortexMetricCard
-            animateValue
-            tinted
-            loading={Boolean(partyId) && isLoading}
             title={ar ? "إجمالي الدائن" : "Total credit"}
-            value={totalCredit}
-            type="currency"
-            currency={currencySymbol}
+            value={toSystemDigits(money(totalCredit))}
             subtitle={
               partyType === "customer"
                 ? ar
@@ -1645,13 +1642,8 @@ export function StatementPage() {
             tone="success"
           />
           <VortexMetricCard
-            animateValue
-            tinted
-            loading={Boolean(partyId) && isLoading}
             title={ar ? "الرصيد الختامي" : "Closing balance"}
-            value={closingBalance}
-            type="currency"
-            currency={currencySymbol}
+            value={toSystemDigits(money(closingBalance))}
             subtitle={
               isResultAligned && result
                 ? directionLabel(result.direction, partyType, lang)
@@ -1664,17 +1656,6 @@ export function StatementPage() {
             highlight
           />
         </div>
-
-        {isResultAligned && result ? (
-          <div className="print:hidden">
-            <StatementAccountInsights
-              result={result}
-              entityType={partyType}
-              lang={ar ? "ar" : "en"}
-              currencySymbol={currencySymbol}
-            />
-          </div>
-        ) : null}
 
         {partialData && warnings.length > 0 && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
@@ -1791,7 +1772,10 @@ export function StatementPage() {
               loading={isSwitchingType || loadingParties || (Boolean(partyId) && isLoading)}
               error={isError ? error : null}
               onRetry={() => void refetch()}
-              minWidth={720}
+              minWidth={980}
+              /* نفس منطق سجل المبيعات: تمرير أفقي مقصود على الشاشات الصغيرة
+               * بدل ضغط الأعمدة — يمنع اهتزاز الأعمدة أثناء التحميل والفلترة. */
+              horizontalScroll={tableUsesHorizontalScroll}
               refreshing={isFilterPending}
               infinite
               hasMore={visibleRows.length < statementRows.length}
