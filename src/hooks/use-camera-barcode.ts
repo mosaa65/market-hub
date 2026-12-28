@@ -39,6 +39,94 @@ export interface UseCameraBarcodeOptions {
 }
 
 const CAMERA_KEY = "barcode_camera_device_id";
+/** مهلة بدء الكاميرا: إن لم يصل أول إطار نجرّب قيوداً أبسط بدل التعليق. */
+const START_TIMEOUT_MS = 9000;
+
+function isPermissionError(err: unknown): boolean {
+  const text = String((err as any)?.name ?? "") + " " + String((err as any)?.message ?? err ?? "");
+  return /NotAllowed|Permission|denied|SecurityError/i.test(text);
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("StartTimeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function videoOf(elementId: string): HTMLVideoElement | null {
+  if (typeof document === "undefined") return null;
+  return document.getElementById(elementId)?.querySelector("video") ?? null;
+}
+
+/** يوقف أي بث متبقٍ في الحاوية ويفرغها (لا يُترك ضوء الكاميرا مشتعلاً). */
+function clearContainer(elementId: string) {
+  const el = typeof document === "undefined" ? null : document.getElementById(elementId);
+  if (!el) return;
+  el.querySelectorAll("video").forEach((video) => {
+    const stream = video.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+  });
+  el.replaceChildren();
+}
+
+/**
+ * html5-qrcode يضع خاصية muted كنص فقط ولا يلتقط رفض play()، فيبقى الفيديو على
+ * iOS/بعض متصفحات أندرويد متوقفاً على مستطيل أسود. نثبّت muted/playsInline ونعيد
+ * التشغيل، ثم ننتظر أبعاد إطار حقيقية.
+ */
+async function ensureVideoPlaying(elementId: string): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    const video = videoOf(elementId);
+    if (video) {
+      video.muted = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "true");
+      video.setAttribute("autoplay", "true");
+      if (video.paused) await video.play().catch(() => undefined);
+      if (video.videoWidth > 0 && video.readyState >= 2) return true;
+    }
+    await sleep(150);
+  }
+  return false;
+}
+
+async function stopScanner(scanner: any, start: Promise<unknown> | null, elementId: string) {
+  if (start) await withTimeout(start, START_TIMEOUT_MS).catch(() => undefined);
+  try {
+    if (scanner?.isScanning) await scanner.stop();
+  } catch {
+    /* already stopped */
+  }
+  try {
+    scanner?.clear();
+  } catch {
+    /* container may be gone */
+  }
+  clearContainer(elementId);
+}
+
+async function hasAnyVideoInput(): Promise<boolean> {
+  try {
+    if (!navigator.mediaDevices?.enumerateDevices) return true;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.some((d) => d.kind === "videoinput");
+  } catch {
+    return true;
+  }
+}
 
 export function useCameraBarcode({
   elementId,
@@ -71,6 +159,7 @@ export function useCameraBarcode({
   onCodeRef.current = onCode;
   onRejectedRef.current = onRejected;
   const lastRejectRef = useRef({ code: "", at: 0 });
+  const stopChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const setCameraId = useCallback((id: string) => {
     setCameraIdState(id);
@@ -85,7 +174,8 @@ export function useCameraBarcode({
       return;
     }
     let cancelled = false;
-    let instance: any = null;
+    /** المحاولة الجارية: تُنتظر قبل الإيقاف حتى لا يبقى بث كاميرا يتيم. */
+    let current: { scanner: any; start: Promise<unknown> | null } | null = null;
     setStatus("loading");
     setError(null);
     setTorchOn(false);
@@ -93,7 +183,28 @@ export function useCameraBarcode({
     setZoom(null);
     consensusRef.current.reset();
 
+    const onDecoded = (decoded: string, result: any) => {
+      const formatName: string | undefined = result?.result?.format?.formatName;
+      const verdict = judgeDecode(decoded, formatName, mode);
+      if (!verdict.accept) {
+        const now = Date.now();
+        if (verdict.code !== lastRejectRef.current.code || now - lastRejectRef.current.at > 2500) {
+          lastRejectRef.current = { code: verdict.code, at: now };
+          onRejectedRef.current?.(verdict);
+        }
+        return;
+      }
+      if (consensusRef.current.offer(verdict.code, formatName)) {
+        onCodeRef.current(verdict.code, formatName);
+      }
+    };
+
     (async () => {
+      // تشغيلة سابقة (تبديل كاميرا/إعادة محاولة/إعادة فتح سريعة) يجب أن تُطفأ وتُمسح
+      // حاويتها **قبل** أن نُدرج فيديو جديداً؛ وإلا يمسح clear() المتأخر الفيديو
+      // الجديد فتبقى الشاشة سوداء.
+      await stopChainRef.current;
+      if (cancelled) return;
       try {
         const mod = await import("html5-qrcode");
         if (cancelled) return;
@@ -106,19 +217,21 @@ export function useCameraBarcode({
               )
             : Object.values(Html5QrcodeSupportedFormats).filter((v) => typeof v === "number");
 
-        // Camera list (labels are only available after permission is granted).
+        // قائمة الكاميرات (الأسماء لا تظهر إلا بعد الإذن). فشلها لغير الإذن لا يمنع
+        // التشغيل بالكاميرا الخلفية الافتراضية.
         let list: CameraDevice[] = [];
         try {
-          list = (await Html5Qrcode.getCameras()) as CameraDevice[];
+          list = ((await Html5Qrcode.getCameras()) as CameraDevice[]) ?? [];
         } catch (err: any) {
           if (cancelled) return;
-          const name = String(err?.name ?? err ?? "");
-          setError(/NotAllowed|Permission|denied/i.test(name) ? "permission" : "start");
-          setStatus("error");
-          return;
+          if (isPermissionError(err)) {
+            setError("permission");
+            setStatus("error");
+            return;
+          }
         }
         if (cancelled) return;
-        if (!list.length) {
+        if (!list.length && !(await hasAnyVideoInput())) {
           setError("no_camera");
           setStatus("error");
           return;
@@ -126,54 +239,88 @@ export function useCameraBarcode({
         setCameras(list);
 
         const stored = list.find((c) => c.id === cameraId);
-        const videoConstraints: MediaTrackConstraints = {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          ...(stored
-            ? { deviceId: { exact: stored.id } }
-            : { facingMode: { ideal: "environment" } }),
-          // Continuous autofocus is critical for close-range linear codes.
-          advanced: [{ focusMode: "continuous" } as any],
-        };
-
-        const scanner = new Html5Qrcode(elementId, {
-          formatsToSupport: formats,
-          verbose: false,
-          experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-        });
-        instance = scanner;
-        scannerRef.current = scanner;
-
-        await scanner.start(
-          stored ? stored.id : { facingMode: "environment" },
-          { fps: 15, disableFlip: true, videoConstraints },
-          (decoded: string, result: any) => {
-            const formatName: string | undefined = result?.result?.format?.formatName;
-            const verdict = judgeDecode(decoded, formatName, mode);
-            if (!verdict.accept) {
-              const now = Date.now();
-              if (
-                verdict.code !== lastRejectRef.current.code ||
-                now - lastRejectRef.current.at > 2500
-              ) {
-                lastRejectRef.current = { code: verdict.code, at: now };
-                onRejectedRef.current?.(verdict);
-              }
-              return;
-            }
-            if (consensusRef.current.offer(verdict.code, formatName)) {
-              onCodeRef.current(verdict.code, formatName);
-            }
+        // المحاولات من الأدق إلى الأبسط: كاميرا محفوظة قد تكون فُصلت أو تغيّر معرّفها
+        // (سفاري يغيّره بين الجلسات)، وبعض الأجهزة ترفض قيود الدقة/التركيز.
+        const attempts: Array<{ source: any; constraints?: MediaTrackConstraints }> = [];
+        if (stored) {
+          attempts.push({
+            source: stored.id,
+            constraints: {
+              deviceId: { exact: stored.id },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              advanced: [{ focusMode: "continuous" } as any],
+            },
+          });
+        }
+        attempts.push({
+          source: { facingMode: "environment" },
+          constraints: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            advanced: [{ focusMode: "continuous" } as any],
           },
-          () => undefined,
-        );
-        if (cancelled) {
-          await scanner.stop().catch(() => undefined);
+        });
+        attempts.push({ source: { facingMode: "environment" } });
+        if (list[0]) attempts.push({ source: list[0].id });
+
+        let lastError: unknown = null;
+        let started = false;
+        for (const attempt of attempts) {
+          if (cancelled) return;
+          clearContainer(elementId);
+          const scanner = new Html5Qrcode(elementId, {
+            formatsToSupport: formats,
+            verbose: false,
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+          });
+          const start = scanner.start(
+            attempt.source,
+            {
+              fps: 15,
+              disableFlip: true,
+              ...(attempt.constraints ? { videoConstraints: attempt.constraints } : {}),
+            },
+            onDecoded,
+            () => undefined,
+          );
+          current = { scanner, start };
+          scannerRef.current = scanner;
+          try {
+            await withTimeout(start, START_TIMEOUT_MS);
+            if (cancelled) return;
+            // البث بدأ؛ نتأكد أن الفيديو يعرض إطارات فعلاً لا مستطيلاً أسود.
+            if (!(await ensureVideoPlaying(elementId))) {
+              throw new Error("NoFrames");
+            }
+            if (cancelled) return;
+            started = true;
+            break;
+          } catch (err) {
+            lastError = err;
+            await stopScanner(scanner, start, elementId);
+            if (scannerRef.current === scanner) scannerRef.current = null;
+            current = null;
+            if (cancelled) return;
+            if (isPermissionError(err)) break;
+            if (attempt === attempts[0] && stored) {
+              // الكاميرا المحفوظة لم تعد صالحة: ننساها ونعود للخلفية الافتراضية.
+              if (typeof window !== "undefined") localStorage.removeItem(CAMERA_KEY);
+            }
+          }
+        }
+
+        if (!started) {
+          if (cancelled) return;
+          setError(isPermissionError(lastError) ? "permission" : "start");
+          setStatus("error");
           return;
         }
         setStatus("scanning");
 
         try {
+          const scanner = current!.scanner;
           const caps = scanner.getRunningTrackCameraCapabilities();
           capabilitiesRef.current = caps;
           const torch = caps.torchFeature();
@@ -191,8 +338,7 @@ export function useCameraBarcode({
         }
       } catch (err: any) {
         if (cancelled) return;
-        const name = String(err?.name ?? err ?? "");
-        setError(/NotAllowed|Permission|denied/i.test(name) ? "permission" : "start");
+        setError(isPermissionError(err) ? "permission" : "start");
         setStatus("error");
       }
     })();
@@ -200,20 +346,14 @@ export function useCameraBarcode({
     return () => {
       cancelled = true;
       capabilitiesRef.current = null;
-      const s = instance;
-      if (scannerRef.current === s) scannerRef.current = null;
-      if (s) {
-        Promise.resolve()
-          .then(() => (s.isScanning ? s.stop() : undefined))
-          .catch(() => undefined)
-          .finally(() => {
-            try {
-              s.clear();
-            } catch {
-              /* container may be gone */
-            }
-          });
-      }
+      const run = current;
+      current = null;
+      if (run && scannerRef.current === run.scanner) scannerRef.current = null;
+      // سلسلة إيقاف: التشغيلة التالية تنتظرها قبل أن تبدأ.
+      const previous = stopChainRef.current;
+      stopChainRef.current = previous.then(() =>
+        run ? stopScanner(run.scanner, run.start, elementId) : undefined,
+      );
     };
     // cameraId is read at start; switching cameras restarts via restartKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
