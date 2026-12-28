@@ -697,9 +697,12 @@ export function StatementPage() {
       });
     }
 
-    if (quickFilter === "debit" || quickFilter === "inflow") rows = rows.filter((row) => row.debit > 0);
-    if (quickFilter === "credit" || quickFilter === "outflow") rows = rows.filter((row) => row.credit > 0);
-    if (quickFilter === "sales" && partyType === "customer") rows = rows.filter((row) => row.kind === "sale");
+    if (quickFilter === "debit" || quickFilter === "inflow")
+      rows = rows.filter((row) => row.debit > 0);
+    if (quickFilter === "credit" || quickFilter === "outflow")
+      rows = rows.filter((row) => row.credit > 0);
+    if (quickFilter === "sales" && partyType === "customer")
+      rows = rows.filter((row) => row.kind === "sale");
     if (quickFilter === "sales" && partyType === "cash")
       rows = rows.filter((row) => row.referenceType === "sales_invoice");
     if (quickFilter === "purchases") rows = rows.filter((row) => row.kind === "sale");
@@ -708,8 +711,7 @@ export function StatementPage() {
     if (quickFilter === "unpaid")
       rows = rows.filter(
         (row) =>
-          row.kind === "sale" &&
-          (row.details?.remainingAmount ?? row.remainingAmount ?? 0) > 0.004,
+          row.kind === "sale" && (row.details?.remainingAmount ?? row.remainingAmount ?? 0) > 0.004,
       );
     if (quickFilter === "cash_invoices")
       rows = rows.filter((row) => row.kind === "sale" && row.sourceKind === "informational");
@@ -1000,11 +1002,7 @@ export function StatementPage() {
         transfers: { ar: "التحويلات", en: "Transfers" },
       };
       const ql = quickLabels[quickFilter];
-      parts.push(
-        ar
-          ? `عرض: ${ql ? ql.ar : quickFilter}`
-          : `Quick: ${ql ? ql.en : quickFilter}`,
-      );
+      parts.push(ar ? `عرض: ${ql ? ql.ar : quickFilter}` : `Quick: ${ql ? ql.en : quickFilter}`);
     }
     if (movementIndex.kind) {
       parts.push(
@@ -1268,9 +1266,9 @@ export function StatementPage() {
       default: {
         const text = detailCellText(row, key, lang);
         if (text === "—" && detailsLoading) {
-          return (
-            <span className="inline-block h-3 w-14 animate-pulse rounded bg-muted" aria-hidden />
-          );
+          /* بيان 24-12: عنصر نائب ثابت بلا نبض (animate-pulse) — النبض كان
+           * يُعاد رسمه مع كل render فيقفز ارتفاع الصف عند وصول القيمة الحقيقية. */
+          return <span className="inline-block h-3.5 w-14 rounded bg-muted" aria-hidden />;
         }
         return (
           <span
@@ -1413,7 +1411,10 @@ export function StatementPage() {
     }
     for (const def of filterDefinitions) {
       if (def.key === "date" || def.key === "include_zero") continue;
-      if (partyType === "cash" && (def.key === "party_balance" || def.key === "party_balance_state"))
+      if (
+        partyType === "cash" &&
+        (def.key === "party_balance" || def.key === "party_balance_state")
+      )
         continue;
       const value = recordFilters[def.key];
       if (value == null || value === "") continue;

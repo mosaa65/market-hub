@@ -208,9 +208,9 @@ export function RecordsView<T>({
           <>
             <div
               className={cn(
-                refreshing || (loading && rows.length > 0)
-                  ? "opacity-70 transition-opacity pointer-events-none"
-                  : undefined,
+                /* بيان 24-12: أزلنا خفض الشفافية أثناء إعادة الجلب الخلفي — كانت
+                 * تجعل القائمة تومض مع كل إبطال لحظي. */
+                loading && rows.length > 0 ? "pointer-events-none" : undefined,
               )}
             >
               {viewMode === "cards" ? (
