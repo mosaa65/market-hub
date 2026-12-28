@@ -20,7 +20,9 @@ function PurchaseInvoiceRoutePage() {
   const { editId, supplierId, productId } = Route.useSearch();
   return (
     <ModuleGuard moduleId="purchases">
-      <PurchaseInvoiceComposer editInvoiceId={editId} initialSupplierId={supplierId}
+      <PurchaseInvoiceComposer
+        editInvoiceId={editId}
+        initialSupplierId={supplierId}
         initialProductId={productId}
       />
     </ModuleGuard>
