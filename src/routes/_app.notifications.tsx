@@ -53,6 +53,8 @@ interface AlertItem {
   meta?: string;
   severity: "danger" | "warn" | "info";
   actionUrl: string;
+  /** معاملات الرابط، مثل الصنف المطلوب شراؤه في فاتورة المشتريات. */
+  actionSearch?: Record<string, string>;
   actionLabel: string;
   isBackupReminder?: boolean;
 }
@@ -116,8 +118,9 @@ function NotificationsPage() {
             title: name,
             sub: isAr ? "نفد رصيد المخزون تماماً (0 متوفر)" : "Completely out of stock (0 on hand)",
             severity: "danger",
-            actionUrl: "/inventory",
-            actionLabel: isAr ? "طلب توريد" : "Order stock",
+            actionUrl: "/purchase-invoice",
+            actionSearch: { productId: p.id },
+            actionLabel: isAr ? "شراء" : "Purchase",
           });
         } else if (q <= min && min > 0) {
           items.push({
@@ -550,6 +553,7 @@ function NotificationsPage() {
                         ) : (
                           <Link
                             to={alert.actionUrl}
+                            search={alert.actionSearch}
                             className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all active:scale-95 shadow-xs"
                           >
                             <span>{alert.actionLabel}</span>
