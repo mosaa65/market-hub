@@ -20,6 +20,7 @@ import { HrModule } from "./modules/hr/hr.module";
 import { GoogleDriveBackupModule } from "./modules/google-drive-backup/google-drive-backup.module";
 import { CashierModule } from "./modules/cashier/cashier.module";
 import { FinanceMaintenanceModule } from "./modules/finance-maintenance/finance-maintenance.module";
+import { PersonalLedgerModule } from "./modules/personal-ledger/personal-ledger.module";
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { FinanceMaintenanceModule } from "./modules/finance-maintenance/finance-
     GoogleDriveBackupModule,
     CashierModule,
     FinanceMaintenanceModule,
+    PersonalLedgerModule,
   ],
 })
 export class AppModule {}

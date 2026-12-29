@@ -1370,6 +1370,69 @@ export const nestApi = {
       ),
   },
 
+  /** دفتر شخصي مستقل لصاحب المنشأة؛ لا يكتب في حسابات المنشأة أو خزائنها. */
+  personalLedger: {
+    listParties: () =>
+      request<{ ok: true; parties: import("@/lib/personal-ledger/types").PersonalLedgerParty[] }>(
+        "personal-ledger/parties/list",
+        { method: "POST", body: JSON.stringify({}) },
+      ),
+    createParty: (dto: {
+      name: string;
+      phone?: string | null;
+      notes?: string | null;
+      requestKey: string;
+      openingBalance?: {
+        amount: number;
+        currencyCode: string;
+        side: "RECEIVABLE" | "PAYABLE";
+        date: string;
+      } | null;
+    }) =>
+      request<{ ok: true; partyId: string; openingVoucherNumber: string | null; duplicate: boolean }>(
+        "personal-ledger/parties/create",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    updateParty: (dto: {
+      partyId: string;
+      name: string;
+      phone?: string | null;
+      notes?: string | null;
+      isActive: boolean;
+    }) =>
+      request<{ ok: true; partyId: string }>("personal-ledger/parties/update", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    listVouchers: (filters: import("@/lib/personal-ledger/types").PersonalVoucherListFilters = {}) =>
+      request<{ ok: true; vouchers: import("@/lib/personal-ledger/types").PersonalLedgerVoucher[] }>(
+        "personal-ledger/vouchers/list",
+        { method: "POST", body: JSON.stringify(filters) },
+      ),
+    createVoucher: (dto: {
+      partyId: string;
+      voucherType: "RECEIPT" | "PAYMENT";
+      relationType: "LOAN_GIVEN" | "LOAN_RECEIVED" | "FUNDS_HELD" | "REPAYMENT_RECEIVED" | "REPAYMENT_PAID" | "FUNDS_RETURNED";
+      voucherDate: string;
+      amount: number;
+      currencyCode: string;
+      paymentMethod: "CASH" | "BANK" | "WALLET" | "OTHER";
+      referenceNo?: string | null;
+      description?: string;
+      notes?: string | null;
+      requestKey: string;
+    }) =>
+      request<{ ok: true; voucherId: string; voucherNumber: string; duplicate: boolean }>(
+        "personal-ledger/vouchers/create",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    reverseVoucher: (dto: { voucherId: string; reason: string }) =>
+      request<{ ok: true; voucherId: string; voucherNumber: string }>(
+        "personal-ledger/vouchers/reverse",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+  },
+
   treasury: {
     recordCustomerPayment: async (dto: {
       customerId: string;

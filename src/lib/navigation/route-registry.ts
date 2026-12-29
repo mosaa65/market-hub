@@ -34,6 +34,7 @@ export type RouteCategory =
   | "treasury"
   | "opening_balances"
   | "owner_drawings"
+  | "personal_ledger"
   | "hr"
   | "production"
   | "milling"
@@ -1222,6 +1223,58 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "core",
     requiredRoles: FINANCE,
     i18nKey: "nav.owner_drawing_new",
+  },
+  {
+    id: "personal-ledger",
+    path: "/personal-ledger",
+    titleAr: "دفتر المالك الشخصي",
+    titleEn: "Owner's Personal Ledger",
+    descriptionAr: "سجل خاص مستقل لأموال المالك وأطرافه وسندات القبض والصرف الشخصية",
+    descriptionEn: "A private, separate record of the owner's personal parties and receipts/payments",
+    keywords: ["دفتر شخصي", "دفتر المالك", "أموال شخصية", "سند قبض شخصي", "سند صرف شخصي", "personal ledger"],
+    category: "personal_ledger",
+    moduleId: "core",
+    requiredRoles: ["owner"],
+    i18nKey: "nav.personal_ledger",
+  },
+  {
+    id: "personal-ledger-parties",
+    path: "/personal-ledger/parties",
+    titleAr: "أطراف الدفتر الشخصي",
+    titleEn: "Personal Ledger Parties",
+    descriptionAr: "أشخاص لهم أو عليهم مبالغ شخصية خارج حسابات المنشأة",
+    descriptionEn: "People with personal amounts owed to or by the owner, outside company accounts",
+    keywords: ["أشخاص", "أطراف", "ذمم شخصية", "كشف شخص", "personal parties"],
+    category: "personal_ledger",
+    moduleId: "core",
+    requiredRoles: ["owner"],
+    i18nKey: "nav.personal_ledger_parties",
+  },
+  {
+    id: "personal-ledger-receipt-new",
+    path: "/personal-ledger/receipt/new",
+    titleAr: "سند قبض شخصي جديد",
+    titleEn: "New Personal Receipt",
+    descriptionAr: "تسجيل مبلغ استلمه صاحب المنشأة لحسابه الشخصي",
+    descriptionEn: "Record money personally received by the owner",
+    keywords: ["قبض شخصي", "استلام شخصي", "personal receipt"],
+    category: "personal_ledger",
+    moduleId: "core",
+    requiredRoles: ["owner"],
+    sidebarParentId: "personal-ledger",
+  },
+  {
+    id: "personal-ledger-payment-new",
+    path: "/personal-ledger/payment/new",
+    titleAr: "سند صرف شخصي جديد",
+    titleEn: "New Personal Payment",
+    descriptionAr: "تسجيل مبلغ دفعه صاحب المنشأة من أمواله الشخصية",
+    descriptionEn: "Record money personally paid by the owner",
+    keywords: ["صرف شخصي", "دفع شخصي", "personal payment"],
+    category: "personal_ledger",
+    moduleId: "core",
+    requiredRoles: ["owner"],
+    sidebarParentId: "personal-ledger",
   },
   {
     id: "daily-journal",
