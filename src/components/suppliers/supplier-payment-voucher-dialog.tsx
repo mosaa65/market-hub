@@ -16,7 +16,19 @@ import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { Wallet } from "lucide-react";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
+import {
+  computeVoucherSettlementInBase,
+  convertBaseToVoucherCurrency,
+  isAmountExceedingBaseLimit,
+  resolveVoucherCurrencyContext,
+} from "@/lib/currency/voucher-currency";
+import { money, resolveCurrencySymbol } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -45,6 +57,8 @@ interface SuccessVoucherState {
   bankAccountName?: string | null;
   notes?: string;
   remainingBalance: number;
+  currencyCode: string;
+  currencySymbol: string;
 }
 
 export interface SupplierPaymentVoucherDialogProps {
@@ -85,6 +99,8 @@ export function SupplierPaymentVoucherDialog({
   const isAr = lang === "ar";
   const qc = useQueryClient();
   const { currencySymbol } = useCompanyCurrency();
+  const { baseCurrency } = useCurrencies();
+  const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const { cashboxes } = useCashboxes();
   const { accounts: bankAccounts } = useCompanyBankAccounts();
 
@@ -183,6 +199,51 @@ export function SupplierPaymentVoucherDialog({
       )
     : 0;
 
+  const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCode, paymentDate);
+  const currencyCtx = resolveVoucherCurrencyContext({
+    selectedCurrencyCode: settlement.currencyCode,
+    baseCurrency: baseCode,
+    exchangeRate: effectiveRate.rate,
+    rateReady: effectiveRate.rateReady,
+  });
+  const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
+  const formatLimitPair = (baseLimit: number) => {
+    if (currencyCtx.isForeign && currencyCtx.rateReady) {
+      const converted = convertBaseToVoucherCurrency(baseLimit, currencyCtx);
+      if (converted != null) {
+        return `${money(converted, currencyCtx.selectedCode)} (${money(baseLimit, currencyCtx.baseCode)})`;
+      }
+    }
+    return money(baseLimit, currencyCtx.baseCode);
+  };
+  const numAmount = toNumberOrNull(amount) ?? 0;
+  const referenceBaseForSnap = selectedInvoice
+    ? selectedInvoiceRemaining
+    : currentSupplier && currentSupplier.balance > 0
+      ? currentSupplier.balance
+      : null;
+  const enteredAmountInBase =
+    numAmount > 0
+      ? computeVoucherSettlementInBase({
+          enteredAmount: numAmount,
+          ctx: currencyCtx,
+          referenceBaseAmount: referenceBaseForSnap,
+        })
+      : 0;
+  const isOverpayingInvoice = Boolean(
+    selectedInvoice &&
+      !rateUnavailable &&
+      isAmountExceedingBaseLimit(numAmount, selectedInvoiceRemaining, currencyCtx),
+  );
+  const convertedSupplierBalance =
+    currentSupplier && currencyCtx.isForeign && currencyCtx.rateReady
+      ? convertBaseToVoucherCurrency(Math.abs(currentSupplier.balance), currencyCtx)
+      : null;
+  const convertedInvoiceRemaining =
+    selectedInvoice && currencyCtx.isForeign && currencyCtx.rateReady
+      ? convertBaseToVoucherCurrency(selectedInvoiceRemaining, currencyCtx)
+      : null;
+
   const resolveVoucherVessel = (input: {
     cashbox_id?: string | null;
     bank_account_id?: string | null;
@@ -231,17 +292,24 @@ export function SupplierPaymentVoucherDialog({
       return;
     }
 
-    const numAmount = toNumberOrNull(amount) ?? 0;
     if (!numAmount || numAmount <= 0) {
       toast.error(isAr ? "يرجى إدخال مبلغ صحيح أكبر من الصفر" : "Please enter a valid amount");
       return;
     }
-
-    if (selectedInvoice && numAmount > selectedInvoiceRemaining + 0.001) {
+    if (rateUnavailable) {
       toast.error(
         isAr
-          ? `المبلغ يتجاوز متبقي الفاتورة (${selectedInvoiceRemaining}). للتسديد الأكبر اختر سداد عام.`
-          : `Amount exceeds invoice remaining (${selectedInvoiceRemaining}). Choose a general payment for a larger amount.`,
+          ? `لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}.`
+          : `No active exchange rate for ${currencyCtx.selectedCode} to ${currencyCtx.baseCode}.`,
+      );
+      return;
+    }
+    if (selectedInvoice && isOverpayingInvoice) {
+      const formattedLimit = formatLimitPair(selectedInvoiceRemaining);
+      toast.error(
+        isAr
+          ? `المبلغ يتجاوز متبقي الفاتورة (${formattedLimit}). للتسديد الأكبر اختر سداد عام.`
+          : `Amount exceeds invoice remaining (${formattedLimit}). Choose a general payment for a larger amount.`,
       );
       return;
     }
@@ -253,8 +321,8 @@ export function SupplierPaymentVoucherDialog({
           supplierId: selectedSupplierId,
           invoiceId: selectedInvoiceId || null,
           amount: numAmount,
-          currencyCode: settlement.currencyCode || null,
-          exchangeRate: settlement.exchangeRate ?? null,
+          currencyCode: currencyCtx.selectedCode,
+          exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
           paymentDate,
           paymentMethod: payment.legacyMethod,
           paymentMethodId: payment.methodId,
@@ -281,7 +349,10 @@ export function SupplierPaymentVoucherDialog({
 
       await qc.invalidateQueries({ queryKey: supplierKeys.all });
 
-      const remainingBal = Number(res.newBalance);
+      const remainingBal =
+        typeof res.newBalance === "number"
+          ? Number(res.newBalance)
+          : (currentSupplier?.balance ?? 0) - (enteredAmountInBase ?? 0);
       const { cashboxName, bankName } = resolveVoucherVessel({
         cashbox_id: settlement.cashboxId || null,
         bank_account_id: settlement.bankAccountId || null,
@@ -301,6 +372,10 @@ export function SupplierPaymentVoucherDialog({
         bankAccountName: bankName,
         notes: notes.trim() || undefined,
         remainingBalance: remainingBal,
+        currencyCode: currencyCtx.selectedCode,
+        currencySymbol: currencyCtx.isForeign
+          ? resolveCurrencySymbol(currencyCtx.selectedCode)
+          : currencySymbol,
       });
 
       onOpenChange(false);
@@ -360,6 +435,39 @@ export function SupplierPaymentVoucherDialog({
                 }))}
                 className="w-full"
               />
+              {currentSupplier && (
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
+                  <span className="truncate text-[11px] font-semibold text-muted-foreground">
+                    {currentSupplier.balance < 0
+                      ? isAr
+                        ? "الرصيد المدفوع مقدمًا للمورد"
+                        : "Prepaid balance"
+                      : isAr
+                        ? "المبلغ المستحق للمورد"
+                        : "Amount due to supplier"}
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 flex-wrap items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold tabular-nums shadow-2xs [unicode-bidi:isolate]",
+                      currentSupplier.balance < 0
+                        ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "border-amber-400/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                    )}
+                  >
+                    <Wallet className="size-3 opacity-70" aria-hidden />
+                    {convertedSupplierBalance != null ? (
+                      <>
+                        <span>{money(convertedSupplierBalance, currencyCtx.selectedCode)}</span>
+                        <span className="font-normal opacity-80">
+                          ({money(Math.abs(currentSupplier.balance), currencyCtx.baseCode)})
+                        </span>
+                      </>
+                    ) : (
+                      <span>{money(Math.abs(currentSupplier.balance), currencyCtx.baseCode)}</span>
+                    )}
+                  </span>
+                </div>
+              )}
               {effectiveInvoices.length > 0 && (
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-foreground">
@@ -386,7 +494,11 @@ export function SupplierPaymentVoucherDialog({
                   {selectedInvoice && (
                     <p className="text-[11px] text-muted-foreground">
                       {isAr ? "متبقي الفاتورة المحددة:" : "Selected invoice remaining:"}{" "}
-                      {selectedInvoiceRemaining}
+                      <span className="font-mono font-bold text-foreground [unicode-bidi:isolate]">
+                        {convertedInvoiceRemaining != null
+                          ? `${money(convertedInvoiceRemaining, currencyCtx.selectedCode)} (${money(selectedInvoiceRemaining, currencyCtx.baseCode)})`
+                          : money(selectedInvoiceRemaining, currencyCtx.baseCode)}
+                      </span>
                     </p>
                   )}
                 </div>
@@ -415,13 +527,22 @@ export function SupplierPaymentVoucherDialog({
                   }
                 : null
           }
+          amountHint={
+            isOverpayingInvoice ? (
+              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                {isAr
+                  ? `المبلغ يتجاوز متبقي الفاتورة (${formatLimitPair(selectedInvoiceRemaining)})`
+                  : `Amount exceeds invoice remaining (${formatLimitPair(selectedInvoiceRemaining)})`}
+              </p>
+            ) : undefined
+          }
           balancePreview={
-            currentSupplier
+            currentSupplier && enteredAmountInBase != null
               ? (() => {
-                  const after = currentSupplier.balance - (toNumberOrNull(amount) ?? 0);
+                  const after = currentSupplier.balance - enteredAmountInBase;
                   if (after > 0.001)
                     return {
-                      label: isAr ? "المتبقي للمورد بعد السند" : "Remaining due",
+                      label: isAr ? "المتبقي المستحق للمورد" : "Remaining due to supplier",
                       value: after,
                       tone: "due" as const,
                     };
@@ -448,7 +569,9 @@ export function SupplierPaymentVoucherDialog({
           isSubmitting={saving}
           disabled={
             !selectedSupplierId ||
-            (toNumberOrNull(amount) ?? 0) <= 0 ||
+            numAmount <= 0 ||
+            rateUnavailable ||
+            isOverpayingInvoice ||
             (payment.needsReference && !payment.reference)
           }
         />
@@ -460,7 +583,7 @@ export function SupplierPaymentVoucherDialog({
           onClose={() => setSuccessVoucher(null)}
           title={isAr ? "تم إصدار سند الصرف بنجاح" : "Payment Voucher Issued"}
           amount={successVoucher.amount}
-          currency={currencySymbol}
+          currency={successVoucher.currencySymbol}
           referenceNumber={successVoucher.voucherNumber}
           customer={{
             id: "",
@@ -487,7 +610,7 @@ export function SupplierPaymentVoucherDialog({
                 voucherNumber: successVoucher.voucherNumber,
                 date: successVoucher.date,
                 amount: successVoucher.amount,
-                currency: currencySymbol,
+                currency: successVoucher.currencySymbol,
                 method: successVoucher.method,
                 supplier: {
                   name: successVoucher.supplierName,

@@ -24,7 +24,16 @@ import {
   type VoucherVesselPreset,
 } from "@/components/vouchers/party-voucher-form";
 import { useFinancialPosting } from "@/hooks/use-financial-posting";
+import { useCurrencies } from "@/hooks/use-currencies";
+import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { refundCustomerCreditFn } from "@/functions/treasury/refund-customer-credit";
+import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
+import {
+  computeVoucherSettlementInBase,
+  convertBaseToVoucherCurrency,
+  isAmountExceedingBaseLimit,
+  resolveVoucherCurrencyContext,
+} from "@/lib/currency/voucher-currency";
 import { money } from "@/lib/format";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -56,6 +65,8 @@ export interface CollectionReceipt {
   notes?: string;
   cashboxName?: string | null;
   bankAccountName?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
 }
 
 export interface VortexCollectionSheetProps {
@@ -124,11 +135,28 @@ export function VortexCollectionSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customer?.id, voucherKind, initialInvoiceId]);
 
+  const { baseCurrency } = useCurrencies();
+  const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
+  const effectiveRate = useEffectiveRate(payment.settlement.currencyCode ?? "", baseCode, paymentDate);
+  const currencyCtx = resolveVoucherCurrencyContext({
+    selectedCurrencyCode: payment.settlement.currencyCode,
+    baseCurrency: baseCode,
+    exchangeRate: effectiveRate.rate,
+    rateReady: effectiveRate.rateReady,
+  });
+  const formatLimitPair = (baseLimit: number) => {
+    if (currencyCtx.isForeign && currencyCtx.rateReady) {
+      const converted = convertBaseToVoucherCurrency(baseLimit, currencyCtx);
+      if (converted != null) {
+        return `${money(converted, currencyCtx.selectedCode)} (${money(baseLimit, currencyCtx.baseCode)})`;
+      }
+    }
+    return money(baseLimit, currencyCtx.baseCode);
+  };
+
   const currentBalance = customer?.balance || 0;
   const availableCredit = currentBalance < 0 ? Math.round(-currentBalance * 100) / 100 : 0;
   const payAmount = toNumberOrNull(amount) ?? 0;
-  const balanceAfter = isPayout ? currentBalance + payAmount : currentBalance - payAmount;
-  const isOverPayout = isPayout && payAmount > availableCredit + 0.001;
 
   const isInvoiceSpecific = !isPayout && Boolean(initialInvoiceId);
   const targetInvoiceRemaining = useMemo(() => {
@@ -137,10 +165,35 @@ export function VortexCollectionSheet({
     if (inv) return Math.max(0, Number(inv.total) - Number(inv.paid));
     return currentBalance > 0 ? currentBalance : null;
   }, [initialInvoiceId, invoices, currentBalance]);
+
+  const referenceBaseForSnap = isPayout
+    ? availableCredit
+    : isInvoiceSpecific && targetInvoiceRemaining != null
+      ? targetInvoiceRemaining
+      : currentBalance > 0
+        ? currentBalance
+        : null;
+  const payAmountInBase =
+    payAmount > 0
+      ? computeVoucherSettlementInBase({
+          enteredAmount: payAmount,
+          ctx: currencyCtx,
+          referenceBaseAmount: referenceBaseForSnap,
+        })
+      : 0;
+  const effectivePayInBase = payAmountInBase ?? 0;
+  const balanceAfter = isPayout
+    ? currentBalance + effectivePayInBase
+    : currentBalance - effectivePayInBase;
+  const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
+
+  const isOverPayout =
+    isPayout && !rateUnavailable && isAmountExceedingBaseLimit(payAmount, availableCredit, currencyCtx);
   const isOverpayingInvoice =
     isInvoiceSpecific &&
+    !rateUnavailable &&
     targetInvoiceRemaining != null &&
-    payAmount > targetInvoiceRemaining + 0.001;
+    isAmountExceedingBaseLimit(payAmount, targetInvoiceRemaining, currencyCtx);
 
   const missingReference = payment.needsReference && !payment.reference;
 
@@ -154,12 +207,23 @@ export function VortexCollectionSheet({
         ? { label: "سداد كامل المستحق", amount: currentBalance }
         : null;
 
+  const convertedCurrentBalance =
+    currencyCtx.isForeign && currencyCtx.rateReady
+      ? convertBaseToVoucherCurrency(Math.abs(currentBalance), currencyCtx)
+      : null;
+  const convertedInvoiceRemaining =
+    targetInvoiceRemaining != null && currencyCtx.isForeign && currencyCtx.rateReady
+      ? convertBaseToVoucherCurrency(targetInvoiceRemaining, currencyCtx)
+      : null;
+
   const balancePreview =
-    balanceAfter < -0.001
-      ? { label: "الرصيد الدائن للعميل بعد السند", value: balanceAfter, tone: "credit" as const }
-      : balanceAfter > 0.001
-        ? { label: "المتبقي المستحق على العميل", value: balanceAfter, tone: "due" as const }
-        : { label: "الرصيد بعد السند", value: 0, tone: "settled" as const };
+    payAmountInBase == null
+      ? null
+      : balanceAfter < -0.001
+        ? { label: "الرصيد الدائن للعميل بعد السند", value: balanceAfter, tone: "credit" as const }
+        : balanceAfter > 0.001
+          ? { label: "المتبقي المستحق على العميل", value: balanceAfter, tone: "due" as const }
+          : { label: "الرصيد بعد السند", value: 0, tone: "settled" as const };
 
   const invalidateCustomer = () => {
     for (const key of ["customers", "customer", "customer-ledger", "treasury", "payments"]) {
@@ -171,14 +235,18 @@ export function VortexCollectionSheet({
     e.preventDefault();
     if (!customer || payAmount <= 0 || missingReference || isSubmitting) return;
 
+    if (rateUnavailable) {
+      toast.error(`لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}.`);
+      return;
+    }
     if (isOverpayingInvoice && targetInvoiceRemaining != null) {
       toast.error(
-        `لا يمكن أن يتجاوز المبلغ متبقي الفاتورة (${money(targetInvoiceRemaining)}). للسداد بمبلغ أكبر، سجّل سند قبض عام من بطاقة العميل.`,
+        `لا يمكن أن يتجاوز المبلغ متبقي الفاتورة (${formatLimitPair(targetInvoiceRemaining)}). للسداد بمبلغ أكبر، سجّل سند قبض عام من بطاقة العميل.`,
       );
       return;
     }
     if (isOverPayout) {
-      toast.error(`المبلغ يتجاوز الرصيد الدائن للعميل (${money(availableCredit)}).`);
+      toast.error(`المبلغ يتجاوز الرصيد الدائن للعميل (${formatLimitPair(availableCredit)}).`);
       return;
     }
 
@@ -199,8 +267,8 @@ export function VortexCollectionSheet({
           data: {
             customerId: customer.id,
             amount: payAmount,
-            currencyCode: settlement.currencyCode || null,
-            exchangeRate: settlement.exchangeRate ?? null,
+            currencyCode: currencyCtx.selectedCode,
+            exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
             paymentMethod: payment.legacyMethod,
             paymentMethodId: methodId,
             cashboxId: settlement.cashboxId || null,
@@ -212,7 +280,9 @@ export function VortexCollectionSheet({
         });
         voucherNumber = res.voucherNumber;
         if (typeof res.newBalance === "number") remainingBalance = res.newBalance;
-        toast.success(`تم إصدار سند صرف العميل ${voucherNumber ?? ""} بمبلغ ${money(payAmount)}`);
+        toast.success(
+          `تم إصدار سند صرف العميل ${voucherNumber ?? ""} بمبلغ ${money(payAmount, currencyCtx.selectedCode)}`,
+        );
       } else {
         const res = onSavePayment
           ? await onSavePayment({
@@ -222,8 +292,8 @@ export function VortexCollectionSheet({
               collectionMode: "receivable",
               paymentDate,
               reference: reference || undefined,
-              currencyCode: settlement.currencyCode || null,
-              exchangeRate: settlement.exchangeRate ?? null,
+              currencyCode: currencyCtx.selectedCode,
+              exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
               cashboxId: settlement.cashboxId || null,
               bankAccountId: settlement.bankAccountId || null,
               notes: voucherNotes || undefined,
@@ -246,8 +316,8 @@ export function VortexCollectionSheet({
               reference: reference || null,
               note: trimmedNotes || null,
               collectionMode: "receivable",
-              currencyCode: settlement.currencyCode || null,
-              exchangeRate: settlement.exchangeRate ?? null,
+              currencyCode: currencyCtx.selectedCode,
+              exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
             });
         voucherNumber = res?.receiptNumber;
       }
@@ -269,6 +339,8 @@ export function VortexCollectionSheet({
         notes: voucherNotes || undefined,
         cashboxName: settlement.cashboxName || null,
         bankAccountName: settlement.bankAccountName || null,
+        currencyCode: currencyCtx.selectedCode,
+        exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
       };
       setReceipt(newReceipt);
       onSuccess?.(newReceipt);
@@ -346,6 +418,8 @@ export function VortexCollectionSheet({
             remainingBalance: receipt.remainingBalance,
             cashboxName: receipt.cashboxName,
             bankAccountName: receipt.bankAccountName,
+            currencyCode: receipt.currencyCode,
+            exchangeRate: receipt.exchangeRate,
           }}
         />
       ) : (
@@ -356,17 +430,27 @@ export function VortexCollectionSheet({
           header={
             <>
               {partySelection}
-              {customer && !partySelection && (
-                <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
+              {customer && (
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    <PartyAvatar name={customer.name ?? ""} className="size-8 text-xs" />
-                    <span className="truncate text-xs font-bold text-foreground">
-                      {customer.name ?? ""}
-                    </span>
+                    {!partySelection ? (
+                      <>
+                        <PartyAvatar name={customer.name ?? ""} className="size-8 text-xs" />
+                        <span className="truncate text-xs font-bold text-foreground">
+                          {customer.name ?? ""}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="truncate text-[11px] font-semibold text-muted-foreground">
+                        {currentBalance < 0
+                          ? "الرصيد الدائن للعميل"
+                          : "المبلغ المستحق على العميل"}
+                      </span>
+                    )}
                   </div>
                   <span
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold tabular-nums shadow-2xs [unicode-bidi:isolate]",
+                      "inline-flex shrink-0 flex-wrap items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold tabular-nums shadow-2xs [unicode-bidi:isolate]",
                       currentBalance < 0
                         ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                         : "border-amber-400/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
@@ -374,8 +458,17 @@ export function VortexCollectionSheet({
                     title={currentBalance < 0 ? "رصيد دائن للعميل" : "مستحق على العميل"}
                   >
                     <Wallet className="size-3 opacity-70" aria-hidden />
-                    {currentBalance < 0 ? "دائن " : ""}
-                    {money(Math.abs(currentBalance))}
+                    {currentBalance < 0 && !partySelection ? "دائن " : ""}
+                    {convertedCurrentBalance != null ? (
+                      <>
+                        <span>{money(convertedCurrentBalance, currencyCtx.selectedCode)}</span>
+                        <span className="font-normal opacity-80">
+                          ({money(Math.abs(currentBalance), currencyCtx.baseCode)})
+                        </span>
+                      </>
+                    ) : (
+                      <span>{money(Math.abs(currentBalance), currencyCtx.baseCode)}</span>
+                    )}
                   </span>
                 </div>
               )}
@@ -396,7 +489,7 @@ export function VortexCollectionSheet({
             <>
               {isOverPayout && (
                 <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                  المبلغ يتجاوز الرصيد الدائن للعميل ({money(availableCredit)})
+                  المبلغ يتجاوز الرصيد الدائن للعميل ({formatLimitPair(availableCredit)})
                 </p>
               )}
               {isPayout && availableCredit <= 0 && (
@@ -405,11 +498,13 @@ export function VortexCollectionSheet({
                 </p>
               )}
               {isInvoiceSpecific && targetInvoiceRemaining != null && (
-                <p className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <p className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span>
                     متبقي الفاتورة:{" "}
-                    <span className="font-mono font-bold text-foreground">
-                      {money(targetInvoiceRemaining)}
+                    <span className="font-mono font-bold text-foreground [unicode-bidi:isolate]">
+                      {convertedInvoiceRemaining != null
+                        ? `${money(convertedInvoiceRemaining, currencyCtx.selectedCode)} (${money(targetInvoiceRemaining, currencyCtx.baseCode)})`
+                        : money(targetInvoiceRemaining, currencyCtx.baseCode)}
                     </span>
                   </span>
                   {isOverpayingInvoice && (
@@ -432,6 +527,7 @@ export function VortexCollectionSheet({
           disabled={
             !customer ||
             payAmount <= 0 ||
+            rateUnavailable ||
             missingReference ||
             isOverpayingInvoice ||
             isOverPayout ||
