@@ -17,6 +17,7 @@
  *   view     table | grouped | chart
  */
 import { isCompareMode, isValidDay, type ReportCompareMode } from "./report-period";
+import { COLLECTION_FILTER_FROM_CODE } from "./execution/calculations/customer-sales";
 
 export type ReportUrlView = "table" | "grouped" | "chart";
 
@@ -185,12 +186,22 @@ export function toServerFilters(state: ReportUrlState): Record<string, unknown> 
   if (state.paymentMethods.length) filters.paymentMethods = state.paymentMethods;
   if (state.statuses.length) filters.statuses = state.statuses;
   if (state.categoryIds?.length) filters.categoryIds = state.categoryIds;
+  const csCode = state.params?.cs;
+  if (csCode && COLLECTION_FILTER_FROM_CODE[csCode]) {
+    filters.collectionStatus = COLLECTION_FILTER_FROM_CODE[csCode];
+  }
+  if (state.params?.xw === 1) {
+    filters.excludeWalkIn = true;
+  }
+  if (typeof state.params?.ms === "number" && Number.isFinite(state.params.ms) && state.params.ms > 0) {
+    filters.minNetSales = state.params.ms;
+  }
   return filters;
 }
 
 /** عدد الفلاتر المفعّلة غير الفترة والبحث (للشارة على زر الفلترة). */
 export function countEntityFilters(state: ReportUrlState): number {
-  return [
+  const base = [
     state.customerIds,
     state.supplierIds,
     state.productIds,
@@ -199,4 +210,9 @@ export function countEntityFilters(state: ReportUrlState): number {
     state.statuses,
     state.categoryIds ?? [],
   ].filter((values) => values.length > 0).length;
+  const paramCount =
+    (state.params?.cs && COLLECTION_FILTER_FROM_CODE[state.params.cs] ? 1 : 0) +
+    (state.params?.xw === 1 ? 1 : 0) +
+    (typeof state.params?.ms === "number" && state.params.ms > 0 ? 1 : 0);
+  return base + paramCount;
 }

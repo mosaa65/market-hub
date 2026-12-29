@@ -39,6 +39,12 @@ import {
   summarizeDailySettlement,
 } from "./calculations/sales-summary";
 import {
+  enrichCustomerSalesRows,
+  filterCustomerSalesRows,
+  hasCustomerPostFilter,
+  recomputeCustomerSalesMetrics,
+} from "./calculations/customer-sales";
+import {
   canViewReportCost,
   fetchAllReportRows,
   paginationSchema,
@@ -279,12 +285,14 @@ export async function computeSalesGrouped(
   sortField: string,
   sortOrder: "asc" | "desc",
 ) {
+  const isCustomerOnly = dimensions.length === 1 && dimensions[0] === "customer";
+  const lineFilters = isCustomerOnly ? { ...filters, search: undefined } : filters;
   const [lines, returnLines] = await Promise.all([
     fetchRowsKeyset<Record<string, any>>(supabase, {
       source: "sales_register",
       columns: SALES_LINE_COLUMNS,
       key: "invoice_item_id",
-      apply: (query) => applySalesLineFilters(query, filters),
+      apply: (query) => applySalesLineFilters(query, lineFilters),
       context: "SalesGrouped",
     }),
     // البحث النصي وفلتر طريقة الدفع يخصّان الفاتورة؛ يُطبّقان على المرتجع عبر فاتورته.
@@ -340,7 +348,7 @@ export async function computeSalesGrouped(
       if (!statusIncluded(status, filters)) return [];
       const method = original?.payment_method ?? header?.payment_method ?? null;
       if (paymentFilter && !paymentFilter.includes(method)) return [];
-      if (term) {
+      if (term && !isCustomerOnly) {
         const haystack = [header?.invoice_number, row.item_name, row.item_name_ar, row.sku]
           .filter(Boolean)
           .join(" ")
@@ -476,41 +484,81 @@ export async function computeSalesGrouped(
     },
   });
 
-  // تجميع حسب العميل وحده: يُضاف المسدد والمتبقي من فواتير الفترة لكل عميل.
+  // تجميع حسب العميل وحده: يُضاف المسدد والمتبقي والهاتف وحصة المبيعات وحالة التحصيل.
   let collections: { paid: number; remaining: number; invoicesTotal: number } | null = null;
-  if (dimensions.length === 1 && dimensions[0] === "customer") {
+  let finalRows: Record<string, any>[] = aggregated.rows;
+  if (isCustomerOnly) {
     collections = await attachCustomerCollections(supabase, aggregated.rows, lines);
+    const customerIds = aggregated.rows
+      .map((row) => String(row.id ?? ""))
+      .filter((id) => id && id !== "walk-in");
+    const customerRecords = await fetchRowsByIds<{ id: string; name?: string | null; phone?: string | null }>(
+      supabase,
+      {
+        source: "customers",
+        columns: ["id", "name", "phone"],
+        idColumn: "id",
+        ids: customerIds,
+        context: "SalesGroupedCustomerInfo",
+      },
+    );
+    const customerInfo = new Map(customerRecords.map((c) => [c.id, { name: c.name, phone: c.phone }]));
+    finalRows = enrichCustomerSalesRows(aggregated.rows, customerInfo);
   }
 
   const totalsAcc = aggregated.totals!;
   const totals = totalsAcc.sales.result();
   const returnTotals = totalsAcc.returns.result();
   const after = salesAfterReturns(totals, totalsAcc.returns);
-  return {
-    rows: sortReportRows(aggregated.rows, sortField, sortOrder),
-    costBasisNotice: salesCostBasis(totals),
-    metrics: {
-      // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة متعددة الأصناف.
-      invoiceCount: totalsAcc.invoices.size,
-      ...totals,
-      ...returnTotals,
-      ...after,
-      ...(collections
-        ? {
-            invoicesTotal: collections.invoicesTotal,
-            paidAmount: collections.paid,
-            remainingAmount: collections.remaining,
-            collectionRate:
-              collections.invoicesTotal > 0
-                ? round2((collections.paid / collections.invoicesTotal) * 100)
-                : null,
-            customerCount: aggregated.rows.length,
-            averageInvoice: totalsAcc.invoices.size
-              ? round2(after.netSalesAfterReturns / totalsAcc.invoices.size)
+  let metrics: Record<string, number | null> = {
+    // عدد الفواتير المميزة: جمع أعداد المجموعات يكرر الفاتورة متعددة الأصناف.
+    invoiceCount: totalsAcc.invoices.size,
+    ...totals,
+    ...returnTotals,
+    ...after,
+    ...(collections
+      ? {
+          invoicesTotal: collections.invoicesTotal,
+          paidAmount: collections.paid,
+          remainingAmount: collections.remaining,
+          collectionRate:
+            collections.invoicesTotal > 0
+              ? round2((collections.paid / collections.invoicesTotal) * 100)
               : null,
-          }
-        : {}),
-    } as Record<string, number | null>,
+          customerCount: aggregated.rows.length,
+          averageInvoice: totalsAcc.invoices.size
+            ? round2(after.netSalesAfterReturns / totalsAcc.invoices.size)
+            : null,
+        }
+      : {}),
+  };
+
+  if (isCustomerOnly) {
+    const postFilter = {
+      collectionStatus: filters.collectionStatus,
+      excludeWalkIn: filters.excludeWalkIn,
+      minNetSales: filters.minNetSales,
+      search: term || undefined,
+    };
+    if (hasCustomerPostFilter(postFilter)) {
+      finalRows = filterCustomerSalesRows(finalRows, postFilter);
+      // إعادة حساب حصة المبيعات والمؤشرات الإجمالية لتطابق العملاء المعروضين تماماً.
+      const totalAfter = finalRows.reduce((sum, r) => sum + Math.max(0, Number(r.net_after_returns ?? 0)), 0);
+      finalRows = finalRows.map((row) => ({
+        ...row,
+        sales_share:
+          totalAfter > 0.01
+            ? round2((Math.max(0, Number(row.net_after_returns ?? 0)) / totalAfter) * 100)
+            : 0,
+      }));
+      metrics = recomputeCustomerSalesMetrics(finalRows, metrics);
+    }
+  }
+
+  return {
+    rows: sortReportRows(finalRows, sortField, sortOrder),
+    costBasisNotice: salesCostBasis(totals),
+    metrics,
   };
 }
 
