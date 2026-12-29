@@ -30,3 +30,25 @@ test("setBaseCurrency rejects changing the base after posted financial entries e
   await assert.rejects(() => service.setBaseCurrency(session, "USD"), BusinessRuleError);
   assert.equal(changed, false);
 });
+
+test("createRate rejects future effective_date", async () => {
+  const service = new CurrencyService(
+    {
+      withTransaction: (run: (tx: any) => Promise<unknown>) =>
+        run({ query: async () => ({ rows: [] }) }),
+    } as never,
+    {} as never,
+    { hasRole: async () => true } as never,
+  );
+
+  await assert.rejects(
+    () =>
+      service.createRate(session, {
+        from_currency: "USD",
+        to_currency: "YER",
+        rate: 2700,
+        effective_date: "2099-12-31",
+      }),
+    /مستقبلي/,
+  );
+});

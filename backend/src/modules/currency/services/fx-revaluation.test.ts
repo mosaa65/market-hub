@@ -10,20 +10,56 @@ const session: ServerSession = {
 };
 
 /**
- * نوع الحساب يُجلب من دليل الحسابات عبر نفس استعلام postRevaluation
- * (SELECT id, account_type FROM accounts WHERE code = $1).
+ * نوع الحساب والأرصدة تُجلب من قاعدة البيانات وسعر الصرف من currencyService
+ * (السلوك المحصَّن في C-3 / M-1).
  */
-function buildFxService(accountTypes: Record<string, string | null> = {}) {
+function buildFxService(
+  accountTypes: Record<string, string | null> = {},
+  opts: {
+    dbBalances?: Array<{
+      account_code: string;
+      account_name?: string;
+      account_type?: string | null;
+      partner_type?: string | null;
+      partner_id?: string | null;
+      currency_code: string;
+      foreign_balance: string;
+      base_balance: string;
+    }>;
+    rates?: Record<string, number>;
+    duplicate?: boolean;
+    existingReval?: {
+      id: string;
+      status: string;
+      journal_entry_id: string | null;
+      revaluation_date: string;
+    } | null;
+  } = {},
+) {
   const captured: {
     journal?: any;
     lines: any[];
     reval?: any;
     lineInserts: any[];
-  } = { lines: [], lineInserts: [] };
+    reversed?: any;
+    updates: Array<{ sql: string; params?: any[] }>;
+  } = { lines: [], lineInserts: [], updates: [] };
   const txRunner = {
     withTransaction: (fn: (tx: any) => Promise<any>) =>
       fn({
         query: async (sql: string, params?: any[]) => {
+          if (sql.includes("company_settings")) {
+            return { rows: [{ currency: "YER" }] };
+          }
+          if (sql.includes("FROM public.fx_revaluations") && sql.includes("FOR UPDATE")) {
+            return { rows: opts.existingReval ? [opts.existingReval] : [] };
+          }
+          if (sql.includes("FROM public.fx_revaluations")) {
+            return { rows: opts.duplicate ? [{ id: "existing-rv" }] : [] };
+          }
+          if (sql.includes("FROM public.journal_lines")) {
+            return { rows: opts.dbBalances ?? [] };
+          }
           if (sql.includes("INSERT INTO public.fx_revaluations")) {
             captured.reval = params;
             return { rows: [{ id: "rv-1" }] };
@@ -41,20 +77,34 @@ function buildFxService(accountTypes: Record<string, string | null> = {}) {
             captured.lineInserts.push(params);
             return { rows: [] };
           }
+          if (sql.includes("UPDATE public.fx_revaluations")) {
+            captured.updates.push({ sql, params });
+            return { rows: [] };
+          }
           return { rows: [] };
         },
       }),
+  };
+  const currencyService = {
+    resolveRateInner: async (_tx: unknown, from: string) => ({
+      rate: opts.rates?.[from] ?? 2700,
+      via: "DIRECT",
+    }),
   };
   const accountingService = {
     createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
       captured.journal = input;
       return { entryId: "je-1", entryNumber: "JE-1" };
     },
+    reverseJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+      captured.reversed = input;
+      return { reversalId: "je-rev-1", entryNumber: "JE-REV-1" };
+    },
   };
   const identityRepo = { hasRole: async () => true };
   const service = new FxService(
     txRunner as never,
-    {} as never,
+    currencyService as never,
     accountingService as never,
     identityRepo as never,
   );
@@ -72,10 +122,28 @@ function assertBalanced(lines: any[]) {
   assert.equal(debit, credit);
 }
 
-// ── ASSET: السلوك الحالي محفوظ ────────────────────────────────────────────────
+// ── ASSET: السلوك الحالي محفوظ مع reval_currency_code ──────────────────────────
 
 test("ASSET: rising rate posts a balanced unrealized gain (Dr asset / Cr 4913)", async () => {
-  const { service, captured } = buildFxService({ "1211": "ASSET" });
+  const partnerId = "11111111-1111-4111-8111-111111111111";
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2700 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_name: "ذمم العملاء",
+          account_type: "ASSET",
+          partner_type: "customer",
+          partner_id: partnerId,
+          currency_code: "USD",
+          foreign_balance: "100.00",
+          base_balance: "260000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
@@ -83,11 +151,11 @@ test("ASSET: rising rate posts a balanced unrealized gain (Dr asset / Cr 4913)",
       {
         account_code: "1211",
         partner_type: "customer",
-        partner_id: "11111111-1111-4111-8111-111111111111",
+        partner_id: partnerId,
         currency_code: "USD",
-        foreign_balance: 100,
-        old_rate: 2600,
-        new_rate: 2700,
+        foreign_balance: 9999, // يجب أن يتجاهله الخادم ويستخدم 100 من الدفتر
+        old_rate: 1,
+        new_rate: 9999,
       },
     ],
   });
@@ -96,24 +164,37 @@ test("ASSET: rising rate posts a balanced unrealized gain (Dr asset / Cr 4913)",
   assert.equal(res.totalLoss, 0);
   const lines = captured.journal.lines as any[];
   assert.equal(lineOf(lines, FX_GAIN_ACCOUNT_CODE)[0]?.credit, 10000);
-  assert.equal(lineOf(lines, "1211")[0]?.debit, 10000);
+  const assetLine = lineOf(lines, "1211")[0];
+  assert.equal(assetLine?.debit, 10000);
+  assert.equal(assetLine?.reval_currency_code, "USD");
+  assert.equal(assetLine?.currency_code, "YER");
+  assert.equal(assetLine?.original_debit, 0);
+  assert.equal(assetLine?.original_credit, 0);
   assertBalanced(lines);
 });
 
 test("ASSET: falling rate posts a balanced unrealized loss (Dr 5711 / Cr asset)", async () => {
-  const { service, captured } = buildFxService({ "1211": "ASSET" });
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_type: "ASSET",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "50.00",
+          base_balance: "135000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
-    items: [
-      {
-        account_code: "1211",
-        currency_code: "USD",
-        foreign_balance: 50,
-        old_rate: 2700,
-        new_rate: 2600,
-      },
-    ],
+    items: [{ account_code: "1211", currency_code: "USD" }],
   });
 
   assert.equal(res.totalLoss, 5000);
@@ -121,57 +202,70 @@ test("ASSET: falling rate posts a balanced unrealized loss (Dr 5711 / Cr asset)"
   const lines = captured.journal.lines as any[];
   assert.equal(lineOf(lines, FX_LOSS_ACCOUNT_CODE)[0]?.debit, 5000);
   assert.equal(lineOf(lines, "1211")[0]?.credit, 5000);
+  assert.equal(lineOf(lines, "1211")[0]?.reval_currency_code, "USD");
   assertBalanced(lines);
 });
 
 // ── LIABILITY: اتجاه معاكس ────────────────────────────────────────────────────
 
 test("LIABILITY: rising rate posts an unrealized LOSS (Dr 5711 / Cr liability)", async () => {
-  const { service, captured } = buildFxService({ "2111": "LIABILITY" });
+  const { service, captured } = buildFxService(
+    { "2111": "LIABILITY" },
+    {
+      rates: { USD: 2700 },
+      dbBalances: [
+        {
+          account_code: "2111",
+          account_type: "LIABILITY",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "-100.00",
+          base_balance: "-260000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
-    items: [
-      {
-        account_code: "2111",
-        currency_code: "USD",
-        foreign_balance: 100,
-        old_rate: 2600,
-        new_rate: 2700,
-      },
-    ],
+    items: [{ account_code: "2111", currency_code: "USD" }],
   });
 
-  // صعود السعر على التزام = زيادة الالتزام = خسارة غير محققة.
   assert.equal(res.totalGain, 0);
   assert.equal(res.totalLoss, 10000);
   const lines = captured.journal.lines as any[];
   assert.equal(lineOf(lines, FX_LOSS_ACCOUNT_CODE)[0]?.debit, 10000);
   assert.equal(lineOf(lines, "2111")[0]?.credit, 10000);
-  // لا ربح وهمي ولا تخفيض للالتزام.
   assert.equal(lineOf(lines, FX_GAIN_ACCOUNT_CODE).length, 0);
   assertBalanced(lines);
-  // إشارة gain_loss المخزنة سالبة (خسارة).
   assert.ok(captured.lineInserts[0][10] < 0);
 });
 
 test("LIABILITY: falling rate posts an unrealized GAIN (Dr liability / Cr 4913)", async () => {
-  const { service, captured } = buildFxService({ "2111": "LIABILITY" });
+  const { service, captured } = buildFxService(
+    { "2111": "LIABILITY" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "2111",
+          account_type: "LIABILITY",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "-100.00",
+          base_balance: "-270000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
-    items: [
-      {
-        account_code: "2111",
-        currency_code: "USD",
-        foreign_balance: 100,
-        old_rate: 2700,
-        new_rate: 2600,
-      },
-    ],
+    items: [{ account_code: "2111", currency_code: "USD" }],
   });
 
-  // هبوط السعر على التزام = انخفاض الالتزام = ربح غير محقق.
   assert.equal(res.totalGain, 10000);
   assert.equal(res.totalLoss, 0);
   const lines = captured.journal.lines as any[];
@@ -182,24 +276,44 @@ test("LIABILITY: falling rate posts an unrealized GAIN (Dr liability / Cr 4913)"
   assert.ok(captured.lineInserts[0][10] > 0);
 });
 
-// ── فروق صفر ──────────────────────────────────────────────────────────────────
+// ── فروق صفر ومنع التكرار ─────────────────────────────────────────────────────
 
 test("postRevaluation rejects when all differences are zero", async () => {
-  const { service } = buildFxService({ "1211": "ASSET" });
+  const { service } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2650 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_type: "ASSET",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "100.00",
+          base_balance: "265000.00",
+        },
+      ],
+    },
+  );
   await assert.rejects(
     () =>
       service.postRevaluation(session, {
-        items: [
-          {
-            account_code: "1211",
-            currency_code: "USD",
-            foreign_balance: 100,
-            old_rate: 2650,
-            new_rate: 2650,
-          },
-        ],
+        items: [{ account_code: "1211", currency_code: "USD" }],
       }),
     /لا توجد فروقات/,
+  );
+});
+
+test("postRevaluation rejects duplicate active revaluation for the same date", async () => {
+  const { service } = buildFxService({ "1211": "ASSET" }, { duplicate: true });
+  await assert.rejects(
+    () =>
+      service.postRevaluation(session, {
+        revaluationDate: "2026-12-31",
+        items: [{ account_code: "1211", currency_code: "USD" }],
+      }),
+    /إعادة تقييم نشطة مسبقاً/,
   );
 });
 
@@ -225,24 +339,31 @@ test("resolveRevaluationSide uses account_type only (ASSET/LIABILITY, default AS
 });
 
 test("unclassified account is treated as ASSET and reported in unclassifiedAccounts", async () => {
-  const { service, captured } = buildFxService({ "9999": "EXPENSE" });
+  const { service, captured } = buildFxService(
+    { "9999": "EXPENSE" },
+    {
+      rates: { USD: 2700 },
+      dbBalances: [
+        {
+          account_code: "9999",
+          account_type: "EXPENSE",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "10.00",
+          base_balance: "26000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
     notes: "test",
-    items: [
-      {
-        account_code: "9999",
-        currency_code: "USD",
-        foreign_balance: 10,
-        old_rate: 2600,
-        new_rate: 2700,
-      },
-    ],
+    items: [{ account_code: "9999", currency_code: "USD" }],
   });
 
   assert.deepEqual(res.unclassifiedAccounts, ["9999"]);
-  // يُعامل كأصل: ربح غير محقق.
   assert.equal(res.totalGain, 1000);
   const lines = captured.journal.lines as any[];
   assert.equal(lineOf(lines, FX_GAIN_ACCOUNT_CODE)[0]?.credit, 1000);
@@ -251,27 +372,38 @@ test("unclassified account is treated as ASSET and reported in unclassifiedAccou
 });
 
 test("mixed asset and liability items net their totalGain/totalLoss independently", async () => {
-  const { service, captured } = buildFxService({ "1211": "ASSET", "2111": "LIABILITY" });
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET", "2111": "LIABILITY" },
+    {
+      rates: { USD: 2700 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_type: "ASSET",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "100.00",
+          base_balance: "260000.00",
+        },
+        {
+          account_code: "2111",
+          account_type: "LIABILITY",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "-100.00",
+          base_balance: "-260000.00",
+        },
+      ],
+    },
+  );
 
   const res = await service.postRevaluation(session, {
     revaluationDate: "2026-12-31",
     items: [
-      // أصل: صعود السعر ⇒ ربح 10,000
-      {
-        account_code: "1211",
-        currency_code: "USD",
-        foreign_balance: 100,
-        old_rate: 2600,
-        new_rate: 2700,
-      },
-      // التزام: صعود السعر ⇒ خسارة 10,000
-      {
-        account_code: "2111",
-        currency_code: "USD",
-        foreign_balance: 100,
-        old_rate: 2600,
-        new_rate: 2700,
-      },
+      { account_code: "1211", currency_code: "USD" },
+      { account_code: "2111", currency_code: "USD" },
     ],
   });
 
@@ -279,4 +411,29 @@ test("mixed asset and liability items net their totalGain/totalLoss independentl
   assert.equal(res.totalLoss, 10000);
   const lines = captured.journal.lines as any[];
   assertBalanced(lines);
+});
+
+test("reverseRevaluation reverses the journal entry and marks revaluation REVERSED", async () => {
+  const { service, captured } = buildFxService(
+    {},
+    {
+      existingReval: {
+        id: "rv-1",
+        status: "POSTED",
+        journal_entry_id: "je-1",
+        revaluation_date: "2026-12-31",
+      },
+    },
+  );
+
+  const res = await service.reverseRevaluation(session, {
+    revaluationId: "rv-1",
+    reason: "تصحيح سعر الصرف",
+    reversalDate: "2026-12-31",
+  });
+
+  assert.equal(res.revaluationId, "rv-1");
+  assert.equal(res.reversalEntryId, "je-rev-1");
+  assert.equal(captured.reversed.entryId, "je-1");
+  assert.ok(captured.updates.some((u) => u.sql.includes("SET status = 'REVERSED'")));
 });

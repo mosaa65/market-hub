@@ -1,16 +1,12 @@
 /**
  * الصناديق النقدية.
  *
- * E4: كل كتابة تمر من عقد يونس (Y10) `treasury/vessels/*` بدل الكتابة المباشرة
- * من المتصفح (ADR-002): تبديل الافتراضي ذري في الخادم، والتعطيل يُرفض لصندوق
- * رصيده غير صفري، وتغيير الحساب يُرفض لصندوق له حركات.
- *
- * القراءة ما زالت من `cashboxes` لأن قائمة الخادم لا تُرجع بعد العملة المقترحة
- * للصندوق (`currency_code`) — [طلب-عقد] ليونس لإضافتها ثم نقل القراءة.
+ * E4: كل قراءة وكتابة تمر من عقد `treasury/vessels/*` في الخادم (ADR-002):
+ * تبديل الافتراضي ذري في الخادم، والتعطيل يُرفض لصندوق رصيده غير صفري،
+ * وتغيير الحساب يُرفض لصندوق له حركات، والعملة المقترحة تُدار من الخادم.
  */
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
 import type { Cashbox } from "@/lib/payments/treasury-types";
 import { resolveCurrencyForWrite } from "@/lib/currency/base-currency-settings";
@@ -18,27 +14,15 @@ import { compactPatch, normalizeIso, planVesselSteps } from "@/lib/treasury/vess
 
 export const CASHBOXES_QUERY_KEY = ["treasury", "cashboxes"] as const;
 
-const db = supabase as any;
-
 export function useCashboxes() {
   const query = useQuery({
     queryKey: CASHBOXES_QUERY_KEY,
     queryFn: async (): Promise<Cashbox[]> => {
       try {
-        const { data, error } = await db
-          .from("cashboxes")
-          .select("*, account:accounts(id, code, name_ar)")
-          .order("is_default", { ascending: false })
-          .order("name_ar", { ascending: true });
-
-        if (error) {
-          console.warn("Could not fetch cashboxes from db, falling back to empty:", error.message);
-          return [];
-        }
-
-        return (data ?? []) as Cashbox[];
+        const res = await nestApi.treasuryVessels.listCashboxes({ includeInactive: true });
+        return (res.cashboxes ?? []) as unknown as Cashbox[];
       } catch (err) {
-        console.warn("Cashboxes table not yet ready or unreachable:", err);
+        console.warn("Cashboxes API unreachable:", err);
         return [];
       }
     },
@@ -81,36 +65,23 @@ function invalidateVessels(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["accounting"] });
 }
 
-/** حفظ العملة المقترحة للصندوق — حقل عرض لا يحمله عقد Y10 بعد. */
-async function saveSuggestedCurrency(id: string, currencyCode: string | undefined) {
-  if (!currencyCode) return;
-  const { error } = await db
-    .from("cashboxes")
-    .update({ currency_code: currencyCode, updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) console.warn("Could not save cashbox suggested currency:", error.message);
-}
-
 export function useCreateCashbox() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (input: CreateCashboxInput) => {
+      const currencyCode = normalizeIso(await resolveCurrencyForWrite(input.currency_code));
       const res = await nestApi.treasuryVessels.createCashbox({
         nameAr: input.name_ar.trim(),
         nameEn: input.name_en?.trim() || null,
         code: input.code.trim().toUpperCase(),
+        currencyCode: currencyCode ?? null,
         warehouseId: input.warehouse_id || null,
         branchId: input.branch_id || null,
         accountId: input.account_id || null,
         isDefault: input.is_default ?? false,
         notes: input.notes?.trim() || null,
       });
-      // العملة المقترحة: المُدخلة أو العملة الأساسية من الإعدادات.
-      await saveSuggestedCurrency(
-        res.id,
-        normalizeIso(await resolveCurrencyForWrite(input.currency_code)),
-      );
       return { id: res.id, account_id: res.accountId };
     },
     onSuccess: () => invalidateVessels(queryClient),
@@ -135,10 +106,13 @@ export function useUpdateCashbox() {
       const current = (queryClient.getQueryData<Cashbox[]>(CASHBOXES_QUERY_KEY) ?? []).find(
         (c) => c.id === id,
       );
+      const suggested = normalizeIso(currency_code);
       const data = compactPatch({
         nameAr: rest.name_ar?.trim() || undefined,
         nameEn: rest.name_en === undefined ? undefined : rest.name_en?.trim() || null,
         code: rest.code?.trim().toUpperCase() || undefined,
+        currencyCode:
+          suggested && suggested !== normalizeIso(current?.currency_code) ? suggested : undefined,
         warehouseId: rest.warehouse_id === undefined ? undefined : rest.warehouse_id || null,
         branchId: rest.branch_id === undefined ? undefined : rest.branch_id || null,
         accountId:
@@ -155,10 +129,6 @@ export function useUpdateCashbox() {
         else if (step.op === "set-active")
           await nestApi.treasuryVessels.setActive({ type: "cashbox", id, isActive: step.isActive });
         else await nestApi.treasuryVessels.setDefault({ type: "cashbox", id });
-      }
-      const suggested = normalizeIso(currency_code);
-      if (suggested && suggested !== normalizeIso(current?.currency_code)) {
-        await saveSuggestedCurrency(id, suggested);
       }
       return { id };
     },

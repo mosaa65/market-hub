@@ -184,6 +184,9 @@ interface Invoice {
   revision_count?: number;
   last_edited_at?: string | null;
   last_edit_reason?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | null;
+  base_currency_code?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
   sales_returns?: LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
@@ -221,7 +224,15 @@ const INVOICES_PAGE_SIZE = 50;
 const SUMMARY_BATCH_SIZE = 1000;
 const ID_IN_CHUNK = 80;
 const SALES_INVOICE_SELECT =
-  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,in_kind_applied,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
+  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,in_kind_applied,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,currency_code,exchange_rate,base_currency_code,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
+
+function formatForeignSalesTotal(inv: Invoice, baseAmount: number): string | null {
+  const code = inv.currency_code?.trim().toUpperCase();
+  const base = inv.base_currency_code?.trim().toUpperCase();
+  const rate = Number(inv.exchange_rate ?? 0);
+  if (!code || !base || code === base || !(rate > 0)) return null;
+  return toSystemDigits(money(baseAmount / rate, code));
+}
 
 const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
   metrics: {
@@ -1580,11 +1591,17 @@ export function SalesPage() {
         sortValue: (inv) => Number(inv.total) || 0,
         cell: (inv) => {
           const bd = breakdownOf(inv);
+          const foreignTotal = formatForeignSalesTotal(inv, bd.financials.originalTotal);
           return (
             <div className="flex flex-col py-0.5">
               <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                 {toSystemDigits(money(bd.financials.originalTotal))}
               </span>
+              {foreignTotal && (
+                <span className="font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {foreignTotal}
+                </span>
+              )}
               {bd.hasReturns && (
                 <span className="font-mono text-[10px] font-medium tabular-nums text-orange-600 dark:text-orange-400">
                   {isRtl ? "صافي: " : "Net: "}
@@ -2106,9 +2123,16 @@ export function SalesPage() {
                       <span className="text-muted-foreground">
                         {isRtl ? "إجمالي الفاتورة" : "Total"}
                       </span>
-                      <span className="truncate font-mono text-sm font-bold text-foreground">
-                        {toSystemDigits(money(originalTotal))}
-                      </span>
+                      <div className="flex flex-col items-end">
+                        <span className="truncate font-mono text-sm font-bold text-foreground">
+                          {toSystemDigits(money(originalTotal))}
+                        </span>
+                        {formatForeignSalesTotal(inv, originalTotal) && (
+                          <span className="truncate font-mono text-[10px] font-medium text-muted-foreground">
+                            {formatForeignSalesTotal(inv, originalTotal)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {bd.hasReturns && (
                       <>
@@ -2339,6 +2363,11 @@ export function SalesPage() {
                     <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
                       {toSystemDigits(money(originalTotal))}
                     </div>
+                    {formatForeignSalesTotal(inv, originalTotal) && (
+                      <div className="truncate font-mono text-[10px] font-medium text-muted-foreground">
+                        {formatForeignSalesTotal(inv, originalTotal)}
+                      </div>
+                    )}
                     {bd.hasReturns && (
                       <div className="truncate font-mono text-[10px] font-medium text-orange-600 dark:text-orange-400">
                         {isRtl ? "مرتجع: " : "Ret: "}

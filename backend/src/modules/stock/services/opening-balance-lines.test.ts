@@ -36,7 +36,7 @@ const legacyLine = normalizeAndBalanceOpeningLines([
     description: "رصيد المورد",
     supplier_id: "supplier-1",
   },
-  { section: "CASH", debit: 900, description: "صندوق" },
+  { section: "CASH", debit: 900, description: "صندوق", currency_code: "YER" },
 ]);
 assert.equal(legacyLine.length, 2);
 assert.equal(legacyLine[0].amount, 900);
@@ -84,3 +84,19 @@ const stockOk = normalizeAndBalanceOpeningLines([
   },
 ]);
 assert.equal(stockOk[0].amount, 500);
+
+// H-7 / M4: بنود الصندوق والبنك تتطلب عملة صريحة حتى بدون ربط بوعاء محدد.
+assert.throws(
+  () =>
+    normalizeAndBalanceOpeningLines([
+      { section: "CASH", side: "DEBIT", amount: 500, description: "صندوق بدون عملة" },
+    ]),
+  /require a currency/i,
+);
+assert.throws(
+  () =>
+    normalizeAndBalanceOpeningLines([
+      { section: "BANK", side: "DEBIT", amount: 1200, description: "بنك بدون عملة" },
+    ]),
+  /require a currency/i,
+);

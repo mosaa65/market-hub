@@ -36,6 +36,18 @@ export const createOwnerDrawingSchema = z
     bankAccountId: z.string().uuid().nullable().optional(),
     paymentMethodId: z.string().max(100).nullable().optional(),
     paymentMethod: z.string().max(50).nullable().optional(),
+    currencyCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{3}$/, { message: "رمز العملة يجب أن يكون 3 أحرف (ISO 4217)" })
+      .transform((v) => v.toUpperCase())
+      .nullable()
+      .optional(),
+    exchangeRate: z
+      .number()
+      .positive({ message: "سعر الصرف يجب أن يكون موجباً" })
+      .nullable()
+      .optional(),
     requestKey: z.string().max(100).nullable().optional(),
   })
   // بدون صندوق ولا بنك يُصرف من الصندوق الافتراضي (كفاتورة المشتريات والرصيد الافتتاحي).

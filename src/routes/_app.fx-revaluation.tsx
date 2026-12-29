@@ -52,6 +52,7 @@ type Preview = {
   totalGain: number;
   totalLoss: number;
   net: number;
+  missingRateCurrencies: string[];
 };
 
 function FxRevaluationPage() {
@@ -76,6 +77,7 @@ function FxRevaluationPage() {
         totalGain: res.totalGain,
         totalLoss: res.totalLoss,
         net: res.net,
+        missingRateCurrencies: res.missingRateCurrencies ?? [],
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -182,6 +184,23 @@ function FxRevaluationPage() {
 
           {preview && (
             <>
+              {preview.missingRateCurrencies.length > 0 && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <div>
+                    <p className="font-semibold">
+                      {isAr
+                        ? "تنبيه: توجد عملات بدون سعر صرف مسجل لهذا التاريخ"
+                        : "Warning: missing exchange rates for this date"}
+                    </p>
+                    <p className="mt-0.5 text-xs">
+                      {isAr
+                        ? `تم استثناء الأرصدة بهذه العملات من المعاينة حتى يُضاف سعر الصرف: ${preview.missingRateCurrencies.join("، ")}`
+                        : `Balances in these currencies were skipped until rates are added: ${preview.missingRateCurrencies.join(", ")}`}
+                    </p>
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-border/60 bg-card p-3">
                   <p className="text-xs text-muted-foreground">

@@ -206,10 +206,15 @@ export class CurrencyService {
    */
   async createRate(session: ServerSession, input: CreateExchangeRateDto): Promise<ExchangeRateRow> {
     return this.txRunner.withTransaction(async (tx) => {
-      await this.assertAdmin(tx, session);
+      await this.assertAccountantOrAdmin(tx, session);
 
       if (input.from_currency === input.to_currency) {
         throw new ValidationError("لا يمكن تعريف سعر صرف لعملة مقابل نفسها");
+      }
+      if (input.effective_date > businessTodayKey()) {
+        throw new BusinessRuleError(
+          `لا يمكن تسجيل سعر صرف بتاريخ مستقبلي (${input.effective_date})`,
+        );
       }
       const rate = normalizeRate(Number(input.rate));
       if (!Number.isFinite(rate) || rate <= 0) {
@@ -316,8 +321,7 @@ export class CurrencyService {
       return { rate: normalizeRate(1 / inverse), via: "INVERSE" };
     }
 
-    // cross عبر العملة الأساسية — إن لم يوجد سعر في المرحلة الأولى وكانت السياسة ISOLATED
-    // فنسمح بالبحث المشترك مرة أخرى قبل اعتبار السعر غير موجود.
+    // cross عبر العملة الأساسية — يحترم سياسة العزل (ISOLATED) بصرامة عند وجود سياق شركة.
     const crossIsolated = companyId ? await isolated() : false;
     const base = await this.currencyRepo.getBaseCurrency(tx);
     if (base !== from && base !== to) {

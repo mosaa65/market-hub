@@ -388,6 +388,7 @@ export const nestApi = {
         totalGain: number;
         totalLoss: number;
         net: number;
+        missingRateCurrencies?: string[];
       }>(`currency/revaluation${qs}`);
     },
 
@@ -399,9 +400,9 @@ export const nestApi = {
         partner_type?: string | null;
         partner_id?: string | null;
         currency_code: string;
-        foreign_balance: number;
-        old_rate: number;
-        new_rate: number;
+        foreign_balance?: number;
+        old_rate?: number;
+        new_rate?: number;
       }>;
     }) =>
       request<{
@@ -415,6 +416,15 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    reverseRevaluation: (dto: { revaluationId: string; reason: string; reversalDate?: string }) =>
+      request<{ ok: true; revaluationId: string; reversalEntryId: string }>(
+        "currency/revaluation/reverse",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     getEffectiveRate: (from: string, to: string, date?: string) => {
       const qs = new URLSearchParams({ from, to });
@@ -1618,12 +1628,12 @@ export const nestApi = {
    * كل كتابة على cashboxes / company_bank_accounts تمر من هنا بدل المتصفح (ADR-002).
    */
   treasuryVessels: {
-    listCashboxes: (dto: { includeInactive?: boolean } = {}) =>
+    listCashboxes: (dto: { includeInactive?: boolean; branchId?: string | null } = {}) =>
       request<{ ok: true; cashboxes: TreasuryVesselCashboxRow[] }>(
         "treasury/vessels/cashboxes/list",
         { method: "POST", body: JSON.stringify(dto) },
       ),
-    listBankAccounts: (dto: { includeInactive?: boolean } = {}) =>
+    listBankAccounts: (dto: { includeInactive?: boolean; branchId?: string | null } = {}) =>
       request<{ ok: true; accounts: TreasuryVesselBankRow[] }>(
         "treasury/vessels/bank-accounts/list",
         { method: "POST", body: JSON.stringify(dto) },
@@ -3508,6 +3518,7 @@ export interface TreasuryVesselCashboxRow {
   name_ar: string;
   name_en: string | null;
   code: string;
+  currency_code: string | null;
   account_id: string;
   warehouse_id: string | null;
   branch_id: string | null;
@@ -3526,6 +3537,7 @@ export interface TreasuryVesselBankRow {
   account_number: string | null;
   iban: string | null;
   currency_code: string | null;
+  brand_key: string | null;
   account_id: string;
   branch_id: string | null;
   is_default: boolean;
@@ -3538,6 +3550,7 @@ export interface CreateVesselCashboxInput {
   nameAr: string;
   nameEn?: string | null;
   code: string;
+  currencyCode?: string | null;
   warehouseId?: string | null;
   branchId?: string | null;
   /** إن غاب يُنشئ الخادم حساباً فرعياً مستقلاً تحت 1101. */
@@ -3551,6 +3564,7 @@ export interface UpdateVesselCashboxInput {
   nameAr?: string;
   nameEn?: string | null;
   code?: string;
+  currencyCode?: string | null;
   warehouseId?: string | null;
   branchId?: string | null;
   /** يُرفض لصندوق له حركات. */
@@ -3567,6 +3581,7 @@ export interface CreateVesselBankAccountInput {
   iban?: string | null;
   /** عملة ثابتة إلزامية (Y8). */
   currencyCode: string;
+  brandKey?: string | null;
   branchId?: string | null;
   accountId?: string | null;
   isDefault?: boolean;
@@ -3582,6 +3597,7 @@ export interface UpdateVesselBankAccountInput {
   iban?: string | null;
   /** يُرفض لحساب له حركات. */
   currencyCode?: string;
+  brandKey?: string | null;
   branchId?: string | null;
   /** يُرفض لحساب له حركات. */
   accountId?: string;

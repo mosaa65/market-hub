@@ -329,9 +329,9 @@ function number(value: unknown, _language: MessageLanguage): string {
   return toSystemDigits(formatted);
 }
 
-function amount(value: unknown): string {
+function amount(value: unknown, currencyCode?: string | null): string {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? money(parsed) : "";
+  return Number.isFinite(parsed) ? money(parsed, currencyCode || undefined) : "";
 }
 
 /**

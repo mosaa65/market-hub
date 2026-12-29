@@ -20,6 +20,7 @@ import {
   CreateCurrencyDto,
   EffectiveRateQueryDto,
   PostRevaluationDto,
+  ReverseRevaluationDto,
   SetBaseCurrencyDto,
   UpdateCurrencyDto,
 } from "../dto/currency.dto";
@@ -137,6 +138,24 @@ export class CurrencyController {
   @ApiResponse({ status: 201, description: "تمت إعادة التقييم وترحيل القيد" })
   async postRevaluation(@CurrentUser() session: ServerSession, @Body() dto: PostRevaluationDto) {
     const result = await this.fxService.postRevaluation(session, dto as any);
+    return { ok: true, ...result };
+  }
+
+  @Post("revaluation/reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "عكس قيد إعادة تقييم عملة مرحّل",
+  })
+  @ApiResponse({ status: 200, description: "تم عكس إعادة التقييم" })
+  async reverseRevaluation(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: ReverseRevaluationDto,
+  ) {
+    const result = await this.fxService.reverseRevaluation(session, {
+      revaluationId: dto.revaluationId,
+      reason: dto.reason,
+      reversalDate: dto.reversalDate ?? undefined,
+    });
     return { ok: true, ...result };
   }
 }

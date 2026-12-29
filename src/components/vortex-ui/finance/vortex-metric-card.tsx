@@ -191,7 +191,12 @@ export function VortexMetricCard({
     }
 
     // إذا كانت القيمة نصاً يحتوي على رمز العملة
-    if (typeof value === "string" && /(?:ر\.?ي|YER|USD|\$|ريال|SAR|EUR)/i.test(value)) {
+    if (
+      typeof value === "string" &&
+      /(?:ر\.?ي|ر\.?س|د\.?إ|د\.?ك|د\.?ب|ر\.?ع|ر\.?ق|د\.?أ|ج\.?م|ريال|\b(?:YER|SAR|USD|EUR|GBP|AED|KWD|QAR|OMR|BHD|JOD|EGP)\b|\$|€|£)/i.test(
+        value,
+      )
+    ) {
       return true;
     }
 

@@ -1,0 +1,47 @@
+name: Currency & Finance CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/src/modules/currency/**"
+      - "backend/src/modules/cashier/**"
+      - "backend/src/modules/accounting/**"
+      - "backend/src/modules/treasury/**"
+      - "backend/src/modules/expenses/**"
+      - "backend/src/modules/purchasing/**"
+      - "backend/src/modules/sales/**"
+      - "backend/src/modules/hr/**"
+      - "backend/src/modules/finance-maintenance/**"
+      - "supabase/migrations/**"
+      - "src/lib/printing/**"
+      - "src/lib/communication/**"
+      - "src/lib/format.ts"
+  push:
+    branches:
+      - main
+      - "audit/**"
+
+jobs:
+  backend-verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Run currency, cashier, finance & opening-balance unit tests
+        run: >
+          node --import tsx --test
+          "src/modules/currency/**/*.test.ts"
+          "src/modules/cashier/**/*.test.ts"
+          "src/modules/expenses/**/*.test.ts"
+          "src/modules/purchasing/services/purchasing-currency.test.ts"
+          "src/modules/sales/services/sales-currency*.test.ts"
+          "src/modules/stock/services/opening-balance-*.test.ts"

@@ -70,7 +70,7 @@ BEGIN
         format('إعادة تصنيف رصيد الوعاء "%s" من %s إلى %s', r.name, r.from_code, r.to_code),
         coalesce(p_as_of, public.business_today()),
         'vessel_reclassification', true,
-        (SELECT id FROM public.users ORDER BY created_at LIMIT 1)  -- نظامي — عدّل حسب بنية المستخدمين
+        (SELECT id FROM auth.users ORDER BY created_at LIMIT 1)  -- نظامي — المستخدم الأقدم في auth.users
       ) RETURNING id INTO v_reclass;
       -- السطور تُضاف من وحدة finance-maintenance (تحتاج session حقيقي).
       RAISE NOTICE 'لا يُرحَّل قيد من SQL مباشرة — استخدم endpoint الخدمة مع المعاينة أعلاه';

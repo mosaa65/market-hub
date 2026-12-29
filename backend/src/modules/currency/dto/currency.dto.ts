@@ -55,9 +55,9 @@ export const fxRevaluationItemSchema = z.object({
   partner_type: z.string().nullable().optional(),
   partner_id: z.string().uuid().nullable().optional(),
   currency_code: isoCode,
-  foreign_balance: z.number(),
-  old_rate: z.number().positive(),
-  new_rate: z.number().positive(),
+  foreign_balance: z.number().optional(),
+  old_rate: z.number().positive().optional(),
+  new_rate: z.number().positive().optional(),
 });
 
 export const postRevaluationSchema = z.object({
@@ -66,3 +66,10 @@ export const postRevaluationSchema = z.object({
   items: z.array(fxRevaluationItemSchema).min(1, { message: "يجب توفير بند واحد على الأقل" }),
 });
 export class PostRevaluationDto extends createZodDto(postRevaluationSchema) {}
+
+export const reverseRevaluationSchema = z.object({
+  revaluationId: z.string().uuid({ message: "معرّف إعادة التقييم غير صالح" }),
+  reason: z.string().trim().min(3, { message: "سبب العكس مطلوب (3 أحرف على الأقل)" }).max(500),
+  reversalDate: dateOnly.nullable().optional(),
+});
+export class ReverseRevaluationDto extends createZodDto(reverseRevaluationSchema) {}

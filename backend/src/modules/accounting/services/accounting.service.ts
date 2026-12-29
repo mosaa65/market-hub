@@ -167,6 +167,7 @@ export class AccountingService {
         exchange_rate: lineRate,
         original_debit: originalDebit,
         original_credit: originalCredit,
+        reval_currency_code: l.reval_currency_code ?? null,
       });
     }
 

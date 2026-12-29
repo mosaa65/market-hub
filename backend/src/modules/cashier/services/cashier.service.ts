@@ -1,11 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { BusinessRuleError, AuthorizationError, NotFoundError } from "../../../core/errors/domain-error";
-import type { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import { CurrencyService } from "../../currency/services/currency.service";
 import { roundN } from "../../accounting/infrastructure/accounting.repository";
+import { CurrencyPrecision, readBaseCurrency } from "../../../common/money";
 import {
   type ApproveSessionDto,
   type ApproveSessionResult,
@@ -16,13 +19,18 @@ import {
   type SessionVarianceLine,
 } from "../dto/cashier.dto";
 
+/** حسابات فروقات جرد الكاشير المعتمدة (Migration 20270101000007). */
+export const CASH_SHORTAGE_ACCOUNT_CODE = "5712";
+export const CASH_OVERAGE_ACCOUNT_CODE = "4914";
+
 /**
  * M7 — جلسات الكاشير (D7/D8):
  *  - جلسة لكل كاشير على صندوق؛ جلسة مفتوحة واحدة لكل صندوق ولكل كاشير (فهارس جزئية).
  *  - عهدة افتتاحية لكل عملة، وعدّ ختامي لكل عملة.
  *  - المتوقع لكل عملة = العهدة + التحصيلات النقدية المرتبطة بالصندوق خلال الجلسة
  *    (من customer_payment_splits — مصدر رسمي واحد، ويُستكمل لاحقاً من Y11).
- *  - العجز ذمة على الكاشير (1212)، والزيادة إيراد متنوع (4912)؛ الاعتماد للمدير.
+ *  - العجز مصروف عجز صندوق (5712)، والزيادة إيراد فائض صندوق (4914)؛
+ *    يُحوَّل الفرق إلى العملة الأساسية بسعر الصرف الفعّال مع وسم كل سطر بعملته.
  */
 @Injectable()
 export class CashierService {
@@ -30,6 +38,7 @@ export class CashierService {
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
+    private readonly currencyService: CurrencyService,
   ) { }
 
   async openSession(session: ServerSession, input: OpenSessionDto): Promise<OpenSessionResult> {
@@ -207,14 +216,36 @@ export class CashierService {
         throw new AuthorizationError("اعتماد إغلاق الجلسة للمدير أو المالك فقط (D8)");
       }
 
-      const { rows: sessions } = await tx.query<{ id: string; status: string; session_number: string }>(
-        "SELECT id::text, status, session_number FROM public.cashier_sessions WHERE id = $1::uuid FOR UPDATE",
+      const { rows: sessions } = await tx.query<{
+        id: string;
+        status: string;
+        session_number: string;
+        cashbox_id: string;
+        closed_at: string | null;
+      }>(
+        `SELECT id::text, status, session_number, cashbox_id::text, closed_at::text
+           FROM public.cashier_sessions WHERE id = $1::uuid FOR UPDATE`,
         [input.sessionId],
       );
       const s = sessions[0];
       if (!s) throw new NotFoundError("Cashier session not found");
       if (s.status !== "CLOSED") {
         throw new BusinessRuleError(`الجلسة ${s.session_number} بحالة ${s.status} — يُعتمد المغلق فقط`);
+      }
+
+      // استخراج حساب الأستاذ الفعلي للصندوق بدل تثبيت 1101 المشترك
+      const { rows: cbRows } = await tx.query<{ account_code: string | null }>(
+        `SELECT a.code AS account_code
+           FROM public.cashboxes cb
+           LEFT JOIN public.accounts a ON a.id = cb.account_id
+          WHERE cb.id = $1::uuid`,
+        [s.cashbox_id],
+      );
+      const vesselAccountCode = cbRows[0]?.account_code?.trim();
+      if (!vesselAccountCode) {
+        throw new BusinessRuleError(
+          `الصندوق المرتبط بالجلسة ${s.session_number} بلا حساب أستاذ — اضبط حسابه أولاً`,
+        );
       }
 
       const { rows: variances } = await tx.query<{
@@ -225,49 +256,103 @@ export class CashierService {
         [s.id],
       );
 
-      // قيد لكل فرق غير صفري: عجز = مدين ذمة الكاشير 1212 / دائن النقدية 1101؛
-      // زيادة = مدين النقدية 1101 / دائن إيراد متنوع 4912.
+      const baseCurrency = await readBaseCurrency(tx);
+      const prec = new CurrencyPrecision(tx);
+      const entryDate = s.closed_at ? s.closed_at.slice(0, 10) : businessTodayKey();
+      const companyId = resolveCompanyContext(session).companyId;
+
+      // قيد لكل فرق غير صفري:
+      //   عجز  = مدين عجز الصندوق (5712) / دائن حساب الوعاء الفعلي
+      //   فائض = مدين حساب الوعاء الفعلي / دائن فائض الصندوق (4914)
+      // مع تحويل الفرق إلى العملة الأساسية بسعر الصرف الفعّال وتوسيم كل سطر بعملته.
       const lines: Array<{
         account_code: string;
         debit?: number;
         credit?: number;
         memo?: string;
+        currency_code?: string;
+        exchange_rate?: number;
+        original_debit?: number;
+        original_credit?: number;
       }> = [];
       for (const v of variances) {
-        const variance = Number(v.variance);
+        const ccy = v.currency_code.trim().toUpperCase();
+        const variance = await prec.round(Number(v.variance), ccy);
         if (Math.abs(variance) < 0.005) continue;
-        // التحويل للأساسية يتم عبر سعر الفترة — هنا نستخدم سعر 1 كحارس مبسط
-        // والتسعير الدقيق يُستكمل مع Y11 (المتوقع من الأستاذ بالأساس أصلاً).
-        const baseAmount = roundN(Math.abs(variance), 2);
+        const absOriginal = await prec.round(Math.abs(variance), ccy);
+        const fxRate =
+          ccy === baseCurrency
+            ? 1
+            : (await this.currencyService.resolveRateInner(tx, ccy, baseCurrency, entryDate, companyId)).rate;
+        if (!Number.isFinite(fxRate) || fxRate <= 0) {
+          throw new BusinessRuleError(`تعذر تحديد سعر صرف صالح للعملة ${ccy} بتاريخ ${entryDate}`);
+        }
+        const baseAmount = await prec.round(absOriginal * fxRate, baseCurrency);
         if (variance < 0) {
-          lines.push({ account_code: "1212", debit: baseAmount, memo: `عجز جلسة كاشير ${v.currency_code}` });
-          lines.push({ account_code: "1101", credit: baseAmount, memo: `عجز جلسة كاشير ${v.currency_code}` });
+          lines.push({
+            account_code: CASH_SHORTAGE_ACCOUNT_CODE,
+            debit: baseAmount,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+            original_debit: baseAmount,
+            memo: `عجز جلسة كاشير ${s.session_number} (${absOriginal} ${ccy})`,
+          });
+          lines.push({
+            account_code: vesselAccountCode,
+            credit: baseAmount,
+            currency_code: ccy,
+            exchange_rate: fxRate,
+            original_credit: absOriginal,
+            memo: `عجز جلسة كاشير ${s.session_number} (${absOriginal} ${ccy})`,
+          });
         } else {
-          lines.push({ account_code: "1101", debit: baseAmount, memo: `زيادة جلسة كاشير ${v.currency_code}` });
-          lines.push({ account_code: "4912", credit: baseAmount, memo: `زيادة جلسة كاشير ${v.currency_code}` });
+          lines.push({
+            account_code: vesselAccountCode,
+            debit: baseAmount,
+            currency_code: ccy,
+            exchange_rate: fxRate,
+            original_debit: absOriginal,
+            memo: `فائض جلسة كاشير ${s.session_number} (${absOriginal} ${ccy})`,
+          });
+          lines.push({
+            account_code: CASH_OVERAGE_ACCOUNT_CODE,
+            credit: baseAmount,
+            currency_code: baseCurrency,
+            exchange_rate: 1,
+            original_credit: baseAmount,
+            memo: `فائض جلسة كاشير ${s.session_number} (${absOriginal} ${ccy})`,
+          });
         }
       }
 
+      let journalEntryId: string | null = null;
       if (lines.length >= 2) {
         if (!this.accountingService) {
           throw new BusinessRuleError(
             "وحدة المحاسبة غير مربوطة — سجّل CashierModule مع AccountingModule",
           );
         }
-        await this.accountingService.createJournalEntryInner(tx, session, {
+        const created = await this.accountingService.createJournalEntryInner(tx, session, {
           memo: "تسوية جلسة كاشير " + s.session_number,
-          entryDate: null,
+          entryDate,
           sourceType: "cashier_session",
           sourceId: s.id,
           isSystem: true,
+          currencyCode: baseCurrency,
+          exchangeRate: 1,
           lines,
         });
+        journalEntryId = created.entryId;
       }
 
       await tx.query(
-        `UPDATE public.cashier_sessions SET status = 'APPROVED', approved_by = $2::uuid, approved_at = now()
+        `UPDATE public.cashier_sessions
+            SET status = 'APPROVED',
+                approved_by = $2::uuid,
+                approved_at = now(),
+                journal_entry_id = coalesce($3::uuid, journal_entry_id)
           WHERE id = $1::uuid`,
-        [s.id, session.userId],
+        [s.id, session.userId, journalEntryId],
       );
 
       return { sessionId: s.id, status: "APPROVED" as const };
