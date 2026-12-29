@@ -198,17 +198,6 @@ export function treasuryLinesIssue(
             : `Enter the ${resolved.currencyCode} exchange rate for "${label}".`,
       };
     }
-    const bank = line.bank_account_id ? options.bankById?.get(line.bank_account_id) : undefined;
-    const bankCurrency = vesselCurrencyOf(bank);
-    if (bankCurrency && bankCurrency !== resolved.currencyCode) {
-      return {
-        index,
-        message:
-          lang === "ar"
-            ? `«${label}» حسابه بعملة ${bankCurrency} ولا يقبل رصيداً بـ ${resolved.currencyCode}.`
-            : `"${label}" holds ${bankCurrency} and cannot open with ${resolved.currencyCode}.`,
-      };
-    }
     const key = `${treasuryVesselKey(line)}|${resolved.currencyCode}`;
     if (seen.has(key)) {
       return {

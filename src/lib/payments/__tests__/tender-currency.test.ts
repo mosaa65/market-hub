@@ -85,7 +85,7 @@ describe("tenderCurrencyBlockReason — منع الإرسال", () => {
     ).toContain("لا يوجد سعر صرف");
   });
 
-  it("يمنع عملة تخالف عملة الحساب البنكي الثابتة", () => {
+  it("يسمح بعملة مختلفة عن العملة الافتراضية للحساب البنكي أو المحفظة", () => {
     expect(
       tenderCurrencyBlockReason(
         [
@@ -99,6 +99,6 @@ describe("tenderCurrencyBlockReason — منع الإرسال", () => {
         ],
         "YER",
       ),
-    ).toContain("«بنك الدولار» حسابه بعملة USD");
+    ).toBeNull();
   });
 });

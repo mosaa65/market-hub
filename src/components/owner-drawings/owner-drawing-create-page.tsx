@@ -327,8 +327,8 @@ export function OwnerDrawingCreatePage() {
               />
               <p className="text-[10px] leading-relaxed text-muted-foreground">
                 {ar
-                  ? "للمالك أن يسحب حتى لو لم يكفِ رصيد الوعاء؛ يصبح الرصيد بالسالب، وأول إيداع لاحق يُخصم منه العجز أولًا."
-                  : "The owner may withdraw beyond the balance; the vessel goes negative and the next deposit covers the deficit first."}
+                  ? "يُسمح بالسحب بالسالب حتى لو لم يكفِ رصيد الوعاء؛ يصبح الرصيد بالسالب، وأول إيداع لاحق يُخصم منه العجز أولًا."
+                  : "Overdraft is allowed when the vessel balance is insufficient; the vessel goes negative and the next deposit covers the deficit first."}
               </p>
               {err("vessel") ? (
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold text-destructive">

@@ -184,37 +184,33 @@ test("createPurchase in USD converts discount and landed costs from invoice curr
   assert.equal(landedCashLine.length, 1);
 });
 
-test("createPurchase rejects a payment currency that differs from its vessel currency (item 1.5)", async () => {
-  // الصندوق بعملة USD؛ محاولة الدفع بعملة YER عبر نفس الصندوق ⇒ رفض واضح.
+test("createPurchase allows a payment currency that differs from its vessel default currency", async () => {
+  // جميع الأوعية (صناديق، بنوك، محافظ) متعددة العملات وتقبل جميع العملات المفعّلة.
   const { service, captured } = buildService({ vesselCurrency: "USD" });
   const cashboxId = "44444444-4444-4444-8444-444444444444";
-  let message = "";
-  try {
-    await service.createPurchase(makeSession(), {
-      warehouseId: "11111111-1111-4111-8111-111111111111",
-      supplierId: "33333333-3333-4333-8333-333333333333",
-      paymentMethod: "cash",
-      cashboxId,
-      currencyCode: "USD",
-      exchangeRate: 2650,
-      paid: 265000,
-      paymentCurrencyCode: "YER",
-      paymentExchangeRate: 1,
-      paymentOriginalAmount: 265000,
-      items: [
-        {
-          productId: "22222222-2222-4222-8222-222222222222",
-          quantity: 1,
-          unitCost: 100,
-          taxRate: 0,
-        },
-      ],
-    } as never);
-  } catch (e: any) {
-    message = String(e?.message ?? "");
-  }
-  assert.match(message, /لا تطابق عملة الدفع/);
-  assert.equal(captured.invoice, undefined);
+  await service.createPurchase(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    supplierId: "33333333-3333-4333-8333-333333333333",
+    paymentMethod: "cash",
+    cashboxId,
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    paid: 265000,
+    paymentCurrencyCode: "YER",
+    paymentExchangeRate: 1,
+    paymentOriginalAmount: 265000,
+    items: [
+      {
+        productId: "22222222-2222-4222-8222-222222222222",
+        quantity: 1,
+        unitCost: 100,
+        taxRate: 0,
+      },
+    ],
+  } as never);
+  assert.ok(captured.invoice, "purchase invoice created with different vessel default currency");
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  assert.equal(cashLine.currency_code, "YER");
 });
 
 test("createPurchase supports independent USD landed cost on YER invoice (item 2.6)", async () => {
@@ -334,72 +330,61 @@ test("createPurchase supports independent USD landed cost on YER invoice (item 2
   assert.equal(landedInserts[0][15], "10"); // original_amount
 });
 
-test("createPurchase rejects landed cost whose currency differs from its vessel (item 2.6)", async () => {
+test("createPurchase allows landed cost whose currency differs from its vessel default currency", async () => {
   const { service, captured } = buildService({ vesselCurrency: "YER" });
-  let message = "";
-  try {
-    await service.createPurchase(makeSession(), {
-      warehouseId: "11111111-1111-4111-8111-111111111111",
-      supplierId: "33333333-3333-4333-8333-333333333333",
-      paymentMethod: "credit",
-      currencyCode: "YER",
-      paid: 0,
-      inlineLandedCosts: {
-        splitMethod: "BY_VALUE",
-        costItems: [
-          {
-            description: "شحن بالدولار عبر صندوق بالريال",
-            amount: 10,
-            currencyCode: "USD",
-            exchangeRate: 2650,
-            paymentMethod: "cash",
-            cashboxId: "44444444-4444-4444-8444-444444444444",
-            targetLineIndex: null,
-          },
-        ],
-      },
-      items: [
+  await service.createPurchase(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    supplierId: "33333333-3333-4333-8333-333333333333",
+    paymentMethod: "credit",
+    currencyCode: "YER",
+    paid: 0,
+    inlineLandedCosts: {
+      splitMethod: "BY_VALUE",
+      costItems: [
         {
-          productId: "22222222-2222-4222-8222-222222222222",
-          quantity: 1,
-          unitCost: 100000,
-          taxRate: 0,
+          description: "شحن بالدولار عبر وعاء افتراضيه بالريال",
+          amount: 10,
+          currencyCode: "USD",
+          exchangeRate: 2650,
+          paymentMethod: "cash",
+          cashboxId: "44444444-4444-4444-8444-444444444444",
+          targetLineIndex: null,
         },
       ],
-    } as never);
-  } catch (e: any) {
-    message = String(e?.message ?? "");
-  }
-  assert.match(message, /لا تطابق عملة الدفع/);
-  assert.equal(captured.journal, undefined);
+    },
+    items: [
+      {
+        productId: "22222222-2222-4222-8222-222222222222",
+        quantity: 1,
+        unitCost: 100000,
+        taxRate: 0,
+      },
+    ],
+  } as never);
+  assert.ok(captured.journal, "journal created for USD landed cost on YER-default vessel");
+  assert.equal(Number(captured.additionalCostsTotal), 26500);
 });
 
-test("createPurchase rejects direct paid > 0 without paymentCurrencyCode when vessel differs from invoice currency (item 2.9)", async () => {
+test("createPurchase allows direct paid > 0 without paymentCurrencyCode when vessel default differs from invoice currency", async () => {
   const { service, captured } = buildService({ vesselCurrency: "YER" });
-  let message = "";
-  try {
-    await service.createPurchase(makeSession(), {
-      warehouseId: "11111111-1111-4111-8111-111111111111",
-      supplierId: "33333333-3333-4333-8333-333333333333",
-      paymentMethod: "cash",
-      cashboxId: "44444444-4444-4444-8444-444444444444",
-      currencyCode: "USD",
-      exchangeRate: 2650,
-      paid: 265000,
-      // paymentCurrencyCode omitted intentionally
-      items: [
-        {
-          productId: "22222222-2222-4222-8222-222222222222",
-          quantity: 1,
-          unitCost: 100,
-          taxRate: 0,
-        },
-      ],
-    } as never);
-  } catch (e: any) {
-    message = String(e?.message ?? "");
-  }
-  assert.match(message, /لا تطابق عملة الدفع/);
-  assert.equal(captured.invoice, undefined);
+  await service.createPurchase(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    supplierId: "33333333-3333-4333-8333-333333333333",
+    paymentMethod: "cash",
+    cashboxId: "44444444-4444-4444-8444-444444444444",
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    paid: 265000,
+    // paymentCurrencyCode omitted intentionally
+    items: [
+      {
+        productId: "22222222-2222-4222-8222-222222222222",
+        quantity: 1,
+        unitCost: 100,
+        taxRate: 0,
+      },
+    ],
+  } as never);
+  assert.ok(captured.invoice, "purchase invoice created with USD payment on YER-default vessel");
 });
 

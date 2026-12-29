@@ -653,7 +653,7 @@ export function TreasuryTransferDialog({
             className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
           >
             <TriangleAlert className="mt-px size-3.5 shrink-0" />
-            {`المطلوب ${money(sf.required, sf.currencyCode)} يتجاوز الرصيد المتاح ${money(sf.available, sf.currencyCode)} في الوعاء المصدر؛ قد يرفض الخادم التحويل.`}
+            {`المطلوب ${money(sf.required, sf.currencyCode)} يتجاوز الرصيد المتاح ${money(sf.available, sf.currencyCode)} في الوعاء المصدر؛ سيصبح رصيد الوعاء المصدر بالسالب.`}
           </p>
         ))}
         {fromOpt && toOpt && (amount ?? 0) > 0 && (

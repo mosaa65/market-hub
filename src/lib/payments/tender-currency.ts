@@ -127,13 +127,6 @@ export function tenderCurrencyBlockReason(
         ? `لا يوجد سعر صرف فعّال لعملة «${label}» (${resolved.currencyCode}) — انتظر تحميل السعر أو أضفه من أسعار الصرف.`
         : `No effective exchange rate for "${label}" (${resolved.currencyCode}) — wait for it to load or add it in exchange rates.`;
     }
-    const vesselCurrency = vesselCurrencyOf(line.fixedCurrencyVessel);
-    if (vesselCurrency && vesselCurrency !== resolved.currencyCode) {
-      const name = line.fixedCurrencyVessel?.name_ar?.trim() || label;
-      return lang === "ar"
-        ? `«${name}» حسابه بعملة ${vesselCurrency} ولا يستقبل ${resolved.currencyCode} — غيّر عملة «${label}» أو الحساب.`
-        : `"${name}" holds ${vesselCurrency} and cannot receive ${resolved.currencyCode} — change the currency of "${label}" or the account.`;
-    }
   }
   return null;
 }

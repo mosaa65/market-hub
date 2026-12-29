@@ -530,20 +530,12 @@ export class PurchasingRepository {
   }
 
   /**
-   * عملة الحساب البنكي/المحفظة الثابتة. الصندوق النقدي متعدد العملات لذلك لا يفرض عملة.
+   * جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة.
    */
   async resolveVesselCurrency(
-    tx: PoolClient,
-    opts: { cashboxId?: string | null; bankAccountId?: string | null },
+    _tx: PoolClient,
+    _opts: { cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<string | null> {
-    if (opts.cashboxId) return null;
-    if (opts.bankAccountId) {
-      const { rows } = await tx.query<{ c: string | null }>(
-        "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
-        [opts.bankAccountId],
-      );
-      return rows?.[0]?.c?.trim().toUpperCase() || null;
-    }
     return null;
   }
 

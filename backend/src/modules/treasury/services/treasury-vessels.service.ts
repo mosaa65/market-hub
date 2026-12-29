@@ -394,12 +394,12 @@ export class TreasuryVesselsService {
         newCurrency != null && newCurrency !== (cur[0].currency_code ?? "").trim().toUpperCase();
       const accountChanges = input.accountId != null && input.accountId !== cur[0].account_id;
       if (currencyChanges) await this.assertActiveCurrency(tx, newCurrency!);
-      if (accountChanges) await this.assertVesselAccount(tx, input.accountId!);
-      if (currencyChanges || accountChanges) {
+      if (accountChanges) {
+        await this.assertVesselAccount(tx, input.accountId!);
         const moves = await this.countMovements(tx, "bank_account", input.id);
         if (moves > 0) {
           throw new BusinessRuleError(
-            `لا يمكن تغيير ${currencyChanges ? "عملة" : "الحساب المحاسبي لـ"} الحساب البنكي/المحفظة بعد تسجيل حركات عليه (${moves} حركة)`,
+            `لا يمكن تغيير الحساب المحاسبي للحساب البنكي/المحفظة بعد تسجيل حركات عليه (${moves} حركة)`,
           );
         }
       }

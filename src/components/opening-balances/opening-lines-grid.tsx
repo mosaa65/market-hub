@@ -812,7 +812,7 @@ export function OpeningLinesGrid({
                   onRemove={onRemove}
                   onCellKeyDown={handleCellKeyDown}
                   baseCurrency={baseCurrency}
-                  fixedCurrency={bank ? vesselCurrencyOf(bank) : null}
+                  fixedCurrency={null}
                   rateFor={rateFor}
                   onAddCurrency={onAddCurrency}
                 />

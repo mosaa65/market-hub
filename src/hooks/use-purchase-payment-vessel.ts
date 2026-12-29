@@ -76,33 +76,10 @@ export function usePurchasePaymentVessel({
           : null;
 
   const currency = normalizeCurrencyCode(paymentCurrency);
-  const vesselCurrency = kind === "CASH" ? null : vesselCurrencyOf(vessel);
-
-  // عند تغيّر عملة الدفع ننتقل إلى وعاء مصرفي/محفظة بعملة مطابقة؛ الصندوق النقدي متعدد العملات.
-  useEffect(() => {
-    if (
-      disabled ||
-      kind === "CASH" ||
-      !vessel ||
-      !currency ||
-      vesselCurrency === currency ||
-      !vesselCurrency
-    )
-      return;
-    const match = findVesselForCurrency(pool, currency);
-    if (!match) return;
-    // النقد خرج مبكرًا أعلاه، فالمطابقة هنا دائمًا لحساب بنكي/محفظة.
-    setSettlement((current) => ({
-      ...current,
-      bankAccountId: match.id,
-      bankAccountName: match.name_ar ?? null,
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency, kind, vessel?.id, vesselCurrency, disabled, pool]);
-
-  const mismatch = kind !== "CASH" && cashTender > 0 && isVesselCurrencyMismatch(currency, vessel);
-  const mismatchMessage =
-    mismatch && vessel && currency ? vesselCurrencyMismatchMessage(lang, vessel, currency) : null;
+  // جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة.
+  const vesselCurrency: string | null = null;
+  const mismatch = false;
+  const mismatchMessage: string | null = null;
 
   return {
     kind,

@@ -171,32 +171,19 @@ export class TreasuryService {
   }
 
 
-  /** عملة الحساب البنكي/المحفظة الثابتة؛ الصندوق النقدي متعدد العملات. */
+  /** جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة. */
   private async getVesselCurrency(
-    tx: any,
-    o: { cashboxId?: string | null; bankAccountId?: string | null },
+    _tx: any,
+    _o: { cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<string | null> {
-    if (o.cashboxId) return null;
-    if (o.bankAccountId) {
-      const { rows } = await tx.query(
-        "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
-        [o.bankAccountId],
-      );
-      return rows?.[0]?.c ?? null;
-    }
     return null;
   }
 
   private async assertVesselCurrency(
-    tx: any,
-    args: { currencyCode: string; cashboxId?: string | null; bankAccountId?: string | null },
+    _tx: any,
+    _args: { currencyCode: string; cashboxId?: string | null; bankAccountId?: string | null },
   ): Promise<void> {
-    const vesselCurrency = await this.getVesselCurrency(tx, args);
-    if (vesselCurrency && vesselCurrency.trim().toUpperCase() !== args.currencyCode) {
-      throw new BusinessRuleError(
-        `عملة الوعاء ${vesselCurrency} لا تطابق عملة الدفعة ${args.currencyCode}`,
-      );
-    }
+    return;
   }
 
   private async assertTreasuryRole(session: ServerSession, tx: any): Promise<void> {
