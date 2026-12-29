@@ -11,11 +11,10 @@ import {
   ArrowUpRight,
   FileSpreadsheet,
   ListFilter,
-  Search,
   Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { formatFormalDateTime, formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
@@ -27,7 +26,7 @@ import type {
   TreasuryVesselFlow,
   TreasuryVesselType,
 } from "@/lib/treasury/register-api";
-import { CurrencyBadge, VesselDot } from "@/components/treasury/treasury-visuals";
+import { CurrencyBadge, VesselDot, useCurrencyName } from "@/components/treasury/treasury-visuals";
 import type { TreasuryCurrencyBalance } from "@/components/treasury/treasury-overview";
 
 export interface TreasuryBoardVessel {
@@ -89,6 +88,7 @@ export function TreasuryVesselsBoard({
   onSelectPreset: (vId: string | null) => void;
 }) {
   const [search, setSearch] = useState("");
+  const currencyName = useCurrencyName();
   const [type, setType] = useState<"all" | TreasuryVesselType>("all");
   const [sort, setSort] = useState<"balance" | "activity" | "name">("balance");
 
@@ -132,16 +132,26 @@ export function TreasuryVesselsBoard({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isRtl ? "بحث باسم الوعاء أو رمزه…" : "Search vessel name or code…"}
-            className="h-9 rounded-full ps-9 text-sm"
-          />
-        </div>
+      <TableToolbar
+        sticky={false}
+        lang={isRtl ? "ar" : "en"}
+        search={{
+          value: search,
+          onValueChange: setSearch,
+          placeholder: isRtl ? "بحث باسم الوعاء أو رمزه…" : "Search vessel name or code…",
+          resultCount: shown.length,
+        }}
+        sort={{
+          options: [
+            { label: isRtl ? "الأعلى رصيداً" : "Highest balance", value: "balance" },
+            { label: isRtl ? "الأحدث نشاطاً" : "Most recent activity", value: "activity" },
+            { label: isRtl ? "الاسم" : "Name", value: "name" },
+          ],
+          value: sort,
+          onValueChange: (v) => setSort((v || "balance") as typeof sort),
+          label: isRtl ? "ترتيب" : "Sort",
+        }}
+      >
         <QuickFilterBar
           value={type}
           onChange={(v) => setType(v as typeof type)}
@@ -163,22 +173,12 @@ export function TreasuryVesselsBoard({
             },
           ]}
         />
-        <QuickFilterBar
-          value={sort}
-          onChange={(v) => setSort(v as typeof sort)}
-          ariaLabel={isRtl ? "ترتيب" : "Sort"}
-          items={[
-            { id: "balance", label: isRtl ? "الأعلى رصيداً" : "Balance" },
-            { id: "activity", label: isRtl ? "الأحدث نشاطاً" : "Recent" },
-            { id: "name", label: isRtl ? "الاسم" : "Name" },
-          ]}
-        />
-      </div>
+      </TableToolbar>
 
       {activeCurrency && (
         <p className="text-xs text-muted-foreground">
           {isRtl
-            ? `الأوعية التي تحمل رصيداً بعملة ${activeCurrency} (${toSystemDigits(shown.length)})`
+            ? `الأوعية التي تحمل رصيداً بعملة ${currencyName(activeCurrency, true)} (${toSystemDigits(shown.length)})`
             : `Vessels holding ${activeCurrency} (${shown.length})`}
         </p>
       )}
@@ -280,7 +280,7 @@ export function TreasuryVesselsBoard({
                         </span>
                         {c.currencyCode !== baseCurrency && (
                           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            ≈ {formatSystemNumber(c.currentValueBase ?? c.bookValueBase)}
+                            ≈ {money(c.currentValueBase ?? c.bookValueBase, baseCurrency)}
                           </span>
                         )}
                       </li>
@@ -300,11 +300,11 @@ export function TreasuryVesselsBoard({
                   <div className="flex min-w-0 items-center gap-3 text-[11px] text-muted-foreground">
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                       <ArrowDownLeft className="size-3.5" />
-                      {formatSystemNumber(act?.inflow_base ?? 0)}
+                      {money(act?.inflow_base ?? 0, baseCurrency)}
                     </span>
                     <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
                       <ArrowUpRight className="size-3.5" />
-                      {formatSystemNumber(act?.outflow_base ?? 0)}
+                      {money(act?.outflow_base ?? 0, baseCurrency)}
                     </span>
                     <span className="truncate" title={last?.full}>
                       {act
@@ -390,6 +390,7 @@ export function TreasuryCurrenciesBoard({
   onShowCurrency: (code: string) => void;
 }) {
   const flowBy = useMemo(() => new Map(flows.map((f) => [f.currency_code, f])), [flows]);
+  const currencyName = useCurrencyName();
   const totalAbs =
     balances.reduce((s, b) => s + Math.max(0, b.currentValueBase ?? b.bookValueBase), 0) || 1;
 
@@ -433,6 +434,9 @@ export function TreasuryCurrenciesBoard({
             <header className="flex items-start gap-3">
               <CurrencyBadge code={b.currencyCode} />
               <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-muted-foreground">
+                  {currencyName(b.currencyCode, isRtl)}
+                </p>
                 <p className="font-mono text-xl font-black tabular-nums">
                   {money(b.originalBalance, b.currencyCode)}
                 </p>
@@ -458,13 +462,13 @@ export function TreasuryCurrenciesBoard({
                 <div className="rounded-xl bg-emerald-500/8 px-2 py-1.5">
                   <p className="text-muted-foreground">{isRtl ? "وارد" : "In"}</p>
                   <p className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
-                    {formatSystemNumber(flow.inflow)}
+                    {money(flow.inflow, b.currencyCode)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-rose-500/8 px-2 py-1.5">
                   <p className="text-muted-foreground">{isRtl ? "صادر" : "Out"}</p>
                   <p className="font-mono font-bold text-rose-600 tabular-nums dark:text-rose-400">
-                    {formatSystemNumber(flow.outflow)}
+                    {money(flow.outflow, b.currencyCode)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-muted/60 px-2 py-1.5">
@@ -491,7 +495,7 @@ export function TreasuryCurrenciesBoard({
                           amount < 0 && "text-rose-600 dark:text-rose-400",
                         )}
                       >
-                        {formatSystemNumber(amount)}
+                        {money(amount, b.currencyCode)}
                       </span>
                     </span>
                     <span
@@ -524,7 +528,9 @@ export function TreasuryCurrenciesBoard({
               onClick={() => onShowCurrency(b.currencyCode)}
             >
               <ListFilter className="size-3.5" />
-              {isRtl ? `حركات ${b.currencyCode}` : `${b.currencyCode} movements`}
+              {isRtl
+                ? `حركات ${currencyName(b.currencyCode, true)}`
+                : `${currencyName(b.currencyCode, false)} movements`}
             </Button>
           </article>
         );

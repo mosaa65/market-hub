@@ -25,6 +25,7 @@ import {
   FileSpreadsheet,
   ListOrdered,
   Vault,
+  Scale,
 } from "lucide-react";
 
 import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
@@ -52,7 +53,14 @@ import {
   vesselTypeLabel,
   type TreasuryBoardVessel,
 } from "@/components/treasury/treasury-boards";
-import { CurrencyBadge, SourceGroupIcon, VesselDot } from "@/components/treasury/treasury-visuals";
+import {
+  CurrencyBadge,
+  SourceGroupIcon,
+  VesselDot,
+  useCurrencyName,
+} from "@/components/treasury/treasury-visuals";
+import { VortexMetricCard } from "@/components/vortex-ui";
+import { resolveCurrencySymbol } from "@/lib/format";
 import { RecordsView } from "@/components/ui/records-view";
 import {
   TableToolbar,
@@ -170,6 +178,7 @@ export function TreasuryRegistersPage() {
     isLoading: loadingBanks,
   } = useCompanyBankAccounts();
   const { currencies: systemCurrencies } = useCurrencies();
+  const currencyName = useCurrencyName();
 
   const [tab, setTab] = useState<TreasuryTab>("register");
   const [query, setQuery] = useState("");
@@ -413,26 +422,23 @@ export function TreasuryRegistersPage() {
 
   /* ─── تعريف الفلاتر ─── */
   const currencyOptions = useMemo(() => {
-    const codes = new Set<string>();
-    for (const c of systemCurrencies) if (c.is_active) codes.add(c.code.toUpperCase());
-    for (const b of currencyBalances) codes.add(b.currencyCode);
-    const names = new Map(
-      systemCurrencies.map((c) => [c.code.toUpperCase(), isRtl ? c.name_ar : c.name_en]),
-    );
+    // فقط العملات المفعّلة في إعدادات النظام — لا تُضاف عملات غير معرّفة أو معطّلة.
     const held = new Map(currencyBalances.map((b) => [b.currencyCode, b]));
-    return [...codes]
+    return systemCurrencies
+      .filter((c) => c.is_active)
+      .map((c) => c.code.toUpperCase())
       .sort((a, b) => (a === ledgerBase ? -1 : b === ledgerBase ? 1 : a.localeCompare(b)))
       .map((code) => ({
         value: code,
-        label: `${code}${names.get(code) ? ` — ${names.get(code)}` : ""}`,
+        label: currencyName(code, isRtl),
         description: held.get(code)
           ? `${isRtl ? "الرصيد" : "Balance"} ${money(held.get(code)!.originalBalance, code)}`
           : isRtl
             ? "لا رصيد حالياً"
             : "No balance",
-        icon: <CurrencyBadge code={code} size="sm" />,
+        icon: <CurrencyBadge code={code} size="xs" />,
       }));
-  }, [systemCurrencies, currencyBalances, ledgerBase, isRtl]);
+  }, [systemCurrencies, currencyBalances, ledgerBase, isRtl, currencyName]);
 
   const filterDefinitions: FilterDefinition[] = [
     { key: "date", label: isRtl ? "الفترة (تاريخ القيد)" : "Date range", type: "date-range" },
@@ -514,8 +520,7 @@ export function TreasuryRegistersPage() {
           ) : (
             <ArrowUpRight className="size-3.5" />
           )}
-          {formatSystemNumber(a.original)}
-          <span className="text-[10px] font-bold text-muted-foreground">{row.currency_code}</span>
+          {money(a.original, row.currency_code)}
         </span>
         {a.foreign && (
           <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
@@ -644,6 +649,7 @@ export function TreasuryRegistersPage() {
   /* ─── ملخص السجل (كامل السطور المطابقة) ─── */
   const transfersFlow = summary?.by_group.find((g) => g.group === "transfer");
   const netBase = (summary?.inflow_base ?? 0) - (summary?.outflow_base ?? 0);
+  const baseSymbol = resolveCurrencySymbol(ledgerBase);
   const totalCount = summary
     ? direction === "in"
       ? summary.inflow_count
@@ -780,6 +786,68 @@ export function TreasuryRegistersPage() {
         onTransfer={() => setTransferOpen(true)}
         onRefresh={refetch}
         onStatement={() => openStatement(presetId)}
+        currencyName={(code) => currencyName(code, isRtl)}
+        metrics={
+          <>
+            <VortexMetricCard
+              title={isRtl ? "إجمالي الوارد" : "Total inflow"}
+              value={summary?.inflow_base ?? 0}
+              type="currency"
+              currency={baseSymbol}
+              subtitle={
+                summary
+                  ? `${toSystemDigits(summary.inflow_count)} ${isRtl ? "حركة واردة" : "inflows"}`
+                  : undefined
+              }
+              icon={<ArrowDownLeft />}
+              tone="success"
+              tinted
+              loading={!summary}
+            />
+            <VortexMetricCard
+              title={isRtl ? "إجمالي الصادر" : "Total outflow"}
+              value={summary?.outflow_base ?? 0}
+              type="currency"
+              currency={baseSymbol}
+              subtitle={
+                summary
+                  ? `${toSystemDigits(summary.outflow_count)} ${isRtl ? "حركة صادرة" : "outflows"}`
+                  : undefined
+              }
+              icon={<ArrowUpRight />}
+              tone="danger"
+              tinted
+              loading={!summary}
+            />
+            <VortexMetricCard
+              title={isRtl ? "صافي الحركة" : "Net movement"}
+              value={netBase}
+              type="currency"
+              currency={baseSymbol}
+              subtitle={
+                summary?.first_date && summary.last_date
+                  ? `${toSystemDigits(summary.first_date)} ← ${toSystemDigits(summary.last_date)}`
+                  : isRtl
+                    ? "الوارد ناقص الصادر"
+                    : "Inflow minus outflow"
+              }
+              icon={<Scale />}
+              tone={netBase >= 0 ? "info" : "warning"}
+              tinted
+              loading={!summary}
+            />
+            <VortexMetricCard
+              title={isRtl ? "تحويلات بين الأوعية" : "Internal transfers"}
+              value={transfersFlow?.count ?? 0}
+              type="count"
+              subtitle={isRtl ? "لا تغيّر إجمالي الخزينة" : "Do not change the total"}
+              icon={<ArrowLeftRight />}
+              iconClassName="bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20"
+              tinted
+              loading={!summary}
+            />
+          </>
+        }
       />
 
       <SegmentedTabs
@@ -791,74 +859,6 @@ export function TreasuryRegistersPage() {
 
       {tab === "register" && (
         <div className="space-y-3">
-          {/* ملخص كامل النتائج المطابقة — لا يعتمد على الصفحات المحمّلة */}
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            {[
-              {
-                label: isRtl ? "إجمالي الوارد" : "Total inflow",
-                value: summary ? money(summary.inflow_base, ledgerBase) : null,
-                hint: summary
-                  ? `${toSystemDigits(summary.inflow_count)} ${isRtl ? "حركة" : "moves"}`
-                  : "",
-                tone: "text-emerald-600 dark:text-emerald-400",
-                icon: <ArrowDownLeft className="size-4" />,
-              },
-              {
-                label: isRtl ? "إجمالي الصادر" : "Total outflow",
-                value: summary ? money(summary.outflow_base, ledgerBase) : null,
-                hint: summary
-                  ? `${toSystemDigits(summary.outflow_count)} ${isRtl ? "حركة" : "moves"}`
-                  : "",
-                tone: "text-rose-600 dark:text-rose-400",
-                icon: <ArrowUpRight className="size-4" />,
-              },
-              {
-                label: isRtl ? "صافي الحركة" : "Net movement",
-                value: summary ? money(netBase, ledgerBase) : null,
-                hint:
-                  summary?.first_date && summary.last_date
-                    ? `${toSystemDigits(summary.first_date)} ← ${toSystemDigits(summary.last_date)}`
-                    : "",
-                tone: netBase >= 0 ? "text-foreground" : "text-rose-600 dark:text-rose-400",
-                icon: <ListOrdered className="size-4" />,
-              },
-              {
-                label: isRtl ? "تحويلات بين الأوعية" : "Internal transfers",
-                value: summary ? toSystemDigits(transfersFlow?.count ?? 0) : null,
-                hint: transfersFlow
-                  ? isRtl
-                    ? "لا تغيّر إجمالي الخزينة"
-                    : "Do not change the treasury total"
-                  : "",
-                tone: "text-violet-600 dark:text-violet-400",
-                icon: <ArrowLeftRight className="size-4" />,
-              },
-            ].map((kpi) => (
-              <div
-                key={kpi.label}
-                className="rounded-2xl border border-border/70 bg-card px-3 py-2.5 shadow-2xs"
-              >
-                <p className={cn("flex items-center gap-1.5 text-[11px] font-medium", kpi.tone)}>
-                  {kpi.icon}
-                  <span className="text-muted-foreground">{kpi.label}</span>
-                </p>
-                {kpi.value == null ? (
-                  <div className="mt-1.5 h-5 w-24 animate-pulse rounded bg-muted" />
-                ) : (
-                  <p
-                    className={cn(
-                      "mt-0.5 truncate font-mono text-base font-black tabular-nums",
-                      kpi.tone,
-                    )}
-                  >
-                    {kpi.value}
-                  </p>
-                )}
-                <p className="truncate text-[10px] text-muted-foreground">{kpi.hint || "\u00a0"}</p>
-              </div>
-            ))}
-          </div>
-
           {summary && summary.by_currency.length > 1 && (
             <div
               className="flex flex-wrap gap-1.5"
@@ -869,38 +869,20 @@ export function TreasuryRegistersPage() {
                   key={c.currency_code}
                   className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card py-0.5 pe-2.5 ps-0.5 text-[11px]"
                 >
-                  <CurrencyBadge code={c.currency_code} size="sm" />
+                  <CurrencyBadge code={c.currency_code} size="xs" />
+                  <span className="font-semibold text-muted-foreground">
+                    {currencyName(c.currency_code, isRtl)}
+                  </span>
                   <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
-                    +{formatSystemNumber(c.inflow)}
+                    +{money(c.inflow, c.currency_code)}
                   </span>
                   <span className="font-mono font-bold text-rose-600 tabular-nums dark:text-rose-400">
-                    −{formatSystemNumber(c.outflow)}
+                    −{money(c.outflow, c.currency_code)}
                   </span>
                 </span>
               ))}
             </div>
           )}
-
-          <QuickFilterBar
-            value={direction}
-            onChange={(v) => setDirection(v as TreasuryDirection)}
-            ariaLabel={isRtl ? "اتجاه الحركة" : "Direction"}
-            items={[
-              { id: "all", label: isRtl ? "الكل" : "All", count: summary?.count, tone: "primary" },
-              {
-                id: "in",
-                label: isRtl ? "وارد" : "Inflow",
-                count: summary?.inflow_count,
-                tone: "success",
-              },
-              {
-                id: "out",
-                label: isRtl ? "صادر" : "Outflow",
-                count: summary?.outflow_count,
-                tone: "danger",
-              },
-            ]}
-          />
 
           <RecordsView<TreasuryRegisterRow>
             toolbar={
@@ -913,18 +895,21 @@ export function TreasuryRegistersPage() {
                   placeholder: isRtl
                     ? "بحث برقم القيد، البيان، الطرف المقابل أو الوعاء…"
                     : "Search entry number, memo, party or vessel…",
+                  resultCount: totalCount,
+                  loading: registerQuery.isFetching && !registerQuery.isFetchingNextPage,
                 }}
                 filters={{
                   definitions: filterDefinitions,
                   values: filters,
                   onValueChange: setFilters,
+                  settingsScope: "treasury",
                 }}
                 sort={{
                   options: sortOptions,
                   value: sortKey,
                   onValueChange: (v) => setSortKey(v as TreasurySort),
                 }}
-                end={
+                viewToggle={
                   <div className="flex items-center gap-2">
                     <RecordsColumnPicker
                       columns={TREASURY_REGISTERS_COLUMNS.columns}
@@ -939,7 +924,33 @@ export function TreasuryRegistersPage() {
                     />
                   </div>
                 }
-              />
+              >
+                <QuickFilterBar
+                  value={direction}
+                  onChange={(v) => setDirection(v as TreasuryDirection)}
+                  ariaLabel={isRtl ? "اتجاه الحركة" : "Direction"}
+                  items={[
+                    {
+                      id: "all",
+                      label: isRtl ? "الكل" : "All",
+                      count: summary?.count,
+                      tone: "primary",
+                    },
+                    {
+                      id: "in",
+                      label: isRtl ? "وارد" : "Inflow",
+                      count: summary?.inflow_count,
+                      tone: "success",
+                    },
+                    {
+                      id: "out",
+                      label: isRtl ? "صادر" : "Outflow",
+                      count: summary?.outflow_count,
+                      tone: "danger",
+                    },
+                  ]}
+                />
+              </TableToolbar>
             }
             viewMode={viewMode}
             rows={rows}
