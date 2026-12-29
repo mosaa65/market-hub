@@ -33,6 +33,8 @@ export async function executeCreateExpense(args: {
   submit?: boolean;
   /** مفتاح إعادة الإرسال — يمنع إنشاء مصروفين عند تكرار النقر. */
   idempotencyKey?: string | null;
+  currencyCode?: string | null;
+  exchangeRate?: number | null;
 }): Promise<{ ok: boolean; entryId?: string; entry?: any }> {
   const res = await nestApi.expenses.createExpense(args);
   return {

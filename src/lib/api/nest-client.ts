@@ -551,7 +551,9 @@ export const nestApi = {
         remaining: number;
       }>("sales", {
         method: "POST",
-        body: JSON.stringify(await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b, { fillDirect: true }))),
+        body: JSON.stringify(
+          await withBaseCurrency((b) => fillInvoicePaymentCurrencies(dto, b, { fillDirect: true })),
+        ),
       }),
 
     getEditContext: (invoiceId: string) =>
@@ -1401,7 +1403,10 @@ export const nestApi = {
     recordTreasuryTransfer: async (dto: TreasuryTransferInput) =>
       request<{ ok: true; transferId: string; transferNumber: string; journalEntryId: string }>(
         "treasury/transfers",
-        { method: "POST", body: JSON.stringify(await withBaseCurrency((b) => fillTransferCurrencies(dto, b))) },
+        {
+          method: "POST",
+          body: JSON.stringify(await withBaseCurrency((b) => fillTransferCurrencies(dto, b))),
+        },
       ),
 
     recordSupplierPayment: async (dto: {
@@ -1573,7 +1578,12 @@ export const nestApi = {
         "treasury/customer-payment-splits",
         {
           method: "POST",
-          body: JSON.stringify(await withBaseCurrency((b) => ({ ...dto, splits: fillTenderCurrencies(dto.splits, b) ?? dto.splits }))),
+          body: JSON.stringify(
+            await withBaseCurrency((b) => ({
+              ...dto,
+              splits: fillTenderCurrencies(dto.splits, b) ?? dto.splits,
+            })),
+          ),
         },
       ),
 
@@ -1784,6 +1794,9 @@ export const nestApi = {
       note?: string | null;
       submit?: boolean;
       idempotencyKey?: string | null;
+      /** عملة المستند وسعرها (الفارغ = الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
     }) =>
       request<{
         ok: true;
@@ -1823,6 +1836,9 @@ export const nestApi = {
       note?: string | null;
       idempotencyKey?: string | null;
       approvalReason?: string | null;
+      /** عملة المستند وسعرها (الفارغ = الأساسية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
       payment: {
         payNow?: boolean;
         paymentMethod?: string | null;
@@ -1845,7 +1861,13 @@ export const nestApi = {
         journalEntryId: string | null;
       }>("expenses/direct", {
         method: "POST",
-        body: JSON.stringify(await withBaseCurrency((b) => dto.payment && dto.payment.payNow !== false ? { ...dto, payment: fillExpensePaymentCurrency(dto.payment, b) } : dto)),
+        body: JSON.stringify(
+          await withBaseCurrency((b) =>
+            dto.payment && dto.payment.payNow !== false
+              ? { ...dto, payment: fillExpensePaymentCurrency(dto.payment, b) }
+              : dto,
+          ),
+        ),
       }),
 
     submitExpense: (entryId: string) =>
@@ -1880,7 +1902,9 @@ export const nestApi = {
     }) =>
       request<{ ok: boolean; journalEntryId: string }>("expenses/post", {
         method: "POST",
-        body: JSON.stringify(await withBaseCurrency((b) => dto.payNow ? fillExpensePaymentCurrency(dto, b) : dto)),
+        body: JSON.stringify(
+          await withBaseCurrency((b) => (dto.payNow ? fillExpensePaymentCurrency(dto, b) : dto)),
+        ),
       }),
 
     recordExpensePayment: async (dto: {

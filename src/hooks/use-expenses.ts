@@ -345,6 +345,10 @@ export interface CreateExpenseInput {
   submit?: boolean;
   idempotency_key?: string;
   costing_scope?: "MANUFACTURING";
+  /** عملة المستند (ISO 4217). الفارغ = العملة الأساسية؛ المبالغ بعملتها والخادم يحوّل. */
+  currency_code?: string | null;
+  /** سعر الصرف المجمّد: 1 من currency_code = exchange_rate من العملة الأساسية. */
+  exchange_rate?: number | null;
 }
 
 /** Every write in the module, in one hook, sharing one invalidation policy. */
@@ -380,6 +384,8 @@ export function useExpenseMutations() {
         submit: input.submit ?? false,
         // الإصلاح: المفتاح كان يُهمل في الجسر → تكرار النقر ينشئ مصروفين.
         idempotencyKey: input.idempotency_key ?? null,
+        currencyCode: input.currency_code || null,
+        exchangeRate: input.currency_code ? (input.exchange_rate ?? null) : null,
       });
       return (res as unknown as { entry: ExpenseEntry }).entry;
     },
@@ -418,6 +424,8 @@ export function useExpenseMutations() {
           bankAccountId?: string | null;
           paymentDate?: string | null;
           referenceNo?: string | null;
+          currencyCode?: string | null;
+          exchangeRate?: number | null;
         };
       },
     ): Promise<ExpenseEntry> => {
@@ -437,6 +445,8 @@ export function useExpenseMutations() {
         note: input.note || null,
         idempotencyKey: input.idempotency_key ?? null,
         approvalReason: input.approval_reason ?? null,
+        currencyCode: input.currency_code || null,
+        exchangeRate: input.currency_code ? (input.exchange_rate ?? null) : null,
         payment: {
           payNow: true,
           paymentMethod: toLegacyPaymentValue(input.payment.paymentMethod ?? "cash"),
@@ -445,6 +455,8 @@ export function useExpenseMutations() {
           bankAccountId: input.payment.bankAccountId || null,
           paymentDate: input.payment.paymentDate || null,
           referenceNo: input.payment.referenceNo || null,
+          currencyCode: input.payment.currencyCode || null,
+          exchangeRate: input.payment.currencyCode ? (input.payment.exchangeRate ?? null) : null,
         },
       });
       return {
