@@ -2059,12 +2059,22 @@ tr.vortex-record-highlight > td:first-child {
 }
 
 /* ───────────── Barcode camera: laser sweep + scan pulses ───────────── */
+.barcode-camera-video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
 .barcode-camera-video video {
   position: absolute !important;
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  display: block !important;
   object-fit: cover !important;
+  background: transparent !important;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 .barcode-camera-video canvas,
 .barcode-camera-video #qr-shaded-region {
