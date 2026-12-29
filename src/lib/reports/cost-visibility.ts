@@ -8,6 +8,11 @@
 
 /** أعمدة الصفوف التي تكشف التكلفة أو الهامش. */
 export const COST_ROW_FIELDS = new Set([
+  "item_cogs",
+  "item_gross_profit",
+  "item_margin_pct",
+  "exclusive_cogs",
+  "exclusive_gross_profit",
   "line_cost",
   "total_cost",
   "unit_cost",
@@ -47,6 +52,10 @@ export const COST_ROW_FIELDS = new Set([
 
 /** مفاتيح الإجماليات التي تكشف التكلفة أو الهامش. */
 const COST_METRIC_FIELDS = new Set([
+  "totalCogs",
+  "grossProfit",
+  "grossMarginPct",
+  "costedNetSales",
   "totalCost",
   "grossMargin",
   "marginPercentage",
