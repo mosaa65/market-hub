@@ -766,16 +766,12 @@ export class TreasuryService {
       if (availableCredit <= 0) {
         throw new BusinessRuleError("لا يوجد رصيد دائن لهذا العميل لصرفه");
       }
-      if (amount > availableCredit + 0.001) {
-        throw new BusinessRuleError(
-          `مبلغ سند الصرف (${amount}) يتجاوز الرصيد الدائن للعميل (${availableCredit})`,
-        );
-      }
 
       const paymentDate = input.paymentDate ?? businessTodayKey();
       const voucherNumber = await this.treasuryRepo.nextTreasuryPaymentVoucherNumber(tx);
 
-      // عملة السند وسعره؛ الحسابات البنكية ثابتة العملة والصندوق النقدي متعدد العملات.
+      // عملة السند وسعره؛ نحسم العملة وسعر الصرف قبل مقارنة السقف حتى لا يُقارَن
+      // مبلغ أجنبي (مثلاً SAR) برصيد دائن بالعملة الأساسية (YER).
       const fx = await this.resolveTreasuryCurrency(tx, {
         currencyCode: input.currencyCode ?? null,
         exchangeRate: input.exchangeRate ?? null,
@@ -787,7 +783,16 @@ export class TreasuryService {
         cashboxId: input.cashboxId,
         bankAccountId: input.bankAccountId,
       });
-      const baseAmount = round2(amount * fx.exchangeRate);
+      let baseAmount = round2(amount * fx.exchangeRate);
+      const fxTolerance = fx.exchangeRate !== 1 ? round2(Math.max(0.01, fx.exchangeRate * 0.005)) : 0.001;
+      if (baseAmount > availableCredit + fxTolerance) {
+        throw new BusinessRuleError(
+          `مبلغ سند الصرف (${baseAmount}) يتجاوز الرصيد الدائن للعميل (${availableCredit})`,
+        );
+      }
+      if (fx.exchangeRate !== 1 && Math.abs(baseAmount - availableCredit) <= fxTolerance) {
+        baseAmount = availableCredit;
+      }
 
       const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
         customerId: input.customerId,
