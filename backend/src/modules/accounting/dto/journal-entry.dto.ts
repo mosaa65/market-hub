@@ -59,7 +59,12 @@ export interface CreateJournalEntryInnerInput {
    * في Zod 4 يصبح الناتج المطبَّع إلزامياً، بينما مُستدعو `createJournalEntryInner`
    * (المستندات/الخزينة/المخزون) يمرّرون سطوراً بمبلغ واحد فقط (مدين أو دائن).
    */
-  lines: Array<z.input<typeof journalLineSchema>>;
+  lines: Array<
+    z.input<typeof journalLineSchema> & {
+      /** عملة إعادة التقييم (للقيود النظامية فقط — FX revaluation). */
+      reval_currency_code?: string | null;
+    }
+  >;
 }
 
 export const reverseJournalEntrySchema = z.object({
