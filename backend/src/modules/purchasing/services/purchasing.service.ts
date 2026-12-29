@@ -388,7 +388,7 @@ export class PurchasingService {
           tx,
           directPaymentCurrency,
           baseCurrency,
-          input.purchaseDate ?? businessTodayKey(),
+          input.invoiceDate ?? businessTodayKey(),
           resolveCompanyContext(session).companyId,
         );
         directPaymentRate = resolved.rate;
