@@ -329,6 +329,7 @@ export function VoucherEditDialog({
         "payments",
         "treasury",
         "treasury-registers",
+        "treasury-register-ledger",
         "cash-statement",
         "sales-invoices",
         "purchase-invoices",

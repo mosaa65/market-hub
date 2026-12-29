@@ -376,6 +376,7 @@ export function TreasuryTransferDialog({
       });
       toast.success(`تم ترحيل سند التحويل ${res.transferNumber}`);
       void qc.invalidateQueries({ queryKey: ["treasury-registers-full"] });
+      void qc.invalidateQueries({ queryKey: ["treasury-register-ledger"] });
       void qc.invalidateQueries({ queryKey: ["statement"] });
       void qc.invalidateQueries({ queryKey: [VESSEL_LEDGER_BALANCES_KEY] });
       onSuccess?.({ transferNumber: res.transferNumber });
