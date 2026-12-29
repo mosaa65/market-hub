@@ -14,6 +14,24 @@ ALTER TABLE public.fx_revaluations
   ADD COLUMN IF NOT EXISTS reversal_entry_id uuid REFERENCES public.journal_entries(id) ON DELETE RESTRICT,
   ADD COLUMN IF NOT EXISTS reversed_by       uuid REFERENCES auth.users(id) ON DELETE SET NULL;
 
+-- تنظيف التكرارات قبل إنشاء الفهرس الفريد: نُبقي الأحدث (created_at ثم id) لكل (تاريخ، شركة) نشطة.
+WITH ranked AS (
+  SELECT id,
+         row_number() OVER (
+           PARTITION BY revaluation_date,
+                        coalesce(company_id, '00000000-0000-0000-0000-000000000000'::uuid)
+           ORDER BY created_at DESC, id DESC
+         ) AS rn
+  FROM public.fx_revaluations
+  WHERE status IN ('DRAFT', 'POSTED')
+)
+UPDATE public.fx_revaluations f
+   SET status = 'REVERSED',
+       reversed_at = now()
+  FROM ranked r
+ WHERE f.id = r.id
+   AND r.rn > 1;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_fx_revaluations_active_date_company
   ON public.fx_revaluations (
     revaluation_date,
