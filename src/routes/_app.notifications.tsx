@@ -29,6 +29,10 @@ import {
   Clock,
   BellOff,
   RotateCcw,
+  ShoppingCart,
+  CheckSquare,
+  Square,
+  X,
 } from "lucide-react";
 import { PeriodControl } from "@/components/ui/period-control";
 import {
@@ -66,6 +70,13 @@ import {
   matchesAlertTab,
   normalizeAlertDay,
 } from "@/lib/notifications/alert-filters";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { buildWhatsAppLink, openWhatsAppDirect } from "@/lib/communication/phone";
+import {
+  buildCustomerReminderMessage,
+  isSelectableStockAlert,
+  serializeProductIdsParam,
+} from "@/lib/notifications/alert-actions";
 import {
   type AlertVisibilityView,
   type SnoozePreset,
@@ -137,6 +148,12 @@ interface AlertItem {
   date?: string;
   /** العميل تجاوز حده الائتماني. */
   overLimit?: boolean;
+  /** معرّف الصنف لتحديد عدة نواقص وإنشاء مسودة فاتورة شراء مجمّعة. */
+  productId?: string;
+  /** بيانات العميل لإرسال تذكير واتساب مباشر. */
+  customerPhone?: string | null;
+  balanceAmount?: number;
+  creditLimitAmount?: number;
 }
 
 const SNOOZE_OPTIONS: Array<{ preset: SnoozePreset; ar: string; en: string }> = [
@@ -175,6 +192,7 @@ function NotificationsPage() {
   const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [limitFilter, setLimitFilter] = useState<AlertLimitFilter>("all");
   const [visibilityView, setVisibilityView] = useState<AlertVisibilityView>("active");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [alertState, setAlertState] = useState(() =>
     typeof window !== "undefined" ? loadAlertState(window.localStorage, user?.id) : loadAlertState(null),
@@ -215,7 +233,7 @@ function NotificationsPage() {
         supabase.from("inventory").select("product_id,quantity,updated_at"),
         supabase
           .from("customers")
-          .select("id,name,balance,credit_limit,updated_at,created_at")
+          .select("id,name,phone,balance,credit_limit,updated_at,created_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
@@ -248,6 +266,7 @@ function NotificationsPage() {
           // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
           items.push({
             id: `neg-${p.id}`,
+            productId: p.id,
             date,
             kind: "negative",
             title: name,
@@ -262,6 +281,7 @@ function NotificationsPage() {
         } else if (q === 0) {
           items.push({
             id: `out-${p.id}`,
+            productId: p.id,
             date,
             kind: "out",
             title: name,
@@ -274,6 +294,7 @@ function NotificationsPage() {
         } else if (q <= min && min > 0) {
           items.push({
             id: `low-${p.id}`,
+            productId: p.id,
             date,
             kind: "low",
             title: name,
@@ -294,6 +315,9 @@ function NotificationsPage() {
           id: `cust-${c.id}`,
           date: dayOf(c.updated_at ?? c.created_at),
           overLimit: over,
+          customerPhone: c.phone ?? null,
+          balanceAmount: Number(c.balance),
+          creditLimitAmount: Number(c.credit_limit ?? 0),
           kind: "debt_c",
           title: c.name,
           sub: over
@@ -372,6 +396,61 @@ function NotificationsPage() {
     () => filteredAlerts.filter((a) => !isAlertRead(alertState, a.id)).map((a) => a.id),
     [filteredAlerts, alertState],
   );
+
+  const visibleSelectableProductIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          filteredAlerts
+            .filter((a) => isSelectableStockAlert(a))
+            .map((a) => a.productId as string),
+        ),
+      ),
+    [filteredAlerts],
+  );
+
+  const allVisibleSelected =
+    visibleSelectableProductIds.length > 0 &&
+    visibleSelectableProductIds.every((id) => selectedProductIds.includes(id));
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedProductIds((prev) =>
+        prev.filter((id) => !visibleSelectableProductIds.includes(id)),
+      );
+    } else {
+      setSelectedProductIds((prev) =>
+        Array.from(new Set([...prev, ...visibleSelectableProductIds])),
+      );
+    }
+  };
+
+  const handleWhatsAppReminder = (alert: AlertItem) => {
+    const message = buildCustomerReminderMessage({
+      customerName: alert.title,
+      balanceText: alert.meta ?? money(alert.balanceAmount ?? 0),
+      creditLimitText:
+        alert.creditLimitAmount && alert.creditLimitAmount > 0
+          ? money(alert.creditLimitAmount)
+          : undefined,
+      overLimit: alert.overLimit,
+      isAr,
+    });
+    const opened = openWhatsAppDirect(alert.customerPhone, message);
+    if (!opened) {
+      toast.warning(
+        isAr
+          ? "لا يوجد رقم واتساب صالح مسجل لهذا العميل"
+          : "No valid WhatsApp number is registered for this customer",
+      );
+    }
+  };
 
   const handleToggleRead = (id: string) => {
     const read = isAlertRead(alertState, id);
@@ -702,6 +781,68 @@ function NotificationsPage() {
             )}
           </div>
 
+          {/* شريط الإجراءات المجمّعة للأصناف الناقصة */}
+          {(visibleSelectableProductIds.length > 0 || selectedProductIds.length > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {visibleSelectableProductIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllVisible}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
+                  >
+                    {allVisibleSelected ? (
+                      <CheckSquare className="size-3.5 text-primary" />
+                    ) : (
+                      <Square className="size-3.5 text-muted-foreground" />
+                    )}
+                    <span>
+                      {allVisibleSelected
+                        ? isAr
+                          ? "إلغاء تحديد المعروض"
+                          : "Unselect visible"
+                        : isAr
+                          ? `تحديد نواقص المخزون (${num(visibleSelectableProductIds.length)})`
+                          : `Select low-stock items (${num(visibleSelectableProductIds.length)})`}
+                    </span>
+                  </button>
+                )}
+                {selectedProductIds.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
+                    {isAr
+                      ? `محدد: ${num(selectedProductIds.length)} صنف`
+                      : `Selected: ${num(selectedProductIds.length)} item(s)`}
+                  </span>
+                )}
+              </div>
+
+              {selectedProductIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProductIds([])}
+                    className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                  >
+                    <X className="size-3.5" />
+                    <span>{isAr ? "إلغاء" : "Clear"}</span>
+                  </button>
+                  <Link
+                    to="/purchase-invoice"
+                    search={{ productIds: serializeProductIdsParam(selectedProductIds) }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
+                  >
+                    <ShoppingCart className="size-3.5" />
+                    <span>
+                      {isAr
+                        ? `إنشاء فاتورة شراء مجمّعة (${num(selectedProductIds.length)})`
+                        : `Create batch purchase (${num(selectedProductIds.length)})`}
+                    </span>
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Notifications List Container */}
           <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
             {isLoading ? (
@@ -788,6 +929,21 @@ function NotificationsPage() {
                       }`}
                     >
                       <div className="flex items-start gap-3 min-w-0 flex-1">
+                        {/* Batch checkbox for stock alerts */}
+                        {isSelectableStockAlert(alert) && alert.productId && (
+                          <button
+                            type="button"
+                            onClick={() => toggleProductSelection(alert.productId!)}
+                            aria-label={isAr ? "تحديد الصنف للشراء المجمّع" : "Select for batch purchase"}
+                            className="mt-2.5 shrink-0 text-muted-foreground hover:text-primary transition"
+                          >
+                            {selectedProductIds.includes(alert.productId) ? (
+                              <CheckSquare className="size-4 text-primary" />
+                            ) : (
+                              <Square className="size-4" />
+                            )}
+                          </button>
+                        )}
                         {/* Severity Icon */}
                         <div
                           className={`grid size-10 shrink-0 place-items-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 ${
@@ -891,6 +1047,34 @@ function NotificationsPage() {
                           <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
                             {alert.meta}
                           </span>
+                        )}
+
+                        {alert.kind === "debt_c" && (
+                          <button
+                            type="button"
+                            onClick={() => handleWhatsAppReminder(alert)}
+                            disabled={!buildWhatsAppLink(alert.customerPhone, "hi")}
+                            title={
+                              buildWhatsAppLink(alert.customerPhone, "hi")
+                                ? isAr
+                                  ? "إرسال تذكير واتساب مباشر"
+                                  : "Send direct WhatsApp reminder"
+                                : isAr
+                                  ? "لا يوجد رقم واتساب صالح"
+                                  : "No valid WhatsApp number"
+                            }
+                            aria-label={isAr ? "إرسال تذكير واتساب" : "Send WhatsApp reminder"}
+                            className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
+                              buildWhatsAppLink(alert.customerPhone, "hi")
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                                : "border-border/50 bg-muted/40 text-muted-foreground/60 cursor-not-allowed"
+                            }`}
+                          >
+                            <WhatsAppIcon className="size-3.5" />
+                            <span className="hidden md:inline">
+                              {isAr ? "واتساب" : "WhatsApp"}
+                            </span>
+                          </button>
                         )}
 
                         <button
