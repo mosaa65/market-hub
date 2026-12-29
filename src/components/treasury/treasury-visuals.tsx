@@ -1,5 +1,5 @@
 /**
- * عناصر بصرية مشتركة لشاشة الخزينة: شارة العملة، أيقونة مصدر الحركة،
+ * عناصر بصرية مشتركة لشاشة الخزينة: علم العملة، أيقونة مصدر الحركة،
  * وأيقونة الوعاء الدائرية. كلها دائرية بلون ثابت لكل نوع.
  */
 import {
@@ -18,57 +18,44 @@ import {
   Wheat,
   type LucideIcon,
 } from "lucide-react";
+import { useCallback } from "react";
 import { cn } from "@/lib/utils";
+import { CurrencyFlag } from "@/components/currency/currency-flag";
+import { useCurrencies } from "@/hooks/use-currencies";
 import { VesselAvatar } from "@/components/treasury/vessel-avatar";
 import type { TreasuryVesselKind } from "@/lib/treasury/vessel-kinds";
 import type { TreasurySourceGroup, TreasuryVesselType } from "@/lib/treasury/register-api";
 
-const CURRENCY_TONES: Record<string, string> = {
-  YER: "bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300",
-  SAR: "bg-teal-500/12 text-teal-700 border-teal-500/25 dark:text-teal-300",
-  USD: "bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300",
-  EUR: "bg-indigo-500/12 text-indigo-700 border-indigo-500/25 dark:text-indigo-300",
-  AED: "bg-amber-500/12 text-amber-700 border-amber-500/25 dark:text-amber-300",
-  OMR: "bg-rose-500/12 text-rose-700 border-rose-500/25 dark:text-rose-300",
-};
-const FALLBACK_TONES = [
-  "bg-violet-500/12 text-violet-700 border-violet-500/25 dark:text-violet-300",
-  "bg-fuchsia-500/12 text-fuchsia-700 border-fuchsia-500/25 dark:text-fuchsia-300",
-  "bg-orange-500/12 text-orange-700 border-orange-500/25 dark:text-orange-300",
-  "bg-cyan-500/12 text-cyan-700 border-cyan-500/25 dark:text-cyan-300",
-];
-
-export function currencyTone(code: string): string {
-  const c = code.trim().toUpperCase();
-  if (CURRENCY_TONES[c]) return CURRENCY_TONES[c];
-  let h = 0;
-  for (const ch of c) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return FALLBACK_TONES[h % FALLBACK_TONES.length];
+/** اسم العملة بالعربية (من إعدادات العملات أولاً ثم أسماء المتصفح). */
+export function useCurrencyName() {
+  const { currencies } = useCurrencies();
+  return useCallback(
+    (code: string, isRtl = true) => {
+      const c = code.trim().toUpperCase();
+      const row = currencies.find((x) => x.code.toUpperCase() === c);
+      const fromSettings = isRtl ? row?.name_ar : row?.name_en;
+      if (fromSettings?.trim()) return fromSettings.trim();
+      try {
+        return new Intl.DisplayNames([isRtl ? "ar" : "en"], { type: "currency" }).of(c) || c;
+      } catch {
+        return c;
+      }
+    },
+    [currencies],
+  );
 }
 
-/** دائرة بكود العملة (YER / USD …) بلون ثابت لكل عملة. */
+/** علم العملة الموحد في النظام (نفس أيقونة قائمة العملات والإعدادات). */
 export function CurrencyBadge({
   code,
   size = "md",
   className,
 }: {
   code: string;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid shrink-0 place-items-center rounded-full border font-mono font-black tracking-tight",
-        size === "sm" ? "size-6 text-[8px]" : "size-9 text-[10px]",
-        currencyTone(code),
-        className,
-      )}
-    >
-      {code.trim().toUpperCase().slice(0, 3)}
-    </span>
-  );
+  return <CurrencyFlag code={code.trim().toUpperCase()} size={size} className={className} />;
 }
 
 const GROUP_META: Record<TreasurySourceGroup, { icon: LucideIcon; tone: string }> = {

@@ -470,7 +470,13 @@ export function PaymentMethodsCatalog() {
           type="text"
           currency={false}
           subtitle={isAr ? "كل طريقة مفعّلة لها حساب تسوية" : "Every enabled method settles"}
-          icon={linkage.hasIssues ? <AlertTriangle className="size-5" /> : <CheckCircle2 className="size-5" />}
+          icon={
+            linkage.hasIssues ? (
+              <AlertTriangle className="size-5" />
+            ) : (
+              <CheckCircle2 className="size-5" />
+            )
+          }
           tone={linkage.hasIssues ? "danger" : "info"}
         />
         <VortexMetricCard
@@ -487,7 +493,11 @@ export function PaymentMethodsCatalog() {
           value={customCount}
           type="count"
           currency={false}
-          subtitle={isAr ? `${activeCashboxes.length} صندوق · ${banks.length} بنك · ${wallets.length} محفظة` : `${activeCashboxes.length} tills · ${banks.length} banks · ${wallets.length} wallets`}
+          subtitle={
+            isAr
+              ? `${activeCashboxes.length} صندوق · ${banks.length} بنك · ${wallets.length} محفظة`
+              : `${activeCashboxes.length} tills · ${banks.length} banks · ${wallets.length} wallets`
+          }
           icon={<Landmark className="size-5" />}
           tone="default"
         />

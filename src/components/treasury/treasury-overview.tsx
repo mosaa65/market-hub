@@ -5,6 +5,7 @@
  * صفحات السجل المحمّلة. لا يُجمع مبلغان أصليان من عملتين؛ الجمع الوحيد
  * المسموح بين العملات هو القيمة الدفترية بالعملة الأساسية.
  */
+import type * as React from "react";
 import {
   ArrowLeftRight,
   ArrowUpFromLine,
@@ -62,6 +63,10 @@ export interface TreasuryOverviewProps {
   onTransfer: () => void;
   onRefresh: () => void;
   onStatement: () => void;
+  /** بطاقات ملخص السجل (وارد/صادر/صافي/تحويلات) — تُعرض بجانب البطاقة الكبيرة. */
+  metrics?: React.ReactNode;
+  /** اسم العملة المعروض (عربي من إعدادات العملات). */
+  currencyName?: (code: string) => string;
 }
 
 export function TreasuryOverview({
@@ -86,6 +91,8 @@ export function TreasuryOverview({
   onTransfer,
   onRefresh,
   onStatement,
+  metrics,
+  currencyName = (code) => code,
 }: TreasuryOverviewProps) {
   const subtitle = presetVesselName
     ? isRtl
@@ -149,160 +156,175 @@ export function TreasuryOverview({
         }
       />
 
-      <div className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <BookCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              {isRtl ? "إجمالي الخزينة بالعملة الأساسية" : "Treasury total in base currency"}
-              {asOf && (
-                <span className="text-muted-foreground/80">
-                  · {isRtl ? `حتى ${toSystemDigits(asOf)}` : `as of ${asOf}`}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        {/* البطاقة الكبيرة: إجمالي الخزينة الرسمي + الرصيد حسب العملة (يمين في RTL) */}
+        <div className="relative flex min-w-0 flex-col overflow-hidden rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/[0.07] via-card to-card shadow-2xs">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-16 start-[-3rem] size-40 rounded-full bg-primary/10 blur-3xl"
+          />
+          <div className="relative flex items-start justify-between gap-3 px-4 pt-4">
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <span className="grid size-7 place-items-center rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                  <BookCheck className="size-3.5" />
                 </span>
-              )}
-            </p>
-            {loading ? (
-              <Skeleton className="mt-1.5 h-8 w-48 rounded-lg" />
-            ) : (
-              <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 font-mono text-2xl font-black tabular-nums tracking-tight sm:text-3xl">
-                {totalBase != null ? money(totalBase, baseCurrency) : "—"}
-                {fxGap != null && (
-                  <span
-                    className={cn(
-                      "text-xs font-semibold",
-                      fxGap >= 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400",
-                    )}
-                    title={
-                      isRtl
-                        ? "الفرق بين القيمة الدفترية والقيمة بأسعار الصرف الحالية"
-                        : "Difference between book value and value at today's rates"
-                    }
-                  >
-                    {isRtl ? "بسعر اليوم" : "at today's rate"}{" "}
-                    {formatSystemNumber(totalCurrentBase ?? 0)} ({fxGap >= 0 ? "+" : ""}
-                    {formatSystemNumber(fxGap)})
+                {isRtl ? "إجمالي الخزينة بالعملة الأساسية" : "Treasury total in base currency"}
+                {asOf && (
+                  <span className="text-muted-foreground/80">
+                    · {isRtl ? `حتى ${toSystemDigits(asOf)}` : `as of ${asOf}`}
                   </span>
                 )}
               </p>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {branchOptions.length > 0 && onBranchChange && (
-              <Select value={branchId} onValueChange={onBranchChange}>
-                <SelectTrigger
-                  className="h-8 w-auto min-w-[8.5rem] rounded-full text-xs"
-                  aria-label={isRtl ? "الفرع" : "Branch"}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{isRtl ? "كل الفروع" : "All branches"}</SelectItem>
-                  {branchOptions.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {b.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="size-8 rounded-full p-0"
-              onClick={onRefresh}
-              title={isRtl ? "تحديث" : "Refresh"}
-              aria-label={isRtl ? "تحديث" : "Refresh"}
-            >
-              <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="size-8 rounded-full p-0"
-              onClick={onStatement}
-              title={isRtl ? "الكشف المالي التفصيلي" : "Detailed statement"}
-              aria-label={isRtl ? "الكشف المالي التفصيلي" : "Detailed statement"}
-            >
-              <FileSpreadsheet className="size-4" />
-            </Button>
-          </div>
-        </div>
-
-        {ledgerError ? (
-          <p
-            role="status"
-            className="flex items-center gap-2 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
-          >
-            <TriangleAlert className="size-4 shrink-0" />
-            {isRtl
-              ? "تعذّر تحميل الأرصدة من دفتر الأستاذ. السجل أدناه يعمل، أعد المحاولة بزر التحديث."
-              : "Could not load ledger balances. The register below still works; retry with refresh."}
-          </p>
-        ) : loading ? (
-          <div className="flex gap-2 overflow-hidden px-4 py-3">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-14 w-40 shrink-0 rounded-2xl" />
-            ))}
-          </div>
-        ) : balances.length === 0 ? (
-          <p className="px-4 py-3 text-xs text-muted-foreground">
-            {isRtl ? "لا أرصدة مسجلة في الأوعية بعد." : "No vessel balances recorded yet."}
-          </p>
-        ) : (
-          <div
-            className="flex gap-2 overflow-x-auto px-4 py-3 custom-scrollbar scrollbar-x-none"
-            role="list"
-            aria-label={isRtl ? "الرصيد حسب العملة" : "Balance by currency"}
-          >
-            {balances.map((b, index) => {
-              const active = activeCurrency === b.currencyCode;
-              const isBase = b.currencyCode === baseCurrency;
-              return (
-                <button
-                  key={b.currencyCode}
-                  type="button"
-                  role="listitem"
-                  aria-pressed={active}
-                  onClick={() => onCurrencyClick?.(b.currencyCode)}
-                  style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }}
+              {loading ? (
+                <Skeleton className="mt-2 h-9 w-52 rounded-lg" />
+              ) : (
+                <p className="mt-1.5 font-mono text-3xl font-black tabular-nums tracking-tight sm:text-4xl">
+                  {totalBase != null ? money(totalBase, baseCurrency) : "—"}
+                </p>
+              )}
+              {!loading && fxGap != null && (
+                <p
                   className={cn(
-                    "group flex min-w-[10.5rem] shrink-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-start transition",
-                    "animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-300",
-                    active
-                      ? "border-primary/60 bg-primary/5 ring-2 ring-primary/20"
-                      : "border-border/70 bg-surface/40 hover:border-primary/40 hover:bg-primary/5",
+                    "mt-1 text-xs font-semibold",
+                    fxGap >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400",
                   )}
                   title={
                     isRtl
-                      ? "اضغط لتصفية السجل والأوعية بهذه العملة"
-                      : "Click to filter by this currency"
+                      ? "الفرق بين القيمة الدفترية والقيمة بأسعار الصرف الحالية"
+                      : "Difference between book value and value at today's rates"
                   }
                 >
-                  <CurrencyBadge code={b.currencyCode} />
-                  <span className="min-w-0">
-                    <span
-                      className={cn(
-                        "block truncate font-mono text-sm font-black tabular-nums",
-                        b.originalBalance < 0 && "text-rose-600 dark:text-rose-400",
-                      )}
-                    >
-                      {money(b.originalBalance, b.currencyCode)}
-                    </span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {isBase
-                        ? isRtl
-                          ? `العملة الأساسية · ${toSystemDigits(b.vesselCount)} وعاء`
-                          : `Base currency · ${b.vesselCount} vessels`
-                        : `≈ ${money(b.currentValueBase ?? b.bookValueBase, baseCurrency)} · ${toSystemDigits(b.vesselCount)} ${isRtl ? "وعاء" : "vessels"}`}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
+                  {isRtl ? "بسعر اليوم" : "At today's rate"}{" "}
+                  {money(totalCurrentBase ?? 0, baseCurrency)} ({fxGap >= 0 ? "+" : ""}
+                  {formatSystemNumber(fxGap)})
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {branchOptions.length > 0 && onBranchChange && (
+                <Select value={branchId} onValueChange={onBranchChange}>
+                  <SelectTrigger
+                    className="h-8 w-auto min-w-[8rem] rounded-full bg-card/80 text-xs"
+                    aria-label={isRtl ? "الفرع" : "Branch"}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{isRtl ? "كل الفروع" : "All branches"}</SelectItem>
+                    {branchOptions.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="size-8 rounded-full p-0"
+                onClick={onRefresh}
+                title={isRtl ? "تحديث" : "Refresh"}
+                aria-label={isRtl ? "تحديث" : "Refresh"}
+              >
+                <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="size-8 rounded-full p-0"
+                onClick={onStatement}
+                title={isRtl ? "الكشف المالي التفصيلي" : "Detailed statement"}
+                aria-label={isRtl ? "الكشف المالي التفصيلي" : "Detailed statement"}
+              >
+                <FileSpreadsheet className="size-4" />
+              </Button>
+            </div>
           </div>
-        )}
+
+          <div className="relative mt-auto pt-3">
+            {ledgerError ? (
+              <p
+                role="status"
+                className="flex items-center gap-2 border-t border-border/60 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+              >
+                <TriangleAlert className="size-4 shrink-0" />
+                {isRtl
+                  ? "تعذّر تحميل الأرصدة من دفتر الأستاذ. السجل أدناه يعمل، أعد المحاولة بزر التحديث."
+                  : "Could not load ledger balances. The register below still works; retry with refresh."}
+              </p>
+            ) : loading ? (
+              <div className="flex gap-2 overflow-hidden border-t border-border/60 px-4 py-3">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-12 w-36 shrink-0 rounded-2xl" />
+                ))}
+              </div>
+            ) : balances.length === 0 ? (
+              <p className="border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+                {isRtl ? "لا أرصدة مسجلة في الأوعية بعد." : "No vessel balances recorded yet."}
+              </p>
+            ) : (
+              <div
+                className="flex gap-2 overflow-x-auto border-t border-border/60 px-4 py-3 custom-scrollbar scrollbar-x-none"
+                role="list"
+                aria-label={isRtl ? "الرصيد حسب العملة" : "Balance by currency"}
+              >
+                {balances.map((b, index) => {
+                  const active = activeCurrency === b.currencyCode;
+                  const isBase = b.currencyCode === baseCurrency;
+                  return (
+                    <button
+                      key={b.currencyCode}
+                      type="button"
+                      role="listitem"
+                      aria-pressed={active}
+                      onClick={() => onCurrencyClick?.(b.currencyCode)}
+                      style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }}
+                      className={cn(
+                        "group flex min-w-[9.5rem] shrink-0 items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-start transition",
+                        "animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-300",
+                        active
+                          ? "border-primary/60 bg-primary/8 ring-2 ring-primary/20"
+                          : "border-border/70 bg-card/70 hover:border-primary/40 hover:bg-primary/5",
+                      )}
+                      title={
+                        isRtl
+                          ? "اضغط لتصفية السجل والأوعية بهذه العملة"
+                          : "Click to filter by this currency"
+                      }
+                    >
+                      <CurrencyBadge code={b.currencyCode} size="sm" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11px] font-semibold text-muted-foreground">
+                          {currencyName(b.currencyCode)}
+                          {isBase && (
+                            <span className="ms-1 text-[10px] font-bold text-primary">
+                              {isRtl ? "· أساسية" : "· base"}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={cn(
+                            "block truncate font-mono text-sm font-black tabular-nums",
+                            b.originalBalance < 0 && "text-rose-600 dark:text-rose-400",
+                          )}
+                        >
+                          {money(b.originalBalance, b.currencyCode)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* أربع بطاقات ملخص السجل: صفان × عمودان (يسار في RTL) */}
+        {metrics && <div className="grid min-w-0 grid-cols-2 gap-3">{metrics}</div>}
       </div>
     </section>
   );
