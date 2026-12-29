@@ -33,6 +33,10 @@ import {
   CheckSquare,
   Square,
   X,
+  Hourglass,
+  Archive,
+  Wallet,
+  FileWarning,
 } from "lucide-react";
 import { PeriodControl } from "@/components/ui/period-control";
 import {
@@ -77,6 +81,14 @@ import {
   isSelectableStockAlert,
   serializeProductIdsParam,
 } from "@/lib/notifications/alert-actions";
+import { useBatchSettings } from "@/hooks/use-batch-settings";
+import { chartOfAccountsFn } from "@/functions/reports/accounting-reads";
+import {
+  buildBatchExpiryAlerts,
+  buildCashAlerts,
+  buildSensitiveInvoiceAuditAlerts,
+  buildStagnantProductAlerts,
+} from "@/lib/notifications/smart-alerts";
 import {
   type AlertVisibilityView,
   type SnoozePreset,
@@ -98,6 +110,7 @@ const NOTIFICATION_TABS: readonly NotificationsTab[] = [
   "danger",
   "stock",
   "finance",
+  "audit",
   "backup",
   "due",
 ];
@@ -118,6 +131,10 @@ const LIMIT_FILTERS: readonly AlertLimitFilter[] = [
   "safety",
   "out",
   "negative",
+  "expiring",
+  "stagnant",
+  "cash_alert",
+  "invoice_audit",
 ];
 
 const LIMIT_FILTER_LABELS: Record<AlertLimitFilter, [string, string]> = {
@@ -126,6 +143,10 @@ const LIMIT_FILTER_LABELS: Record<AlertLimitFilter, [string, string]> = {
   safety: ["تحت حد الأمان", "Below safety stock"],
   out: ["نفاد المخزون", "Out of stock"],
   negative: ["رصيد سالب", "Negative stock"],
+  expiring: ["قرب انتهاء الصلاحية", "Expiring batches"],
+  stagnant: ["أصناف راكدة", "Stagnant items"],
+  cash_alert: ["فروقات أو انخفاض الصندوق", "Cashbox alerts"],
+  invoice_audit: ["تعديلات وإلغاء الفواتير", "Invoice audit"],
 };
 
 /** يوم آخر تحديث بالتوقيت المحلي (YYYY-MM-DD) لمقارنته بالفترة المختارة. */
@@ -217,14 +238,28 @@ function NotificationsPage() {
   }, []);
 
   const backupHealth = useBackupHealth();
+  const { settings: batchSettings } = useBatchSettings();
+  const batchWarningDays = batchSettings.warning_days || 30;
 
   // Ultra-fast cached React Query with 60s stale time
   const { data: queryAlerts = [], isLoading } = useQuery({
-    queryKey: ["vortex-system-notifications", lang],
+    queryKey: ["vortex-system-notifications", lang, batchWarningDays],
     staleTime: 60_000,
     gcTime: 300_000,
     queryFn: async (): Promise<AlertItem[]> => {
-      const [prodsRes, invRes, custsRes, suppsRes] = await Promise.all([
+      const db = supabase as any;
+      const [
+        prodsRes,
+        invRes,
+        custsRes,
+        suppsRes,
+        batchesRes,
+        movementsRes,
+        sessionsRes,
+        cashboxesRes,
+        accountsRes,
+        auditRes,
+      ] = await Promise.all([
         supabase
           .from("products")
           .select("id,name,name_ar,min_stock,updated_at,created_at")
@@ -243,6 +278,35 @@ function NotificationsPage() {
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
+        supabase
+          .from("product_batches")
+          .select("id,product_id,batch_number,expiry_date,quantity,updated_at")
+          .gt("quantity", 0)
+          .not("expiry_date", "is", null)
+          .order("expiry_date", { ascending: true })
+          .limit(100),
+        supabase
+          .from("stock_movements")
+          .select("product_id,created_at,movement_type")
+          .order("created_at", { ascending: false })
+          .limit(500),
+        db
+          .from("cashier_sessions")
+          .select(
+            "id,session_number,opened_at,closed_at,cashbox:cashboxes(id,name_ar,code),variances:cashier_session_variances(currency_code,expected,counted,variance)",
+          )
+          .order("opened_at", { ascending: false })
+          .limit(30),
+        db
+          .from("cashboxes")
+          .select("id,name_ar,name_en,account_id,is_active")
+          .eq("is_active", true),
+        chartOfAccountsFn().catch(() => []),
+        supabase
+          .from("audit_logs")
+          .select("id,action,entity_type,entity_id,created_at,payload")
+          .order("created_at", { ascending: false })
+          .limit(120),
       ]);
 
       const stock = new Map<string, number>();
@@ -348,6 +412,74 @@ function NotificationsPage() {
           actionLabel: isAr ? "سداد المورد" : "Settle",
         });
       });
+
+      // 4) Smart alerts: batch expiry, stagnant items, cashbox variances/low balance, sensitive invoice audit
+      const todayDay = dateKey(new Date());
+      const productsList = (prodsRes.data ?? []) as any[];
+      const productsById = new Map(productsList.map((p) => [String(p.id), p]));
+
+      if (!batchesRes.error && batchesRes.data) {
+        items.push(
+          ...buildBatchExpiryAlerts(batchesRes.data as any[], productsById, {
+            today: todayDay,
+            warningDays: batchWarningDays,
+            isAr,
+            formatNum: num,
+          }),
+        );
+      }
+
+      const latestMovementDay = new Map<string, string>();
+      if (!movementsRes.error && movementsRes.data) {
+        for (const m of movementsRes.data as any[]) {
+          if (!m.product_id || !m.created_at) continue;
+          const prev = latestMovementDay.get(m.product_id);
+          if (!prev || m.created_at > prev) latestMovementDay.set(m.product_id, m.created_at);
+        }
+      }
+      // دمج آخر حركة من جدول inventory عند توفرها
+      for (const [pid, dt] of lastMove.entries()) {
+        const prev = latestMovementDay.get(pid);
+        if (!prev || dt > prev) latestMovementDay.set(pid, dt);
+      }
+      items.push(
+        ...buildStagnantProductAlerts(productsList, stock, latestMovementDay, {
+          today: todayDay,
+          stagnantDays: 60,
+          isAr,
+          formatNum: num,
+        }),
+      );
+
+      const accountBalances = new Map<string, number>();
+      for (const raw of (accountsRes ?? []) as any[]) {
+        if (raw && raw.id) {
+          accountBalances.set(String(raw.id), Number(raw.current_balance) || 0);
+        }
+      }
+      items.push(
+        ...buildCashAlerts(
+          !sessionsRes.error && sessionsRes.data ? (sessionsRes.data as any[]) : [],
+          !cashboxesRes.error && cashboxesRes.data ? (cashboxesRes.data as any[]) : [],
+          accountBalances,
+          {
+            lowBalanceThreshold: 500,
+            isAr,
+            formatMoney: money,
+            today: todayDay,
+            toLocalDay: dateKey,
+          },
+        ),
+      );
+
+      if (!auditRes.error && auditRes.data) {
+        items.push(
+          ...buildSensitiveInvoiceAuditAlerts(auditRes.data as any[], {
+            isAr,
+            toLocalDay: dateKey,
+          }),
+        );
+      }
 
       return items;
     },
@@ -496,8 +628,8 @@ function NotificationsPage() {
         title={t("notifications.title")}
         subtitle={
           isAr
-            ? "مركز التنبيهات الذكي لرصد المخزون الحرج، الذمم المالية، ومواعيد النسخ الاحتياطي المحلي"
-            : "Smart alert hub for critical stock, outstanding balances, and backup health"
+            ? "مركز التنبيهات الذكي لرصد المخزون والصلاحية والركود، الذمم والصناديق، تدقيق الفواتير، والنسخ الاحتياطي"
+            : "Smart alert hub for stock, expiry, stagnant items, debts, cashboxes, invoice audits, and backups"
         }
       />
 
@@ -683,6 +815,20 @@ function NotificationsPage() {
                 <span>{isAr ? "المالية والديون" : "Finance"}</span>
                 <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
                   {num(counts.finance)}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("audit")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "audit"
+                    ? "bg-violet-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "التدقيق والفواتير" : "Invoice audit"}</span>
+                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {num(counts.audit)}
                 </span>
               </button>
             </div>
@@ -964,6 +1110,14 @@ function NotificationsPage() {
                             <PackageX className="size-5" />
                           ) : alert.kind === "low" ? (
                             <AlertTriangle className="size-5" />
+                          ) : alert.kind === "expiry" ? (
+                            <Hourglass className="size-5" />
+                          ) : alert.kind === "stagnant" ? (
+                            <Archive className="size-5" />
+                          ) : alert.kind === "cash_variance" || alert.kind === "cash_low" ? (
+                            <Wallet className="size-5" />
+                          ) : alert.kind === "invoice_audit" ? (
+                            <FileWarning className="size-5" />
                           ) : alert.kind === "debt_c" ? (
                             <Users className="size-5" />
                           ) : (
@@ -1004,13 +1158,33 @@ function NotificationsPage() {
                                       ? isAr
                                         ? "حد أمان"
                                         : "Low stock"
-                                      : alert.kind === "debt_c"
+                                      : alert.kind === "expiry"
                                         ? isAr
-                                          ? "ذمم عملاء"
-                                          : "Customer Debt"
-                                        : isAr
-                                          ? "ذمم موردين"
-                                          : "Supplier Payable"}
+                                          ? "صلاحية دفعة"
+                                          : "Batch expiry"
+                                        : alert.kind === "stagnant"
+                                          ? isAr
+                                            ? "صنف راكد"
+                                            : "Stagnant"
+                                          : alert.kind === "cash_variance"
+                                            ? isAr
+                                              ? "فرق صندوق"
+                                              : "Cash variance"
+                                            : alert.kind === "cash_low"
+                                              ? isAr
+                                                ? "رصيد صندوق"
+                                                : "Cashbox balance"
+                                              : alert.kind === "invoice_audit"
+                                                ? isAr
+                                                  ? "تدقيق فواتير"
+                                                  : "Invoice audit"
+                                                : alert.kind === "debt_c"
+                                                  ? isAr
+                                                    ? "ذمم عملاء"
+                                                    : "Customer Debt"
+                                                  : isAr
+                                                    ? "ذمم موردين"
+                                                    : "Supplier Payable"}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">
